@@ -1,19 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { z } from "zod";
-import { migrate as migrateAudit } from "../../../../apps/cloud/services/core/src/migrate/core/audit";
-import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
-import { migrate as migrateLogging } from "../../../../apps/cloud/services/core/src/migrate/core/logging";
-import { migrate as migrateSettings } from "../../../../apps/cloud/services/core/src/migrate/core/settings";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { installLiveOutbox } from "../events/testing";
+import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
 import { AUTOMATION_TURN_BUDGET } from "./code-authoring-turn";
 import { AiDecisionError } from "./decision";
 import { aiMemories } from "./memories";
 import { learnAiMemoriesFromPrivateChats, listAiMemoryLearningCandidates } from "./memory-learning";
 import { aiMemoryLearningRuns } from "./memory-learning-runs";
 import { listAiPendingWorkflowPatterns, listAiTurnWorkflowEvidence, recordAiMemoryWorkflowEvidence } from "./memory-workflow-evidence";
-import { migrateCloudAi } from "./migrate";
 import { aiUserPrefs } from "./prefs";
 import { insertFormerProject } from "./projects.test-fixture";
 import { createAiShortId } from "./short-id";
@@ -57,8 +52,14 @@ const insertLearningUser = async (): Promise<string> => {
     VALUES (${`ai-archive-${suffix}`}, 'local', 'user', 'Archive Learning', ${`ai-archive-${suffix}@example.test`}, 'Archive', 'Learning')
     RETURNING id
   `;
+  await ownerOf(user!.id);
   return user!.id;
 };
+
+/** The person with their default agent, which they get now if they have none. */
+const ownerOf = (userId: string) => memoryOwnerForStoring({ agentId: null, userId });
+const runsOf = async (userId: string) => aiMemoryLearningRuns.list(await ownerOf(userId));
+const memoriesOf = async (userId: string) => aiMemories.list(await ownerOf(userId));
 
 const insertLearningTurn = async (userId: string, existingConversationId?: string) => {
   let conversationId = existingConversationId;
@@ -83,7 +84,6 @@ const insertLearningTurn = async (userId: string, existingConversationId?: strin
       ${JSON.stringify({ role: "user", content: [{ type: "text", text: "Always use Accounting for invoice mail." }] })}::jsonb, ${turn!.id}::uuid)
   `;
   await recordAiMemoryWorkflowEvidence({
-    userId,
     conversationId,
     turnId: turn!.id,
     capabilityId: "mail.conversation.search",
@@ -94,7 +94,7 @@ const insertLearningTurn = async (userId: string, existingConversationId?: strin
     SELECT completed_at::text AS completed_as_of FROM ai.turns WHERE id = ${turn!.id}::uuid
   `;
   return {
-    userId,
+    ...(await ownerOf(userId)),
     conversationId,
     turnId: turn!.id,
     completedAsOf: completed!.completed_as_of,
@@ -131,17 +131,10 @@ const learningDeps = () => ({
 });
 
 databaseSuite()("AI memory learning (integration)", () => {
-  let database: Awaited<ReturnType<typeof useFreshDatabase>> | undefined;
-  // Candidate selection spans all users; another suite must neither supply its
-  // schema nor leave candidate turns in this suite's database.
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+  // Candidate selection spans all users, so another suite must not leave candidate turns in this database.
   beforeAll(async () => {
-    database = await useFreshDatabase("ai_memory_learning");
-    await migrateAuth();
-    await migrateAudit();
-    await migrateSettings();
-    await migrateLogging();
-    await installLiveOutbox(sql);
-    await migrateCloudAi();
+    database = await useMigratedDatabase("ai_memory_learning");
   });
   afterAll(async () => {
     try {
@@ -167,7 +160,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       for (let attempt = 0; attempt < 2; attempt++)
         expect(await learnAiMemoriesFromPrivateChats({ deps })).toMatchObject({ learned: 0, failed: 0, skipped: 1 });
       expect(decisions).toBe(1);
-      expect((await aiMemoryLearningRuns.list({ userId })).total).toBe(0);
+      expect((await runsOf(userId)).total).toBe(0);
     } finally {
       await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
     }
@@ -188,7 +181,7 @@ databaseSuite()("AI memory learning (integration)", () => {
           },
         }),
       ).toMatchObject({ failed: 1 });
-      expect((await aiMemoryLearningRuns.list({ userId })).total).toBe(0);
+      expect((await runsOf(userId)).total).toBe(0);
       const models: unknown[] = [];
       const result = await learnAiMemoriesFromPrivateChats({
         deps: {
@@ -223,7 +216,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       };
       expect(await learnAiMemoriesFromPrivateChats({ deps })).toMatchObject({ skipped: 1, failed: 0 });
       expect((await listAiMemoryLearningCandidates(100, 1_000_000)).some((item) => item.turnId === candidate.turnId)).toBe(true);
-      expect((await aiMemoryLearningRuns.list({ userId })).total).toBe(0);
+      expect((await runsOf(userId)).total).toBe(0);
     } finally {
       await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
     }
@@ -242,8 +235,8 @@ databaseSuite()("AI memory learning (integration)", () => {
         },
       };
       expect(await learnAiMemoriesFromPrivateChats({ deps })).toMatchObject({ skipped: 1, failed: 0 });
-      expect((await aiMemoryLearningRuns.list({ userId })).total).toBe(0);
-      expect(await aiMemories.list({ userId })).toEqual([]);
+      expect((await runsOf(userId)).total).toBe(0);
+      expect(await memoriesOf(userId)).toEqual([]);
     } finally {
       await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
     }
@@ -272,7 +265,7 @@ databaseSuite()("AI memory learning (integration)", () => {
         },
       };
       expect(await learnAiMemoriesFromPrivateChats({ deps })).toMatchObject({ learned: 0, failed: 0 });
-      expect((await aiMemoryLearningRuns.list({ userId })).total).toBe(0);
+      expect((await runsOf(userId)).total).toBe(0);
       const listed = async (limit: number) =>
         (await listAiMemoryLearningCandidates(100, limit)).some((item) => item.turnId === candidate.turnId);
       expect(await listed(tokens)).toBe(false);
@@ -358,7 +351,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       expect(await own()).toEqual([]);
       expect(await run()).toMatchObject({ scanned: 0, learned: 0, failed: 0 });
       expect(asked).toHaveLength(answers);
-      const kept = (await aiMemories.list({ userId })).map(({ kind, content, source, resourceRef }) => ({
+      const kept = (await memoriesOf(userId)).map(({ kind, content, source, resourceRef }) => ({
         kind,
         content,
         source,
@@ -412,7 +405,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       });
       expect(summary).toMatchObject({ scanned: 1, learned: 1, failed: 0 });
       expect(String(input).startsWith(`NEW USER TEXT:\n${userText}\n\nSUCCESSFUL ACTIONS:`)).toBe(true);
-      expect(await aiMemories.list({ userId })).toMatchObject([{ kind: "preference", content: "Send invoices to Anna." }]);
+      expect(await memoriesOf(userId)).toMatchObject([{ kind: "preference", content: "Send invoices to Anna." }]);
     } finally {
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
@@ -425,6 +418,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       VALUES (${`ai-learning-${suffix}`}, 'local', 'user', 'AI Learning Test', ${`ai-learning-${suffix}@example.test`}, 'AI', 'Learning')
       RETURNING id
     `;
+    await ownerOf(user!.id);
     const [conversation] = await sql<{ id: string }[]>`
       INSERT INTO ai.conversations (short_id, created_by_user_id, title)
       VALUES (${createAiShortId()}, ${user!.id}::uuid, 'Memory learning test')
@@ -461,7 +455,7 @@ databaseSuite()("AI memory learning (integration)", () => {
             {
               conversationId: conversation!.id,
               turnId: turn!.id,
-              userId: user!.id,
+              ...(await ownerOf(user!.id)),
               completedAsOf: turn!.completed_as_of,
               failCount: 0,
             },
@@ -494,7 +488,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       });
 
       expect(summary).toEqual({ scanned: 1, learned: 1, updated: 0, retired: 0, skipped: 0, failed: 0 });
-      const saved = await aiMemories.list({ userId: user!.id });
+      const saved = await memoriesOf(user!.id);
       expect(saved).toHaveLength(1);
       const [memory] = saved;
       expect(memory?.content).toBe("Prefers concise answers in German.");
@@ -502,7 +496,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       expect(memory?.sourceConversationId).toBe(conversation!.id);
       expect((await aiMemories.resolveSourceConversationShortIds(user!.id, [conversation!.id])).get(conversation!.id)).toBeDefined();
 
-      const activity = await aiMemoryLearningRuns.list({ userId: user!.id });
+      const activity = await runsOf(user!.id);
       expect(activity.total).toBe(1);
       expect(activity.runs[0]).toMatchObject({
         conversationTitle: "Memory learning test",
@@ -524,7 +518,7 @@ databaseSuite()("AI memory learning (integration)", () => {
         VALUES (${`ai-learning-other-${suffix}`}, 'local', 'user', 'Other User', ${`ai-learning-other-${suffix}@example.test`}, 'Other', 'User')
         RETURNING id
       `;
-      expect((await aiMemoryLearningRuns.list({ userId: otherUser[0]!.id })).runs).toEqual([]);
+      expect((await runsOf(otherUser[0]!.id)).runs).toEqual([]);
       await sql`DELETE FROM auth.users WHERE id = ${otherUser[0]!.id}::uuid`;
     } finally {
       await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
@@ -538,6 +532,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       VALUES (${`ai-workflow-${suffix}`}, 'local', 'user', 'AI Workflow Test', ${`ai-workflow-${suffix}@example.test`}, 'AI', 'Workflow')
       RETURNING id
     `;
+    await ownerOf(user!.id);
     await sql`
       INSERT INTO ai.user_prefs (user_id, memory_learning_enabled)
       VALUES (${user!.id}::uuid, TRUE)
@@ -569,7 +564,6 @@ databaseSuite()("AI memory learning (integration)", () => {
         `;
         turns.push({ conversationId: conversation!.id, turnId: turn!.id });
         await recordAiMemoryWorkflowEvidence({
-          userId: user!.id,
           conversationId: conversation!.id,
           turnId: turn!.id,
           capabilityId: "mail.conversation.search",
@@ -608,7 +602,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       });
 
       expect(summary).toEqual({ scanned: 0, learned: 1, updated: 0, retired: 0, skipped: 0, failed: 0 });
-      const memories = await aiMemories.list({ userId: user!.id });
+      const memories = await memoriesOf(user!.id);
       expect(memories).toHaveLength(1);
       expect(memories[0]).toMatchObject({
         kind: "workflow",
@@ -616,7 +610,7 @@ databaseSuite()("AI memory learning (integration)", () => {
         source: "background",
         resourceRef: { type: "mail.mailbox", id: "Box123" },
       });
-      const activity = await aiMemoryLearningRuns.list({ userId: user!.id });
+      const activity = await runsOf(user!.id);
       expect(activity.runs[0]).toMatchObject({
         kind: "workflow",
         changes: [{ action: "added", kind: "workflow", resourceRef: { type: "mail.mailbox", id: "Box123" } }],
@@ -643,6 +637,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       VALUES (${`ai-budget-${suffix}`}, 'local', 'user', 'AI Budget Test', ${`ai-budget-${suffix}@example.test`}, 'AI', 'Budget')
       RETURNING id
     `;
+    await ownerOf(user!.id);
     const [conversation] = await sql<{ id: string }[]>`
       INSERT INTO ai.conversations (short_id, created_by_user_id, title)
       VALUES (${createAiShortId()}, ${user!.id}::uuid, 'Memory budget test') RETURNING id
@@ -671,7 +666,7 @@ databaseSuite()("AI memory learning (integration)", () => {
             {
               conversationId: conversation!.id,
               turnId: turn!.id,
-              userId: user!.id,
+              ...(await ownerOf(user!.id)),
               completedAsOf: turn!.completed_as_of,
               failCount: 0,
             },
@@ -688,7 +683,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       expect(summary).toEqual({ scanned: 1, learned: 0, updated: 0, retired: 0, skipped: 0, failed: 0 });
       expect(modelCalls).toBe(0);
       expect((await listAiMemoryLearningCandidates(100, 1_000_000)).some((candidate) => candidate.turnId === turn!.id)).toBe(true);
-      expect((await aiMemoryLearningRuns.list({ userId: user!.id })).total).toBe(0);
+      expect((await runsOf(user!.id)).total).toBe(0);
     } finally {
       await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
     }
@@ -701,6 +696,7 @@ databaseSuite()("AI memory learning (integration)", () => {
         VALUES (${`ai-default-${label}-${suffix}`}, 'local', 'user', 'AI Default Test', ${`ai-default-${label}-${suffix}@example.test`}, 'AI', 'Default')
         RETURNING id
       `;
+      await ownerOf(user!.id);
       const [conversation] = await sql<{ id: string }[]>`
         INSERT INTO ai.conversations (short_id, created_by_user_id, title)
         VALUES (${createAiShortId()}, ${user!.id}::uuid, 'Default learning test') RETURNING id
@@ -715,7 +711,6 @@ databaseSuite()("AI memory learning (integration)", () => {
         `;
         turns.push(turn!);
         await recordAiMemoryWorkflowEvidence({
-          userId: user!.id,
           conversationId: conversation!.id,
           turnId: turn!.id,
           capabilityId: "mail.conversation.search",
@@ -728,7 +723,7 @@ databaseSuite()("AI memory learning (integration)", () => {
         VALUES (${createAiShortId()}, ${conversation!.id}::uuid, 1, 'user',
           ${JSON.stringify({ role: "user", content: [{ type: "text", text: "Always answer briefly." }] })}::jsonb, ${turn.id}::uuid)
       `;
-      return { userId: user!.id, conversationId: conversation!.id, turnId: turn.id, completedAsOf: turn.completed_as_of };
+      return { ...(await ownerOf(user!.id)), conversationId: conversation!.id, turnId: turn.id, completedAsOf: turn.completed_as_of };
     };
     const noRow = await createUserWithTurn("none");
     const neverChose = await createUserWithTurn("null");
@@ -766,7 +761,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       });
       expect(summary).toEqual({ scanned: 1, learned: 0, updated: 0, retired: 0, skipped: 0, failed: 0 });
       expect(modelCalls).toBe(0);
-      expect((await aiMemoryLearningRuns.list({ userId: chose.userId })).total).toBe(0);
+      expect((await runsOf(chose.userId)).total).toBe(0);
     } finally {
       await sql`DELETE FROM auth.users WHERE id IN (${noRow.userId}::uuid, ${neverChose.userId}::uuid, ${chose.userId}::uuid)`;
     }
@@ -780,6 +775,7 @@ databaseSuite()("AI memory learning (integration)", () => {
         VALUES (${`ai-since-${label}-${suffix}`}, 'local', 'user', 'AI Since Test', ${`ai-since-${label}-${suffix}@example.test`}, 'AI', 'Since')
         RETURNING id
       `;
+      await ownerOf(user!.id);
       const [conversation] = await sql<{ id: string }[]>`
         INSERT INTO ai.conversations (short_id, created_by_user_id, title)
         VALUES (${createAiShortId()}, ${user!.id}::uuid, 'Learning since test') RETURNING id
@@ -793,7 +789,6 @@ databaseSuite()("AI memory learning (integration)", () => {
         RETURNING id
       `;
       await recordAiMemoryWorkflowEvidence({
-        userId: owner.userId,
         conversationId: owner.conversationId,
         turnId: turn!.id,
         capabilityId: "mail.conversation.search",
@@ -815,8 +810,8 @@ databaseSuite()("AI memory learning (integration)", () => {
       const offTurn = await finishTurn(off);
       expect(await learnedAt(defaultTurn)).toBe(false);
       expect(await learnedAt(offTurn)).toBe(true);
-      expect(await listAiTurnWorkflowEvidence(byDefault.userId, defaultTurn)).toHaveLength(1);
-      expect(await listAiTurnWorkflowEvidence(off.userId, offTurn)).toEqual([]);
+      expect(await listAiTurnWorkflowEvidence(await ownerOf(byDefault.userId), defaultTurn)).toHaveLength(1);
+      expect(await listAiTurnWorkflowEvidence(await ownerOf(off.userId), offTurn)).toEqual([]);
 
       // Turning learning on does not reach back to the turn that finished while it was off.
       await aiUserPrefs.update(off.userId, { memoryLearningEnabled: true });
@@ -858,7 +853,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       };
       expect((await learnAiMemoriesFromPrivateChats({ deps })).learned).toBe(0);
       expect(calls).toBe(0);
-      expect(await aiMemories.list({ userId })).toEqual([]);
+      expect(await memoriesOf(userId)).toEqual([]);
       expect(await aiConversations.restoreConversation({ conversationId: old.conversationId, ownerUserId: userId })).not.toBeNull();
       expect((await listAiMemoryLearningCandidates(100, 1_000_000)).some((item) => item.turnId === old.turnId)).toBe(false);
       expect((await learnAiMemoriesFromPrivateChats({ deps: { ...deps, listCandidates: async () => [old] } })).skipped).toBe(1);
@@ -867,7 +862,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       expect((await listAiMemoryLearningCandidates(100, 1_000_000)).some((item) => item.turnId === fresh.turnId)).toBe(true);
       expect((await learnAiMemoriesFromPrivateChats({ deps: { ...deps, listCandidates: async () => [fresh] } })).learned).toBe(1);
       expect(calls).toBe(1);
-      expect(await aiMemories.list({ userId })).toHaveLength(1);
+      expect(await memoriesOf(userId)).toHaveLength(1);
       expect((await listAiPendingWorkflowPatterns(20)).some((item) => item.userId === userId)).toBe(false);
     } finally {
       await sql`DELETE FROM ai.memory_learning_runs WHERE user_id = ${userId}::uuid`;
@@ -957,13 +952,13 @@ databaseSuite()("AI memory learning (integration)", () => {
           expect(runs).toEqual([]);
         }
         expect(calls).toBe(timing.endsWith("during-model") ? 1 : 0);
-        expect(await aiMemories.list({ userId })).toEqual([]);
+        expect(await memoriesOf(userId)).toEqual([]);
         const rows = await sql<
           { learned: boolean }[]
         >`SELECT memory_learned_at IS NOT NULL AS learned FROM ai.turns WHERE id = ${candidate.turnId}::uuid`;
         if (timing.startsWith("deleted")) {
           expect(rows).toEqual([]);
-          expect(await listAiTurnWorkflowEvidence(userId, candidate.turnId)).toEqual([]);
+          expect(await listAiTurnWorkflowEvidence(await ownerOf(userId), candidate.turnId)).toEqual([]);
         } else {
           expect(rows[0]?.learned).toBe(true);
         }
@@ -1033,7 +1028,7 @@ databaseSuite()("AI memory learning (integration)", () => {
           expect(runs).toEqual([]);
         }
         expect(calls).toBe(timing.endsWith("during-model") ? 1 : 0);
-        expect(await aiMemories.list({ userId })).toEqual([]);
+        expect(await memoriesOf(userId)).toEqual([]);
         expect((await listAiPendingWorkflowPatterns(20)).some((item) => item.userId === userId)).toBe(false);
         // The two remaining chats can contribute to a future three-turn pattern.
         const [pending] = await sql<{ count: number }[]>`

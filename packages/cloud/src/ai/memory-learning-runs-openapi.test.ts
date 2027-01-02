@@ -17,7 +17,7 @@ test("the learning activity's OpenAPI names both ways to page, that they exclude
       "application/json": {
         schema: {
           type: "object",
-          required: expect.arrayContaining(["runs", "perPage", "total", "nextCursor"]),
+          required: expect.arrayContaining(["agent", "runs", "perPage", "total", "nextCursor"]),
           properties: { nextCursor: { type: ["string", "null"] } },
         },
       },

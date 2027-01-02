@@ -1,7 +1,8 @@
 import { sql } from "@k2b/cloud";
 
-/** Every table of cloud-v0.102.0 in the schemas that hold accounts, their keys, the names of both and the events. */
+/** Every table of cloud-v0.102.0 in the schemas that hold accounts, their keys, the names of both, the events and the chats. */
 const RELEASE_TABLES: Record<string, string> = {
+  ai: "app_skill_catalogs app_skills chat_send_receipts chat_task_occurrences chat_tasks conversation_creations conversation_resource_refs conversation_sources conversations cost_alerts cost_changes cost_config cost_resets dictation_cancellations dictations enrichment_runs files inference_calls inter_chat_messages live_invalidation_outbox maps memories memory_learning_runs memory_workflow_evidence messages model_access model_access_resources model_assignments model_change_notices model_credentials model_output_limits model_request_headers model_variants models pending_actions project_access project_files project_knowledge project_resource_refs project_skills projects provider_credentials provider_request_headers providers queued_message_files queued_messages skill_access skill_references skill_seeds skill_user_disabled skills structured_runs task_messages tool_approval_preferences tool_calls turn_files turn_generation_timings turn_skill_snapshots turn_steers turns user_prefs wakeups web_addresses workflow_scope_admission workflow_scope_budget workflow_task",
   audit: "events",
   auth: "access account_lifecycle_reminders account_requests app_access app_access_state app_device_changes app_device_proofs app_devices app_logins app_migration_legacy app_migration_observation app_migration_probes app_pairings app_proof_replays app_start_rejections app_workload_instances capability_revisions deleted_accounts device_trust_state directory_shares file_chooser_places group_groups_v2 group_manager_groups_v2 group_manager_service_accounts group_manager_users_v2 groups handle_reservations installation ipa_reactivations ipa_user_effective_groups known_browsers legal_acceptances mandates panel_context_consent personal_group_review personal_groups posix_allocations pwa_devices pwa_pairings rail_preferences rail_shortcut_access rail_shortcuts rail_state room_access_deadlines_initialized screen_preferences search_recent service_account_credentials service_account_groups service_accounts session_families sign_in_countries signing_keys source_id_ranges source_names sources user_groups_v2 user_ipa_data user_posix users webauthn_credentials",
   events: "app_broker_status app_declarations app_deliveries app_events app_manifests app_subscriptions outbox",
@@ -96,6 +97,13 @@ export const toReleaseSchema = async () => {
     DROP TRIGGER ai_former_chat_draft_created ON ai.conversations;
     DROP TABLE ai.message_drafts, ai.message_sends, ai.message_draft_files;
     DROP FUNCTION ai.carry_former_chat_draft(), ai.former_chat_draft_parts(jsonb), ai.live_message_draft_changed()`.simple();
+  // What was learned belonged to the person alone, with every text once.
+  await sql`DROP TABLE ai.memory_learning_bookings;
+    ALTER TABLE ai.memories DROP COLUMN agent_id;
+    ALTER TABLE ai.memory_learning_runs DROP COLUMN agent_id;
+    ALTER TABLE ai.memory_workflow_evidence DROP COLUMN agent_id;
+    CREATE UNIQUE INDEX idx_ai_memories_user_content_active ON ai.memories(user_id, lower(content))
+      WHERE deleted_at IS NULL AND superseded_by_id IS NULL`.simple();
   // Agents and their jobs, with the rules that they need at grants and accounts, and what a chat says about them.
   await sql`DROP TRIGGER chat_agent_kept ON ai.conversations;
     ALTER TABLE ai.queued_messages DROP COLUMN job_id;

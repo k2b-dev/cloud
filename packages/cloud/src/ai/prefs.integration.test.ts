@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
 import { migrateCloudAi } from "./migrate";
 import { AI_ABOUT_LIMITS, aiUserPrefs } from "./prefs";
 import { createAiShortId } from "./short-id";
@@ -46,9 +47,10 @@ const insertLegacyTurn = async (userId: string) => {
     VALUES (${createAiShortId()}, ${conversation!.id}::uuid, 'completed', ${JSON.stringify({ kind: "chat", input: [] })}::jsonb, now())
     RETURNING id
   `;
+  const { agentId } = await memoryOwnerForStoring({ agentId: null, userId });
   await sql`
-    INSERT INTO ai.memory_workflow_evidence (user_id, turn_id, conversation_id, capability_id, resource_type, resource_id)
-    VALUES (${userId}::uuid, ${turn!.id}::uuid, ${conversation!.id}::uuid, 'mail.conversation.search', 'mail.mailbox', 'BoxLegacy')
+    INSERT INTO ai.memory_workflow_evidence (agent_id, user_id, turn_id, conversation_id, capability_id, resource_type, resource_id)
+    VALUES (${agentId}::uuid, ${userId}::uuid, ${turn!.id}::uuid, ${conversation!.id}::uuid, 'mail.conversation.search', 'mail.mailbox', 'BoxLegacy')
   `;
   return turn!.id;
 };

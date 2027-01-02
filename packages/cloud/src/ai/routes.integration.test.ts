@@ -22,6 +22,7 @@ import { serviceAccountCredentials } from "../services/service-account-credentia
 import { session } from "../services/session/index";
 import { createTestAppSession, createTestBrowserSignIn, createTestSession } from "../services/session/session.test-fixture";
 import * as platformSettings from "../services/settings";
+import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
 import { createAiApprovalPreferenceRoutes } from "./approval-routes";
 import { AI_WEBSITE_APPROVAL_TOOL, findRememberedAiToolApproval, hasRememberedAiToolApproval } from "./approvals";
 import * as assistantModels from "./assistant-models";
@@ -90,7 +91,7 @@ suite("global AI conversation boundaries", () => {
     expect(await first.json()).toMatchObject({ runs: [], page: 1, perPage: 20, total: 0, nextCursor: null });
     const byCursor = await get("before=NoSuchRun");
     expect(byCursor.status).toBe(200);
-    expect(await byCursor.json()).toEqual({ runs: [], perPage: 20, total: 0, nextCursor: null });
+    expect(await byCursor.json()).toEqual({ agent: null, runs: [], perPage: 20, total: 0, nextCursor: null });
     expect((await get("page=2&before=NoSuchRun")).status).toBe(400);
   });
   test("memory search pages by offset through equal ranks and stays with the caller", async () => {
@@ -104,9 +105,11 @@ suite("global AI conversation boundaries", () => {
       return ((await response.json()) as { id: string }[]).map((memory) => memory.id);
     };
     try {
-      const noon = await aiMemories.create({ userId, kind: "fact", content: "Drinks rooibos at noon." });
-      const dusk = await aiMemories.create({ userId, kind: "fact", content: "Drinks rooibos at dusk." });
-      await aiMemories.create({ userId: otherUserId, kind: "fact", content: "Drinks rooibos at dawn." });
+      const owner = await memoryOwnerForStoring({ agentId: null, userId });
+      const other = await memoryOwnerForStoring({ agentId: null, userId: otherUserId });
+      const noon = await aiMemories.create({ ...owner, kind: "fact", content: "Drinks rooibos at noon." });
+      const dusk = await aiMemories.create({ ...owner, kind: "fact", content: "Drinks rooibos at dusk." });
+      await aiMemories.create({ ...other, kind: "fact", content: "Drinks rooibos at dawn." });
       await sql`UPDATE ai.memories SET updated_at = '2026-01-01T00:00:00Z' WHERE user_id IN (${userId}::uuid, ${otherUserId}::uuid)`;
 
       const first = await ids("q=rooibos&limit=1&offset=0");

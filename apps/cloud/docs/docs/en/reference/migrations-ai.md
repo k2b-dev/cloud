@@ -5,7 +5,7 @@ section: Reference
 order: 1254
 description: Apply the ai and code migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # AI and Code migrations
@@ -215,7 +215,7 @@ Drafts that already name files keep them, and these files stay in the chat.
 ## Tables for agents
 
 Core creates the tables of agents when it starts. Every person gets a personal agent
-called Gustav. Nothing uses the agent yet, and people notice nothing.
+called Gustav. So far, it only [keeps what it learns](#what-an-agent-learns).
 
 | Table in the schema `ai` | What it holds |
 | --- | --- |
@@ -355,6 +355,7 @@ log names the step.
 | --- | --- |
 | `default agents` | Gives a default agent called Gustav to every person who has no agent and has old data |
 | `message drafts` | Makes the text in the input of each chat the draft of the person to whom the chat belongs. See [The draft belongs to a chat and a person](#the-draft-belongs-to-a-chat-and-a-person) |
+| `memories` | Gives every memory with its earlier versions, every learning run and every observation without an agent to the default agent of its person |
 
 Old data is a chat, also an archived one, a wake-up, something that Gustav has learned, a
 learning run, or Code that the person owns. People who are locked or have expired get an
@@ -370,6 +371,50 @@ JOIN auth.users person ON person.id = agent.owner_user_id
 JOIN auth.service_accounts account ON account.id = agent.account_id
 ORDER BY person.uid, agent.name;
 ```
+
+## What an agent learns
+
+**Breaking:** What an agent learns belongs to the agent and the person. Before, it belonged to the person
+alone. [Files, Skills, and personalization](/en/docs/ai/files-skills-and-personalization#to-which-agent-an-entry-belongs)
+says for which agent a chat counts. Every person keeps all memories, and they stand at their Gustav.
+
+### Change your code that uses memories
+
+| Changed | What to do |
+| --- | --- |
+| `list`, `create`, `get`, `getByShortId`, `update`, `updateByShortId`, `delete`, `deleteByShortId`, `supersede`, `wasDeleted`, `selectHot` and `applyBackgroundProposal` of `aiMemories` in `@k2b/cloud/ai` | Pass `{ agentId, userId }` where you passed the id of the person. In Core, `ensureDefaultAgent({ userId })` returns the default agent of a person and creates it if it is missing |
+| `aiMemories.listFromConversation(userId, conversationId)` | `aiMemories.listFromConversation(conversationId)`. The chat says whose memories these are |
+| `start` and `list` of `aiMemoryLearningRuns` | Pass `agentId`, too |
+| `AiMemory` has the new field `agentId` | Add it where you build such an entry yourself, for example in a test |
+| `createCloudAiMemoryTool()` finds the agent and the person through the chat | Run the tool with `conversationId` in its context. Without it, the tool answers that the chat has no memories |
+| `listCandidates` and `listWorkflowPatterns` in the `deps` of `learnAiMemoriesFromPrivateChats()` | Return `agentId` with each turn and each pattern. At a turn it is `null` while the person has no agent |
+| `decide` in the same `deps` | Its type now names only `userId`, `conversationId` and `turnId` of the turn. Do not rely on anything else |
+| `GET /api/ai/memories` | Each entry has `agent` with `id` and `name`. The list holds what the default agent knows |
+| `GET /api/ai/memory-learning-runs`, `GET` and `PUT /api/ai/prefs` | The answer has `agent`, or `null` while the person has none |
+| `GET /api/ai/prefs/system-prompt` | The prompt holds what the default agent knows, as a new chat gets it |
+| `cld assistant personalization` | `list` has the column `agent`, and `status` and `configure` name the agent |
+
+### How memories are stored
+
+`ai.memories`, `ai.memory_learning_runs` and `ai.memory_workflow_evidence` get the column `agent_id`. A row
+ends with its agent and with its person. From the first start of the new Core on, the database refuses a
+new row without an agent, in every installation. The [conversion](#the-conversion-of-old-data) gives the
+older rows their agent, so an installation without old data needs nothing else.
+
+The same text can now stand at two agents of a person. So the unique index `uniq_ai_memories_agent_content_active` over
+agent, person and text replaces `idx_ai_memories_user_content_active`.
+
+Only Core uses the new table `ai.memory_learning_bookings`. It holds what each learning run cost a person, with the
+time and without any content. The monthly budget counts these bookings and the recorded use of the decision
+model, because a turn that it turns down has no learning run. A deleted chat or agent gives nothing back.
+For the learning runs of the current month, Core adds the bookings when it starts.
+
+If you start an older Core by mistake, it cannot store a new memory or a learning run and shows an
+error for that. It does not start at all if the same text stands at two agents of a person. An older
+Core that runs can still mark finished turns and observations as reviewed, because it looks at the
+person alone. The new Core then skips these turns when it looks at single turns, and these observations
+when it looks for recurring patterns. The older Core changes no stored memory by itself, and the next
+start of the new Core goes on as before.
 
 ## Code downloads come from the checker, not the route's name
 

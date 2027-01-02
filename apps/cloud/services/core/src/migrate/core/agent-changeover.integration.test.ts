@@ -159,6 +159,7 @@ databaseSuite()("the one conversion of old data to agents", () => {
     expect(await logged(() => migrate())).toEqual([
       "  ✓ agents: default agents, created 0",
       "  ✓ agents: message drafts, drafts 0, of them empty 0, of service accounts, not converted 0, without a person, not converted 0, unreadable, now empty 0",
+      "  ✓ agents: memories, entries 0, runs 0, observations 0",
     ]);
     expect(await mark()).toHaveLength(1);
   });

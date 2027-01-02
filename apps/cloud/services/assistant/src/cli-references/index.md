@@ -440,7 +440,7 @@ Assistant chat.
 
 ## Personalization
 
-Personalization stores separate facts and preferences for the current user. Manually added entries start pinned. Use the short memory IDs returned by `list` for updates, pinning, and forgetting:
+Personalization stores separate facts and preferences for the current user. They belong to one agent: these commands show and change what the user's default agent knows, and `list` and `status` name it. Another agent of the user has entries of its own. Manually added entries start pinned. Use the short memory IDs returned by `list` for updates, pinning, and forgetting:
 
 ```bash
 cld assistant personalization list
@@ -454,7 +454,7 @@ cld assistant personalization forget <memory-id> --yes
 
 `--content` also accepts `--content-file` and `--stdin`. Forgetting an entry requires `--yes`.
 
-Personalization use and learning from chats are separate settings. Learning is on for users who have not chosen; a setting stored before learning became the default stays as it was, and `--learning` stores a new choice. Learning considers turns from the user's own chats that finish while it is on, and only genuine user-authored text, not attached Cloud resources, files, tool results, scheduled prompts, Code-started prompts, inter-chat deliveries, or Assistant output. It keeps only information about the user, never facts about other people. It skips sensitive categories such as health, religion, or political views unless the user explicitly asks to remember exactly that. Archived and deleted chats are excluded; after a chat is restored, learning considers only turns that finish later.
+Personalization use and learning from chats are separate settings. Both count for all agents of the user. Learning is on for users who have not chosen; a setting stored before learning became the default stays as it was, and `--learning` stores a new choice. Learning considers turns from the user's own chats that finish while it is on, and only genuine user-authored text, not attached Cloud resources, files, tool results, scheduled prompts, Code-started prompts, inter-chat deliveries, or Assistant output. It keeps only information about the user, never facts about other people. It skips sensitive categories such as health, religion, or political views unless the user explicitly asks to remember exactly that. Archived and deleted chats are excluded; after a chat is restored, learning considers only turns that finish later.
 
 ```bash
 cld assistant personalization status

@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Coordinate deployment upgrades
@@ -366,9 +366,14 @@ GRANT SELECT (conversation_id, size) ON ai.message_draft_files TO assistant_role
 All three tables are new:
 
 - **`ai.agents`** holds the [agents](/en/docs/reference/migrations-ai#tables-for-agents) of all
-  people. The Assistant looks there whether a person has an agent, and asks Core for one if not.
-  Without the grant, people without an agent never get one, and the log of the Assistant says "The
-  Assistant could not find or create the agent of a person."
+  people. The Assistant needs it twice:
+  - When it answers, it asks for which agent and which person the chat stands, because every agent
+    [remembers for itself](/en/docs/ai/files-skills-and-personalization#to-which-agent-an-entry-belongs).
+    Without the grant, the answer fails.
+  - When somebody opens the Assistant, it looks whether they have an agent, and asks Core for one if
+    not. Without the grant, opening the Assistant gives nobody an agent, and its log says "The
+    Assistant could not find or create the agent of a person." Core then creates it only with their
+    next message, or with the first memory that it stores for them.
 - **`ai.agent_access`** says who may use each shared agent. The Assistant needs it together with
   `ai.agents` to ask whether somebody may use a chat, also if the chat has no agent. Without one of
   these two grants, a chat with messages does not open, the reminders of a chat are missing, and an

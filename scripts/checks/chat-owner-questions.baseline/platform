@@ -1,4 +1,4 @@
-total | 105
+total | 83
 # Places in packages/cloud that still connect a chat with a person themselves (#7320): <file> | <count>.
 # The numbers only go down; the rule never raises one or adds an entry.
 # `bun scripts/check.ts chat-owner-questions --fix` lowers or removes entries whose places are gone.
@@ -13,17 +13,13 @@ packages/cloud/src/ai/files-store.ts | 6
 packages/cloud/src/ai/map-execution.ts | 1
 packages/cloud/src/ai/map-routes.ts | 3
 packages/cloud/src/ai/map-tool.ts | 4
-packages/cloud/src/ai/memories.ts | 5
-packages/cloud/src/ai/memory-learning-runs.ts | 3
-packages/cloud/src/ai/memory-learning.ts | 7
-packages/cloud/src/ai/memory-workflow-evidence.ts | 6
 packages/cloud/src/ai/message-queue.ts | 5
 packages/cloud/src/ai/open-questions.ts | 1
 packages/cloud/src/ai/place-assistant.ts | 2
 packages/cloud/src/ai/public-projection.ts | 2
 packages/cloud/src/ai/recent-resources.ts | 1
 packages/cloud/src/ai/routes.ts | 14
-packages/cloud/src/ai/store.ts | 22
+packages/cloud/src/ai/store.ts | 21
 packages/cloud/src/ai/turn-guidance.ts | 4
 packages/cloud/src/api/app-approval-actions.ts | 1
 packages/cloud/src/api/approvals.ts | 2

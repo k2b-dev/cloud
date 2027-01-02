@@ -1,4 +1,12 @@
-import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
+import type {
+  AiApprovalPreferenceView,
+  AiMemoryKind,
+  AiMemoryView,
+  AiPeopleModels,
+  AiSkill,
+  AiSkillSummary,
+  AiUserPrefsView,
+} from "@k2b/cloud/ai";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { files as browserFiles } from "@k2b/stdlib/browser";
 import { query as solidQuery } from "@k2b/stdlib/solid";
@@ -42,7 +50,7 @@ const MEMORY_MAX_CHARS = 500;
 export type OpenAiApiAccess = { baseUrl: string; models: AiPeopleModels["options"] };
 /** What Gustav's settings page shows first: the person's settings and, when it is on, the OpenAI-compatible API. */
 export type AssistantPrefsSeed = {
-  prefs: AiUserPrefs;
+  prefs: AiUserPrefsView;
   /** `null` while the operator offers no API access; `undefined` when that could not be read. */
   access?: OpenAiApiAccess | null;
   /** The list behind the Skills count, shared by every settings tab. */
@@ -563,7 +571,7 @@ type EditableMemoryKind = Exclude<AiMemoryKind, "workflow">;
 type MemoryDraft = { kind: EditableMemoryKind; content: string };
 
 /** A personalization entry to add (with its kind) or to change (its words), as a v2 dialog. */
-const openMemoryDialog = (locale: string, memory?: AiMemory): Promise<MemoryDraft | undefined> =>
+const openMemoryDialog = (locale: string, memory?: AiMemoryView): Promise<MemoryDraft | undefined> =>
   new Promise((resolve) => {
     const host = document.createElement("div");
     host.className = "k2-ui";
@@ -585,7 +593,7 @@ const openMemoryDialog = (locale: string, memory?: AiMemory): Promise<MemoryDraf
     );
   });
 
-function MemoryDialog(props: { memory?: AiMemory; close: (value?: MemoryDraft) => void }) {
+function MemoryDialog(props: { memory?: AiMemoryView; close: (value?: MemoryDraft) => void }) {
   const text = useAssistantText();
   const [kind, setKind] = createSignal<EditableMemoryKind>(props.memory?.kind === "preference" ? "preference" : "fact");
   const [content, setContent] = createSignal(props.memory?.content ?? "");
@@ -653,7 +661,7 @@ export const createPersonalization = () => {
   const [query, setQuery] = createSignal("");
   const limit = 50;
   let loadsNext = false;
-  const memories = solidQuery.createInfinite<string, { q: string; rows: AiMemory[]; next?: number }, number>({
+  const memories = solidQuery.createInfinite<string, { q: string; rows: AiMemoryView[]; next?: number }, number>({
     source: () => query().trim(),
     loadPage: async (q, { cursor = 0, abortSignal, cause }) => {
       loadsNext = cause.type === "load-more";
@@ -684,7 +692,7 @@ export const createPersonalization = () => {
   };
   // Keep the previous rows while the next search is in flight, then replace them together. A failed search or re-read
   // has no rows to show: the previous ones answer another question.
-  const items = createMemo<AiMemory[] | undefined>((previous) => {
+  const items = createMemo<AiMemoryView[] | undefined>((previous) => {
     const pages = memories.pages();
     if (memories.error() && !loadsNext) return undefined;
     if (!pages.length) return previous;
@@ -701,7 +709,7 @@ export const createPersonalization = () => {
       text("Failed to add personalization"),
     );
   };
-  const editMemory = async (memory: AiMemory) => {
+  const editMemory = async (memory: AiMemoryView) => {
     if (busyId()) return;
     const value = await openMemoryDialog(locale(), memory);
     if (!value || busyId()) return;
@@ -712,14 +720,14 @@ export const createPersonalization = () => {
       text("Failed to update personalization"),
     );
   };
-  const togglePinned = (memory: AiMemory) =>
+  const togglePinned = (memory: AiMemoryView) =>
     change(
       memory.id,
       () => assistantApi.updateMemory(memory.id, { priority: memory.priority === "pinned" ? "normal" : "pinned" }),
       text(memory.priority === "pinned" ? "Personalization unpinned" : "Personalization pinned"),
       text("Failed to update personalization"),
     );
-  const removeMemory = async (memory: AiMemory) => {
+  const removeMemory = async (memory: AiMemoryView) => {
     const agreed = await confirm({
       title: copy().deleteNamed({ name: memory.content }),
       confirm: text("Delete personalization"),

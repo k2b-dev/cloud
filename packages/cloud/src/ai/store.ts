@@ -20,6 +20,7 @@ import { assertInteractiveChatTurn } from "./retired-routines";
 
 export { AI_TOOL_CHECK_STALE_MS };
 
+import { chatMemoryOwnerSql } from "./agents/chat-memory-owner";
 import { AI_WEBSITE_APPROVAL_TOOL } from "./approvals";
 import { projectSettledAiToolChecks } from "./capability-result";
 import {
@@ -3692,13 +3693,15 @@ export const aiConversations: AiConversationService = {
         WHERE id = ${input.turnId}
       `;
       if (input.status === "completed") {
-        // Learning considers only turns that finish while it is on for the chat
-        // owner; turning it on later does not reach back to this turn.
+        // Learning considers only turns that finish while it is on for the person of
+        // the chat; turning it on later does not reach back to this turn. A chat
+        // without such a person is never learned from, so there is nothing to note.
         await tx`
           UPDATE ai.turns turn
           SET memory_learned_at = turn.completed_at
           FROM ai.conversations conversation
-          LEFT JOIN ai.user_prefs prefs ON prefs.user_id = conversation.created_by_user_id
+          JOIN LATERAL ${chatMemoryOwnerSql("conversation")} owner ON true
+          LEFT JOIN ai.user_prefs prefs ON prefs.user_id = owner.user_id
           WHERE turn.id = ${input.turnId}
             AND conversation.id = turn.conversation_id
             AND NOT COALESCE(prefs.memory_learning_enabled, ${AI_MEMORY_LEARNING_DEFAULT_ENABLED})

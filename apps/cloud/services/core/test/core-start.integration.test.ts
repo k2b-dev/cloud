@@ -78,6 +78,8 @@ suiteFor(
 
   /** The texts of `releaseDatabase`, each with the version and the time that it had at the chat. */
   const DRAFTS = ["3 Quote for linen t", "5 Which table fits? t"];
+  /** What was learned in `releaseDatabase`, each with the agent who knows it. */
+  const learnedBy = (agent: string) => ["entry", "forgotten entry", "run"].map((kind) => `${agent}: ${kind}`);
 
   /** What each of them says about the conversion of the service accounts. */
   const conversionLines = (cores: { log: string[] }[]) =>
@@ -117,7 +119,8 @@ suiteFor(
 
   /**
    * A database as the newest release leaves it, with one person who has three keys at the shared account and a text in the
-   * input of two chats. One of the texts is stored as JSON in a string.
+   * input of two chats. One of the texts is stored as JSON in a string. In the first chat Cloud also learned something about
+   * the person.
    */
   const releaseDatabase = async () => {
     const database = await useMigratedDatabase("core_start_release");
@@ -132,27 +135,68 @@ suiteFor(
     await sql`INSERT INTO ai.conversations(short_id, title, created_by_user_id, draft_content, draft_revision, draft_updated_at) VALUES
       ('Example1', 'Example', ${person}::uuid, '[{"type":"text","text":"Quote for linen"}]', 3, '2026-05-04T10:20:30Z'),
       ('Example2', 'Example', ${person}::uuid, to_jsonb('[{"type":"text","text":"Which table fits?"}]'::text), 5, '2026-05-04T10:20:30Z')`;
+    await sql`INSERT INTO ai.memories(short_id, user_id, kind, content, source, source_conversation_id, deleted_at)
+      SELECT entry.short_id, ${person}::uuid, 'fact', entry.content, 'background', chat.id, entry.deleted_at
+      FROM ai.conversations chat, (VALUES ('Entry1', 'entry', NULL), ('Entry2', 'forgotten entry', '2026-05-04T10:20:30Z'::timestamptz))
+        AS entry(short_id, content, deleted_at) WHERE chat.short_id = 'Example1'`;
+    await sql`INSERT INTO ai.memory_learning_runs(short_id, user_id, conversation_id, conversation_title)
+      SELECT 'Run1', ${person}::uuid, id, 'run' FROM ai.conversations WHERE short_id = 'Example1'`;
     const state = async () => {
-      const [row] = await sql<{ accounts: number; unlimited: number; created: number; drafts: string[] }[]>`SELECT
+      const [row] = await sql<{ accounts: number; unlimited: number; created: number; drafts: string[]; learned: string[] }[]>`SELECT
         ARRAY(SELECT concat_ws(' ', draft.revision, draft.content->0->>'text', draft.updated_at = '2026-05-04T10:20:30Z') FROM ai.message_drafts draft
           WHERE draft.user_id = ${person}::uuid ORDER BY 1) AS drafts,
+        ARRAY(SELECT concat(COALESCE(agent.name, 'nobody'), ': ', learned.what) FROM (
+            SELECT agent_id, content AS what FROM ai.memories WHERE user_id = ${person}::uuid
+            UNION ALL SELECT agent_id, conversation_title FROM ai.memory_learning_runs WHERE user_id = ${person}::uuid
+          ) learned LEFT JOIN ai.agents agent ON agent.id = learned.agent_id AND agent.owner_user_id = ${person}::uuid ORDER BY 1) AS learned,
         (SELECT count(*)::int FROM auth.service_accounts WHERE delegated_user_id = ${person}::uuid) AS accounts,
         (SELECT count(*)::int FROM auth.service_account_credentials WHERE scopes IS NULL) AS unlimited,
         (SELECT count(*)::int FROM audit.events WHERE action = 'service_account.create' AND metadata->>'changeover' = 'true') AS created`;
       return { ...row };
     };
-    return { url: database.url, state };
+    /** Every row that the conversion to agents writes, with the transaction that wrote it last. */
+    const written = async () =>
+      (
+        await sql<{ row: string }[]>`SELECT concat('draft ', draft.xmin, draft) AS row FROM ai.message_drafts draft
+          UNION ALL SELECT concat('entry ', entry.xmin, entry) FROM ai.memories entry
+          UNION ALL SELECT concat('run ', run.xmin, run) FROM ai.memory_learning_runs run
+          UNION ALL SELECT concat('agent ', agent.xmin, agent) FROM ai.agents agent ORDER BY 1`
+      ).map(({ row }) => row);
+    return { url: database.url, state, written };
   };
 
   test("a database of the newest release is converted once", async () => {
     const { url, state } = await releaseDatabase();
     const [silent, converting] = conversionLines(await startTogether(url));
-    expect(await state()).toEqual({ accounts: 3, unlimited: 3, created: 2, drafts: DRAFTS });
+    expect(await state()).toEqual({ accounts: 3, unlimited: 3, created: 2, drafts: DRAFTS, learned: learnedBy("Gustav") });
     // The second one, which waited for the first, finds nothing to do.
     expect(silent).toEqual([]);
     expect(converting!.at(0)).toContain("can take several minutes");
     expect(converting!.at(-1)).toContain("done and saved");
   }, 120_000);
+
+  test("the unsent text and the memories of a person both arrive with one start, and the next start changes neither", async () => {
+    const { url, state, written } = await releaseDatabase();
+    const start = async () => {
+      const core = startCore(url, testSyncNamespace("core-start"));
+      cleanup.push(core.end);
+      await core.wait("armed");
+      core.next();
+      await core.wait("ready");
+      core.next();
+      expect(await core.child.exited).toBe(0);
+      return core.log.filter((line) => line.includes("✓ agents: "));
+    };
+    const lines = await start();
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain("message drafts, drafts 2,");
+    expect(lines[2]).toContain("memories, entries 2, runs 1, observations 0");
+    expect(await state()).toMatchObject({ drafts: DRAFTS, learned: learnedBy("Gustav") });
+    const before = await written();
+    expect(before).toHaveLength(6);
+    expect(await start()).toEqual([]);
+    expect(await written()).toEqual(before);
+  }, 180_000);
 
   // Docker and Compose see a failed setup only when the process ends.
   test("a Core whose conversion fails ends its process, and says at which step without a value from the database", async () => {
@@ -173,7 +217,7 @@ suiteFor(
     });
     expect(core.log.join("\n")).not.toContain("refused");
     expect(core.log.join("\n")).not.toMatch(/Key [123]\b/);
-    expect(await state()).toEqual({ accounts: 1, unlimited: 0, created: 0, drafts: [] });
+    expect(await state()).toEqual({ accounts: 1, unlimited: 0, created: 0, drafts: [], learned: learnedBy("nobody") });
   }, 120_000);
 
   test("a Core that is killed in the middle of the conversion changes nothing, and the next start converts", async () => {
@@ -205,11 +249,11 @@ suiteFor(
     expect(killed.at("setup-end")).toBeUndefined();
     // Postgres notices the lost connection and takes the transaction back; this lock waits for that.
     await sql.begin((tx) => tx`LOCK TABLE auth.service_accounts IN ACCESS EXCLUSIVE MODE`.simple());
-    expect(await state()).toEqual({ accounts: 1, unlimited: 0, created: 0, drafts: [] });
+    expect(await state()).toEqual({ accounts: 1, unlimited: 0, created: 0, drafts: [], learned: learnedBy("nobody") });
     expect(await sql`SELECT 1 FROM auth.service_account_changeover`).toHaveLength(0);
 
     await sql`DROP FUNCTION public.hold_changeover() CASCADE`.simple();
     await startTogether(url);
-    expect(await state()).toEqual({ accounts: 3, unlimited: 3, created: 2, drafts: DRAFTS });
+    expect(await state()).toEqual({ accounts: 3, unlimited: 3, created: 2, drafts: DRAFTS, learned: learnedBy("Gustav") });
   }, 180_000);
 });

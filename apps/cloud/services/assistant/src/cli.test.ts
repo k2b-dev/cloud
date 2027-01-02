@@ -485,6 +485,7 @@ describe("assistant CLI", () => {
   test("lists and searches personalization with stable JSON output", async () => {
     const memory = {
       id: "11111111-1111-4111-8111-111111111111",
+      agent: { id: "aGent1", name: "Merle" },
       userId: "22222222-2222-4222-8222-222222222222",
       kind: "preference",
       content: "Answer in concise German",
@@ -510,6 +511,15 @@ describe("assistant CLI", () => {
     expect(await assistantCli.run(ctx)).toBeUndefined();
     expect(requests).toEqual(["/api/ai/memories?q=German&limit=5"]);
     expect(JSON.parse(stdout.join(""))).toEqual([memory]);
+
+    // The table says to which agent an entry belongs.
+    const table = createContext(["personalization", "list"], async () => json([memory]));
+    let rows: Record<string, unknown>[] = [];
+    table.ctx.table = (printed) => {
+      rows = printed;
+    };
+    expect(await assistantCli.run(table.ctx)).toBeUndefined();
+    expect(rows).toMatchObject([{ agent: "Merle", content: "Answer in concise German" }]);
   });
 
   test("adds and updates personalization through input flags", async () => {
@@ -520,6 +530,8 @@ describe("assistant CLI", () => {
       requests.push({ path: String(path), method: init?.method ?? "GET", body });
       return json({
         id,
+        shortId: "mEm123",
+        agent: { id: "aGent1", name: "Merle" },
         kind: body && typeof body === "object" && "kind" in body ? body.kind : "preference",
         content: body && typeof body === "object" && "content" in body ? body.content : "Answer in German",
         priority: "pinned",
@@ -536,6 +548,7 @@ describe("assistant CLI", () => {
     const add = createContext(["personalization", "add", "preference"], fetcher);
     add.ctx.flags.content = "Answer in German";
     expect(await assistantCli.run(add.ctx)).toBeUndefined();
+    expect(add.stdout.join("").trim()).toBe("mEm123\tAnswer in German\tMerle");
 
     const update = createContext(["personalization", "update", id], fetcher);
     update.ctx.flags.kind = "fact";
@@ -586,6 +599,7 @@ describe("assistant CLI", () => {
       const body = init?.body ? JSON.parse(String(init.body)) : null;
       requests.push({ method: init?.method ?? "GET", body });
       return json({
+        agent: { id: "aGent1", name: "Merle" },
         userId: "22222222-2222-4222-8222-222222222222",
         memoryEnabled: body && typeof body === "object" && "memoryEnabled" in body ? body.memoryEnabled : true,
         memoryLearningEnabled: body && typeof body === "object" && "memoryLearningEnabled" in body ? body.memoryLearningEnabled : false,
@@ -597,6 +611,7 @@ describe("assistant CLI", () => {
     const status = createContext(["personalization", "status"], fetcher, "json");
     expect(await assistantCli.run(status.ctx)).toBeUndefined();
     expect(JSON.parse(status.stdout.join(""))).toEqual({
+      agent: { id: "aGent1", name: "Merle" },
       memoryEnabled: true,
       memoryLearningEnabled: false,
       about: { name: "", role: "", answerStyle: null },
@@ -607,6 +622,7 @@ describe("assistant CLI", () => {
     configure.ctx.flags.learning = "on";
     expect(await assistantCli.run(configure.ctx)).toBeUndefined();
     expect(JSON.parse(configure.stdout.join(""))).toEqual({
+      agent: { id: "aGent1", name: "Merle" },
       memoryEnabled: false,
       memoryLearningEnabled: true,
       about: { name: "", role: "", answerStyle: null },
@@ -625,6 +641,8 @@ describe("assistant CLI", () => {
       requests.push(body);
       if (body?.about) about = { ...about, ...body.about };
       return json({
+        // Nobody has an agent before the first use.
+        agent: null,
         userId: "22222222-2222-4222-8222-222222222222",
         memoryEnabled: true,
         memoryLearningEnabled: true,
@@ -636,6 +654,7 @@ describe("assistant CLI", () => {
     const status = createContext(["personalization", "status"], fetcher);
     expect(await assistantCli.run(status.ctx)).toBeUndefined();
     const shown = status.stdout.join("");
+    expect(shown).toContain("Agent\t-");
     expect(shown).toContain("Name\tMira");
     expect(shown).toContain("Role\tRuns the books for two shops");
     expect(shown).toContain("Answer style\tdetailed");

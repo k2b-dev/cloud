@@ -870,6 +870,52 @@ suiteFor(
         expect(await sql`SELECT 1 FROM ai.message_draft_files WHERE user_id = ${person}::uuid`).toHaveLength(0);
       });
 
+  // The first message of somebody without an agent creates it (#7540), and for that it holds the person for a moment.
+  for (const place of ["person", "chat"] as const)
+    for (const first of ["message", "removal"] as const)
+      test(`a person without an agent is removed while they send a file, both meet at the ${place}, the ${first} first: neither blocks the other`, async () => {
+        const person = await agents.addPerson("Example leaving");
+        sessions.set(person, await createTestSession(person));
+        const chat = await newChat(person);
+        const { revision } = await writeDraft(chat.id, person, [words("Pay this"), await attach(chat.id, person, "invoice.pdf", "1")]);
+        const hasAgent = async () => (await sql`SELECT 1 FROM ai.agents WHERE owner_user_id = ${person}::uuid`).length > 0;
+        expect(await hasAgent()).toBe(false);
+        let agentAtRemoval: boolean | undefined;
+        const actions = {
+          message: async () =>
+            (await ask("POST", `/${chat.shortId}/turns`, { key: crypto.randomUUID(), draftRevision: revision }, person)).status,
+          removal: async () => {
+            agentAtRemoval = await hasAgent();
+            return sql.begin(async (tx) => {
+              await tx`SELECT 1 FROM auth.users WHERE id = ${person}::uuid FOR NO KEY UPDATE`;
+              await deletePerson(tx, person);
+              return 0;
+            });
+          },
+        };
+        const [won, second] = await inLockOrder(
+          (holder) =>
+            place === "person"
+              ? holder`SELECT 1 FROM auth.users WHERE id = ${person}::uuid FOR NO KEY UPDATE`
+              : holder`SELECT 1 FROM ai.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`,
+          [actions[first], actions[first === "message" ? "removal" : "message"]],
+        );
+        const sent = first === "message" ? won : second;
+        // The agent comes before the message has its chat: a message that waits for the person has none yet.
+        expect(agentAtRemoval).toBe(first === "message" && place === "chat");
+        if (first === "removal") expect(sent).toBe(404);
+        // After the agent, the removal may reach the chat before the message does.
+        else if (place === "person") expect([201, 404]).toContain(sent!);
+        else expect(sent).toBe(201);
+        for (const [left, rows] of Object.entries({
+          person: await sql`SELECT 1 FROM auth.users WHERE id = ${person}::uuid`,
+          agent: await sql`SELECT 1 FROM ai.agents WHERE owner_user_id = ${person}::uuid`,
+          account: await sql`SELECT 1 FROM auth.service_accounts WHERE owned_by_user_id = ${person}::uuid`,
+          files: await sql`SELECT 1 FROM ai.message_draft_files WHERE user_id = ${person}::uuid`,
+        }))
+          expect(rows, left).toHaveLength(0);
+      });
+
   test("everything that touches the files at the same moment comes to an end, in both orders", async () => {
     type Scene = { chat: AiConversation; person: string; parts: AiDraftContentPart[]; revision: number; queued: string };
     const scene = async (): Promise<Scene> => {
