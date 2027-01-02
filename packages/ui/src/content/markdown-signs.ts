@@ -8,6 +8,9 @@ const ruleStart = (line: string): number => {
   return start;
 };
 
+const beginning = (text: string, end: number): RegExpExecArray | null =>
+  end ? Object.assign([text.slice(0, end)] as [string], { index: 0, input: text }) : null;
+
 /** The signs that start a line: the first one, and those behind it up to `limit`. */
 class Signs extends RegExp {
   private known = "";
@@ -33,8 +36,7 @@ class Signs extends RegExp {
     return end;
   }
   override exec(line: string): RegExpExecArray | null {
-    const end = this.end(line);
-    return end ? Object.assign([line.slice(0, end)] as [string], { index: 0, input: line }) : null;
+    return beginning(line, this.end(line));
   }
   /** marked only takes the signs away. */
   override [Symbol.replace](line: string): string {
@@ -54,12 +56,35 @@ class HorizontalRule extends RegExp {
   }
 }
 
+/** Reads a quote line by line, with the same result as the rule of `marked`. */
+class QuoteRule extends RegExp {
+  private readonly first: RegExp;
+  private readonly next: RegExp;
+  constructor({ source }: RegExp) {
+    super("");
+    const end = source.indexOf(")(?: {0,3}> ?");
+    this.first = new RegExp(source.slice(2, end), "y");
+    this.next = new RegExp(source.slice(end + 4, -2), "y");
+  }
+  override exec(source: string): RegExpExecArray | null {
+    let line = this.first;
+    let end = 0;
+    line.lastIndex = 0;
+    while (line.test(source)) {
+      end = line.lastIndex;
+      line = this.next;
+      line.lastIndex = end;
+    }
+    return beginning(source, end);
+  }
+}
+
 const nestedBlockMarker = new Signs(/ {0,3}(?:(?:[*+-]|\d{1,9}[.)])(?: |$)|> ?)/y, ruleStart);
 const nestedContainerMarkers = new Signs(/ {0,3}(?:(?:[*+-]|\d{1,9}[.)])[ \t]+|>[ \t]?)/y);
-const horizontalRules = new Map<RegExp, RegExp>();
-const horizontalRule = (rule: RegExp): RegExp => {
-  const own = horizontalRules.get(rule) ?? new HorizontalRule(rule);
-  horizontalRules.set(rule, own);
+const ownRules = new Map<RegExp, RegExp>();
+const ownRule = (rule: RegExp, Own: new (rule: RegExp) => RegExp): RegExp => {
+  const own = ownRules.get(rule) ?? new Own(rule);
+  ownRules.set(rule, own);
   return own;
 };
 
@@ -91,10 +116,10 @@ export const readQuote = (tokenizer: Tokenizer, source: string): Tokens.Blockquo
 export const withSigns = (rules: Tokenizer["rules"]): Tokenizer["rules"] => {
   const { block, other } = rules;
   if (other.nestedBlockMarker === nestedBlockMarker) return rules;
-  const hrRegex = (indent: number): RegExp => horizontalRule(other.hrRegex(indent));
+  const hrRegex = (indent: number): RegExp => ownRule(other.hrRegex(indent), HorizontalRule);
   return {
     ...rules,
-    block: { ...block, hr: horizontalRule(block.hr) },
+    block: { ...block, blockquote: ownRule(block.blockquote, QuoteRule), hr: ownRule(block.hr, HorizontalRule) },
     other: { ...other, nestedBlockMarker, nestedContainerMarkers, hrRegex },
   };
 };

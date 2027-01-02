@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Marked } from "marked";
+import { Lexer, Marked } from "marked";
 import { markdownInfoBlocks } from "./markdown-info-blocks";
 import { markdownTokenizer, withSigns } from "./markdown-signs";
 
@@ -26,6 +26,34 @@ test("our own rule for the signs of lists and quotes reads the same text as mark
   }
   const { rules } = own.defaults.tokenizer!;
   expect(withSigns(rules)).toBe(rules);
+});
+
+const QUOTED = "> a|>|> |>b|> - a|> 1.|>     a|> > a|> [!note] a|> ```|> ---|> <div>|   > a|> \ta|>\ta|>\t- a|> \u00a0".split("|");
+const LINES = [
+  ...QUOTED,
+  ..."a|  a|    a|| |\u00a0|- a|- > a|1. a|2.|---|===|```|# a|<br>|<div>|:::".split("|"),
+  "> | a |",
+  "> | - |",
+  "| a |",
+  "| - |",
+];
+
+test("our own rule for a quote reads the same lines as marked", () => {
+  const { gfm, normal, pedantic } = Lexer.rules.block;
+  let seed = 7488;
+  const next = (below: number): number => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % below;
+  };
+  for (const block of [gfm, normal, pedantic]) {
+    const own = withSigns({ ...new Lexer().options.tokenizer!.rules, block }).block.blockquote;
+    for (let count = 0; count < 2000; count++) {
+      const lines = Array.from({ length: next(7) }, () => LINES[next(LINES.length)]);
+      const text = [QUOTED[next(QUOTED.length)], ...lines].join(next(4) ? "\n" : "\r\n") + (next(2) ? "\n" : "");
+      expect(own.exec(text)?.[0], JSON.stringify(text)).toBe(block.blockquote.exec(text)?.[0]);
+    }
+    expect(own.exec("a\n> b")).toBeNull();
+  }
 });
 
 test("a horizontal rule in a quote ends its list item, and the next line is below the list", () => {
