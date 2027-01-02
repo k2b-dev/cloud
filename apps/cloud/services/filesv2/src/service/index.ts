@@ -1310,7 +1310,7 @@ export function createFilesService(
   async function openedFile(payload: NonNullable<ReturnType<typeof verifyEditorToken>>, requestId: string | null) {
     let actor: FilesActor;
     if (payload.mandate) {
-      actor = await currentMandateActor(payload.mandate);
+      actor = await currentMandateActor({ type: payload.machine ? "service_account" : "user", id: payload.userId }, payload.mandate);
     } else if (payload.machine) {
       const account = await serviceAccounts.get({ id: payload.userId });
       if (!account) throw new FilesError("forbidden", 403);

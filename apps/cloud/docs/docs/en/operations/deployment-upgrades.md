@@ -482,7 +482,10 @@ Each table is needed for something else:
   [work in the background](/en/docs/identity/background-mandates). When a service account with all
   rights of its person calls an application in the background, the application now checks the
   mandate itself. Without the grant, it refuses such a call, and its log names the command that is
-  missing. Everybody else works as before. Grant only these columns.
+  missing. Files also needs it for every download or upload link that somebody creates in the
+  background: without it, no such link opens. Everybody else works as before. Grant only these
+  columns, unless the application declares a revision of a capability. Then it
+  [needs more rights](/en/docs/operations/capability-revisions#database-grants).
 - **`auth.ended_resources`** is new and lists the objects that are deleted, so that
   nobody can add a service account or Code to them. It holds only the type and the ID of
   each object. Without the grant, Contacts, Grids, Mail, Notebooks, Pulse, Spaces, Venue

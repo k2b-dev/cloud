@@ -29,14 +29,13 @@ import {
   isOrganizationAccount,
   isOwnAccountOfPerson,
   isServiceAccountOAuthAuthorityCurrent,
-  mandates,
   secrets,
   serviceAccountCredentials,
   serviceAccounts,
   toPgTextArray,
   toPgUuidArray,
 } from "@k2b/cloud/services";
-import { invocationAuthorityFromMandate, resolveInvocationAuthority } from "@k2b/cloud/services/identity";
+import { currentMandateAuthority, resolveInvocationAuthority } from "@k2b/cloud/services/identity";
 import { z } from "zod";
 import type { Binding } from "../data/bases";
 import { machineStorage } from "../data/machine-storage";
@@ -582,17 +581,15 @@ export const linkCredential = (actor: FilesActor): Required<LinkCredential> => {
   };
 };
 /** The caller of such a link as of now: the account, its person and this revision of the mandate all have to be current. */
-export async function currentMandateActor({ mandateId, mandateRevision, workloadRun }: z.infer<typeof LinkMandate>): Promise<FilesActor> {
-  const mandate = await mandates.get(mandateId);
-  const holds =
-    mandate?.state === "active" &&
-    mandate.confirmedAt !== null &&
-    mandate.revision === mandateRevision &&
-    (mandate.expiresAt === null || Date.parse(mandate.expiresAt) > Date.now());
+export async function currentMandateActor(
+  subject: { type: "user" | "service_account"; id: string },
+  { mandateId, mandateRevision, workloadRun }: z.infer<typeof LinkMandate>,
+): Promise<FilesActor> {
+  const caller = await currentMandateAuthority({ subject, mandateId, mandateRevision });
   const authority =
-    holds &&
+    caller &&
     (await resolveInvocationAuthority({
-      ...invocationAuthorityFromMandate({ ...mandate, mandateId, mandateRevision }),
+      ...caller,
       ...(workloadRun ? { workload_run: workloadRun } : {}),
       act: { sub: "app:filesv2" },
       jti: crypto.randomUUID(),
@@ -642,7 +639,7 @@ async function ticketCaller(ticket: Ticket) {
     .parse(stored);
   let actor: FilesActor;
   if (mandate) {
-    actor = await currentMandateActor(mandate);
+    actor = await currentMandateActor({ type: ticket.principal_kind, id: ticket.principal_id }, mandate);
   } else if (ticket.principal_kind === "user") {
     const user = await accounts.users.get({ id: ticket.principal_id });
     if (!user || (user.accountExpires && Date.parse(user.accountExpires) <= Date.now())) throw new FilesError("forbidden", 403);

@@ -241,8 +241,12 @@ async function sendArchive(
     const user = await userById(claims.userId);
     if (!user) throw new FilesError("forbidden", 403);
     let actor = personActor(user);
-    if (claims.mandate) actor = await currentMandateActor(claims.mandate);
-    else if (claims.delegated) {
+    if (claims.mandate) {
+      const subject = claims.delegated
+        ? { type: "service_account" as const, id: claims.delegated.id }
+        : { type: "user" as const, id: user.id };
+      actor = await currentMandateActor(subject, claims.mandate);
+    } else if (claims.delegated) {
       const { id, ...credential } = claims.delegated;
       const serviceAccount = await serviceAccounts.get({ id });
       if (!serviceAccount) throw new FilesError("forbidden", 403);

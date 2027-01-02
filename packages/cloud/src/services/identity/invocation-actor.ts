@@ -29,7 +29,8 @@ import {
   withoutAdminRole,
 } from "../session/user";
 import { hasDatabaseErrorCode } from "../storage-buckets/rows";
-import type { CloudInvocationClaims } from "./invocation-token";
+import { invocationAuthorityFromMandate } from "./invocation-mandate";
+import type { CloudInvocationClaims, InvocationAuthority } from "./invocation-token";
 import { isNestedSourceCurrent, nestedInvocationLeases } from "./nested-invocation";
 
 type ServiceAccountRow = Record<string, unknown> &
@@ -147,6 +148,42 @@ const readMandates = async <T>(read: () => Promise<T[]>): Promise<T[]> => {
     reported = true;
     return [];
   }
+};
+
+/**
+ * Who acts under a mandate that an application stored with a link for `subject`, or `null` if this revision does not count any
+ * more: it has to be active, confirmed and before its end. The subject of a mandate never changes. An application with a
+ * database role of its own may not read which person a mandate belongs to, so the link has to name the subject.
+ */
+export const currentMandateAuthority = async ({
+  subject,
+  mandateId,
+  mandateRevision,
+}: {
+  subject: { type: "user" | "service_account"; id: string };
+  mandateId: string;
+  mandateRevision: number;
+}): Promise<InvocationAuthority | null> => {
+  const accountId = subject.type === "service_account" ? subject.id : null;
+  const [mandate] = await readMandates(
+    () => sql<{ workload_type: string; workload_id: string; person_id: string | null }[]>`
+      SELECT mandate.workload_type, mandate.workload_id, account.owned_by_user_id AS person_id
+      FROM auth.mandates mandate
+      LEFT JOIN auth.service_accounts account ON account.id = mandate.subject_service_account_id AND account.account_access = 'owner'
+      WHERE mandate.id = ${mandateId}::uuid AND mandate.revision = ${mandateRevision} AND mandate.state = 'active'
+        AND mandate.confirmed_at IS NOT NULL AND (mandate.expires_at IS NULL OR mandate.expires_at > clock_timestamp())
+        AND mandate.subject_service_account_id IS NOT DISTINCT FROM ${accountId}::uuid`,
+  );
+  return mandate
+    ? invocationAuthorityFromMandate({
+        subject,
+        personId: mandate.person_id,
+        mandateId,
+        mandateRevision,
+        workloadType: mandate.workload_type,
+        workloadId: mandate.workload_id,
+      })
+    : null;
 };
 
 export const resolveInvocationAuthority = async (
