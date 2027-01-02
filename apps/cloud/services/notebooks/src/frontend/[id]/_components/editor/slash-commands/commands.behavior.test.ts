@@ -16,9 +16,13 @@ const { slashCommands } = await import("./commands");
 loading.cleanup();
 
 const entriesIn = (locale: string) => insertEntries({ notebookId: "Book01", notebookName: "Plans", locale, openTablePicker: () => {} });
-/** Every entry, those of the second step too. */
+/** Every entry, those of the second step too, and what opens that step as an entry like the others. */
 const all = (entries: readonly SlashEntry[]): SlashAction[] =>
-  entries.flatMap((entry) => ("items" in entry ? [{ ...entry, run: () => {} }, ...entry.items] : [entry]));
+  entries.flatMap((entry) => {
+    if (!("items" in entry)) return [entry];
+    const { items, backLabel: _, ...step } = entry;
+    return [{ ...step, run: () => {} }, ...items];
+  });
 const find = (entries: SlashAction[], typed: string) => {
   const doc = `/${typed}`;
   const state = EditorState.create({ doc, selection: { anchor: doc.length } });

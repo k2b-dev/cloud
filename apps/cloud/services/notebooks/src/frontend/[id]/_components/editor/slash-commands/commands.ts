@@ -203,6 +203,7 @@ export const slashCommands: (SlashCommand | SlashCommandStep)[] = [
       "media",
       "ref-file",
       "reference",
+      "referencefile",
       "referenzieren",
       "datei",
       "bild",
