@@ -854,6 +854,11 @@ describe("own service accounts in the access dialog", () => {
       await dialog.getByRole("button", { name: /^as View/ }).click();
       await tab.getByRole("menuitemradio", { name: /^Manage/ }).click();
       await offer(dialog).getByText("+ as Edit").first().waitFor();
+      // and a screen reader says it with the button
+      const described = await offer(dialog)
+        .getByRole("button", { name: /Gießplan/ })
+        .evaluate((button) => document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent);
+      expect(described).toBe("+ as Edit");
       await offer(dialog)
         .getByRole("button", { name: /Gießplan/ })
         .click();

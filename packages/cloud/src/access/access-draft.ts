@@ -279,21 +279,23 @@ const strength: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, 
 
 /**
  * Saving order: new grants first, then whatever widens access (raised levels and removed denials), then lowered
- * levels, removals last, so a handover of Manage gives the new manager Manage before the old one steps down and the
- * resource never passes through no manager.
+ * levels, then removals, so a handover of Manage gives the new manager Manage before the old one steps down and the
+ * resource never passes through no manager. The accounts of persons come last: such a grant counts only while the entry
+ * counts through which its person manages here, and the same save can lower or remove that entry. They never manage, so
+ * no handover waits for them.
  */
-export const saveOrder = (changes: readonly DraftChange[]): DraftChange[] => [...changes].sort((a, b) => saveRank(a) - saveRank(b));
-
-const saveRank = (change: DraftChange) =>
-  change.kind === "add" || change.kind === "renew"
-    ? 0
-    : change.kind === "remove"
-      ? change.from.permission === "none"
-        ? 1
-        : 3
-      : strength[change.to.permission] > strength[change.from.permission]
-        ? 1
-        : 2;
+const SAVE_ORDER = ["grant", "widen", "lower", "remove", "grant-own"] as const;
+const saveStep = (change: DraftChange): (typeof SAVE_ORDER)[number] => {
+  if (change.kind === "add" || change.kind === "renew")
+    return change.row.display.serviceAccountOwnerName === undefined ? "grant" : "grant-own";
+  if (change.kind === "remove") return change.from.permission === "none" ? "widen" : "remove";
+  return strength[change.to.permission] > strength[change.from.permission] ? "widen" : "lower";
+};
+export const saveOrder = (changes: readonly DraftChange[]): DraftChange[] =>
+  [...changes].sort((a, b) => SAVE_ORDER.indexOf(saveStep(a)) - SAVE_ORDER.indexOf(saveStep(b)));
 
 /** Whether a change may take access away: every one that does not widen it, such as another scope at the same level. */
-export const takesAccess = (change: DraftChange): boolean => saveRank(change) > 1;
+export const takesAccess = (change: DraftChange): boolean => ["lower", "remove"].includes(saveStep(change));
+
+/** Whether a refusal of this change keeps the ones back that take access away. An own account goes after them. */
+export const holdsBack = (change: DraftChange): boolean => ["grant", "widen"].includes(saveStep(change));

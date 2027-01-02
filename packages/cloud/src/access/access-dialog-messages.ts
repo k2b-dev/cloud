@@ -48,6 +48,8 @@ export const accessDialogMessages = i18n.define({
       newOwnAccount: "New service account",
       newOwnAccountFailed: "The form could not be loaded",
       createdWithoutAccess: ({ name }: { name: string }) => `“${name}” is one of your service accounts now, but it has no access here.`,
+      createdAccessUnknown: ({ name }: { name: string }) =>
+        `“${name}” is one of your service accounts now. It is not certain whether it has access here. Reload the page and look in this list.`,
       noOwnAccounts: "You have no service account that you could add here.",
       ownAccountsFailed: "Your service accounts could not be loaded.",
       moreOwnAccounts: ({ count }: { count: number }) =>
@@ -201,6 +203,8 @@ export const accessDialogMessages = i18n.define({
       newOwnAccount: "Neues Dienstkonto",
       newOwnAccountFailed: "Das Formular konnte nicht geladen werden",
       createdWithoutAccess: ({ name }) => `„${name}“ gehört jetzt zu deinen Dienstkonten, hat hier aber keinen Zugriff.`,
+      createdAccessUnknown: ({ name }) =>
+        `„${name}“ gehört jetzt zu deinen Dienstkonten. Ob es hier Zugriff hat, ist nicht sicher. Lade die Seite neu und sieh in dieser Liste nach.`,
       noOwnAccounts: "Du hast kein Dienstkonto, das du hier hinzufügen könntest.",
       ownAccountsFailed: "Deine Dienstkonten konnten nicht geladen werden.",
       moreOwnAccounts: ({ count }) =>

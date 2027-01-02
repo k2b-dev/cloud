@@ -227,6 +227,8 @@ describe("what a search answers", () => {
       const refs = [{ type: "core.account.setting", id: "passkeys" }];
       expect(await searchAccountSettings(asked(caller), { query: "", tags: [], limit: 20, refs }), name).toEqual([]);
     }
+    // A caller inside the process that says nothing about the sign-in.
+    expect(await searchAccountSettings(browser(), { query: "passkey", tags: [], limit: 11 })).toEqual([]);
     expect(reads).toEqual([]);
   });
 
