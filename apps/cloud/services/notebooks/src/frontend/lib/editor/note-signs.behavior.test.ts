@@ -189,6 +189,8 @@ describe("the signs of quotes and headings", () => {
     ["from the signs on", "|> a|b", "> |a|b"],
     ["into the signs", "a|b\n>| c", "a|b\n> |c"],
     ["whole lines", "|> a\n|b", "|> a\n|b"],
+    ["whole lines above a quote", "|a\n\n|> b", "|a\n\n|> b"],
+    ["from the middle of a line above a quote", "a|b\n|> c", "a|b\n> |c"],
   ] as const)("the caret %s goes to the words", (_name, before, after) => {
     using editor = mount(before, true);
     expect(editor.marks()).toBe(after);
@@ -198,6 +200,15 @@ describe("the signs of quotes and headings", () => {
     using editor = mount("> a\n> b", true);
     editor.view.dispatch({ selection: EditorSelection.range(0, 4), userEvent: "select.pointer" });
     expect(editor.marks()).toBe("> |a|\n> b");
+    using above = mount("a\n> b", true);
+    above.view.dispatch({ selection: EditorSelection.range(0, 2), userEvent: "select.pointer" });
+    expect(above.marks()).toBe("|a|\n> b");
+  });
+
+  test("lines that the mouse chooses above a quote leave it its sign", () => {
+    using editor = mount("a\n\n> b", true);
+    editor.view.dispatch({ selection: EditorSelection.range(0, 5), userEvent: "select.pointer" });
+    expect(editor.marks()).toBe("|a\n\n|> b");
   });
 
   test("the arrow to the left goes from the first letter to the line above", () => {

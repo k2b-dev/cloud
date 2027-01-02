@@ -358,21 +358,24 @@ const settledRange = (doc: Text, hidden: DecorationSet, range: SelectionRange, p
   if (range.empty) return EditorSelection.cursor(wordsAt(hidden, range.head), 1, range.bidiLevel ?? undefined, range.goalColumn);
   let { from, to } = range;
   if (from === 0 && to === doc.length) return range;
-  const startsLine = from === doc.lineAt(from).from && wordsAt(hidden, from) > from;
-  const endsLines = to === doc.lineAt(to).from || to === doc.length;
-  // Whole lines go with their signs, as a command selects them.
-  if (startsLine && endsLines && !pointer) return range;
-  // From the start of a line without signs to the next quote: the lines above it, and the quote keeps its sign.
-  if (!startsLine && from === doc.lineAt(from).from && from < to) {
-    if (pointer && signsBefore(hidden, to) === doc.lineAt(to).from) to = doc.lineAt(to).from;
-    if (to === doc.lineAt(to).from) return range.anchor <= range.head ? EditorSelection.range(from, to) : EditorSelection.range(to, from);
+  const make = (from: number, to: number) =>
+    range.anchor <= range.head
+      ? EditorSelection.range(from, to, range.goalColumn, range.bidiLevel ?? undefined)
+      : EditorSelection.range(to, from, range.goalColumn, range.bidiLevel ?? undefined);
+  const lines = from === doc.lineAt(from).from;
+  const signs = wordsAt(hidden, from) > from;
+  const last = doc.lineAt(to);
+  // Three quick clicks choose a line with its end. Its words are meant, not the sign of the next line.
+  if (pointer && lines && to === last.from && last.number === doc.lineAt(from).number + 1 && (signs || wordsAt(hidden, to) > to))
+    return make(wordsAt(hidden, from), Math.max(wordsAt(hidden, from), to - 1));
+  // Whole lines go with their signs, and the quote below them keeps its own.
+  if (lines && !(pointer && signs)) {
+    if (pointer && signsBefore(hidden, to) === last.from) return make(from, last.from);
+    if (to === last.from || (signs && to === doc.length)) return make(from, to);
   }
   from = wordsAt(hidden, from);
-  // Three quick clicks choose a line with its end. Its words are meant, not the sign of the next line.
-  to = startsLine && endsLines && to < doc.length && to > doc.lineAt(from).to ? to - 1 : wordsAt(hidden, to);
-  return range.anchor <= range.head
-    ? EditorSelection.range(from, Math.max(from, to), range.goalColumn, range.bidiLevel ?? undefined)
-    : EditorSelection.range(Math.max(from, to), from, range.goalColumn, range.bidiLevel ?? undefined);
+  to = Math.max(from, wordsAt(hidden, to));
+  return make(from, to);
 };
 
 /** The caret never stands in the signs, also when another person adds one in front of it. */
