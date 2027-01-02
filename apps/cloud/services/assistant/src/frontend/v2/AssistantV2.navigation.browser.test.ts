@@ -302,10 +302,14 @@ describe("Assistant on v2", () => {
             await settled(page);
             if (screen.name === "apps" && state === "worst" && view === wide) {
               const links = pane.locator("td.cp-pages a").first();
-              expect(await links.evaluate((link) => getComputedStyle(link).textDecorationLine)).toBe("underline");
+              // a list of links alone: the line comes with the pointer and the focus
+              const line = () => links.evaluate((link) => getComputedStyle(link).textDecorationLine);
+              expect(await line()).toBe("none");
               expect(await links.locator(".ti-external-link").count()).toBe(1);
+              await page.keyboard.press("Tab");
               await links.focus();
               await settled(page);
+              expect(await line()).toBe("underline");
               expect(
                 await links.evaluate((link) => {
                   const bounds = link.getBoundingClientRect();
