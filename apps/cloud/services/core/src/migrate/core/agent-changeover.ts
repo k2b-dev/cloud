@@ -25,8 +25,11 @@ import { messageDraftsStep } from "./agent-changeover-message-drafts";
  *    prepares agents. The rules of the frame stand in `agent-changeover.integration.test.ts` already.
  *
  * One mark in `ai.agent_changeover` stands for all steps. An installation that has it runs none of them again, so a step
- * that is added after a release would never run there. Until the conversion has been released, delete the row in a
- * development database to run it again.
+ * that is added after a release would never run there. A new database has nothing to convert and only gets the mark.
+ *
+ * All Cores and applications are stopped for the update, so nobody else uses the chats. The frame locks them for everybody
+ * before the first step, because the last one changes their table. A backup that still reads them then costs no finished
+ * step, and the error names it.
  */
 export type AgentChangeoverStep = {
   /** Stands in the log and in the error when the step fails. */
@@ -37,6 +40,13 @@ export type AgentChangeoverStep = {
 export const AGENT_CHANGEOVER_STEPS: readonly AgentChangeoverStep[] = [defaultAgentsStep, messageDraftsStep, memoriesStep];
 
 const converted = async (db: SQL) => (await db`SELECT 1 FROM ai.agent_changeover`).length > 0;
+
+/** Before agents, a chat named its person itself. A new database never had this column, and the last step drops it. */
+const isFromBefore = async (db: SQL) =>
+  (
+    await db`SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid = 'ai.conversations'::regclass
+      AND attname = 'created_by_user_id' AND NOT attisdropped`
+  ).length > 0;
 
 export const migrate = async (db: SQL = sql, steps: readonly AgentChangeoverStep[] = AGENT_CHANGEOVER_STEPS): Promise<void> => {
   await db`
@@ -49,14 +59,16 @@ export const migrate = async (db: SQL = sql, steps: readonly AgentChangeoverStep
   let running: string | undefined;
   let reports: string[] = [];
   try {
-    await withTableLock(db, "ai.agent_changeover", async (tx) => {
+    await withTableLock(db, ["ai.agent_changeover", "ai.conversations"], async (tx) => {
       // A lock conflict starts the transaction again, so nothing of the first attempt counts.
       running = undefined;
       reports = [];
       await tx`SELECT pg_advisory_xact_lock(hashtextextended('ai.agent_changeover', 0))`;
       // Another Core was faster.
       if (await converted(tx)) return;
-      for (const step of steps) {
+      const todo = (await isFromBefore(tx)) ? steps : [];
+      if (todo.length) await tx`LOCK TABLE ai.conversations IN ACCESS EXCLUSIVE MODE`.simple();
+      for (const step of todo) {
         running = step.name;
         const numbers = await step.run(tx);
         // A constraint that waits for the end of the transaction would otherwise fail there, where no step has a name.
