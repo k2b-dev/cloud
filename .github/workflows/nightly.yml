@@ -368,6 +368,45 @@ jobs:
           docker logs --tail 50 playwright 2>&1
           docker rm --force playwright
 
+  # What the WebKit shards need: their numbers and the built UI.
+  webkit-plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    outputs:
+      shards: ${{ steps.plan.outputs.webkitshards }}
+      workspaces: ${{ steps.plan.outputs.workspaces }}
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - id: plan
+        run: |
+          set -euo pipefail
+          bun scripts/affected-workspaces.ts --all | tee -a "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/install
+      - run: bun run --cwd packages/ui build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-dist
+          path: packages/ui/dist
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  # Every browser test in WebKit. The merge queue of main leaves them out, so this is the only full run on main.
+  webkit:
+    needs: webkit-plan
+    uses: ./.github/workflows/webkit.yml
+    with:
+      shards: ${{ needs.webkit-plan.outputs.shards }}
+      workspaces: ${{ needs.webkit-plan.outputs.workspaces }}
+
   nats-cluster:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -704,7 +743,8 @@ jobs:
   test-weights:
     # scripts/test-weights.json plans the shards of ci.yml. Outdated weights load a shard with more than planned
     # while every run stays green (#6641), so compare them with the last three merge queue runs of main. The queue of a
-    # line runs the same jobs, but with changes that main does not have.
+    # line runs the same jobs, but with changes that main does not have. WebKit runs in full only here, so its times come
+    # from the last three nightly runs of main, red ones too: a red run measured its suites as well.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -732,21 +772,25 @@ jobs:
           set -euo pipefail
           runs=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=merge_group&status=success&per_page=100" \
             --jq '[.workflow_runs[] | select(.head_branch | startswith("gh-readonly-queue/main/")).id][:3][]')
+          runs+=" $(gh api "repos/$GH_REPO/actions/workflows/nightly.yml/runs?branch=main&status=completed&per_page=20" \
+            --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure").id][:3][]')"
           stale=$(bun scripts/test-weights.ts --check --run $runs)
           echo "${stale:-No shard takes more than 1.2 times its planned time.}"
           if [[ -z "$stale" ]]; then exit 0; fi
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then echo "Only a run on main writes the issue."; exit 0; fi
           issue=$(gh issue list --state open --author 'github-actions[bot]' --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
-          body=$(printf 'The [nightly run](%s) found test shards of `ci.yml` that take more than 1.2 times their planned time, by the median of the merge queue runs %s:\n\n%s\n\nRefresh `scripts/test-weights.json` with `bun scripts/test-weights.ts --run %s`.\n' "$RUN" "$(echo $runs)" "$stale" "$(echo $runs)")
+          body=$(printf 'The [nightly run](%s) found test shards of `ci.yml` that take more than 1.2 times their planned time, by the median of the merge queue and nightly runs %s:\n\n%s\n\nRefresh `scripts/test-weights.json` with `bun scripts/test-weights.ts --run %s`.\n' "$RUN" "$(echo $runs)" "$stale" "$(echo $runs)")
           if [[ -n "$issue" ]]; then gh issue comment "$issue" --body "$body"; else gh issue create --title "$TITLE" --label new --label bug --body "$body"; fi
 
   report:
     # A red run opens one issue or adds to the open one; the next green run closes it.
-    needs: [integration, grids, virtual-list, mail-v2-boot, notebook-typing, nats-cluster, shared-text, browser-smoke, scale-acceptance, gateway-load, runtime-recovery, ubuntu-next, dependencies, test-weights]
+    needs: [integration, grids, virtual-list, mail-v2-boot, notebook-typing, webkit-plan, webkit, nats-cluster, shared-text, browser-smoke, scale-acceptance, gateway-load, runtime-recovery, ubuntu-next, dependencies, test-weights]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      # The logs of the red jobs name the test files.
+      actions: read
       issues: write
     steps:
       - id: checkout

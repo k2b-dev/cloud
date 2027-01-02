@@ -5,7 +5,7 @@ section: Contributing
 order: 1302
 description: How a change on a feature branch becomes a versioned Cloud release with images, CLI, website, PWA, and npm packages.
 tags: [contributing, release, versioning, ci]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Release process
@@ -145,7 +145,8 @@ that time: when another breaking change joins them, the project lead asks again.
 The yes to build a breaking change is not a yes to release it.
 
 This command shows the last nightly run on `main`. A run on another branch does not
-count:
+count. It includes all browser tests in WebKit, which the merge queue of `main` leaves
+out, so a release never ships without them:
 
 ```bash
 gh run list --workflow nightly.yml --branch main --limit 1
@@ -423,7 +424,8 @@ git switch -c hotfix/mail-subscriptions cloud-v0.7.0
 
 Open the pull request against `main` as usual, with an entry. The review, the
 merge queue, and the [release decision](#decide-on-a-release) apply as for every
-other change, and the queue runs the full gate. The next release includes the
+other change. The queue runs the full gate except WebKit, which the pull request
+runs for the packages that it changes. The next release includes the
 fix. If `main` already contains unreleased changes, the fix ships with them; a
 separate patch line for an old minor is not maintained.
 

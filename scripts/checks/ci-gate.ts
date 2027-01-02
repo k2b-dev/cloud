@@ -13,6 +13,7 @@ export const workflowSchema = z.object({
     z.object({
       needs: z.union([z.string().transform((id) => [id]), z.array(z.string())]).default([]),
       if: z.union([z.string(), z.boolean()]).optional(),
+      outputs: z.record(z.string(), z.string()).default({}),
       permissions: permissionsSchema,
       steps: z
         .array(
@@ -93,6 +94,12 @@ const lockFindings = (id: string, command: string, job: Job | undefined): string
     : [`${id} must run \`${command}\` with GH_TOKEN and \`if: ${lockCondition}\`, and fail with it`];
 };
 
+/**
+ * The output of `changes` that starts WebKit, which the job and the gate both read. It is off in the merge queue of main
+ * and nowhere else: nightly.yml runs the full set there, and the queue of a line keeps it.
+ */
+export const webkitOutput = "${{ github.event.merge_group.base_ref == 'refs/heads/main' && 'false' || steps.filter.outputs.webkit }}";
+
 /** `docs=docs,ui,cloud`: the job that may be skipped, and the outputs of `changes` that decide it. */
 const skipEntries = (value = "") => new Map(value.split(" ").flatMap((entry) => (entry ? [entry.split("=") as [string, string?]] : [])));
 /** The outputs of `changes` that a job's `if:` reads, as `MAY_SKIP` lists them. */
@@ -146,6 +153,9 @@ export const rule: Rule = {
               ? []
               : ["integration must run outside pull_request events and the merge queue of a line, regardless of the selection"]),
           ]
+        : []),
+      ...(workflow.jobs.webkit && workflow.jobs.changes?.outputs.webkit !== webkitOutput
+        ? [`changes must leave WebKit out in the merge queue of main only, with the output \`webkit: ${webkitOutput}\``]
         : []),
       ...(gate.if === "always()" ? [] : ["jobs.gate must run with `if: always()`"]),
       ...(step.env.RESULTS === "${{ toJSON(needs) }}" ? [] : ["the gate step must set RESULTS to `${{ toJSON(needs) }}`"]),

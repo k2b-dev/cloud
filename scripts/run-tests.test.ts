@@ -654,18 +654,17 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       strategy: z.object({ "fail-fast": z.boolean(), matrix: z.object({ shard: z.string() }) }),
       steps: z.array(z.object({ run: z.string().optional() })),
     });
-    const workflow = z
-      .object({
-        jobs: z.object({ unit: matrixJob, webkit: matrixJob, integration: matrixJob, gate: z.object({ needs: z.array(z.string()) }) }),
-      })
-      .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
-    const job = workflow.jobs[mode];
+    const read = async (name: string) => Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows", name)).text());
+    const workflow = z.object({ jobs: z.looseObject({ gate: z.object({ needs: z.array(z.string()) }) }) }).parse(await read("ci.yml"));
+    // ci.yml and nightly.yml share the WebKit shards, see nightly-webkit.test.ts.
+    const shared = mode === "webkit";
+    const job = matrixJob.parse(shared ? (await read("webkit.yml")).jobs.webkit : workflow.jobs[mode]);
     // Use the same measured counts as the changes job; new files grow the matrix instead of failing a fixed count.
-    expect(job.strategy.matrix.shard).toBe(`\${{ fromJSON(needs.changes.outputs.${mode}shards) }}`);
+    expect(job.strategy.matrix.shard).toBe(`\${{ fromJSON(${shared ? "inputs.shards" : `needs.changes.outputs.${mode}shards`}) }}`);
     const shards = Array.from({ length: fullCounts[mode] }, (_, index) => index + 1);
     const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
     if (!command) throw new Error(`${mode} job needs its test runner command`);
-    const selection = '--workspaces "${{ needs.changes.outputs.workspaces }}"';
+    const selection = `--workspaces "\${{ ${shared ? "inputs" : "needs.changes.outputs"}.workspaces }}"`;
     expect(command).toContain(selection);
     const options = parseArgs(
       command

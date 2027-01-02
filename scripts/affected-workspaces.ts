@@ -13,7 +13,8 @@
  * Only a pull request and the merge queue of a line (`line/<name>`) select partially: the workspaces with a changed file,
  * the few suites of others that `keptSuites` in scripts/run-tests.ts names for them, and the root suites under `tests/` and
  * `scripts/`, which run in every selection. No dependency selects anything: the merge queue of `main`, which runs
- * the full set as every other event does, is there to find what a change breaks in the workspaces that use it.
+ * the full set as every other event does, is there to find what a change breaks in the workspaces that use it. In WebKit
+ * the nightly run finds it: ci.yml starts no WebKit job in the queue of main.
  *
  * The text editor of `packages/ui` is the one part of a workspace with a selection of its own (`textEditor` in
  * scripts/run-tests.ts): a change to its files alone runs the suites that show it, and not the rest of `packages/ui`.

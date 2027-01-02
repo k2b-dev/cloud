@@ -44,7 +44,8 @@ machine that runs the test. Give it a page with `page.setContent()`, or serve
 pages, stylesheets, and fonts through `page.route()` from the test process;
 never open a `file://` address or another path of the test machine. A change
 to a package, a PWA, or `apps/cloud/docs/src` with browser tests starts the WebKit
-job.
+job in its pull request. The merge queue of `main` runs no WebKit, and the
+[nightly run](/en/docs/contributing/testing-ci#which-tests-run-when) tests everything in it.
 
 When a test times out, `bun test` stops every process the test file started,
 including the shared browser. `launchBrowser()` starts a new browser for the

@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Continuous integration checks
@@ -46,10 +46,11 @@ does not start a stop job. The `ci-gate` check enforces these rules.
 
 ### Which tests run when
 
-A pull request runs the tests of what it changes. The merge queue runs the full
-set of unit, WebKit, and integration tests on the merge result. Three test jobs
-keep a path filter in the queue too: the Grids certification, `mail-bm25`, and
-`runner-attacks`. The integration tests of Grids run only in its certification.
+A pull request runs the tests of what it changes, also in WebKit. The merge queue
+of `main` runs all unit tests, with Chromium, and all integration tests on the merge
+result. It starts no WebKit job. The nightly run tests everything in WebKit. Three
+test jobs keep a path filter in the queue too: the Grids certification, `mail-bm25`,
+and `runner-attacks`. The integration tests of Grids run only in its certification.
 
 A [fix merged from a security advisory](/en/docs/contributing/release-process#release-a-fix-merged-from-a-security-advisory)
 does not go through the merge queue.
@@ -57,19 +58,40 @@ does not go through the merge queue.
 | Run | Unit, WebKit, and integration tests | Grids certification, `mail-bm25`, `runner-attacks` |
 | --- | --- | --- |
 | Pull request | The packages and applications with a changed file, the [suites kept for them](#suites-kept-for-a-shared-package), and the suites under `tests/` and `scripts/` | When Grids, Mail, or Runner itself changed |
+| Pull request that changes only the [text editor](#the-text-editor-of-the-ui-package) of `packages/ui` | The tests that show the editor, in every package, and the suites under `tests/` and `scripts/` | None |
 | Pull request that [needs everything](#when-a-pull-request-runs-everything) | All | All three |
 | Draft pull request | None | None |
-| Merge queue | All | Only when their application or a shared input changed |
+| Merge queue of `main` | All unit and integration tests, no WebKit | Only when their application or a shared input changed |
+| Merge queue of a [line](#a-line-beside-main) | As in a pull request, for what the entry changes, but on the merge result | When Grids, Mail, or Runner itself changed |
 | Workflow started by hand | All | All three |
-| Nightly run | All integration tests, on three versions of PostgreSQL, and the first of 15 parts of the unit tests. WebKit runs only a few time budgets and the Chat smoke test | Grids certification |
+| Nightly run | All integration tests, on three versions of PostgreSQL, the first of 15 parts of the unit tests, and all of WebKit | Grids certification |
 
-The nightly run does not replace the merge queue: it leaves out most unit and
-WebKit tests.
+The nightly run and the merge queue complete each other: the queue leaves out
+WebKit, and the nightly run leaves out most unit tests.
 
-A pull request to a branch `line/<name>` and the merge queue of that branch
-follow the same rows. The release pull request changes `bun.lock`, so it runs
-everything. Type checks, repository checks, production bundles, packed packages,
-images, and the documentation build do not follow this selection.
+#### When the nightly run finds a fault in WebKit
+
+A fault that only Safari shows can be on `main` for up to a day. In exchange, every
+change lands sooner. Somebody repairs a fault that the nightly run finds in WebKit
+before new work starts, because no release is possible until a nightly run on `main`
+passes again.
+
+The issue "Nightly is red" names the red jobs and, for each shard, the test files
+that failed. To repeat such a file, see
+[Run WebKit locally](/en/docs/contributing/testing-browsers#run-webkit-locally).
+A pull request with the fix runs the tests of the packages that it changes in
+WebKit. Set the label `full-tests` when it can change more.
+
+#### Lines and the release pull request
+
+A pull request to a branch `line/<name>` follows the same rows. The merge queue of
+a line selects its tests as a pull request does, in Chromium and in WebKit. It runs
+everything for the same reasons, for example when the entry changes a critical path.
+A pull request from a line to `main` always runs everything. The release pull request
+changes `bun.lock`, so it runs everything, also all of WebKit.
+
+Type checks, repository checks, production bundles, packed packages, images, and the
+documentation build do not follow this selection.
 
 `runner-attacks` runs the attack tests of Runner. In the merge queue it runs when
 a change touches Runner, a shared path, `apps/cloud/deploy/`, or a Compose file
@@ -84,7 +106,8 @@ A pull request does not run the tests of a package only because it uses a
 changed one. A change to a component in `packages/ui` runs the tests of
 `packages/ui`, but not the browser tests of every application that shows the
 component. The same is true for a test that reads a file of another package.
-The full set in the merge queue is there to find such a failure.
+The full set in the merge queue is there to find such a failure, and for WebKit the
+nightly run.
 
 #### When a pull request runs everything
 
@@ -98,6 +121,7 @@ The full set in the merge queue is there to find such a failure.
 - It changes a file of `packages/ui` that runs the tests of every package, such
   as `test/browser.ts`, or a file that it imports by path. `testRunnerFiles` in
   `scripts/affected-workspaces.ts` lists them.
+- It goes from a branch `line/<name>` to `main`.
 - It has the label `full-tests`.
 - The selection fails or finds no changed file.
 
@@ -129,6 +153,25 @@ The pull request still runs everything when
 - a section is added or removed, a value is no number, or a line stands there
   twice;
 - the file is new or removed, or one of its two versions cannot be read.
+
+#### The text editor of the UI package
+
+The text editor is the one part of `packages/ui` that CI tests without the rest. The
+part is `src/text-editor/`, `src/styles/text-editor.css`, and `test/text-editor-*`.
+A change to these files alone runs every suite with a test that shows the editor, in
+`packages/ui` and in the packages that use it, such as Notebooks and Mail. Any other
+changed file in `packages/ui` runs the whole package as well.
+
+A new test needs no entry in a list. It counts when its source names the editor: the
+import `@k2b/ui/text-editor`, a path of the part, or a class that starts with
+`k2b-ste` or `k2b-text-editor`. The name can also stand in a TypeScript file that the
+test names by its path, such as the page that it opens.
+
+Inside `packages/ui`, only tests use the editor. The test
+`scripts/affected-workspaces.test.ts` fails when another file starts to use it, or
+when the editor uses a file outside `packages/ui` by its path. The message names the
+file and says what to do. The size limits of the package and of the applications run
+with every change to the editor.
 
 #### When the merge queue rejects your pull request
 
@@ -390,8 +433,9 @@ from the workflow by accident.
 
 A line is a branch `line/<name>` for a long piece of work that is not ready for
 `main`. The name holds only lowercase letters, digits, and hyphens. The settings
-on GitHub decide which line has a merge queue. That queue runs the same jobs as
-the one of `main` and asks for the same statuses. The review lock refuses the
+on GitHub decide which line has a merge queue. That queue asks for the same statuses
+as the one of `main`, but it runs only the
+[tests of what each entry changes](#which-tests-run-when). The review lock refuses the
 queue of any other branch. Pull requests land on a line with a merge commit, so
 the commits of `main` keep their identity there. The queue compares each entry
 with the state right before it.
@@ -418,13 +462,25 @@ only on `main`: on a line, every version, and the changelog of each changed one,
 must be those of the newest commit of `main` that the pull request contains. In a
 conflict, take both from `main`.
 
-Start the nightly run for a line by hand:
+#### Before a line goes to main
+
+The queue of a line leaves out what it does not expect to break. The nightly run on
+the line and the pull request to `main` find the rest. The pull request from
+`line/<name>` to `main` runs everything, also all of WebKit.
+
+Start the nightly run on the line by hand before its first pull request to `main`:
+
+- on every day on which something landed on the line;
+- on the last commit of the line, right before you open the pull request.
+
+Repair what it finds on the line first.
 
 ```bash
 gh workflow run nightly.yml --ref line/next
 ```
 
-It does not wait for the nightly run of `main` or replace it. It skips
+It tests the newest commit of the line, also in all of WebKit. It does not wait for
+the nightly run of `main` or replace it. It skips
 `gateway-load` and changes no issue, so read its result on the page of the run.
 
 The full `gate` runs `bun run check`, `bun run test`, and the
@@ -546,6 +602,11 @@ fixture. UI tests run in the `unit` shards when the selection holds
 fixture render test, and packed-consumer check. The `ui` job does not repeat them. `gate` requires both
 `unit` and, when `changes.outputs.ui` is true, `ui`.
 
+`ci.yml` and `nightly.yml` start the same WebKit job, from
+`.github/workflows/webkit.yml`. Its shards are called `webkit / webkit (1)` and so on.
+In the queue of `main`, the output `webkit` of `changes` is `false`, so the job is
+skipped and `gate` accepts it. The `ci-gate` rule fails when this output changes.
+
 The unit, WebKit, integration, and Grids jobs run on the runner that the
 repository variable `CI_HEAVY_RUNNER` names, and on `ubuntu-24.04` when it is
 unset. Maintainers set it to a larger GitHub-hosted runner when standard runner
@@ -563,9 +624,11 @@ WebKit, 15 for unit and integration) stays green and gets a warning annotation
 that asks for a weight refresh. The budget also includes NATS housekeeping and
 integration database bootstrap.
 To refresh the weights, run
-`bun scripts/test-weights.ts --run <id> <id> <id>` with at least three recent
-completed runs, including slow or failed runs, using `gh-agent` authentication; add
-`--mode integration` to refresh only integration timings. The script writes the
+`bun scripts/test-weights.ts --mode <mode> --run <id> <id> <id>` with at least three
+recent completed runs, including slow or failed runs, using `gh-agent` authentication.
+Take nightly runs for `--mode browser`, and runs of the merge queue for `--mode unit`
+and `--mode integration`. Without `--mode`, name runs of both kinds: each mode uses
+the runs that measured it. The script writes the
 median of each suite over the selected runs, including completed suites from
 failed jobs, so one slow runner cannot set a weight. The planning target already
 reserves time for a slow runner. The script retains previous measurements for suites an aborted job
@@ -671,14 +734,17 @@ only 480 seconds of weights.
 
 ### Outdated weights
 
-The nightly `test-weights` job takes the median time of every suite over the
-last three successful merge queue runs of `main` and sums it for each shard of the full
-set. When a shard takes more than 1.2 times its weights, the job opens the issue
+The nightly `test-weights` job takes the median time of every suite and sums it for
+each shard of the full set. The times of unit and integration tests come from the
+last three successful merge queue runs of `main`, and those of WebKit from the last
+three nightly runs of `main` that ended, also red ones. When fewer than three of
+these runs measured a kind of test, the job leaves it out and says so in a warning.
+When a shard takes more than 1.2 times its weights, the job opens the issue
 "Test weights are stale", or adds to the open one, with the shards and their
 most grown suites. It compares shards, not whole tables: one grown suite hardly
 shows among all of them, but it can push its own shard past the budget. Only a
-run on `main` writes the issue. Refresh the table with
-`bun scripts/test-weights.ts --run <id>`, then close the issue. To see the
+run on `main` writes the issue. Refresh the table with the command from the issue,
+then close the issue. To see the
 current findings without writing anything, add `--check`.
 
 Inspect a selection without
