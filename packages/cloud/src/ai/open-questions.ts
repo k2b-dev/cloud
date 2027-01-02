@@ -16,12 +16,13 @@ import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
 import { openRequests } from "../services/approvals/content";
 import { logger } from "../services/logging";
-import { storedPersonChatAccessSql } from "./agents/chat-access";
 import { reviewShortText, toolActionCard, toolBlockReview } from "./chat/action-card";
 import { aiToolIcon } from "./chat/message-utils";
 import { aiChatMessages } from "./chat/messages";
 import { legacyOutcomeWords } from "./chat/tool-action-words";
+import { askerIn, chatsOfAskerSql, identityOfAsker } from "./chat-asker";
 import { type AiTurnBlock, toolBlockId } from "./protocol";
+import type { AiChatAsker, AiChatAskerInput } from "./types";
 
 export {
   AI_OPEN_QUESTION_CODE_REASONS,
@@ -39,6 +40,7 @@ export {
 
 /** Sources count every matching question, but return only one page after `cursor`, with a continuation if needed. */
 export type AiOpenQuestionSource = (input: {
+  /** The person whose questions these are. */
   ownerUserId: string;
   locale: string;
   timeZone: string;
@@ -68,26 +70,26 @@ const legacyReviewSchema = z.object({
 });
 
 /** A list shows what waits in the chat `c`. Whether somebody may answer is decided where the answer arrives. */
-const readsChat = (ownerUserId: string) => storedPersonChatAccessSql(ownerUserId, { atLeast: "read", alias: "c" });
-const ownedRequests = (ownerUserId: string) => sql`
-  SELECT r.* FROM (${openRequests(ownerUserId)}) r
+const readsChat = (asker: AiChatAsker) => chatsOfAskerSql(asker, { atLeast: "read", alias: "c" });
+const requestsOf = (userId: string, asker: AiChatAsker) => sql`
+  SELECT r.* FROM (${openRequests(userId)}) r
   WHERE EXISTS (
     SELECT 1 FROM ai.pending_actions p JOIN ai.conversations c ON c.id=p.conversation_id
     WHERE p.approval_id=r.id AND p.status='pending' AND p.kind IN ('approval','custom_approval')
-      AND ${readsChat(ownerUserId)}
+      AND ${readsChat(asker)}
   )`;
 
-const ownedSecretQuestions = (ownerUserId: string) => sql`
+const secretQuestionsOf = (asker: AiChatAsker) => sql`
   SELECT p.id, p.created_at, p.call_id, p.args->>'name' AS name, c.short_id, c.title
   FROM ai.pending_actions p JOIN ai.conversations c ON c.id=p.conversation_id
     JOIN ai.turns t ON t.id=p.turn_id
-  WHERE ${readsChat(ownerUserId)} AND c.archived_at IS NULL
+  WHERE ${readsChat(asker)} AND c.archived_at IS NULL
     AND p.kind='client_tool' AND p.tool_name='code_secret' AND p.status='pending'
     AND t.status='waiting_for_action'
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.live_blocks)='array' THEN t.live_blocks ELSE '[]'::jsonb END) b
       WHERE b->>'kind'='tool' AND b->>'name'='code_secret' AND b->>'callId'=p.call_id AND b->>'status'='awaiting_client')`;
-const countSecretQuestions = async (ownerUserId: string): Promise<number> => {
-  const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM (${ownedSecretQuestions(ownerUserId)}) q`;
+const countSecretQuestions = async (asker: AiChatAsker): Promise<number> => {
+  const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM (${secretQuestionsOf(asker)}) q`;
   return row?.count ?? 0;
 };
 /** Metadata-only projection: never copy tool args/results into the waiting list. */
@@ -114,13 +116,13 @@ export const secretOpenQuestion = (
   createdAt: row.created_at.toISOString(),
 });
 const listSecretQuestions = async (input: {
-  ownerUserId: string;
+  asker: AiChatAsker;
   locale: string;
   cursor?: AiOpenQuestionsCursor;
 }): Promise<AiOpenQuestions> => {
-  const count = await countSecretQuestions(input.ownerUserId);
+  const count = await countSecretQuestions(input.asker);
   const rows = await sql<Parameters<typeof secretOpenQuestion>[0][]>`
-    SELECT * FROM (${ownedSecretQuestions(input.ownerUserId)}) q
+    SELECT * FROM (${secretQuestionsOf(input.asker)}) q
     WHERE ${input.cursor ? sql`(date_trunc('milliseconds',q.created_at),q.id::text COLLATE "C") > (${input.cursor.createdAt}::timestamptz,${input.cursor.id}::text COLLATE "C")` : sql`TRUE`}
     ORDER BY date_trunc('milliseconds',q.created_at),q.id LIMIT ${APPROVALS_PAGE_SIZE + 1}`;
   return aiOpenQuestionsPage(
@@ -129,39 +131,50 @@ const listSecretQuestions = async (input: {
   );
 };
 
-/** How many questions wait for their owner's answer, such as a badge on the Assistant; the same rows as the list. */
-const countApprovalQuestions = async (ownerUserId: string): Promise<number> => {
+/** How many questions wait for the person's answer, such as a badge on the Assistant; the same rows as the list. */
+const countApprovalQuestions = async (userId: string, asker: AiChatAsker): Promise<number> => {
   const [counts] = await sql<{ count: number }[]>`
-    SELECT count(*)::int AS count FROM (${ownedRequests(ownerUserId)}) r`;
+    SELECT count(*)::int AS count FROM (${requestsOf(userId, asker)}) r`;
   return counts?.count ?? 0;
 };
 
-/** One bounded, owner-scoped snapshot, using exactly the chat's stored question card. */
+/** `read`. The number of `listAiOpenQuestions()`. A plain ID is the former way to name a stored person. */
 export const countAiOpenQuestions = async (
-  ownerUserId: string,
+  who: AiChatAsker | string,
   options?: { authority?: RequestAuthority; caller?: CapabilityCaller },
-): Promise<number> =>
-  options?.authority || options?.caller
-    ? (await listAiOpenQuestions({ ownerUserId, locale: "en", timeZone: "UTC", ...options })).count
-    : (await countApprovalQuestions(ownerUserId)) + (await countSecretQuestions(ownerUserId));
+): Promise<number> => {
+  const asker = typeof who === "string" ? { storedPersonId: who } : who;
+  if (options?.authority || options?.caller) return (await listAiOpenQuestions({ asker, locale: "en", timeZone: "UTC", ...options })).count;
+  const { userId } = identityOfAsker(asker);
+  return userId ? (await countApprovalQuestions(userId, asker)) + (await countSecretQuestions(asker)) : 0;
+};
 
-export const listAiOpenQuestions = async (input: {
-  ownerUserId: string;
-  locale: string;
-  timeZone: string;
-  authority?: RequestAuthority;
-  /** An app outside Core forwards the person's own credentials; `authority` dispatches in the Core process only. */
-  caller?: CapabilityCaller;
-  sources?: readonly AiOpenQuestionSource[];
-  /** Only this kind, in the same page size: a page section that lists one kind never loses it behind older questions. */
-  kind?: AiOpenQuestionKind;
-  cursor?: AiOpenQuestionsCursor;
-}): Promise<AiOpenQuestions> => {
+/**
+ * `read`. One bounded snapshot of what waits for the person who asks, using exactly the chat's stored question card. Nothing
+ * waits for a service account.
+ */
+export const listAiOpenQuestions = async (
+  request: AiChatAskerInput & {
+    locale: string;
+    timeZone: string;
+    authority?: RequestAuthority;
+    /** An app outside Core forwards the person's own credentials; `authority` dispatches in the Core process only. */
+    caller?: CapabilityCaller;
+    sources?: readonly AiOpenQuestionSource[];
+    /** Only this kind, in the same page size: a page section that lists one kind never loses it behind older questions. */
+    kind?: AiOpenQuestionKind;
+    cursor?: AiOpenQuestionsCursor;
+  },
+): Promise<AiOpenQuestions> => {
+  const asker = askerIn(request);
+  const { userId } = identityOfAsker(asker);
+  if (!userId) return aiOpenQuestionsPage([], 0);
+  const input = { ...request, asker, ownerUserId: userId };
   if (input.cursor) AiOpenQuestionsCursorSchema.parse(input.cursor);
   const caller = input.caller ?? (input.authority ? { authority: input.authority, locale: input.locale } : undefined);
   if (caller) {
     const authority = caller.authority;
-    if (authority && (authority.accessSubject.type !== "user" || authority.accessSubject.userId !== input.ownerUserId))
+    if (authority && (authority.accessSubject.type !== "user" || authority.accessSubject.userId !== userId))
       throw new Error("Question owner and authority disagree");
     const result = await invokeCapabilityWithDataSchema(
       {
@@ -177,12 +190,12 @@ export const listAiOpenQuestions = async (input: {
     return result.data.data;
   }
   const approvals = !input.kind || input.kind === "approval";
-  const count = approvals ? await countApprovalQuestions(input.ownerUserId) : 0;
+  const count = approvals ? await countApprovalQuestions(userId, asker) : 0;
   const rows = !approvals
     ? []
     : await sql<QuestionRow[]>`
     WITH page AS (
-      SELECT * FROM (${ownedRequests(input.ownerUserId)}) r
+      SELECT * FROM (${requestsOf(userId, asker)}) r
       WHERE ${input.cursor ? sql`(date_trunc('milliseconds', r.created_at), r.id::text COLLATE "C") > (${input.cursor.createdAt}::timestamptz, ${input.cursor.id}::text COLLATE "C")` : sql`TRUE`}
       ORDER BY date_trunc('milliseconds', r.created_at) ASC, r.id ASC LIMIT ${APPROVALS_PAGE_SIZE + 1}
     )
@@ -201,7 +214,7 @@ export const listAiOpenQuestions = async (input: {
       FROM ai.pending_actions p JOIN ai.conversations c ON c.id=p.conversation_id
         JOIN ai.turns t ON t.id=p.turn_id
       WHERE p.approval_id=r.id AND p.status='pending' AND p.kind IN ('approval','custom_approval')
-        AND ${readsChat(input.ownerUserId)}
+        AND ${readsChat(asker)}
       ORDER BY p.created_at DESC, p.id DESC LIMIT 1
     ) question ON true
     ORDER BY date_trunc('milliseconds', r.created_at) ASC, r.id ASC`;

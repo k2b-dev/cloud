@@ -18,7 +18,7 @@ const denied = () => Response.json({ code: "ACCESS_DENIED", message: "Code execu
 export function createCodeCapabilityRoutes(
   dependencies: {
     invocation?: Parameters<typeof requireInvocation>[1];
-    store?: Pick<typeof aiConversations, "getConversation" | "getTurn" | "getActiveTurn" | "getTurnRunConfig">;
+    store?: Pick<typeof aiConversations, "getConversation" | "getConversationUnchecked" | "getTurn" | "getActiveTurn" | "getTurnRunConfig">;
     dispatch?: typeof dispatchCapability;
     stream?: typeof dispatchCapabilityStream;
     runner?: Hono<AuthContext>;
@@ -37,7 +37,7 @@ export function createCodeCapabilityRoutes(
       const body = await readBoundedJson(c.req.raw, CAPABILITY_MAX_REQUEST_BYTES);
       const input = body.ok ? Input.safeParse(body.data) : null;
       if (!input?.success) return Response.json({ code: "VALIDATION_FAILED", message: "Invalid capability input" }, { status: 400 });
-      const conversation = await store.getConversation({ conversationId: c.req.param("conversationId")! });
+      const conversation = await store.getConversationUnchecked({ conversationId: c.req.param("conversationId")! });
       const appId = c.req.param("appId")!;
       const capabilityId = c.req.param("capabilityId")!;
       if (capabilityId.startsWith("code.access.")) return denied();
@@ -95,7 +95,7 @@ export function createCodeCapabilityRoutes(
       return (dependencies.stream ?? dispatchCapabilityStream)(c.req.raw, turnAuthority(c), c.req.param("verb"), {
         continuation: codeCapabilityOperation(c.req.param("conversationId")!, c.req.param("turnId")!),
         allow: async ({ appId, capabilityId }) => {
-          const conversation = await store.getConversation({ conversationId: c.req.param("conversationId")! });
+          const conversation = await store.getConversationUnchecked({ conversationId: c.req.param("conversationId")! });
           return !!conversation && (!conversation.allowedTools || conversation.allowedTools.includes(`${appId}.${capabilityId}`));
         },
       });

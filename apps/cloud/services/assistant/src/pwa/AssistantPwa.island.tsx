@@ -260,7 +260,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       window.removeEventListener("online", refresh);
     });
   });
-  followMessageDrafts(chat, props.initialLiveCursor);
+  followMessageDrafts(chat, liveHub, props.initialLiveCursor);
 
   // ---- navigation inside the part
   let root: HTMLDivElement | undefined;

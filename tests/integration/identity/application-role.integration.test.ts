@@ -20,6 +20,7 @@ import { addChat } from "../../../packages/cloud/src/ai/agents/chat-access.test-
 import { chatMemoryOwner, giveAgentForMemory } from "../../../packages/cloud/src/ai/agents/chat-memory-owner";
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
+import { migrateRecordings } from "../../../packages/cloud/src/ai/dictations-migrate";
 import { beginAiCall, finishAiCall } from "../../../packages/cloud/src/ai/inference-calls";
 import { aiMemories } from "../../../packages/cloud/src/ai/memories";
 import { createCloudAiMemoryTool } from "../../../packages/cloud/src/ai/memory-tool";
@@ -185,6 +186,7 @@ databaseSuite()("an application with a database role of its own", () => {
     // Before the agents, as in Core: their migration still builds indexes on the chats when it returns.
     await migrateMessageDrafts(sql);
     await migrateMessageDraftFiles(sql);
+    await migrateRecordings(sql);
     await migrateCloudAgents();
     await changeOver();
     await changeOverToAgents();
@@ -560,9 +562,14 @@ databaseSuite()("an application with a database role of its own", () => {
         queued_message_id, source_conversation_id, source_turn_id)
       VALUES (${message}::uuid, ${reader.id}::uuid, 'ai.chat.send', 'key', 'input', ${target}::uuid, 'target', '{"kind":"chat"}'::jsonb, '{}'::jsonb,
         ${message}::uuid, ${source}::uuid, ${asked!.id}::uuid)`;
-    const { shortId } = (await aiConversations.getConversation({ conversationId: source }))!;
+    const { shortId } = (await aiConversations.getConversationUnchecked({ conversationId: source }))!;
 
-    const identity = { actor: { kind: "user", user: reader }, accessSubject: { type: "user", userId: reader.id } } as const;
+    const identity = {
+      actor: { kind: "user", user: reader },
+      accessSubject: { type: "user", userId: reader.id },
+      credentialKind: "session",
+      scopes: [],
+    } satisfies Parameters<typeof loadAssistantSidebarSnapshot>[0];
 
     const memoryTool = createCloudAiMemoryTool("Example answer");
     if (memoryTool.location !== "server") throw new Error("The memory tool runs on the server");

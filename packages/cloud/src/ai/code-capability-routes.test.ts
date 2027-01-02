@@ -101,6 +101,13 @@ function fixture() {
     Response.json(_input.review ? { message: "Write file?" } : { data: { found: true } }),
   );
   const stream = mock(async (..._args: Parameters<typeof dispatchCapabilityStream>) => new Response("csv"));
+  const chat = () =>
+    ({
+      id: conversationId,
+      createdByUserId: owner,
+      archivedAt: archived ? new Date().toISOString() : null,
+      allowedTools,
+    }) as AiConversation;
   const routes = createCodeCapabilityRoutes({
     invocation: {
       getApp: async () => ({ id: "core" }),
@@ -125,13 +132,9 @@ function fixture() {
           : null,
     },
     store: {
-      getConversation: async () =>
-        ({
-          id: conversationId,
-          createdByUserId: owner,
-          archivedAt: archived ? new Date().toISOString() : null,
-          allowedTools,
-        }) as AiConversation,
+      // Like the store: the chat of somebody else does not exist for the person who asks.
+      getConversation: async ({ asker }) => (asker && "storedPersonId" in asker && asker.storedPersonId === owner ? chat() : null),
+      getConversationUnchecked: async () => chat(),
       getTurn: async () => ({ id: turnId, status, cancelRequestedAt }) as AiTurn,
       getActiveTurn: async () => ({
         turn: { id: activeTurn, status, cancelRequestedAt } as AiTurn,

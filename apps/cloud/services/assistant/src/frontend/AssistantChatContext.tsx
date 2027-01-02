@@ -36,7 +36,7 @@ import {
 } from "./assistant-context";
 import { type AssistantLiveHub, type AssistantLiveInvalidation, matchesAssistantInvalidation, useAssistantLive } from "./assistant-live";
 import { chatSidebarMessages } from "./chat-sidebar-messages";
-import { formatDictationTimestamp } from "./dictation-files";
+import { formatDictationTimestamp, withRecordings } from "./dictation-files";
 import { assistantBrowserCopy, useAssistantCopy, useAssistantText } from "./ui-copy";
 
 /** The v2 page's context tab loads its v2 rows on demand, so v1's panel never carries @k2b/ui/v2. */
@@ -89,8 +89,11 @@ const LIVE_COALESCE_MS = 500;
 export const createAssistantChatContextState = (props: AssistantChatContextQueryProps, live: AssistantLiveHub = useAssistantLive()) => {
   const snapshot = query.create<string, AssistantChatContextSnapshot | null, AssistantLiveInvalidation>({
     source: () => props.chatId,
-    initial: props.initial ? { source: props.initial.chatId, data: props.initial } : undefined,
-    load: (chatId, { abortSignal }) => (chatId ? assistantApi.loadChatContext(chatId, abortSignal) : Promise.resolve(null)),
+    initial: props.initial ? { source: props.initial.chatId, data: withRecordings(props.initial) } : undefined,
+    load: async (chatId, { abortSignal }) => {
+      const loaded = chatId ? await assistantApi.loadChatContext(chatId, abortSignal) : null;
+      return loaded && withRecordings(loaded);
+    },
   });
   /**
    * The changes of one window load one snapshot. Every change in it settles with that load, so the live updates move
@@ -100,7 +103,7 @@ export const createAssistantChatContextState = (props: AssistantChatContextQuery
   let timer: ReturnType<typeof setTimeout> | undefined;
   const unregisterChat = live.register({
     matches: (invalidation) =>
-      matchesAssistantInvalidation(["conversation-sources", "conversation-files", "conversation-detail"])(invalidation) &&
+      matchesAssistantInvalidation(["conversation-sources", "conversation-files", "conversation-detail", "recordings"])(invalidation) &&
       (!invalidation.conversationIds || invalidation.conversationIds.has(props.chatId)),
     invalidate: (invalidation) => {
       if (batch) {
@@ -590,7 +593,11 @@ export function AssistantChatContextContent(
         />
       }
     >
-      {(onOpenView) => <AssistantChatSidebarTab state={state} runCount={state.snapshot()?.runCount} actions={actions(onOpenView())} />}
+      {(onOpenView) => {
+        // Built once: a row reads its action on click, where nothing owns what the parent's props would compute.
+        const shown = createMemo(() => actions(onOpenView()));
+        return <AssistantChatSidebarTab state={state} runCount={state.snapshot()?.runCount} actions={shown()} />;
+      }}
     </Show>
   );
 }

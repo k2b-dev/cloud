@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import {
   AiQuotaError,
   aiConversationFileManifest,
+  chatCountsForPersonSql,
   isAiSettingsError,
   listAiConversationFiles,
   personalAiModelPolicy,
@@ -87,16 +88,17 @@ const result = async (conversationId: string, chatId: string, id: string) => {
  * Review locks Code → Chat, so no path holding Chat may wait for Code. */
 export const lockOwnerCodeChats = (owner: string, db: SQL) =>
   db`SELECT pg_advisory_xact_lock(hashtextextended(${`ai.chat.send.owner:${owner}`},0))`;
-/** A refused automation entry is final and does not count. At start, only messages queued before
+/** This is a limit, so it asks for whom a chat counts and never who may use it.
+ * A refused automation entry is final and does not count. At start, only messages queued before
  * this one count, so two waiting messages never block each other. */
 export const openOwnerCodeChatWork = async (owner: string, db: SQL, startingMessageId?: string) => {
   const [open] = await db`SELECT 1 FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
-      WHERE c.created_by_user_id=${owner}::uuid AND c.archived_at IS NULL
+      WHERE ${chatCountsForPersonSql("c")}=${owner}::uuid AND c.archived_at IS NULL
         AND q.status='pending' AND q.submission->'runConfig' ? 'codeOrigin'
         AND (${startingMessageId ?? null}::uuid IS NULL
           OR q.position < (SELECT position FROM ai.queued_messages WHERE id=${startingMessageId ?? null}::uuid))
     UNION ALL SELECT 1 FROM ai.turns t JOIN ai.conversations c ON c.id=t.conversation_id
-      WHERE c.created_by_user_id=${owner}::uuid AND t.status IN ('queued','running','waiting_for_action')
+      WHERE ${chatCountsForPersonSql("c")}=${owner}::uuid AND t.status IN ('queued','running','waiting_for_action')
         AND NOT COALESCE(t.run_config ? 'background',false) AND t.run_config ? 'codeOrigin'
     LIMIT 1`;
   return Boolean(open);
@@ -116,10 +118,11 @@ export const aiChatSendAction = {
   async review(input: z.infer<typeof aiChatSendInput>, context: CapabilityExecutionContext) {
     const source = await chatWriteAuthority(context, sql);
     if (!source.ok) return source;
-    if (!context.user) return fail(err.forbidden("Chat writes require their owner"));
+    const asker = context.authority;
+    if (!context.user || !asker) return fail(err.forbidden("Chat writes require their owner"));
     const destination = await resolveCodeChatDestination(context, sql);
     if (!destination.ok) return destination;
-    const chat = await ownedActiveChat(context.user.id, destination.data.chatId, sql);
+    const chat = await ownedActiveChat(asker, destination.data.chatId, sql);
     if (!chat) return fail(err.notFound("Chat"));
     if (sendsToItself(source.data.origin, chat.short_id)) return fail(err.badInput("Choose another chat"));
     const de = context.locale.split("-")[0] === "de";
@@ -165,7 +168,8 @@ export const aiChatSendAction = {
     // Unattended Code calls are reviewed with this same authority first, so a replay never outlives it.
     const source = await chatWriteAuthority(context, sql);
     if (!source.ok) return source;
-    if (!context.user) return fail(err.forbidden("Chat writes require their owner"));
+    const asker = context.authority;
+    if (!context.user || !asker) return fail(err.forbidden("Chat writes require their owner"));
     const key = CapabilityIdempotencyKeySchema.safeParse(context.idempotencyKey);
     const parsed = aiChatSendInput.safeParse(input);
     if (!key.success || !parsed.success) return fail(err.badInput("Supply text and a valid idempotency key"));
@@ -189,7 +193,7 @@ export const aiChatSendAction = {
     const id = crypto.randomUUID();
     const destination = await resolveCodeChatDestination(context, sql);
     if (!destination.ok) return destination;
-    const chat = await ownedActiveChat(owner, destination.data.chatId, sql);
+    const chat = await ownedActiveChat(asker, destination.data.chatId, sql);
     if (!chat) return fail(err.notFound("Chat"));
     if (sendsToItself(source.data.origin, chat.short_id)) return fail(err.badInput("Choose another chat"));
     const hash = approvalArgsDigest({ chatId: chat.short_id, ...parsed.data });
@@ -254,7 +258,7 @@ export const aiChatSendAction = {
         await db`SELECT pg_advisory_xact_lock(hashtextextended(${`ai.chat.send:${keyHash}`},0))`;
         const previous = await existing(db);
         if (previous) return previous;
-        const currentChat = await ownedActiveChat(owner, chat.short_id, db, { lock: true });
+        const currentChat = await ownedActiveChat(asker, chat.short_id, db, { lock: true });
         if (!currentChat) return fail(err.notFound("Chat"));
         if (code) {
           await lockOwnerCodeChats(owner, db);

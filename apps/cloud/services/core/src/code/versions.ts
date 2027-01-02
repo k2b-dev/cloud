@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { storedPersonChatAccessSql } from "@k2b/cloud/ai";
 import { getCapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
 import {
   CAPABILITY_MAX_RESULT_BYTES,
@@ -313,9 +314,11 @@ export async function requestCodeVersionApprovalAgain(input: { codeId: string; v
   const submission = await expiredSubmission(code.id, input.versionId, sql);
   const snapshot = await versionSnapshot(code.id, input.versionId, sql);
   const origin = CodeSubmissionOriginSchema.parse(submission.origin);
+  // The review comes back into this chat, and a turn can start there after it.
   const [chat] =
     origin.kind === "ai_chat" && submission.created_by === person.id
-      ? await sql`SELECT id FROM ai.conversations WHERE id=${origin.conversationId}::uuid AND created_by_user_id=${person.id}::uuid`
+      ? await sql`SELECT chat.id FROM ai.conversations chat WHERE chat.id=${origin.conversationId}::uuid
+          AND ${storedPersonChatAccessSql(person.id, { atLeast: "use", alias: "chat" })}`
       : [];
   const submitted = await submitCodeVersion(
     {

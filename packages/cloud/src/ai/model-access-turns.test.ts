@@ -43,10 +43,10 @@ const chat: AiConversation = {
 };
 
 let access: ReturnType<typeof spyOn<typeof aiModelAccess, "assertAllowed">>;
-let conversation: ReturnType<typeof spyOn<typeof aiConversations, "getConversation">>;
+let conversation: ReturnType<typeof spyOn<typeof aiConversations, "getConversationUnchecked">>;
 beforeEach(() => {
   access = spyOn(aiModelAccess, "assertAllowed").mockRejectedValue(denied());
-  conversation = spyOn(aiConversations, "getConversation").mockResolvedValue(chat);
+  conversation = spyOn(aiConversations, "getConversationUnchecked").mockResolvedValue(chat);
 });
 afterEach(() => {
   access.mockRestore();

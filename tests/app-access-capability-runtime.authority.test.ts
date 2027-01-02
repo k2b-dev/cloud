@@ -192,7 +192,7 @@ test("managed host carries its verified invocation authority through the local c
     signal: new AbortController().signal,
   };
   const turnId = "44444444-4444-4444-8444-444444444444";
-  const chat = await aiConversations.getConversation({ conversationId });
+  const chat = await aiConversations.getConversation({ conversationId, asker: mobileAuthority });
   if (!chat) throw new Error("Missing chat fixture");
   spies.push(
     spyOn(cloudAi, "authorizeCodeExecution").mockResolvedValue({

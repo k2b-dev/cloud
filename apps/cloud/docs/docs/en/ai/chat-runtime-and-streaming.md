@@ -869,7 +869,7 @@ Do not maintain a second client-side chat state machine.
 Core serves AI live updates on the shared
 [live layer](/en/docs/automation/live-updates) at `/api/ai/live`. The channel
 `user` has an empty scope. Its data is an `AiInvalidation` from
-`@k2b/cloud/ai/live-events`: which of the six `AI_INVALIDATION_DOMAINS`
+`@k2b/cloud/ai/live-events`: which of the five `AI_INVALIDATION_DOMAINS`
 changed, and for which conversation. Database triggers on the AI
 tables write each update in the transaction of the change, keyed
 `u:<user ID>`, so a rolled-back write publishes nothing. A conversation change
@@ -908,6 +908,12 @@ key, `cld`, or an agent gets `revoked` for it and hears nothing on `user` either
 does not change the chat, so no list reloads. Check the data with `AiDraftChangedSchema`, and
 read the text again when `revision` is higher than the one you have. Never replace a text that
 the person is typing.
+
+The same channel tells the person's own sessions that one of their recordings is new, has its
+text, went into the draft, or was deleted. Its data is an `AiRecordingsChanged`,
+`{ type: "ai.recordings_changed", conversationId }`. Check it with `AiRecordingsChangedSchema`, and
+read the recordings of this chat again. See
+[Dictation and draft revisions](/en/docs/ai/chat-turns-and-recovery#dictation-and-draft-revisions).
 
 The browser reloads each affected view through its authorized HTTP query
 before it moves the cursor. A reconnect replays what the tab missed; a cursor

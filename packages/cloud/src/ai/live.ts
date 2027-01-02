@@ -3,7 +3,7 @@ import { CodeRunEventSchema } from "../code/live-events";
 import { type IdentityAccessSubject, subscribeIdentityAccessChanged } from "../events/app-access";
 import { defineLive, type LiveViewer } from "../events/live";
 import { logger } from "../services/logging";
-import { AiDraftChangedSchema, AiInvalidationSchema } from "./live-events";
+import { AiDraftChangedSchema, AiInvalidationSchema, AiRecordingsChangedSchema } from "./live-events";
 import { MESSAGE_DRAFT_LIVE_KEY } from "./message-drafts-migrate";
 
 /**
@@ -13,7 +13,10 @@ import { MESSAGE_DRAFT_LIVE_KEY } from "./message-drafts-migrate";
  * read `cursor()` before their snapshot. Core adds its Code run channel to
  * this same definition and socket; Code's own transactions publish by Code ID.
  */
-export const aiLive = defineLive({ appId: "core", event: z.union([AiInvalidationSchema, AiDraftChangedSchema, CodeRunEventSchema]) });
+export const aiLive = defineLive({
+  appId: "core",
+  event: z.union([AiInvalidationSchema, AiDraftChangedSchema, AiRecordingsChangedSchema, CodeRunEventSchema]),
+});
 
 /** The user an AI request acts for: the user, or the user a credential is delegated by. */
 const ownerOf = (viewer: LiveViewer): string | null => (viewer.accessSubject.type === "user" ? viewer.accessSubject.userId : null);
@@ -22,11 +25,11 @@ const ownerOf = (viewer: LiveViewer): string | null => (viewer.accessSubject.typ
 const personOf = (viewer: LiveViewer): string | null => (viewer.inPerson ? ownerOf(viewer) : null);
 
 /**
- * `draft` tells the person's own sessions, in the browser and in the app, that their text in a chat changed. Nothing that
- * acts in their name may subscribe to it.
+ * `draft` tells the person's own sessions, in the browser and in the app, that their text or a recording of
+ * theirs in a chat changed. Nothing that acts in their name may subscribe to it.
  *
- * `user` follows the viewer's own AI data: conversations, their files, tasks and
- * dictations. Its single key admits only that user.
+ * `user` follows the viewer's own AI data: conversations, their files and tasks.
+ * Its single key admits only that user.
  */
 export const aiLiveChannels = {
   draft: {

@@ -271,7 +271,7 @@ test.each(["en", "de"])("review hides unavailable chat lookups with NOT_FOUND in
       error: { code: "NOT_FOUND", status: 404 },
     });
     expect(lookup).toHaveBeenCalledTimes(1);
-    expect(lookup).toHaveBeenCalledWith(user.id, "Resolved433", sql);
+    expect(lookup).toHaveBeenCalledWith(context.authority, "Resolved433", sql);
   }
   expect(source).toHaveBeenCalledTimes(2);
   expect(resolve).toHaveBeenCalledTimes(2);

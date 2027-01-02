@@ -93,7 +93,8 @@ export const aiChatCreateAction = {
   async run(input: z.output<typeof aiChatCreateInput>, context: CapabilityExecutionContext) {
     const authority = await chatWriteAuthority(context, sql);
     if (!authority.ok) return authority;
-    if (!context.user) return fail(err.forbidden("Creating chats requires their owner"));
+    const asker = context.authority;
+    if (!context.user || !asker) return fail(err.forbidden("Creating chats requires their owner"));
     const key = CapabilityIdempotencyKeySchema.safeParse(context.idempotencyKey);
     const parsed = aiChatCreateInput.safeParse(input);
     if (!parsed.success) return fail(err.badInput("Supply a title of 1 to 120 characters"));
@@ -104,7 +105,7 @@ export const aiChatCreateAction = {
     try {
       const chat = await aiConversations.createConversation({
         requestId: creationRequestId(owner.id, key.data),
-        ownerUserId: owner.id,
+        asker,
         title: cleanTitle(parsed.data.title),
       });
       const ref = { type: "core.ai.chat", id: chat.shortId };
