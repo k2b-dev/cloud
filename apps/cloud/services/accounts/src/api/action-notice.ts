@@ -1,11 +1,12 @@
 import { accountCategory } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, expectUserBackedActor, jsonResponse, requiresAuth, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, jsonResponse, requiresAuth, v } from "@k2b/cloud/server";
 import { accountsAppService, coreSettings } from "@k2b/cloud/services";
 import { AccountActionNoticeSchema, renderAccountActionNotice } from "@k2b/cloud/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { expectPerson } from "../shared/actor";
 
 /** Informational rendering, not mutation authorization or an audit assertion.
  * Deleted entities use the completed UI action's snapshot. */
@@ -33,7 +34,7 @@ export default new Hono<AuthContext>()
     async (c) => {
       c.header("Cache-Control", "no-store");
       const input = c.req.valid("json");
-      const roles = expectUserBackedActor(c).roles;
+      const roles = expectPerson(c).roles;
       if (!roles.includes("admin") && !(input.action.startsWith("group.") && roles.includes("group-manager"))) {
         return c.json({ markdown: null, failed: false });
       }

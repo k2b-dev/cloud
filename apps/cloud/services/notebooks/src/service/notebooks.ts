@@ -1,21 +1,16 @@
-import { resourceEnded, sql } from "@k2b/cloud";
+import { busyOnLockConflict, resourceEnded, sql } from "@k2b/cloud";
 import type { MutationResult } from "@k2b/cloud/contracts";
-import { createAccess, deleteAccess, type PermissionLevel } from "@k2b/cloud/server";
-import { escapeLikePattern, logger, get as settingsGet, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { createAccess, type PermissionLevel } from "@k2b/cloud/server";
+import { escapeLikePattern, get as settingsGet, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import type { DateContext } from "@k2b/stdlib";
 import { publishNotebooksEvent } from "../app-events";
 import { isNoteDeletePermission, type NoteDeletePermission } from "../lib/note-delete-permission";
 import { buildNoteTitleTemplateContext, renderNoteTitleTemplate, validateNoteTitleTemplate } from "../lib/note-title-template";
 import { isPresentationMode, type PresentationMode } from "../lib/presentation-mode";
 import { generateUniqueShortId } from "../lib/short-id";
-import {
-  buildNotebookPermission,
-  buildNotebookVisibleAccessCondition,
-  getNotebookPermission,
-  mayReadAcrossNotebooks,
-  notebookObject,
-} from "./access";
+import { buildNotebookPermission, buildNotebookVisibleAccessCondition, getNotebookPermission, notebookObjects } from "./access";
 import * as activity from "./activity";
+import { historyNames } from "./history-names";
 import * as notes from "./notes";
 import { welcomeMarkdown } from "./welcome";
 import { invalidated, notebookUpdated, workspaceTransaction } from "./workspace-events";
@@ -75,8 +70,6 @@ type DbNotebook = {
 type DbNotebookAdmin = DbNotebook & {
   permission_count: number;
 };
-
-const log = logger("notebooks:notebooks");
 
 class NotebookCreateRefusal extends Error {
   constructor(readonly result: Extract<MutationResult<Notebook>, { ok: false }>) {
@@ -155,7 +148,6 @@ export const getPermission = getNotebookPermission;
 export type ListNotebooksParams = {
   userId: string | null;
   serviceAccountId?: string | null;
-  boundNotebookId?: string | null;
   requiredLevel?: PermissionLevel;
   query?: string;
   shortIds?: string[];
@@ -164,10 +156,8 @@ export type ListNotebooksParams = {
 
 export const listWithPermission = async (params: ListNotebooksParams): Promise<{ items: NotebookWithPermission[]; total: number }> => {
   const { userId } = params;
-  if (!(await mayReadAcrossNotebooks(params))) return { items: [], total: 0 };
   const principalMatch = buildNotebookVisibleAccessCondition({ userId, serviceAccountId: params.serviceAccountId });
   const level = buildNotebookPermission({ userId, serviceAccountId: params.serviceAccountId });
-  const boundNotebookId = params.boundNotebookId ?? null;
   const requiredRank = params.requiredLevel === "admin" ? 3 : params.requiredLevel === "write" ? 2 : 1;
   const query = params.query?.trim().toLowerCase();
   const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
@@ -200,8 +190,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
             WHERE na.notebook_id = n.id
               AND ${principalMatch}
           ) visible ON visible.permission_rank >= ${requiredRank}
-          WHERE (${boundNotebookId}::text IS NULL OR n.id::text = ${boundNotebookId})
-            AND ${requested}
+          WHERE ${requested}
             AND (
               ${pattern}::text IS NULL
               OR LOWER(n.name) LIKE ${pattern}
@@ -234,8 +223,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
             WHERE na.notebook_id = n.id
               AND ${principalMatch}
           ) visible ON visible.permission_rank >= ${requiredRank}
-          WHERE (${boundNotebookId}::text IS NULL OR n.id::text = ${boundNotebookId})
-            AND ${requested}
+          WHERE ${requested}
             AND (
               ${pattern}::text IS NULL
               OR LOWER(n.name) LIKE ${pattern}
@@ -256,8 +244,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
       WHERE na.notebook_id = n.id
         AND ${principalMatch}
     ) visible ON visible.permission_rank >= ${requiredRank}
-    WHERE (${boundNotebookId}::text IS NULL OR n.id::text = ${boundNotebookId})
-      AND ${requested}
+    WHERE ${requested}
       AND (
         ${pattern}::text IS NULL
         OR LOWER(n.name) LIKE ${pattern}
@@ -534,34 +521,30 @@ const ADMIN_WRITERS = 6;
 /**
  * Who changed a notebook in the administration's window, most changes first: one statement, at most six people.
  */
-export const adminWriters = async (params: { notebookId: string } & ActivityWindow): Promise<NotebookAdminWriter[]> => {
+export const adminWriters = async (params: { notebookId: string; locale?: string } & ActivityWindow): Promise<NotebookAdminWriter[]> => {
   const now = params.now ?? new Date();
-  const rows = await sql<
-    { kind: NotebookAdminWriter["kind"]; id: string; name: string; avatar_hash: string | null; changes: number; last_at: Date }[]
-  >`
+  const rows = await sql<{ kind: NotebookAdminWriter["kind"]; id: string; changes: number; last_at: Date }[]>`
     SELECT
       e.actor_kind AS kind,
       e.actor_id AS id,
-      COALESCE(NULLIF(u.display_name, ''), u.uid, sa.name, '') AS name,
-      u.avatar_hash,
       SUM(e.occurrence_count)::int AS changes,
       MAX(e.last_occurred_at) AS last_at
     FROM notebooks.activity_events e
-    LEFT JOIN auth.users u ON e.actor_kind = 'user' AND u.id = e.actor_id
-    LEFT JOIN auth.service_accounts sa ON e.actor_kind = 'service_account' AND sa.id = e.actor_id
     WHERE e.notebook_id = ${params.notebookId}::uuid
       AND e.actor_kind <> 'system'
       AND e.last_occurred_at >= (((${now}::timestamptz AT TIME ZONE ${params.timeZone})::date - ${ADMIN_ACTIVITY_DAYS - 1}::int)::timestamp AT TIME ZONE ${params.timeZone})
       AND e.last_occurred_at <= ${now}::timestamptz
-    GROUP BY e.actor_kind, e.actor_id, u.display_name, u.uid, u.avatar_hash, sa.name
+    GROUP BY e.actor_kind, e.actor_id
     ORDER BY changes DESC, last_at DESC
     LIMIT ${ADMIN_WRITERS}
   `;
+  const names = historyNames(params.locale);
+  await names.load(rows);
   return rows.map((row) => ({
     kind: row.kind,
     id: row.id,
-    name: row.name,
-    avatarHash: row.avatar_hash,
+    name: names.of(row).name,
+    avatarHash: names.of(row).avatarHash,
     changes: row.changes,
     lastAt: new Date(row.last_at).toISOString(),
   }));
@@ -624,11 +607,14 @@ export const getByShortId = async (params: { shortId: string }): Promise<Noteboo
 export const create = async (params: {
   data: CreateNotebook;
   creatorId: string;
+  /** Who acts for the creator: the person, or a program with all their rights. */
+  actor?: activity.NotebookActivityIdentity;
   seedWelcome?: boolean;
   /** The language of the welcome page, as the person's request; English where it has none of its own. */
   locale?: string;
 }): Promise<MutationResult<Notebook>> => {
   const { data, creatorId } = params;
+  const actor = params.actor ?? { kind: "user" as const, id: creatorId };
   const seedWelcome = params.seedWelcome ?? true;
 
   const shortId = await generateUniqueShortId("notebook");
@@ -656,12 +642,13 @@ export const create = async (params: {
       const access = await createAccess({ principal: { type: "user", userId: creatorId }, permission: "admin" }, tx);
       if (!access.ok) throw new NotebookCreateRefusal({ ok: false, error: access.error.message, status: access.error.status });
       await tx`INSERT INTO notebooks.notebook_access (notebook_id, access_id) VALUES (${row.id}::uuid, ${access.data.id}::uuid)`;
-      await activity.record({ notebookId: row.id, actor: { kind: "user", id: creatorId }, action: "notebook.created" }, tx);
+      await activity.record({ notebookId: row.id, actor, action: "notebook.created" }, tx);
       await publishNotebooksEvent(tx, "notebook.created", row.short_id, row.short_id);
       if (seedWelcome) {
         const created = await notes.create({
           data: { notebookId: row.id, contentMd: welcomeMarkdown(params.locale) },
           creatorId,
+          actor,
           exactContent: true,
           tx,
         });
@@ -785,35 +772,23 @@ export const update = async (params: { id: string; data: UpdateNotebook; dateCon
 };
 
 /**
- * Delete a notebook.
+ * Delete a notebook, with the access to it and its service accounts, all at once or not at all.
  */
 export const remove = async (params: { id: string }): Promise<MutationResult<void>> => {
-  const accessEntries = await sql<
-    { id: string }[]
-  >`SELECT access_id AS id FROM notebooks.notebook_access WHERE notebook_id=${params.id}::uuid`;
-  const result = await workspaceTransaction(async (tx) => {
-    const result = await tx`DELETE FROM notebooks.notebooks WHERE id = ${params.id}::uuid`;
-    if (result.count > 0) {
-      await resourceEnded(tx, notebookObject(params.id));
-      await invalidated({ notebookId: params.id, reason: "bulk", scopes: ["notebook", "tree", "tags", "references", "permissions"] }, tx);
-    }
-    return result;
-  });
-
-  if (result.count === 0) {
-    return { ok: false, error: "Notebook not found", status: 404 };
-  }
-
-  for (const entry of accessEntries) {
-    const deleted = await deleteAccess({ id: entry.id });
-    if (!deleted.ok && deleted.error.status !== 404) {
-      log.error("Failed to remove notebook access entry", {
-        notebookId: params.id,
-        accessId: entry.id,
-        error: deleted.error.message,
-      });
-    }
-  }
-
-  return { ok: true, data: undefined };
+  const removed = await busyOnLockConflict(() =>
+    workspaceTransaction(async (tx) => {
+      // Locked first, so that nobody gets access that would stay behind.
+      const [notebook] = await tx<{ id: string; shortId: string }[]>`
+        SELECT id, short_id AS "shortId" FROM notebooks.notebooks WHERE id = ${params.id}::uuid FOR UPDATE`;
+      if (!notebook) return false;
+      const entries = await tx<{ id: string }[]>`
+        DELETE FROM notebooks.notebook_access WHERE notebook_id = ${notebook.id}::uuid RETURNING access_id AS id`;
+      await tx`DELETE FROM auth.access WHERE id = ANY(${toPgUuidArray(entries.map(({ id }) => id))}::uuid[])`;
+      await tx`DELETE FROM notebooks.notebooks WHERE id = ${notebook.id}::uuid`;
+      for (const object of notebookObjects(notebook)) await resourceEnded(tx, object);
+      await invalidated({ notebookId: notebook.id, reason: "bulk", scopes: ["notebook", "tree", "tags", "references", "permissions"] }, tx);
+      return true;
+    }),
+  );
+  return removed ? { ok: true, data: undefined } : { ok: false, error: "Notebook not found", status: 404 };
 };

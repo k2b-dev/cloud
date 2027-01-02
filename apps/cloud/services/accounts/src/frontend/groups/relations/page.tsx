@@ -1,8 +1,7 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor } from "@k2b/cloud/server";
 import { accountsAppService as accountsService } from "@k2b/cloud/services";
 import { ssr } from "../../../config";
-import { toAccountsActor } from "../../../shared/actor";
+import { expectPerson, toAccountsActor } from "../../../shared/actor";
 import { GROUPS_PAGE_PATH } from "../query";
 import { legacyRelationsHref } from "./relations-view";
 
@@ -27,7 +26,7 @@ export const defaultRelationsFocus = async (user: Parameters<typeof toAccountsAc
  * old address leads to its focus group's record with every parameter it knew; without any group to show, to the list.
  */
 export default ssr<AuthContext>(async (c) => {
-  const user = expectUserBackedActor(c);
+  const user = expectPerson(c);
   const params = new URL(c.req.url).searchParams;
   // An address with a valid focus needs no reading; only one without asks the service for its default.
   const direct = legacyRelationsHref(params, undefined);

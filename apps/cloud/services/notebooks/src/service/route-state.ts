@@ -81,6 +81,7 @@ type LoadSelectedNoteParams = {
   canWrite: boolean;
   userId: string;
   bypassAccess: boolean;
+  locale: string;
   /** The note when the caller has read it already (the page loader), so it is read once per request. */
   note?: Note | null;
 };

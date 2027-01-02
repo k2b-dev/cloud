@@ -17,7 +17,8 @@ import { type BehaviorMessages, useBehaviorMessages } from "./messages";
 export type ListboxOptions = {
   value?: string | string[] | null;
   defaultValue?: string | string[] | null;
-  onValueChange?: (value: string | string[] | null) => void;
+  /** `details.event` is the key or the press that changed it. */
+  onValueChange?: (value: string | string[] | null, details?: { event?: Event }) => void;
   /** Several values; Space and a press toggle one. */
   multiple?: boolean;
   /** `"automatic"`: moving the highlight selects; `"manual"` (default in core): Space or a press does. */

@@ -283,8 +283,12 @@ test("continuous BalanceFlow keeps joined bands, SSR newest origin, scroll inspe
         expect(await frame.getAttribute("data-period")).toBe("2");
         expect(await frame.getAttribute("data-balance-scrolling")).toBeNull();
         await page.emulateMedia({ reducedMotion: "no-preference" });
+        // the choice of view is a segmented control: its field glides, held here at its start
+        const held = await page.addStyleTag({ content: "[data-k2-seg-glide]::before { animation-play-state: paused !important; }" });
         await frame.locator('[data-balance-view="table"]').click();
         await settled(page);
+        expect(await frame.locator('[data-balance-view="table"]').getAttribute("data-k2-seg-glide")).toBe("");
+        await held.evaluate((style) => (style as HTMLElement).remove());
         expect(await frame.locator("[data-balance-table] table").count()).toBe(4);
         expect(await frame.locator("[data-balance-table]").innerText()).toContain("January 2027");
         expect(await frame.evaluate(documentBox)).toEqual(box);

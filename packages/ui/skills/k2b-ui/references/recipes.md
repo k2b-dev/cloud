@@ -532,7 +532,8 @@ a versions section. Show sharing in the file facts. `Nav` shows drives with `col
 
 The page starts with its settings.
 A `Table` shows a switch for each account type. Its `phone` rows use the same switches. Other settings
-use `Setting` rows in a `Section` per topic. A `Pane side` lists the sign-in
+use `Setting` rows in a `SettingsCategory` per topic: a default value, an unsaved change, a unit,
+a warning and a folded setting. A `Pane side` lists the sign-in
 methods and shows who changed what in a `Digest timeline activity`.
 One draft tracks the whole form. The [`UnsavedBar`](rules.md#before-building-a-screen)
 shows the number of changes and lets you discard or save them. The example
@@ -575,6 +576,23 @@ open row in the app's hands, so it can stand in the address.
 - Put into the details what belongs to the row but does not fit a column:
   places, positions, a short history. A whole record opens as its own page.
 - Rows without details leave out their chevron with `when(row)`.
+
+## table-signs.tsx: signs before the words of a column
+
+![payments with signs at 1440 px](../images/table-signs-1440.png)
+![payments with signs at 390 px](../images/table-signs-390.png)
+
+A column with `icon` leads its words with a sign of 16 px, then 6 px, then the word.
+Each way of payment has one. Among the states only "Paid" and "Overdue" have one.
+
+- Not every state needs a sign, only one that helps to find the row.
+- All words of a column start on one line: a row without a sign keeps the
+  place. A sign never replaces the word, and a cell without words shows none.
+- The place takes 22 px of the column: include them in its `width`.
+- The sign takes the tone of the cell's first word (`Text tone`, a `Chip`
+  with coloured words, a danger `Button`). Of the quiet chips only `warn` and
+  `bad` colour their words.
+- On the phone the app gives the sign with `Text icon` in its own lines.
 
 ## table-without-head.tsx: a short table without its head
 

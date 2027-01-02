@@ -123,7 +123,8 @@ export const checkSource = (file: string, source: string): Finding[] => {
         const identityOnly =
           tag === "PrincipalPicker" &&
           (identityPickers.some((suffix) => file.endsWith(suffix)) ||
-            (!props.has("findServiceAccount") && excludesCode(props.get("serviceAccountKinds"))));
+            (!props.has("findServiceAccount") &&
+              (excludesCode(props.get("serviceAccountKinds")) || props.get("serviceAccountOwner") === '"organization"')));
         if (!disabled && !identityOnly && !validTarget(props)) report(node);
       }
     }

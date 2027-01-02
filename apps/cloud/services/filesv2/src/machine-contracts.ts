@@ -15,5 +15,5 @@ export const StorageGrantInputSchema = z
     permission: z.enum(["read", "write", "admin"]),
   })
   .strict();
-export type MachineOwner = { id: string; name: string; kind: "standalone" | "agent" };
+export type MachineOwner = { id: string; name: string };
 export type MachineStorage = { id: string; baseId: string; owner: MachineOwner; area: "cloud" | "freeipa"; state: string };

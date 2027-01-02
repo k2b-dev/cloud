@@ -5,6 +5,7 @@ import type { SaveServiceAccountAvatar } from "../contracts/profile";
 import type { ApiKeyState, PaginationParams, ServiceAccountAccess, User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
+import type { RequestActor } from "../server/middleware/auth";
 import { getServiceAccountAvatarState } from "./accounts/avatar";
 import { savePicture } from "./object-service-accounts";
 import {
@@ -22,7 +23,13 @@ import {
 } from "./service-account-credentials";
 import { disabledByChangeoverSql, type ServiceAccountStatus } from "./service-accounts";
 
-/** The person who asks. The route makes sure that this is a person who signed in, and not one of their accounts. */
+/**
+ * The routes and the pages about service accounts answer only the person who signed in: in the browser, in the Cloud app
+ * or in a program with OAuth. Ask this before anything is read.
+ */
+const answers = (actor: RequestActor | undefined): boolean => actor?.kind === "user";
+
+/** The person who asks. `answers()` makes sure that this is a person who signed in, and not one of their accounts. */
 type Caller = { user: User; requestId?: string | null };
 /** Creating anything also needs the browser session, confirmed a short time ago. The transaction checks it again. */
 type ConfirmedCaller = Caller & { browserSignIn: Extract<ServiceAccountKeyOwner, { type: "person" }>["browserSignIn"] };
@@ -39,6 +46,13 @@ const accountNotFound = () => err.notFound("Service account");
 const createdByPerson = (userId: string) => sql`(sa.owned_by_user_id = ${userId}::uuid AND sa.managed_by_app IS NULL
   AND NOT (sa.status = 'disabled' AND ${disabledByChangeoverSql()}))`;
 
+/** The key that an account `sa` of the user `du` shows: the newest one that is not revoked, and one that works before one that has ended. */
+const shownKey = () => sql`LEFT JOIN LATERAL (
+      SELECT c.id, c.created_at, c.expires_at, c.last_used_at, ${keyStateSql()} FROM auth.service_account_credentials c
+      WHERE c.service_account_id = sa.id AND c.kind = 'api_token' AND c.status = 'active'
+      ORDER BY (c.expires_at <= now()) IS TRUE, c.created_at DESC, c.id LIMIT 1
+    ) key ON true`;
+
 type AccountRow = {
   id: string;
   name: string;
@@ -53,20 +67,20 @@ type AccountRow = {
   key_last_used_at: Date | null;
 };
 
-/** Oldest first, each with its newest key that is not revoked. */
+/**
+ * First the accounts with rights of their own, then those that may do everything the person may, both oldest first. The
+ * page shows these two groups, and a page of the list never tears them apart. Each comes with its newest key that is not
+ * revoked.
+ */
 const readAccounts = async (db: SQL, userId: string, only: { id: string } | PaginationParams): Promise<PersonServiceAccount[]> => {
   const rows = await db<AccountRow[]>`
     SELECT sa.id, sa.name, sa.avatar_hash, sa.account_access, sa.status, sa.created_at, key.id AS key_id, key.key_state,
       key.created_at AS key_created_at, key.expires_at AS key_expires_at, key.last_used_at AS key_last_used_at
     FROM auth.service_accounts sa
     JOIN auth.users du ON du.id = sa.owned_by_user_id
-    LEFT JOIN LATERAL (
-      SELECT c.id, c.created_at, c.expires_at, c.last_used_at, ${keyStateSql()} FROM auth.service_account_credentials c
-      WHERE c.service_account_id = sa.id AND c.kind = 'api_token' AND c.status = 'active'
-      ORDER BY (c.expires_at <= now()) IS TRUE, c.created_at DESC, c.id LIMIT 1
-    ) key ON true
+    ${shownKey()}
     WHERE ${createdByPerson(userId)} AND ${"id" in only ? db`sa.id = ${only.id}::uuid` : db`TRUE`}
-    ORDER BY sa.created_at, sa.id
+    ORDER BY sa.account_access = 'owner', sa.created_at, sa.id
     ${"id" in only ? db`` : db`LIMIT ${only.perPage} OFFSET ${only.offset}`}
   `;
   return rows.map((row) => ({
@@ -103,6 +117,18 @@ const list = async ({
   return { items: await readAccounts(sql, userId, page), total: count?.total ?? 0 };
 };
 
+/** How many accounts there are, and whether a key that works ends before `soon`. It asks all accounts, not one page of the list. */
+const overview = async ({ userId, soon }: { userId: string; soon: Date }): Promise<{ total: number; keyEndsSoon: boolean }> => {
+  const [row] = await sql<{ total: number; key_ends_soon: boolean }[]>`
+    SELECT count(*)::int AS total, COALESCE(bool_or(key.key_state = 'active' AND key.expires_at < ${soon.toISOString()}::timestamptz), false) AS key_ends_soon
+    FROM auth.service_accounts sa
+    JOIN auth.users du ON du.id = sa.owned_by_user_id
+    ${shownKey()}
+    WHERE ${createdByPerson(userId)}
+  `;
+  return { total: row?.total ?? 0, keyEndsSoon: row?.key_ends_soon ?? false };
+};
+
 const newKey = ({ id, expiresAt }: ServiceAccountCredential, token: string): NewKey => ({ id, expiresAt, token });
 
 const create = async (
@@ -135,7 +161,7 @@ const create = async (
 const change = async <T>(
   { user, requestId }: Caller,
   accountId: string,
-  action: string,
+  { action, deletes }: { action: string; deletes?: boolean },
   run: (tx: TransactionSQL, account: PersonServiceAccount) => Promise<{ data: T; metadata?: Record<string, unknown> }>,
 ): Promise<Result<T>> => {
   const changed = await inAuditedTransaction(
@@ -143,7 +169,7 @@ const change = async <T>(
     async (tx) => {
       // Before any lock: whoever has no such account does not wait for the one who has it.
       await readAccount(tx, user.id, accountId);
-      if (!(await lockAccountChange(tx, { type: "user", userId: user.id }, accountId)))
+      if (!(await lockAccountChange(tx, { type: "user", userId: user.id }, accountId, { deletes })))
         return refuse(err.forbidden("This account cannot change service accounts."));
       const account = await readAccount(tx, user.id, accountId);
       return { target: { id: accountId, label: account.name }, ...(await run(tx, account)) };
@@ -154,7 +180,7 @@ const change = async <T>(
 };
 
 const rename = (caller: Caller, accountId: string, name: string) =>
-  change(caller, accountId, "service_account.update", async (tx) => {
+  change(caller, accountId, { action: "service_account.update" }, async (tx) => {
     await tx`UPDATE auth.service_accounts SET name = ${name} WHERE id = ${accountId}::uuid`;
     // The key carries the name of its account.
     await tx`UPDATE auth.service_account_credentials SET name = ${name}
@@ -167,7 +193,7 @@ const rename = (caller: Caller, accountId: string, name: string) =>
  * its name for histories and whose account it was, so a request that was repeated does not act a second time.
  */
 const remove = (caller: Caller, accountId: string) =>
-  change<void>(caller, accountId, "service_account.delete", async (tx, account) => {
+  change<void>(caller, accountId, { action: "service_account.delete", deletes: true }, async (tx, account) => {
     await tx`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
     return { data: undefined, metadata: { access: account.access, hadKey: account.key !== null } };
   });
@@ -179,10 +205,15 @@ const pictureOf = async (userId: string, accountId: string) => {
 };
 
 const changePicture = (caller: Caller, accountId: string, picture: SaveServiceAccountAvatar | "clear") =>
-  change(caller, accountId, picture === "clear" ? "service_account.avatar.clear" : "service_account.avatar.update", async (tx) => {
-    const data = await savePicture(tx, accountId, picture);
-    return { data, metadata: { kind: data.kind } };
-  });
+  change(
+    caller,
+    accountId,
+    { action: picture === "clear" ? "service_account.avatar.clear" : "service_account.avatar.update" },
+    async (tx) => {
+      const data = await savePicture(tx, accountId, picture);
+      return { data, metadata: { kind: data.kind } };
+    },
+  );
 
 /** Creates the key of an account that has none, or replaces the one that `replaces` names. */
 const addKey = async (
@@ -211,7 +242,7 @@ const addKey = async (
 
 /** The account keeps its name, its access and a block by an administrator. Nobody signs in with it until it has a new key. */
 const removeKey = (caller: Caller, accountId: string, keyId: string) =>
-  change(caller, accountId, "service_account_credential.revoke", async (tx) => {
+  change(caller, accountId, { action: "service_account_credential.revoke" }, async (tx) => {
     // A key that has expired ends with it. Otherwise the account would show that one next.
     const ended = await tx<{ id: string }[]>`
       UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now(), revoked_by = ${caller.user.id}::uuid
@@ -226,5 +257,5 @@ const removeKey = (caller: Caller, accountId: string, keyId: string) =>
     };
   });
 
-/** Behind `/api/me/service-accounts`. Each function finds only the accounts that this person created. */
-export const personServiceAccounts = { list, create, rename, remove, pictureOf, changePicture, addKey, removeKey };
+/** Behind `/api/me/service-accounts` and the pages about service accounts. Each function finds only the accounts that this person created. */
+export const personServiceAccounts = { answers, list, overview, create, rename, remove, pictureOf, changePicture, addKey, removeKey };

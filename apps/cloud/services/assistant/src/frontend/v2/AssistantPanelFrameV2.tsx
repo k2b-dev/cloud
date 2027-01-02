@@ -2,12 +2,13 @@ import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { useLocale } from "@k2b/ui";
 import { type Action, Canvas, Pane, Workspace } from "@k2b/ui/v2";
 import { createEffect, Match, onCleanup, Show, Switch } from "solid-js";
+import { panelViewLoads } from "#assistant-views";
 import { assistantCommandMessages } from "../../commands";
 import { assistantConversationHref } from "../assistant-navigation";
 import { assistantSearchOptions } from "../assistant-search";
 import type { AssistantWorkspaceParts } from "../assistant-workspace";
 import { assistantMessages } from "../messages";
-import AssistantAppsV2 from "./AssistantAppsV2";
+import { AppsView, loadViewsAhead } from "./AssistantViewsV2";
 import AssistantWaitingV2 from "./AssistantWaitingV2";
 import { assistantV2Messages } from "./assistant-v2-messages";
 import { openInPlace } from "./open-in-place";
@@ -35,6 +36,7 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
   w.setContextHead(false);
   w.setTabsBackToChat(false);
   w.setV2Tabs(true);
+  loadViewsAhead(panelViewLoads);
   const codeOpen = () => w.mainView() === "code" && !w.codeDetailShown();
   // A view stands in front of the tabs; its way back shows what was in front before it.
   const focused = () => w.mainView() !== "approvals" && !codeOpen() && w.artifactWorkspace.mobile() === "workspace";
@@ -104,7 +106,7 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
               />
             </Match>
             <Match when={codeOpen()}>
-              <AssistantAppsV2
+              <AppsView
                 detail={tabsOpen()}
                 back={backToChat()}
                 end={chatLinks()}

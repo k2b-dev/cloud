@@ -69,7 +69,7 @@ for (const theme of ["light", "dark"])
       await settled(page);
       const alike = async () => {
         const { Input: plain, ...others } = await painted(page);
-        expect(Object.keys(others).sort()).toEqual(["ColorInput", "Select", "TagsInput", "TimeInput"]);
+        expect(Object.keys(others).sort()).toEqual(["ColorInput", "DateInput", "Select", "TagsInput", "TimeInput"]);
         for (const [name, field] of Object.entries(others)) expect({ name, ...field }).toEqual({ name, ...plain! });
       };
       await alike();
@@ -87,3 +87,23 @@ for (const theme of ["light", "dark"])
       await page.close();
     }
   });
+
+test("a disabled date and a disabled time send nothing with their form", async () => {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"></head><body><div id="root">${markup}</div></body></html>`,
+    );
+    await page.addScriptTag({ content: bundle });
+    await page.waitForFunction(() => window.__mounted === true);
+    const sent = () => page.locator("form").evaluate((form: HTMLFormElement) => Object.fromEntries(new FormData(form)));
+    expect(await sent()).toEqual({});
+    await page.getByRole("button", { name: "Sperren", exact: true }).click();
+    expect(await sent()).toEqual({ uhrzeit: "09:30", tag: "2026-12-15" });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});

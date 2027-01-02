@@ -93,6 +93,8 @@ test("a batch's recipients show the mail's state where it differs from the recip
     const server = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
     server.use("*", async (c, next) => {
       c.set("actor", { kind: "user", user: admin });
+      c.set("accessSubject", { type: "user", userId: admin.id });
+      c.set("credentialKind", "session");
       c.set("user", admin);
       c.set("runtime", { apps: [] });
       await next();

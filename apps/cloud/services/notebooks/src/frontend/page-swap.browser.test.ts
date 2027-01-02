@@ -55,6 +55,7 @@ beforeAll(async () => {
     spyOn(service.note.favorites, "listIds").mockResolvedValue([]),
     spyOn(service.tag, "listForNotebook").mockResolvedValue([]),
     spyOn(service.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }),
+    spyOn(service.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }),
     spyOn(service.pages, "list").mockImplementation(async ({ favorite }) =>
       favorite ? { items: [], total: 0 } : { items: sampleNotes(50), total: 150 },
     ),

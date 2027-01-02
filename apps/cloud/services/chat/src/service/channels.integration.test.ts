@@ -8,6 +8,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import chatApi from "../api";
 import { messageFixtures } from "../api/messages.test-fixture";
 import { app } from "../config";
+import { chatMessages } from "../messages";
 import { countAudience } from "./channels";
 import { DiscoveryPreviewSchema, MemberPageSchema } from "./contracts";
 import { chatLiveChannels } from "./live-channels";
@@ -16,6 +17,7 @@ setDefaultTimeout(30_000);
 const suite = suiteFor("database", "nats", "valkey");
 suite("channel authorization, publication and audience bounds", () => {
   const f = messageFixtures();
+  const t = chatMessages.resolve(["en"]).t;
   const server = new Hono<AuthContext>().route("/api/chat", chatApi);
   const accountIds: string[] = [];
   const credential = async (kind: "standalone" | "agent") => {
@@ -121,6 +123,126 @@ suite("channel authorization, publication and audience bounds", () => {
     }
     expect(bodies[0]).toEqual(bodies[1]);
     expect(bodies[0]).not.toHaveProperty("audienceCount");
+  });
+
+  // What counting an audience refuses, saving refuses by itself: forms no longer count before they save.
+  const problem = async (response: Response) => ({
+    status: response.status,
+    message: ((await response.json()) as { message: string }).message,
+  });
+  const texts = { name: "News", purpose: "Updates" };
+  const groupEntry = (groupId: string) => ({ principal: { type: "group", groupId }, permission: "read" });
+  const everyone = { principal: { type: "authenticated" }, permission: "read" };
+  /** Creates a channel with this audience, and gives it to a chat that exists. Nothing is stored after a refusal. */
+  const refusedOnSaving = async (owner: Awaited<ReturnType<typeof f.person>>, entries: unknown[]) => {
+    const chat = await f.fixture(owner);
+    const stored = async () => [
+      await sql`SELECT c.name, c.purpose, ca.role, ca.access_id FROM chat.conversations c
+        JOIN chat.conversation_access ca ON ca.conversation_id = c.id WHERE c.id = ${chat.id}::uuid ORDER BY ca.access_id`,
+      await sql`SELECT COUNT(*)::int AS count FROM chat.conversations WHERE created_by_id = ${owner.id}::uuid`,
+    ];
+    const before = await stored();
+    const created = await problem(await f.request(owner.headers, "", "POST", { ...texts, discovery: entries }));
+    const changed = await problem(await f.request(owner.headers, `/${chat.shortId}/discovery`, "PUT", { ...texts, entries }));
+    expect(await stored()).toEqual(before);
+    return { counted: await problem(await preview(owner.headers, entries)), created, changed };
+  };
+
+  test("saving refuses a group that does not exist, like counting", async () => {
+    const owner = await f.person("Owner");
+    const refusal = { status: 400, message: t.groupUnavailable };
+    expect(await refusedOnSaving(owner, [groupEntry(await f.group([owner])), groupEntry(crypto.randomUUID())])).toEqual({
+      counted: refusal,
+      created: refusal,
+      changed: refusal,
+    });
+  });
+
+  test("saving refuses a guest's groups, like counting", async () => {
+    const guest = await f.person("Guest");
+    await sql`UPDATE auth.users SET profile = 'guest' WHERE id = ${guest.id}::uuid`;
+    const refusal = { status: 400, message: t.fullAccountGroups };
+    expect(await refusedOnSaving(guest, [groupEntry(await f.group([guest]))])).toEqual({
+      counted: refusal,
+      created: refusal,
+      changed: refusal,
+    });
+  });
+
+  test("saving refuses everyone signed in while the setting forbids it, like counting", async () => {
+    const owner = await f.person("Owner");
+    const setting = spyOn(app.settings, "get").mockResolvedValue(false);
+    try {
+      const refusal = { status: 400, message: t.authenticatedDiscoveryDisabled };
+      expect(await refusedOnSaving(owner, [everyone])).toEqual({ counted: refusal, created: refusal, changed: refusal });
+    } finally {
+      setting.mockRestore();
+    }
+  });
+
+  test("saving refuses an audience of the wrong form, like counting", async () => {
+    const owner = await f.person("Owner");
+    const group = groupEntry(await f.group([owner]));
+    for (const entries of [
+      [group, group],
+      [everyone, { ...everyone, permission: "write" }],
+      [{ ...group, permission: "admin" }],
+      [{ principal: { type: "user", userId: owner.id }, permission: "read" }],
+      Array.from({ length: 101 }, () => groupEntry(crypto.randomUUID())),
+    ]) {
+      const { counted, created, changed } = await refusedOnSaving(owner, entries);
+      expect([counted.status, created.status, changed.status]).toEqual([400, 400, 400]);
+    }
+  });
+
+  test("only who manages the channel changes its audience, and only with a credential that may write", async () => {
+    const owner = await f.person("Owner");
+    const writer = await f.person("Writer");
+    const outsider = await f.person("Outsider");
+    const chat = await f.fixture(owner, [{ person: writer, permission: "write" }]);
+    const entries = [groupEntry(await f.group([owner]))];
+    const counted = async (headers: Record<string, string>) =>
+      (
+        await server.request(`https://cloud.example.test/api/chat/channels/preview?conversation=${chat.shortId}`, {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+          body: JSON.stringify(entries),
+        })
+      ).status;
+    const changed = async (headers: Record<string, string>) =>
+      (await f.request(headers, `/${chat.shortId}/discovery`, "PUT", { ...texts, entries })).status;
+    const reading = await f.credential(owner);
+    expect({ counted: await counted(writer.headers), changed: await changed(writer.headers) }).toEqual({ counted: 403, changed: 403 });
+    expect({ counted: await counted(outsider.headers), changed: await changed(outsider.headers) }).toEqual({ counted: 404, changed: 404 });
+    expect({
+      counted: await counted(reading),
+      changed: await changed(reading),
+      created: (await f.request(reading, "", "POST", { ...texts, discovery: entries })).status,
+    }).toEqual({ counted: 403, changed: 403, created: 403 });
+    expect({ counted: await counted({}), changed: await changed({}) }).toEqual({ counted: 401, changed: 401 });
+    expect(await changed(owner.headers)).toBe(200);
+  });
+
+  test("a channel whose group was deleted is saved again once the group is taken out", async () => {
+    const owner = await f.person("Owner");
+    const chat = await f.fixture(owner);
+    const [gone, kept] = [await f.group([owner]), await f.group([owner])];
+    const path = `/${chat.shortId}/discovery`;
+    const entries = [groupEntry(gone), groupEntry(kept)];
+    expect((await f.request(owner.headers, path, "PUT", { ...texts, entries })).status).toBe(200);
+    const read = async () =>
+      (await (await f.request(owner.headers, path)).json()) as { revision: string; entries: { principal: { groupId: string } }[] };
+    const opened = await read();
+    await sql`DELETE FROM auth.groups WHERE id = ${gone}::uuid`;
+    expect(await problem(await f.request(owner.headers, path, "PUT", { entries, revision: opened.revision }))).toEqual({
+      status: 400,
+      message: t.groupUnavailable,
+    });
+    const now = await read();
+    expect(now.entries.map((entry) => entry.principal.groupId)).toEqual([kept]);
+    // the form goes on from what is stored now, because nobody else changed anything
+    expect(now.revision).not.toBe(opened.revision);
+    expect((await f.request(owner.headers, path, "PUT", { entries: [groupEntry(kept)], revision: now.revision })).status).toBe(200);
   });
 
   test("leaving tells whether the channel's audience still lets the person subscribe again", async () => {

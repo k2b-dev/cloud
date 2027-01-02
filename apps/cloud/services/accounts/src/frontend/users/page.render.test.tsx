@@ -101,6 +101,8 @@ const withUsers = async (
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user: admin });
+    c.set("accessSubject", { type: "user", userId: admin.id });
+    c.set("credentialKind", "session");
     c.set("user", admin);
     c.set("runtime", { apps: [] });
     await next();
@@ -182,6 +184,8 @@ test("a list that cannot be read shows its failure in place, the page stays", as
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user: admin });
+    c.set("accessSubject", { type: "user", userId: admin.id });
+    c.set("credentialKind", "session");
     c.set("user", admin);
     c.set("runtime", { apps: [] });
     await next();

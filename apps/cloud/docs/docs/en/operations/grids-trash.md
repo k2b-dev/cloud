@@ -145,8 +145,8 @@ The internal reconciliation entry lets a current manager record exact engine
 receipts without repeating destruction. If no receipts exist and a strictly
 newer schema version fences the original selection, it records `superseded`
 and removes that confirmation's restore barrier. Ambiguous evidence remains
-unresolved; an absent file alone never clears the barrier. The confirming actor
-may retry the exact destructive selection while authorized and while all
+unresolved; an absent file alone never clears the barrier. Whoever confirmed the
+destruction may retry the exact selection while authorized and while all
 guards pass, or a current manager may reconcile after a real schema change
 provides a newer version fence. Without conclusive evidence, restore stays blocked.
 Confirmed image or copy destruction returns `RESTORE_CONTENT_DESTROYED` and blocks
@@ -261,7 +261,17 @@ Managers inspect results through `GET /api/grids/bases/:id/retention/jobs/:jobId
 For `queue_unavailable`, restore queue availability and retry the job.
 For a Hold, policy or changed-record refusal, resolve the reported reason;
 review changed records again. For `step_unknown` or `claim_lost`, inspect the
-per-item results and retry the exact job as its confirming identity.
+per-item results and have whoever confirmed the job retry it.
+For `DESTRUCTION_CONFIRMER_GONE`, the account or the API key that confirmed the
+job may not run it any more. Whoever confirmed the job can retry it with a
+sign-in that works. Another manager can cancel it and confirm a new one.
+
+If a person confirmed the job, in the browser or with an account that acts with
+all their rights, that person can retry it in the browser and with every such
+account. This also works after the account that confirmed the job is gone. An
+account with rights of its own can only retry its own jobs. See
+[Durable destruction jobs](/en/docs/reference/grids-retention#durable-destruction-jobs).
+
 An unresolved cancellation stays `cancelling` and recovery retries its
 external fence. Repeating the cancellation request is also safe.
 After a backup restore retires the original generation, cancellation can

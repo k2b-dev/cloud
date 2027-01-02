@@ -13,7 +13,7 @@ afterAll(async () => {
 const suite = databaseSuite();
 
 suite("notebooks current resource readers", () => {
-  test("resolves current users and accounts, groups, wildcards and bindings without credential ceilings", async () => {
+  test("resolves current users and accounts, groups and wildcards without credential ceilings", async () => {
     const containerId = crypto.randomUUID();
     const otherId = crypto.randomUUID();
     const itemId = crypto.randomUUID();
@@ -88,8 +88,9 @@ suite("notebooks current resource readers", () => {
       expect(await check()).toEqual([account, bound]);
       await sql`UPDATE auth.users SET account_expires = NULL WHERE id = ${userId}::uuid`;
       expect(await check([])).toEqual([]);
+      // What was shared with the account of another notebook counts as well.
       await sql`UPDATE auth.service_accounts SET resource_id = ${otherId} WHERE id = ${boundId}::uuid`;
-      expect(await check()).toEqual([user, account, delegated]);
+      expect(await check()).toEqual([user, account, bound, delegated]);
       await sql`DELETE FROM auth.access WHERE id = ANY(${toPgUuidArray(grants)}::uuid[])`;
       await sql`INSERT INTO auth.groups (id, provider, name, cn) VALUES (${groupId}::uuid, 'local', ${groupId}, ${groupId}), (${parentGroupId}::uuid, 'local', ${parentGroupId}, ${parentGroupId})`;
       await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${parentGroupId}::uuid, ${groupId}::uuid)`;
@@ -112,7 +113,7 @@ suite("notebooks current resource readers", () => {
         await sql`INSERT INTO notebooks.notebook_access (notebook_id, access_id) VALUES (${containerId}::uuid, ${grant.id}::uuid)`;
         // Expired, disabled and deleted principals stay excluded even for public grants. All signed-in people
         // are people: a personal key counts as its person, an agent needs its own right.
-        const readers = authenticated ? [user, delegated] : [user, account, delegated];
+        const readers = authenticated ? [user, delegated] : [user, account, bound, delegated];
         expect(await check()).toEqual(readers);
         expect(await checkContainer()).toEqual(readers);
         await sql`DELETE FROM auth.access WHERE id = ${grant.id}::uuid`;

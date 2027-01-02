@@ -115,7 +115,6 @@ export const createChatCodeServiceRoutes = (caller: (c: Context<AuthContext>) =>
         })
         .parse(await c.req.json());
       const viewer = identity(c);
-      if (viewer.actor.kind !== "user") throw new ArtifactError("ACCESS_DENIED");
       const chat = await requireToolChat(input.conversationId, viewer, "code_run", "use");
       return c.json(await createAiConversationView({ ...input, conversationId: chat.id, asker: asker(viewer) }));
     })

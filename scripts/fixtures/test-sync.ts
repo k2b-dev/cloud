@@ -9,13 +9,13 @@
  * several GiB, for a few kilobytes of data. Every test namespace
  * therefore starts with `test-`. The fixture deletes a test process's
  * namespaces once its tests are done, and `bun run test` sweeps the namespaces
- * that killed processes leave behind.
+ * that killed processes, or a broker that answered too late, leave behind.
  *
  * Streams are selected only through the `sync.namespace` metadata that
  * @k2b/sync writes, so other namespaces (`dev`, production) and streams
  * without that metadata are never touched.
  */
-import type { NatsConnection } from "@nats-io/transport-node";
+import { type NatsConnection, TimeoutError } from "@nats-io/transport-node";
 import { connectTestNats } from "./test-nats";
 
 export const testNamespacePrefix = "test-";
@@ -66,17 +66,47 @@ const listStreams = async (connection: NatsConnection): Promise<StreamInfo[]> =>
 };
 
 /**
- * Deletes the streams one by one. A request that fails names its stream and the wait, so a broker that does not
- * answer in time (#3945: the whole CI runner stalled for 13 s) reads apart from a delete that JetStream refused.
+ * A disk that stands still delays one delete, and rarely a second one. Each late one costs the request limit and at
+ * most as much for the question after it, so a cleanup waits 20 s at most and stays inside the 30 s of its hook.
  */
-export const deleteStreams = async (connection: Pick<NatsConnection, "request">, names: string[]): Promise<void> => {
-  for (const name of names) {
-    const reply = await connection.request(`$JS.API.STREAM.DELETE.${name}`, undefined, apiTimeout).catch((error: unknown) => {
+const lateDeletesBeforeLeaving = 2;
+
+/** Whether the broker still answers JetStream requests, asked once after a delete got no answer in time. */
+const jetStreamAnswers = (connection: Pick<NatsConnection, "request">): Promise<boolean> =>
+  connection.request("$JS.API.INFO", undefined, apiTimeout).then(
+    (reply) => !reply.json<{ error?: ApiError }>().error,
+    () => false,
+  );
+
+/**
+ * Deletes the streams one by one and returns how many are confirmed gone. A delete that is answered late does not
+ * fail (#3945, #6799: the disk of a CI runner stood still, and the broker took 9.9 s): the log names the stream, and
+ * the sweep of a later test run takes what stayed. A refused delete, a failed request and a broker that answers
+ * nothing any more fail, and name the stream and the request limit.
+ */
+export const deleteStreams = async (connection: Pick<NatsConnection, "request">, names: string[]): Promise<number> => {
+  let deleted = 0;
+  let late = 0;
+  for (const [index, name] of names.entries()) {
+    const reply = await connection.request(`$JS.API.STREAM.DELETE.${name}`, undefined, apiTimeout).catch(async (error: unknown) => {
+      if (error instanceof TimeoutError && (await jetStreamAnswers(connection))) return undefined;
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`Deleting JetStream stream ${name} failed with a ${apiTimeout.timeout} ms request limit: ${message}`, {
         cause: error,
       });
     });
+    if (!reply) {
+      console.warn(
+        `Deleting JetStream stream ${name} got no answer within the ${apiTimeout.timeout} ms request limit, but the broker still answers. ` +
+          "It may still delete the stream; if the stream stays, a later `bun run test` removes it once its namespace is an hour old.",
+      );
+      const rest = names.slice(index + 1);
+      if (++late === lateDeletesBeforeLeaving && rest.length > 0) {
+        console.warn(`Leaving ${rest.length} more stream(s) to a later \`bun run test\`: ${rest.join(", ")}`);
+        break;
+      }
+      continue;
+    }
     const response = reply.json<{
       success?: boolean;
       error?: ApiError;
@@ -85,12 +115,17 @@ export const deleteStreams = async (connection: Pick<NatsConnection, "request">,
     if (!response.success && response.error?.err_code !== streamNotFound) {
       throw new Error(`Deleting JetStream stream ${name} failed: ${response.error?.description ?? "no success"}`);
     }
+    deleted += 1;
   }
+  return deleted;
 };
 
 const namespaceOf = (stream: StreamInfo): string | undefined => stream.config.metadata?.["sync.namespace"];
 
-/** Deletes the streams of test namespace `namespace` and of every namespace derived from it (`<namespace>-…`). */
+/**
+ * Deletes the streams of test namespace `namespace` and of every namespace derived from it (`<namespace>-…`), and
+ * returns how many are confirmed gone.
+ */
 export const deleteTestNamespace = async (namespace: string): Promise<number> => {
   if (!namespace.startsWith(testNamespacePrefix)) {
     throw new Error(`Refusing to delete Sync namespace "${namespace}": test namespaces start with "${testNamespacePrefix}"`);
@@ -102,8 +137,7 @@ export const deleteTestNamespace = async (namespace: string): Promise<number> =>
         return own === namespace || own?.startsWith(`${namespace}-`);
       })
       .map((stream) => stream.config.name);
-    await deleteStreams(connection, names);
-    return names.length;
+    return deleteStreams(connection, names);
   });
 };
 
@@ -137,8 +171,7 @@ export const sweepStaleTestNamespaces = async (now = Date.now()): Promise<{ name
   withConnection(async (connection) => {
     const stale = staleTestNamespaces(await listStreams(connection), now);
     const names = [...stale.values()].flat();
-    await deleteStreams(connection, names);
-    return { namespaces: stale.size, streams: names.length };
+    return { namespaces: stale.size, streams: await deleteStreams(connection, names) };
   });
 
 if (import.meta.main) {

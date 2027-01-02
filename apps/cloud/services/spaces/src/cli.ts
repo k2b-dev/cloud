@@ -988,7 +988,7 @@ function spacesCommands(locale?: string) {
       command("set", {
         summary: t({
           en: "Change item fields; release an active claim before removing its holder from assignees (409)",
-          de: "Eintragsfelder ändern; vor dem Entfernen der arbeitenden Person ihre aktive Übernahme freigeben (409)",
+          de: "Eintragsfelder ändern; vor dem Entfernen des arbeitenden Kontos seine aktive Übernahme freigeben (409)",
         }),
         args: itemArg,
         flags: {
@@ -1235,7 +1235,7 @@ function spacesCommands(locale?: string) {
                   force: flag.boolean({
                     description: t({
                       en: "Take over the claim given with --claim-id from another worker",
-                      de: "Die mit --claim-id angegebene Übernahme einer anderen Person übernehmen",
+                      de: "Die mit --claim-id angegebene Übernahme eines anderen Kontos übernehmen",
                     }),
                   }),
                 }
@@ -1532,8 +1532,8 @@ function spacesCommands(locale?: string) {
       }),
       command("claim", {
         summary: t({
-          en: "Claim an open, unblocked task; also assigns you as a person or service account, except with a personal API key",
-          de: "Eine offene, unblockierte Aufgabe übernehmen; weist dich als Person oder Dienstkonto zu, außer mit einem persönlichen API Key",
+          en: "Claim an open, unblocked task; also assigns you, and with a personal API key its person",
+          de: "Eine offene, unblockierte Aufgabe übernehmen; weist dich zu, mit einem persönlichen API Key dessen Person",
         }),
         args: itemArg,
         flags: {
@@ -1558,8 +1558,8 @@ function spacesCommands(locale?: string) {
           claimId: flag.string({ name: "claim-id", required: true, description: t({ en: "Claim ID", de: "Übernahme-ID" }) }),
           force: flag.boolean({
             description: t({
-              en: "Release another worker's exact claim; also remove their assignment if they are a person",
-              de: "Die genaue Übernahme eines anderen Kontos freigeben; bei einer Person auch ihre Zuweisung entfernen",
+              en: "Release another worker's exact claim and remove them from the assignees",
+              de: "Die genaue Übernahme eines anderen Kontos freigeben und seine Zuweisung entfernen",
             }),
           }),
         },

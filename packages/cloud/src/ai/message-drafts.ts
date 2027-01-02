@@ -23,6 +23,13 @@ export class AiMessageDraftError extends Error {
   }
 }
 
+/** A draft cannot name this file: the chat has another one at the path by now, or none. */
+export class AiDraftFileChanged extends Error {
+  constructor(readonly path: string) {
+    super(`The file changed or is gone: ${path}`);
+  }
+}
+
 type DraftRow = { content: StoredAiDraftContentPart[]; revision: number | string; updated_at: Date | string | null };
 
 const EMPTY: AiConversationDraft = { content: [], revision: 0, updatedAt: null };
@@ -125,8 +132,7 @@ export const saveMessageDraft = async (
   if (await sameContent(tx, stored.content, input.content)) return stored;
   if (stored.revision !== input.expectedRevision) throw new AiMessageDraftError("conflict");
   for (const part of input.content)
-    if (part.type === "file" && !(await fileIsCurrent(tx, input.conversationId, part)))
-      throw new Error(`Conversation file changed or no longer exists: ${part.path}`);
+    if (part.type === "file" && !(await fileIsCurrent(tx, input.conversationId, part))) throw new AiDraftFileChanged(part.path);
   await nameDraftFiles(tx, { conversationId: input.conversationId, userId }, stored.content, input.content);
   return (await storeDraft(tx, input.conversationId, userId, input.content, stored.revision)) ?? saveMessageDraft(tx, input);
 };
@@ -157,6 +163,8 @@ export const returnIntoMessageDraft = async (
     authority: RequestAuthority;
     conversationId: string;
     content: readonly AiDraftContentPart[];
+    /** Paths of files in the chat that are others than the ones the text was written with, as only their content shows. */
+    changedFiles: ReadonlySet<string>;
     /** Why the joined text would break the bounds of one message, or null. */
     problem: (content: readonly AiDraftContentPart[]) => string | null;
   },
@@ -176,7 +184,8 @@ export const returnIntoMessageDraft = async (
     if (part.type === "upload") {
       if (!uploaded.has(part.id)) missingFiles.push(part.name);
       else if (!named.has(part.id)) returned.push(part);
-    } else if (part.type !== "file" || (await fileIsCurrent(tx, input.conversationId, part))) returned.push(part);
+    } else if (part.type !== "file" || (!input.changedFiles.has(part.path) && (await fileIsCurrent(tx, input.conversationId, part))))
+      returned.push(part);
     else missingFiles.push(isAlone(part.path) ? nameOf(part.path) : part.path);
   }
   const written = (parts: readonly AiDraftContentPart[]) => parts.some((part) => part.type === "text" && part.text);

@@ -72,7 +72,7 @@ export type ActionsColumn<T> = ActionsHead<T> &
       }
   );
 
-export type TableColumn<T> = Column<T> | ActionsColumn<T>;
+export type TableColumn<T, Id extends string = string> = Column<T, Id> | ActionsColumn<T>;
 
 type State = "ready" | CellStatus["state"];
 type Part = {

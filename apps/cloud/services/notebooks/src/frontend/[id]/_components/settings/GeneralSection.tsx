@@ -165,7 +165,6 @@ export function GeneralSection(props: {
           value={description()}
           onInput={setDescription}
           multiline
-          rows={1}
           placeholder={t().descriptionPlaceholder}
           disabled={!props.canWrite}
         />
@@ -212,7 +211,6 @@ export function GeneralSection(props: {
         >
           <Input
             multiline
-            rows={1}
             value={defaultNoteTitleTemplate()}
             onInput={setDefaultNoteTitleTemplate}
             disabled={!props.canWrite}

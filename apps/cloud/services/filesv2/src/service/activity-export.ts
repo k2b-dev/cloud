@@ -21,6 +21,7 @@ import {
 import type { UserFilesCall } from "./activity";
 import { withActivityReadBudget } from "./activity-read-budget";
 import { FilesError } from "./errors";
+import { actingPerson } from "./machine-access";
 
 type Filter = ActivityExportInput & ReturnType<typeof exportWindow>;
 type Position = { time: string; id: string };
@@ -220,7 +221,7 @@ export async function openActivityExportSnapshot(
 }
 
 async function recordStart(call: UserFilesCall, input: ActivityExportInput, count: number, signal: AbortSignal): Promise<void> {
-  const user = call.actor.kind === "user" ? call.actor.user : call.actor.delegatedUser;
+  const user = actingPerson(call.actor);
   // The default pool connection is separate from the read-only snapshot. Await its COMMIT before returning a stream.
   const owner = await reserveExportConnection(sql, signal);
   try {

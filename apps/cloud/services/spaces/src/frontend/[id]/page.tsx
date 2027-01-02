@@ -57,7 +57,12 @@ export default ssr<AuthContext>(async (c) => {
   const [state, mailIntegrationAvailable, sidebar, people] = await Promise.all([
     statePromise,
     mailAvailable,
-    loadSpacesSidebar({ userId: user.id, cookieHeader: c.req.header("Cookie"), dateConfig, openSpaceId: spaceShortId }),
+    loadSpacesSidebar({
+      reader: { kind: "user", id: user.id },
+      cookieHeader: c.req.header("Cookie"),
+      dateConfig,
+      openSpaceId: spaceShortId,
+    }),
     peoplePromise,
   ]);
 

@@ -12,6 +12,7 @@ import {
 } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
+import { resolveHistoryActors } from "../server/services/history-actors";
 import { toPgTextArray } from "../services/postgres";
 import { chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
 import type { AiMessageOrigin, AiStoredMessageOrigin } from "./queue-contracts";
@@ -141,7 +142,19 @@ export const loadAiMessageOrigins = async (
       WHERE chat.id = ${turns?.withoutWriter ? turns.conversationId : null}::uuid)
   `;
   const turnShortIds = new Map(rows.flatMap((row) => (row.kind === "turn" ? [[row.id, row.name] as const] : [])));
-  const known = new Map(rows.map((row) => [`${row.kind}:${row.id}`, row]));
+  const known = new Map<string, { name: string; href: string | null }>(rows.map((row) => [`${row.kind}:${row.id}`, row]));
+  // A program whose account is deleted keeps its name here as in every history.
+  const gone = automations.filter((id) => !known.has(`automation:${id}`));
+  if (gone.length) {
+    const named = await resolveHistoryActors(
+      gone.map((id) => ({ account: { kind: "service_account", id } })),
+      { locale: viewer.locale },
+    );
+    for (const [index, id] of gone.entries()) {
+      const name = named[index]?.account?.name;
+      if (name) known.set(`automation:${id}`, { name, href: null });
+    }
+  }
   const resources = new Map<string, Promise<{ name: string; href?: string } | null>>();
   const resolveAutomation = (origin: Extract<AiStoredMessageOrigin, { kind: "automation" }>) => {
     const authority = viewer.authority;

@@ -1,5 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
+import { createComputed, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { watchRows } from "./behavior/press-rows";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
@@ -20,6 +20,7 @@ export type ComboboxProps = {
    * person edits (from the first key until a choice, Enter with `allowCustom`, Escape on the closed list, "Leeren" or
    * the focus leaving the field and its list) a value the app sets only changes the text, also one it normalised, at
    * once or later; set outside of editing it is the value the field holds, which a text no one took goes back to.
+   * Suggestions belong to the text they were loaded for: with another one they end, or load again while a person edits.
    */
   value: string;
   /**
@@ -63,8 +64,11 @@ export type ComboboxProps = {
  * takes the marked one, Tab leaves and never takes a marked suggestion. Escape on the open list only closes it and the
  * text stays; Escape on the closed list puts back the last text taken. With `allowCustom` Enter and leaving the field
  * and its list take the typed text; they are the only ways a typed text is taken. "Leeren" at the field's end empties
- * it and gives the focus back to the field; it keeps its place when the field is empty. Keys of an input method's composition stay with the text being composed. The list stands over the page, so
- * nothing moves when it opens.
+ * it and gives the focus back to the field; it keeps its place when the field is empty. While the list still answers an
+ * earlier text, Enter takes no suggestion: with `allowCustom` it takes the typed text, otherwise it asks for that text at
+ * once (`enter` in `useLookupSearch`). After a choice the old suggestions are gone, and ↓ searches for the chosen name
+ * (`follow` there). Keys of an input method's composition stay with the text being composed. The list stands over the
+ * page, so nothing moves when it opens.
  */
 export const Combobox = (incoming: ComboboxProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
@@ -101,7 +105,6 @@ export const Combobox = (incoming: ComboboxProps) => {
   // the edit ends without taking the text: it goes back to the last one taken
   const back = () => {
     editing = false;
-    found.stop();
     const to = taken;
     if (props.value !== to.text || chosen() !== to.item) {
       setChosen(to.item);
@@ -110,6 +113,14 @@ export const Combobox = (incoming: ComboboxProps) => {
   };
   // the focus left the field and its list: with `allowCustom` the text is taken, otherwise it goes back
   const leave = () => (custom() ? commit() : back());
+  // the one place that keeps the matches with their text, before anything shows the new one
+  createComputed(
+    on(
+      () => props.value,
+      (value) => found.follow(value, editing),
+      { defer: true },
+    ),
+  );
   createEffect(
     on(
       () => props.value,
@@ -143,6 +154,16 @@ export const Combobox = (incoming: ComboboxProps) => {
           .items()
           .slice(0, limit())
           .map((item) => ({ value: item.value, label: item.label, disabled: item.unavailable !== undefined }));
+  const show = (next: boolean) => {
+    // a closing list (Escape, Tab, a press outside) ends the search that waits or loads, its signal aborted, and forgets an
+    // answer that nobody saw
+    if (!next) found.cancel();
+    // a list opened again (the arrows) after such an end, or with another text such as a chosen name, loads for the text at
+    // once, so it opens
+    const text = props.value.trim();
+    if (next && found.phase() === "idle" && text.length >= (props.minChars ?? 1)) found.run(text);
+    setOpen(next);
+  };
   const noteId = createUniqueId();
   /** The quiet line under the suggestions while more match than they show. */
   const more = () =>
@@ -169,25 +190,19 @@ export const Combobox = (incoming: ComboboxProps) => {
       value: chosen()?.value ?? null,
       query: props.value,
       filter: false as const,
-      status: slow() ? ("loading" as const) : found.phase() === "error" ? ("error" as const) : ("idle" as const),
+      // from the first key on, before the placeholders show it
+      status: found.behind() ? ("loading" as const) : found.phase() === "error" ? ("error" as const) : ("idle" as const),
       allowCustomValue: custom(),
       // the list opens while there is something to show: matches, their placeholders, or why there are none
       open: open() && found.phase() !== "idle",
-      onOpenChange: (next: boolean) => {
-        // a closing list (Escape, Tab, a press outside) ends the search that waits or loads, its signal aborted, and
-        // forgets what it had not found yet
-        if (!next && (found.phase() === "waiting" || found.phase() === "loading")) found.reset();
-        // a list opened again (the arrows) after such an end loads for the text at once, so it opens
-        const text = props.value.trim();
-        if (next && found.phase() === "idle" && text.length >= (props.minChars ?? 1)) found.run(text);
-        setOpen(next);
-      },
+      onOpenChange: show,
       onQueryChange: (next: string, details: { reason: string }) => {
         if (details.reason === "input-change") {
           if (next !== chosen()?.label) setChosen(undefined);
           editing = true;
-          props.onChange(next);
+          // first the search, so the rows on screen stay until its answer
           found.search(next);
+          props.onChange(next);
         }
         // Any other text core gives back is no end of an edit: a choice says itself through the value, Escape on an open
         // list only closes it, and a list that closes on Tab or a press does so before the focus moves, also to "Leeren"
@@ -199,7 +214,6 @@ export const Combobox = (incoming: ComboboxProps) => {
         if (details?.reason !== "item-press") return;
         const item = found.items().find((each) => each.value === value);
         if (!item) return;
-        found.stop();
         take(item.label, item);
       },
       disabled: props.disabled,
@@ -212,6 +226,11 @@ export const Combobox = (incoming: ComboboxProps) => {
       <span
         ref={(box) => {
           edge = box;
+          /** Takes the typed text and closes the list, as Enter does while no suggestion is marked. */
+          const typed = () => {
+            if (editing) commit();
+            show(false);
+          };
           const keys = (event: KeyboardEvent) => {
             if (event.target !== input) return;
             // keys of an input method's composition (Enter, the arrows, Escape) stay with the text being composed
@@ -219,6 +238,8 @@ export const Combobox = (incoming: ComboboxProps) => {
               event.stopPropagation();
               return;
             }
+            // a closed list keeps its failure, and there Enter belongs to the form
+            if (event.key === "Enter" && (open() || event.repeat) && found.enter(event, custom() ? typed : undefined)) return;
             if (!editing) return;
             // Enter with no suggestion marked takes the typed text with `allowCustom` (a marked one is a choice)
             if (event.key === "Enter" && custom() && !input.getAttribute("aria-activedescendant")) commit();

@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { announce } from "../feedback/announce";
 import { cssColor } from "../internal/color";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import type { CalendarController, CalendarEvent, CalendarEventTimeChange, CalendarExternalDrag, CalendarLabels } from "./Calendar";
 import {
   addDayKeys,
@@ -1628,12 +1629,12 @@ export const TimeQuickCreate = (props: { view: TimeView }) => {
     const current = view.quick();
     if (!element) return;
     if (!current) {
-      if (element.matches(":popover-open")) element.hidePopover();
+      if (element.matches(POPOVER_OPEN)) hidePopover(element);
       return;
     }
     returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (!element.matches(":popover-open")) {
-      element.showPopover();
+    if (!element.matches(POPOVER_OPEN)) {
+      showPopover(element);
       standAbovePopover(element);
     }
     queueMicrotask(() => {
@@ -1662,7 +1663,7 @@ export const TimeQuickCreate = (props: { view: TimeView }) => {
       aria-label={view.messages().calendarQuickCreate}
       data-kind="create"
       onToggle={(event) => {
-        if (event.newState !== "closed" || !view.quick() || event.currentTarget.matches(":popover-open")) return;
+        if (event.newState !== "closed" || !view.quick() || event.currentTarget.matches(POPOVER_OPEN)) return;
         close(focusInPopover());
       }}
     >

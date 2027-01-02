@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { robotAvatarFromSeed } from "@k2b/cloud/contracts";
+import { renderAvatarSvg } from "@k2b/cloud/shared";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { cloudShellSheets } from "../../../../../../../scripts/fixtures/cloud-shell-sheets";
 import { NAV_BASES, NAV_DELETING_BASES, SOURCE_HOURS_MAX_SOURCES } from "../../contracts";
 import { fixtureAdminBases, fixtureTargets } from "../admin/admin-fixtures";
@@ -14,6 +16,7 @@ import { sqlTestLimits, sqlTestResult } from "../workspace/sql-test-fixtures";
 import {
   FIXTURE_NOW,
   figuresOf,
+  fixtureAccess,
   fixtureAlertsFor,
   fixtureApiKeys,
   fixtureBase,
@@ -80,11 +83,6 @@ let shell: Awaited<ReturnType<typeof renderPulseShell>> | undefined;
 beforeAll(async () => {
   if (shots) shell = await renderPulseShell();
   const harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // The actual shell already includes v2 in global.css. Use the same two sheets in the bare page.
   const sheets = await cloudShellSheets({ id: "pulse", css: resolve(import.meta.dir, "../../styles/app.css") }, ui);
   // Send the real CSS, scripts and fonts over HTTP. Serializing megabytes through Playwright's
@@ -97,8 +95,8 @@ beforeAll(async () => {
       const sheet = sheets[pathname];
       if (sheet !== undefined) return new Response(sheet, { headers: { "Content-Type": "text/css" } });
       if (pathname === "/harness.js") return new Response(harness, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
-      if (pathname === "/tabler-icons.css") return new Response(icons.css, { headers: { "Content-Type": "text/css" } });
-      if (pathname === "/tabler-icons.woff2") return new Response(Bun.file(icons.font));
+      if (pathname === "/tabler-icons.css") return new Response(iconSheet(), { headers: { "Content-Type": "text/css" } });
+      if (pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(pathname)));
       if (pathname === "/branding/logo") return new Response(Bun.file(resolve(ui, "../cloud/public/logo.svg")));
       if (pathname === "/ui/onest.css" || /^\/ui\/fonts\/onest-[\w-]+\.woff2$/.test(pathname))
         return new Response(Bun.file(resolve(ui, "dist", pathname.slice(4))));
@@ -174,6 +172,8 @@ const phone: View = { width: 390, height: 844, touch: true };
 // large screens are a target of their own: the brief plans their room, the layout rules hold there too
 const wide: View = { width: 1920, height: 1080, touch: false };
 
+// the picture of an agent, as the avatar route serves it
+const robot = renderAvatarSvg(robotAvatarFromSeed("pulse-agent"));
 type Call = { method: string; path: string; body: unknown; query?: URLSearchParams };
 /** The Pulse API as the server answers it for the invented base; `override` answers one call differently. */
 const answer = async (
@@ -192,6 +192,7 @@ const answer = async (
   };
   calls.push(call);
   const special = override?.(call);
+  if (/^\/api\/accounts\/users\/[^/]+\/avatar$/.test(call.path)) return route.fulfill({ contentType: "image/svg+xml", body: robot });
   if (special === "no answer") return route.abort("connectionreset");
   if (special) return route.fulfill({ status: special.status, json: special.json ?? {} });
   const base = `/api/pulse/bases/${baseId}`;
@@ -1455,6 +1456,41 @@ describe("Pulse on v2", () => {
       expect(errors).toEqual([]);
     }, 60_000);
   }
+
+  test("the members ask for no data when the page opens; after a failed read one press reads them once", async () => {
+    const access = `/api/pulse/bases/${baseId}/access`;
+    const reads = (calls: Call[]) => calls.filter((call) => !call.path.endsWith("/avatar")).map((call) => call.path);
+    const shown = await open(desktop, `/app/pulse/${baseId}/settings/members`);
+    try {
+      const rows = shown.tab.getByRole("list", { name: "Personen und Gruppen" }).locator('[data-k2-part="Row"]');
+      expect(await rows.count()).toBe(fixtureAccess.length);
+      // the rows start on the text edge, under the heading
+      const left = (part: string) =>
+        shown.tab
+          .locator(part)
+          .first()
+          .evaluate((node) => Math.round(node.getBoundingClientRect().left));
+      expect(await left('[data-k2-part="Section"] .k2-row-lead')).toBe(await left('[data-k2-part="Section"] h2'));
+      expect(reads(shown.calls)).toEqual([]);
+      expect(shown.errors).toEqual([]);
+    } finally {
+      await shown.context.close();
+    }
+    const failed = await open(phone, `/app/pulse/${baseId}/settings/members`, {
+      variant: "access-failed",
+      override: (call) => (call.path === access ? { status: 200, json: fixtureAccess } : undefined),
+    });
+    try {
+      await failed.tab.getByText("Der Zugriff konnte nicht geladen werden").waitFor();
+      expect(reads(failed.calls)).toEqual([]);
+      await failed.tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await failed.tab.getByText("Messwerte-Agent").waitFor();
+      expect(reads(failed.calls)).toEqual([access]);
+      expect(failed.errors).toEqual([]);
+    } finally {
+      await failed.context.close();
+    }
+  }, 60_000);
 
   test("every page keeps the layout rules at 1920, 1440, 1024 and 390 px", async () => {
     const addresses = [

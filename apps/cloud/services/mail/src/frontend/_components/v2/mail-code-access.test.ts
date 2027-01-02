@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { mailCapabilities } from "../../../capabilities";
-import { MAILBOX_EDIT_QUERIES, MAILBOX_VIEW_ACTIONS, mailboxLevelFor } from "./mail-code-access";
+
+registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
+
+const { MAILBOX_EDIT_QUERIES, MAILBOX_VIEW_ACTIONS, mailboxLevelFor } = await import("./mail-code-access");
 
 // "Give access" on the mailbox's Code page proposes the level the refused operation needs, from the kind the Code page
 // hands (as Mail declares it): View for a Query at the mailbox and the Actions its service allows with View, Edit for

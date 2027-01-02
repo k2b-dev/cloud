@@ -1,7 +1,7 @@
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import type { GroupRelations } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { getLocale } from "@k2b/cloud/server";
 import { accountsAppService as accountsService, audit, coreSettings, linuxIdentities } from "@k2b/cloud/services";
 import { canManageGroup, getDefaultGroupScope, groupDisplayName, isAdminUser } from "@k2b/cloud/shared";
 import { Layout, requestPath } from "@k2b/cloud/ssr";
@@ -9,7 +9,7 @@ import { dates } from "@k2b/stdlib";
 import { z } from "zod";
 import type { EntityListItem } from "@/contracts";
 import { ssr } from "../../../config";
-import { toAccountsActor } from "../../../shared/actor";
+import { expectPerson, toAccountsActor } from "../../../shared/actor";
 import AccountsNavigation from "../../AccountsNavigation.island";
 import { accountsNavigationItems } from "../../accounts-nav";
 import { type AuditActors, accountActors } from "../../audit/actors";
@@ -186,7 +186,7 @@ export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = accountsMessages.resolve([locale]);
   const groupId = c.req.param("id");
-  const user = expectUserBackedActor(c);
+  const user = expectPerson(c);
   const accountsActor = toAccountsActor(user);
   const isAdmin = isAdminUser(user);
   const linuxEnabled = isAdmin && (await linuxIdentities.configuration(user)).enabled;

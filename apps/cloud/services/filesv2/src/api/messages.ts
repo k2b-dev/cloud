@@ -281,6 +281,22 @@ const messages: Record<string, [string, string]> = {
   ],
   area_disabled: ["This storage area is disabled.", "Dieser Dateibereich ist deaktiviert."],
   forbidden: ["You do not have permission to read this path.", "Du hast keine Leseberechtigung für diesen Pfad."],
+  account_not_shareable: [
+    "Nothing here can be shared with this service account. Choose an active service account of the organization or of Code.",
+    "Mit diesem Dienstkonto lässt sich hier nichts teilen. Wähle ein aktives Dienstkonto der Organisation oder von Code.",
+  ],
+  account_owner_does_not_manage: [
+    "This account belongs to a person who does not manage this through a share, so it cannot be added. Administering Cloud does not count.",
+    "Dieses Konto gehört einer Person, die das hier nicht über eine Freigabe verwaltet. Deshalb lässt es sich nicht hinzufügen. Cloud zu administrieren zählt nicht.",
+  ],
+  key_ended: [
+    "The key behind this no longer works here. Start again with a key that works.",
+    "Der Schlüssel dahinter funktioniert hier nicht mehr. Fang mit einem gültigen Schlüssel noch einmal an.",
+  ],
+  grant_refused: [
+    "This person, group or service account cannot get this permission. Choose another entry or a lower permission.",
+    "Diese Person, Gruppe oder dieses Dienstkonto kann dieses Recht nicht bekommen. Wähle einen anderen Eintrag oder ein kleineres Recht.",
+  ],
   create_forbidden: ["You do not have permission to create folders here.", "Du darfst hier keine Ordner anlegen."],
   reserved_path: [
     "This reserved path is not available in the file browser.",

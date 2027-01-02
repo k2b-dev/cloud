@@ -481,6 +481,11 @@ whom the client's access rules still allow can connect again:
 - with a managed client, at the next sign-in, without a consent step;
 - with a dynamic or first-party client, after confirming its consent again.
 
+Messages that the program already left waiting in a chat with Gustav are still
+answered, also after you delete the client. The person can remove them in the
+chat. To refuse every new request of the program at once, delete the client. A
+first-party client cannot be deleted.
+
 To keep a person out, change the client's access rules (`allowedProfiles`,
 `accessMode`, `allowedUserIds`, `allowedGroupIds`), then disconnect.
 

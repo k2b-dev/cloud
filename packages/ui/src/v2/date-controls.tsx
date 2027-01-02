@@ -86,6 +86,7 @@ export type DateInputProps = {
    * default. Give the person's zone, the same on the server and in the island, as for `FilterBar`.
    */
   timeZone?: string;
+  disabled?: boolean;
 };
 
 /**
@@ -167,10 +168,10 @@ export const DateInput = (incoming: DateInputProps) => {
   };
   /** What keeps a save from taking the field; the example is a date as this field shows it. */
   const problem = () => (unreadable() ? t().unreadable({ example: formatDateInput("2026-11-24", locale()) }) : field?.missing?.());
-  const handover = createHandover(() => typing() || problem() !== undefined);
+  const handover = createHandover(() => !props.disabled && (typing() || problem() !== undefined));
   const refusal = createRefusal(field, problem, () => input);
   reportValidity(
-    () => !unreadable(),
+    () => Boolean(props.disabled) || !unreadable(),
     () => props.onValidityChange,
     {
       input: () => input,
@@ -178,17 +179,26 @@ export const DateInput = (incoming: DateInputProps) => {
         // a refused text may since say again what the field holds
         if (unreadable() || text() !== shown(own())) commit(text());
       },
-      accepts: () => !problem(),
+      accepts: () => Boolean(props.disabled) || !problem(),
       say: refusal.say,
       pending: handover.pending,
     },
   );
   const popover = usePopover(() => ({ open: open(), onOpenChange: setOpen }));
+  // A field that becomes disabled takes nothing more, so a calendar that is open goes away.
+  createEffect(() => {
+    if (props.disabled) setOpen(false);
+  });
   const invalid = () => field?.invalid || unreadable() || refusal.stands();
   // it makes the form invalid too, so it never sends the date the field held before, or none for half a moment
   createEffect(() => input?.setCustomValidity(problem() ?? ""));
   return (
-    <span class="k2-input" data-k2-part="DateInput" data-invalid={invalid() ? "" : undefined}>
+    <span
+      class="k2-input"
+      data-k2-part="DateInput"
+      data-invalid={invalid() ? "" : undefined}
+      data-disabled={props.disabled ? "" : undefined}
+    >
       <Show when={weekday()}>{(day) => <span id={weekdayId}>{day()},</span>}</Show>
       <input
         ref={input}
@@ -198,6 +208,7 @@ export const DateInput = (incoming: DateInputProps) => {
         autocomplete="off"
         value={text()}
         placeholder={props.placeholder}
+        disabled={props.disabled}
         aria-label={field?.label ? undefined : props.label}
         aria-labelledby={field?.label}
         aria-invalid={invalid() ? "true" : undefined}
@@ -217,13 +228,16 @@ export const DateInput = (incoming: DateInputProps) => {
           }
         }}
       />
-      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={keyOf(own()) ?? own() ?? ""} />}</Show>
+      <Show when={props.name ?? field?.name}>
+        {(name) => <input type="hidden" name={name()} value={keyOf(own()) ?? own() ?? ""} disabled={props.disabled} />}
+      </Show>
       <span class="k2-input-end">
         <popover.Trigger
           class="k2-btn"
           data-k2-part="Button"
           data-variant="ghost"
           data-icon-only=""
+          disabled={props.disabled}
           aria-label={t().openCalendar}
           data-k2-tip={tipText()}
         >
@@ -237,6 +251,8 @@ export const DateInput = (incoming: DateInputProps) => {
           label={props.label}
           autoFocus
           onPick={(key) => {
+            // it can still hold the focus while it closes
+            if (props.disabled) return;
             take(key);
             setOpen(false);
             input?.focus({ preventScroll: true });
@@ -425,7 +441,9 @@ export const TimeInput = (incoming: TimeInputProps) => {
           }
         }}
       />
-      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={own()} />}</Show>
+      <Show when={props.name ?? field?.name}>
+        {(name) => <input type="hidden" name={name()} value={own()} disabled={props.disabled} />}
+      </Show>
     </span>
   );
 };

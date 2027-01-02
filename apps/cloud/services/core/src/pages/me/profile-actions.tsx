@@ -195,12 +195,15 @@ export const useProfileActions = (props: {
         // A new SSH key needs a recent sign-in: sign in again and reopen the dialog with what was entered.
         if (error instanceof SignInNeededError && error.code === "REAUTHENTICATE") {
           setDetailsOpen(false);
-          return confirmIdentity(
+          const outcome = await confirmIdentity(
             t().sshKeyReauthenticate,
             DETAILS_INTENT,
             { title: t().confirmIdentity, confirm: t().confirmIdentity },
             result,
           );
+          if (outcome === "no-room") setDetailsError(t().noRoomForDraft);
+          setDetailsOpen(outcome !== "left");
+          return;
         }
         setDetailsError(
           error instanceof SignInNeededError ? t().sshKeysInBrowser : error instanceof Error ? error.message : t().failedToUpdateDetails,

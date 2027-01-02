@@ -243,7 +243,7 @@ test("navigation failure preserves the search; retry waits for the handler and i
       String(input).includes("/capabilities/v1/catalog") ? commandCatalogResponse() : searchResponse("Alpha"),
     { preconnect: originalFetch.preconnect },
   );
-  const { registerSearchNavigation } = await import("../browser/search-bridge");
+  const { registerSearchNavigation } = await import("../browser/search-navigation");
   const { default: GlobalSearchDialog } = await import("./GlobalSearchDialog");
   let calls = 0;
   let finish!: (value: boolean) => void;

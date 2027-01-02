@@ -3,6 +3,7 @@ import { decodeTableActionIntent, decodeTableFocus } from "@k2b/cloud/browser/sh
 import { CloudResourceRefSchema, ErrorResponseSchema } from "@k2b/cloud/contracts";
 import {
   auth,
+  contentDisposition,
   getLocale,
   getTimeZone,
   jsonResponse,
@@ -539,12 +540,7 @@ const parseWorkspaceRouteUrl = (publicMailboxId: string, href: string): URL | nu
   }
 };
 
-const attachmentContentDisposition = (value: string | null, inline: boolean): string => {
-  const filename = [...(value?.normalize("NFC") || "attachment")].slice(0, 255).join("");
-  const fallback = filename.replace(/[^\x20-\x7e]|["\\]/g, "_") || "attachment";
-  const encoded = encodeURIComponent(filename).replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `${inline ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
-};
+const attachmentFileName = (value: string | null): string => [...(value?.normalize("NFC") || "attachment")].slice(0, 255).join("");
 
 const safeAttachmentContentType = (value: string): string =>
   /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i.test(baseAttachmentContentType(value))
@@ -909,7 +905,7 @@ const attachmentDownloadResponse = async (
     "Accept-Ranges": "bytes",
     "Content-Length": String(selectedRange.endExclusive - selectedRange.start),
     "Content-Type": responseType,
-    "Content-Disposition": attachmentContentDisposition(filename, inline),
+    "Content-Disposition": contentDisposition(attachmentFileName(filename), inline ? "inline" : "attachment"),
     ETag: `"${contentHash}"`,
     "Cache-Control": "private, no-store",
     "Cross-Origin-Resource-Policy": "same-origin",
@@ -4173,7 +4169,7 @@ const adminApi = new Hono<MailApiContext>()
       if (!result.ok) return respondPublic(c, result);
       return c.body(result.data, 200, {
         "Content-Type": "application/json",
-        "Content-Disposition": `attachment; filename="kept-conversation-${c.req.param("conversationId")}.json"`,
+        "Content-Disposition": contentDisposition(`kept-conversation-${c.req.param("conversationId")}.json`, "attachment"),
         "Cache-Control": "no-store",
       });
     },
@@ -4206,7 +4202,7 @@ const adminApi = new Hono<MailApiContext>()
       if (!result.ok) return respondPublic(c, result);
       return c.body(result.data, 200, {
         "Content-Type": "application/json",
-        "Content-Disposition": `attachment; filename="kept-conversations-${new Date().toISOString().slice(0, 10)}.json"`,
+        "Content-Disposition": contentDisposition(`kept-conversations-${new Date().toISOString().slice(0, 10)}.json`, "attachment"),
         "Cache-Control": "no-store",
       });
     },

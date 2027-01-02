@@ -102,7 +102,13 @@ for (const width of [1440, 390])
             }),
           );
           for (const edge of edges) expect(edge).toBeLessThanOrEqual(0.5);
-          if (example === "table-slots") expect(slots.map((slot) => slot.time)).toEqual([true, true, false]);
+          // a time of 0 shows; an empty text, and marks that draw nothing, keep no place in either state
+          if (example === "table-slots")
+            expect(slots).toEqual([
+              { time: true, marks: false },
+              { time: false, marks: false },
+              { time: false, marks: false },
+            ]);
           if (example.startsWith("table-select")) {
             const positions = (state: "loading" | "loaded") =>
               page.locator(`[data-state="${state}"] .k2-table-phone .k2-row`).evaluateAll((rows) =>

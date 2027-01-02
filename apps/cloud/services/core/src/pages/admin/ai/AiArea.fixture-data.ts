@@ -79,7 +79,7 @@ export const aiFixtureCatalog = (): AiFixtureCatalog => ({
     provider({ id: "openrouter", type: "openrouter", label: "OpenRouter" }),
     provider({
       id: "rechenzentrum",
-      type: "vllm",
+      type: "openai-compatible",
       label: "Rechenzentrum",
       baseUrl: "https://llm.rechenzentrum.example/v1",
       dataBoundary: "private",
@@ -102,7 +102,7 @@ export const aiFixtureCatalog = (): AiFixtureCatalog => ({
       description: "Kurze Antworten, schnell",
       capabilities: ["tools", "vision"],
     }),
-    model({ id: "llama", providerId: "cortecs", label: "Llama", description: "", enabled: false, pricing: null }),
+    model({ id: "llama", providerId: "cortecs", label: "Llama", description: "", enabled: false, pricing: null, contextWindow: null }),
     model({
       id: "claude",
       providerId: "openrouter",

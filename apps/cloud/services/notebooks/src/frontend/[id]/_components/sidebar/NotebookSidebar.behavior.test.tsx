@@ -32,6 +32,12 @@ describe("notebook sidebar", () => {
   mock.module("@/api/client", () => ({
     apiClient: {
       ":id": {
+        "workspace-state": {
+          $get: async () => {
+            requests.push("workspace-state");
+            return Response.json({ message: "Unavailable" }, { status: 503 });
+          },
+        },
         tree: {
           levels: {
             $get: async ({ query }: { query: { levels?: string; reveal?: string } }) => {
@@ -590,6 +596,28 @@ describe("notebook sidebar", () => {
       expect(requests).toContain("levels :4320:20");
       const notes = view.rows(null).filter((row) => row.id?.startsWith("N"));
       expect(notes.map((row) => row.id)).toEqual(whole.items.slice(4320, 4340).map((item) => item.id));
+    } finally {
+      view.cleanup();
+    }
+  });
+
+  test("a changed look of the notebook's boxes makes an open page read its workspace state again", async () => {
+    const view = await mount(ctx(null));
+    requests.length = 0;
+    try {
+      const covered: Promise<void>[] = [];
+      window.dispatchEvent(
+        new CustomEvent("notebooks.workspace.event", {
+          detail: {
+            cursor: null,
+            event: { v: 1, type: "workspace.invalidated", notebookId: "Book01", reason: "bulk", scopes: ["callouts"] },
+            cover: (coverage: Promise<void>) => covered.push(coverage),
+          },
+        }),
+      );
+      await Promise.allSettled(covered);
+      expect(covered).toHaveLength(1);
+      expect(requests).toContain("workspace-state");
     } finally {
       view.cleanup();
     }

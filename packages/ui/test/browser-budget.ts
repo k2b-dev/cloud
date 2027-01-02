@@ -12,3 +12,9 @@ export const launchBudgetMs = 20_000;
  * default needed less than 5 s for those steps. The `browser-launch` check enforces it.
  */
 export const launchHookMs = 30_000;
+/**
+ * The limit of a test or hook that names none, in a file that starts a browser (`browser-test-limit.ts`) and in a file
+ * that `scripts/run-tests.ts` runs alone with real services or a real browser. Bun's 5 s is too short for both on a slow
+ * machine: nine healthy browser tests turned red at once when one was four times slower than usual (#6799).
+ */
+export const slowTestMs = 30_000;

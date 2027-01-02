@@ -76,14 +76,15 @@ cld mail admin mailbox access revoke <mailbox-id> --access-id <access-id> --yes
 
 `--scope mailbox|assigned` applies to both `access grant` and `access set`,
 including the administrator commands above. Omit it on `set` to preserve the
-current scope. Assigned access supports people, groups, and service accounts of the organization with `read` or `write`;
+current scope. Assigned access supports people, groups, and service accounts with `read` or `write`;
 mailbox administration requires mailbox scope.
 
 Permissions are `read`, `write`, and `admin`. `grant` creates a new direct
-entry and fails if that principal already has one. `set` is idempotent: with an
-access id it updates that entry; with exactly one `--user`, `--group`, or
-`--service-account` it resolves the principal and creates or updates the direct
-grant. `revoke` requires `--yes` and removes only the selected direct entry;
+entry or renews one at rest (`atRest: true`) of your own service account. If the principal already has an
+entry that counts, it fails with `409`; change that entry with `set`. `set` is
+idempotent: with an access id it updates that entry. An entry at rest is renewed
+only by the person who owns the account; for everybody else it stays at rest. With exactly one `--user`, `--group`, or `--service-account` it resolves
+the principal and creates, renews, or updates the direct grant. `revoke` requires `--yes` and removes only the selected direct entry;
 inherited access can still remain. Add a replacement administrator before
 removing the last mailbox administrator.
 
@@ -281,6 +282,11 @@ cld --json mail admin storage reconcile
 ```
 
 Reconciliation runs asynchronously. `storage show` continues returning the previous completed snapshot until the new one finishes. The report separates mirrored messages, draft attachments, shared-link bytes, physical relation size, and physical blob size.
+
+Choose the storage for Mail files with
+`cld --profile "$PROFILE" admin settings set mail.storage_bucket --app mail --value '"default"' --yes`,
+where the value is `default` or the ID of a connected bucket. This stores only
+the setting. After activation, Mail keeps writing to the active bucket.
 
 For the live file inventory, bucket configuration, transfer progress, failure counts
 and sync history sizes, use `cld --profile "$PROFILE" --json mail admin storage objects`.

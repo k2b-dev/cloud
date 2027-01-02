@@ -7,6 +7,7 @@ import type { ConfigurationInput, StoredConfiguration, VersionRetention } from "
 import { requestHomeReconciliation } from "../maintenance-schedule";
 import type { UserFilesCall } from "./activity";
 import { FilesError } from "./errors";
+import { actingPerson } from "./machine-access";
 import { validateConfiguration } from "./paths";
 import { CONFIGURATION_KEY, defaultConfiguration, parseStoredConfiguration, StoredConfigurationSchema } from "./stored-configuration";
 import { checkVersionNumbers, lockVersionChange, saveVersionNumbers, VERSIONS_KEY } from "./version-numbers";
@@ -20,7 +21,7 @@ async function recordAudit(
   action: "update" | "reset",
   versions: Awaited<ReturnType<typeof saveVersionNumbers>>,
 ) {
-  const actor = call.actor.kind === "user" ? call.actor.user : call.actor.delegatedUser;
+  const actor = actingPerson(call.actor);
   await audit.record(
     {
       action: `filesv2.configuration.${action}`,

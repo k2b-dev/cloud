@@ -1,6 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "lib": ["ESNext", "DOM", "DOM.Iterable"], "customConditions": ["browser"] },
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "customConditions": ["browser"],
+    "paths": { "@k2b/cloud/server/*": ["../../packages/cloud/src/server/*"] }
+  },
   "include": ["server", "src", "scripts", "admin", "shared"],
   "exclude": ["dist", "node_modules"]
 }

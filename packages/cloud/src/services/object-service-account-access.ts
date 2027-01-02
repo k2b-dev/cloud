@@ -6,7 +6,8 @@ import { wakeIdentityAccessChanged } from "../events/app-access";
 import { requestCaller } from "../server/caller";
 import { actorCredentialScopeCeiling } from "../server/credential-scope";
 import { isInPerson } from "../server/in-person";
-import { lockAccessMutationAuthority, manageRefusal } from "../server/services/access";
+import { grantRefusal, lockAccessMutationAuthority } from "../server/services/access";
+import { signInAccountOfAppSql } from "./accounts/group-sql";
 import type { ManagedObject, ObjectServiceAccountCaller, ObjectServiceAccountType } from "./object-service-account-grants";
 import { accountNotFound, levelNotOffered, objectNotFound, objectOf, readAgain } from "./object-service-accounts";
 import { inAuditedTransaction, orRefuse, refuse } from "./service-account-credentials";
@@ -76,13 +77,20 @@ const lockManaged = async (
   return locked.data.managed ? ok(locked.data.managed) : fail(mustManage());
 };
 
-type AccountRow = ServiceAccountFactsRow & { id: string; name: string; handle: string | null; status: ServiceAccountStatus };
+type AccountRow = ServiceAccountFactsRow & {
+  id: string;
+  name: string;
+  handle: string | null;
+  status: ServiceAccountStatus;
+  signs_app_in: boolean;
+};
 
 /** Null for an account that has ended. The id is the one that Cloud stores: a request can write it in capitals. */
 const findAccount = async (tx: TransactionSQL, id: string, lock = false): Promise<Result<AccountRow | null>> => {
   // It never waits here: a person or an account that is being deleted holds the row and then waits for the directory,
   // which this change holds.
-  const [account] = await tx<AccountRow[]>`SELECT sa.id, sa.name, sa.handle, sa.status, ${serviceAccountFactsSql()}
+  const [account] = await tx<AccountRow[]>`SELECT sa.id, sa.name, sa.handle, sa.status, ${serviceAccountFactsSql()},
+      ${signInAccountOfAppSql(tx`sa`)} AS signs_app_in
     FROM auth.service_accounts sa WHERE sa.id = ${id}::uuid ${lock ? tx`FOR SHARE NOWAIT` : tx``}`;
   if (account) return ok(account);
   const [ended] = await tx`SELECT 1 FROM auth.deleted_service_accounts WHERE id = ${id}::uuid`;
@@ -116,9 +124,8 @@ const refusalFor = async (
     if (ended) return objectHasEnded();
     return account.status === "waiting" ? isWaiting() : isDisabled();
   }
-  if (level !== "admin") return null;
-  if (account.managed_by_app !== null) return cannotManage(type.levels);
-  const refused = manageRefusal({ ...account, managed: false, own_of_person: account.owned_by_user_id !== null }, object.ref);
+  if (level === "admin" && account.managed_by_app !== null && !account.signs_app_in) return cannotManage(type.levels);
+  const refused = grantRefusal({ ...account, managed: false, own_of_person: account.owned_by_user_id !== null }, level, object.ref);
   return refused && !refused.ok ? refused.error : null;
 };
 

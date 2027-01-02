@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { lockAccessMutationAuthority, userFromActor } from "@k2b/cloud/server";
+import { lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
@@ -9,10 +9,10 @@ import { type AuditErasureInput, AuditErasureInputSchema, AuditErasureReceiptSch
 import { auditImageInventory } from "../engine/audit-images";
 import { schemaGuard } from "../engine/ddl";
 import { GridsDbError } from "../engine/store";
-import { type BaseCaller, requireBase } from "./access";
+import { type BaseCaller, confirmedByOf, requireBase } from "./access";
 import { checkAuditImageRetention } from "./audit-retention";
 import { checkDestructionClaim, type DestructionClaim } from "./destruction-contracts";
-import { actorIdOf } from "./people";
+import { actorIdOf, personIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 
 export type AuditDestructionInput = AuditErasureInput & { generation: number };
@@ -69,14 +69,14 @@ export async function prepareAuditDestruction(
     async (tx, baseId, current) => {
       if (!parsed.success || !Number.isSafeInteger(generation) || generation < 0) return fail(err.badInput("Invalid image selection."));
       if (current !== generation) return changed();
-      const actor = actorIdOf(caller.actor);
+      const confirmedBy = confirmedByOf(caller);
       const value = JSON.stringify(parsed.data);
       const [inserted] = await tx`INSERT INTO grids.content_destructions(base_id,job_id,generation,selection,state,created_by)
-      VALUES(${baseId}::uuid,${selection.jobId}::uuid,${generation},${value}::text::jsonb,'pending',${actor})
+      VALUES(${baseId}::uuid,${selection.jobId}::uuid,${generation},${value}::text::jsonb,'pending',${confirmedBy})
       ON CONFLICT (base_id,job_id) DO NOTHING RETURNING job_id`;
       if (!inserted) {
         const [same] = await tx`SELECT 1 FROM grids.content_destructions WHERE base_id=${baseId}::uuid AND job_id=${selection.jobId}::uuid
-        AND generation=${generation} AND selection=${value}::text::jsonb AND created_by=${actor}`;
+        AND generation=${generation} AND selection=${value}::text::jsonb AND created_by=${confirmedBy}`;
         if (same && claim)
           await tx`UPDATE grids.content_destructions SET state='pending',resolved_by=NULL,updated_at=clock_timestamp()
         WHERE base_id=${baseId}::uuid AND job_id=${selection.jobId}::uuid AND state='cancelled'`;
@@ -86,9 +86,9 @@ export async function prepareAuditDestruction(
         {
           action: "grids.content_destruction.confirm",
           outcome: "allowed",
-          actor: { userId: userFromActor(caller.actor)?.id },
+          actor: { userId: personIdOf(caller) },
           target: { type: "grids_v2_base", id: baseId },
-          metadata: { jobId: selection.jobId, generation, actor, images: selection.items.length },
+          metadata: { jobId: selection.jobId, generation, actor: actorIdOf(caller.actor), images: selection.items.length },
         },
         tx,
       );
@@ -115,7 +115,7 @@ export async function beginAuditDestruction(
       async (tx, baseId, generation, object) => {
         const [confirmation] = await tx<{ state: State; selection: unknown }[]>`SELECT state,selection
         FROM grids.content_destructions WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid
-          AND generation=${generation} AND created_by=${actorIdOf(caller.actor)} AND state IN ('pending','unknown','destroyed')`;
+          AND generation=${generation} AND created_by=${confirmedByOf(caller)} AND state IN ('pending','unknown','destroyed')`;
         if (!confirmation) return changed();
         if (confirmation.state !== "pending") {
           if (confirmation.state === "unknown")
@@ -157,7 +157,7 @@ export async function beginAuditDestruction(
       state=CASE WHEN state='pending' THEN 'unknown' ELSE state END,
       started_by_claim=${claim ? JSON.stringify(claim) : null}::text::jsonb
       WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid AND generation=${generation}
-        AND created_by=${actorIdOf(caller.actor)} AND state IN ('pending','unknown','destroyed') RETURNING job_id`;
+        AND created_by=${confirmedByOf(caller)} AND state IN ('pending','unknown','destroyed') RETURNING job_id`;
         return row ? ok(true) : changed();
       },
       claim,
@@ -211,7 +211,7 @@ export function cancelPendingAuditDestruction(baseId: string, jobId: string, cal
       {
         action: "grids.content_destruction.cancel",
         outcome: "allowed",
-        actor: { userId: userFromActor(caller.actor)?.id },
+        actor: { userId: personIdOf(caller) },
         target: { type: "grids_v2_base", id: baseId },
         metadata: { jobId, actor: actorIdOf(caller.actor) },
       },
@@ -316,7 +316,7 @@ export async function reconcileAuditDestruction(
           {
             action: complete ? "grids.content_destruction.images" : "grids.content_destruction.supersede",
             outcome: "allowed",
-            actor: { userId: userFromActor(caller.actor)?.id },
+            actor: { userId: personIdOf(caller) },
             target: { type: "grids_v2_base", id: baseId },
             metadata: {
               jobId,

@@ -1,5 +1,4 @@
 import type { AccessSubject, AuthContext, RequestAuthority, RequestCredentialKind } from "@k2b/cloud/server";
-import { userFromActor } from "@k2b/cloud/server";
 
 export type ArtifactIdentity = {
   /** The request itself, resolved by the middleware. It keeps the limits of the sign-in and how the person acts. */
@@ -35,11 +34,10 @@ export class ArtifactError extends Error {
   }
 }
 
-export function user(identity: ArtifactIdentity) {
-  const actor = userFromActor(identity.actor);
-  if (!actor || identity.accessSubject.type !== "user" || identity.accessSubject.userId !== actor.id)
-    throw new ArtifactError("ACCESS_DENIED");
-  return actor;
+/** The person whose rights apply, in the browser and in a program with all their rights. An account with own rights has none. */
+export function user(identity: Pick<ArtifactIdentity, "accessSubject">): { id: string } {
+  if (identity.accessSubject.type !== "user") throw new ArtifactError("ACCESS_DENIED");
+  return { id: identity.accessSubject.userId };
 }
 
 /** Who asks for a chat: this request of the person. Without the request nobody asks, also when the person is known. */

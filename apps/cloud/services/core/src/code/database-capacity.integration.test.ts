@@ -180,7 +180,7 @@ databaseSuite()("Code database owner capacity and export", () => {
     await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${id},${grant!.id}::uuid)`;
     for (const caller of [ownerId, adminId]) {
       const response = await exportCodeDatabase(id, createCodeResourceContext(context(caller)), () => client);
-      expect(response.headers.get("content-disposition")).toBe(`attachment; filename="${id}.sqlite"`);
+      expect(response.headers.get("content-disposition")).toBe(`attachment; filename="${id}.sqlite"; filename*=UTF-8''${id}.sqlite`);
       expect((await response.arrayBuffer()).byteLength).toBe(4096);
     }
     await expect((async () => exportCodeDatabase(id, createCodeResourceContext(context(readerId)), () => client))()).rejects.toMatchObject({

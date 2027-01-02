@@ -5,9 +5,9 @@ import type { Principal } from "./access";
 import { type CodeAccountDisplayContext, codeAccountPresenter } from "./code-account-display";
 
 /** The people behind these ids. One query; an id that nobody has is missing. */
-export const namedUsers = async (ids: readonly string[]) => {
+export const namedUsers = async (ids: readonly string[], db = sql) => {
   if (!ids.length) return new Map<string, { displayName: string; signInName: string; avatarHash: string | null }>();
-  const users = await sql<{ id: string; display_name: string; uid: string; avatar_hash: string | null }[]>`
+  const users = await db<{ id: string; display_name: string; uid: string; avatar_hash: string | null }[]>`
     SELECT id, display_name, uid, avatar_hash
     FROM auth.users
     WHERE id = ANY(${toPgUuidArray([...ids])}::uuid[])
@@ -20,7 +20,8 @@ export const namedUsers = async (ids: readonly string[]) => {
 /**
  * Resolve display names for access entries.
  * Missing principals and audiences have no displayName; render with principalLabel.
- * Includes serviceAccountKind for existing service-account principals.
+ * Includes serviceAccountKind for existing service-account principals, and the name of the person who owns the account. Hand
+ * that name only to somebody who may read the whole list; `toAccessMember()` leaves it out.
  */
 export const resolveDisplayNames = async <
   T extends {
@@ -32,6 +33,7 @@ export const resolveDisplayNames = async <
     serviceAccountHandle?: string;
     serviceAccountDescription?: string;
     serviceAccountHref?: string;
+    serviceAccountOwnerName?: string;
   },
 >(
   entries: T[],
@@ -46,6 +48,7 @@ export const resolveDisplayNames = async <
     | "serviceAccountHandle"
     | "serviceAccountDescription"
     | "serviceAccountHref"
+    | "serviceAccountOwnerName"
   > & {
     displayName?: string;
     groupLabel?: string;
@@ -54,6 +57,7 @@ export const resolveDisplayNames = async <
     serviceAccountHandle?: string;
     serviceAccountDescription?: string;
     serviceAccountHref?: string;
+    serviceAccountOwnerName?: string;
   })[]
 > => {
   const userIds = entries.filter((e) => e.principal.type === "user").map((e) => (e.principal as { type: "user"; userId: string }).userId);
@@ -84,15 +88,33 @@ export const resolveDisplayNames = async <
 
   const serviceAccountsById = new Map<
     string,
-    { id: string; name: string; kind: ServiceAccountKind | null; title: string | null; handle: string | null; status: string }
+    {
+      id: string;
+      name: string;
+      kind: ServiceAccountKind | null;
+      title: string | null;
+      handle: string | null;
+      status: string;
+      owner_name: string | null;
+    }
   >();
   if (serviceAccountIds.length > 0) {
     const serviceAccounts = await sql<
-      { id: string; name: string; kind: ServiceAccountKind | null; title: string | null; handle: string | null; status: string }[]
+      {
+        id: string;
+        name: string;
+        kind: ServiceAccountKind | null;
+        title: string | null;
+        handle: string | null;
+        status: string;
+        owner_name: string | null;
+      }[]
     >`
-      SELECT id, name, kind, title, handle, status
-      FROM auth.service_accounts
-      WHERE id = ANY(${toPgUuidArray(serviceAccountIds)}::uuid[])
+      SELECT account.id, account.name, account.kind, account.title, account.handle, account.status,
+        COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS owner_name
+      FROM auth.service_accounts account
+      LEFT JOIN auth.users owner ON owner.id = account.owned_by_user_id
+      WHERE account.id = ANY(${toPgUuidArray(serviceAccountIds)}::uuid[])
     `;
     for (const serviceAccount of serviceAccounts) {
       serviceAccountsById.set(serviceAccount.id, serviceAccount);
@@ -110,12 +132,14 @@ export const resolveDisplayNames = async <
         serviceAccountHandle: _handle,
         serviceAccountHref: _href,
         serviceAccountDescription: _description,
+        serviceAccountOwnerName: _owner,
         ...rest
       } = entry;
       let displayName: string | undefined;
       let groupLabel: string | undefined;
       let avatarHash: string | null | undefined;
       let serviceAccountKind: ServiceAccountKind | undefined;
+      let ownerName: string | null | undefined;
       switch (entry.principal.type) {
         case "user": {
           const user = userNames.get(entry.principal.userId);
@@ -140,6 +164,7 @@ export const resolveDisplayNames = async <
           displayName = serviceAccount?.name;
           // An account of a person with rights of its own has no kind to show.
           serviceAccountKind = serviceAccount?.kind ?? undefined;
+          ownerName = serviceAccount?.owner_name;
           break;
         }
         case "authenticated":
@@ -147,7 +172,14 @@ export const resolveDisplayNames = async <
         case "public":
           break;
       }
-      return { ...rest, displayName, ...(groupLabel !== undefined ? { groupLabel } : {}), avatarHash, serviceAccountKind };
+      return {
+        ...rest,
+        displayName,
+        ...(groupLabel !== undefined ? { groupLabel } : {}),
+        avatarHash,
+        serviceAccountKind,
+        ...(ownerName ? { serviceAccountOwnerName: ownerName } : {}),
+      };
     }),
   );
 };

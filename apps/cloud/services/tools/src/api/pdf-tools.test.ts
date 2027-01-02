@@ -104,7 +104,7 @@ describe("PDF tools API", () => {
       signal: abort.signal,
     });
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-disposition")).toBe('attachment; filename="pdf-tools.pdf"');
+    expect(response.headers.get("content-disposition")).toBe("attachment; filename=\"pdf-tools.pdf\"; filename*=UTF-8''pdf-tools.pdf");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("content-length")).toBe(String(result.data.length));
@@ -119,7 +119,7 @@ describe("PDF tools API", () => {
     const response = await app.request("/", { method: "POST", body: form({ kind: "split", groups: [[1], [2]] }) });
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/zip");
-    expect(response.headers.get("content-disposition")).toBe('attachment; filename="pdf-tools.zip"');
+    expect(response.headers.get("content-disposition")).toBe("attachment; filename=\"pdf-tools.zip\"; filename*=UTF-8''pdf-tools.zip");
   });
 
   test.each([undefined, "1"])("bounds the actual chunked body with Content-Length %s BEFORE FormData allocations", async (length) => {

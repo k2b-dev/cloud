@@ -2282,8 +2282,13 @@ export function createMailboxController(props: MailboxControllerProps) {
       case "REMOTE_STATE_CHANGED":
         return t().failureMessageChanged;
       case "PROVIDER_RIGHTS_CHANGED":
-      case "ACCESS_REVOKED":
         return t().failureNotAllowed;
+      case "ACCESS_REVOKED":
+        return t().failureAccessRevoked;
+      case "SIGN_IN_ENDED":
+        return t().failureSignInEnded;
+      case "ACCOUNT_BLOCKED":
+        return t().failureAccountBlocked;
       case "DESTINATION_UNAVAILABLE":
       case "FOLDER_UNAVAILABLE":
         return t().failureFolderUnavailable;

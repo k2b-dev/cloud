@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { fileKindLabel } from "./file-kind";
+import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import { formatFileViewSize } from "./file-view-preview";
+
+registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
+
+const { fileKindLabel } = await import("./file-kind");
 
 describe("file kind and size labels", () => {
   test("name the kind in the reader's language, the extension for unknown kinds, and File without one", () => {

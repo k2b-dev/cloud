@@ -1,6 +1,6 @@
 /** Reads the tables of a text. Only the editor uses this directly; `markdown-table.ts` holds what others may use. */
 import { GFM, parser } from "@lezer/markdown";
-import type { Align, Cell, Line, Table } from "./markdown-table";
+import type { Align, Cell, Line, Table } from "./table-lines";
 
 /**
  * Reads only the blocks of a text. What stands inside a line never decides where a table is, and it would take most of the

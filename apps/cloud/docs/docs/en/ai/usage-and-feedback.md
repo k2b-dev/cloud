@@ -5,7 +5,7 @@ section: AI
 order: 1065
 description: Inspect AI reference costs, configure Assistant budgets and a background emergency stop, and investigate workflow costs.
 tags: [ai, usage, feedback, administration]
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 # Usage and feedback
@@ -134,8 +134,9 @@ groups all calls for one definition, including after a rename. Click its name
 to open its runs in workflow observability. Filter usage by `workflowId` or
 `workflowRunId` to inspect costs for a definition or one execution.
 
-Calls through the [OpenAI-compatible API](/en/docs/ai/openai-compatible-api)
-count against the person’s chat allowance and appear as task `openai-api`.
+Calls through the [OpenAI-compatible API](/en/docs/ai/openai-compatible-api) appear as task
+`openai-api`. Those of a person's service accounts count against the person’s chat allowance,
+those of an account of the organization against its own.
 
 Compaction, enrichment, memory learning and image inspection appear under their
 own internal task names with available chat/turn references. They do not invent
@@ -278,7 +279,10 @@ disables the warning. Limits and thresholds accept up to six decimal places.
 
 Rules carry `scope`, `hours`, `anchor` and `grants` with a cost `limit` (`null`
 means unlimited). `authenticated` matches signed-in people, including guests and their delegated
-credentials. Service accounts with rights of their own need their own grant or a group.
+credentials. A service account of the organization needs a grant of its own or a group. Every
+service account of a person counts toward the allowance of that person in the
+[OpenAI-compatible API](/en/docs/ai/openai-compatible-api#limits-and-usage), also one with rights
+of its own: a grant for that account has no effect there.
 Use `user`/`userId`, `group`/`groupId`, or `service_account`/`serviceAccountId` for
 specific identities. Group membership follows the normal permission rules.
 Exported grants also carry `displayName` and, for service accounts,
@@ -312,6 +316,14 @@ Administrator endpoints:
   filters and `until` with the next `page`. The response contains `table`,
   `items`, `page`, `perPage` and `total`.
 - `GET /api/admin/core/ai-usage/runs/{chat|background}/{callUuid}`
+
+  Each run names the service account that asked in `serviceAccountId` and `serviceAccountName`,
+  also when it counts for the person who owns the account. Both are `null` for other runs.
+  After the account was deleted, only calls through the
+  [OpenAI-compatible API](/en/docs/ai/openai-compatible-api) keep both, and only those since Cloud
+  records the account that asked. After its person was deleted, they keep `serviceAccountId`, and
+  `serviceAccountName` is `null`, like
+  [every name of that person's accounts](/en/docs/identity/service-accounts#after-an-account-is-deleted).
 - `GET|PUT /api/admin/core/ai-quotas`
 - `GET /api/admin/core/ai-quotas/models`, `/users`, `/balance`, `/report`
 - `GET /api/admin/core/ai/models` and `/models/{id}`

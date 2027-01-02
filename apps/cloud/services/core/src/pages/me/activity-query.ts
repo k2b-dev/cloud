@@ -38,6 +38,17 @@ const activityFields = (t: AccountMessages) => ({
       { value: "suppressed", label: t.notSent },
     ],
   }),
+  // The outcome of an entry of the history. It has its own name: an address with a delivery's `status` keeps its meaning.
+  outcome: field.choice({
+    label: t.status,
+    common: true,
+    multiple: false,
+    options: [
+      { value: "allowed", label: t.outcomeAllowed },
+      { value: "denied", label: t.outcomeDenied },
+      { value: "failed", label: t.outcomeFailed },
+    ],
+  }),
   activityDays: field.choice({
     label: t.timeRange,
     common: true,
@@ -62,13 +73,13 @@ const common = (t: AccountMessages) =>
 /** Every field of every kind: the server reads the whole address with it. */
 export const activityQuery = (t: AccountMessages) => defineListQuery({ ...common(t), fields: activityFields(t) });
 
-/** Navigation switches between the three sources. Only the chosen source owns the filter bar. */
+/** The tabs switch between the three sources. Each tab shows only the filters of its own source. */
 export const activityQueryFor = (t: AccountMessages, kind: ActivityKind): ListQuery => {
-  const { status, activityDays } = activityFields(t);
+  const { status, activityDays, outcome } = activityFields(t);
   const base = { ...common(t), pageParams: [...common(t).pageParams, "kind"] };
   return kind === "deliveries"
     ? defineListQuery({ ...base, fields: { status } })
-    : defineListQuery({ ...base, fields: kind === "sign-ins" ? { activityDays } : {} });
+    : defineListQuery({ ...base, fields: kind === "sign-ins" ? { activityDays, outcome } : {} });
 };
 
 export const activityStateFor = (t: AccountMessages, kind: ActivityKind, params: URLSearchParams): ListQueryState =>
@@ -81,6 +92,7 @@ export const activityDaysOf = (state: ActivityState): ActivityDays => {
   const value = state.filters.activityDays;
   return value === "7" ? 7 : value === "90" ? 90 : 30;
 };
+export const activityOutcomeOf = (state: ActivityState): "allowed" | "denied" | "failed" | undefined => state.filters.outcome;
 export const deliveryStatusOf = (state: ActivityState): NotificationDeliveryStatus | undefined => state.filters.status;
 
 /** The address of the activity with `params` (from an old address) and the kind it names. */
@@ -92,7 +104,7 @@ export const activityHref = (kind: ActivityKind, params: URLSearchParams) => {
 };
 
 /** Retain only the selected source's filters, never a selection from another page. */
-export const activityParams = (t: AccountMessages, kind: ActivityKind, state: ListQueryState, page: number, app?: string) => {
+export const activityParams = (t: AccountMessages, kind: ActivityKind, state: ListQueryState, page = 1, app?: string) => {
   const params = activityQueryFor(t, kind).serialize(state);
   if (kind !== "open") params.set("kind", kind);
   if (kind === "open" && app) params.set("app", app);

@@ -12,6 +12,9 @@ const versions = new Map<string, { size: number; mtimeMs: number; version: strin
 const SHARED_STYLESHEETS = ["fonts.css", "tabler-icons.css", "global.css", "v2.css"] as const;
 export const isSharedStylesheet = (file: string): boolean => (SHARED_STYLESHEETS as readonly string[]).includes(file);
 
+/** The complete icon font keeps its address in every version, for pages and styles from before an update. */
+const COMPLETE_ICON_FONTS = ["/public/fonts/tabler-icons-complete.woff2", "/public/tabler-icons.woff2"] as const;
+
 /**
  * Version of Core's shared stylesheets: the release, which names one build. `local` and `development` are the
  * defaults of unnamed builds and name many, so those sheets get no version and are revalidated instead.
@@ -143,7 +146,8 @@ export function servePublicAsset(isDevelopment: boolean, sharedVersion?: string,
       const pathname = decodePathname(url.pathname)!;
       const shared = pathname.startsWith("/public/") && isSharedStylesheet(pathname.slice("/public/".length));
       const own = /^\/public\/[^/]+\/(app\.css|favicon\.svg)$/.test(pathname);
-      if (shared || own) {
+      if ((COMPLETE_ICON_FONTS as readonly string[]).includes(pathname)) cacheControl = "no-cache";
+      else if (shared || own) {
         const expected = shared ? sharedVersion : publicFileVersion(url.pathname);
         if (expected === undefined || url.searchParams.get("v") !== expected) cacheControl = "no-cache";
       }

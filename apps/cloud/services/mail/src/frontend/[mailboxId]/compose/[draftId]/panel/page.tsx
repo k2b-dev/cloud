@@ -14,6 +14,7 @@ import {
   scheduledSends,
   senderIdentities,
 } from "../../../../../service";
+import { personalPrincipal, userBackedActor } from "../../../../../service/auth";
 import { requestContactDirectory } from "../../../../../service/contact-directory";
 import MailDraftPanel from "../../../../_components/MailDraftPanel.island";
 import { readMailComposerPanesFromCookieHeader } from "../../../../_components/mail-composer-panes";
@@ -83,16 +84,12 @@ export default ssr<AuthContext>(async (c) => {
       ? defaults.data.filter((entry) => entry.userId !== null).map(({ senderIdentityId, templateId }) => ({ senderIdentityId, templateId }))
       : [],
   });
-  const actor = context.actor;
   const page = {
     mailboxId: mailboxShortId,
     initialDraft: publicData.draft,
     identities: publicData.identities,
-    currentActor:
-      actor.kind === "user"
-        ? { kind: "user" as const, id: actor.user.id }
-        : { kind: "service_account" as const, id: actor.serviceAccount.id },
-    currentUserEmail: (actor.kind === "user" ? actor.user : actor.delegatedUser)?.mail ?? null,
+    currentActor: personalPrincipal(context),
+    currentUserEmail: userBackedActor(context)?.mail ?? null,
     mailboxRecipientSuggestions: access.data.scope === "mailbox",
     signatures: { templates: publicData.signatures, personalDefaults: publicData.personalSignatureDefaults },
     initialPanes: readMailComposerPanesFromCookieHeader(c.req.header("cookie")),

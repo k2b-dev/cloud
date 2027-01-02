@@ -11,5 +11,5 @@
   across the boundary.
 - **Guard:** The window's ends come from the wall clock (`Date.now()`), the same clock as the browser's stamps; the end
   rounds up to the next whole millisecond. `page-change-network.browser.test.ts` sets Node's precise clock half a
-  millisecond before the held script's browser start and checks that the script keeps its bytes. That test fails
+  millisecond before a held stylesheet's browser start and checks that the stylesheet keeps its bytes. That test fails
   with the old window.

@@ -13,6 +13,7 @@ describe("@k2b/ui shipped stylesheet ownership", () => {
     expect(files).toEqual([
       "index.css",
       "segmented-tokens.css",
+      "segmented-glide.css",
       "primary-scope.css",
       "feedback-parity.css",
       "layout-parity.css",

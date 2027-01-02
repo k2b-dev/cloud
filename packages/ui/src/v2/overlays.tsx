@@ -1,5 +1,6 @@
 import { createEffect, createSignal, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
 import { render } from "solid-js/web";
+import { MODAL, POPOVER_OPEN } from "../internal/top-layer";
 import { LocaleProvider } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
@@ -618,20 +619,8 @@ export type ConfirmOptions = {
  * and enter the top layer above their parent.
  */
 export const overlayParent = (): Element => {
-  const modal = [...document.querySelectorAll("dialog[open]")]
-    .filter((dialog) => {
-      try {
-        return dialog.matches(":modal");
-      } catch {
-        // an engine without `:modal` has no inert outside either
-        return false;
-      }
-    })
-    .at(-1);
-  const popover =
-    typeof HTMLElement.prototype.showPopover === "function"
-      ? document.activeElement?.closest('[popover]:popover-open:not([popover="manual" i])')
-      : undefined;
+  const modal = [...document.querySelectorAll(`dialog[open]${MODAL}`)].at(-1);
+  const popover = document.activeElement?.closest(`[popover]${POPOVER_OPEN}:not([popover="manual" i])`);
   return popover && (!modal || modal.contains(popover)) ? popover : (modal ?? document.body);
 };
 

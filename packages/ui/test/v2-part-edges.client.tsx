@@ -46,6 +46,7 @@ import {
   Heat,
   Icon,
   IconInput,
+  IconPicker,
   ImageButton,
   ImageInput,
   Inline,
@@ -85,6 +86,7 @@ import {
   SegmentedControl,
   Select,
   Setting,
+  SettingsCategory,
   SignatureInput,
   Slider,
   Spark,
@@ -214,6 +216,7 @@ const parts: Record<string, () => JSX.Element> = {
   Heat: () => <Heat label="Änderungen" days={[{ date: "2026-12-20", count: 3 }]} today="2026-12-20" unit={(n) => `${n}`} />,
   Icon: () => <Icon name="calendar" />,
   IconInput: () => <IconInput label="Symbol" value="calendar" onChange={noop} />,
+  IconPicker: () => <IconPicker onPick={noop} />,
   ImageButton: () => <ImageButton src={picture} label="Bild öffnen" onClick={noop} />,
   ImageInput: () => <ImageInput label="Bild" value={null} onChange={noop} />,
   Inline: () => (
@@ -295,6 +298,13 @@ const parts: Record<string, () => JSX.Element> = {
     <Setting label="Titel" name="setting">
       <Input value="Werkstatt" onInput={noop} />
     </Setting>
+  ),
+  SettingsCategory: () => (
+    <SettingsCategory title="Sitzungen" summary="Wie lange Personen angemeldet bleiben.">
+      <Setting label="Titel" name="category-setting">
+        <Input value="Werkstatt" onInput={noop} />
+      </Setting>
+    </SettingsCategory>
   ),
   SignatureInput: () => <SignatureInput label="Unterschrift" value={null} onChange={noop} />,
   Slider: () => <Slider label="Deckkraft" value={50} onChange={noop} />,

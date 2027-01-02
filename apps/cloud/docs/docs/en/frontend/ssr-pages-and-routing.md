@@ -81,8 +81,8 @@ that call.
 Pass `accessSubject` into the service and repeat every resource permission
 check needed for the rendered data.
 
-Use `expectUserBackedActor(c)` only when the page truly requires a user. A
-resource-bound service account has no user.
+Ask for `auth.getCaller(c).person` only when the page truly requires a person. It is
+null for a service account with rights of its own.
 
 See [Request identity](/en/docs/identity/authentication) and
 [Resource authorization](/en/docs/identity/authorization).

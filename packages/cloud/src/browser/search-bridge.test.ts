@@ -1,12 +1,7 @@
 import { expect, test } from "bun:test";
 import { createDomTestHarness } from "../../../ui/test/dom";
-import {
-  type GlobalSearchOptions,
-  registerGlobalSearchHost,
-  registerSearchNavigation,
-  requestGlobalSearch,
-  requestSearchNavigation,
-} from "./search-bridge";
+import { type GlobalSearchOptions, registerGlobalSearchHost, requestGlobalSearch } from "./search-bridge";
+import { registerSearchNavigation, requestSearchNavigation } from "./search-navigation";
 
 test("queues only the latest opening until a separately mounted host is ready", async () => {
   const dom = createDomTestHarness();

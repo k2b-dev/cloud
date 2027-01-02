@@ -206,6 +206,8 @@ const withGroup = async (
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user: viewer });
+    c.set("accessSubject", { type: "user", userId: viewer.id });
+    c.set("credentialKind", "session");
     c.set("user", viewer);
     c.set("runtime", { apps: [] });
     await next();

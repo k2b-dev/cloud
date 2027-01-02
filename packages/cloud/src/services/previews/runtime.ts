@@ -52,7 +52,10 @@ export async function startPreviewsRuntime(): Promise<() => Promise<void>> {
     for (const lane of [high, low])
       workers.push(
         await lane().process({ concurrency: 1 }, async (context) => {
-          await service.work(context.input, AbortSignal.any([context.signal, stopping.signal]));
+          const signal = AbortSignal.any([context.signal, stopping.signal]);
+          await service.work(context.input, signal);
+          // Work that is told to end makes no preview, and a stopping worker can begin with that. The next one makes it.
+          if (signal.aborted) context.resubmit();
         }),
       );
     await maintenance().create({

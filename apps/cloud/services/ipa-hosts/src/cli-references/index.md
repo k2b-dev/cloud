@@ -6,6 +6,8 @@ IPA Hosts mirrors FreeIPA hosts and hostgroups so administrators can inspect the
 
 Use `cld ipa-hosts` to manage FreeIPA hosts, hostgroups, and the Cloud-managed host synchronization schedule.
 
+Every command needs the role `admin`. An API key with all rights of an administrator has it too. A service account with rights of its own does not and gets `403`.
+
 ## Inspect hosts and hostgroups
 
 ```bash

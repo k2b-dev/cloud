@@ -1,6 +1,7 @@
 import { query } from "@k2b/stdlib/solid";
 import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { apiClient } from "@/api/client";
+import type { CalloutLook } from "@/lib/callout-looks";
 import type { PageTemplateSummary } from "@/lib/page-templates";
 import type { SidebarTreeSort } from "../../../../lib/sidebar-tree";
 import { NOTE_SOFT_NAVIGATED_EVENT, NOTE_TITLE_CHANGED_EVENT } from "../detail/events";
@@ -15,6 +16,7 @@ type WorkspaceState = {
   tags: TagSummary[];
   attachmentCount: number;
   pageTemplates: PageTemplateSummary[];
+  calloutLooks?: CalloutLook[];
 };
 
 type LoadedWorkspaceState = {
@@ -47,6 +49,7 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
           tags: ctx.tags,
           attachmentCount: ctx.attachmentCount,
           pageTemplates: ctx.pageTemplates,
+          calloutLooks: ctx.calloutLooks,
         },
       },
     },

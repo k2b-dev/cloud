@@ -20,7 +20,7 @@ databaseSuite()("the access of an account that an app looks after", () => {
     await database?.drop();
   });
 
-  test("an app signs in after every start of Core, and nobody can give its account Manage", async () => {
+  test("an app signs in after every start of Core, and nothing can be shared with its account", async () => {
     const [accountId, keyId, accessId] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
     await sql.begin(async (tx) => {
       await tx`ALTER TABLE auth.service_accounts DISABLE TRIGGER USER`.simple();
@@ -47,7 +47,7 @@ databaseSuite()("the access of an account that an app looks after", () => {
       expect(
         await getEffectivePermission({ accessIds: [accessId], subject: { type: "service_account", serviceAccountId: accountId } }),
         note,
-      ).toBe("admin");
+      ).toBe("none");
       expect(await row(), note).toMatchObject({ status: "active", managed_by_app: APP, permission: "admin", basis_id: null });
     };
 
@@ -58,18 +58,22 @@ databaseSuite()("the access of an account that an app looks after", () => {
       await works(start);
     }
 
-    const manage = async () => {
-      expect(await updateAccess({ id: accessId, permission: "admin" })).toMatchObject({ ok: false, error: { status: 400 } });
+    const refused = async () => {
+      for (const permission of ["read", "write", "admin"] as const)
+        expect(await updateAccess({ id: accessId, permission }), permission).toMatchObject({
+          ok: false,
+          error: { status: 403, code: "ACCOUNT_ONLY_SIGNS_APP_IN" },
+        });
       for (const write of [
         sql`UPDATE auth.access SET permission = 'admin' WHERE id = ${accessId}::uuid`,
         sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, 'admin')`,
       ])
         await expect(write.execute()).rejects.toMatchObject({ errno: "23514" });
     };
-    await manage();
+    await refused();
     await works("after the refusals");
-    expect(await updateAccess({ id: accessId, permission: "write" })).toMatchObject({ ok: true });
-    await manage();
-    expect((await row())?.permission).toBe("write");
+    expect(await updateAccess({ id: accessId, permission: "none" })).toMatchObject({ ok: true });
+    await refused();
+    expect((await row())?.permission).toBe("none");
   }, 120_000);
 });

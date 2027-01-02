@@ -212,6 +212,7 @@ export { HeadSearch } from "./head-search";
 // A year of days as a picture: what happened per day, in tones of one colour.
 export { Heat, type HeatDay, type HeatProps } from "./heat";
 export { IconInput, type IconInputProps } from "./icon-input";
+export { IconPicker, type IconPickerProps } from "./icon-picker";
 // a shortcut as keycaps, beside a menu entry, a button's hint or a sentence
 export { Kbd, type KbdProps, type MenuKeys, menuKeys } from "./kbd";
 export {
@@ -353,6 +354,7 @@ export {
   type SettingsTab,
   useSettingsDialog,
 } from "./settings";
+export { SettingsCategory, type SettingsCategoryProps } from "./settings-category";
 export { SignatureInput, type SignatureInputProps } from "./signature-input";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";

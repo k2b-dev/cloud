@@ -246,11 +246,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha }}
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # A release from before the script checks out a commit without it.
+          retry=.github/registry-retry.sh
+          [[ -x "$retry" ]] || retry=""
+          $retry bash -c 'docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-images
@@ -258,6 +261,18 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      # Apart from the boot, so that a failing registry never repeats a check.
+      - name: Pull the released images
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          retry=.github/registry-retry.sh
+          [[ -x "$retry" ]] || retry=""
+          for image in cloud-core cloud-gateway cloud-app-api-docs; do
+            digest=$(jq -er --arg image "$image" '.[] | select(.image == $image) | .digest' "$RUNNER_TEMP/release-images.json")
+            $retry docker pull --quiet "ghcr.io/${OWNER,,}/$image@$digest"
+          done
       - name: Boot gateway, core and one app from the released digests
         env:
           GH_TOKEN: ${{ github.token }}

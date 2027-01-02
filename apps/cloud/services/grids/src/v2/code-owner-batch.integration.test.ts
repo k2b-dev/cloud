@@ -82,10 +82,13 @@ suiteFor("database")("Grids Code owner management batch", () => {
       createdBy: null,
       createdAt: "2026-12-01T00:00:00Z",
     });
-    for (const id of [first, second]) {
+    for (const [id, permission] of [
+      [first, "admin"],
+      [second, "write"],
+    ]) {
       const [grant] = await sql<
         { id: string }[]
-      >`INSERT INTO auth.access(service_account_id,permission) VALUES(${accountId}::uuid,'admin') RETURNING id`;
+      >`INSERT INTO auth.access(service_account_id,permission) VALUES(${accountId}::uuid,${permission}::auth.permission_level) RETURNING id`;
       await sql`INSERT INTO grids.base_access(base_id,access_id) VALUES(${id}::uuid,${grant!.id}::uuid)`;
     }
     const bound: BaseCaller = testCaller({

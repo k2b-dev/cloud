@@ -5,7 +5,7 @@ section: Platform services
 order: 550
 description: Record security-relevant and administrative actions as durable audit evidence.
 tags: [audit, security, operations]
-updated: 2026-12-27
+updated: 2027-01-01
 ---
 
 # Audit events
@@ -28,18 +28,16 @@ remain complete.
 
 ```ts
 import { audit } from "@k2b/cloud/services";
-import { expectUserBackedActor } from "@k2b/cloud/server";
+import { auth } from "@k2b/cloud/server";
 
-const user = expectUserBackedActor(c);
+const { account, person } = auth.getCaller(c);
 await audit.record({
   action: "inventory.item.permission.update",
   outcome: "allowed",
-  actor: {
-    userId: user.id,
-    uid: user.uid,
-    provider: user.provider,
-    roles: user.roles,
-  },
+  // The person whose rights applied, or else the account by its ID. Never store a name.
+  actor: person
+    ? { userId: person.id, uid: person.uid, provider: person.provider, roles: person.roles }
+    : { uid: account.id },
   target: {
     type: "inventory_item",
     id: itemId,
@@ -104,8 +102,9 @@ which also says what stays after an account is deleted.
 ## Audit a service result
 
 `audit.recordResult()` maps a Cloud `Result` to an audit outcome and returns the
-same result. Pass the transaction when the domain change and audit record must
-commit together:
+same result. An error with status `401` or `403`, or with the code
+`ONLY_FOR_PEOPLE`, is `denied`. Every other error is `failed`. Pass the
+transaction when the domain change and audit record must commit together:
 
 ```ts
 import { sql } from "@k2b/cloud";

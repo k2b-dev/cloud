@@ -94,13 +94,12 @@ export function createAgentHost(
   }
 
   async function authorize(context: CodeToolContext, turnId: string) {
-    if (context.actor.kind !== "user" || !context.conversationId) throw new Error("Code host requires a user conversation");
+    if (!context.conversationId) throw new Error("Code host requires a user conversation");
     await authorizeCodeExecution(context.conversationId, turnId, asker(context));
-    return { user: context.actor.user, key: context.conversationId };
+    return { user: personOf(context), key: context.conversationId };
   }
 
   async function createSession(context: CodeToolContext, turnId: string): Promise<Session> {
-    if (context.actor.kind !== "user") throw new Error("User required");
     if (!context.conversationId) throw new Error("Conversation required");
     const key = context.conversationId;
     await authorizeCodeExecution(key, turnId, asker(context));
@@ -108,7 +107,7 @@ export function createAgentHost(
     // Code of an earlier turn can still run in the host of the chat, and asks with the rights of whoever holds the host. In a shared
     // chat the next person never takes it over: it ends, and their code gets a host of its own. It can end slowly. By then the
     // turn here may be over and the other person may have started code again, so both questions come again.
-    while (existing && personOf(existing.context).id !== context.actor.user.id) {
+    while (existing && personOf(existing.context).id !== personOf(context).id) {
       await closeSession(existing);
       await authorizeCodeExecution(key, turnId, asker(context));
       existing = sessions.get(key);
@@ -141,11 +140,11 @@ export function createAgentHost(
           approve: async (approval, signal) => {
             // The turn that runs now asks, not the one that started the host.
             const { context } = session;
+            const actorUserId = personOf(context).id;
             const { config } = await authorizeCodeExecution(session.conversationId, session.turnId, asker(context));
             if (!session.lastCall) throw new Error("Approval has no originating code call");
             const { turnId, callId } = session.lastCall;
             const id = z.uuid().parse(approval.id);
-            const actorUserId = context.actor.kind === "user" ? context.actor.user.id : "";
             // What the person may remember comes from the stored request, never from the approval the host sent.
             let target: AiApprovalTarget | null = null;
             if ("type" in approval) {
@@ -209,13 +208,13 @@ export function createAgentHost(
 
   const agentHost = {
     async call(call: Call, context: CodeToolContext) {
-      const { user, key: sessionKey } = await authorize(context, call.turnId);
+      const { user: person, key: sessionKey } = await authorize(context, call.turnId);
       const input = parseCodeToolInput(call.name, call.args);
       const key = keyOf(call.turnId, call.callId);
       let [row] = await sql<
         { host_id: string; input: unknown; status: string; result: unknown }[]
       >`SELECT host_id,input,status,result FROM assistant.code_agent_calls
-      WHERE turn_id=${call.turnId}::uuid AND call_id=${call.callId} AND user_id=${user.id}::uuid`;
+      WHERE turn_id=${call.turnId}::uuid AND call_id=${call.callId} AND user_id=${person.id}::uuid`;
       if (row && !isDeepStrictEqual(row.input, input)) throw new Error("Code call input changed; no replay performed");
       let session = sessions.get(sessionKey);
       if (row?.status === "running" && (!session || session.id !== row.host_id || !session.busy.has(key))) {
@@ -228,7 +227,7 @@ export function createAgentHost(
           [row] = await sql<
             { host_id: string; input: unknown; status: string; result: unknown }[]
           >`SELECT host_id,input,status,result FROM assistant.code_agent_calls
-          WHERE turn_id=${call.turnId}::uuid AND call_id=${call.callId} AND user_id=${user.id}::uuid`;
+          WHERE turn_id=${call.turnId}::uuid AND call_id=${call.callId} AND user_id=${person.id}::uuid`;
           if (!row) throw new Error("Code call disappeared; no replay performed");
         }
       }
@@ -244,7 +243,7 @@ export function createAgentHost(
         let inserted: unknown[];
         try {
           inserted = await sql`INSERT INTO assistant.code_agent_calls(turn_id,call_id,user_id,conversation_id,host_id,input)
-        VALUES(${call.turnId}::uuid,${call.callId},${user.id}::uuid,${context.conversationId}::uuid,${session.id}::uuid,(${JSON.stringify(input)}::text)::jsonb)
+        VALUES(${call.turnId}::uuid,${call.callId},${person.id}::uuid,${context.conversationId}::uuid,${session.id}::uuid,(${JSON.stringify(input)}::text)::jsonb)
         ON CONFLICT DO NOTHING RETURNING call_id`;
         } catch (error) {
           session.busy.delete(key);
@@ -293,7 +292,7 @@ export function createAgentHost(
       if (call.decision) {
         const changed = await sql`UPDATE assistant.code_agent_approvals a SET decision=${call.decision.approved}
         FROM assistant.code_agent_calls c WHERE c.turn_id=a.turn_id AND c.call_id=a.call_id
-        AND c.user_id=${user.id}::uuid AND c.host_id=${row.host_id}::uuid AND a.id=${call.decision.id}::uuid AND a.decision IS NULL
+        AND c.user_id=${person.id}::uuid AND c.host_id=${row.host_id}::uuid AND a.id=${call.decision.id}::uuid AND a.decision IS NULL
         AND EXISTS(SELECT 1 FROM assistant.code_agent_approvals current WHERE current.turn_id=${call.turnId}::uuid AND current.call_id=${call.callId} AND current.id=a.id)
         RETURNING a.id`;
         if (changed.length) session?.decisions.get(call.decision.id)?.(call.decision.approved);

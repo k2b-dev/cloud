@@ -8,6 +8,7 @@ import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixtu
 import type { Contact, ContactAddressLocateResult } from "../../service";
 import type { ContactAddressInput } from "../../service/types";
 import "./ssr-test-plugin";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 
 /** Fictional fixtures only. Jana Berger and her address appear in the approved mockup. */
 const now = "2026-10-22T10:00:00.000Z";
@@ -232,7 +233,6 @@ export const startContactsGeoHarness = async () => {
   });
   if (!build.success) throw new AggregateError(build.logs, "Contacts geo browser build failed");
   const assets = new Map(await Promise.all(build.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
-  const tabler = resolve(Bun.resolveSync("@tabler/icons-webfont/package.json", ui), "../dist");
   const fontPreset = Bun.resolveSync("@k2b/ui/fonts/onest.css", ui);
   const fontDirectory = resolve(fontPreset, "../fonts");
   const fonts = (await Bun.file(fontPreset).text()).replaceAll("./fonts/", "/fonts/");
@@ -272,7 +272,7 @@ export const startContactsGeoHarness = async () => {
         if (!scenario) return new Response("Unknown scenario", { status: 404 });
         const data = JSON.stringify({ ...scenario, props: detailProps(scenario) }).replaceAll("'", "&#39;");
         return new Response(
-          `<!doctype html><html lang="de" class="${request.headers.get("cookie")?.includes("theme=dark") ? "dark" : "light"}"><head><meta charset="utf-8"><link rel="stylesheet" href="/tabler/tabler-icons.min.css"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}\n${fonts}</style></head><body class="k2b-ui app-accent-scope" style="${contactsAccent}"><main style="${scenario.hostWidth ? `width:${scenario.hostWidth}px;container:k2b-app-area / inline-size;` : ""}max-width:${scenario.view === "workspace" ? "none" : scenario.view === "detail" ? "640px" : "760px"};margin:0 auto;padding:${scenario.view === "workspace" ? 0 : 16}px;height:100dvh;display:flex;flex-direction:column"><div id="root" style="flex:1;min-height:0;display:flex;flex-direction:column" data-scenario='${data}'>${serverMarkup(scenario)}</div></main><script type="module" src="/entry.js"></script></body></html>`,
+          `<!doctype html><html lang="de" class="${request.headers.get("cookie")?.includes("theme=dark") ? "dark" : "light"}"><head><meta charset="utf-8"><link rel="stylesheet" href="/tabler-icons.css"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}\n${fonts}</style></head><body class="k2b-ui app-accent-scope" style="${contactsAccent}"><main style="${scenario.hostWidth ? `width:${scenario.hostWidth}px;container:k2b-app-area / inline-size;` : ""}max-width:${scenario.view === "workspace" ? "none" : scenario.view === "detail" ? "640px" : "760px"};margin:0 auto;padding:${scenario.view === "workspace" ? 0 : 16}px;height:100dvh;display:flex;flex-direction:column"><div id="root" style="flex:1;min-height:0;display:flex;flex-direction:column" data-scenario='${data}'>${serverMarkup(scenario)}</div></main><script type="module" src="/entry.js"></script></body></html>`,
           { headers: { "Content-Type": "text/html" } },
         );
       }
@@ -314,7 +314,8 @@ export const startContactsGeoHarness = async () => {
         return state.locate === "error" ? Response.json({ message: "Failed" }, { status: 500 }) : Response.json(state.locate);
       }
       if (url.pathname.startsWith("/fonts/")) return new Response(Bun.file(resolve(fontDirectory, basename(url.pathname))));
-      if (url.pathname.startsWith("/tabler/")) return new Response(Bun.file(resolve(tabler, url.pathname.slice("/tabler/".length))));
+      if (url.pathname === "/tabler-icons.css") return new Response(iconSheet(), { headers: { "Content-Type": "text/css" } });
+      if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
       if (url.pathname === "/api/contacts/books/team/contacts") {
         const referrer = new URL(request.headers.get("referer") ?? "/", server.url);
         const scenario = scenarios.get(referrer.searchParams.get("scenario") ?? "");

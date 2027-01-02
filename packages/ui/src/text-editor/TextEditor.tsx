@@ -34,6 +34,7 @@ import { DictationBar, DictationButton, dictationBarShown } from "../inputs/dict
 import type { DictationAlternative, DictationSource } from "../inputs/dictation/types";
 import { NumberInput } from "../inputs/NumberInput";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { LocaleProvider, useLocale } from "../intl/locale";
 import { formatShortcut, type KeyboardPlatform, keyboardPlatform } from "../intl/shortcut";
 import BottomSheet, { bottomSheetAdaptiveOptions } from "../layout/BottomSheet";
@@ -75,7 +76,7 @@ export type TextEditorProps = {
   toolbar?: boolean;
   /** Collaboration supplies history and server-owned structure here. */
   host?: Pick<TableHost, "structure" | "renderCell" | "formulas" | "onCellSelection" | "tabMovesFocus" | "settling"> &
-    Partial<Pick<TableHost, "undo" | "redo" | "boundary" | "groupUndo">>;
+    Partial<Pick<TableHost, "undo" | "redo" | "boundary" | "isUndoing" | "groupUndo" | "withoutUndo">>;
   maxLength: number;
   maxPasteCells?: number;
   onChange?: (text: string) => void;
@@ -127,14 +128,14 @@ export function TableSizePicker(props: TableSizePickerProps) {
     setColumns(Math.min(3, props.maxColumns));
   };
   const choose = (r: number, c: number) => {
-    popup.hidePopover();
+    hidePopover(popup);
     if (!disposed && !props.disabled) props.onPick({ rows: r, columns: c });
   };
   const open = async () => {
     if (disposed || props.disabled || expanded()) return;
     reset();
     if (!window.matchMedia("(max-width: 63.999rem)").matches) {
-      popup.showPopover();
+      showPopover(popup);
       standAbovePopover(popup);
       const anchor = trigger.getBoundingClientRect(),
         box = popup.getBoundingClientRect();
@@ -215,7 +216,7 @@ export function TableSizePicker(props: TableSizePickerProps) {
         aria-label={t().insertTable}
         tabIndex={-1}
         onKeyDown={keyboard}
-        on:toggle={() => setExpanded(popup.matches(":popover-open"))}
+        on:toggle={() => setExpanded(popup.matches(POPOVER_OPEN))}
       >
         <div class="k2b-ste-size-grid" role="group" aria-label={t().insertTable}>
           <For each={Array.from({ length: Math.min(9, props.maxRows) }, (_, index) => index + 1)}>
@@ -303,6 +304,10 @@ export function TextEditor(props: TextEditorProps) {
   const status = children(() => props.status);
   const [ready, setReady] = createSignal(false);
   const [recovery, setRecovery] = createSignal<string>();
+  // A text that is too long refuses every further key, and each would come back on its own. Only then writing has to stop:
+  // after any other notice it goes on, and what comes back later joins the first.
+  const [tooLong, setTooLong] = createSignal(false);
+  const stopped = () => tooLong() && recovery() !== undefined;
   const [notice, setNotice] = createSignal<{ message: string; images?: boolean }>();
   const [cell, setCell] = createSignal<HTMLElement>();
   const [localSource, setLocalSource] = createSignal(false);
@@ -400,9 +405,8 @@ export function TextEditor(props: TextEditorProps) {
   let root!: HTMLDivElement;
   let mount!: HTMLDivElement;
   let editor: TextEditorController | undefined;
-  // The view is read-only while it loads or recovers, too; dictation only runs where words can land.
-  const dictationWritable = () =>
-    !props.readOnly && !props.locked && !props.loading && ready() && recovery() === undefined && mode() !== "plain";
+  // The view is read-only while it loads or its text is too long, too; dictation only runs where words can land.
+  const dictationWritable = () => !props.readOnly && !props.locked && !props.loading && ready() && !stopped() && mode() !== "plain";
   const dictation = createDictation({
     source: {
       start: (options) => props.dictation!.source.start(options),
@@ -419,7 +423,7 @@ export function TextEditor(props: TextEditorProps) {
   const dictationScope = createMemo(() => `${Boolean(props.dictation)}:${dictationWritable()}`);
   createEffect(on(dictationScope, () => dictation.end(), { defer: true }));
   const dictating = () => Boolean(props.dictation) && dictationBarShown(dictation);
-  const menuBlocked = () => !!props.loading || !ready() || recovery() !== undefined;
+  const menuBlocked = () => !!props.loading || !ready() || stopped();
   const blocked = () => !!props.readOnly || !!props.locked || menuBlocked();
   const updateCheck = () => {
     const issue =
@@ -542,7 +546,7 @@ export function TextEditor(props: TextEditorProps) {
         return actionDisabled(action);
       },
       immediate: true,
-      trailing: moveKeys[action] ? <Kbd keys={moveKeys[action]!} /> : action === "rowBelow" ? <Kbd keys="enter" /> : undefined,
+      trailing: moveKeys[action] ? <Kbd keys={moveKeys[action]!} /> : undefined,
       variant: action === "deleteRow" || action === "deleteCol" || action === "deleteTable" ? "danger" : undefined,
       closeOnSelect: !isMove(action),
       action: () => runAction(action),
@@ -670,6 +674,8 @@ export function TextEditor(props: TextEditorProps) {
   // A press beside an open table menu only closes it: no cell takes focus, no
   // text is selected and no column is marked. The menu's light dismiss closes it.
   let tableMenuOpen = false;
+  // The browser says a task later that a menu closed. The next key or press can come before that.
+  const menuShown = () => menuOpen && (phoneMenu() || document.querySelector(`.k2b-ste-table-menu${POPOVER_OPEN}`) !== null);
   const tableMenuChange = (open: boolean) => {
     menuOpen = open;
     tableMenuOpen = open && !phoneMenu();
@@ -678,7 +684,7 @@ export function TextEditor(props: TextEditorProps) {
   let swallow: AbortController | undefined;
   const pressBesideMenu = (event: PointerEvent) => {
     swallow?.abort();
-    if (!tableMenuOpen || (event.target instanceof Element && event.target.closest(".k2b-ste-table-menu"))) return;
+    if (!tableMenuOpen || !menuShown() || (event.target instanceof Element && event.target.closest(".k2b-ste-table-menu"))) return;
     event.stopPropagation();
     const current = new AbortController();
     swallow = current;
@@ -702,6 +708,11 @@ export function TextEditor(props: TextEditorProps) {
       { capture: true, signal: current.signal },
     );
   };
+  /** The keys go to the table's one input field; a reader's go to the cell itself. */
+  const tableFocus = () => {
+    const field = cell()?.closest(".k2b-ste-table")?.querySelector<HTMLElement>(":scope > .k2b-ste-field");
+    return field?.tabIndex === 0 ? field : cell();
+  };
   const menuClose = () => {
     menuOpen = false;
     tableMenuOpen = false;
@@ -712,7 +723,7 @@ export function TextEditor(props: TextEditorProps) {
     queueMicrotask(() => {
       if (disposed) return;
       const focused = document.activeElement;
-      if (focused instanceof HTMLElement && focused.matches(".k2b-ste-copy-menu, .k2b-ste-table-tool")) cell()?.focus();
+      if (focused instanceof HTMLElement && focused.matches(".k2b-ste-copy-menu, .k2b-ste-table-tool")) tableFocus()?.focus();
       checkFocus();
     });
   };
@@ -902,6 +913,7 @@ export function TextEditor(props: TextEditorProps) {
         EditorView.updateListener.of((update) => {
           schedulePosition();
           if (!update.docChanged) return;
+          if (untrack(recovery) === undefined) setTooLong(false);
           queueMicrotask(() => setDocumentRevision((revision) => revision + 1));
           // Without a listener nobody needs the whole text on every key.
           props.onChange?.(update.state.doc.toString());
@@ -944,7 +956,10 @@ export function TextEditor(props: TextEditorProps) {
           if (disposed) detachedRecovery(text);
           else setRecovery((previous) => (previous === undefined ? text : `${previous}\n\n${text}`));
         },
-        onError: (code) => setNotice({ message: t()[code] }),
+        onError: (code) => {
+          if (code === "textTooLarge") setTooLong(true);
+          setNotice({ message: t()[code] });
+        },
       },
       onDroppedImages: (count, files) => {
         if (props.onDroppedImages?.(count, files) !== true) setNotice({ message: t().imageHint, images: true });
@@ -982,7 +997,7 @@ export function TextEditor(props: TextEditorProps) {
     // A grip opens its row's or column's menu below itself; right-click opens
     // at the pointer and a key below the cell. Focus returns to the cell.
     const keyboardMenu = (event: Event) => {
-      if (menuBlocked() || menuOpen || !(event instanceof CustomEvent) || !(event.detail.cell instanceof HTMLElement)) return;
+      if (menuBlocked() || menuShown() || !(event instanceof CustomEvent) || !(event.detail.cell instanceof HTMLElement)) return;
       const target: HTMLElement = event.detail.cell;
       const opener = event.detail.anchor instanceof HTMLElement ? event.detail.anchor : undefined;
       const kind: MenuScope = event.detail.scope === "row" || event.detail.scope === "column" ? event.detail.scope : "cell";
@@ -1005,7 +1020,7 @@ export function TextEditor(props: TextEditorProps) {
       focus(event);
       // Focus returns to the menu's cell as it closes; moving a row or column moves that cell.
       queueMicrotask(() => {
-        if (!disposed && cell()?.isConnected) openCellMenu?.(anchor, () => cell());
+        if (!disposed && cell()?.isConnected) openCellMenu?.(anchor, tableFocus);
       });
     };
     const mutations = new MutationObserver(schedulePosition);
@@ -1086,7 +1101,7 @@ export function TextEditor(props: TextEditorProps) {
     if (ready()) untrack(() => editor?.setLabel(label));
   });
   createEffect(() => {
-    const readOnly = !!props.readOnly || !!props.loading || recovery() !== undefined;
+    const readOnly = !!props.readOnly || !!props.loading || stopped();
     const locked = !!props.locked;
     if (ready()) untrack(() => editor?.setReadOnly(readOnly, locked));
   });
@@ -1242,6 +1257,7 @@ export function TextEditor(props: TextEditorProps) {
                   variant="ghost"
                   onClick={() => {
                     setRecovery(undefined);
+                    setTooLong(false);
                     if (notice()?.message === t().cellRemoved) setNotice(undefined);
                   }}
                 >

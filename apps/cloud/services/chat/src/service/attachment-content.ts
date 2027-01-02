@@ -1,3 +1,4 @@
+import { contentDisposition } from "@k2b/cloud/server";
 import { ImageMetadataError, stripImageMetadata } from "@k2b/cloud/services/image-metadata";
 
 const signature = (bytes: Uint8Array, text: string, offset = 0) =>
@@ -32,11 +33,9 @@ export const prepareAttachmentContent = async (bytes: Uint8Array, declaredType: 
 
 export const attachmentHeaders = (attachment: { name: string; mimeType: string; kind: "image" | "file" }) => {
   const inline = attachment.kind === "image" && ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(attachment.mimeType);
-  const fallback = attachment.name.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  const encoded = encodeURIComponent(attachment.name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
   return {
     "Content-Type": inline ? attachment.mimeType : "application/octet-stream",
-    "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`,
+    "Content-Disposition": contentDisposition(attachment.name, inline ? "inline" : "attachment"),
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox; frame-ancestors 'none'",
     "Cache-Control": "private, no-store",

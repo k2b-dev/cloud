@@ -56,7 +56,7 @@ Keep the camera and its controls in place when a scan fails. Pass a short correc
 
 ## A settings page
 
-Sign-in of an administration: the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
+Sign-in of an administration: the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row in the card of its `SettingsCategory`, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was, and no row moves. Switch the state: nothing changed yet.
 
 <Example recipe="settings-page" height="720" default="Changed" />
 
@@ -78,7 +78,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - **Required and optional:** `required` keeps the form from being sent empty; it adds no visible mark automatically. A field that may stay empty says "optional", or its unit, in `optional`.
 - **Conflict:** what blocks the whole form, such as a change by someone else, is a `Notice tone="warn"` above the fields with the action that solves it. The save button is `disabled` while it lasts.
 - **Saving:** `Button busy` while the save runs. The button keeps its width and focus, and a second press does nothing.
-- **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (above the safe area on the phone), and shows only while something changed, in the one look of the floating bars: a small white pill with a fine edge, a soft shadow and round ends. The number of changes stands in a blue circle, the only blue area, followed by "changes open", a quiet "Discard" and "Save" in blue words. While it shows, the pane keeps a room of its own at its bottom and the column ends above that room, so it covers no field, scrolled or not, also where a `Canvas` draws the form; nothing moves when it comes. A save that throws keeps it with the reason and "Try again": a red sign takes the place of the number and the reason stands whole on a line above the buttons. The bar keeps its width, so "Discard" never comes under the pointer that pressed "Save", and a retry moves neither button. A save that takes a step first names it with `saveLabel` ("Preview" for a schema change checked in a dialog); its `onSave` resolves `false` when the person steps back, and the bar and the changes stay. Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
+- **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (above the safe area on the phone), and shows only while something changed, in the one look of the floating bars: a small white pill with a fine edge, a soft shadow and round ends. The number of changes stands in a blue circle, the only blue area, followed by "changes open", a quiet "Discard" and "Save" in blue words. The page goes on behind it to the bottom edge of its column, as with every floating bar. A field nobody uses may lie behind the bar; the field with the focus stands whole above it, in a text longer than the window the line with the caret, and scrolled to the end so does the last field. Once somebody scrolls away from their field, the page stays there until they write again or go to a field. Apart from that nothing moves when it comes or goes. A save that throws keeps it with the reason and "Try again": a red sign takes the place of the number and the reason stands whole on a line above the buttons. The bar keeps its width, so "Discard" never comes under the pointer that pressed "Save", and a retry moves neither button. A save that takes a step first names it with `saveLabel` ("Preview" for a schema change checked in a dialog); its `onSave` resolves `false` when the person steps back, and the bar and the changes stay. Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
 - **One primary:** a form that makes something new has "Save" as its one primary in its pane's `foot`, the main action last. On a wide screen the foot is a bar at the end of the content, its buttons at the end of the form's column. Marked `footFixed`, it stands fixed on the phone at the bottom of the window across the whole width, its buttons 48 px high, whatever scrolls; the page keeps 24 px and the bar free under its end and a focused field scrolls above the bar, so the bar covers no field, and toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar. A form whose foot saves needs no `UnsavedBar`; where a pane has both, the `UnsavedBar` stands 8 px above the foot on the phone. While the marked foot shows, `Workspace primary` does not float, so the page has one main action. The author marks at most one foot a page shows; a marked foot beside an open detail, under `hidden` or in a `wideOnly` pane does not count, so a list and its detail may both mark theirs. In development a second one that shows is a console warning. The author decides which form takes a foot; nothing counts fields. A page whose main action stands at the top right of its head on a wide screen gives the head's buttons `wideOnly` and the foot `footPhoneOnly` and `footFixed`: the foot is not drawn from 1024 px on, so each width shows the action once (recipe `form-head-action`). Settings with the `UnsavedBar` have no foot.
 
 ## Choice or select?
@@ -91,6 +91,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - People to choose show their face: give an option a `person`; the option is still named by its words.
 - With `multiple` several options can be chosen, as boxes; the form sends one entry for each.
 - What people compare, such as an amount, stands at the option's `end`.
+- An option that is not possible now stays in the list and says why in `unavailable`. Leave it out only if it never applies.
 - With `inline` a few short options stand as one row of chips to press: one of a few templates, or with `multiple` the days of a week. A chosen chip stands in the accent, with its tint and its edge. Give each option a `short` form ("Mon"), and its `label` ("Monday") still names it. The row wraps on a narrow column; with `wide` it stays one line that fills the width in equal parts.
 
 ### SegmentedControl
@@ -165,9 +166,43 @@ Put every control of a form in a field. It connects the label, the hint and the 
 
 <Props of="Field Field.Row Field.Beside Field.Swap" />
 
+### SettingsCategory
+
+Use one category per topic of a settings page. It shows the title and one sentence, and one card with the [Settings](/en/ui/v2/forms-and-input/setting) of the topic. Put the categories directly in a [Pane](/en/ui/v2/frame/pane) or in a tab of a [SettingsDialog](/en/ui/v2/dialogs-and-overlays#settings-in-one-window).
+
+- Put a consequence that concerns the whole topic in `warning`. It stands at the top of the card.
+- Put settings that people need rarely in `rare`. They stand folded at the end of the card.
+- For lists, tables and actions, use a [Section](/en/ui/v2/record-and-detail/section).
+
+#### Details
+
+**Narrow columns.** The title stands beside the card when the column has 900 px or more, and above it otherwise. The width of the column counts, not that of the window.
+
+**Rarely needed settings.** While the fold is closed, it says how many of its settings have an unsaved change (`was`). It opens by itself when one of them has an `error`. After a save, the first field of the page with an error then takes the focus, inside or outside the fold. While a person fills in a field or chooses from a list, the focus stays there.
+
+```tsx
+<SettingsCategory
+  title="Sessions"
+  summary="How long people stay signed in on their devices."
+  rare={
+    <Setting label="Devices per person" default="5" error={errors().devices}>
+      <Input type="number" value={devices()} onInput={setDevices} />
+    </Setting>
+  }
+>
+  <Setting label="Stay signed in" hint="After that, people sign in again." default="8 h" error={errors().hours}>
+    <Input type="number" value={hours()} onInput={setHours} end="h" />
+  </Setting>
+</SettingsCategory>
+```
+
+**Saving.** The category only shows. The page saves with an [UnsavedBar](/en/ui/v2/forms-and-input/unsaved-bar), a dialog with `createSettings()`.
+
+<Props of="SettingsCategory" />
+
 ### Setting
 
-Use one setting per line on a settings page, inside a [Section](/en/ui/v2/record-and-detail/section) that names the topic. It takes the same controls as a [Field](/en/ui/v2/forms-and-input/field), and `error`, `required`, `name` and `action` work the same way.
+Use one setting per line on a settings page, inside a [SettingsCategory](/en/ui/v2/forms-and-input/settings-category) that names the topic. It takes the same controls as a [Field](/en/ui/v2/forms-and-input/field), and `error`, `required`, `name` and `action` work the same way.
 
 - For a form people fill in and send, use a `Field`.
 - Set `compact` for a small control such as a switch. It then sits at the right edge.
@@ -175,15 +210,27 @@ Use one setting per line on a settings page, inside a [Section](/en/ui/v2/record
 
 #### Details
 
-**Narrow panes.** The setting follows the width of its [Pane](/en/ui/v2/frame/pane), not of the window. Below 600 px, or below 800 px with an `action`, the control moves under the name.
+**Three fixed places.** A row has a place for its name and hint, one for the previous or default value, and one for the control. Typing, a reset, an error and the save bar do not move another row. Pass `error`, `was` and `action` always, with `undefined` while there is nothing to show: the row keeps their place from the start.
 
-**Unsaved changes.** On a page that saves as a whole, pass the stored value as `was` while it differs. “changed · was 7 days” then appears under the control. A draft tells you both:
+**Long texts.** An error has room for one line more than the hint. A longer error or previous value ends in “…”. The whole text shows under the pointer, and opens over the rows below when the text has the focus. A screen reader always hears all of it. Keep an error to one short sentence.
+
+**Narrow columns.** The row follows the width of its column, not of the window. Below 850 px the previous value takes the place of the hint, and an error comes before both. Below 600 px the control moves under the name.
+
+**Unsaved changes.** On a page that saves as a whole, pass the stored value as `was` while it differs. The row then says “changed · was 7 days”. A draft tells you both:
 
 ```tsx
 <Setting label="Session length" was={draft.changed("length") ? draft.stored().length : undefined}>
   <Select options={lengths} value={draft.value().length} onChange={(length) => draft.set("length", length)} />
 </Setting>
 ```
+
+**Default value.** Pass what applies when nobody sets the value as `default`, such as `default="8 hours"`. It stands where the previous value does and gives way to it.
+
+**Secrets.** With an `Input type="password"`, the row says only “changed”. It never shows `was` or `default`.
+
+**Numbers and units.** All number fields have the same width. Pass the unit as plain text, such as `end="h"`. A screen reader then hears it with the name: “Stay signed in h”.
+
+**Long values.** A text of several lines starts with three lines at least and keeps its height, then it scrolls. Tags have room for two lines.
 
 <Props of="Setting" />
 
@@ -192,6 +239,7 @@ Use one setting per line on a settings page, inside a [Section](/en/ui/v2/record
 Use it on a settings page that saves all its changes at once. Keep the values in a `createDraft`, let the fields read and write that draft, and pass the same draft to the bar. The bar appears with the first change and disappears after saving or discarding.
 
 - Put it last in the [Pane](/en/ui/v2/frame/pane) of the form. It only floats there.
+- Leave no room for it yourself, also not in a `Canvas` with `height="fill"` that scrolls by itself. The page goes on behind the bar, the field people are in stays above it until they scroll away, and at the end the last field can be scrolled above it.
 - A form that creates something new has a save button in the foot of its pane and needs no bar.
 
 #### Details
@@ -372,7 +420,7 @@ const [text, setText] = createSignal(customer()?.label ?? "");
 ```
 
 - **Search.** `load` gets the text, a `limit` and an abort `signal`, and returns the items in the order to show. Filter there or on the server and pass the `signal` to `fetch`. It runs 200 ms after the last key. `limit` is one more than the list shows. When that many come back, a line under the suggestions says that there are others. Loading, no match and a failure with “Try again” appear by themselves.
-- **Keyboard.** The arrow keys mark a suggestion and Enter chooses it. Tab leaves the field without choosing. Escape closes the list; a second Escape brings back the last value.
+- **Keyboard.** The arrow keys mark a suggestion and Enter chooses it. Tab leaves the field without choosing. Escape closes the list; a second Escape brings back the last value. While a search runs, Enter never chooses a suggestion for an earlier text: it takes the typed text, or with `allowCustom={false}` it searches for that text at once, and the next Enter chooses. After a choice the old suggestions are gone, and ↓ searches for the chosen name. The same holds when the text goes back to its last value, or when your code sets another one while nobody types.
 - **In a form.** The field sends its text. If the server needs the ID, add a hidden input for it. `required` on the `Field` only informs assistive technology here, so check for an empty value yourself before saving.
 - **Without a frame.** `variant="plain"` removes the edge, for a surface that already has one.
 
@@ -506,11 +554,13 @@ The value is always a code such as `#2563eb`.
 
 **Typing.** The code field takes any CSS colour, such as `teal` or `rgb(0 128 128)`, and turns it into a code on Enter or on leaving the field.
 
+**Where the picker opens.** It finds its own place, and you set nothing for it. It opens in a panel at the field. In a `Popover`, or its sheet on the phone, it takes the place of the content instead. An arrow or Escape leads back, and only the next Escape closes the `Popover`. The content waits meanwhile, so nothing people typed is lost.
+
 <Props of="ColorInput" />
 
 ### IconInput
 
-Use it when people give something an icon of its own, such as a project or a folder. It offers a catalogue of Tabler icons with groups and a search. If only a few icons make sense, pass your own `options`.
+Use it when people give something an icon of its own, such as a project or a folder. It suggests 338 icons in groups, and the search finds every other icon of the font too. If only a few icons make sense, pass your own `options`. In a panel of your own use an [IconPicker](/en/ui/v2/forms-and-input/icon-picker).
 
 The value is a full class such as `ti ti-book`, but `Icon` and most other components expect only `book`. Remove the prefix `ti ti-` before you pass it on.
 
@@ -518,10 +568,33 @@ The value is a full class such as `ti ti-book`, but `Icon` and most other compon
 
 - **Own icons.** An option has a `value`, a `label` and an `icon`. You get back exactly its `value`, so it can be a word of your app such as `meeting`. The groups disappear.
 - **No icon.** People can clear the choice, and `onChange` then gets `null`. Set `clearable={false}` when there must always be one.
-- **Search.** The names follow the language of the page. English words find an icon in every language.
-- **Phone.** The catalogue opens as a sheet from the bottom.
+- **Search.** German and English words find a suggestion in both languages, and an exact name in either language puts its icon first. Below the suggestions stand up to 100 other icons whose English name matches, with the number of all matches.
+- **All icons.** The button below the suggestions opens the whole list in the same window. Escape and the arrow lead back, and the search stays.
+- **Recently used.** Pass `recent` with the classes a person chose last, the newest first. They stand in one line above the suggestions. Your app stores them.
+- **A stored icon** that the font no longer has keeps its value until someone chooses another one.
+- **Loading.** The names of all icons load when a person opens a picker for the first time. If that fails, the suggestions keep working and the person can try again.
+- **Check on the server.** `isIconName` from `@k2b/ui/icon-names` says whether an icon exists. It takes the bare name, such as `book`, and loads nothing of a browser.
+- **Phone.** The picker opens as a sheet from the bottom.
+- **In a `Popover`** no second window opens. The picker takes the place of the content, as that of a [`ColorInput`](/en/ui/v2/forms-and-input/color-input) does, with as many columns as fit.
 
 <Props of="IconInput" />
+
+### IconPicker
+
+Use it to choose an icon in a panel you already have, such as a tab beside an [EmojiPicker](/en/ui/v2/content/emoji-picker). In a form or a settings row use an [IconInput](/en/ui/v2/forms-and-input/icon-input), which opens the same picker from a field.
+
+`onPick` gets the full class, such as `ti ti-book`. The picker does not close your panel and does not store anything, so do both there.
+
+#### Details
+
+- **Width.** It fills its container and shows as many icons side by side as fit. Give it at least 320 px, which is enough for four.
+- **Height.** In a container that is a flex column with a limited height, the list gets shorter and the other parts stay whole.
+- **All icons** open in the place of the picker, and its size stays the same.
+- **Escape** first leads back from all icons, then clears the search. Only the next Escape reaches your panel.
+- **Focus.** The picker does not take the focus by itself. Move it to the search field when your panel opens.
+- **Recently used.** `recent` works as in an `IconInput`.
+
+<Props of="IconPicker" />
 
 ### CodeInput
 
@@ -586,7 +659,7 @@ You pass and get a date as `2026-12-15`, whatever the page shows.
 - **Text that is no date.** It marks the field and stops a `<form>` from being sent. `onInput` does not run, so your state still holds the last date. `onValidityChange` tells you: `false` for such text, and `true` once the field is right again.
 - **Today.** Pass the time zone of the person as `timeZone`. Without it, “today” is the day in UTC, which is wrong for some hours around midnight.
 - **Limits.** The field has no earliest or latest day. Check the date yourself and set `error` on the `Field`.
-- **Locked.** There is no `disabled`. Put the field in a `<fieldset disabled>`.
+- **Locked.** `disabled` locks the field and its calendar. Use it while your request is on its way.
 - **Keyboard.** Alt + Down opens the calendar.
 
 **A save button outside a `<form>`.** Put `createTypedFields` around the fields and call `check` first in your handler. Without it the button saves the last date without a word.
@@ -755,10 +828,12 @@ Use a choice when people should see and compare all options, usually two to four
 - **Several.** `value` and `onChange` use arrays, in the order of the options. A form gets one entry for each value. With `required` on the `Field`, at least one has to be chosen.
 - **Short words.** In a row of chips, `short` is what people see (“Mon”) and `label` what assistive technology reads (“Monday”).
 - **A full line.** `wide` keeps the chips on one line and makes them all as wide as each other. Use it for the seven days of a week, not for words of different length.
-- **Options that show more.** An option with an `end` or stronger words is a `ChoiceDetailedOption`. `options` takes it next to plain ones, as points, as boxes and with `cards`.
+- **Options that show more.** An option with an `end`, an `unavailable` or stronger words is a `ChoiceDetailedOption`. `options` takes it next to plain ones, as points, as boxes and with `cards`.
 - **An amount at the end.** `end` holds one short text that people compare, and a quiet line below it. Its figures have equal width, so the amounts line up. As soon as one option of the group has no room for it beside its words, it stands below the words in every option. The width of the column decides, not the window. Cards stand beside each other only where one card has room for every amount on one line. Otherwise there is one card in each row.
 - **A quiet line.** `meta` stands under the words, as text. If people should notice something in it, pass an object (a `ChoiceLine` is either): `strong` leads the line with stronger words and says what is different, `text` is the rest, and `icon` supports it. Screen readers do not hear the icon. Put what a label beside the words would say into this line, such as “Pickup” in the place of the address. If the line can change while the choice stands there, pass the other line as `reserve`, and the option keeps the height of the longer one.
-- **Not in chips.** `inline` has no room for `end` or a stronger line, so the types refuse them there. A card with a `picture` takes no `end` either: a picture explains what kinds of things there are, and an amount compares things of one kind.
+- **One option that is not possible.** `unavailable` holds the reason, which stands below the words and the amount, over the full width of the option. There is no lock without a reason. Nobody can choose the option by pointer, touch, or keyboard. The arrow keys go to the next open one. A page can also answer a press this way: it keeps its `value` and locks the pressed option, and a form sends the option that still shows as chosen. To lock the whole choice, use `disabled`.
+- **A chosen option that is not possible any more.** It still shows as chosen, and `onChange` is not called. `value` keeps what the page gave it. With `multiple`, the arrays of `onChange` still hold it until the page takes it out. A form does not send it, so the server receives nothing for it: treat a missing entry as “unchanged”, not as “removed”. `required` counts it as an answer. If every option is locked, `required` does not hold up the form. While the whole choice is disabled, a locked option is dimmed like the others.
+- **Not in chips.** `inline` has no room for `end`, a stronger line or a reason, so the types refuse them there. A card with a `picture` takes no `end` either: a picture explains what kinds of things there are, and an amount compares things of one kind.
 
 ```tsx
 <Choice
@@ -773,6 +848,7 @@ Use a choice when people should see and compare all options, usually two to four
       end: { text: "€12.00 → €32.00", meta: "1 → 2 articles" },
       meta: { icon: "map-pin", strong: "Different address:", text: "3 Harbour Street" },
     },
+    { value: "130", label: "Invoice 130", end: { text: "€44.00" }, unavailable: "Created outside the application." },
   ]}
 />
 ```
@@ -846,7 +922,6 @@ Use it at the end of a settings page for actions nobody can undo, such as deleti
 
 ## Not in v2 yet
 
-- `DateInput` takes no `disabled`.
 - An image cropper: `ImageInput` makes a square picture of the chosen file, or what its `transform` returns.
 - A template editor with a preview: until it ships, a field shows the v1 `TemplateEditor` in a `Dialog`.
 

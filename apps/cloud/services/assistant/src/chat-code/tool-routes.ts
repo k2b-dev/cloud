@@ -39,7 +39,6 @@ export function registerCodeTool<S extends z.ZodType>(
         .parse(await c.req.json());
       const input = schema.parse(envelope.input);
       const actor = c.get("actor");
-      if (actor.kind !== "user") return c.json({ ok: false, error: { code: "ACCESS_DENIED", message: "A user is required." } }, 403);
       const identity = { authority: appAccessAuthority(c), actor, accessSubject: c.get("accessSubject") };
       // `read` for every tool: a tool that runs Code asks for the running turn of this chat as well, and one that writes a
       // file asks for `use` at the chat it writes to.

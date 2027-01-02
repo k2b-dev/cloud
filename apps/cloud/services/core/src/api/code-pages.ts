@@ -2,7 +2,7 @@ import { CODE_REQUEST_LIMITS, codeRouteHref, matchCodeRoute } from "@k2b/cloud/c
 import { type CodeCheckedVersionManifest, isSafeNotificationTargetHref } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, clientIp, clientIpBucket, getLocale, middleware, ratelimit, v } from "@k2b/cloud/server";
 import { type Context, Hono } from "hono";
-import { isCodePageMember } from "../code/access";
+import { codePageVisitor } from "../code/access";
 import { admitCodePage } from "../code/page-admission";
 import { CodePageChangedError, readCodePageProvenance } from "../code/page-provenance";
 import { codePageProvenanceRoutes } from "../code/page-provenance-contracts";
@@ -52,9 +52,9 @@ export function createCodePageRoutes(deps = { version: codeRequestVersion }) {
     try {
       if (!isPagePath(input.codeId, input.path)) return c.json(badInput(), 400);
       // A budget per caller before anything is read, so unknown pages and refused callers cannot ask without bound.
-      const actor = c.get("actor");
+      const person = c.get("actor") ? auth.getCaller(c).person : null;
       const callers = ratelimit({ id: "code-page-label-callers", windowSecs: 60, limit: CODE_REQUEST_LIMITS.publicPerMinute });
-      const caller = actor?.kind === "user" ? `user:${actor.user.id}` : `ip:${clientIpBucket(clientIp(c))}`;
+      const caller = person ? `user:${person.id}` : `ip:${clientIpBucket(clientIp(c))}`;
       if ((await waitCodeRequest(callers.check(caller), signal)).limited) {
         c.header("Retry-After", "60");
         return c.json({ code: "code_request_rate_limit" }, 429);
@@ -108,18 +108,18 @@ export function createCodePageRoutes(deps = { version: codeRequestVersion }) {
       v("json", codePageProvenanceRoutes.report.input, badInput),
       async (c) => {
         const input = c.req.valid("json");
-        const actor = c.get("actor");
+        const visitor = codePageVisitor({
+          actor: c.get("actor"),
+          accessSubject: c.get("accessSubject"),
+          credentialKind: c.get("credentialKind"),
+        });
         // Visitors without an account and guests report through the Cloud's legal pages, not here (F28). This needs
         // no Code, so it answers the same for every page.
-        if (
-          actor?.kind !== "user" ||
-          !isCodePageMember({ actor, accessSubject: c.get("accessSubject"), credentialKind: c.get("credentialKind") })
-        )
-          return c.json({ code: "code_report_members_only" }, 403);
+        if (!visitor || visitor.profile === "guest") return c.json({ code: "code_report_members_only" }, 403);
         if (/\u0000/.test(input.text)) return c.json(badInput(), 400);
         return admitted(c, input, async (_admission, signal) => {
           const limiter = ratelimit({ id: "code-page-reports", windowSecs: 3600, limit: CODE_PAGE_REPORTS_PER_HOUR });
-          if ((await waitCodeRequest(limiter.check(`user:${actor.user.id}`), signal)).limited) {
+          if ((await waitCodeRequest(limiter.check(`user:${visitor.id}`), signal)).limited) {
             c.header("Retry-After", "3600");
             return c.json({ code: "code_report_rate_limit" }, 429);
           }
@@ -127,7 +127,7 @@ export function createCodePageRoutes(deps = { version: codeRequestVersion }) {
             fileCodePageReport({
               codeId: input.codeId,
               path: input.path,
-              reporterId: actor.user.id,
+              reporterId: visitor.id,
               reason: input.reason,
               text: input.text,
               key: input.key,

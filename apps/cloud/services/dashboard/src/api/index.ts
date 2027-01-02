@@ -4,14 +4,16 @@ import {
   CAPABILITY_QUALIFIED_ID_MAX_LENGTH,
   CLOUD_RESOURCE_ID_MAX_LENGTH,
   DASHBOARD_WIDGET_SIZES,
+  type User,
   WIDGET_KEY_MAX_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
   widgetKey,
 } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, getUserBackedActor, rateLimit, respond, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, rateLimit, respond, v } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
+import { dashboardMessages } from "../frontend/messages";
 import { dashboardSettingsService } from "../service";
 import {
   DASHBOARD_MAX_HREF_LENGTH,
@@ -104,22 +106,22 @@ export const SettingsSchema = z.object({
     .nullable(),
 });
 
-const requireUserBackedActor = (c: Context<AuthContext>): Result<NonNullable<ReturnType<typeof getUserBackedActor>>> => {
-  const user = getUserBackedActor(c);
-  if (!user) return fail(err.forbidden("Dashboard settings require a user-backed actor"));
-  return ok(user);
+/** The board belongs to a person: the browser and every program with all rights of that person read and change the same one. */
+const requirePerson = (c: Context<AuthContext>): Result<User> => {
+  const { person } = auth.getCaller(c);
+  return person ? ok(person) : fail(err.forbidden(dashboardMessages.resolve([getLocale(c)]).t.settingsNeedPerson));
 };
 
 const apiRoutes = new Hono<AuthContext>()
   .use(rateLimit())
   .use(auth.requireRole("authenticated"))
   .get("/settings", async (c) => {
-    const user = requireUserBackedActor(c);
+    const user = requirePerson(c);
     if (!user.ok) return respond(c, user);
     return respond(c, ok((await dashboardSettingsService.get(user.data.id)).settings));
   })
   .put("/settings", v("json", SettingsSchema), async (c) => {
-    const user = requireUserBackedActor(c);
+    const user = requirePerson(c);
     if (!user.ok) return respond(c, user);
     const input = c.req.valid("json");
     if (input.board && new Set(input.board.map((entry) => entry.key)).size < input.board.length) {

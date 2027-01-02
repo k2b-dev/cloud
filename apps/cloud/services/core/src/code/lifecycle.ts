@@ -10,6 +10,7 @@ import { deleteCodeDatabase } from "./database";
 import { type CodeCleanupJob, codeLifecycleContracts } from "./lifecycle-contracts";
 import { persistCodeOutput } from "./output";
 import { requireCodePolicyAdmin } from "./policy";
+import { managedForCode } from "./service-account";
 
 type OwnerDeletedRow = OutboxRow & { app_id: string; ordering_key: string; payload: unknown };
 type CleanupRow = OutboxRow & {
@@ -51,7 +52,7 @@ async function lockDeletedCode(db: SQL, codeId: string, principal: string | null
     revoked_by_user_id=NULL,revoked_by_app_id='core',revoke_reason='Code owner deleted'
     WHERE m.owner_app_id IN ('core','runner') AND m.workload_type='code.version' AND m.state<>'revoked'
       AND EXISTS(SELECT 1 FROM code.versions v WHERE v.code_id=${codeId} AND v.id::text=m.workload_id)`;
-  if (principal) await db`UPDATE auth.service_accounts SET status='disabled' WHERE id=${principal}::uuid AND kind='code'`;
+  if (principal) await db`UPDATE auth.service_accounts SET status='disabled' WHERE id=${principal}::uuid AND ${managedForCode(codeId)}`;
   const stopped = await db<
     { id: string; generation: number }[]
   >`UPDATE code.runs SET state='cancelled',outcome='owner_deleted',generation=generation+1,

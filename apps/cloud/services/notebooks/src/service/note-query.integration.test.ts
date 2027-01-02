@@ -126,9 +126,6 @@ describe("bounded note query resolver", () => {
     expect(result.diagnostics).toEqual([]);
     expect(result.items.map((item) => item.title)).toEqual(["Foreign"]);
     expect((await resolveNoteQuery({ ...input, bypassAccess: true, noteId: rootId })).diagnostics).toEqual([{ code: "unavailable" }]);
-    expect((await resolveNoteQuery({ ...input, bypassAccess: true, boundNotebookId: notebookId })).diagnostics).toEqual([
-      { code: "unavailable" },
-    ]);
   });
 
   postgresTest("enforces notebook access and validates the context note for every scope", async () => {
@@ -145,18 +142,16 @@ describe("bounded note query resolver", () => {
         query: baseQuery({ limit: 1 }),
         userId: null,
         serviceAccountId,
-        boundNotebookId: notebookId,
       });
       expect(resourceAccount).toMatchObject({ total: 7, diagnostics: [] });
-      const wrongBinding = await resolveNoteQuery({
-        notebookId,
-        noteId: rootId,
+      const notShared = await resolveNoteQuery({
+        notebookId: otherNotebookId,
+        noteId: foreignId,
         query: baseQuery(),
         userId: null,
         serviceAccountId,
-        boundNotebookId: otherNotebookId,
       });
-      expect(wrongBinding.diagnostics).toEqual([{ code: "unavailable" }]);
+      expect(notShared.diagnostics).toEqual([{ code: "unavailable" }]);
     } finally {
       await sql`
         INSERT INTO notebooks.notebook_access (notebook_id, access_id)
@@ -169,14 +164,6 @@ describe("bounded note query resolver", () => {
       const unavailable = await resolve(baseQuery({ scope }), { noteId: foreignId });
       expect(unavailable).toMatchObject({ items: [], diagnostics: [{ code: "unavailable" }] });
     }
-    const unboundServiceAccount = await resolveNoteQuery({
-      notebookId,
-      noteId: rootId,
-      query: baseQuery(),
-      userId: null,
-      serviceAccountId,
-    });
-    expect(unboundServiceAccount.diagnostics).toEqual([{ code: "unavailable" }]);
   });
 
   postgresTest("supports notebook, children, and cycle-safe descendants without crossing notebooks", async () => {

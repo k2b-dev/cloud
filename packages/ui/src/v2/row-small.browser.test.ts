@@ -62,6 +62,8 @@ const withScene = async (
 const areas = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll(".k2-row-end:has(> .k2-btn[data-icon-only])")].map((end) => {
+      // a finger hits only what the window shows
+      end.scrollIntoView({ block: "center" });
       const rtl = getComputedStyle(end).direction === "rtl";
       const width = document.documentElement.clientWidth;
       // a place along the line as it reads, and back to the window

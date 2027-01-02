@@ -1,5 +1,5 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { getLocale, getTimeZone } from "@k2b/cloud/server";
 import {
   accounts,
   accountsAppService as accountsService,
@@ -12,6 +12,7 @@ import { Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { z } from "zod";
 import { ssr } from "../../config";
+import { expectPerson } from "../../shared/actor";
 import AccountsNavigation from "../AccountsNavigation.island";
 import { accountsNavigationItems } from "../accounts-nav";
 import { accountsMessages } from "../messages";
@@ -51,7 +52,7 @@ export default ssr<AuthContext>(async (c) => {
   const timeZone = getTimeZone(c);
   const { t } = accountsMessages.resolve([locale]);
   // only administrators send notifications, as before; the route says so too, the page does not rely on it
-  if (!isAdminUser(expectUserBackedActor(c))) return ssr.error(c, 403);
+  if (!isAdminUser(expectPerson(c))) return ssr.error(c, 403);
   const batchId = c.req.param("id");
   if (!batchId || !z.uuid().safeParse(batchId).success) return ssr.error(c, 404);
   const url = new URL(c.req.url);

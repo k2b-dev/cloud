@@ -53,7 +53,7 @@ const install = async (source: AppSkillDefinition, db: SQL): Promise<SkillRow> =
   if (!row) throw new Error("Failed to install app skill.");
   for (const ref of source.references)
     await db`INSERT INTO ai.skill_references(skill_id, path, content) VALUES (${row.id}::uuid, ${ref.path}, ${ref.content})`;
-  await createSkillAccess(row.id, { principal: { type: "authenticated" }, permission: "read" }, db);
+  await createSkillAccess(row.id, { principal: { type: "authenticated" }, permission: "read" }, null, db);
   return row;
 };
 const sourceJson = (source: AppSkillDefinition): string =>

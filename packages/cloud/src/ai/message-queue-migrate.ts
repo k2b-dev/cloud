@@ -1,6 +1,7 @@
 import { sql } from "../runtime/clients";
 import { addColumns, createIndexes } from "../services/migration-ddl";
 import { hasChatsFromBefore } from "./agents/chats-migrate";
+import { isQueuedByProgram } from "./queue-waits";
 
 /**
  * The table, its columns and indexes. Schema-only fixtures call this too, so a
@@ -40,8 +41,8 @@ export const migrateAiQueuedMessagesTable = async () => {
   ) UPDATE ai.queued_messages q SET origin=o.origin,
     author_user_id=CASE WHEN o.origin->>'kind'='person' THEN (o.origin->>'id')::uuid ELSE NULL END
     FROM origins o WHERE q.id=o.id`.simple();
-  await sql`UPDATE ai.queued_messages SET automation_source=(origin->>'kind') || ':' || (origin->>'id')
-    WHERE automation_source IS NULL AND origin->>'kind' IN ('automation','chat')`.simple();
+  await sql`UPDATE ai.queued_messages q SET automation_source=(origin->>'kind') || ':' || (origin->>'id')
+    WHERE automation_source IS NULL AND origin->>'kind' IN ('automation','chat') AND NOT ${isQueuedByProgram(sql, "q")}`;
   // Admission survives queue payload cleanup and conversation deletion. Only execution state changes elsewhere.
   await sql`CREATE TABLE IF NOT EXISTS ai.chat_send_receipts (
     id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, operation text NOT NULL CHECK(operation='ai.chat.send'),

@@ -3,10 +3,14 @@ import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
 import { chatMessages } from "../messages";
 import { CreateConversationSchema, CreateOutcomeSchema } from "../service/contracts";
+import { channelFormModes, holdsEveryRefusal, modeName, opensAfterFailedCount, storedAudience } from "./ChannelForm.browser-fixture";
 import { chatTestNow, nora, pinPageClock, startChatHarness, viewer } from "./ChatWorkspace.browser-fixture";
 
 // Each test drives a whole flow in a browser, with the same budget as the other Chat browser suites.
 setDefaultTimeout(30_000);
+
+// With CLOUD_CHAT_V2_SHOTS set to a folder, the forms for a channel leave their pictures there.
+const shots = process.env.CLOUD_CHAT_V2_SHOTS;
 
 let harness: Awaited<ReturnType<typeof startChatHarness>>;
 let browser: Browser;
@@ -258,7 +262,6 @@ for (const mode of [
       await dialog.getByRole("textbox", { name: t.name, exact: true }).fill("Studio");
       await dialog.getByRole("textbox", { name: t.purpose, exact: true }).fill("Planning the exhibition");
       await dialog.getByRole("button", { name: t.allAuthenticated, exact: true }).click();
-      await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
       await dialog.getByRole("button", { name: t.newChannel, exact: true }).click();
       await dialog.waitFor({ state: "hidden" });
       await page.getByRole("textbox", { name: t.composerLabel({ title: "Studio" }) }).waitFor();
@@ -268,57 +271,9 @@ for (const mode of [
       expect(await page.getByRole("menuitem").filter({ hasText: t.newThread }).count()).toBe(0);
       await page.getByRole("menuitem", { name: t.discoverySettings, exact: true }).click();
       await dialog.getByRole("textbox", { name: t.purpose, exact: true }).fill("New purpose");
-      await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
       await dialog.getByRole("button", { name: t.save, exact: true }).click();
       await dialog.waitFor({ state: "hidden" });
       expect(harness.props({}).sidebar.items[0]?.purpose).toBe("New purpose");
-    });
-    test("the audience line keeps the dialog still while it counts, fails, and shows the count", async () => {
-      await mount(page, mode.locale);
-      const dialog = await newChannel();
-      const create = dialog.getByRole("button", { name: t.newChannel, exact: true });
-      // settled: focus moves between the dialog's fields and fades their colours meanwhile; the spinner runs on, so only
-      // finite transitions are awaited before reading geometry.
-      const transitionsDone = () =>
-        page.evaluate(() =>
-          Promise.all(
-            document
-              .getAnimations()
-              .filter(
-                (animation) =>
-                  animation.timeline === document.timeline &&
-                  Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Number.POSITIVE_INFINITY),
-              )
-              .map((animation) => animation.finished.catch(() => undefined)),
-          ),
-        );
-      let hold: (() => void) | undefined;
-      let first = true;
-      await page.route("**/api/chat/channels/preview*", async (route) => {
-        // Only the first count of the chosen audience is held and fails; the empty dialog may count before it.
-        if (!first || !route.request().postData()?.includes("authenticated")) return route.continue();
-        first = false;
-        await new Promise<void>((resolve) => {
-          hold = resolve;
-        });
-        await route.fulfill({ status: 503, json: { message: "Unavailable" } });
-      });
-      await dialog.getByRole("button", { name: t.allAuthenticated, exact: true }).click();
-      await dialog.getByText(t.countingAudience).waitFor();
-      await transitionsDone();
-      const counting = await create.boundingBox();
-      // Counting fails, then Try again counts: the line keeps its height through all three. The held request may reach
-      // the route only after the dialog shows that it counts.
-      const deadline = Date.now() + 10_000; // real clock: bounds the wait for the browser's request
-      while (!hold && Date.now() < deadline) await Bun.sleep(20); // real clock: polls the route handler
-      hold?.();
-      await dialog.getByRole("button", { name: t.retry, exact: true }).waitFor();
-      await transitionsDone();
-      expect(await create.boundingBox()).toEqual(counting);
-      await dialog.getByRole("button", { name: t.retry, exact: true }).click();
-      await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
-      await transitionsDone();
-      expect(await create.boundingBox()).toEqual(counting);
     });
     test("catalog membership is independent of sidebar pagination and returning refreshes the SSR snapshot", async () => {
       const id = harness.addChannel("Atlas", "Already subscribed", true);
@@ -347,7 +302,6 @@ for (const mode of [
       await dialog.getByRole("textbox", { name: t.purpose, exact: true }).fill("News for the studio");
       await dialog.getByRole("combobox", { name: t.findGroup }).fill("Studio");
       await page.getByRole("option", { name: "Studio group", exact: true }).click();
-      await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
       await dialog.getByRole("button", { name: t.newChannel, exact: true }).click();
       await dialog.waitFor({ state: "hidden" });
       // The new channel's address follows once it opened.
@@ -358,7 +312,6 @@ for (const mode of [
       await info.getByRole("button", { name: t.chatActions({ title: "Group news" }), exact: true }).click();
       await page.getByRole("menuitem", { name: t.discoverySettings, exact: true }).click();
       await dialog.getByRole("textbox", { name: t.purpose, exact: true }).fill("Updated purpose");
-      await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
       await page.route(`**/api/chat/conversations/${id}/discovery`, async (route) => {
         if (route.request().method() !== "PUT") return route.continue();
         await route.fulfill({ status: 503, json: { message: "Save unavailable" } });
@@ -380,7 +333,7 @@ for (const mode of [
       await info.getByRole("button", { name: t.chatActions({ title: "Press" }), exact: true }).click();
       await page.getByRole("menuitem", { name: t.discoverySettings, exact: true }).click();
       const dialog = page.getByRole("dialog");
-      await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
+      await dialog.getByText("All signed-in people", { exact: true }).waitFor();
       // Another admin narrows the audience to a group while this dialog is open.
       harness.setDiscovery(id, [
         { principal: { type: "group", groupId: "77777777-7777-4777-8777-777777777777" }, permission: "read", displayName: "Press group" },
@@ -393,7 +346,6 @@ for (const mode of [
       // Only the changed purpose and the audience it started from went to the server.
       expect(harness.discoveryUpdates[0]).toMatchObject({ purpose: "Updated releases", revision: expect.stringMatching(/^[0-9a-f]{64}$/) });
       expect(harness.discoveryUpdates[0]).not.toHaveProperty("name");
-      await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
       await dialog.getByRole("button", { name: t.save, exact: true }).click();
       await dialog.waitFor({ state: "hidden" });
       expect(harness.discoveryUpdates.at(-1)?.entries).toEqual([
@@ -424,7 +376,7 @@ for (const mode of [
 
 // These recovery cases retain the frozen port’s idempotency and audience safeguards.
 afterEach(() => harness.reset());
-test("disabled authenticated discovery explains removal without an impossible preview retry", async () => {
+test("disabled authenticated discovery explains removal, without a retry that cannot help", async () => {
   const id = harness.addChannel("Design", "Shared decisions", true);
   harness.setAllowAuthenticated(false);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -448,7 +400,6 @@ test("disabled authenticated discovery explains removal without an impossible pr
     const remove = dialog.getByRole("button", { name: t.removeName({ name: "All signed-in people" }), exact: true });
     await remove.focus();
     await page.keyboard.press("Enter");
-    await dialog.getByText(t.discoveryAudience({ count: 0 }), { exact: true }).waitFor();
     await dialog.getByRole("button", { name: t.save, exact: true }).focus();
     await page.keyboard.press("Enter");
     await dialog.waitFor({ state: "hidden" });
@@ -457,6 +408,97 @@ test("disabled authenticated discovery explains removal without an impossible pr
     await context.close();
   }
 });
+
+for (const mode of channelFormModes(shots))
+  for (const change of [false, true])
+    test(`${modeName(mode)}: the phone app ${change ? "changes" : "creates"} a channel without a count, and every refusal stands at its field`, async () => {
+      const context = await browser.newContext({
+        viewport: { width: mode.width, height: mode.height },
+        colorScheme: mode.dark ? "dark" : "light",
+        isMobile: mode.width === 390,
+        hasTouch: mode.width === 390,
+        reducedMotion: "reduce",
+      });
+      const page = await context.newPage();
+      await page.addInitScript(pinPageClock, chatTestNow.getTime());
+      const t = chatMessages.resolve([mode.lang]).t;
+      // the server names everyone in the stored audience in the language of the account
+      const everyone = change ? "All signed-in people" : t.allAuthenticated;
+      const dialog = page.getByRole("dialog");
+      const name = dialog.getByRole("textbox", { name: t.name, exact: true });
+      const purpose = dialog.getByRole("textbox", { name: t.purpose, exact: true });
+      const send = dialog.locator('button[type="submit"]');
+      const settings = async (id: string) => {
+        await mount(page, mode.lang, `/app/chat/c/${id}?panel=info${mode.dark ? "&theme=dark" : ""}`);
+        await page
+          .locator("#k2b-workspace-detail-chat-info")
+          .getByRole("button", { name: t.chatActions({ title: "Umzug" }), exact: true })
+          .click();
+        await page.getByRole("menuitem", { name: t.discoverySettings, exact: true }).click();
+        return dialog;
+      };
+      try {
+        if (change)
+          await opensAfterFailedCount(page, () => settings(harness.addChannel("Umzug", "Alles zum Umzug", true)), {
+            failed: t.requestFailed,
+            retry: t.retry,
+            save: t.save,
+          });
+        await holdsEveryRefusal({
+          page,
+          harness,
+          shots,
+          form: change ? "settings-v1" : "new-v1",
+          mode,
+          everyone,
+          words: {
+            group: chatMessages.resolve(["en"]).t.groupUnavailable,
+            everyoneOff: `${t.authenticatedDiscoveryDisabled} ${t.removeDisabledAudience}`,
+            signedOut: t.signedOut,
+            lost: change ? t.requestFailed : t.createRecovery,
+          },
+          fill: async (audience, texts) => {
+            if (change) {
+              const id = harness.addChannel("Umzug", "Alt", true);
+              harness.setDiscovery(id, storedAudience(audience));
+              await settings(id);
+            } else {
+              await mount(page, mode.lang, `/app/chat${mode.dark ? "?theme=dark" : ""}`);
+              await page.getByRole("button", { name: t.newChat, exact: true }).filter({ visible: true }).click();
+              await page.getByRole("radio", { name: t.channelChoice, exact: true }).click();
+              for (const entry of audience) {
+                if (!entry.id) await dialog.getByRole("button", { name: t.allAuthenticated, exact: true }).click();
+                else {
+                  await dialog.getByRole("combobox", { name: t.findGroup, exact: true }).fill(entry.name);
+                  await page.getByRole("option", { name: entry.name, exact: true }).click();
+                }
+              }
+            }
+            await name.fill(texts.name);
+            // spaces alone are no purpose: the form says so at the field, and nothing is sent
+            await purpose.fill("  ");
+            await dialog.getByRole("button", { name: t.removeName({ name: audience[1]!.name }), exact: true }).waitFor();
+            await send.click();
+            await dialog.getByText(t.channelPurposeRequired, { exact: true }).waitFor();
+            expect(await purpose.evaluate((input) => input === document.activeElement)).toBe(true);
+            await purpose.fill(texts.purpose);
+            expect(await dialog.getByText(t.channelPurposeRequired, { exact: true }).count()).toBe(0);
+            const list = dialog.getByRole("list", { name: t.discoverableFor, exact: true });
+            return {
+              dialog,
+              name,
+              purpose,
+              send,
+              held: () => list.locator("li > span:first-child").allInnerTexts(),
+              takeOut: (entry) => dialog.getByRole("button", { name: t.removeName({ name: entry }), exact: true }).click(),
+              correct: list,
+            };
+          },
+        });
+      } finally {
+        await context.close();
+      }
+    }, 120_000);
 
 for (const { locale, width } of [
   { locale: "en", width: 1440 },
@@ -503,7 +545,6 @@ for (const { locale, width } of [
       await page.getByRole("option", { name: t.permissionRead, exact: true }).click();
       await dialog.getByRole("combobox", { name: t.findGroup, exact: true }).fill(group.name);
       await page.getByRole("option", { name: group.name, exact: true }).click();
-      await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
       await settled(page);
       const formHeight = await dialog.locator("form").evaluate((element) => element.getBoundingClientRect().height);
       await dialog.getByRole("button", { name: t.newChannel, exact: true }).click();
@@ -511,7 +552,6 @@ for (const { locale, width } of [
       expect(await dialog.getByRole("radio", { name: t.chatChoice, exact: true }).isDisabled()).toBe(true);
       expect(await dialog.getByRole("combobox", { name: t.findGroup, exact: true }).isDisabled()).toBe(true);
       expect(await dialog.getByRole("combobox", { name: t.joiningPermission, exact: true }).isDisabled()).toBe(true);
-      await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
       await settled(page);
       expect(await dialog.locator("form").evaluate((element) => element.getBoundingClientRect().height)).toBe(formHeight);
       releaseResponse.resolve();
@@ -542,7 +582,6 @@ for (const { locale, width } of [
       await mount(page, locale);
       harness.setAllowAuthenticated(false);
       await page.route("**/api/chat/channels/options", (route) => route.fulfill({ status: 503, json: { message: "Unavailable" } }));
-      await page.route("**/api/chat/channels/preview*", (route) => route.fulfill({ status: 503, json: { message: "Unavailable" } }));
       const restored = async () => {
         await entry();
         dialog = page.getByRole("dialog");
@@ -607,7 +646,6 @@ for (const { locale, width } of [
       await dialog.getByRole("textbox", { name: t.name, exact: true }).fill("Committed channel");
       await dialog.getByRole("textbox", { name: t.purpose, exact: true }).fill("A retained server result");
       await dialog.getByRole("button", { name: t.allAuthenticated, exact: true }).click();
-      await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
       await dialog.getByRole("button", { name: t.newChannel, exact: true }).click();
       await dialog.getByText(t.createRecovery, { exact: true }).waitFor();
       expect(harness.chatCount()).toBe(1);

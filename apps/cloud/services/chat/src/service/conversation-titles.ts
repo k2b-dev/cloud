@@ -20,7 +20,9 @@ const titleNamesQuery = (context: ChatContext, db: typeof sql) => {
         WHERE ca.conversation_id = c.id AND ca.role = 'member' AND a.permission IN ('read', 'write', 'admin')
           AND NOT (${self.type} = 'service_account' AND sa.id = ${self.id}::uuid)
         UNION ALL
-        SELECT '', '', true, false, 1, NULL::timestamptz, p.joined_seq, p.principal_id FROM chat.participants p
+        SELECT COALESCE(kept.name, ''), '', kept.id IS NULL, false, 1, NULL::timestamptz, p.joined_seq, p.principal_id
+        FROM chat.participants p
+        LEFT JOIN auth.deleted_service_accounts kept ON p.principal_type = 'service_account' AND kept.id = p.principal_id
         WHERE p.conversation_id = c.id AND p.origin = 'direct'
           AND ((p.principal_type = 'user' AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p.principal_id))
             OR (p.principal_type = 'service_account' AND NOT EXISTS (SELECT 1 FROM auth.service_accounts sa WHERE sa.id = p.principal_id)))

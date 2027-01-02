@@ -62,7 +62,7 @@ databaseTest("note authors resolve creation, latest edits and restores, with leg
   expect((await noteAuthors({ noteId })).lastEditedBy).toEqual({
     kind: "service_account",
     id: formerServiceId,
-    displayName: "Former service account",
+    displayName: "Unknown service account",
     avatarHash: null,
   });
   await sql`DELETE FROM notebooks.activity_events WHERE note_id = ${noteId}::uuid`;

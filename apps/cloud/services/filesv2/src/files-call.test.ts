@@ -101,6 +101,7 @@ const facts: [name: string, facts: Partial<ServiceAccount>, refused: boolean][] 
     { owner: { kind: "resource", ref: thing }, access: "own", managedBy: { appId: "core", for: { type: "core.code", id: "code" } } },
     false,
   ],
+  ["an account of a person with rights of its own", { owner: { kind: "person", userId: "person" }, access: "own", managedBy: null }, true],
   ["the key of an object", { owner: { kind: "resource", ref: thing }, access: "own", managedBy: null }, true],
   [
     "the account of an app",

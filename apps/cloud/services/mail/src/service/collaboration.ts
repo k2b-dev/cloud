@@ -15,6 +15,7 @@ import { MAIL_CONVERSATION_ASSIGNEE_LIMIT, MAIL_CONVERSATION_BATCH_LIMIT } from 
 import { withShortIdDb } from "../lib/short-id";
 import {
   conversationVisibleTo,
+  getMailboxPermission,
   type MailboxAccess,
   messageVisibleTo,
   requireMailboxAccess,
@@ -26,9 +27,10 @@ import { activityFeedCondition } from "./activity-feed";
 import { projectActivityItems } from "./activity-public";
 import { actorRefFromRequest, type MailRequestContext, personalPrincipal } from "./auth";
 import { requireCodeWorkStateEligibility } from "./code-work-state";
-import { listCurrentMailboxUsers, listEligibleAssignees } from "./collaborators";
+import { assignableAccount, listCurrentMailboxUsers, listEligibleAssignees, listOfferedAssignees } from "./collaborators";
 import { deriveReopenedConversationWorkStatus, isAutomaticSubmission } from "./conversation-work-state";
 import { resolveMailExecution } from "./execution";
+import { nameHistoryAccounts, nameHistoryAssignees } from "./history-names";
 import { mailLimitFailure } from "./limit-errors";
 import { type MailActivityChange, mailLive } from "./live";
 import { isTerminalHydrationFailure } from "./message-hydration";
@@ -253,7 +255,8 @@ const collaboratorFromAccessUser = (user: MailCollaborator): MailCollaborator =>
   uid: user.uid,
   displayName: user.displayName,
   avatarHash: user.avatarHash,
-  ...(user.type ? { type: user.type, serviceAccountKind: user.serviceAccountKind } : {}),
+  ...(user.type ? { type: user.type } : {}),
+  ...(user.serviceAccountKind ? { serviceAccountKind: user.serviceAccountKind } : {}),
 });
 
 const accessUserDescription = (user: AccessUser): string =>
@@ -300,18 +303,52 @@ const validateAssignees = async (mailboxId: string, userIds: readonly string[], 
     : fail(err.badInput("Assignees must be active principals with mailbox write access or assigned access"));
 };
 
-export const listAssigneeCollaborators = async (userIds: readonly string[], db: SqlClient = sql): Promise<MailCollaborator[]> => {
+const listAssigneeCollaborators = async (userIds: readonly string[], db: SqlClient = sql): Promise<MailCollaborator[]> => {
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return [];
   const users = await db<MailCollaborator[]>`
     SELECT id, uid, COALESCE(NULLIF(display_name, ''), uid) AS "displayName", avatar_hash AS "avatarHash", NULL::text AS type, NULL::text AS "serviceAccountKind"
     FROM auth.users WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${ids}::jsonb))
     UNION ALL
-    SELECT id, name AS uid, name AS "displayName", NULL::text AS "avatarHash", 'service_account' AS type, kind AS "serviceAccountKind"
-    FROM auth.service_accounts WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${ids}::jsonb))
-      AND kind IN ('standalone', 'agent', 'resource_bound')
+    SELECT account.id, account.name AS uid, account.name AS "displayName", NULL::text AS "avatarHash", 'service_account' AS type,
+      account.kind AS "serviceAccountKind"
+    FROM auth.service_accounts account WHERE account.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${ids}::jsonb))
+      AND ${assignableAccount()}
   `;
   return ids.flatMap((id) => users.filter((user) => user.id === id).map(collaboratorFromAccessUser));
+};
+
+/**
+ * An assignment names only people and accounts that are assigned to one of these conversations of the mailbox, before or
+ * after it. Ask before the change is written.
+ */
+export const listAssignmentPeople = async (
+  params: {
+    mailboxId: string;
+    /** Public IDs. One that the mailbox does not have counts for nobody. */
+    conversationIds: readonly string[];
+    userIds: readonly string[];
+    mode: "add" | "remove" | "replace";
+  },
+  db: SqlClient = sql,
+): Promise<MailCollaborator[]> => {
+  if (params.userIds.length === 0) return [];
+  const assigned = await db<{ id: string }[]>`
+    SELECT DISTINCT asked.value::uuid::text AS id FROM jsonb_array_elements_text(${params.userIds}::jsonb) AS asked(value)
+    WHERE EXISTS (
+      SELECT 1 FROM mail.conversations c
+      WHERE c.mailbox_id = ${params.mailboxId}::uuid
+        AND c.short_id IN (SELECT value FROM jsonb_array_elements_text(${params.conversationIds}::jsonb))
+        AND (${params.mode !== "remove"} OR EXISTS (
+          SELECT 1 FROM mail.conversation_assignees a WHERE a.conversation_id = c.id AND a.principal_id = asked.value::uuid
+        ))
+    )
+  `;
+  const ids = new Set(assigned.map((row) => row.id));
+  return listAssigneeCollaborators(
+    params.userIds.filter((id) => ids.has(id)),
+    db,
+  );
 };
 
 export const loadConversationAssigneeIds = async (db: SqlClient, conversationId: string): Promise<string[]> => {
@@ -400,7 +437,7 @@ const loadCollaboration = async (
         'id', a.principal_id, 'uid', COALESCE(u.uid, account.name),
         'displayName', COALESCE(NULLIF(u.display_name, ''), u.uid, account.name), 'avatarHash', u.avatar_hash
       ) || CASE WHEN account.id IS NULL THEN '{}'::jsonb
-        ELSE jsonb_build_object('type', 'service_account', 'serviceAccountKind', account.kind) END
+        ELSE jsonb_strip_nulls(jsonb_build_object('type', 'service_account', 'serviceAccountKind', account.kind)) END
       ORDER BY a.assigned_at, a.principal_id)
       FROM mail.conversation_assignees a LEFT JOIN auth.users u ON u.id = a.user_id
       LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
@@ -468,10 +505,12 @@ export const listAssignableUsers = async (params: {
 }): Promise<Result<MailAssignableUser[]>> => {
   const allowed = await requireMailboxCollaborationPermission(params.context, params.mailboxId, "read");
   if (!allowed.ok) return allowed;
-  const users = await listEligibleAssignees({
+  const viewer = personalPrincipal(params.context);
+  const users = await listOfferedAssignees({
     mailboxId: params.mailboxId,
+    viewer,
     search: params.search,
-    userIds: params.self ? [personalPrincipal(params.context).id] : undefined,
+    userIds: params.self ? [viewer.id] : undefined,
     limit: Math.min(Math.max(params.limit ?? 50, 1), 200),
   });
   return ok(
@@ -532,15 +571,16 @@ export const listDropAssignees = async (params: { context: MailRequestContext; m
   const allowed = await requireMailboxCollaborationPermission(params.context, params.mailboxId, "write");
   if (!allowed.ok) return allowed;
   const actor = activityActorIdentity(params.context);
+  const viewer = personalPrincipal(params.context);
   const [eligible, frequent] = await Promise.all([
-    listEligibleAssignees({ mailboxId: params.mailboxId, limit: MAIL_DROP_ASSIGNEE_LIMIT + 1 }),
+    listOfferedAssignees({ mailboxId: params.mailboxId, viewer, limit: MAIL_DROP_ASSIGNEE_LIMIT + 1 }),
     dropAssigneeOrderQuery(sql, { mailboxId: params.mailboxId, actor }),
   ]);
   // Beyond the limit, the A–Z page can miss someone assigned often: they are looked up by ID and still come first.
   const shown = new Set(eligible.map((user) => user.id));
   const missing = eligible.length > MAIL_DROP_ASSIGNEE_LIMIT ? frequent.map((row) => row.user_id).filter((id) => !shown.has(id)) : [];
   const candidates = missing.length
-    ? [...eligible, ...(await listEligibleAssignees({ mailboxId: params.mailboxId, userIds: missing, limit: missing.length }))]
+    ? [...eligible, ...(await listOfferedAssignees({ mailboxId: params.mailboxId, viewer, userIds: missing, limit: missing.length }))]
     : eligible;
   const rank = new Map(frequent.map((row, index) => [row.user_id, index]));
   const people = candidates
@@ -922,13 +962,13 @@ export const applyConversationAssignments = async (params: {
         { short_id: string; name: string }[]
       >`SELECT short_id, name FROM mail.mailboxes WHERE id = ${params.mailboxId}::uuid`;
       if (!mailbox) return fail(err.notFound("Mailbox"));
-      const users = await listAssigneeCollaborators(userIds, tx);
       // Stable lock order prevents concurrent bulk assignments from deadlocking.
       const rows = await tx<{ id: string; short_id: string; revision: string | number }[]>`
         SELECT id, short_id, revision FROM mail.conversations
         WHERE mailbox_id = ${params.mailboxId}::uuid AND short_id IN (SELECT value FROM jsonb_array_elements_text(${requestedIds}::jsonb))
         ORDER BY id FOR UPDATE
       `;
+      const people = await listAssignmentPeople({ ...params, userIds }, tx);
       const eligible = await requireCodeWorkStateEligibility({ ...params, conversationIds: rows.map((row) => row.id), db: tx });
       if (!eligible.ok) return eligible;
       const next = new Map<string, string[]>();
@@ -973,7 +1013,7 @@ export const applyConversationAssignments = async (params: {
         }
       }
       return ok({
-        assignees: users,
+        assignees: people,
         found: new Set(rows.map((row) => row.short_id)),
         events,
         changedIds,
@@ -1243,6 +1283,40 @@ const loadComment = async (params: {
   return row ? mapComment(row, params.actor) : null;
 };
 
+/** Outside the transaction that wrote a comment, because the names need a connection of their own. */
+const withAuthorNames = async (
+  params: { context: MailRequestContext; mailboxId: string },
+  comments: readonly ConversationComment[],
+  permission: PermissionLevel,
+): Promise<ConversationComment[]> => {
+  // A summary keeps the name that it was written with.
+  const authors = await nameHistoryAccounts(
+    comments.map(({ author, summary }) => (summary ? { ...author, id: null } : author)),
+    { locale: params.context.locale, managedMailboxId: permission === "admin" ? params.mailboxId : null },
+  );
+  return comments.map((comment, index) => ({
+    ...comment,
+    author: { ...comment.author, displayName: authors[index]?.displayName ?? comment.author.displayName },
+  }));
+};
+
+/** A comment that the caller just wrote, with the name that its history shows. */
+const finishComment = async (
+  params: { context: MailRequestContext; mailboxId: string },
+  result: Result<CollaborationMutation<ConversationComment>>,
+): Promise<Result<ConversationComment>> => {
+  const comment = await finishMutation(result);
+  if (!comment.ok || comment.data.author.kind !== "service_account") return comment;
+  try {
+    const permission = await getMailboxPermission(params.context, params.mailboxId);
+    const [named] = await withAuthorNames(params, [comment.data], permission);
+    return ok(named ?? comment.data);
+  } catch {
+    // The comment is saved. An error would make the caller write it a second time.
+    return comment;
+  }
+};
+
 export const getConversationComment = async (params: {
   context: MailRequestContext;
   mailboxId: string;
@@ -1254,7 +1328,9 @@ export const getConversationComment = async (params: {
   const visible = await requireVisibleConversation(allowed.data, params.conversationId);
   if (!visible.ok) return visible;
   const comment = await loadComment({ db: sql, ...params, actor: await commentReader(params.context), access: allowed.data });
-  return comment ? ok(comment) : fail(err.notFound("Comment"));
+  if (!comment) return fail(err.notFound("Comment"));
+  const [named] = await withAuthorNames(params, [comment], allowed.data.permission);
+  return ok(named ?? comment);
 };
 
 const validateCommentReferences = async (params: {
@@ -1355,7 +1431,11 @@ export const listConversationComments = async (params: {
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
   const cursorRow = pageRows.at(-1);
   const actor = await commentReader(params.context);
-  const items = pageRows.map((row) => mapComment(row, actor));
+  const items = await withAuthorNames(
+    params,
+    pageRows.map((row) => mapComment(row, actor)),
+    allowed.data.permission,
+  );
   if (newestFirst) items.reverse();
   return ok({
     items,
@@ -1451,7 +1531,7 @@ export const createConversationComment = async (params: {
         },
       });
     });
-    return finishMutation(result);
+    return finishComment(params, result);
   } catch {
     return fail(err.internal("Failed to create internal comment"));
   }
@@ -1536,7 +1616,7 @@ export const updateConversationComment = async (params: {
         },
       });
     });
-    return finishMutation(result);
+    return finishComment(params, result);
   } catch {
     return fail(err.internal("Failed to update internal comment"));
   }
@@ -1610,7 +1690,7 @@ export const deleteConversationComment = async (params: {
         },
       });
     });
-    return finishMutation(result);
+    return finishComment(params, result);
   } catch {
     return fail(err.internal("Failed to delete internal comment"));
   }
@@ -1739,20 +1819,27 @@ export const listActivity = async (params: {
       return before.join() === after.join() ? [] : [[String(row.id), { before, after }] as const];
     }),
   );
-  const people = new Map(
-    (await listAssigneeCollaborators([...assigneeChanges.values()].flatMap((change) => [...change.before, ...change.after]))).map(
-      (person) => [person.id, { id: person.id, displayName: person.displayName, avatarHash: person.avatarHash, type: person.type }],
-    ),
+  const viewer = {
+    locale: params.context.locale,
+    managedMailboxId: (typeof allowed.data === "object" ? allowed.data.permission : allowed.data) === "admin" ? params.mailboxId : null,
+  };
+  const people = await nameHistoryAssignees(
+    [...assigneeChanges.values()].flatMap((change) => [...change.before, ...change.after]),
+    viewer,
   );
   const resolvePeople = (ids: readonly string[]): MailActivityPerson[] => ids.flatMap((id) => people.get(id) ?? []);
+  const actors = await nameHistoryAccounts(
+    pageRows.map((row) => ({ kind: row.actor_kind, id: row.actor_id, displayName: row.actor_display_name })),
+    viewer,
+  );
   const items = await projectActivityItems(
-    pageRows.map((row) => ({
+    pageRows.map((row, index) => ({
       id: String(row.id),
       conversationId: row.conversation_id,
       actor: {
         kind: row.actor_kind,
         id: row.actor_id,
-        displayName: row.actor_display_name,
+        displayName: actors[index]?.displayName ?? row.actor_display_name,
         avatarHash: row.actor_avatar_hash,
       },
       action: row.action,

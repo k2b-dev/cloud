@@ -147,8 +147,19 @@ export const createSafeRenderer = (options: MarkdownRenderOptions = {}): Rendere
   return renderer;
 };
 
-export const renderSafeMarkdown = (markdown: string, options: MarkdownRenderOptions = {}): string =>
-  createSafeMarked(options.locale).parse(markdown, { async: false, renderer: createSafeRenderer(options) }) as string;
+export const renderSafeMarkdown = (markdown: string, options: MarkdownRenderOptions = {}): string => {
+  try {
+    return createSafeMarked(options.locale).parse(markdown, { async: false, renderer: createSafeRenderer(options) }) as string;
+  } catch {
+    return renderAsWritten(markdown);
+  }
+};
+
+/**
+ * Internal to the package: the HTML of a text that cannot be read as Markdown. It shows as it was written, with its
+ * lines and empty lines, and all of it is escaped.
+ */
+export const renderAsWritten = (text: string): string => `<p>${escapeHtml(text).replace(/\r\n?|\n/g, "<br>")}</p>\n`;
 
 /**
  * Internal to the package: the Markdown grammar of `renderSafeMarkdown`, for a component that renders with an adjusted

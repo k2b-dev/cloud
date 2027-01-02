@@ -55,7 +55,7 @@ export type PropRow = {
  */
 export type PropsDoc = {
   name: string;
-  /** `Table<T>` for a generic component. */
+  /** `Table<T, Id>` for a generic component. */
   title: string;
   file: string;
   kind: "component" | "type";

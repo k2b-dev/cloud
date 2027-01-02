@@ -215,7 +215,6 @@ export function createRunnerCodeHost(options: Options) {
           },
           capability: async (name, input, signal, coordinates) => {
             const { context, turnId } = options.current();
-            if (context.actor.kind !== "user") throw new Error("User required");
             await authorizeCodeExecution(conversationId, turnId, asker(context));
             admittedSdk ??= codeRunSdk(context.authority, context.locale, lifetime.signal).catch((error) => {
               admittedSdk = undefined;

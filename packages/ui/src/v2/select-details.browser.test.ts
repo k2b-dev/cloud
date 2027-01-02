@@ -4,18 +4,16 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
-const fonts = ["onest.css", "tabler.css"]
-  .map((name) =>
-    readFileSync(resolve(import.meta.dir, "../../dist", name), "utf8").replace(
-      /url\((["']?)(\.\/[^"')]+)\1\)/g,
-      (_, _quote: string, file: string) =>
-        `url(data:font/woff2;base64,${readFileSync(resolve(import.meta.dir, "../../dist", file)).toString("base64")})`,
-    ),
-  )
-  .join("\n");
+const onest = readFileSync(resolve(import.meta.dir, "../../dist/onest.css"), "utf8").replace(
+  /url\((["']?)(\.\/[^"')]+)\1\)/g,
+  (_, _quote: string, file: string) =>
+    `url(data:font/woff2;base64,${readFileSync(resolve(import.meta.dir, "../../dist", file)).toString("base64")})`,
+);
+const fonts = `${onest}\n${inlineIconSheet()}`;
 let browser: Browser;
 let bundle: string;
 let server: () => { html: string; script: string };

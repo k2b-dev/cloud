@@ -117,6 +117,8 @@ test("only administrators see the activity or a batch, whatever kind the address
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user: member });
+    c.set("accessSubject", { type: "user", userId: member.id });
+    c.set("credentialKind", "session");
     c.set("user", member);
     c.set("runtime", { apps: [] });
     await next();

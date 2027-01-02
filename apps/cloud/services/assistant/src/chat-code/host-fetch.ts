@@ -9,9 +9,10 @@ import type { CodeToolContext } from "./context";
 import { asker } from "./identity";
 
 export async function hostFetch(context: CodeToolContext, session: Session, path: string, init?: RequestInit): Promise<Response> {
-  if (context.actor.kind !== "user" || !context.conversationId) throw new Error("User required");
+  if (!context.conversationId) throw new Error("Conversation required");
+  const person = asker(context);
   const url = new URL(path, "http://localhost");
-  await authorizeCodeExecution(context.conversationId, session.turnId, asker(context));
+  await authorizeCodeExecution(context.conversationId, session.turnId, person);
   const prefix = `/api/ai/conversations/${context.conversationId}/files`;
   if (url.pathname === prefix && (init?.method ?? "GET") === "GET")
     return Response.json({ files: await listAiConversationFiles(context.conversationId) });
@@ -22,7 +23,7 @@ export async function hostFetch(context: CodeToolContext, session: Session, path
       stat &&
       (await readAiConversationFile({
         conversationId: context.conversationId,
-        asker: asker(context),
+        asker: person,
         path: filePath,
         version: url.searchParams.has("version") ? z.coerce.number().int().positive().parse(url.searchParams.get("version")) : stat.version,
       }));
@@ -41,7 +42,7 @@ export async function hostFetch(context: CodeToolContext, session: Session, path
     const hash = new Bun.CryptoHasher("sha256").update(producerCallKey).digest("hex");
     const stored = await createAiConversationArtifact({
       conversationId: context.conversationId,
-      asker: asker(context),
+      asker: person,
       path: `/files/${hash}/${file.name}`,
       bytes: new Uint8Array(await file.arrayBuffer()),
       mediaType: file.type || "application/octet-stream",

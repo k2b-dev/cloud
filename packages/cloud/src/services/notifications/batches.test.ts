@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { Lexer } from "marked";
 import { databaseSuite, testFor } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import "../../../../../scripts/fixtures/authorization-preload";
@@ -287,6 +288,23 @@ suite("notification batch audit", () => {
     } finally {
       await sql`DELETE FROM notifications.batches WHERE created_by = ${userId}::uuid`;
       await sql`DELETE FROM audit.events WHERE actor_user_id = ${userId}::uuid`;
+      await cleanupAuthFixture([userId], []);
+    }
+  });
+
+  test("creates no draft from a message that cannot be read as Markdown", async () => {
+    const userId = await insertUser(crypto.randomUUID(), "unread");
+    const reader = spyOn(Lexer.prototype, "blockTokens").mockImplementation(() => {
+      throw new Error("Not readable");
+    });
+    try {
+      await expect(
+        notificationBatches.createDraft({ actor: { userId }, selection: { userIds: [userId] }, subject: "Subject", bodyMarkdown: "Text" }),
+      ).rejects.toThrow("Not readable");
+      const [count] = await sql`SELECT count(*)::int AS n FROM notifications.batches WHERE created_by=${userId}::uuid`;
+      expect(count?.n).toBe(0);
+    } finally {
+      reader.mockRestore();
       await cleanupAuthFixture([userId], []);
     }
   });

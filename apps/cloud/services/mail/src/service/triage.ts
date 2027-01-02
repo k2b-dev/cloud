@@ -13,7 +13,7 @@ import {
   type MailCommand,
 } from "../contracts";
 import { requireMailboxAccess, requireVisibleConversation, requireVisibleMessages } from "./access";
-import { actorRefFromRequest, type MailRequestContext } from "./auth";
+import { actingAccount, actorRefFromRequest, type MailRequestContext } from "./auth";
 import { commandTargetVisibleTo } from "./command-authorization";
 import { finishUndoRequests, notifyCommandState, recordCommandState } from "./command-runtime";
 import { recordUndoRequests } from "./command-undo";
@@ -278,9 +278,7 @@ export const undoConversationTriageCommands = async (params: {
       FOR UPDATE OF c
     `;
     const own = await commandActors(actor, tx);
-    // A stored Undo does not say whether a person or a program asked. So only a program can undo what a program did.
-    const mayUndo = (command: TriageUndoCommand) => command.actor_kind === actor.kind && commandActorMatches(command, actor, own);
-    if (commands.length !== ids.length || !commands.every(mayUndo)) {
+    if (commands.length !== ids.length || !commands.every((command) => commandActorMatches(command, actor, own))) {
       return fail(err.notFound("Mail command"));
     }
     const outcomes = new Map<string, ConversationTriageUndoOutcome>();
@@ -294,7 +292,9 @@ export const undoConversationTriageCommands = async (params: {
             last_error_message = 'The action was undone before it ran', updated_at = now()
           WHERE id = ${command.id}::uuid AND state = 'queued' AND provider_effect_started_at IS NULL
         `;
-        await recordCommandState(tx, command, "cancelled", "UNDONE");
+        // The move names who ordered it, and this entry who took it back.
+        const { kind: actor_kind, id: actor_id } = actingAccount(params.context);
+        await recordCommandState(tx, { ...command, actor_kind, actor_id }, "cancelled", "UNDONE");
         outcome = "cancelled";
       } else if (command.state === "failed" || command.state === "cancelled") {
         outcome = "not_applied";

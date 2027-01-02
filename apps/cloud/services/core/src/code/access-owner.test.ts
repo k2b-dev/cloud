@@ -1,6 +1,13 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import * as provider from "@k2b/cloud/capabilities/server";
-import { type CodeContext, codePageOwnerPersonName, isCodePageMember, readCodeOwner } from "./access";
+import {
+  type CodeContext,
+  CodeOwnerUnavailableError,
+  codePageOwnerPersonName,
+  isCodePageMember,
+  readAnsweringCodeOwner,
+  readCodeOwner,
+} from "./access";
 import { readModelNames } from "./read-model/names";
 
 const owner = { kind: "resource" as const, ref: { type: "mail.mailbox", id: "m1" } };
@@ -83,6 +90,17 @@ test("Code on a type its app no longer declares (a table of the old Grids) has n
   const names = await readModelNames([], context, [], [old]);
   expect(names.target(old)).toMatchObject({ readable: false, unavailable: true });
   expect(direct).not.toHaveBeenCalled();
+});
+
+test("an application that is not registered is no answer for an activation, and no owner for everybody else", async () => {
+  const catalog = spyOn(provider, "getCapabilityCatalogApp").mockResolvedValue({ ok: true, data: null, absent: true });
+  spies.push(catalog);
+  const context: CodeContext = { authority: authority("session") };
+  expect(await readCodeOwner(owner, context)).toBeNull();
+  await expect(readAnsweringCodeOwner(owner, context)).rejects.toBeInstanceOf(CodeOwnerUnavailableError);
+  // The application is there, and this person may not use it.
+  catalog.mockResolvedValue({ ok: true, data: null });
+  expect(await readAnsweringCodeOwner(owner, context)).toBeNull();
 });
 
 const viewer = (profile: "user" | "guest", credentialKind = "session") =>

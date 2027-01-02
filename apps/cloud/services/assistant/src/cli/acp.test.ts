@@ -20,7 +20,10 @@ import type { CloudCliContext } from "@k2b/cloud/cli";
 import module from "../cli";
 import { createAcpAgent, runAcpConnection } from "./acp";
 import { createAcpSessionStore } from "./acp-sessions";
+import { reportOpenLocalCommands } from "./local-bash-watch.test-fixture";
 import { createLocalCallRecovery } from "./local-call-recovery";
+
+reportOpenLocalCommands();
 
 const resources: Array<() => Promise<void>> = [];
 afterEach(async () => {

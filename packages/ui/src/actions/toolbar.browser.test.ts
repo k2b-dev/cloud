@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { expectCompactPills, measurePills, PILL_HEIGHT } from "../../test/pill";
 import type {} from "../../test/toolbar.browser-harness";
 
@@ -245,12 +246,7 @@ test("subtree mutations choose a remaining control when the tab stop disappears"
 
 // Include real icon glyph metrics in the hint geometry checks, without a server or network.
 beforeAll(async () => {
-  let icons = await Bun.file(resolve(import.meta.dir, "../../dist/tabler.css")).text();
-  for (const match of icons.matchAll(/url\(([^)]+\.woff2[^)]*)\)/g)) {
-    const font = await Bun.file(resolve(import.meta.dir, "../../dist", match[1]!.split("?")[0]!)).arrayBuffer();
-    icons = icons.replace(match[0], `url(data:font/woff2;base64,${Buffer.from(font).toString("base64")})`);
-  }
-  css += `\n${icons}`;
+  css += `\n${inlineIconSheet()}`;
 });
 
 const selectionOrder = ["Reply", "Forward", "Archive", "Later", "Move", "Delete", "Assistant", "Done"];

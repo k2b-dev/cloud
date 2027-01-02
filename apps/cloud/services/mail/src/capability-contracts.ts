@@ -17,6 +17,7 @@ import {
   MAIL_CONVERSATION_BATCH_LIMIT,
   type MailSearchExpression,
   mailAddressSchema,
+  mailAssigneeIdsSchema,
   mailComposeFormatSchema,
   mailFocusViewSchema,
   mailPrioritySchema,
@@ -1119,10 +1120,9 @@ const CollaborationMutationBaseShape = {
 export const ConversationAssignInputSchema = z
   .object({
     conversationId: ConversationIdInputSchema,
-    assigneeUserIds: z
-      .array(UuidSchema)
-      .max(MAIL_CONVERSATION_ASSIGNEE_LIMIT)
-      .describe("User or service-account UUIDs to add, remove, or replace; empty with replace clears all assignees."),
+    assigneeUserIds: mailAssigneeIdsSchema.describe(
+      "User or service-account UUIDs to add, remove, or replace; empty with replace clears all assignees.",
+    ),
     onlyIfUnassigned: z
       .boolean()
       .optional()
@@ -1145,10 +1145,9 @@ export const ConversationAssignBatchInputSchema = z
       .max(MAIL_CONVERSATION_BATCH_LIMIT)
       .refine((ids) => new Set(ids).size === ids.length, "Conversation IDs must be unique")
       .describe(`Up to ${MAIL_CONVERSATION_BATCH_LIMIT} conversations of this mailbox.`),
-    assigneeUserIds: z
-      .array(UuidSchema)
-      .max(MAIL_CONVERSATION_ASSIGNEE_LIMIT)
-      .describe("User or service-account UUIDs to add, remove, or replace; empty with replace clears all assignees."),
+    assigneeUserIds: mailAssigneeIdsSchema.describe(
+      "User or service-account UUIDs to add, remove, or replace; empty with replace clears all assignees.",
+    ),
     mode: z.enum(["add", "remove", "replace"]).describe("Add principals, remove principals, or replace the entire assignee set."),
   })
   .strict()

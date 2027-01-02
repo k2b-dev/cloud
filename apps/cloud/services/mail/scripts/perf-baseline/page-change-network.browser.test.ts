@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser } from "../../../../../../packages/ui/test/browser";
 import { recordPageChangeNetwork } from "./page-change-network";
 import { installPageChangeProbe, pageChangeKey } from "./page-change-probe";
 
 let scriptAccepted: (() => void) | undefined;
 let releaseScript: (() => void) | undefined;
+let releaseStylesheet: (() => void) | undefined;
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -17,6 +18,23 @@ const server = Bun.serve({
         scriptAccepted?.();
       });
       return new Response("window.slowLoaded = true", { headers: { "content-type": "text/javascript" } });
+    }
+    if (path === "/held.css") {
+      const released = new Promise<void>((resolve) => {
+        releaseStylesheet = resolve;
+      });
+      // The comment starts the response: WebKit reports none before about a kilobyte has arrived.
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(`/*${" ".repeat(4096)}*/`));
+          void released.then(() => {
+            controller.enqueue(encoder.encode("body { color: red }"));
+            controller.close();
+          });
+        },
+      });
+      return new Response(body, { headers: { "content-type": "text/css" } });
     }
     if (path === "/cached.js")
       return new Response("window.cachedLoaded = true", {
@@ -38,6 +56,7 @@ beforeAll(async () => {
 }, 30_000);
 afterAll(async () => {
   releaseScript?.();
+  releaseStylesheet?.();
   await browser?.close();
   server.stop(true);
 });
@@ -51,22 +70,42 @@ const setup = async () => {
   return { context, page, cdp };
 };
 
-test("page-change recorder waits for a slow required script after the observed end", async () => {
+/**
+ * Requests a stylesheet that the server holds back after its first part, and returns once the wall clock is past its
+ * start stamp: a measurement that begins now begins after it, and one that ends now ends after it. The order of the
+ * calls alone does not say so. Chromium's stamp can lie more than a millisecond after the real start, and the recorder
+ * reads its ends in whole milliseconds (#6799). The stamp comes with the response, and Chromium reports the response of
+ * a script only once its whole body is there, so a held script cannot tell.
+ */
+const requestHeldStylesheet = async (page: Page) => {
+  const requested = page.waitForRequest("**/held.css");
+  await page.evaluate(() => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "/held.css";
+    document.head.append(link);
+  });
+  const request = await requested;
+  const response = await request.response();
+  if (!response) throw new Error("Missing held stylesheet response");
+  const { startTime } = request.timing();
+  expect(startTime).toBeGreaterThan(0);
+  // real clock: the recorder compares this clock with the live browser's stamp.
+  while (Date.now() <= startTime) await page.evaluate(() => undefined);
+  return { request, response, startTime };
+};
+
+const release = () => {
+  releaseStylesheet?.();
+  releaseStylesheet = undefined;
+};
+
+test("page-change recorder waits for a slow required stylesheet after the observed end", async () => {
   const { context, page, cdp } = await setup();
   const recorder = recordPageChangeNetwork(page, "/target", cdp);
   try {
     await page.goto(new URL("/target", server.url).href);
-    const accepted = new Promise<void>((resolve) => {
-      scriptAccepted = resolve;
-    });
-    const requested = page.waitForRequest("**/slow.js");
-    await page.evaluate(() => {
-      const script = document.createElement("script");
-      script.src = "/slow.js";
-      document.head.append(script);
-    });
-    await requested;
-    await accepted;
+    await requestHeldStylesheet(page);
     // The start event is captured, but the server has not completed the response yet.
     let finished = false;
     const result = recorder.finish(1000).then((sizes) => {
@@ -75,16 +114,13 @@ test("page-change recorder waits for a slow required script after the observed e
     });
     await Promise.resolve();
     expect(finished).toBe(false);
-    expect(releaseScript).toBeFunction();
-    releaseScript?.();
-    releaseScript = undefined;
+    expect(releaseStylesheet).toBeFunction();
+    release();
     const sizes = await result;
     expect(sizes.htmlBytes).toBeGreaterThan(0);
-    expect(sizes.jsBytes).toBeGreaterThan(0);
+    expect(sizes.cssBytes).toBeGreaterThan(0);
   } finally {
-    releaseScript?.();
-    releaseScript = undefined;
-    scriptAccepted = undefined;
+    release();
     recorder.stop();
     await context.close();
   }
@@ -140,49 +176,28 @@ test("a required script in the final fractional millisecond retains its transfer
 }, 20_000);
 
 // The window's ends come from the clock the browser stamps its starts with, the wall clock. Node's precise clock
-// (timeOrigin + now) drifts from it by a millisecond and more in a long run; behind it, a script that started just
+// (timeOrigin + now) drifts from it by a millisecond and more in a long run; behind it, a resource that started just
 // before the end fell out of the window and counted 0 bytes (#6185).
-test("a held script keeps its bytes when Node's precise clock runs behind the browser's", async () => {
+test("a held stylesheet keeps its bytes when Node's precise clock runs behind the browser's", async () => {
   const { context, page, cdp } = await setup();
   const recorder = recordPageChangeNetwork(page, "/target", cdp);
-  const browserStarts = new Map<string, number>();
-  const onStart = (event: { request: { url: string }; wallTime: number }) =>
-    browserStarts.set(new URL(event.request.url).pathname, event.wallTime * 1000);
-  cdp?.on("Network.requestWillBeSent", onStart);
   try {
     await page.goto(new URL("/target", server.url).href);
-    const accepted = new Promise<void>((resolve) => {
-      scriptAccepted = resolve;
-    });
-    const requested = page.waitForRequest("**/slow.js");
-    await page.evaluate(() => {
-      const script = document.createElement("script");
-      script.src = "/slow.js";
-      document.head.append(script);
-    });
-    await requested;
-    await accepted;
-    await cdp?.send("Runtime.evaluate", { expression: "0" });
-    // Node's precise clock reads half a millisecond before the script's browser start, as after a drift.
-    // real clock: the drift is set against the live browser's start stamp; only the offset is fixed.
-    const started = browserStarts.get("/slow.js") ?? Date.now() - 2;
-    const preciseClock = spyOn(performance, "now").mockReturnValue(started - 0.5 - performance.timeOrigin);
+    const { startTime } = await requestHeldStylesheet(page);
+    // Node's precise clock reads half a millisecond before the stylesheet's browser start, as after a drift.
+    const preciseClock = spyOn(performance, "now").mockReturnValue(startTime - 0.5 - performance.timeOrigin);
     let result: ReturnType<typeof recorder.finish>;
     try {
       result = recorder.finish(1000);
     } finally {
       preciseClock.mockRestore();
     }
-    releaseScript?.();
-    releaseScript = undefined;
+    release();
     const sizes = await result;
     expect(sizes.htmlBytes).toBeGreaterThan(0);
-    expect(sizes.jsBytes).toBeGreaterThan(0);
+    expect(sizes.cssBytes).toBeGreaterThan(0);
   } finally {
-    cdp?.off("Network.requestWillBeSent", onStart);
-    releaseScript?.();
-    releaseScript = undefined;
-    scriptAccepted = undefined;
+    release();
     recorder.stop();
     await context.close();
   }
@@ -207,38 +222,26 @@ test("a delayed request event from before the measurement contributes no bytes",
   const { context, page, cdp } = await setup();
   let recorder: ReturnType<typeof recordPageChangeNetwork> | undefined;
   try {
-    const accepted = new Promise<void>((resolve) => {
-      scriptAccepted = resolve;
-    });
-    const requested = page.waitForRequest("**/slow.js");
-    await page.evaluate(() => {
-      const script = document.createElement("script");
-      script.src = "/slow.js";
-      document.head.append(script);
-    });
-    const old = await requested;
-    await accepted;
-    // Browser timestamps are the subject. A frame puts this start before the recorder's host boundary.
-    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    const { request: old, response } = await requestHeldStylesheet(page);
     recorder = recordPageChangeNetwork(page, "/isolated", cdp);
     // Model a delayed Playwright-channel delivery after CDP already reported this start.
     // Its startTime is populated only when the response arrives, not at this event.
     const emit: unknown = Reflect.get(page, "emit");
     if (typeof emit !== "function") throw new Error("Playwright no longer supports replaying a request event");
-    emit.call(page, "request", old);
-    releaseScript?.();
-    releaseScript = undefined;
-    const response = await old.response();
-    if (!response) throw new Error("Missing delayed script response");
+    const unstamped = spyOn(old, "timing").mockReturnValue({ ...old.timing(), startTime: 0 });
+    try {
+      emit.call(page, "request", old);
+    } finally {
+      unstamped.mockRestore();
+    }
+    release();
     await response.finished();
     await page.goto(new URL("/isolated", server.url).href);
     const sizes = await recorder.finish(1000);
     expect(sizes.htmlBytes).toBeGreaterThan(0);
-    expect(sizes.jsBytes).toBe(0);
+    expect(sizes.cssBytes).toBe(0);
   } finally {
-    releaseScript?.();
-    releaseScript = undefined;
-    scriptAccepted = undefined;
+    release();
     recorder?.stop();
     await context.close();
   }

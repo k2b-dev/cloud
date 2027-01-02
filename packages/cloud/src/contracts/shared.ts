@@ -526,19 +526,6 @@ export const apiKeyAnswer = <T extends { scopes: string[] | null }>(
   access: ServiceAccountAccess | undefined,
 ): Omit<T, "scopes"> & { scopes: string[] } => ({ ...key, scopes: key.scopes ?? (access === "owner" ? [] : ["read", "write", "admin"]) });
 
-export const CreateUserApiKeySchema = z.object({
-  access: z.enum(["full", "models"]).optional(),
-  name: z.string().trim().min(1).max(120),
-  expiresAt: z.string().datetime().nullable().optional(),
-});
-export type CreateUserApiKey = z.infer<typeof CreateUserApiKeySchema>;
-
-export const CreateUserApiKeyResponseSchema = z.object({
-  credential: ServiceAccountCredentialSchema,
-  token: z.string(),
-});
-export type CreateUserApiKeyResponse = z.infer<typeof CreateUserApiKeyResponseSchema>;
-
 /** The API key of a service account, as everyone reads it who may look after the account. */
 export const ServiceAccountKeySchema = z.object({
   id: z.uuid(),
@@ -626,7 +613,10 @@ export const AccessEntrySchema = z.object({
   principal: PrincipalSchema,
   permission: PermissionLevelSchema,
   createdAt: z.string(),
-  /** The grant does not count now: its account belongs to a person who does not manage the resource any more. */
+  /**
+   * The grant does not count now: its account belongs to a person who does not manage the resource any more, or an app
+   * itself signs in with it.
+   */
   atRest: z.literal(true).optional(),
   displayName: z.string().optional(),
   /** Explicit group label, kept verbatim in every locale. */
@@ -637,6 +627,8 @@ export const AccessEntrySchema = z.object({
   serviceAccountHandle: z.string().optional(),
   serviceAccountDescription: z.string().optional(),
   serviceAccountHref: z.string().optional(),
+  /** The person who owns the account of a `service_account` principal, for whoever may read the list. */
+  serviceAccountOwnerName: z.string().optional(),
   /**
    * A narrower part of the resource the grant covers, defined by the application, such as Mail's
    * `assigned` conversations. Absent for a grant on the whole resource.

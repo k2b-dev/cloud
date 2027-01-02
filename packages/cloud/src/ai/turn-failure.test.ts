@@ -6,6 +6,7 @@ import { aiTurnErrorCanContinue, aiTurnErrorText } from "./chat/turn-error";
 import { AiBackgroundCostError } from "./inference-calls";
 import { AiQuotaError } from "./quotas";
 import {
+  AiSelectedSkillGone,
   AiTurnFailure,
   type AiTurnFailureReason,
   aiIssueDiagnostic,
@@ -229,6 +230,28 @@ test("provider-stopped answers explain the stop in EN and DE and offer Continue"
   );
   expect(aiTurnErrorText({ code: "provider_stopped" }, "de")).toBe(
     "Der KI-Anbieter hat diese Antwort vorzeitig beendet. Die bisherigen Ergebnisse bleiben erhalten. Mit einer neuen Nachricht geht es weiter.",
+  );
+});
+
+test("a selected Skill that is gone is named as the message shows it, and only a message without it helps", () => {
+  const reason = (skills: string[], locale: string) =>
+    aiTurnErrorText(aiTurnReasonFromThrown(new AiSelectedSkillGone(skills)).error, locale);
+  expect(aiTurnReasonFromThrown(new AiSelectedSkillGone([]))).toEqual({ error: { code: "skill_unavailable" } });
+  expect(reason(["letters"], "en")).toBe(
+    "The selected skill “letters” is no longer available to you. You can send the message again without it.",
+  );
+  expect(reason([], "en")).toBe("A selected skill is no longer available to you. You can send the message again without it.");
+  expect(reason(["letters", "report"], "en")).toBe(
+    "The selected skills “letters” and “report” are no longer available to you. You can send the message again without them.",
+  );
+  expect(reason(["letters"], "de")).toBe(
+    "Der ausgewählte Skill „letters“ ist für dich nicht mehr verfügbar. Du kannst die Nachricht ohne ihn noch einmal senden.",
+  );
+  expect(reason([], "de")).toBe(
+    "Ein ausgewählter Skill ist für dich nicht mehr verfügbar. Du kannst die Nachricht ohne ihn noch einmal senden.",
+  );
+  expect(reason(["letters", "report"], "de")).toBe(
+    "Die ausgewählten Skills „letters“ und „report“ sind für dich nicht mehr verfügbar. Du kannst die Nachricht ohne sie noch einmal senden.",
   );
 });
 

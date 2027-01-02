@@ -7,6 +7,7 @@ import { delegateEvents, isServer, render } from "solid-js/web";
 import * as Y from "yjs";
 import type { apiClient } from "@/api/client";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
+import { chooseCell } from "../../../../../../../../../packages/ui/test/table-field";
 import { EDITOR_ADD_TAG_EVENT, EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
 import { TASK_TOGGLE_EVENT } from "../head/head-events";
 import type { NoteEditorProps } from "./NoteEditor";
@@ -100,6 +101,7 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
       hasUnsentChanges: () => false,
       restoreRevision: () => opts.initialRestoreRevision ?? null,
       canStructure: () => false,
+      isUndoing: () => false,
       groupUndo: () => () => {},
       canUndo: () => !!opts.undoManager?.undoStack.length,
       canRedo: () => !!opts.undoManager?.redoStack.length,
@@ -391,7 +393,7 @@ describe("Notebook attachment and recovery surface integration", () => {
     await using app = await mount("| Item | Cost |\n| --- | ---: |\n| Paper | 4 |");
     const cell = app.view.contentDOM.querySelector<HTMLElement>(".k2b-ste-cell");
     if (!cell) throw new Error("Missing editable cell");
-    cell.focus();
+    chooseCell(cell);
     await Promise.resolve();
     const insert = document.querySelector<HTMLButtonElement>('button[aria-label="Insert"]')!;
     insert.click();

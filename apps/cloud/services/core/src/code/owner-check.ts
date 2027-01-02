@@ -7,6 +7,12 @@ import type { Code } from "./contracts";
 import { persistCodeOutput } from "./output";
 import { readCodeResourceOwnerTitle } from "./owner-transport";
 
+/** Somebody removed this application from the application list. An application that is only not running is not removed. */
+export async function wasAppRemoved(appId: string, db: SQL = sql): Promise<boolean> {
+  if (await getApp(appId)) return false;
+  return (await db`SELECT id FROM core.known_apps WHERE id=${appId} AND hidden_at IS NOT NULL`).length > 0;
+}
+
 /** Read the current owner's title independently of whoever activated resource Code. */
 export async function readCodeRunOwnerTitle(code: Code, db: SQL = sql, signal?: AbortSignal): Promise<string | null> {
   if (code.owner.kind === "person") {
@@ -24,11 +30,7 @@ export async function readCodeRunOwnerTitle(code: Code, db: SQL = sql, signal?: 
     }
     if (!code.serviceAccountId) throw new CodeOwnerUnavailableError("Code owner account unavailable");
     const appId = code.owner.ref.type.split(".")[0]!;
-    if (!(await getApp(appId))) {
-      const [removed] = await db`SELECT id FROM core.known_apps WHERE id=${appId} AND hidden_at IS NOT NULL`;
-      if (removed) return null;
-      throw new CodeOwnerUnavailableError("Code owner reader unavailable");
-    }
+    if (await wasAppRemoved(appId, db)) return null;
     return await readCodeResourceOwnerTitle(code.owner.ref, code.serviceAccountId, signal);
   } catch {
     throw new CodeOwnerUnavailableError("Code owner reader unavailable");

@@ -42,7 +42,6 @@ suiteFor(
         locale: "en",
         userId: null,
         serviceAccountId: null,
-        boundNotebookId: null,
         bypassAccess: true,
         title: "Image fixtures",
       },

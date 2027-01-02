@@ -1,21 +1,8 @@
 /**
- * Prometheus metrics snapshot, catalogue, and scrape tokens.
+ * Prometheus metrics snapshot and catalogue.
  */
-import type { ApiKeyState } from "../../contracts/shared";
-import { apiKeyStateCell } from "../../shared/api-key-state";
-import { arg, command, confirmFlag, flag } from "../index";
-import { parseExpiresAt } from "./notifications";
-import { apiGet, apiJson, formatMs, printJsonOrTable, truncate } from "./shared";
-
-export type MetricsToken = {
-  id: string;
-  name: string;
-  state?: ApiKeyState;
-  tokenPrefix: string;
-  expiresAt: string | null;
-  lastUsedAt: string | null;
-  createdAt: string;
-};
+import { command, flag } from "../index";
+import { apiGet, formatMs, printJsonOrTable, truncate } from "./shared";
 
 export type MetricsCollector = {
   id: string;
@@ -102,52 +89,6 @@ export const metricsCommands = [
         { key: "series" },
         { key: "description" },
       ]);
-    },
-  }),
-  command("metrics tokens list", {
-    summary: "List metrics bearer tokens",
-    run: async ({ ctx }) => {
-      const result = await apiGet<{ items: MetricsToken[] }>(ctx, "/api/gateway/metrics/tokens");
-      const rows = result.items.map((token) => ({
-        name: token.name,
-        prefix: token.tokenPrefix,
-        state: apiKeyStateCell(token.state, ctx.options.locale),
-        expires: token.expiresAt ?? "never",
-        lastUsed: token.lastUsedAt ?? "never",
-        id: token.id,
-      }));
-      printJsonOrTable(ctx, result, rows, [
-        { key: "name" },
-        { key: "prefix" },
-        { key: "state" },
-        { key: "expires" },
-        { key: "lastUsed" },
-        { key: "id" },
-      ]);
-    },
-  }),
-  command("metrics tokens create", {
-    summary: "Create a metrics bearer token",
-    args: { name: arg.required({ valueLabel: "name" }) },
-    flags: { expiresAt: flag.string({ name: "expires-at", description: "ISO expiry timestamp, never, or null" }) },
-    run: async ({ ctx, args, flags }) => {
-      const result = await apiJson<{ token: string; credential: MetricsToken }>(ctx, "POST", "/api/gateway/metrics/tokens", {
-        name: args.name,
-        expiresAt: parseExpiresAt(flags.expiresAt) ?? null,
-      });
-      if (ctx.options.output === "json") ctx.json(result);
-      else ctx.print(`Token: ${result.token}\nPrefix: ${result.credential.tokenPrefix}\nStore this token now. It cannot be shown again.`);
-    },
-  }),
-  command("metrics tokens revoke", {
-    summary: "Revoke a metrics bearer token",
-    args: { id: arg.required({ valueLabel: "id" }) },
-    flags: { yes: confirmFlag("Confirm metrics token revocation") },
-    run: async ({ ctx, args, flags }) => {
-      if (!flags.yes) throw new Error("Refusing to revoke a metrics token without --yes.");
-      const result = await apiJson<{ message: string }>(ctx, "DELETE", `/api/gateway/metrics/tokens/${encodeURIComponent(args.id)}`);
-      if (ctx.options.output === "json") ctx.json(result);
-      else ctx.print(result.message);
     },
   }),
 ];

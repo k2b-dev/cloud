@@ -5,7 +5,7 @@ section: Platform
 order: 301
 description: Check your identity, review sign-ins and find out why a notification did not arrive.
 tags: [core, guide, accounts, notifications, administration]
-updated: 2026-12-13
+updated: 2026-12-31
 ---
 
 # Manage your Cloud account
@@ -16,11 +16,28 @@ updated: 2026-12-13
    username. You can copy the username from the heading.
 2. Check **Account facts** for your account type and any extra roles, such
    as **Admin**. **Account valid until** shows an expiry date or **No expiry**.
-3. Open **Groups** to check your memberships. If an app is missing, give
-   your administrator the username and the group you expected to see.
+3. Check **Groups** on the same page. It lists every group you belong to,
+   directly or through another group. If an app is missing, give your
+   administrator the username and the group you expected to see.
 
 Use **Edit profile** when available to change your name. Other Cloud users
 can see your profile details.
+
+## Find a setting
+
+Choose **Find a setting** in the navigation of your account; on a phone, use
+the search button at the top. The Cloud search opens with the filter **My
+account** and lists every setting you have, each with the page it is on. Type a
+word such as "dark" or "quiet", and open the result: the page opens at that
+setting.
+
+You can do the same from any page. Open the Cloud search and type `#profile`
+and a space, then your word. Without the filter, matching settings stand below
+the results of your apps, and they appear once all apps have answered. To
+remove the filter, select its **×** or press Backspace in the empty field.
+
+The list holds only what your account has. For example, your password is there
+only with a FreeIPA account.
 
 ## Find your sign-in method
 
@@ -41,32 +58,38 @@ your account.
 
 ## Review devices and recent sign-ins
 
-Open **Security & devices** (`/me/security`) to review passkeys, paired
-devices, and personal API keys. **Paired devices** lists authenticators such
+Open **Security & devices** (`/me/security`) to review passkeys and paired
+devices. **Paired devices** lists authenticators such
 as [Cloud Login](/en/apps/cloud-login). Phones running the Cloud app have
 separate sessions. See [Pair and manage devices](/en/docs/accounts/devices).
 
-To add a passkey or create an API key, use a browser and sign in again if
-prompted. Before removing a sign-in method, make sure another one works.
-Apps that use a revoked API key immediately lose access through that key.
-
-Choose what a new API key may do. **Everything you may do** reads and changes
-data in your name, in every app; a few steps, such as creating another key,
-still need you in the browser. **AI models only** asks the AI and sees none of
-your data.
+To add a passkey, use a browser and sign in again if prompted. Before removing a
+sign-in method, make sure another one works.
 
 **Connect a tool** asks what you work with: the terminal, Codex, or Claude Code.
 It then shows the two commands for it. **Another tool, or with an API key** shows
 the address for other tools and the commands that use a key.
 
-Open **Activity** and set **Kind** to **Sign-ins and changes**. Widen
-the time range to **Last 90 days** if an older event is missing. To review
-a request that is waiting for your decision, choose **Open approvals**.
+Open **Activity** and choose **History**. It lists sign-ins and account
+changes by day. Choose a row to see its details. Widen the time range to
+**Last 90 days** if an older event is missing. A number such as **2 denied**
+beside the filters counts the whole time range. Press it to see only those
+entries, and press it again to see everything. The search covers the page you
+see; **Older** and **Newer** lead to the others. To review a request that is
+waiting for your decision, choose **Approvals**.
+
+## Give a program access
+
+Open **Service accounts** (`/me/service-accounts`) to create an account for a
+form, a backup or a script, together with its API key. You decide whether it
+reaches only what you add it to, or everything you may do. See
+[Let a program work for you](/en/docs/accounts#let-a-program-work-for-you).
 
 ## Find a missing notification
 
-1. Open **Activity → Deliveries**. Check the delivery status and reason.
-   This list shows delivery details only. Open the source app for the message.
+1. Open **Activity → Notifications**. Press the number of failed ones beside
+   the filters, or filter by status. Choose a row to see the reason. This list
+   shows delivery details only. Open the source app for the message.
 2. Under **Notifications**, find the app and check the channels for that
    type of notification. Changes save immediately. Required channels stay on.
 3. For desktop alerts, check **Browser notifications** in the affected
@@ -79,6 +102,10 @@ a request that is waiting for your decision, choose **Open approvals**.
 
 Administrators can open `/admin` to change [account policies](/en/docs/operations/account-categories)
 under **Sign-in & security → Sign-in** or publish a notice under **Announcements**.
+An announcement opens once as a window. A banner stands at the top until a person
+closes it. Both reach signed-in people in the browser, once for each browser. The
+mobile app shows neither. Without a start it shows at once, and its end must lie
+after its start.
 
 If a saved change is missing, reload the page first. For an announcement or
 banner, check publication and expiry times and whether the reader

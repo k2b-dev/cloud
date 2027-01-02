@@ -21,7 +21,7 @@ import { type AccessDialogProps, AccessEditor, AccessSummary, openAccessDialog, 
  * unbreakable and non-Latin names, many rows), `?readonly` opens it without the right to change access, `?public`
  * offers public access with a link, `?keys` adds the resource's API keys below. `?notebook` is a notebook's dialog
  * with only its owner listed, whose host passes a lookup of service accounts by handle. `?revokeFails` lets revoking a
- * key fail. The signed-in person is Mia Hoffmann, as the shell names her on every Cloud page.
+ * key fail. `?paused` lists two service accounts whose entries are paused. The signed-in person is Mia Hoffmann, as the shell names her on every Cloud page.
  */
 const params = new URLSearchParams(location.search);
 const userId = (id: number) => `10000000-0000-4000-8000-${String(id).padStart(12, "0")}`;
@@ -68,6 +68,14 @@ const code: AccessEntry = {
   serviceAccountDescription: "Dienstkonto eines Space",
   createdAt: "2026-11-03T00:00:00.000Z",
 };
+/** One of the organization and one of an app, which the dialog lists in two sections. */
+const paused: AccessEntry[] = [
+  { ...agent(6, "Nachtlauf", "read"), atRest: true },
+  { ...agent(7, "Gewächshaus", "write"), serviceAccountKind: "resource_bound", atRest: true },
+];
+/** The longest refusal of the server, which the bar has to show in full. */
+const REFUSED =
+  "An app only signs in with this account, so nothing can be shared with it. The app gives the work that needs access an account of its own, with ensureManagedServiceAccount().";
 /** Invented colleagues for the long list: first and last names that read like a real team. */
 const FIRST = ["Anna", "Ben", "Clara", "David", "Elif", "Felix", "Greta", "Hannes", "Ida", "Jakob", "Kira", "Luca", "Mara"];
 const LAST = ["Albrecht", "Braun", "Celik", "Dietrich", "Engel", "Fischer", "Graf", "Hartmann", "Iwanowa", "Jung"];
@@ -111,6 +119,7 @@ const entries: AccessEntry[] = params.has("notebook")
             group(3, "Logistik", "read"),
             agent(4, "Lagerbot", "write"),
             ...(params.has("code") ? [code] : []),
+            ...(params.has("paused") ? paused : []),
           ];
 /** What a Grids app inherits from its base: shown read-only with a link there. */
 const inherited = params.has("inherited")
@@ -206,7 +215,7 @@ page.openShare = () => {
     allowPublic: params.has("public"),
     publicLink: params.has("public") ? "https://cloud.example.org/s/lager-nord" : undefined,
     grantAccess: async (principal: Principal, permission) => {
-      if (params.has("saveFails")) throw new Error("offline");
+      if (params.has("saveFails")) throw new Error(REFUSED);
       page.calls.push({ grant: principal, permission });
       next += 1;
       return { id: `00000000-0000-4000-8000-000000000${next}`, principal, permission, createdAt: "2026-11-26T00:00:00.000Z" };

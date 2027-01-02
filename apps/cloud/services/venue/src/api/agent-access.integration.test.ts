@@ -14,6 +14,7 @@ import "../../../../../../scripts/fixtures/authorization-preload";
 import { venueCapabilities } from "../capabilities";
 import { app } from "../config";
 import { newShortId } from "../lib/short-id";
+import { createVenueAccount } from "../service-accounts.test-fixture";
 import venueApi from ".";
 
 const suite = databaseSuite();
@@ -63,7 +64,7 @@ const listedPermissions = async (response: Response) =>
   );
 
 suite("Venue REST access for standalone agents", () => {
-  test("an agent uses only its direct grants within its scopes; resource-bound keys stay bound", async () => {
+  test("a service account uses only its direct grants within its scopes, also one that belongs to a venue", async () => {
     const suffix = crypto.randomUUID().slice(0, 8);
     const venue = (label: string) => ({ id: crypto.randomUUID(), shortId: newShortId(), slug: `agent-${label}-${suffix}` });
     const managed = venue("managed");
@@ -77,12 +78,11 @@ suite("Venue REST access for standalone agents", () => {
     try {
       const agent = await insertAccount(`Venue agent ${suffix}`);
       const stranger = await insertAccount(`Venue stranger ${suffix}`);
-      const bound = await insertAccount(`Venue bound ${suffix}`, readable.id);
+      const bound = await insertAccount(`Venue bound ${suffix}`, readable.shortId);
       accountIds.push(agent.id, stranger.id, bound.id);
       await grant(managed.id, agent.id, "admin");
       await grant(readable.id, agent.id, "read");
       await grant(readable.id, bound.id, "read");
-      await grant(other.id, bound.id, "read");
 
       // With grants, an agent lists and reads its venues like a person with the same grants.
       const call = await apiAs(agent, ["openid", "read", "write"]);
@@ -106,11 +106,23 @@ suite("Venue REST access for standalone agents", () => {
       expect((await manager(`/venues/${readable.shortId}`, { method: "PATCH", body: { ...rename, slug: readable.slug } })).status).toBe(
         403,
       );
-      // The same `admin` grant and scope manage access and list API keys; creating a key stays with people.
+      // The same `admin` grant and scope manage access. Keys are no longer a thing of Venue.
       expect((await manager(`/venues/${managed.shortId}/access`)).status).toBe(200);
-      expect((await manager(`/venues/${managed.shortId}/api-keys`)).status).toBe(200);
-      const keyRequest = { method: "POST", body: { name: `Display ${suffix}`, permission: "read" } };
-      expect((await manager(`/venues/${managed.shortId}/api-keys`, keyRequest)).status).toBe(403);
+      for (const method of ["GET", "POST"]) {
+        const moved = await manager(`/venues/${managed.shortId}/api-keys`, { method });
+        expect(moved.status).toBe(410);
+        expect(await moved.json()).toMatchObject({
+          code: "API_KEYS_MOVED",
+          // The command is a plugin of its own, so the message says first how to get it.
+          message: `API keys of a venue are service accounts now. Run "cld plugins install service-accounts" and then "cld service-accounts ls venue.venue ${managed.shortId}". If you choose a profile with --profile, add it to both commands.`,
+        });
+      }
+      // A sign-in with a scope that only reads is told so for the list. Creating and revoking stop before.
+      const reads = await apiAs(agent, ["openid", "read"]);
+      const keys = `/venues/${managed.shortId}/api-keys`;
+      expect((await reads(keys)).status).toBe(410);
+      expect((await reads(keys, { method: "POST" })).status).toBe(403);
+      expect((await reads(`${keys}/${crypto.randomUUID()}`, { method: "DELETE" })).status).toBe(403);
       const unscoped = await apiAs(agent, ["openid"]);
       expect((await unscoped("/venues")).status).toBe(403);
       expect((await unscoped(`/venues/${readable.shortId}/dashboard`)).status).toBe(403);
@@ -121,11 +133,14 @@ suite("Venue REST access for standalone agents", () => {
       expect((await denied(`/venues/${readable.shortId}/dashboard`)).status).toBe(403);
       expect((await denied(`/venues/${managed.shortId}`, { method: "PATCH", body: rename })).status).toBe(403);
 
-      // A resource-bound key keeps seeing only its bound venue, even with a grant elsewhere.
+      // The account of a venue sees what was shared with it, and nothing without an entry.
       const boundCall = await apiAs(bound, ["read"]);
       expect(await listedIds(await boundCall("/venues"))).toEqual([readable.shortId]);
       expect((await boundCall(`/venues/${readable.shortId}/dashboard`)).status).toBe(200);
       expect((await boundCall(`/venues/${other.shortId}/dashboard`)).status).toBe(403);
+      await grant(other.id, bound.id, "read");
+      expect(await listedIds(await boundCall("/venues"))).toEqual([readable.shortId, other.shortId].sort());
+      expect((await boundCall(`/venues/${other.shortId}/dashboard`)).status).toBe(200);
     } finally {
       await sql`DELETE FROM auth.access WHERE id IN (
         SELECT access_id FROM venue.venue_access WHERE venue_id IN (${managed.id}::uuid, ${readable.id}::uuid, ${other.id}::uuid))`;
@@ -171,24 +186,15 @@ sharingSuite("venue named machine grants at the REST boundary", () => {
         VALUES (${managerId}::uuid, 'admin') RETURNING id`;
       if (!managerAccess) throw new Error("Missing notification recipient grant");
       await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${venueId}::uuid, ${managerAccess.id}::uuid)`;
-      const issued = await venueApi.request(`/venues/${shortId}/api-keys`, {
-        method: "POST",
-        headers: { cookie: `session_token=${sessionToken}`, "content-type": "application/json" },
-        body: JSON.stringify({ name: "Write-only resource key", permission: "write" }),
-      });
-      expect(issued.status).toBe(201);
-      const resourceKey = z
-        .object({ token: z.string(), credential: z.object({ serviceAccountId: z.string(), scopes: z.array(z.string()) }) })
-        .parse(await issued.json());
-      resourceAccounts.push(resourceKey.credential.serviceAccountId);
-      expect(resourceKey.credential.scopes).toEqual(["write"]);
+      const display = await createVenueAccount({ cookie: `session_token=${sessionToken}` }, shortId, "Display", "write");
+      resourceAccounts.push(display.id);
       const query = (headers: Record<string, string>) =>
         http.request("/api/capabilities/v1/queries/venue/venue.read", {
           method: "POST",
           headers: { ...headers, "content-type": "application/json" },
           body: JSON.stringify({ input: { id: shortId } }),
         });
-      expect((await query({ authorization: `Bearer ${resourceKey.token}` })).status).toBe(200);
+      expect((await query(display.headers)).status).toBe(200);
       for (const [tier, headers] of [
         ["read", keys.read],
         ["write", keys.write],

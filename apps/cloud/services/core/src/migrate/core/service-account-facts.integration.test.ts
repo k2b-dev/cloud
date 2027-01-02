@@ -365,9 +365,13 @@ databaseSuite()("the facts about a service account", () => {
       verifier.mockRestore();
       setSystemTime();
     }
-    // Who acts, with which scopes, what that person or account may do, and the statements of this sign-in. The release
-    // cloud-v0.100.0 gives the same values, except that it refuses the mandate of an account with all rights of its person.
-    const own = { key: "itself [mail:read] read, 6", oauth: "itself [mail:read] read, 1", passedOn: "itself [mail:read] read, 1" };
+    // Who acts, with which scopes, what that person or account may do, and the statements of this sign-in.
+    const itself = (level: "none" | "read") => ({
+      key: `itself [mail:read] ${level}, 6`,
+      oauth: `itself [mail:read] ${level}, 1`,
+      passedOn: `itself [mail:read] ${level}, 1`,
+      mandate: `itself [] ${level}, 3`,
+    });
     expect(signIns).toEqual({
       delegated: {
         key: "person [mail:read] write, 8",
@@ -375,11 +379,12 @@ databaseSuite()("the facts about a service account", () => {
         passedOn: "person [mail:read] write, 2",
         mandate: "person [] write, 7",
       },
-      object: { ...own, mandate: "itself [] read, 3" },
-      appFirst: { ...own, mandate: "itself [] read, 3" },
-      appElsewhere: { ...own, mandate: "itself [] read, 3" },
-      standalone: { ...own, mandate: "itself [] read, 3" },
-      agent: { ...own, mandate: "itself [] read, 3" },
+      object: itself("read"),
+      // The app signs in with it, so what is shared with it does not count.
+      appFirst: itself("none"),
+      appElsewhere: itself("read"),
+      standalone: itself("read"),
+      agent: itself("read"),
       disabled: { key: "refused, 2", oauth: "refused, 1", passedOn: "refused, 1", mandate: "refused, 1" },
       // Code signs in only through the mandate of its version.
       codeOfObject: { key: "none", oauth: "refused, 1", passedOn: "refused, 1", mandate: "itself [read,write] read, 2" },

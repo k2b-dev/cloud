@@ -283,14 +283,19 @@ describe("pulse CLI", () => {
   test("updates Pulse base access through the base access endpoint", async () => {
     const { ctx, calls, lines } = createContext(["access", "set", baseId], { "access-id": accessId, permission: "admin" }, [
       jsonResponse(base),
+      jsonResponse([accessEntry]),
       jsonResponse({ message: "Access updated" }),
     ]);
 
     await pulseCli.run(ctx);
 
-    expect(calls.map((call) => call.path)).toEqual([`/api/pulse/bases/${baseId}`, `/api/pulse/bases/${baseId}/access/${accessId}`]);
-    expect(calls[1]?.init?.method).toBe("PATCH");
-    expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({ permission: "admin" });
+    expect(calls.map((call) => call.path)).toEqual([
+      `/api/pulse/bases/${baseId}`,
+      `/api/pulse/bases/${baseId}/access`,
+      `/api/pulse/bases/${baseId}/access/${accessId}`,
+    ]);
+    expect(calls[2]?.init?.method).toBe("PATCH");
+    expect(JSON.parse(String(calls[2]?.init?.body))).toEqual({ permission: "admin" });
     expect(lines).toEqual([`Updated ${accessId} to admin on Test (Base01).`]);
   });
 

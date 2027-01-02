@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import { parseDateInput } from "./date-input";
-import { resolveDateInputMessages } from "./date-input-messages";
 import {
   draftStatusText,
   errorText,
@@ -10,6 +10,10 @@ import {
   spokenDateText,
   typingStatusText,
 } from "./date-input-status";
+
+registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
+
+const { resolveDateInputMessages } = await import("./date-input-messages");
 
 // Monday, 2 November 2026; the status line never reads the clock itself.
 const today = "2026-11-02";

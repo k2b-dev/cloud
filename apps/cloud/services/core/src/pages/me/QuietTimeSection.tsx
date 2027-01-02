@@ -228,8 +228,9 @@ export default function QuietTimeSection(props: {
       {pausedUntil() ? t().pauseChange : t().pauseNotPaused}
     </Menu>
   );
-  const Periods = () => (
-    <NotificationSection icon="moon" title={labels().quiet}>
+  // the dialog on the phone shows the hours a second time; only the page carries the anchor
+  const Periods = (props: { id?: string }) => (
+    <NotificationSection id={props.id} icon="moon" title={t().quietHours}>
       <Index each={hours().periods} fallback={<div class="side-content">{labels().quietHint}</div>}>
         {(period, index) => (
           <>
@@ -275,7 +276,7 @@ export default function QuietTimeSection(props: {
       <Pane side label={labels().pauseAndHours} width={sideWidth}>
         <Canvas label={labels().pauseAndHours}>
           <div class="me-notifications" data-port="">
-            <NotificationSection title={t().thisBrowser}>
+            <NotificationSection id="browser" title={t().thisBrowser}>
               <BrowserNotificationsSection />
               <NotificationRow title={t().quietTitle} description={pauseDescription()}>
                 <PauseMenu />
@@ -286,9 +287,9 @@ export default function QuietTimeSection(props: {
                 {t().quietHoursLoadFailed}
               </Notice>
             </Show>
-            <Periods />
+            <Periods id="quiet-hours" />
 
-            <NotificationSection icon="world" title={t().quietTimeZone}>
+            <NotificationSection id="time-zone" icon="world" title={t().quietTimeZone}>
               <div class="side-content">
                 <Select
                   label={t().quietTimeZone}

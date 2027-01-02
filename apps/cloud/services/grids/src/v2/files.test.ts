@@ -160,6 +160,54 @@ describe("Grids v2 files", () => {
     }
   });
 
+  test("a file that several sign-ins of a person uploaded: each record uses up one of the uploads, its own first", async () => {
+    const base = await open();
+    const table = base.schema.tables[0]!;
+    const input = { maxBytes: LIMIT, table: "belege", field: "scan", name: "a.pdf", type: "application/pdf", bytes: bytesOf(10) };
+    const file = must(await storeFile(base, input, anna.id));
+    const sha256 = file.ref.split(":")[1]!;
+    const [first, second] = ["service_account:first", "service_account:second"] as const;
+    const own = async () => [anna.id, first, second];
+    const claim = (actor: string) => claimOf("belege", "scan", sha256, actor);
+    for (const [uploaded, saves, uses] of [
+      [
+        [first, second],
+        [anna.id, first],
+        [first, second],
+      ],
+      [
+        [first, second],
+        [anna.id, second],
+        [first, second],
+      ],
+      [
+        [first, second],
+        [second, anna.id],
+        [second, first],
+      ],
+      [
+        [anna.id, first],
+        [second, anna.id],
+        [anna.id, first],
+      ],
+      [
+        [anna.id, first],
+        [anna.id, anna.id],
+        [anna.id, first],
+      ],
+    ] as const) {
+      const claims = memoryClaims();
+      for (const actor of uploaded) await claims.grant(claim(actor), 60);
+      for (const [index, actor] of saves.entries()) {
+        const used = must(await checkFileRefs(base, table, { scan: file.ref }, { baseId: "werkstatt", actor, own, claims }));
+        expect(used).toEqual([claim(uses[index]!)]);
+        await claims.redeem(used);
+      }
+      const third = await checkFileRefs(base, table, { scan: file.ref }, { baseId: "werkstatt", actor: anna.id, own, claims });
+      expect(third.ok ? "ok" : third.error.code).toBe("FILE_UNCLAIMED");
+    }
+  });
+
   test("a restore between two blocks: the upload ends refused and the base has no file", async () => {
     const base = await open();
     const bytes = bytesOf(FILE_CHUNK * 2);

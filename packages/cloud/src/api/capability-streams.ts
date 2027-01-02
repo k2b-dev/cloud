@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { capabilityActionReceiptIssues } from "../_internal/capability-reviews";
@@ -206,6 +207,35 @@ export async function rebindCodeWriteStream(
     continuation: code.binding,
     code,
   });
+}
+
+/**
+ * Whose claim an idempotency key belongs to can come back with another sign-in, such as a person in the browser after their
+ * API key. The answer of the claim then carries the reference of the first sign-in, which counts only there. This issues a
+ * NEW one for the same reservation, with the same end. Call it only with the answer of a claim that belongs to the caller.
+ * A reference that cannot be issued again comes back as it is, and using it says why.
+ */
+export async function rebindWriteStream(
+  stream: CapabilityStream,
+  call: Required<Pick<Parameters<typeof sealCapabilityStream>[1], "appId" | "capabilityId" | "schemaHash" | "target" | "refs">> & {
+    authority: RequestAuthority;
+  },
+): Promise<CapabilityStream> {
+  const grant = await openGrant(stream.id).catch(() => null);
+  if (
+    !grant ||
+    grant.kind !== "actions" ||
+    grant.stream.direction !== "write" ||
+    grant.codeCall ||
+    grant.continuation !== null ||
+    grant.appId !== call.appId ||
+    grant.capabilityId !== call.capabilityId ||
+    grant.schemaHash !== call.schemaHash ||
+    !isDeepStrictEqual(grant.resources ?? { target: null, refs: {} }, { target: call.target ?? null, refs: call.refs ?? {} }) ||
+    grant.authority === binding(call.authority)
+  )
+    return stream;
+  return sealCapabilityStream(grant.stream, { ...call, kind: grant.kind, requestId: grant.requestId, origin: grant.origin });
 }
 
 /** A transfer continues an already-authorized operation; it cannot manufacture a new Action. */

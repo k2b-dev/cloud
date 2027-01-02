@@ -1,4 +1,13 @@
-import { type AuthContext, auth, getLocale, jsonResponse, rateLimit, requiresAuth, setRequestTimeout } from "@k2b/cloud/server";
+import {
+  type AuthContext,
+  auth,
+  contentDisposition,
+  getLocale,
+  jsonResponse,
+  rateLimit,
+  requiresAuth,
+  setRequestTimeout,
+} from "@k2b/cloud/server";
 import {
   type GotenbergConfig,
   GotenbergRenderError,
@@ -307,7 +316,7 @@ export const createPdfToolsRoutes = (dependencies: Dependencies = {}) => {
               "Cache-Control": "private, no-store",
               "X-Content-Type-Options": "nosniff",
               "Content-Type": result.contentType,
-              "Content-Disposition": `attachment; filename="pdf-tools.${result.extension}"`,
+              "Content-Disposition": contentDisposition(`pdf-tools.${result.extension}`, "attachment"),
               "Content-Length": String(result.data.length),
             },
           });

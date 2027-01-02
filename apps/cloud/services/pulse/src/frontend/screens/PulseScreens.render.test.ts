@@ -18,7 +18,7 @@ const { default: SqlScreen } = await import("./SqlScreen");
 const { default: SettingsScreen } = await import("./SettingsScreen");
 const { default: AdminScreen } = await import("../admin/AdminScreen");
 const { fixtureAdminBases, fixtureAdminNav, fixturePolicy, fixtureTargets } = await import("../admin/admin-fixtures");
-const { FIXTURE_NOW, figuresOf, fixtureBases, fixtureNav, fixtureSources, sourcesProps } = await import("./fixtures");
+const { FIXTURE_NOW, figuresOf, fixtureAccess, fixtureBases, fixtureNav, fixtureSources, sourcesProps } = await import("./fixtures");
 const { sqlTestLimits } = await import("../workspace/sql-test-fixtures");
 
 const dom = createDomTestHarness();
@@ -200,6 +200,56 @@ describe("Pulse pages on the server", () => {
       if (tab === "general" || tab === "retention") expect(page.text).toContain("Speichern");
       if (tab === "danger") expect(page.text).toContain("Basis löschen");
     }
+  });
+
+  test("the members are one row each with what they are and their level, and the number above says as many", () => {
+    const members = (access: typeof fixtureAccess | null) =>
+      render(() =>
+        createComponent(SettingsScreen, {
+          nav: fixtureNav(),
+          base: fixtureBases[0]!,
+          tab: "members",
+          canAdmin: true,
+          admins: [],
+          maxRawRetentionDays: 365,
+          access,
+          limits: null,
+        }),
+      );
+    const [jana, , mira] = fixtureAccess;
+    const page = members([
+      ...fixtureAccess,
+      // a second, weaker grant of the same person, a denial, and an API key of the base are no rows of their own
+      { ...mira!, id: "00000000-0000-4000-8000-0000000000c1", permission: "read" },
+      {
+        ...jana!,
+        id: "00000000-0000-4000-8000-0000000000c2",
+        principal: { type: "user", userId: "00000000-0000-4000-9000-0000000000c2" },
+        permission: "none",
+        displayName: "Kai Ohne",
+      },
+      {
+        ...jana!,
+        id: "00000000-0000-4000-8000-0000000000c3",
+        principal: { type: "service_account", serviceAccountId: "00000000-0000-4000-9000-0000000000c3" },
+        displayName: "Alter Schlüssel",
+        serviceAccountKind: "resource_bound",
+      },
+    ]);
+    expect(page.text).toMatch(/Personen und Gruppen 8 /);
+    for (const row of [
+      "Jana Petersen Person Verwalten",
+      "Mira Aydın Person Bearbeiten",
+      "Werkstatt-Team Gruppe Ansehen",
+      "Messwerte-Agent Dienstkonto Bearbeiten",
+      "Alle angemeldeten Personen Ansehen",
+    ])
+      expect(page.text).toContain(row);
+    expect(page.text).not.toContain("Kai Ohne");
+    expect(page.text).not.toContain("Alter Schlüssel");
+    const failed = members(null);
+    expect(failed.text).toContain("Der Zugriff konnte nicht geladen werden");
+    expect(failed.text).not.toMatch(/Personen und Gruppen \d/);
   });
 
   test("the administration renders its sections; ClickHouse-backed parts load after the page", () => {

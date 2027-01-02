@@ -666,7 +666,19 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
           // `?pendingText=1`: only the envelope of the oldest message has arrived
           partial || url.searchParams.has("pendingText")
             ? { ...message(now, "DemoMsg1", 3 * DAY, "", []), hydrationStatus: partial ? "failed" : "envelope" }
-            : message(now, "DemoMsg1", 3 * DAY, "<p>Guten Tag,</p><p>wir brauchen 14 Eichenplatten, 40 mm, bis Mitte Dezember.</p>", []),
+            : {
+                ...message(
+                  now,
+                  "DemoMsg1",
+                  3 * DAY,
+                  "<p>Guten Tag,</p><p>wir brauchen 14 Eichenplatten, 40 mm, bis Mitte Dezember.</p>",
+                  [],
+                ),
+                // `?oldestCopy=1`: a second person of the customer reads along in the oldest message
+                ...(url.searchParams.has("oldestCopy")
+                  ? { cc: [{ name: "Jonas Hartwig", address: "hartwig@holzwerk-brandt.example" }] }
+                  : {}),
+              },
           {
             ...message(now, "DemoMsg2", 2 * DAY, partial ? "" : "<p>Guten Tag Frau Solberg,</p><p>das Angebot liegt bei.</p>", []),
             ...(url.searchParams.has("branch") || url.searchParams.has("newsletter")

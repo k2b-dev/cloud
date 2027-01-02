@@ -129,13 +129,6 @@ suite("Chat batched live authorization", () => {
       actor: { ...delegatedActor, credentialId: credential.id, scopes: [], unscoped: true },
       scopes: [],
     };
-    // Exercise the shared binding and scope rules for bound credentials.
-    const boundUser = (key: typeof ownKey, scopes: string[]): LiveViewer => ({
-      ...viewer(read),
-      id: `user:${read.id}:${key.id}:${scopes.join(",")}`,
-      actor: { kind: "service_account", serviceAccount: key, delegatedUser: null, scopes },
-      scopes,
-    });
     const viewers = [
       ...people.map(viewer),
       delegatedViewer,
@@ -143,9 +136,7 @@ suite("Chat batched live authorization", () => {
       keyViewer(standalone, ["read"]),
       keyViewer(ownKey, ["read"]),
       keyViewer(otherKey, ["read"]),
-      boundUser(ownKey, ["read"]),
-      boundUser(otherKey, ["read"]),
-      boundUser(ownKey, []),
+      keyViewer(ownKey, []),
     ];
     const check = async (shortId: string) => {
       const answers = await Promise.all(
@@ -168,7 +159,7 @@ suite("Chat batched live authorization", () => {
       new Set(
         [owner, read, write, admin, grouped, nested]
           .map((p) => `user:${p.id}`)
-          .concat(personalViewer.id, boundUser(ownKey, ["read"]).id, keyViewer(standalone, ["read"]).id, keyViewer(ownKey, ["read"]).id),
+          .concat(personalViewer.id, ...[standalone, ownKey, otherKey].map((key) => keyViewer(key, ["read"]).id)),
       ),
     );
     const standalonePosition = viewers.findIndex(
@@ -177,7 +168,7 @@ suite("Chat batched live authorization", () => {
     expect(direct.answers[standalonePosition]?.ok).toBe(true);
     expect(direct.allowed.has(viewers[standalonePosition]!.id)).toBe(true);
     expect(direct.answers[viewers.findIndex((v) => v.id === keyViewer(ownKey, ["read"]).id)]?.ok).toBe(true);
-    expect(direct.answers[viewers.findIndex((v) => v.id === keyViewer(otherKey, ["read"]).id)]?.ok).toBe(false);
+    expect(direct.answers[viewers.findIndex((v) => v.id === keyViewer(otherKey, ["read"]).id)]?.ok).toBe(true);
     for (const principal of [{ type: "authenticated" }, { type: "public" }] as const) {
       const shared = await f.fixture(owner);
       await grant(shared.id, owner.id, principal, "read");
@@ -196,10 +187,9 @@ suite("Chat batched live authorization", () => {
     expect(await chatLiveChannels.me.authorize(`p:service_account:${standalone.id}`, [serviceReader, serviceWithoutRead])).toEqual(
       new Set([serviceReader.id]),
     );
-    expect(await chatLiveChannels.me.keys({}, keyViewer(ownKey, ["read"]))).toEqual([]);
-    const foreignBound = keyViewer({ ...ownKey, appId: "files" }, ["read"]);
-    expect(await chatLiveChannels.me.keys({}, foreignBound)).toEqual([]);
-    expect(await chatLiveChannels.me.authorize(`p:service_account:${ownKey.id}`, [foreignBound])).toEqual(new Set());
+    const bound = keyViewer(ownKey, ["read"]);
+    expect(await chatLiveChannels.me.keys({}, bound)).toEqual([`p:service_account:${ownKey.id}`]);
+    expect(await chatLiveChannels.me.authorize(`p:service_account:${ownKey.id}`, [bound, serviceReader])).toEqual(new Set([bound.id]));
   });
 
   test("an expired discussion authority never waits for its owner before other keys are delivered", async () => {

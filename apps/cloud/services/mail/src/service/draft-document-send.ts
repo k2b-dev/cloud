@@ -1,9 +1,9 @@
-import { sql } from "@k2b/cloud";
+import { lazySync, sql } from "@k2b/cloud";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { SharedTextBoundaryError, type SharedTextRoomFreeze } from "@k2b/cloud/shared-text";
 import { isServiceError } from "@k2b/stdlib";
-import { ConflictError } from "@k2b/sync";
+import { ConflictError, type Lock } from "@k2b/sync";
 import type { ActorCommandInput, ComposeSafetyApproval } from "../contracts";
 import { requireDraftAccess } from "./access";
 import { actorRefFromRequest, type MailRequestContext } from "./auth";
@@ -16,6 +16,34 @@ import { lockDraftDocumentInTransaction, readDraftDocument } from "./draft-docum
 import { loadSendContent } from "./send-content";
 
 const log = logger("mail:draft-document-send");
+const sendMutex = lazySync((sync) => sync.mutex({ id: "mail:send-requests", ttlMs: 60_000, retry: { maxAttempts: 40, delayMs: 250 } }));
+export const prepareSendLock = (): Promise<unknown> => sendMutex().ready();
+
+/**
+ * Requests with the same key run one after the other. The second one then finds the command of the first, instead of a draft
+ * that the first has just saved or frozen. The database alone makes sure that one key sends once, so a send goes on
+ * without this lock: at worst the second request gets a conflict and finds the command when it asks again.
+ */
+const lockSendRequests = async (mailboxId: string, inputs: readonly ActorCommandInput[]): Promise<() => Promise<void>> => {
+  const keys = new Set(inputs.flatMap((input) => (input.kind === "send" ? [input.idempotencyKey.trim()] : [])));
+  const locks: Lock[] = [];
+  for (const key of [...keys].sort()) {
+    const lock = await sendMutex()
+      .acquire({ resource: sha256Json([mailboxId, key]), ttlMs: 60_000 })
+      .catch((error: unknown) => {
+        log.warn("A send runs without its request lock", { mailboxId, error });
+        return null;
+      });
+    if (lock) locks.push(lock);
+  }
+  return async () => {
+    for (const lock of locks)
+      await sendMutex()
+        .release(lock)
+        .catch(() => false);
+  };
+};
+
 /** The same value without `null` members, so two storage forms of one message compare equal. */
 const withoutNulls = (value: unknown): unknown =>
   Array.isArray(value)
@@ -42,6 +70,7 @@ export const withFrozenDraftSends = async <T>(
   operation: (frozen: FrozenDraftSends) => Promise<T>,
 ): Promise<T> => {
   const frozen = new Map<string, SharedTextRoomFreeze & { edited?: EditedDraftSend }>();
+  const unlock = await lockSendRequests(params.mailboxId, params.inputs);
   try {
     const deadline = Date.now() + REQUEST_IDLE_TIMEOUT_SECONDS * 1000;
     for (const input of params.inputs) {
@@ -206,6 +235,7 @@ export const withFrozenDraftSends = async <T>(
         log.error("Draft send freeze release failed; its bounded lease remains", { draftId, error });
       });
     }
+    await unlock();
   }
 };
 

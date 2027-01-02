@@ -136,7 +136,6 @@ const spies = [
     runtime: data.emptyRedisRuntime(),
     warnings: [],
   }),
-  spyOn(metricsService, "listMetricsTokens").mockResolvedValue([]),
   spyOn(metricsService, "getMetricsSnapshot").mockResolvedValue({
     generatedAt: NOW,
     expiresAt: 0,
@@ -165,6 +164,18 @@ const pages = {
   Valkey: { path: `${scope}/infrastructure/valkey`, word: "order" },
   Metrics: { path: `${scope}/metrics`, word: "order" },
 };
+// Cloud answers the section "Service accounts" of Metrics after the page is there, so its height changes above the search.
+const accountsPath = "/api/gateway/_cloud/service-accounts/metrics";
+const account = {
+  id: "10000000-0000-4000-8000-000000000001",
+  name: "Prometheus",
+  avatarHash: null,
+  level: "read",
+  status: "active",
+  key: { id: "20000000-0000-4000-8000-000000000001", state: "active", createdAt: NOW, expiresAt: null, lastUsedAt: null },
+  managedBy: null,
+  createdAt: NOW,
+};
 let app: PageSwapApp;
 beforeAll(async () => {
   app = await startPageSwapApp({
@@ -176,7 +187,11 @@ beforeAll(async () => {
       .get(pages.NATS.path, ...nats)
       .get(pages.Sync.path, ...sync)
       .get(pages.Valkey.path, ...valkey)
-      .get(pages.Metrics.path, ...metrics),
+      .get(pages.Metrics.path, ...metrics)
+      .get("/api/resources/types/gateway-ops.metrics/service-accounts", (c) => c.json({ path: accountsPath, levels: ["read"] }))
+      .get(`${accountsPath}/cloud`, (c) =>
+        c.json({ items: [account], pagination: { page: 1, per_page: 50, total: 1, total_pages: 1, has_next: false } }),
+      ),
     failurePath: `${scope}/offline`,
   });
 }, launchHookMs + 30_000);

@@ -48,6 +48,8 @@ export async function loadPwaTask(params: {
   spaceShortId: string;
   taskShortId: string;
   permissions: PermissionContext;
+  /** The language of the name in the claim. */
+  locale: string;
 }): Promise<PwaTask | null> {
   const [spaceId, itemId] = await Promise.all([
     resolvePublicId("spaces", params.spaceShortId),
@@ -56,7 +58,10 @@ export async function loadPwaTask(params: {
   if (!spaceId || !itemId) return null;
   const access = await openSpace(params.permissions, spaceId, "read");
   if (!access) return null;
-  const [space, item] = await Promise.all([authorizedSpace.detail(access.proof), spacesService.item.get({ id: itemId })]);
+  const [space, item] = await Promise.all([
+    authorizedSpace.detail(access.proof),
+    spacesService.item.get({ id: itemId, locale: params.locale }),
+  ]);
   if (!space || !item || item.spaceId !== access.spaceId) return null;
   const [[projected], detail] = await Promise.all([
     spacesPublicResources.projectItems([item]),

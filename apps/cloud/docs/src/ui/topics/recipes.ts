@@ -37,6 +37,7 @@ import * as start from "../../../../../../packages/ui/skills/k2b-ui/recipes/star
 import * as states from "../../../../../../packages/ui/skills/k2b-ui/recipes/states";
 import * as table from "../../../../../../packages/ui/skills/k2b-ui/recipes/table";
 import * as tableExpand from "../../../../../../packages/ui/skills/k2b-ui/recipes/table-expand";
+import * as tableSigns from "../../../../../../packages/ui/skills/k2b-ui/recipes/table-signs";
 import * as tableWithoutHead from "../../../../../../packages/ui/skills/k2b-ui/recipes/table-without-head";
 import * as tileButtons from "../../../../../../packages/ui/skills/k2b-ui/recipes/tile-buttons";
 import * as touchList from "../../../../../../packages/ui/skills/k2b-ui/recipes/touch-list";
@@ -110,6 +111,7 @@ export const recipes = {
   states,
   table,
   "table-expand": tableExpand,
+  "table-signs": tableSigns,
   "table-without-head": tableWithoutHead,
   "tile-buttons": tileButtons,
   "touch-list": touchList,

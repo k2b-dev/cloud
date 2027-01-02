@@ -1642,7 +1642,7 @@ suiteFor(
       await whileOwnerIs(state, async () => {
         expect(await drain(selectModel)).toEqual([]);
       });
-      expect(await kept()).toEqual({ ...accepted, status: "failed", error: "source_restricted" });
+      expect(await kept()).toEqual({ ...accepted, status: "failed", error: "sender_blocked" });
       const [message] = await listQueuedMessages(chat.id);
       expect(message).toMatchObject({ id, failed: true });
       expect(message?.text).toContain("My own words.");

@@ -21,6 +21,15 @@ export const createAppAccessCommands = (appId: string) => {
     allowAuthenticated: true,
     allowPublic: false,
     allowServiceAccounts: true,
+    examples: {
+      list: ["cld <app> access list"],
+      grant: [
+        "cld <app> access grant --group Editors --permission use",
+        'cld <app> access grant --service-account "Backup script" --permission use',
+      ],
+      set: ['cld <app> access set --service-account "Backup script" --permission use'],
+      revoke: ["cld <app> access revoke --access-id <entry-id> --yes"],
+    },
     resolveResource: async (_ctx, args) => {
       if (args.length) throw new Error("App access takes no resource argument.");
       return { id: appId, label: appId };

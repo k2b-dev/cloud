@@ -1022,10 +1022,13 @@ suite("Cloud app pairing and app sessions", () => {
       const response = await call(phone, method, path, { body });
       expect([path, response.status]).toEqual([path, 403]);
       expect(await json(response)).toMatchObject({
-        code: path === "/api/me/api-keys" || path.startsWith("/api/me/passkeys/registration/") ? "BROWSER_SIGN_IN_REQUIRED" : "FORBIDDEN",
+        code:
+          path === "/api/me/service-accounts" || path.startsWith("/api/me/passkeys/registration/")
+            ? "BROWSER_SIGN_IN_REQUIRED"
+            : "FORBIDDEN",
       });
     };
-    await webOnly("POST", "/api/me/api-keys", { name: "From the phone" });
+    await webOnly("POST", "/api/me/service-accounts", { access: "own", name: "From the phone" });
     await webOnly("POST", "/api/me/passkeys/registration/start");
     await webOnly("POST", "/api/me/password", { currentPassword: "x".repeat(12), newPassword: "y".repeat(12) });
     await webOnly("DELETE", "/api/me");
@@ -1043,7 +1046,7 @@ suite("Cloud app pairing and app sessions", () => {
     // Pairing phones needs the web; a new sign-in in the app would not help.
     await webOnly("GET", `${PWA_API_PATH}/devices`);
     // Reading and ordinary profile changes stay possible.
-    expect((await call(phone, "GET", "/api/me/api-keys", { origin: null })).status).toBe(200);
+    expect((await call(phone, "GET", "/api/me/service-accounts", { origin: null })).status).toBe(200);
     expect((await call(phone, "PATCH", "/api/me", { body: { displayName: "Ada on the phone" } })).status).toBe(200);
 
     // Recent sign-in never counts for app families.

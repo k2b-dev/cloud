@@ -221,12 +221,14 @@ const isActiveConversationLoading = (activeConversationId: string | null, loadin
   activeConversationId !== null && loadingConversationId === activeConversationId;
 
 /**
- * Why the stream ended, in the request's locale: the server renders it into
- * `<html lang>`, which is also what `useLocale()` of `@k2b/ui` resolves in an
- * island. The controller stays headless and does not load the component library.
+ * The chat's texts in the request's locale: the server renders it into `<html lang>`, which is also what `useLocale()` of
+ * `@k2b/ui` resolves in an island. The controller stays headless and does not load the component library.
  */
+const chatTexts = () => aiChatMessages(typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
+
+/** Why the stream ended. */
 const streamErrorText = (code: AiStreamErrorCode): string => {
-  const t = aiChatMessages(typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
+  const t = chatTexts();
   if (code === "login_required") return t.streamLoginRequired;
   return code === "access_denied" ? t.streamAccessDenied : t.streamNotFound;
 };
@@ -1508,21 +1510,27 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     }
   };
 
+  /** The newest message on this page; a note that another chat is done is none. */
+  const newestMessageId = () => state.messages.findLast((message) => !message.meta?.chatDone)?.id;
+
   const retryUserMessage = async (
     messageId: string,
     input: {
       content?: AiUserContentPart[];
       mode?: "retry" | "details" | "concise";
       model?: AiModelRequest;
+      newestMessageId?: string;
     } = {},
   ) => {
     const conversationId = activeConversationId();
     if (!conversationId) return false;
     const status = runStatus();
     if (status === "streaming" || status === "stopping") {
-      setConversationError(conversationId, "Stop the current response before trying a message again.");
+      setConversationError(conversationId, chatTexts().retryWhileAnswering);
       return false;
     }
+    // Answering again deletes what came after the message, so the server hears what the person knew as the newest one.
+    const newestKnown = input.newestMessageId ?? newestMessageId();
     setRunStatusRaw("streaming");
     clearErrors();
     try {
@@ -1532,22 +1540,38 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
           method: "POST",
           body: JSON.stringify({
             mode: input.mode ?? "retry",
+            newestMessageId: newestKnown,
             content: input.content,
             model: input.model,
           }),
         },
-        "AI retry failed",
+        chatTexts().continueAnswerFailed,
       );
       if (invalidateInactiveCache(conversationId)) return true;
-      // Truncate the client view to before the retried message, then show the new one.
-      setState("messages", (prev) => [...prev.filter((message) => message.seq < result.message.seq), result.message]);
+      // As on the server: everything from the retried message on goes, except notes that another chat is done.
+      setState("messages", (prev) => {
+        const from = prev.find((message) => message.id === messageId)?.seq ?? result.message.seq;
+        return [...prev.filter((message) => message.seq < from || message.meta?.chatDone), result.message];
+      });
       cache.set(conversationId, { conversation: state.conversation, messages: state.messages, activeTurn: state.activeTurn });
       void refreshTimeline(conversationId);
       return true;
     } catch (retryError) {
       if (invalidateInactiveCache(conversationId)) return false;
       setRunStatusRaw("failed");
-      setConversationError(conversationId, retryError instanceof Error ? retryError.message : "AI retry failed");
+      // Only a refusal carries words for the person; a fault of the server or of the network has those of developers.
+      const refusal = retryError instanceof AiRequestError && retryError.status < 500 ? retryError : null;
+      const reason = refusal?.status === 401 ? chatTexts().streamLoginRequired : refusal?.message;
+      setConversationError(conversationId, reason ?? chatTexts().continueAnswerFailed);
+      // The newer messages take the button away, and with it the reason that stands there: the chat's line says it then.
+      // The edit dialog stays open with its reason.
+      if (reason && refusal?.code === "chat_changed")
+        void refreshActiveConversation().then(
+          () => {
+            if (!input.newestMessageId) setConversationError(conversationId, reason);
+          },
+          () => undefined,
+        );
       return false;
     }
   };
@@ -1938,6 +1962,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     retrySteer,
     abort,
     compactConversation,
+    newestMessageId,
     retryUserMessage,
     forkMessage,
     setMessageFeedback,

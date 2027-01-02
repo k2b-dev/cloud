@@ -32,7 +32,8 @@ const fetchInMobileApp = async (input: Parameters<typeof fetch>[0], init?: Param
   }
 };
 
-const connectionMessages = i18n.define({
+/** What a view says when the connection to the server is lost; a view can keep the room of these words. */
+export const connectionMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: { unreachable: "No connection to the server. Check your connection and try again." },

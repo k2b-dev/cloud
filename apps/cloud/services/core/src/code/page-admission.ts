@@ -3,7 +3,7 @@ import type { CodeCheckedVersionManifest } from "@k2b/cloud/contracts";
 import { type AuthContext, clientIp, clientIpBucket, ratelimit } from "@k2b/cloud/server";
 import { createLoginRedirectUrl } from "@k2b/cloud/shared";
 import type { Context } from "hono";
-import { isCodePageMember } from "./access";
+import { codePageVisitor } from "./access";
 import { waitCodeRequest } from "./request-deadline";
 import type { codeRequestVersion } from "./requests";
 
@@ -20,7 +20,7 @@ export type CodePageAdmission = {
   /** The entrypoint the path selected and its route. */
   selected: { entrypoint: string; route: NonNullable<CodeEntrypoint["route"]> };
   isPublic: boolean;
-  /** A signed-in person in their own session who is not a guest (`isCodePageMember`). */
+  /** A signed-in person in their own session who is not a guest (`codePageVisitor`). */
   member: boolean;
 };
 
@@ -48,22 +48,19 @@ export async function admitCodePage<E extends AuthContext>(
   const selected = { entrypoint: entry.entrypoint, route: entry.route };
   const isPublic = selected.route.public;
   const actor = c.get("actor");
-  const subject = c.get("accessSubject");
+  const visitor = codePageVisitor({ actor, accessSubject: c.get("accessSubject"), credentialKind: c.get("credentialKind") });
   // Interactive pages require a signed-in person. Workload credentials never impersonate a visitor.
-  if (
-    !isPublic &&
-    (c.get("credentialKind") !== "session" || actor?.kind !== "user" || subject?.type !== "user" || subject.userId !== actor.user.id)
-  ) {
+  if (!isPublic && !visitor) {
     // A visitor who opens the page goes to sign-in and comes back to it, as on every Cloud page.
     if (!actor && isCodePageNavigation(c)) return c.redirect(createLoginRedirectUrl(c.req.url));
     return c.json({ code: "code_sign_in_required" }, 401);
   }
   // Pages that are not public belong to the Cloud's members, whoever owns the Code: they run with the owner's
   // rights, which no guest account was given. A guest is refused before the Code is asked.
-  if (!isPublic && actor?.kind === "user" && actor.user.profile === "guest") return c.json({ code: "code_members_only" }, 403);
-  if (!isPublic && actor?.kind === "user") {
+  if (!isPublic && visitor?.profile === "guest") return c.json({ code: "code_members_only" }, 403);
+  if (!isPublic && visitor) {
     const limiter = ratelimit({ id: input.limits.member, windowSecs: 60, limit: CODE_REQUEST_LIMITS.publicPerMinute });
-    if ((await waitCodeRequest(limiter.check(`user:${actor.user.id}`), input.signal)).limited) {
+    if ((await waitCodeRequest(limiter.check(`user:${visitor.id}`), input.signal)).limited) {
       c.header("Retry-After", "60");
       return c.json({ code: "code_request_rate_limit" }, 429);
     }
@@ -82,6 +79,6 @@ export async function admitCodePage<E extends AuthContext>(
     version,
     selected,
     isPublic,
-    member: isCodePageMember({ actor, accessSubject: subject, credentialKind: c.get("credentialKind") }),
+    member: visitor !== null && visitor.profile !== "guest",
   };
 }

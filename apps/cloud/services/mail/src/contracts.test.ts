@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
+import * as capabilityContracts from "./capability-contracts";
 import { DraftMutationDataSchema } from "./capability-contracts";
+import * as contracts from "./contracts";
 import {
   actorCommandInputSchema,
   addConversationLocalTagsSchema,
@@ -410,6 +412,27 @@ test("assignment schemas bound sets and require users for add and remove", () =>
     assignConversationsSchema.safeParse({ conversationIds: ["Conv01"], assigneeUserIds: [], mode: "replace", assigneeUserId: null })
       .success,
   ).toBeFalse();
+});
+
+test("every schema that names assignees reads an ID in capital and small letters as one", () => {
+  const id = "abcdef00-0000-4000-8000-00000000000a";
+  const spellings = [[id], [id.toUpperCase()], [id.toUpperCase(), id]];
+  // Found by their field, so a schema that is added later is checked too.
+  const lists = Object.entries({ ...contracts, ...capabilityContracts }).flatMap(([name, schema]) => {
+    const field =
+      schema instanceof z.ZodObject ? new Map<string, z.core.$ZodType>(Object.entries(schema.shape)).get("assigneeUserIds") : undefined;
+    return field ? [{ name, field }] : [];
+  });
+  expect(lists.length).toBeGreaterThanOrEqual(5);
+  for (const { name, field } of lists) for (const ids of spellings) expect({ name, ids: z.parse(field, ids) }).toEqual({ name, ids: [id] });
+
+  const asked = { type: "assignee" as const, userId: id.toUpperCase() };
+  const expression = { type: "not" as const, expression: asked };
+  const read = { type: "not" as const, expression: { ...asked, userId: id } };
+  expect(contracts.searchRequestSchema.parse({ expression }).expression).toEqual(read);
+  expect(contracts.internalMailSearchStateSchema.parse({ expression }).expression).toEqual(read);
+  expect(contracts.savedConversationViewFilterSchema.parse({ expression, sort: "newest" }).expression).toEqual(read);
+  expect(capabilityContracts.ConversationSearchInputSchema.parse({ expression }).expression).toEqual(read);
 });
 
 test("assignment revision fences apply only to a single unassigned claim", () => {

@@ -213,6 +213,20 @@ describe("AccessDialog", () => {
     }
   });
 
+  test("a paused entry says so, and its row keeps the whole sentence", async () => {
+    const ui = await setup({ entries: [mia, { ...bot, atRest: true }] });
+    try {
+      const line = Array.from(ui.row("Lagerbot").querySelectorAll("span")).find((item) =>
+        item.textContent?.startsWith("Paused: this entry gives no access now."),
+      );
+      expect(line?.closest(".truncate")).toBeNull();
+      expect(line).toBeDefined();
+      expect(ui.row("Mia Hoffmann").textContent).not.toContain("Paused");
+    } finally {
+      ui.cleanup();
+    }
+  });
+
   test("a failed save keeps exactly the open changes and can be retried", async () => {
     let fail = true;
     const ui = await setup({
@@ -227,6 +241,8 @@ describe("AccessDialog", () => {
       ui.button("Save").click();
       await waitFor(() => !!ui.dom.root.querySelector('[role="alert"]'), "the failure");
       expect(ui.dom.root.querySelector('[role="alert"]')!.textContent).toContain("1 change is still open");
+      // The reason of the refusal and whom it is about.
+      expect(ui.dom.root.querySelector('[role="alert"]')!.textContent).toContain("Lea Schmitt · offline");
       expect(ui.dom.root.textContent).toContain("1 change");
       expect(ui.close).not.toHaveBeenCalled();
       fail = false;

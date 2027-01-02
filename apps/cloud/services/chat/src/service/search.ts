@@ -4,7 +4,6 @@ import { err, fail, ok, type Result } from "@k2b/cloud/server";
 import { toPgTextArray } from "@k2b/cloud/services";
 import type { SQLQuery } from "bun";
 import {
-  boundConversation,
   type ChatContext,
   type ConversationRow,
   capPermission,
@@ -44,7 +43,7 @@ type OrdinaryRow = {
   archived: boolean;
   activity: Date;
 };
-const ordinary = (context: ChatContext, q: string, bound: string | null): Promise<Candidate[]> =>
+const ordinary = (context: ChatContext, q: string): Promise<Candidate[]> =>
   sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
     const self = subjectPrincipal(context.accessSubject);
     const wordPattern = `(^|[^[:alnum:]_])${q.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
@@ -56,7 +55,7 @@ const ordinary = (context: ChatContext, q: string, bound: string | null): Promis
         LEFT JOIN chat.participants p ON p.conversation_id = c.id
           AND p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid
         WHERE EXISTS (SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
-          WHERE ca.conversation_id = c.id AND ${readableMemberCondition(context.accessSubject, bound, db)})
+          WHERE ca.conversation_id = c.id AND ${readableMemberCondition(context.accessSubject, db)})
       ), candidates AS (
         SELECT 'chat' AS kind, c.short_id AS conversation_id, c.title, NULL::text AS thread_id,
           c.title AS name, c.archived, c.last_activity_at AS activity FROM member_conversations c
@@ -121,7 +120,7 @@ type SystemThreadRow = {
   item_id: string;
   activity: Date;
 };
-const system = async (context: ChatContext, q: string, bound: string | null) => {
+const system = async (context: ChatContext, q: string) => {
   let unavailable = false;
   let incomplete = false;
   const onUnavailable = () => {
@@ -158,7 +157,6 @@ const system = async (context: ChatContext, q: string, bound: string | null) => 
           FROM chat.conversations c WHERE kind = 'system' AND resource_type = ${type} AND resource_id = ${entry.ref.id}`,
           context.caller?.signal,
         );
-        if (bound !== null && row?.short_id !== bound) continue;
         const key = `${type}:${entry.ref.id}`;
         if (row) conversationIds.set(key, row.short_id);
         candidates.push({
@@ -184,7 +182,6 @@ const system = async (context: ChatContext, q: string, bound: string | null) => 
       SELECT * FROM unnest(${toPgTextArray([...scope].flatMap(([type, ids]) => [...ids].map(() => type)))}::text[],
         ${toPgTextArray([...scope.values()].flatMap((ids) => [...ids]))}::text[])
     ) AND t.archived_at IS NULL AND t.resource_type IS NOT NULL AND t.resource_id IS NOT NULL
-      AND ${bound ? sql`c.short_id = ${bound}` : sql`true`}
     ORDER BY t.last_activity_at DESC, t.short_id LIMIT ${SUMMARY_TRAVERSAL_BUDGET}`,
     context.caller?.signal,
   );
@@ -241,8 +238,6 @@ export type ConversationMatch = { kind: "chat" | "thread"; conversation: string;
  * it: whether a reader may see one is the owning app's answer, not a row in Chat.
  */
 export const searchConversations = async (input: ChatContext & { q: string; limit: number }): Promise<Result<ConversationMatch[]>> => {
-  const bound = boundConversation(input.actor, input.locale);
-  if (!bound.ok) return bound;
   const q = input.q.trim();
   if (!q || capPermission("read", input.actor) === "none") return ok([]);
   const self = subjectPrincipal(input.accessSubject);
@@ -255,7 +250,7 @@ export const searchConversations = async (input: ChatContext & { q: string; limi
       LEFT JOIN chat.participants p ON p.conversation_id = c.id
         AND p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid
       WHERE c.kind = 'chat' AND EXISTS (SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
-        WHERE ca.conversation_id = c.id AND ${readableMemberCondition(input.accessSubject, bound.data)})
+        WHERE ca.conversation_id = c.id AND ${readableMemberCondition(input.accessSubject)})
     ), candidates AS (
       SELECT 'chat' AS kind, c.short_id AS conversation, NULL::text AS thread, c.title, c.title AS name, c.archived,
         c.last_activity_at AS activity FROM member_conversations c
@@ -276,11 +271,9 @@ export const searchConversations = async (input: ChatContext & { q: string; limi
 export const search = async (input: ChatContext & { query: unknown }): Promise<Result<SearchResult>> => {
   const parsed = SearchQuerySchema.safeParse(input.query);
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
-  const bound = boundConversation(input.actor, input.locale);
-  if (!bound.ok) return bound;
   input.caller?.signal?.throwIfAborted();
   if (capPermission("read", input.actor) === "none") return ok({ items: [] });
-  const [personal, resources] = await Promise.all([ordinary(input, parsed.data.q, bound.data), system(input, parsed.data.q, bound.data)]);
+  const [personal, resources] = await Promise.all([ordinary(input, parsed.data.q), system(input, parsed.data.q)]);
   const candidates = [...personal, ...resources.candidates];
   const ranked = rankSearchCandidates(candidates, parsed.data.q, candidates.length);
   const items: SearchHit[] = [];

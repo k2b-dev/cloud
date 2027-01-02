@@ -1,77 +1,39 @@
 import { describe, expect, test } from "bun:test";
-import type { RequestActor } from "@k2b/cloud/server";
+import type { AccessSubject } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { draftDocumentAccountMatches, requireDraftDocumentAccount } from "./draft-document-identity";
 import type { MailApiContext } from "./public-resource-boundary";
 
-const actor = (id: string): RequestActor => ({
-  kind: "user",
-  user: {
-    id,
-    uid: id,
-    provider: "local",
-    profile: "user",
-    roles: ["user"],
-    displayName: id,
-    givenname: "",
-    sn: "",
-    mail: null,
-    avatarHash: null,
-    accountExpires: null,
-    lastLoginLocal: null,
-    ipa: null,
-    memberofGroup: [],
-    memberofGroupIds: [],
-    manages: [],
-    managesGroupIds: [],
-  },
-});
+const person = (userId: string): AccessSubject => ({ type: "user", userId });
 
 describe("Mail document account binding", () => {
-  test("only the authenticated direct user can satisfy an explicit binding", () => {
-    expect(draftDocumentAccountMatches(actor("A"), true, ["A"])).toBe(true);
-    expect(draftDocumentAccountMatches(actor("B"), true, ["A"])).toBe(false);
+  test("only the authenticated person can satisfy an explicit binding", () => {
+    expect(draftDocumentAccountMatches(person("A"), true, ["A"])).toBe(true);
+    expect(draftDocumentAccountMatches(person("B"), true, ["A"])).toBe(false);
     expect(draftDocumentAccountMatches(undefined, true, ["A"])).toBe(false);
-    expect(draftDocumentAccountMatches(actor("A"), true, undefined)).toBe(false);
+    expect(draftDocumentAccountMatches(person("A"), true, undefined)).toBe(false);
     for (const expected of [[], [""], ["A", "A"], ["A", "B"]]) {
-      expect(draftDocumentAccountMatches(actor("A"), true, expected)).toBe(false);
+      expect(draftDocumentAccountMatches(person("A"), true, expected)).toBe(false);
     }
   });
 
   test("unbound non-session clients remain supported; supplied bindings are enforced", () => {
-    expect(draftDocumentAccountMatches(actor("B"), false, undefined)).toBe(true);
-    expect(draftDocumentAccountMatches(actor("B"), false, ["A"])).toBe(false);
-    expect(draftDocumentAccountMatches(actor("A"), false, ["A"])).toBe(true);
+    expect(draftDocumentAccountMatches(person("B"), false, undefined)).toBe(true);
+    expect(draftDocumentAccountMatches(person("B"), false, ["A"])).toBe(false);
+    expect(draftDocumentAccountMatches(person("A"), false, ["A"])).toBe(true);
   });
 
-  test("a delegated service account cannot impersonate its user for an explicit binding", () => {
-    const user = actor("A");
-    if (user.kind !== "user") throw new Error("User fixture missing");
-    const delegated: RequestActor = {
-      kind: "service_account",
-      delegatedUser: user.user,
-      scopes: [],
-      serviceAccount: {
-        id: "27aff9bc-2800-4435-ac5d-cd48b0910b83",
-        name: "Delegated",
-        kind: "user_delegated",
-        status: "active",
-        delegatedUserId: "A",
-        appId: null,
-        resourceType: null,
-        resourceId: null,
-        createdBy: null,
-        createdAt: "2026-10-04T10:00:00.000Z",
-      },
-    };
-    expect(draftDocumentAccountMatches(delegated, false, undefined)).toBe(true);
-    expect(draftDocumentAccountMatches(delegated, false, ["A"])).toBe(false);
+  test("a program that uses the rights of a person binds that person, and an account with rights of its own binds nobody", () => {
+    const own: AccessSubject = { type: "service_account", serviceAccountId: "27aff9bc-2800-4435-ac5d-cd48b0910b83" };
+    expect(draftDocumentAccountMatches(person("A"), false, ["A"])).toBe(true);
+    expect(draftDocumentAccountMatches(own, false, undefined)).toBe(true);
+    for (const expected of [["A"], [own.serviceAccountId]]) expect(draftDocumentAccountMatches(own, false, expected)).toBe(false);
   });
 
   test("session requests reject missing, empty and repeated query bindings", async () => {
     const app = new Hono<MailApiContext>()
       .use("*", async (c, next) => {
-        c.set("actor", actor("A"));
+        c.set("accessSubject", person("A"));
         c.set("credentialKind", "session");
         await next();
       })
@@ -89,7 +51,7 @@ describe("Mail document account binding", () => {
       const path = "/mailboxes/:mailboxId/drafts/:draftId/document";
       const app = new Hono<MailApiContext>()
         .use("*", async (c, next) => {
-          c.set("actor", actor(current));
+          c.set("accessSubject", person(current));
           c.set("credentialKind", "session");
           await next();
         })

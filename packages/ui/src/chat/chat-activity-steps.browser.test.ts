@@ -6,6 +6,7 @@ import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 
 const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-chat-activity-steps-"));
@@ -17,11 +18,7 @@ const { ActivityToggleFixture } = await import("../../test/chat-activity-steps.b
 const css = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8");
 // Embed the shipped icon font: geometry must not depend on an external font request. Only the font file is a
 // relative URL; the preset's drawn glyphs are already data URLs.
-const icons = readFileSync(resolve(import.meta.dir, "../../dist/tabler.css"), "utf8").replace(
-  /url\((\.\/[^)]+\.woff2[^)]*)\)/g,
-  (_, path: string) =>
-    `url(data:font/woff2;base64,${readFileSync(resolve(import.meta.dir, "../../dist", path.split("?")[0]!)).toString("base64")})`,
-);
+const icons = inlineIconSheet();
 let browser: Browser;
 let bundle: string;
 beforeAll(async () => {

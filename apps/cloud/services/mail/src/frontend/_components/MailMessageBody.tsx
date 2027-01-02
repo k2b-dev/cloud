@@ -69,6 +69,8 @@ export default function MailMessageBody(props: {
    */
   sharedFontsOrigin?: string;
   onOpenImageSettings?: () => void;
+  /** The text is there to read: plain text at once, an HTML message once its frame has reported its height. */
+  onShown?: () => void;
   onSelectionChange: (value: string) => void;
 }) {
   const locale = useLocale();
@@ -325,6 +327,7 @@ export default function MailMessageBody(props: {
     if (data.source !== "cloud-mail-message" || data.channel !== channel) return;
     if (data.type === "height" && typeof data.value === "number" && Number.isFinite(data.value)) {
       setHeight(normalizeMessageBodyHeight(data.value));
+      props.onShown?.();
     }
     if (data.type === "selection" && typeof data.value === "string") {
       props.onSelectionChange(data.value.slice(0, 10_000));
@@ -445,6 +448,7 @@ export default function MailMessageBody(props: {
     const motionObserver = new MutationObserver(sendFrameMotion);
     motionObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-k2b-motion"] });
     requestAnimationFrame(requestFrameMeasurement);
+    if (props.format === "plain") props.onShown?.();
     if (props.format === "plain" && props.plainText?.trim()) document.addEventListener("selectionchange", reportPlainSelection);
     onCleanup(() => {
       disposed = true;

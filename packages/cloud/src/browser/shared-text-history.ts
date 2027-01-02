@@ -381,6 +381,8 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
     });
   };
   let moving = false;
+  /** The server's answer to an own undo or redo changes the text just now. */
+  let answering = false;
   let inverse: ((request: SharedTextInverseRequest) => Promise<void>) | undefined;
   let pending: { id: string; resolve(): void; reject(reason: unknown): void; direction?: "undo" | "redo"; frame?: Frame } | null = null;
   const added = ({ stackItem }: { stackItem: NativeFrame }) => {
@@ -533,6 +535,8 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
   return {
     isRemoteOrigin: (value: unknown) => value === remote,
     hasPending: () => pending !== null,
+    /** True only while an own undo or redo changes the text, also one that the server wrote. False while it is on its way. */
+    isUndoing: () => moving || answering,
     canUndo: () => !pending && undo.length > 0,
     canRedo: () => !pending && redo.length > 0,
     nextStructural: (direction: "undo" | "redo") => next(direction === "undo" ? undo : redo)?.kind === "structure",
@@ -548,6 +552,8 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
       history.stopCapturing();
       const before = undo.at(-1);
       return () => {
+        // Also when there is nothing to join: what comes next is a step of its own.
+        history.stopCapturing();
         const start = before ? undo.indexOf(before) + 1 : 0;
         const frames = undo.slice(start).filter((frame) => frame.kind === "text");
         const steps = frames.flatMap(({ native }) => native ?? []);
@@ -561,7 +567,6 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
         undo.length = start;
         push(undo, { kind: "text", native: first, written: together });
         history.undoStack.length -= steps.length - 1;
-        history.stopCapturing();
         notify();
       };
     },
@@ -589,10 +594,12 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
       }
       history.stopCapturing();
       receiving = actionId !== undefined;
+      answering = !!action?.direction;
       try {
         Y.applyUpdate(doc, update, remote);
       } finally {
         receiving = false;
+        answering = false;
       }
       history.stopCapturing();
       if (!action) return;

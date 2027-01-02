@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type AccessSubject, buildAccessPrincipalCondition, err, fail, ok, type RequestActor, type Result } from "@k2b/cloud/server";
+import { type AccessSubject, buildAccessPrincipalCondition, err, fail, ok, type RequestCaller, type Result } from "@k2b/cloud/server";
 import { escapeLikePattern, isUniqueViolation, requestPublicHttps, secrets, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 import { createPgOutbox } from "@k2b/cloud/services/outbox";
@@ -113,11 +113,11 @@ export const listInventoryItems = async (input: {
   direction: "asc" | "desc";
   limit: number;
   offset: number;
-  actor: RequestActor;
+  caller: RequestCaller;
   accessSubject: AccessSubject;
 }): Promise<Result<InventoryItem[]>> => {
-  if (input.actor.kind === "service_account" && input.actor.delegatedUser === null) {
-    return fail(err.forbidden("Resource credentials cannot list items"));
+  if (!input.caller.person) {
+    return fail(err.forbidden("Only a person can list items"));
   }
 
   const search = input.search?.trim();
@@ -135,7 +135,7 @@ export const listInventoryItems = async (input: {
       authenticatedOnly: sql`a.authenticated_only`,
       basisId: sql`a.basis_id`,
       basisInherited: sql`a.basis_inherited`,
-      // Accounts without a person are refused above. A query that lets them in passes the level of the entry here, and reads
+      // Accounts that use no person's rights are refused above. A query that lets them in passes the level of the entry here, and reads
       // it only with `buildAccessPrincipalPermission()`.
       permission: null,
     },

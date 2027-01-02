@@ -228,7 +228,7 @@ built from strings (see [App events](/en/docs/platform/app-events)). Do not decl
 a name collision fails startup. Before calling application code, the platform
 filters candidates through the shared current-account resolver: users must exist, be unexpired,
 not be locked in FreeIPA, and belong to an enabled account category; service accounts must exist and
-have active status. A `user_delegated` service account's user must also pass
+have active status. The person whose rights a service account uses, or who owns it, must also pass
 these user checks. Disabled, expired, locked, and deleted accounts never reach the
 callback. This checks accounts rather than credentials and does not apply
 credential scopes. The framework rejects callback results containing any

@@ -7,6 +7,7 @@ import typescript from "@babel/preset-typescript";
 import solid from "babel-preset-solid";
 import type { Browser, ConsoleMessage } from "playwright";
 import { launchBrowser } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 
 // Keep the same lazy label (the array is a JSX fragment) on the server and in
 // the browser: resolving its Toggle must choose the row before hydration starts.
@@ -75,11 +76,7 @@ const serverModule = resolve(serverDir, "server.mjs");
 writeFileSync(serverModule, await serverBuild.outputs[0]!.text());
 const { html, hydrationScript }: { html: string; hydrationScript: string } = await import(serverModule);
 const css = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8");
-const icons = readFileSync(resolve(import.meta.dir, "../../dist/tabler.css"), "utf8").replace(
-  /url\(\.\/([^)?]+)(?:\?[^)]*)?\)/g,
-  (_match: string, file: string) =>
-    `url(data:font/woff2;base64,${readFileSync(resolve(import.meta.dir, "../../dist", file)).toString("base64")})`,
-);
+const icons = inlineIconSheet();
 const browserEntry = resolve(import.meta.dir, "../../dist/browser/index.js");
 const fixturePath = resolve(import.meta.dir, "chat-activity-hydration.fixture.ts");
 const fixture = `

@@ -1,14 +1,25 @@
 import { afterAll, afterEach, beforeEach, expect, type Mock, spyOn, test } from "bun:test";
+import { err } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { prepareAgents } from "../../ai/agents/agents.test-fixture";
 import { chatAccess } from "../../ai/agents/chat-access";
 import { addChat, inBrowser } from "../../ai/agents/chat-access.test-fixture";
+import { AGENT_RESOURCE_TYPE } from "../../ai/agents/contracts";
 import { createJob } from "../../ai/agents/jobs";
+import * as personalAgents from "../../ai/agents/personal-agents";
 import { ensureDefaultAgent } from "../../ai/agents/personal-agents";
+import { AiChatGone } from "../../ai/chat-asker";
 import { addDraftFile } from "../../ai/message-draft-files";
 import { AiMessageDraftError, lockDraftPerson, saveMessageDraft } from "../../ai/message-drafts";
 import { enqueueChatMessage } from "../../ai/message-queue";
+import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "../../ai/model-fixture";
+import { AiConversationCreationError } from "../../ai/new-chat";
+import { AiMessageQueueConflict } from "../../ai/queue-conflict";
+import { prepareAiChatTurn, submitAiChatTurn } from "../../ai/runtime";
+import * as aiSettings from "../../ai/settings";
+import { aiConversations } from "../../ai/store";
 import { createSql, sql } from "../../runtime/clients";
 import * as connectionState from "../../runtime/connections";
 import type { RequestAuthority } from "../../server/middleware/auth";
@@ -170,8 +181,9 @@ suiteFor(
   };
   const writes: Record<string, (tx: SQL, writer: Writer) => Promise<string>> = {
     "a message": sendMessage,
-    // A message can give its person their first agent.
-    "a message of somebody without an agent": async (tx, writer) => {
+    // No message does this today: the agent comes before the chat is there, see the tests of `beginAsRoute()`. It is the
+    // strictest case for the order of the locks, because an agent needs more of its person than a message does.
+    "a message and, with the chat still locked, their first agent": async (tx, writer) => {
       const stored = await sendMessage(tx, writer);
       const agent = await ensureDefaultAgent({ userId: writer.person.id }, { db: tx });
       return agent.ok ? stored : agent.error.message;
@@ -326,7 +338,7 @@ suiteFor(
         const writer = { person: anna, ...(await chatOf(ben, [anna])) };
         if (renamed) directory[0]!.uid = "anna-new";
         // A first agent changes what belongs to the account, so it waits for every other change of it.
-        const waited = renamed || what === "a message of somebody without an agent";
+        const waited = renamed || what.endsWith("their first agent");
         // The sync has changed the account of Anna and is still at work.
         expect(await syncFirst(what, writer, last)).toEqual({ written: "stored", synced: "ok", waited });
         expect(await uidOf(anna)).toBe(renamed ? "anna-new" : "anna");
@@ -387,6 +399,173 @@ suiteFor(
       expect([await exists(anna), await chatExists(writer.chat)]).toEqual([false, false]);
     },
   );
+
+  const MODEL = "mock-chat";
+  /** Everybody may use one made-up model, so a message can be prepared as in an installation. */
+  const giveModel = async () => {
+    const added = await sql`INSERT INTO ai.model_access_resources (model_id) VALUES (${MODEL}) ON CONFLICT DO NOTHING RETURNING 1`;
+    if (added.length > 0)
+      await sql`WITH entry AS (INSERT INTO auth.access (authenticated_only, permission) VALUES (true, 'read') RETURNING id)
+      INSERT INTO ai.model_access (model_id, access_id) SELECT ${MODEL}, id FROM entry`;
+    const model = aiModelFixture({ id: MODEL, modelId: MODEL, providerId: MODEL, model: MODEL });
+    spies.push(
+      spyOn(aiSettings, "readAiSettingsState").mockImplementation(async () =>
+        aiSettingsFixture({ profiles: [model], assignments: [aiAssignmentFixture("balanced", MODEL)] }),
+      ),
+    );
+  };
+  /** A message in a chat of this person, with the functions that the routes of the Assistant call, in their order. */
+  const sendAsRoute = async (how: "at once" | "into the queue", person: Person, chat: string): Promise<string> => {
+    const content = [{ type: "text" as const, text: "Example request" }];
+    const submission = {
+      assistantChat: true as const,
+      asker: person.authority,
+      conversationId: chat,
+      input: content,
+      userMessage: { role: "user" as const, content },
+      actor: person.authority.actor,
+      toolSource: { kind: "default" as const, appTools: true },
+    };
+    try {
+      if (how === "at once") await submitAiChatTurn(submission);
+      else await enqueueChatMessage(crypto.randomUUID(), await prepareAiChatTurn(submission), content);
+      return "stored";
+    } catch (error) {
+      if (error instanceof AiMessageQueueConflict || error instanceof AiChatGone) return "refused";
+      throw error;
+    }
+  };
+  /** The same as the first message of a new chat. The chat gives its person their agent, before anything is locked. */
+  const beginAsRoute = async (how: "at once" | "into the queue", person: Person): Promise<string> => {
+    let chat: string;
+    try {
+      chat = (await aiConversations.createConversation({ asker: person.authority })).id;
+    } catch (error) {
+      if (error instanceof AiConversationCreationError && ["no_agent", "unavailable"].includes(error.reason)) return "refused";
+      if (error instanceof Error && error.message === err.notFound("Person").message) return "refused";
+      throw error;
+    }
+    return sendAsRoute(how, person, chat);
+  };
+  /** What is there of Anna, who is the only one in these tests with an agent, a chat or a message. */
+  const left = async () => {
+    const [row] = await sql<Record<string, unknown>[]>`SELECT (SELECT count(*)::int FROM ai.agents) AS agents,
+      (SELECT count(*)::int FROM auth.service_accounts WHERE managed_for_type = ${AGENT_RESOURCE_TYPE}) AS accounts,
+      (SELECT count(*)::int FROM ai.conversations WHERE NOT is_main) AS chats,
+      (SELECT count(*)::int FROM ai.messages) + (SELECT count(*)::int FROM ai.queued_messages) AS messages`;
+    return { ...row };
+  };
+  /** The person is gone, and with them their agent, its account, and the chat with everything in it, whoever was first. */
+  const expectGone = async (sent: string) => {
+    expect(["stored", "refused"]).toContain(sent);
+    expect(await left()).toEqual({ agents: 0, accounts: 0, chats: 0, messages: 0 });
+  };
+  const ALL = { agents: 1, accounts: 1, chats: 1, messages: 1 };
+  /** The new chat has given Anna an agent and not committed it yet. Then the other change comes until it waits for that. */
+  const whileAgentIsMade = async (send: () => Promise<string>, change: () => Promise<string>) => {
+    let changed: Promise<string> | undefined;
+    const original = personalAgents.ensureDefaultAgent;
+    const making = spyOn(personalAgents, "ensureDefaultAgent").mockImplementation((params) =>
+      sql.begin(async (tx) => {
+        const agent = await original(params, { db: tx });
+        changed = change();
+        const pid = await pidOf(tx);
+        await until("the other change waits for the new agent", () => waitsFor(pid));
+        return agent;
+      }),
+    );
+    const sent = await send().finally(() => making.mockRestore());
+    return { sent, changed: await changed };
+  };
+  const holdChat = (chat: string) => (holder: SQL) => holder`SELECT 1 FROM ai.conversations WHERE id = ${chat}::uuid FOR UPDATE`;
+
+  for (const how of ["at once", "into the queue"] as const) {
+    for (const fate of ["stays", "gets a new username", "leaves"] as const) {
+      const scene = async () => {
+        await giveModel();
+        const [anna, last] = [await addPerson("anna", { inDirectory: fate !== "leaves" }), await addPerson("last")];
+        if (fate === "gets a new username") directory[0]!.uid = "anna-new";
+        return { anna, last };
+      };
+      const uidAfter = { stays: "anna", "gets a new username": "anna-new", leaves: undefined }[fate];
+
+      test(`somebody without an agent who ${fate} begins a chat with a message ${how}, and the sync comes while they get their agent`, async () => {
+        const { anna } = await scene();
+        const { sent, changed } = await whileAgentIsMade(() => beginAsRoute(how, anna), sync);
+        expect([changed, await uidOf(anna)]).toEqual(["ok", uidAfter]);
+        // After the agent, the sync can reach somebody who leaves before the chat or the message does.
+        if (fate === "leaves") return expectGone(sent);
+        expect(sent).toBe("stored");
+        expect(await left()).toEqual(ALL);
+      });
+
+      test(`somebody who ${fate} sends a message ${how} in their own chat, and the sync comes while it waits for the chat`, async () => {
+        const { anna } = await scene();
+        const { chat } = await ownChatOf(anna);
+        expect(await inLockOrder(holdChat(chat), [() => sendAsRoute(how, anna, chat), sync])).toEqual(["stored", "ok"]);
+        expect(await uidOf(anna)).toBe(uidAfter);
+        if (fate === "leaves") await expectGone("stored");
+        else expect(await left()).toEqual(ALL);
+      });
+
+      test(`somebody without an agent who ${fate} begins a chat with a message ${how} during the sync`, async () => {
+        const { anna, last } = await scene();
+        const running: Promise<string>[] = [];
+        await sql.begin(async (holder) => {
+          await holder`SELECT 1 FROM auth.users WHERE id = ${last.id}::uuid FOR SHARE`;
+          const held = await pidOf(holder);
+          running.push(sync());
+          await until("the sync has Anna and waits at the next account", () => waitsFor(held));
+          let over = false;
+          running.push(beginAsRoute(how, anna).finally(() => (over = true)));
+          // A first agent changes what belongs to the account, so the new chat waits for the sync before it exists.
+          await until("the new chat waits for the account, or is over", async () => {
+            const waiting = await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+              AND query LIKE '%auth.users%' AND ${held}::int <> ALL(pg_blocking_pids(pid)) AND cardinality(pg_blocking_pids(pid)) > 0`;
+            return over || waiting.length > 0;
+          });
+          expect({ over, ...(await left()) }).toEqual({ over: false, agents: 0, accounts: 0, chats: 0, messages: 0 });
+        });
+        const [synced, sent] = await Promise.all(running);
+        expect([synced, await uidOf(anna)]).toEqual(["ok", uidAfter]);
+        expect(sent).toBe(fate === "leaves" ? "refused" : "stored");
+        if (fate === "leaves") await expectGone("refused");
+        else expect(await left()).toEqual(ALL);
+      }, 20_000);
+    }
+
+    /** Somebody with a local account, and an administrator who removes them. */
+    const removal = async () => {
+      await giveModel();
+      const id = await agents.addPerson("Anna Example");
+      const anna = { id, uid: "local-anna", entry: "", authority: await inBrowser(id) };
+      const remove = async () => {
+        const removed = await removeLocal({ id, actor: { userId: id, uid: anna.uid } });
+        return removed.ok ? "ok" : removed.error;
+      };
+      return { anna, remove };
+    };
+    test(`an administrator removes somebody who begins a chat with a message ${how} and gets their agent just now`, async () => {
+      const { anna, remove } = await removal();
+      const { sent, changed } = await whileAgentIsMade(() => beginAsRoute(how, anna), remove);
+      expect([changed, await exists(anna)]).toEqual(["ok", false]);
+      await expectGone(sent);
+    });
+    test(`an administrator removes somebody whose message ${how} waits for their own chat`, async () => {
+      const { anna, remove } = await removal();
+      const { chat } = await ownChatOf(anna);
+      expect(await inLockOrder(holdChat(chat), [() => sendAsRoute(how, anna, chat), remove])).toEqual(["stored", "ok"]);
+      expect(await exists(anna)).toBe(false);
+      await expectGone("stored");
+    });
+    test(`somebody without an agent begins a chat with a message ${how} while an administrator removes them`, async () => {
+      const { anna, remove } = await removal();
+      const holdPerson = (holder: SQL) => holder`SELECT 1 FROM auth.users WHERE id = ${anna.id}::uuid FOR NO KEY UPDATE`;
+      expect(await inLockOrder(holdPerson, [remove, () => beginAsRoute(how, anna)])).toEqual(["ok", "refused"]);
+      expect(await exists(anna)).toBe(false);
+      await expectGone("refused");
+    });
+  }
 
   test("somebody who still stands in the directory is removed while the sync removes somebody with a draft in their chat", async () => {
     // The sync read the directory before this account expired.

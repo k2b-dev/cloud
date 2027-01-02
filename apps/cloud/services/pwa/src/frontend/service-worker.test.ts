@@ -34,9 +34,9 @@ function storage() {
 function worker(options: { assets?: PwaStaticAsset[]; caches?: ReturnType<typeof storage>; limit?: number } = {}) {
   const caches = options.caches ?? storage();
   const listeners = new Map<string, Listener>();
-  let network: (request: Request) => Promise<Response> = async () => immutable();
+  let network: (request: Request | string) => Promise<Response> = async () => immutable();
   let calls = 0;
-  const fetch = (request: Request) => {
+  const fetch = (request: Request | string) => {
     calls++;
     return network(request);
   };
@@ -76,6 +76,7 @@ function worker(options: { assets?: PwaStaticAsset[]; caches?: ReturnType<typeof
       network = next;
     },
     activate: () => run("activate", {}),
+    message: (data: unknown) => run("message", { data }),
     fetch: (url = current, mode = "cors", method = "GET") => run("fetch", { request: { url: new URL(url, origin).href, mode, method } }),
   };
 }
@@ -229,5 +230,59 @@ test("a new document may use its current stylesheet before the worker catalog up
   expect(await (await sw.fetch("/public/global.css?v=new-build"))!.text()).toBe("new stylesheet");
   sw.network(async () => new Response("new stylesheet", { headers: { "Cache-Control": "no-cache" } }));
   expect((await sw.fetch("/public/global.css?v=retired-build"))!.type).toBe("error");
+  expect(sw.caches.entries.size).toBe(0);
+});
+
+const iconPart = (body: string): PwaStaticAsset => {
+  const sha256 = createHash("sha256").update(body).digest("hex");
+  return { url: `/public/fonts/tabler-icons-${sha256}.woff2`, sha256, bytes: Buffer.byteLength(body), type: "font/woff2" };
+};
+
+test("a loaded page lets the worker keep every part of the icon font, so an icon first met offline still appears", async () => {
+  const bodies = ["the most common icons", "arrows", "weather"];
+  const parts = bodies.map(iconPart);
+  const byAddress = new Map(parts.map((part, index) => [origin + part.url, bodies[index]!]));
+  const sw = worker({ assets: [asset(), ...parts] });
+  sw.network(async (request) => immutable(byAddress.get(typeof request === "string" ? request : request.url)));
+  // The page itself showed an icon of the first part.
+  await sw.fetch(parts[0]!.url);
+  await sw.message("keep-icon-font");
+  // Only the two missing parts were asked for, and nothing else of the catalog.
+  expect(sw.calls()).toBe(3);
+  expect([...sw.caches.entries.keys()].sort()).toEqual(parts.map((part) => origin + part.url).sort());
+  sw.network(async () => {
+    throw new Error("offline");
+  });
+  for (const [index, part] of parts.entries()) expect(await (await sw.fetch(part.url))!.text()).toBe(bodies[index]!);
+  // The next page finds everything there.
+  await sw.message("keep-icon-font");
+  expect(sw.calls()).toBe(3);
+});
+
+test("a network that ends while the icon font is kept leaves the parts that arrived, and the next page asks for the rest", async () => {
+  const bodies = ["first part", "second part"];
+  const parts = bodies.map(iconPart);
+  const sw = worker({ assets: parts });
+  const online = async (request: Request | string) =>
+    immutable(bodies[parts.findIndex((part) => origin + part.url === (typeof request === "string" ? request : request.url))]);
+  sw.network(async (request) => {
+    if (sw.calls() > 1) throw new Error("offline");
+    return online(request);
+  });
+  await sw.message("keep-icon-font");
+  expect(sw.caches.entries.size).toBe(1);
+  sw.network(online);
+  await sw.message("keep-icon-font");
+  expect(sw.caches.entries.size).toBe(2);
+  expect(sw.calls()).toBe(3);
+});
+
+test("a part with other bytes than the pinned ones is not kept, and other messages do nothing", async () => {
+  const sw = worker({ assets: [iconPart("the real part")] });
+  sw.network(async () => immutable("planted"));
+  await sw.message("anything else");
+  expect(sw.calls()).toBe(0);
+  await sw.message("keep-icon-font");
+  expect(sw.calls()).toBe(1);
   expect(sw.caches.entries.size).toBe(0);
 });

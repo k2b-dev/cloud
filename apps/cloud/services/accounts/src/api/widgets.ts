@@ -1,6 +1,6 @@
 import type { DashboardWidgetSize, WidgetBlock, WidgetResponse } from "@k2b/cloud/contracts";
 import { hasRole } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, getLocale, getUserBackedActor, getWidgetRequest } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, getWidgetRequest } from "@k2b/cloud/server";
 import { accountsAppService } from "@k2b/cloud/services";
 import { i18n } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
@@ -138,7 +138,8 @@ export const adminQueueWidgetBody = (
 
 /** Admin queue widget — pending account requests and accounts expiring soon; `403` for everyone but admins. */
 export const adminQueueWidgetHandler = async (c: Context<AuthContext>) => {
-  const user = getUserBackedActor(c);
+  // The route also answers somebody who did not sign in.
+  const user = c.get("actor") ? auth.getCaller(c).person : null;
   if (!user || !hasRole(user, "admin")) return c.body(null, 403);
   const { size } = getWidgetRequest(c);
   const summary = await accountsAppService.dashboard.get();

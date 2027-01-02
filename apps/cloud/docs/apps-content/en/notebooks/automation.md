@@ -84,13 +84,33 @@ separate operations. Run `cld --profile work notebooks help` and the command's
 ## Share a notebook with a service account
 
 A manager grants the account access under **Settings → Sharing → Access**.
-Use View for reads and Edit for writes. Accounts of the organization use the same resource
-grants as people; credential scopes can only lower those grants.
+Use View for reads and Edit for writes. The lower of this access and the limit
+of the sign-in counts, so a program that signed in only to read never changes
+anything.
+
+An account sees the notebooks that were shared with it and those that are
+public, in every list, search, backlink, query and capability. Without such
+access it learns neither the title of a notebook nor how many there are.
+
+| Account | What it reaches |
+| --- | --- |
+| Has all your rights | What you reach, with your name |
+| Yours, with rights of its own | What you share with it, up to Edit. You need Manage at the notebook. When you lose Manage, its access stops; when you get Manage back, it goes on |
+| Of a notebook, such as an API key | Its notebook up to Manage, and others that were shared with it up to Edit |
+| Of the organization | What was shared with it, up to Manage |
+
+Only a person, or a program with all their rights, creates, copies or imports a
+notebook and writes in the page discussion.
 
 Managing access requires Manage and an `admin` credential scope. Grant another
-manager before removing the last one (`LAST_MANAGER`, 409). Resource API keys
-stay bound to their notebook; creating one requires a user-backed identity.
+manager before removing the last one (`LAST_MANAGER`, 409). Creating an API key
+of a notebook requires a user-backed identity.
 Revoking the grant removes the access its existing tokens obtained from it.
+
+Activity, versions, comments and decisions about suggestions name the program
+that acted, such as "Anna via Backup script". The name stays after the account
+was deleted.
+
 Use the [HTTP reference](/en/apps/notebooks/api) for access and API-key operations.
 
 Managers can reserve note deletion and permanent locking for admins:
@@ -158,8 +178,13 @@ Compare the annotation's `contentHash` with `note.read` before using its offsets
 
 Create and reply require retry keys. Editing, deleting, and restoring require
 the original author within ten minutes; a root with replies cannot be deleted.
+You and the programs with all your rights count as one author. An account with
+rights of its own is an author of its own.
 Resolve/reopen changes the thread state. Suggestions have their own
 `open`, `accepted`, or `rejected` state. Any writer may reject a suggestion.
+Everyone with Edit can undo an accept or a rejection. The exception is a service
+account that a person gave rights of its own: it can undo only what it accepted
+or rejected itself.
 Accept requires an open thread, an open suggestion, and an unlocked note.
 Agents should propose changes as replies and accept only when the person asks.
 
@@ -223,12 +248,50 @@ The response contains `page`, `items`, and `hasMore`. Each item includes the
 note's public ID and the caller's favorite status. Keep the same filters and
 sort order when requesting the next page.
 
+## Change how the boxes of a notebook look
+
+A notebook keeps one look for each kind of box, such as `recipe` for
+`> [!recipe]`. The look applies to every box of this kind in all notes of the
+notebook. Notes do not show saved looks yet. You can save and read them, and
+every box keeps its default look on the page for now.
+
+- `GET /api/notebooks/{id}/callouts` lists the looks that differ from their
+  default. It needs Read.
+- `PATCH /api/notebooks/{id}/callouts/{kind}` changes the fields that you name
+  and returns the whole look. It needs Edit.
+- `DELETE /api/notebooks/{id}/callouts/{kind}` brings back the default look. It
+  needs Edit.
+
+Upper and lower case name the same kind. This request gives all boxes named
+`recipe` a chef's hat on a gradient:
+
+```json
+{ "icon": "chef-hat", "color": "amber", "colorTo": "#b45309", "angle": 90 }
+```
+
+| Field | Value |
+| --- | --- |
+| `icon` | Name of a Tabler icon without `ti-` |
+| `color` | `zinc`, `red`, `orange`, `amber`, `emerald`, `cyan`, `blue`, `violet`, `rose`, or a color code such as `#b45309` |
+| `colorTo` | Second color of a gradient. `null` removes the gradient |
+| `angle` | Direction of the gradient, a whole number from 0 to 359. 0 points up, 90 to the right |
+| `showName` | Whether a box without a title shows its word |
+
+A gradient needs both `colorTo` and `angle`. A look that equals the default is
+not stored. A notebook holds up to 100 looks, and the next one is refused with
+status 409.
+
+Everyone with Edit can change a look, and it also applies to locked notes. Their
+text does not change. Looks belong to their notebook. A copied note or an
+exported notebook does not include them.
+
 ## Review notebook activity
 
 Cloud administrators can open `/admin/notebooks` to find notebooks with no
 access grants or no changes in the last 30 days. Open a notebook and use
 Back to return to the same search, view, and page. History shows note titles
-only to people who can read that notebook.
+only to people who can read that notebook. A change of how boxes look names the
+kind of box.
 
 `GET /api/notebooks/admin/activity` returns up to 100 notebooks per page
 with counts and access previews. It omits note content. Pass `page` starting

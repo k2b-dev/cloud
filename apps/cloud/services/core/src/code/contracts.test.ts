@@ -368,11 +368,10 @@ test("owner-provider failures return a recoverable Query error", async () => {
   const result = await runCodeQuery(context, async () => {
     throw new CodeOwnerUnavailableError("offline");
   });
-  expect(result.ok).toBe(false);
-  if (!result.ok) {
-    expect(result.error.code).toBe("INTERNAL");
-    expect(result.error.message).toContain("Try again");
-  }
+  expect(result).toMatchObject({
+    ok: false,
+    error: { code: "code_owner_unavailable", status: 503, message: expect.stringContaining("Try again") },
+  });
 });
 
 test("query input errors remain 400 while output contract errors return 500 with data-free diagnostics", async () => {

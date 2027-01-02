@@ -1,10 +1,11 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { getLocale, getTimeZone } from "@k2b/cloud/server";
 import { accountsAppService as accountsService, audit, coreSettings } from "@k2b/cloud/services";
 import { getDefaultGroupScope, groupDisplayName, isAdminUser } from "@k2b/cloud/shared";
 import { Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../config";
+import { expectPerson } from "../shared/actor";
 import AccountsNavigation from "./AccountsNavigation.island";
 import { accountsNavigationItems } from "./accounts-nav";
 import { auditActors, nameAccountTargets } from "./audit/actors";
@@ -38,7 +39,7 @@ export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const timeZone = getTimeZone(c);
   const { t } = accountsMessages.resolve([locale]);
-  const user = expectUserBackedActor(c);
+  const user = expectPerson(c);
   if (!isAdminUser(user)) {
     const query = new URL(c.req.url).search;
     return c.redirect(`/app/accounts/groups${query}`);

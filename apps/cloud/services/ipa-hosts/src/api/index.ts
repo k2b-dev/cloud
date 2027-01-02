@@ -26,24 +26,11 @@ import {
 } from "@/contracts";
 import { ipaHostsService } from "../service";
 
-const toAccountsActor = (actor: AuthContext["Variables"]["user"]) => ({
-  userId: actor.id,
-  uid: actor.uid,
-  roles: actor.roles,
-  provider: actor.provider,
-});
-
-type IpaHostsApiActor = ReturnType<typeof toAccountsActor>;
-
-const getUserBackedActor = (c: Context<AuthContext>) => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
-};
-
-const requireUserBackedApiActor = (c: Context<AuthContext>): Result<IpaHostsApiActor> => {
-  const actor = getUserBackedActor(c);
-  if (!actor) return fail(err.forbidden("IPA Hosts API requires a user-backed admin actor"));
-  return ok(toAccountsActor(actor));
+/** The administrator who acts, as the service writes it into the audit log. Behind the role `admin`, which only a person has. */
+const administratorOf = (c: Context<AuthContext>) => {
+  const { person } = auth.getCaller(c);
+  if (!person) throw new Error("Only a person has the role that opens this route");
+  return { userId: person.id, uid: person.uid, roles: person.roles, provider: person.provider };
 };
 
 const isServiceResult = (value: unknown): value is Result<unknown> => {
@@ -130,9 +117,7 @@ const app = new Hono<AuthContext>()
       const { fqdn } = c.req.valid("param");
       const data = c.req.valid("json");
       if (!hasUpdateFields(data)) return respond(c, fail(err.badInput("Pass at least one host field to update")));
-      const actor = requireUserBackedApiActor(c);
-      if (!actor.ok) return respond(c, actor);
-      return respondMessage(c, ipaHostsService.host.update({ actor: actor.data, fqdn, data }), "Host updated");
+      return respondMessage(c, ipaHostsService.host.update({ actor: administratorOf(c), fqdn, data }), "Host updated");
     },
   )
   .delete(
@@ -151,9 +136,7 @@ const app = new Hono<AuthContext>()
     v("param", FqdnParamSchema),
     async (c) => {
       const { fqdn } = c.req.valid("param");
-      const actor = requireUserBackedApiActor(c);
-      if (!actor.ok) return respond(c, actor);
-      return respondMessage(c, ipaHostsService.host.remove({ actor: actor.data, fqdn }), "Host deleted");
+      return respondMessage(c, ipaHostsService.host.remove({ actor: administratorOf(c), fqdn }), "Host deleted");
     },
   )
   .post(
@@ -174,9 +157,7 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const { fqdn } = c.req.valid("param");
       const { hostgroup } = c.req.valid("json");
-      const actor = requireUserBackedApiActor(c);
-      if (!actor.ok) return respond(c, actor);
-      return respondMessage(c, ipaHostsService.host.addToGroup({ actor: actor.data, fqdn, hostgroup }), "Host added to group");
+      return respondMessage(c, ipaHostsService.host.addToGroup({ actor: administratorOf(c), fqdn, hostgroup }), "Host added to group");
     },
   )
   .delete(
@@ -197,9 +178,11 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const { fqdn } = c.req.valid("param");
       const { hostgroup } = c.req.valid("json");
-      const actor = requireUserBackedApiActor(c);
-      if (!actor.ok) return respond(c, actor);
-      return respondMessage(c, ipaHostsService.host.removeFromGroup({ actor: actor.data, fqdn, hostgroup }), "Host removed from group");
+      return respondMessage(
+        c,
+        ipaHostsService.host.removeFromGroup({ actor: administratorOf(c), fqdn, hostgroup }),
+        "Host removed from group",
+      );
     },
   )
   .delete(
@@ -218,9 +201,11 @@ const app = new Hono<AuthContext>()
     v("param", HostgroupMemberParamSchema),
     async (c) => {
       const { fqdn, hostgroup } = c.req.valid("param");
-      const actor = requireUserBackedApiActor(c);
-      if (!actor.ok) return respond(c, actor);
-      return respondMessage(c, ipaHostsService.host.removeFromGroup({ actor: actor.data, fqdn, hostgroup }), "Host removed from group");
+      return respondMessage(
+        c,
+        ipaHostsService.host.removeFromGroup({ actor: administratorOf(c), fqdn, hostgroup }),
+        "Host removed from group",
+      );
     },
   )
   .get(
@@ -281,9 +266,12 @@ const app = new Hono<AuthContext>()
     v("json", CreateHostgroupSchema),
     async (c) => {
       const { name, description } = c.req.valid("json");
-      const actor = requireUserBackedApiActor(c);
-      if (!actor.ok) return respond(c, actor);
-      return respondMessage(c, ipaHostsService.hostgroup.create({ actor: actor.data, name, description }), "Hostgroup created", 201);
+      return respondMessage(
+        c,
+        ipaHostsService.hostgroup.create({ actor: administratorOf(c), name, description }),
+        "Hostgroup created",
+        201,
+      );
     },
   )
   .patch(
@@ -305,9 +293,7 @@ const app = new Hono<AuthContext>()
       const { cn } = c.req.valid("param");
       const data = c.req.valid("json");
       if (!hasUpdateFields(data)) return respond(c, fail(err.badInput("Pass at least one hostgroup field to update")));
-      const actor = requireUserBackedApiActor(c);
-      if (!actor.ok) return respond(c, actor);
-      return respondMessage(c, ipaHostsService.hostgroup.update({ actor: actor.data, cn, data }), "Hostgroup updated");
+      return respondMessage(c, ipaHostsService.hostgroup.update({ actor: administratorOf(c), cn, data }), "Hostgroup updated");
     },
   )
   .delete(
@@ -326,9 +312,7 @@ const app = new Hono<AuthContext>()
     v("param", HostgroupCnParamSchema),
     async (c) => {
       const { cn } = c.req.valid("param");
-      const actor = requireUserBackedApiActor(c);
-      if (!actor.ok) return respond(c, actor);
-      return respondMessage(c, ipaHostsService.hostgroup.remove({ actor: actor.data, cn }), "Hostgroup deleted");
+      return respondMessage(c, ipaHostsService.hostgroup.remove({ actor: administratorOf(c), cn }), "Hostgroup deleted");
     },
   )
   .get(
@@ -359,9 +343,7 @@ const app = new Hono<AuthContext>()
     v("json", SyncCronUpdateSchema),
     async (c) => {
       const { cron } = c.req.valid("json");
-      const actor = requireUserBackedApiActor(c);
-      if (!actor.ok) return respond(c, actor);
-      return respondMessage(c, ipaHostsService.sync.updateCron({ actor: actor.data, cron }), "Sync schedule updated");
+      return respondMessage(c, ipaHostsService.sync.updateCron({ actor: administratorOf(c), cron }), "Sync schedule updated");
     },
   )
   .post(
@@ -375,10 +357,8 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const actor = requireUserBackedApiActor(c);
-      if (!actor.ok) return respond(c, actor);
       return respond(c, async () => {
-        await ipaHostsService.sync.run({ actor: actor.data });
+        await ipaHostsService.sync.run({ actor: administratorOf(c) });
         return ok({ message: "Sync started" });
       });
     },

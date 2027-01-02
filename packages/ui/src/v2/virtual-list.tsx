@@ -229,18 +229,41 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       }),
     );
   });
+  // a row's deed went below its text or came back (row-deed.ts), also without a new width of the list
+  onMount(() => {
+    const list = root;
+    if (!list) return;
+    // once a frame, however many rows moved their deeds in it
+    let frame = 0;
+    const again = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    list.addEventListener("k2-row-height", again);
+    onCleanup(() => list.removeEventListener("k2-row-height", again));
+  });
   const sizes = useRowHeights(
     () => root,
     () => places().position,
   );
+  // Rows whose deed went below their text (row-deed.ts) stand taller than the slot of their `lines`. From the first of
+  // them on, the list measures each drawn row, as it does for `rowHeight="auto"`.
+  let uneven = false;
+  const taller = ":scope > .k2-virtual-item > .k2-row[data-deed-below]";
   const measure = () => {
+    uneven ||= !!root?.querySelector(taller);
     // an event's own line is its closed height, also while its detail is open; other rows that unfold keep the height of `lines`
     const sample = root?.querySelector<HTMLElement>(
-      automatic() ? ":scope > .k2-virtual-item > .k2-event > .k2-row" : ".k2-virtual-item:not([data-group])",
+      automatic()
+        ? ":scope > .k2-virtual-item > .k2-event > .k2-row"
+        : ".k2-virtual-item:not([data-group], :has(> .k2-row[data-deed-below]))",
     );
     const measured = sample?.getBoundingClientRect().height;
     if (measured) setMeasuredHeight(measured);
-    if (automatic()) return sizes.measure();
+    if (automatic() || uneven) return sizes.measure();
   };
   const windowed = useVirtualRows({
     count: () => entries().length,
@@ -251,7 +274,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     height: (index) => {
       const entry = entries()[index]!;
       if ("group" in entry) return 44;
-      return (automatic() ? sizes.get(entry.key) : undefined) ?? height();
+      return sizes.get(entry.key) ?? height();
     },
     endHeight: () => (continuation()?.hasMore() ? virtualTailHeight(height(), paging.failed()) : 0),
     root: () => root,
@@ -277,8 +300,8 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   );
   // A new window can have the same total height while different rows are open.
   createEffect(() => {
-    if (!automatic()) return;
     shown();
+    if (!automatic() && !uneven) return;
     untrack(sizes.measure);
   });
   const paging = useVirtualPaging({

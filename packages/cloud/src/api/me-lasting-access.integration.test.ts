@@ -87,21 +87,21 @@ suite("personal access requires a confirmed browser sign-in", () => {
     const app = await createTestAppSession(owner.user.id);
     const oauthToken = await oauthUserToken(owner.user.id);
     for (const token of [oauthToken, key.data.token, app.token]) {
-      for (const path of ["/api-keys", "/passkeys/registration/start", "/passkeys/registration/verify"]) {
+      for (const path of ["/service-accounts", "/passkeys/registration/start", "/passkeys/registration/verify"]) {
         await expectCode(await post(path, token, { name: "New key" }), "BROWSER_SIGN_IN_REQUIRED");
       }
     }
-    const response = await post("/api-keys", oauthToken, { name: "Neu" }, "de");
+    const response = await post("/service-accounts", oauthToken, { access: "own", name: "Neu", key: {} }, "de");
     expect(await response.json()).toMatchObject({
       code: "BROWSER_SIGN_IN_REQUIRED",
-      message: "API Keys und Passkeys lassen sich nur im Browser anlegen.",
+      message: "API-Schlüssel und Passkeys lassen sich nur im Browser anlegen.",
     });
   });
 
   test("aged browser sessions fail both the route and the API key store boundary", async () => {
     const owner = await person();
     await age(owner.browserSignIn.sid);
-    const denied = await post("/api-keys", owner.token, { name: "Old session key" }, "de");
+    const denied = await post("/service-accounts", owner.token, { access: "owner", name: "Old session key", key: {} }, "de");
     expect(denied.status).toBe(403);
     expect(await denied.json()).toMatchObject({
       code: "REAUTHENTICATE",
@@ -124,7 +124,7 @@ suite("personal access requires a confirmed browser sign-in", () => {
 
   test("a fresh browser creates a key and a different user's sign-in is refused", async () => {
     const owner = await person();
-    expect((await post("/api-keys", owner.token, { name: "Fresh key" })).status).toBe(201);
+    expect((await post("/service-accounts", owner.token, { access: "owner", name: "Fresh key", key: {} })).status).toBe(201);
     const other = await person();
     const result = await serviceAccountCredentials.createUserApiToken({
       user: owner.user,

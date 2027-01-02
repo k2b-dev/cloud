@@ -18,7 +18,7 @@ import {
 import { withShortIdDb } from "../lib/short-id";
 import { requireDraftAccess, requireMailboxAccess, requireMailboxPermission, requireVisibleMessages } from "./access";
 import { enqueueAttachmentExtractionsForMessage, logAttachmentExtractionEnqueueFailure } from "./attachment-extraction";
-import { actorRefFromRequest, auditActorFromRequest, durableCredentialSnapshot, type MailRequestContext } from "./auth";
+import { actorRefFromRequest, auditActorFromRequest, durableCredentialSnapshot, type MailRequestContext, personOfActor } from "./auth";
 import { sha256Json } from "./canonical";
 import { requireCodeWorkStateEligibility } from "./code-work-state";
 import { commandTargetVisibleTo, commandVisibleTo, conversationCommandKinds } from "./command-authorization";
@@ -183,6 +183,9 @@ const actorDatabaseId = (actor: ActorRef): string | null => {
   if (actor.kind === "workflow") return actor.workflowVersionId;
   return null;
 };
+
+/** The person whose rights a program uses, as the command names them next to the program. */
+const programOfPerson = (actor: ActorRef): string | null => (actor.kind === "user" ? null : personOfActor(actor));
 
 /** Whose commands this actor may repeat: a person and the programs with all their rights share them. */
 export const commandActors = async (actor: ActorRef, db: typeof sql = sql): Promise<StoredActor[]> => {
@@ -856,7 +859,7 @@ const createActorCommandInTransaction = async (params: CreateActorCommandInterna
       ${prepared.kind},
       ${actor.kind},
       ${actorDatabaseId(actor)}::uuid,
-      ${actor.kind === "service_account" ? actor.delegatedUserId : null}::uuid,
+      ${programOfPerson(actor)}::uuid,
       ${prepared.idempotencyKey},
       ${requestHash},
       ${prepared.correlationId},
@@ -1151,7 +1154,7 @@ export const createMaintenanceCommand = async (params: {
           ${input.kind},
           ${actor.kind},
           ${actorDatabaseId(actor)}::uuid,
-          ${actor.kind === "service_account" ? actor.delegatedUserId : null}::uuid,
+          ${programOfPerson(actor)}::uuid,
           ${input.idempotencyKey.trim()},
           ${requestHash},
           ${input.correlationId?.trim() || null},
@@ -1273,7 +1276,7 @@ export const queueSenderVerification = async (params: {
           'verify_sender_identity',
           ${actor.kind},
           ${actorDatabaseId(actor)}::uuid,
-          ${actor.kind === "service_account" ? actor.delegatedUserId : null}::uuid,
+          ${programOfPerson(actor)}::uuid,
           ${`sender-verification:${crypto.randomUUID()}`},
           ${requestHash},
           NULL,

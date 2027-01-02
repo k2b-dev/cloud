@@ -13,6 +13,7 @@ import {
   CloudAiLocalWriteOutputSchema,
 } from "@k2b/cloud/ai/browser";
 import type { CloudCliContext } from "@k2b/cloud/cli";
+import { reportOpenLocalCommands } from "./local-bash-watch.test-fixture";
 import { traceLocalCliTests } from "./local-cli-trace.test-fixture";
 import { createLocalSessionFolder, runLocalTool } from "./local-tools";
 
@@ -42,6 +43,7 @@ if (process.env.ASSISTANT_LOCAL_CLI_CHILD !== "1") {
 } else {
   const diagnostic = traceLocalCliTests("local-tools");
   const test = diagnostic.test;
+  reportOpenLocalCommands();
 
   let root: string;
   let workspace: string;

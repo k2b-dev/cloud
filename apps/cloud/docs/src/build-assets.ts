@@ -1,5 +1,5 @@
 import tailwind from "bun-plugin-tailwind";
-import { cp, mkdir, rm } from "fs/promises";
+import { cp, mkdir, readdir, rm } from "fs/promises";
 import { dirname, join, resolve } from "path";
 import { dropVendorAnyCopiesIn } from "../../../../packages/cloud/scripts/css-vendor-any";
 import { exportApis } from "./api/export";
@@ -42,20 +42,21 @@ export async function buildUiAssets(outdir: string) {
     minify: process.env.NODE_ENV === "production",
   });
   if (!examples.success) throw new AggregateError(examples.logs, "Could not build the PWA previews.");
+  const iconSheet = Bun.resolveSync("@k2b/ui/icons/tabler.css", siteRoot);
   const result = await Bun.build({
-    entrypoints: [
-      join(siteRoot, "src", "ui", "cloud-ui.css"),
-      join(siteRoot, "src", "ui", "cloud-components.css"),
-      Bun.resolveSync("@k2b/ui/icons/tabler.css", siteRoot),
-    ],
+    entrypoints: [join(siteRoot, "src", "ui", "cloud-ui.css"), join(siteRoot, "src", "ui", "cloud-components.css"), iconSheet],
     outdir,
     naming: "[name].[ext]",
+    // Bun writes small files into the stylesheet, which would make every page load the whole icon font with its styles.
+    external: ["./tabler-icons-*.woff2"],
     plugins: [tailwind],
     minify: process.env.NODE_ENV === "production",
   });
   if (!result.success) {
     throw new AggregateError(result.logs, "Could not build the UI showcase stylesheets.");
   }
+  for (const file of await readdir(dirname(iconSheet)))
+    if (/^tabler-icons-.*\.woff2$/.test(file)) await cp(join(dirname(iconSheet), file), join(outdir, file));
   // Apply the same selector cleanup as the applications whose screens run in the examples.
   await dropVendorAnyCopiesIn(outdir);
 }

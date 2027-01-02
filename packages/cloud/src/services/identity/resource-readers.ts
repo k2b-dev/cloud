@@ -5,6 +5,7 @@ import { sql } from "../../runtime/clients";
 import { decodeAccountCategoryEnabled } from "../account-category-policy";
 import { accountLockedSql } from "../account-lock";
 import { ownAccountOfPersonSql } from "../accounts/group-sql";
+import { reservedEmergencyIdentitySql } from "../accounts/identity";
 import { toPgUuidArray } from "../postgres";
 import type { ServiceAccount } from "../service-accounts";
 
@@ -15,7 +16,7 @@ export type ResourceReader = {
   binding: Pick<ServiceAccount, "appId" | "resourceType" | "resourceId"> | null;
 };
 
-type UserRow = { id: string; category_enabled: string | null };
+type UserRow = { id: string; category_enabled: string | null; reserved: boolean };
 type AccountRow = {
   id: string;
   account_access: ServiceAccountAccess;
@@ -38,7 +39,7 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
     FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(accountIds)}::uuid[]) AND status = 'active'
   `;
   const users = await sql<UserRow[]>`
-    SELECT u.id, category.value AS category_enabled FROM auth.users u
+    SELECT u.id, category.value AS category_enabled, ${reservedEmergencyIdentitySql("u")} AS reserved FROM auth.users u
     LEFT JOIN settings.entries category ON category.key = 'user.category.' ||
       CASE WHEN u.provider = 'ipa' THEN 'freeipa' WHEN u.profile = 'guest' THEN 'guest' ELSE 'login' END || '.enabled'
     WHERE u.id = ANY(${toPgUuidArray([...userIds, ...accounts.flatMap((account) => (account.owned_by_user_id ? [account.owned_by_user_id] : []))])}::uuid[])
@@ -47,9 +48,13 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
   `;
   const enabled = new Map<string | null, boolean>();
   const allowedUsers = new Set<string>();
+  // The emergency administrator signs in only in the browser, so an account of theirs never acts.
+  const allowedOwners = new Set<string>();
   for (const user of users) {
     if (!enabled.has(user.category_enabled)) enabled.set(user.category_enabled, await decodeAccountCategoryEnabled(user.category_enabled));
-    if (enabled.get(user.category_enabled)) allowedUsers.add(user.id);
+    if (!enabled.get(user.category_enabled)) continue;
+    allowedUsers.add(user.id);
+    if (!user.reserved) allowedOwners.add(user.id);
   }
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   return input.flatMap((principal): ResourceReader[] => {
@@ -60,7 +65,7 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
     const account = accountsById.get(principal.serviceAccountId.toLowerCase());
     if (!account) return [];
     if (account.account_access === "owner")
-      return account.owned_by_user_id && allowedUsers.has(account.owned_by_user_id)
+      return account.owned_by_user_id && allowedOwners.has(account.owned_by_user_id)
         ? [
             {
               principal,
@@ -70,7 +75,7 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
           ]
         : [];
     // With rights of its own it still reads nothing while the person who owns it may not sign in.
-    if (account.owned_by_user_id && !allowedUsers.has(account.owned_by_user_id)) return [];
+    if (account.owned_by_user_id && !allowedOwners.has(account.owned_by_user_id)) return [];
     return [
       {
         principal,

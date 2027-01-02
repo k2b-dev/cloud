@@ -46,7 +46,7 @@ have.
 | `list <skill>` | Show direct grants, names, account kinds, and access IDs |
 | `grant <skill> --service-account <name-or-uuid> --permission read` | Add a direct grant |
 | `set <skill> --service-account <name-or-uuid> --permission write` | Create or update a direct grant |
-| `set <skill> --access-id <grant-id> --permission read` | Update one grant |
+| `set <skill> --access-id <grant-id> --permission read` | Change the level of one grant |
 | `revoke <skill> --access-id <grant-id> --yes` | Remove one grant |
 | `revoke <skill> --service-account <name-or-uuid> --yes` | Remove a recipient's direct grant |
 | `search-principals <query> [--kind user,group,service_account]` | Search the directory for recipients |
@@ -58,11 +58,19 @@ accounts accept UUIDs or exact names. Ambiguous names fail before a write.
 Name lookup and principal search require directory access. A userless actor
 uses recipient UUIDs; the CLI does not grant it directory access.
 
+A Skill can be shared with a person's own service account, and only this person
+can add it. `(paused)` in `list` (`atRest: true` in JSON) means that its grant
+gives nothing now, because the person no longer manages the Skill through the
+same entry. If they manage it another way, `grant` or `set` by this person makes
+the grant count again, also `set --access-id`. `set --access-id` by anybody else
+changes only the level, and the grant stays paused.
+
 Service accounts of the organization can read Skills granted to them.
 Skill access commands and other Skill writes require a user-backed caller
 with Core access, even when a machine account has an `admin` grant and scope.
-Resource-bound credentials cannot use shared Skills. They can read the
-Skills of apps they may enter, with a Skill grant. Service accounts of kind
+The account of an object uses a shared Skill with `write` at most. The account with
+which an app itself signs in only reads the Skills of apps it may enter, and nothing can
+be shared with it. Service accounts of kind
 `user_delegated` or `resource_bound` cannot replace the last eligible manager.
 Public grants are rejected. Grant changes require `admin` permission.
 

@@ -6,6 +6,7 @@ Minimal SSR + islands framework for SolidJS on Bun, developed in the
 ## Overview
 
 This library renders Solid components on the server and renders only interactive islands again on the client.
+The browser scripts start in Safari 15.4 and later; the look is only tested in current browsers.
 
 It uses file conventions:
 
@@ -25,17 +26,27 @@ are never evaluated, so pages work under a Content Security Policy without
 that strips them (for example mod_pagespeed `remove_comments`) leaves every
 island without props: it shows its error fallback, and the browser console
 reports `[@k2b/ssr] Island props comment missing (<!--ssr-props:…-->): does a
-proxy or optimizer strip HTML comments from the page?`. Two consequences of
+proxy or optimizer strip HTML comments from the page?`. Three consequences of
 re-rendering follow:
 
-- state that exists only in the server HTML inside an island, such as a scroll
-  position, is replaced on mount. Focus and typed text are kept: an element
+- state that exists only in the server HTML inside an island is replaced on
+  mount, such as the scroll position of an area without
+  `data-scroll-preserve`. Focus and typed text are kept: an element
   focused before the island mounted passes its focus to the element at the
   same place in the new markup, which hears the focus like any other, and typed
   text moves to the same field (see below). Nothing scrolls for it: the page
   and every scroll area around that element stay where the person scrolled
   them, inside the island and around it. Only if one of them cannot, the
-  element is scrolled into view, unless it did not take the focus;
+  element is scrolled into view, unless it did not take the focus. The areas
+  around the element that the address names (`#quiet-hours`) stay where they
+  are too, so a link to a place holds when the island starts after the page
+  has loaded;
+- the page, the scroll areas around an island and the areas with
+  `data-scroll-preserve` inside it stay where the person scrolled them, also
+  when nothing has the focus. Where the first visible content stands outside
+  the island, that content keeps its place, also when the island above it
+  changes its height. A component that scrolls by itself in an effect of its
+  mount has the last word;
 - server and client must render the same markup from the same props, or the
   page shifts when the island mounts.
 

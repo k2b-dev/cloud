@@ -171,7 +171,6 @@ export const renderNotePdf = async (
     noteId: string;
     userId: string | null;
     serviceAccountId: string | null;
-    boundNotebookId: string | null;
     bypassAccess?: boolean;
     title: string;
   },

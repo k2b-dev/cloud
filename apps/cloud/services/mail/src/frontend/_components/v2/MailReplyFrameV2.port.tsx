@@ -1,5 +1,5 @@
 import { Button, Menu, type MenuEntry, SegmentedControl } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { MailReplyFrame, MailReplyFrameChoice, MailReplyFrameParts } from "../mail-reply-frame";
 import { MailComposeSendV2 } from "./MailComposeFrameV2";
 import type { MailV2Text } from "./mail-v2-messages";
@@ -27,6 +27,9 @@ export function MailReplyFrameV2(props: {
     const stream = place.closest(".mail-rp")?.querySelector(".mail-stream");
     const modes = place.closest("[data-mail-reply-box-frame]")?.querySelector("[data-mail-method]");
     if (modes) {
+      // The recipients stand beside the modes from the first frame on. Waiting for the observer would show them elsewhere.
+      const beside = modes.getBoundingClientRect().width;
+      if (beside) place.style.setProperty("--mail-modes", `${beside}px`);
       let layout = 0;
       const observer = new ResizeObserver(([change]) => {
         if (!change || !change.contentRect.width) return;
@@ -342,6 +345,21 @@ export function MailReplyFrameV2(props: {
           </Show>
         </div>
       </footer>
+    </div>
+  );
+}
+
+/** The reply on a phone before its editor stands: to whom it goes, and the plain field of the first words. */
+export function MailReplyFirstWords(props: { text: MailV2Text; to: string; copies: number; children: JSX.Element }) {
+  return (
+    <div class="mail-write mail-first-words" data-port="mail-reply">
+      <div class="mail-destination">
+        <span class="mail-target">
+          {props.text.to} <strong>{props.to || "…"}</strong>
+          {props.copies ? ` +${props.copies}` : ""}
+        </span>
+      </div>
+      {props.children}
     </div>
   );
 }

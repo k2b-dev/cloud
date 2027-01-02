@@ -52,7 +52,8 @@ everything the person may do. `key.state` says whether the key works, and `key` 
   the drafts, and nobody gets a message. Tell the person before you run one of the two.
 
 `cld` creates neither an account nor a key, because both need a sign-in that was just confirmed in the browser. The page
-`/me/security?view=keys` on this Cloud creates an account together with its key, and `list` prints its full address.
+`/me/service-accounts` on this Cloud creates an account with or without a key and gives an existing account a new key.
+`list` prints its full address.
 
 When `status` is `disabled`, an administrator disabled the account, and only an administrator can enable it again. The
 person can still delete it. All three commands need the person's own sign-in: an API key cannot run them.

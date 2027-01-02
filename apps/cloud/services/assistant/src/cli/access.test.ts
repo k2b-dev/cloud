@@ -121,7 +121,7 @@ test(`Skill UUID grants work without directory access; names preserve directory 
 });
 test(`Skill refuses ambiguous names before granting`, async () => {
   const run = session("grant", { directory: "ambiguous", flags: { "service-account": "Build agent", permission: "read" } });
-  await expect(assistant.run(run.ctx)).rejects.toThrow("ambiguous");
+  await expect(assistant.run(run.ctx)).rejects.toThrow('Several service accounts are called "Build agent"');
   expect(run.requests.some((r) => r.method !== "GET")).toBe(false);
 });
 test(`Skill supports authenticated grants and idempotent set using public access IDs`, async () => {

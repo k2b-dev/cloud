@@ -103,9 +103,13 @@ Reject is idempotent, changes only the chosen suggestion to `rejected`, and
 leaves text and thread state unchanged. `--undo` reopens a rejected suggestion.
 Accepted suggestions must be undone before changing their rejection state.
 Resolve/reopen change only thread state; accepted threads require undo.
+Everyone with Edit can undo an accept or a rejection. The exception is a service
+account that a person gave rights of its own: it can undo only what it accepted
+or rejected itself.
 
 Only the author can `edit`, `delete`, or `restore` a root or reply, within ten
-minutes. These commands accept `--reply <id>`; a root with live replies cannot
+minutes. A person and the programs with all their rights are one author; an
+account with rights of its own is an author of its own. These commands accept `--reply <id>`; a root with live replies cannot
 be deleted. `edit --suggestion` replaces a suggestion,
 `edit --remove-suggestion` removes it; omission preserves it. A suggestion
 being accepted or already accepted cannot be changed or deleted before undo.
@@ -149,6 +153,7 @@ with `note.read` when combining those results. Pagination cursors are opaque.
 ```
 
 `Person` is `{ kind: "user" | "service_account", id: uuid, name, avatarHash? }`;
+`name` also says which program acted, such as "Anna via Backup script".
 `avatarHash` is a string or null when present. `stateBy` and
 `suggestionStateBy` are a Person or null. Times are ISO strings or null for
 unset change/edit times. `suggestionState` is `open|accepted|rejected` or null

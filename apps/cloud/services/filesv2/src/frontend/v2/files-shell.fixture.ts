@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { createComponent, type JSX } from "solid-js";
 import { pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 
@@ -81,7 +82,7 @@ const buildStyles = async (): Promise<{ css: string; fonts: string }> => {
     css: `${await sheet("app.css")}${await sheet("global.css")}${await Bun.file(resolve(ui, "src/v2/v2.css")).text()}`,
     fonts:
       (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
-      (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://files.test/$1"),
+      iconSheet("https://files.test/"),
   };
 };
 

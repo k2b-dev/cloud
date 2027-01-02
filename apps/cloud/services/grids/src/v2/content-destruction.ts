@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { lockAccessMutationAuthority, userFromActor } from "@k2b/cloud/server";
+import { lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
@@ -8,7 +8,7 @@ import { app } from "../config";
 import { AUDIT_EVENT_METADATA_SQL, AuditEventMetadataSchema } from "../engine/audit-event";
 import { auditImageInventory } from "../engine/audit-images";
 import { GRIDS_QUERY_BYTES, GridsDbError } from "../engine/store";
-import { type BaseCaller, requireBase } from "./access";
+import { type BaseCaller, confirmedByOf, requireBase } from "./access";
 import { eraseConfirmedAuditImages } from "./audit-erasure";
 import { checkDestructionClaim, type DestructionClaim, type DestructionTarget } from "./destruction-contracts";
 import {
@@ -18,7 +18,7 @@ import {
   reconcileAuditDestruction,
   resetUnstartedContent,
 } from "./destruction-state";
-import { actorIdOf } from "./people";
+import { actorIdOf, personIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS, generationIn, PlatformHost } from "./platform-store";
 import type { ContentObject } from "./trash-contracts";
 
@@ -182,7 +182,7 @@ async function destroyCopy(
       { state: string; archived_through: number; archive_complete: boolean }[]
     >`SELECT state,archived_through,archive_complete
       FROM grids.content_destructions WHERE base_id=${baseId}::uuid AND job_id=${target.jobId}::uuid
-        AND generation=${generation} AND selection=${value}::text::jsonb AND created_by=${actorIdOf(caller.actor)}`;
+        AND generation=${generation} AND selection=${value}::text::jsonb AND created_by=${confirmedByOf(caller)}`;
     if (intent?.state === "destroyed") return ok(true);
     if (intent?.state === "cancelled") {
       await tx`UPDATE grids.content_destructions SET state='pending',resolved_by=NULL,updated_at=clock_timestamp()
@@ -206,14 +206,14 @@ async function destroyCopy(
     if (!retained.ok) return retained;
     if (!intent) {
       const inserted = await tx`INSERT INTO grids.content_destructions(base_id,job_id,generation,selection,state,created_by)
-        VALUES(${baseId}::uuid,${target.jobId}::uuid,${generation},${value}::text::jsonb,'pending',${actorIdOf(caller.actor)})
+        VALUES(${baseId}::uuid,${target.jobId}::uuid,${generation},${value}::text::jsonb,'pending',${confirmedByOf(caller)})
         ON CONFLICT DO NOTHING RETURNING job_id`;
       if (!inserted.length) return changed();
       await audit.record(
         {
           action: "grids.content_destruction.confirm",
           outcome: "allowed",
-          actor: { userId: userFromActor(caller.actor)?.id },
+          actor: { userId: personIdOf(caller) },
           target: { type: "grids_v2_base", id: baseId },
           metadata: { jobId: target.jobId, kind: "copy", actor: actorIdOf(caller.actor) },
         },
@@ -276,7 +276,7 @@ async function destroyCopy(
       if (base.generation !== generation) return changed();
       const allowed = await checkDestructionClaim(tx, baseId, claim);
       if (!allowed.ok) return allowed;
-      const state = await copyDestructionState(tx, baseId, target, generation, actorIdOf(caller.actor));
+      const state = await copyDestructionState(tx, baseId, target, generation, confirmedByOf(caller));
       if (state !== "unknown") return changed();
       if (await storage.absent(target.object, signal)) {
         await storage.remove(target.object, { backup: false, signal });
@@ -352,7 +352,7 @@ async function completeCopy(tx: SQL, baseId: string, target: CopyTarget, caller:
     {
       action: "grids.content_destruction.copy",
       outcome: "allowed",
-      actor: { userId: userFromActor(caller.actor)?.id },
+      actor: { userId: personIdOf(caller) },
       target: { type: "grids_v2_base", id: baseId },
       metadata: { jobId: target.jobId, actor: actorIdOf(caller.actor), metadataPreserved: true },
     },
@@ -377,7 +377,7 @@ export async function destroyContentTarget(
     const reconciled = await reconcileAuditDestruction(baseId, input.jobId, caller, {
       generation,
       selection: target.selection,
-      confirmedBy: actorIdOf(caller.actor),
+      confirmedBy: confirmedByOf(caller),
       claim,
     });
     if (!reconciled.ok && reconciled.error.status >= 500) return reconciled;
@@ -385,7 +385,7 @@ export async function destroyContentTarget(
       if (base.generation !== generation) return changed();
       const admitted = await checkDestructionClaim(tx, baseId, claim);
       if (!admitted.ok) return admitted;
-      const state = await auditDestructionState(tx, baseId, input, actorIdOf(caller.actor));
+      const state = await auditDestructionState(tx, baseId, input, confirmedByOf(caller));
       if (state === "superseded")
         return fail({
           code: "DESTRUCTION_SUPERSEDED",

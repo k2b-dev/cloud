@@ -48,6 +48,7 @@ const show = (locale: string, body: (close: () => void) => JSX.Element) => {
 const sending = (send: () => Promise<void>, close: () => void) => {
   const [busy, setBusy] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
+  const [reason, setReason] = createSignal("");
   const run = async () => {
     if (busy()) return;
     setBusy(true);
@@ -55,13 +56,14 @@ const sending = (send: () => Promise<void>, close: () => void) => {
     try {
       await send();
       close();
-    } catch {
+    } catch (error) {
+      setReason(error instanceof Error ? error.message : "");
       setFailed(true);
     } finally {
       setBusy(false);
     }
   };
-  return { busy, failed, run };
+  return { busy, failed, reason, run };
 };
 
 const reasons: readonly {
@@ -233,7 +235,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
             <Input multiline rows={8} value={draft()} onInput={setDraft} />
           </Field>
           <Show when={step.failed()}>
-            <Notice tone="bad">{t.retryFailed}</Notice>
+            <Notice tone="bad">{step.reason() || t.retryFailed}</Notice>
           </Show>
         </Dialog>
       );

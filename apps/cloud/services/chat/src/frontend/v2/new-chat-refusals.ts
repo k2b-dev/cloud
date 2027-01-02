@@ -1,4 +1,4 @@
-import { chatMessages } from "../../messages";
+import { says as saidBy } from "../channel-refusal";
 import { ChatRequestError } from "../chat-store";
 import type { newChatMessages } from "./new-chat-messages";
 
@@ -13,25 +13,15 @@ export type Refusal = {
   about?: string;
   words?: string;
   signedOut?: boolean;
-  /** Who can find a channel is no longer what this dialog loaded. */
-  stale?: boolean;
 };
 
-const catalogs = [chatMessages.resolve(["en"]).t, chatMessages.resolve(["de"]).t];
-type Said = {
-  [Key in keyof (typeof catalogs)[number]]: (typeof catalogs)[number][Key] extends string ? Key : never;
-}[keyof (typeof catalogs)[number]];
-
-/**
- * The words for a failed "New chat". The server names the reason of a refused entry only in its sentence, without a
- * code of its own, so the sentence is compared with the catalog the server took it from.
- */
+/** The words for a failed "New chat". */
 export const refusalOf = (error: unknown, kind: NewChatKind, words: Words): Refusal => {
   if (!(error instanceof ChatRequestError)) return { words: words.uncertain({ kind }) };
   if (error.status === 503) return { words: words.unavailable({ kind }) };
   // the server never said what became of the request
   if (error.status < 400 || error.status >= 500) return { words: words.uncertain({ kind }) };
-  const says = (key: Said) => catalogs.some((catalog) => catalog[key] === error.message);
+  const says = (key: Parameters<typeof saidBy>[1]) => saidBy(error, key);
   const channel = kind === "channel";
   if (error.status === 400) {
     if (says("memberUnavailable")) return { people: words.memberGone, words: words.takeOutAccount };
@@ -44,7 +34,7 @@ export const refusalOf = (error: unknown, kind: NewChatKind, words: Words): Refu
       return { ...(channel ? { audience: words.audienceGone } : { people: words.groupGone }), words: words.takeOutGroup({ kind }) };
     if (says("groupTooLarge")) return { people: words.groupTooLarge, words: words.useChannel };
     if (says("participantLimit")) return { people: words.tooMany, words: words.fewerMembers };
-    if (says("authenticatedDiscoveryDisabled")) return { audience: words.everyoneOff, words: words.chooseGroups, stale: true };
+    if (says("authenticatedDiscoveryDisabled")) return { audience: words.everyoneOff, words: words.chooseGroups };
     if (says("channelNameRequired")) return { name: words.nameMissing, words: words.fillIn({ kind }) };
     if (says("channelPurposeRequired")) return { about: words.aboutMissing, words: words.fillIn({ kind }) };
     if (says("personalAccountRequired")) return { words: words.personalAccount };

@@ -10,7 +10,7 @@ import type { OpenAiApiAccess } from "./assistant-prefs-tabs.port";
 // it reads, Chat's switch applies at once and turns back on a failure, Approvals revoke in place, API access shows only
 // while the operator offers it.
 const bootstrap = createDomTestHarness();
-const { default: AssistantPrefsV2 } = await import("./AssistantPrefsV2");
+const { default: AssistantPrefsV2 } = await import("./AssistantPrefsV2.port");
 const { LocaleProvider, toast } = await import("@k2b/ui");
 const { assistantApi } = await import("../../api/client");
 bootstrap.cleanup();
@@ -379,7 +379,9 @@ test("API access shows only while the operator offers the OpenAI-compatible API"
   await waitFor(() => shown.text().includes("https://cloud.example/api/ai/openai/v1"));
   expect(tabs()).toContain("API access");
   expect(shown.text()).toContain("flash");
-  expect(shown.root.querySelector('a[href="/me/security"]')).not.toBeNull();
+  expect(shown.text()).toContain("From one of your service accounts");
+  expect(shown.text()).toContain("Any other service account first needs permission to use your AI models.");
+  expect(shown.root.querySelector('a[href^="/me/"]')).toBeNull();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 
   const hidden = mount({ tab: "api-access", access: null });

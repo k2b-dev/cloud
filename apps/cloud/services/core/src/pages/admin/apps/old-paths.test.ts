@@ -1,4 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
+import { prepareNoTransformRouterTest } from "../../../../../../../../scripts/fixtures/no-transform";
+
+prepareNoTransformRouterTest();
 
 // Moved admin pages keep their addresses: App credentials moved into each app's keys, the app bar into Apps, and
 // `/admin` opens the operations overview or Apps.
@@ -16,8 +19,6 @@ if (process.env.CORE_OLD_PATHS_CHILD !== "1") {
 } else {
   const { auth, middleware } = await import("@k2b/cloud/server");
   const { Hono } = await import("hono");
-  const { prepareNoTransformRouterTest } = await import("../../../../../../../../scripts/fixtures/no-transform");
-  prepareNoTransformRouterTest();
   spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
   const { createPagesRouter } = await import("../../create");
   const pages = new Hono().use("*", middleware.runtime()).use("*", middleware.settings()).route("/", createPagesRouter());

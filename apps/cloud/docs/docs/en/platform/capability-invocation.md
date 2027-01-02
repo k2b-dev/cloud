@@ -671,9 +671,19 @@ reservations independently. Keep receipts for their domain recovery period.
 
 References require the same caller and credential scope, an unchanged live
 operation schema and current provider access. Possessing a reference alone
-cannot invoke a different operation. Interactive and service-account authority
-use this transport directly. Verified Code runs also use it through run-bound
-FileRefs as described below. Other mandate-backed background invocations of
+cannot invoke a different operation.
+
+A personal key and the browser of its person are different callers here, and so
+are two keys. To go on with a write in another sign-in of the same person, send
+the Action again with the same idempotency key. Core answers with the stored
+result and a new reference for that sign-in. The reservation and its expiry stay
+the same, and the first reference keeps working only in the first sign-in. The
+application still checks on every transfer whether that sign-in may go on with
+the reservation. See
+[Retry an Action safely](/en/docs/platform/capabilities#retry-an-action-safely).
+
+Interactive and service-account authority use this transport directly. Verified
+Code runs also use it through run-bound FileRefs as described below. Other mandate-backed background invocations of
 streaming operations fail before execution. Existing operations without streams
 retain their contracts.
 

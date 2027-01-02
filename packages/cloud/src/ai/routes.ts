@@ -13,6 +13,7 @@ import {
   type ApiErrorResponse,
   type AuthContext,
   auth,
+  contentDisposition,
   err,
   fail,
   getLocale,
@@ -62,6 +63,7 @@ import { aiUploadFileName, normalizeAiUploadMediaType } from "./file-media-type"
 import { AI_FILES_MAX_FILE_BYTES_DEFAULT, aiFileStore, decodeAiFileContent, guessAiMediaType, normalizeAiFilePath } from "./files-store";
 import { createAiFormRoutes } from "./form-routes";
 import { AiFormConflict } from "./forms";
+import { aiGatewayRoutes } from "./gateway-routes";
 import {
   AiCompactionInputSchema,
   AiCreateConversationInputSchema,
@@ -92,6 +94,7 @@ import {
   formerMessageClient,
   messageDraftRefusal,
   readsDraftSeparately,
+  refuse,
   refuseProgram,
 } from "./message-draft-routes";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
@@ -132,11 +135,13 @@ import {
 import type { AiResourceContext } from "./projects-authorization";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
 import { publicAiToolInput } from "./public-tool-input";
+import { AiQuotaError } from "./quotas";
 import { aiQuoteModelText } from "./quote-markers";
 import { AiQuoteError, type AiQuoteErrorReason, resolveAiQuotes } from "./quote-sources";
 import { AiRecentResourceSchema, listAiRecentResources } from "./recent-resources";
 import { RECENT_SENT_REF_LIMIT } from "./recent-sent-refs";
 import { aiRecordingRoutes } from "./recording-routes";
+import { aiRefusalMessages } from "./refusal-messages";
 import { type AiChatRequestContext, resolveAiChatRequestContext as resolveContext } from "./request-context";
 import { isConversationResourceCursor } from "./resource-refs";
 import {
@@ -163,6 +168,7 @@ import {
   AiMainChatKept,
   aiConversations,
   claimAiToolCheck,
+  isNewestAiMessage,
   readAiToolCheck,
   settleAiToolCheck,
 } from "./store";
@@ -172,6 +178,7 @@ import { aiToolAudit } from "./tool-audit";
 import { aiToolPromptHints } from "./tools";
 import { AI_TURN_WRITE_FORBIDDEN, isLocalStepOfOthers, mayWriteIntoAiTurn } from "./turn-writer";
 import type { AiChatAsker, AiConversation, AiConversationDraft, AiDraftContentPart, AiMessageFeedback, AiTurn } from "./types";
+import { isAiSettingsError } from "./validate";
 import { isAiViewFile } from "./view-block";
 import { nameViewReferences } from "./view-names";
 import { aiWakeupRoutes } from "./wakeup-routes";
@@ -272,6 +279,16 @@ const AiUserPrefsInputSchema = z.object({
 const resourceContext = (c: Context<AuthContext>): AiResourceContext => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
 
 const notFound = (c: Context<AuthContext>) => respond(c, fail(err.notFound("Conversation")));
+const refusalText = (c: Context<AuthContext>) => aiRefusalMessages.resolve([getLocale(c)]).t;
+/** What stopped "Try again", in the person's words: the chat shows it where they pressed the button. */
+const retryFailure = (c: Context<AuthContext>, error: unknown): unknown => {
+  const reason = aiChatMessages(getLocale(c)).turnErrorReason;
+  if (error instanceof AiQuotaError && error.code === "quota_exhausted") return new AiQuotaError(error.code, reason({ code: error.code }));
+  // Only the refusals about images name `modelId`; they already come in the language of the request.
+  if (!isAiSettingsError(error) || error.aiError.fields?.modelId) return error;
+  const message = reason({ code: "not_allowed" });
+  return Object.assign(new Error(message), { aiError: { ...error.aiError, message } });
+};
 const fileNotFound = (c: Context<AuthContext>) => respond(c, fail(err.notFound("File")));
 
 const publicConversation = (conversation: AiConversation): AiConversation => ({ ...conversation, id: conversation.shortId });
@@ -382,14 +399,17 @@ const publicPendingAction = (
   turnId: string,
 ) => ({ ...action, args: publicAiToolInput(action.name, action.args), conversationId, turnId });
 
+/** Ends the answer that waits for the person, unless the chat has gone on since the newest message that the retry names. */
 const prepareConversationForMessageRetry = async (
   conversationId: string,
   asker: AiChatAsker,
   actor: RequestActor,
-): Promise<"ready" | "busy"> => {
+  newestSeenMessageId?: string,
+): Promise<"ready" | "busy" | "changed"> => {
   const active = await aiConversations.getActiveTurn({ conversationId });
   if (!active) return "ready";
   if (active.turn.status !== "waiting_for_action") return "busy";
+  if (newestSeenMessageId && !(await isNewestAiMessage(conversationId, newestSeenMessageId))) return "changed";
   await abortAiTurn({ conversationId, turnId: active.turn.id, asker, actor, reason: "retry" });
   return (await aiConversations.getActiveTurn({ conversationId })) ? "busy" : "ready";
 };
@@ -494,6 +514,7 @@ export const aiRoutes = (() => {
       .route("/agents", agentRoutes)
       .route("/", aiMemoryRoutes)
       .route("/places", placeAssistantRoutes)
+      .route("/gateway", aiGatewayRoutes)
       .route("/conversations", aiMapRoutes)
       .route("/conversations", aiMessageDraftRoutes)
       .route("/conversations", aiMessageDraftFileRoutes)
@@ -1241,6 +1262,8 @@ export const aiRoutes = (() => {
         const conversation = await loadUsableConversation(c, ctx);
         if (conversation instanceof Response) return conversation;
         if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
+        // A page from before every person had a draft of their own moves the message into the draft this way. It would be gone.
+        if (c.req.query("for") !== undefined) return refuse(c, 409, "client_outdated", messageDraftMessages(getLocale(c)).pageOutdated);
         const removed = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
           updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "cancel", tx),
         );
@@ -1428,22 +1451,27 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/messages/:messageId/retry", v("json", AiMessageRetryInputSchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
+        const texts = aiChatMessages(getLocale(c));
+        const chatGone = () => respond(c, fail({ ...err.notFound("Conversation"), message: texts.streamNotFound }));
         const conversation = await loadUsableConversation(c, ctx);
-        if (conversation instanceof Response) return conversation;
+        if (conversation instanceof Response) return conversation.status === 404 ? chatGone() : conversation;
         const messageId = c.req.param("messageId") ?? "";
 
         const messages = await aiConversations.listMessages({ conversationId: conversation.id });
+        const body = c.req.valid("json");
+        const newestSeen = messages.find((m) => m.shortId === body.newestMessageId);
+        const chatChanged = () => respond(c, fail({ ...err.conflict(refusalText(c).chatChanged), code: "chat_changed" }));
+        if (body.newestMessageId && !(newestSeen && (await isNewestAiMessage(conversation.id, newestSeen.id)))) return chatChanged();
         const target = messages.find((m) => m.shortId === messageId);
         if (!target || target.kind !== "message" || target.message.role !== "user") {
-          return respond(c, fail(err.badInput("Retry requires a user message.")));
+          return respond(c, fail(err.badInput(refusalText(c).messageGone)));
         }
         if (target.compactedAt) {
-          return respond(c, fail(err.badInput("This message was compacted out of the model context and cannot be retried.")));
+          return respond(c, fail(err.badInput(refusalText(c).messageGone)));
         }
         // A form's answer already ran its Action. Sent again as text, it could make the assistant repeat that.
         if (target.meta?.form) return respond(c, fail(err.conflict("A form is answered once. Send a new message instead.")));
 
-        const body = c.req.valid("json");
         // The quotes of the message stay as the server checked them; edited text from the client never carries any.
         const quotes = target.meta?.quotes ?? [];
         const edited = body.content?.length ? aiTurnInputToContent({ content: body.content }) : null;
@@ -1469,9 +1497,9 @@ export const aiRoutes = (() => {
 
         try {
           const model = await selectAssistantAiModel(c.get("accessSubject"), body.model, ctx.modelPolicy);
-          if ((await prepareConversationForMessageRetry(conversation.id, ctx.authority, ctx.actor)) === "busy") {
-            return respond(c, fail(err.conflict("Stop the active response before trying a message again.")));
-          }
+          const ready = await prepareConversationForMessageRetry(conversation.id, ctx.authority, ctx.actor, newestSeen?.id);
+          if (ready === "changed") return chatChanged();
+          if (ready === "busy") return respond(c, fail(err.conflict(texts.retryWhileAnswering)));
           const result = await submitAiChatTurn({
             asker: ctx.authority,
             assistantChat: true,
@@ -1498,6 +1526,7 @@ export const aiRoutes = (() => {
             toolSource: { kind: "default", appTools: true },
             toolApprovalContext: ctx.toolApprovalContext,
             truncateFromSeq: target.seq,
+            newestSeenMessageId: newestSeen?.id,
             ...(quotes.length ? { quotes } : {}),
             fileSnapshot: originalRunConfig?.kind !== "compact" ? originalRunConfig?.files : undefined,
             retrySourceTurnId: target.loopId ?? undefined,
@@ -1531,9 +1560,23 @@ export const aiRoutes = (() => {
             201,
           );
         } catch (error) {
-          if (error instanceof AiMessageQueueConflict)
-            return respond(c, fail({ ...err.conflict(error.message), ...(error.code ? { code: error.code } : {}) }));
-          return toAiErrorResponse(c, error);
+          // The person lost the chat in the meantime.
+          if (error instanceof AiChatGone) return chatGone();
+          if (error instanceof AiMessageQueueConflict) {
+            if (error.code === "chat_changed") return chatChanged();
+            // The chat shows this where the person pressed "Try again".
+            const text =
+              error.code === "queue_waiting"
+                ? refusalText(c).queueWaiting
+                : error.code === "queue_held"
+                  ? refusalText(c).queueHeld
+                  : texts.streamNotFound;
+            return respond(c, fail({ ...err.conflict(text), ...(error.code ? { code: error.code } : {}) }));
+          }
+          // Another window started an answer in the meantime.
+          if (error instanceof Error && error.message.includes("idx_ai_turns_one_active"))
+            return respond(c, fail(err.conflict(texts.retryWhileAnswering)));
+          return toAiErrorResponse(c, retryFailure(c, error));
         }
       })
       .post("/conversations/:conversationId/messages/:messageId/fork", v("json", AiMessageForkInputSchema), async (c) => {
@@ -1954,7 +1997,7 @@ export const aiRoutes = (() => {
         if (!path) return fileNotFound(c);
         const stored = await aiFileStore.read({ conversationId: conversation.id, path });
         if (!stored) return fileNotFound(c);
-        const filename = path.slice(path.lastIndexOf("/") + 1).replaceAll('"', "");
+        const filename = path.slice(path.lastIndexOf("/") + 1);
         // The chat reads a view with its references named for this reader; the stored file and a download stay as written.
         const bytes =
           query.view === "1" && isAiViewFile({ path, origin: stored.origin })
@@ -1962,7 +2005,7 @@ export const aiRoutes = (() => {
             : stored.bytes;
         return c.body(bytes as unknown as ArrayBuffer, 200, {
           "Content-Type": stored.mediaType || "application/octet-stream",
-          "Content-Disposition": `attachment; filename="${filename}"`,
+          "Content-Disposition": contentDisposition(filename, "attachment"),
           "Content-Length": String(bytes.byteLength),
           "X-Cloud-Ai-File-Origin": stored.origin,
           "Cache-Control": "private, no-store",

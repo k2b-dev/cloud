@@ -40,12 +40,12 @@ const entries: AccessEntry[] = [
   // a denial is no access
   entry(7, user(7), "none", { displayName: "Felix Thal" }),
 ];
-const render = (locale: string) =>
+const render = (locale: string, props: Partial<Parameters<typeof AccessList>[0]> = {}) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
       locale,
       get children() {
-        return createComponent(AccessList, { entries, label: "Wer Zugriff hat" });
+        return createComponent(AccessList, { entries, label: "Wer Zugriff hat", ...props });
       },
     }),
   );
@@ -72,4 +72,16 @@ test("each principal with access is one row: its face, its name, what it is and 
 
 test("the words follow the page's language", () => {
   expect(text(render("en"))).toContain("Service account · code-werkstatt-7f3a");
+});
+
+test("an entry that gives no access now says so and shows no level", () => {
+  const paused = [entry(8, account(8), "write", { displayName: "Nachtlauf", serviceAccountKind: "standalone", atRest: true })];
+  const german = text(render("de", { entries: paused }));
+  expect(german.slice(0, 3)).toEqual(["N", "Nachtlauf", expect.stringMatching(/^Ruht: Dieser Eintrag gibt gerade keinen Zugriff\./)]);
+  expect(german).not.toContain("Bearbeiten");
+  expect(text(render("en", { entries: paused }))[2]).toStartWith("Paused: this entry gives no access now.");
+});
+
+test("a page can list the accounts of objects too", () => {
+  expect(text(render("de", { objectAccounts: true }))).toContain("Schlüssel");
 });

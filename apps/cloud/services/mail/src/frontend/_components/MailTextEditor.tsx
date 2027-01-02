@@ -3,7 +3,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { createLiveDictationSource } from "@k2b/cloud/ai/browser";
-import { isolateYjsHistory, steadyPress } from "@k2b/editor/collab";
+import { groupUndoSteps, isolateYjsHistory, steadyPress, withoutUndoStep } from "@k2b/editor/collab";
 import { Button, type Completion, useLocale } from "@k2b/ui";
 import { type TableHost, TextEditor, type TextEditorController, type TextEditorControls, textEditorCommands } from "@k2b/ui/text-editor";
 import { type Accessor, createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
@@ -23,6 +23,8 @@ export type MailTextEditorActions = {
   format: (command: "bold" | "italic" | "bulletList" | "link") => void;
   /** Appends text after a blank line, as one step of the person's undo history, also in a shared draft. */
   appendText: (text: string) => void;
+  /** Takes over what someone wrote in a plain field before this editor stood: text, selection and, on request, the focus. */
+  takeOver: (field: HTMLTextAreaElement, focus: boolean) => void;
 };
 
 /** Mail owns templates, attachments and draft replacement; the shared editor owns text and tables. */
@@ -238,6 +240,9 @@ export default function MailTextEditor(props: {
                   undo: () => runHistory("undo"),
                   redo: () => runHistory("redo"),
                   boundary: () => binding.undoManager.stopCapturing(),
+                  isUndoing: () => binding.provider.isUndoing(),
+                  groupUndo: () => groupUndoSteps(binding.undoManager),
+                  withoutUndo: (change) => withoutUndoStep(binding.undoManager, change),
                   structure,
                   onCellSelection: host,
                 }
@@ -299,6 +304,18 @@ export default function MailTextEditor(props: {
                 const before = doc.toString();
                 value.view.dispatch({
                   changes: { from: doc.length, insert: `${before.endsWith("\n") || !before ? "" : "\n\n"}${text}` },
+                  userEvent: "input.paste",
+                  annotations: isolateHistory.of("full"),
+                });
+              },
+              takeOver: (field, focus) => {
+                // The focus goes first: it ends a word that an input method still composes, so the field holds all of it.
+                if (focus) value.view.focus();
+                if (!field.value) return;
+                value.view.dispatch({
+                  changes: { from: 0, insert: value.view.state.doc.length ? `${field.value}\n\n` : field.value },
+                  selection: { anchor: field.selectionStart, head: field.selectionEnd },
+                  scrollIntoView: true,
                   userEvent: "input.paste",
                   annotations: isolateHistory.of("full"),
                 });

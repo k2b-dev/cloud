@@ -13,6 +13,7 @@
  */
 
 import { DEV } from "solid-js";
+import { isVisible } from "../internal/visible";
 
 const watched = new WeakSet<HTMLElement>();
 /** The phone of v2: every width below 1024 px (v2.css, `usePhone`). */
@@ -105,7 +106,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
     held = undefined;
     if (!overlay) return;
     const check = () => {
-      if (overlay.isConnected && overlay.checkVisibility() && overlay.contains(document.activeElement)) return;
+      if (overlay.isConnected && isVisible(overlay) && overlay.contains(document.activeElement)) return;
       hold(null);
       later(settle);
     };
@@ -156,7 +157,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
    */
   let holder: HTMLElement | undefined;
   /** Within reach: drawn (`visibility` too, as the line unseen) and in no `inert` part. */
-  const reachable = (deed: HTMLElement) => deed.checkVisibility({ visibilityProperty: true }) && !deed.closest("[inert]");
+  const reachable = (deed: HTMLElement) => isVisible(deed, { visibilityProperty: true }) && !deed.closest("[inert]");
   const handOn = () => {
     const deed = holder;
     if (!deed?.isConnected || reachable(deed)) return;
@@ -189,7 +190,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
       // room for two deeds and "…" at the way back's end; the app marks more `wideOnly` and keeps them in its "…"
       if (DEV && back && lineEnd) {
         // a pager's steps have a room of their own there (v2.css)
-        const shown = deeds(lineEnd).filter((deed) => deed.checkVisibility() && !deed.closest(".k2-pager")).length;
+        const shown = deeds(lineEnd).filter((deed) => isVisible(deed) && !deed.closest(".k2-pager")).length;
         if (shown > 3)
           console.warn(
             `Pane headScrolls: ${shown} deeds at the way back's end on the phone, room for two and "…". Mark the others \`wideOnly\` and keep them in the "…".`,

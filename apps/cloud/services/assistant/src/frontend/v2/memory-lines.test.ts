@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { memoryLines } from "./ChatContextDetailsV2";
+import { memoryLines } from "./memory-lines";
 
 test("a memory stands whole while short, and a long one is three cut lines that keep every word", () => {
   expect(memoryLines("Rechnungen von Steinwerk Nord immer gegen das Angebot prüfen.")).toHaveLength(1);

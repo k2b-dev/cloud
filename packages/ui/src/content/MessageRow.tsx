@@ -11,7 +11,7 @@ import { useLocale } from "../intl/locale";
 import { type UiMessages, useUiMessages } from "../intl/messages";
 import { Avatar } from "../surfaces/Avatar";
 import { Kbd } from "./Kbd";
-import { createSafeMarked, createSafeRenderer, escapeHtml } from "./MarkdownView";
+import { createSafeMarked, createSafeRenderer, escapeHtml, renderAsWritten } from "./MarkdownView";
 import { MessageQuote } from "./MessageQuote";
 import { ReactionBar, type ReactionBarItem } from "./ReactionBar";
 
@@ -303,6 +303,9 @@ const inlineText = (tokens: readonly Token[]): string => {
   return text;
 };
 
+/** The fewest lines of a text that shows as it was written: an empty line takes one, too. */
+const writtenLines = (text: string): number => text.split(/\r\n?|\n/).reduce((lines, line) => lines + Math.max(1, wrappedLines(line)), 0);
+
 /**
  * The fewest lines the rendered tokens take at any width. Code never wraps, so each of its lines is one line, blank
  * ones too, and its bar one more. Link destinations and reference definitions show nothing. Decided from the text
@@ -452,7 +455,8 @@ function AttachmentTarget(
 
 /**
  * Renders the safe Markdown of `MarkdownView` with line breaks kept, absolute links only, and a copy control above
- * every code block, and counts the fewest lines it takes. An edited message that does not collapse ends with the marker.
+ * every code block, and counts the fewest lines it takes. A text that cannot be read as Markdown shows as it was
+ * written. An edited message that does not collapse ends with the marker.
  */
 const renderMessage = (
   text: string,
@@ -478,9 +482,16 @@ const renderMessage = (
     );
   };
   const marked = createSafeMarked(locale).setOptions({ breaks: true, renderer });
-  const tokens = marked.lexer(text);
-  const html = marked.parser(tokens);
-  const lines = renderedLines(tokens);
+  let html: string;
+  let lines: number;
+  try {
+    const tokens = marked.lexer(text);
+    html = marked.parser(tokens);
+    lines = renderedLines(tokens);
+  } catch {
+    html = renderAsWritten(text);
+    lines = writtenLines(text);
+  }
   // A collapsed message would hide the end of its text, so its marker sits next to "Show more" instead.
   if (!edited || lines > COLLAPSE_LINES) return { html, lines };
   // The marker ends the last paragraph, so it takes no line of its own there.

@@ -1,7 +1,13 @@
 // Cloud-specific server services
 
 export { canBecomeFirstManager } from "../../access/managers";
-export { recursiveServiceAccountGroupIdsSubquery } from "../../services/accounts/group-sql";
+export {
+  accountOfObjectSql,
+  organizationAccountSql,
+  ownAccountOfPersonSql,
+  recursiveServiceAccountGroupIdsSubquery,
+  signInAccountOfAppSql,
+} from "../../services/accounts/group-sql";
 export type {
   AccessDb,
   AccessEntry,

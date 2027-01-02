@@ -68,12 +68,14 @@ const differences = async (jobs: Job[], known: (job: Job) => boolean) => {
  *  a heading meets the `##` that is not shown. */
 const DELETES_FORWARD = ["Delete", "Delete held", "delete a word", "cut", "the browser deletes"];
 const BROWSER_DELETES_BACK = ["the browser deletes back", "the browser deletes back twice", "a key without a name deletes back"];
+/** Beside a drawn table the empty line stays, so that what a person writes there is text; the source view leaves it to them. */
+const BESIDE_A_TABLE = ["letter", "Backspace", "Delete", "the browser deletes"];
 const LIKE_MAIN: Record<string, readonly string[]> = {
   "list, below": [...DELETES_FORWARD, ...BROWSER_DELETES_BACK],
   "list, end": ["the browser deletes"],
   "nested list, below": [...DELETES_FORWARD, ...BROWSER_DELETES_BACK],
   "sections, below": ["the browser deletes"],
-  "table, above": [...BROWSER_DELETES_BACK, "Backspace held"],
+  "table, above": [...BROWSER_DELETES_BACK, "Backspace held", ...BESIDE_A_TABLE],
   "table, below": ["the browser deletes"],
 };
 const likeMain = ({ block, place, edit }: Job) => LIKE_MAIN[`${block.name}, ${place}`]?.includes(edit) ?? false;

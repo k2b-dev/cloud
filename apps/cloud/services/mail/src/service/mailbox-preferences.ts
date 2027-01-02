@@ -16,14 +16,7 @@ import {
   mailViewPreferenceChangeSchema,
 } from "../mail-view-preference";
 import { requireMailboxAccess, requireMailboxPermission } from "./access";
-import {
-  capByCredentialScopes,
-  isResourceBoundToMailbox,
-  type MailRequestContext,
-  type PersonalPrincipal,
-  personalPrincipal,
-  userBackedActor,
-} from "./auth";
+import { capByCredentialScopes, type MailRequestContext, type PersonalPrincipal, personalPrincipal, userBackedActor } from "./auth";
 import { readableMailboxes } from "./focus";
 
 type SqlClient = typeof sql;
@@ -211,7 +204,7 @@ export const importBrowserMailboxPreferences = async (
 /** Clear personal workspace choices on lost access; pins keep their restore-on-return behavior. */
 const requireViewAccess = async (context: MailRequestContext, mailboxId: string) => {
   const allowed = await requireMailboxAccess(context, mailboxId, "read");
-  if (!allowed.ok && capByCredentialScopes(context, "read") === "read" && isResourceBoundToMailbox(context, mailboxId)) {
+  if (!allowed.ok && capByCredentialScopes(context, "read") === "read") {
     await sql`UPDATE mail.personal_mailbox_preferences preference SET large_view = NULL, phone_view = NULL, list_share = NULL, seen_hints = '{}'
       WHERE ${principalMatches(personalPrincipal(context))} AND mailbox_id = ${mailboxId}::uuid`;
     await sql`DELETE FROM mail.personal_mailbox_preferences preference

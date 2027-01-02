@@ -379,14 +379,16 @@ suite("Template administration security audit", () => {
     await seedTemplate(otherTemplateId);
     await seedGrant(otherTemplateId);
     const before = await state();
-    for (const principal of [{ type: "public" }, { type: "service_account", serviceAccountId: missingId }] satisfies Principal[]) {
-      await expect(service.grant(call, templateId, principal)).rejects.toMatchObject({ code: "forbidden", status: 403 });
-    }
+    await expect(service.grant(call, templateId, { type: "public" })).rejects.toMatchObject({ code: "forbidden", status: 403 });
+    await expect(service.grant(call, templateId, { type: "service_account", serviceAccountId: missingId })).rejects.toMatchObject({
+      code: "account_not_shareable",
+      status: 403,
+    });
     for (const principal of [
       { type: "user", userId: missingId },
       { type: "group", groupId: missingId },
     ] satisfies Principal[]) {
-      await expect(service.grant(call, templateId, principal)).rejects.toMatchObject({ code: "invalid_configuration", status: 400 });
+      await expect(service.grant(call, templateId, principal)).rejects.toMatchObject({ code: "grant_refused", status: 400 });
     }
     await expect(service.grant(call, missingId, { type: "authenticated" })).rejects.toMatchObject({ code: "not_found", status: 404 });
     await expect(service.revoke(call, templateId, accessId)).rejects.toMatchObject({ code: "not_found", status: 404 });

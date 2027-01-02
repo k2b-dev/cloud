@@ -20,6 +20,8 @@ const testCss =
 
 let browser: Browser;
 let client: string;
+registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
+
 beforeAll(async () => {
   [client, browser] = await Promise.all([bundleV2Entry("v2-placeholders.client.tsx", "dom"), launchBrowser()]);
 }, launchHookMs);
@@ -250,7 +252,6 @@ for (const width of [1440, 390])
   });
 
 test("a Placeholder of v1 keeps its words in place when loading ends, in every size", async () => {
-  registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
   const { Placeholder } = await import("../index");
   const page = await browser.newPage({ viewport: { width: 1000, height: 600 } });
   try {

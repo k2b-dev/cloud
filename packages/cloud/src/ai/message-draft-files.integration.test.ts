@@ -1034,7 +1034,7 @@ suiteFor(
         // An end that comes second lies behind the start of the transaction that waits already.
         [() => next(chat).then((turnId) => expect(turnId).toBeNull()), ...(before ? [] : [async () => void (await rests(sql))])],
       );
-      const failed = { status: "failed", error: "source_restricted", submitted_turn_id: null };
+      const failed = { status: "failed", error: "sender_blocked", submitted_turn_id: null };
       expect(await waiting()).toEqual(failed);
 
       await sql`UPDATE auth.users SET status = 'active', account_expires = NULL WHERE id = ${clara}::uuid`;

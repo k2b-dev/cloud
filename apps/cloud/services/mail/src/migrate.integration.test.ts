@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { lazySync, sql } from "@k2b/cloud";
+import { toPgTextArray } from "@k2b/cloud/services";
 import { CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS } from "@k2b/cloud/services/concurrent-index";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "./lib/short-id";
@@ -1042,6 +1043,71 @@ suite("mail baseline schema", () => {
       await sql`DELETE FROM mail.mailboxes WHERE id = ${mailbox!.id}::uuid`;
     }
   });
+
+  test("lets accounts own saved views after one start, a second one, and one that found only a part", async () => {
+    const parts = () => sql<{ name: string; id: number }[]>`
+      SELECT attname::text AS name, attnum::int AS id FROM pg_attribute
+      WHERE attrelid = 'mail.saved_conversation_views'::regclass AND attname = 'owner_service_account_id' AND NOT attisdropped
+      UNION ALL SELECT conname::text, oid::int FROM pg_constraint
+      WHERE conrelid = 'mail.saved_conversation_views'::regclass AND conname LIKE '%owner_check'
+      UNION ALL SELECT relname::text, oid::int FROM pg_class WHERE relname = 'saved_conversation_views_account_name_idx'
+      ORDER BY name`;
+    const names = async () => (await parts()).map((part) => part.name);
+    const complete = ["owner_service_account_id", "saved_conversation_views_account_name_idx", "saved_conversation_views_one_owner_check"];
+    const dropIndex = () => sql`DROP INDEX mail.saved_conversation_views_account_name_idx`.simple();
+    const dropCheck = () =>
+      sql`ALTER TABLE mail.saved_conversation_views DROP CONSTRAINT saved_conversation_views_one_owner_check`.simple();
+    const oldCheck = () =>
+      sql`ALTER TABLE mail.saved_conversation_views ADD CONSTRAINT saved_conversation_views_owner_check
+        CHECK ((scope = 'private' AND owner_user_id IS NOT NULL) OR (scope = 'mailbox' AND owner_user_id IS NULL))`.simple();
+    await migrate();
+    expect(await names()).toEqual(complete);
+
+    // Installed before accounts could own a view.
+    await dropCheck();
+    await sql`ALTER TABLE mail.saved_conversation_views DROP COLUMN owner_service_account_id`.simple();
+    await oldCheck();
+    expect(await names()).toEqual(["saved_conversation_views_owner_check"]);
+    await migrate();
+    const first = await parts();
+    expect(first.map((part) => part.name)).toEqual(complete);
+    // The second start replaces nothing.
+    await migrate();
+    expect(await parts()).toEqual(first);
+
+    // Only the column is there, then the column without any check, then everything but the index.
+    for (const interrupt of [[dropIndex, dropCheck, oldCheck], [dropIndex, dropCheck], [dropIndex]]) {
+      for (const step of interrupt) await step();
+      await migrate();
+      expect(await names()).toEqual(complete);
+    }
+  });
+
+  test("lets an Undo name who asked after one start, and a second one does not wait for a reader", async () => {
+    const names = ["access_subject_id", "access_subject_kind", "actor_id", "actor_kind"];
+    const columns = () => sql<{ name: string; id: number }[]>`
+      SELECT attname::text AS name, attnum::int AS id FROM pg_attribute
+      WHERE attrelid = 'mail.command_undo_requests'::regclass AND attname = ANY(${toPgTextArray(names)}::text[]) AND NOT attisdropped
+      ORDER BY name`;
+    // Installed before the columns, and a start that found only a part of them.
+    for (const missing of [names, names.slice(2)]) {
+      for (const name of missing) await sql.unsafe(`ALTER TABLE mail.command_undo_requests DROP COLUMN IF EXISTS ${name}`).simple();
+      await migrate();
+      expect((await columns()).map((column) => column.name)).toEqual(names);
+    }
+    const added = await columns();
+    const reader = await sql.reserve();
+    try {
+      // A dump or a long read holds this lock. A start that wants to change the table would wait for it and fail.
+      await reader`BEGIN`.simple();
+      await reader`LOCK TABLE mail.command_undo_requests IN ACCESS SHARE MODE`.simple();
+      await migrate();
+    } finally {
+      await reader`ROLLBACK`.simple();
+      reader.release();
+    }
+    expect(await columns()).toEqual(added);
+  }, 30_000);
 
   test("adds the empty place for compact originals beside running readers, without rewriting a message", async () => {
     await migrate();

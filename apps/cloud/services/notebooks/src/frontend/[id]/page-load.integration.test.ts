@@ -25,10 +25,10 @@ const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
  * configuration account for seven. The notebook is read before and after the event cursor. Margin annotations
  * reuse the notebook grant and read the selected note's Yjs state again. What stands under the title reads the number of
  * versions, the newest ones and the one from before yesterday (3); in Book it reads the links in both directions and the
- * activity as well (6).
+ * activity as well (6). The looks of the boxes are one statement in both, however many there are.
  */
-const NOTE_PAGE_STATEMENTS = 29;
-const BOOK_PAGE_STATEMENTS = 21;
+const NOTE_PAGE_STATEMENTS = 30;
+const BOOK_PAGE_STATEMENTS = 22;
 
 suite("the notebook page's SSR load", () => {
   test("Write reads the note once and Book skips the workspace sidebar", async () => {
@@ -54,6 +54,8 @@ suite("the notebook page's SSR load", () => {
             ${note === open ? body : `# ${note.title}`}, ${timestamp}::timestamptz, ${timestamp}::timestamptz,
             ${note === open ? "emoji:📦" : "ti:truck"}, ${note === open ? "image" : null}, ${note === open ? cover : null})`;
       await reindexLinks(open!.id, body);
+      await sql`INSERT INTO notebooks.callout_looks (notebook_id, kind, word, icon, color, show_name)
+        SELECT ${notebook.id}::uuid, 'art ' || place, 'Art ' || place, 'chef-hat', 'amber', true FROM generate_series(1, 100) AS place`;
       await sql`INSERT INTO auth.access (id, user_id, permission) VALUES (${accessId}::uuid, ${userId}::uuid, 'write')`;
       await sql`INSERT INTO notebooks.notebook_access (notebook_id, access_id) VALUES (${notebook.id}::uuid, ${accessId}::uuid)`;
 
@@ -89,6 +91,7 @@ suite("the notebook page's SSR load", () => {
           expect(html).toContain('<span class="nb-emoji">📦</span>');
           expect(html).toContain(`/attachments/${cover}/content`);
           expect(html).toContain("ti ti-truck");
+          expect(html.match(/chef-hat/g)).toHaveLength(100);
         });
         // the selected note is read once for the request
         expect(reads).toHaveBeenCalledTimes(1);
@@ -105,6 +108,7 @@ suite("the notebook page's SSR load", () => {
           expect(html).toContain(open!.title);
           expect(html).toContain(linked!.title);
           expect(html).toContain(`/attachments/${cover}/content`);
+          expect(html.match(/chef-hat/g)).toHaveLength(100);
         });
         expect(reading.length === BOOK_PAGE_STATEMENTS ? [] : reading).toEqual([]);
       } finally {

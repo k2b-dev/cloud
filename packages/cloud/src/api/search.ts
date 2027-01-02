@@ -33,6 +33,7 @@ import {
   SearchResponseSchema,
   type SearchStreamLine,
   SearchStreamLineSchema,
+  standsLast,
 } from "./search/schemas";
 import { createSearchPreviewRoutes, type SearchPreviewDependencies } from "./search-preview";
 import { createSearchRecentRoutes } from "./search-recent";
@@ -97,8 +98,14 @@ type SearchRouteDependencies = SearchPreviewDependencies & {
   withActiveSigner?: typeof withActiveIdentitySigner;
 };
 
-/** Highest app-provided priority first; equal priorities keep the order the app ranked them in, such as newest first. */
-const rankItems = (items: SearchItem[]) => items.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+/**
+ * Highest app-provided priority first; equal priorities keep the order the app ranked them in, such as newest first. A
+ * result without a priority still comes before one that asks to stand last.
+ */
+const rankItems = (items: SearchItem[]) => {
+  const rank = (item: SearchItem) => (standsLast(item) ? -1 : (item.priority ?? 0));
+  return items.sort((a, b) => rank(b) - rank(a));
+};
 
 /** The browser asks for a stream explicitly; every other client keeps the merged JSON response. */
 const acceptsStream = (accept: string | undefined) =>

@@ -6,6 +6,8 @@ Accounts is the shared identity and access app for Cloud users, groups, account 
 
 Use `cld accounts` for account and group administration. The commands available to the signed-in user depend on their Cloud roles; group managers can use the group operations they are allowed to manage.
 
+Only a person has a Cloud role. An API key with all rights of a person works with the roles of that person. A service account with rights of its own has no role, so the commands for administrators answer it with `403`.
+
 ## Users
 
 ```bash

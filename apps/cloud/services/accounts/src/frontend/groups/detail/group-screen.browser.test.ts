@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../../packages/ui/test/icon-font";
 import "../../../../../../../../packages/ui/test/solid-ssr-preload";
 import { accountsMessages } from "../../messages";
 import { relationsMessages } from "../relations/relations-messages";
@@ -74,14 +75,8 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 beforeAll(async () => {
   harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const styles = [
     resolve(import.meta.dir, "../../../styles/app.css"),
     resolve(import.meta.dir, "../../../../../../../../packages/cloud/src/styles/global.css"),
@@ -205,8 +200,8 @@ const open = async (view: View, address: string, db: GroupDb, answers: Answers =
       });
     }
     if (path === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (path === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (path === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (path === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (path.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(path) });
     if (path.endsWith("/avatar")) return route.fulfill({ contentType: "image/svg+xml", body: robot });
     if (path === "/api/accounts/action-notice") return route.fulfill({ json: { markdown: null, failed: false } });
     if (path === "/api/accounts/entities") {

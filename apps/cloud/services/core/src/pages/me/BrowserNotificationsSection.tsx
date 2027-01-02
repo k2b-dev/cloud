@@ -56,11 +56,11 @@ export default function BrowserNotificationsSection() {
   };
   return (
     <>
-      <NotificationRow icon="browser" title={labels().allow} description={status()}>
+      <NotificationRow icon="browser" title={t().allowNotifications} description={status()}>
         <Check
           switch
           labelHidden
-          label={labels().allow}
+          label={t().allowNotifications}
           checked={state()?.enabled === true}
           disabled={!state()?.supported || blocked() || change.loading()}
           onChange={(enabled) => void change.mutate(enabled)}

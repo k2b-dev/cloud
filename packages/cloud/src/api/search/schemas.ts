@@ -117,6 +117,9 @@ export const SearchItemSchema = z.object({
   previewUrl: SameOriginPathSchema.optional(),
 });
 
+/** A result with priority 0 asks to stand below what every other app found, such as a setting below the person's own notes. */
+export const standsLast = (item: Pick<z.infer<typeof SearchItemSchema>, "priority">) => item.priority === 0;
+
 export const SearchResponseSchema = z.object({
   query: z.string(),
   count: z.number().int().nonnegative(),

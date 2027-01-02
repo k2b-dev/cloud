@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { CodeBridgeRefusal } from "@k2b/cloud/api";
+import { contentDisposition } from "@k2b/cloud/server";
 import { CodeDataError, codePerson } from "./access";
 import { readCodeDatabaseConfig } from "./database";
 import { createCodeDatabaseClient } from "./database-client";
@@ -26,7 +27,7 @@ export async function exportCodeDatabase(
   await sql`UPDATE code.databases SET last_access_at=clock_timestamp() WHERE code_id=${codeId} AND namespace=${mapping.namespace}`.catch(
     () => {},
   );
-  response.headers.set("content-disposition", `attachment; filename="${codeId}.sqlite"`);
+  response.headers.set("content-disposition", contentDisposition(`${codeId}.sqlite`, "attachment"));
   response.headers.set("cache-control", "no-store");
   response.headers.set("x-content-type-options", "nosniff");
   return response;

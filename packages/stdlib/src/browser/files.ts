@@ -923,7 +923,7 @@ export const checkMimeType = (fileOrType: File | string, accept: string): boolea
 // ============ Compression Utilities ============
 
 /**
- * Compresses data using native gzip via `CompressionStream`.
+ * Compresses data using native gzip via `CompressionStream`, which Safari has since 16.4.
  *
  * @example
  * const compressed = await compress(new TextEncoder().encode("hello world"));
@@ -932,7 +932,7 @@ export const compress = async (data: Uint8Array): Promise<Uint8Array> =>
   new Uint8Array(await new Response(new Blob([asPlainBuffer(data)]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
 
 /**
- * Decompresses gzip data using native `DecompressionStream`.
+ * Decompresses gzip data using native `DecompressionStream`, which Safari has since 16.4.
  *
  * @example
  * const original = await decompress(compressedBytes);
@@ -978,7 +978,7 @@ export const OPFS = {
    * Writes a file at the given slash-separated path, creating parent directories as needed.
    *
    * Overwrites the file if it already exists. The writable stream is always closed,
-   * even if the write throws.
+   * even if the write throws. Safari can write since 26.
    *
    * @example
    * await OPFS.write("data/images/photo.bin", uint8Array);

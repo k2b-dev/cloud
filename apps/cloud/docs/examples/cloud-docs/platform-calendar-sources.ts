@@ -12,13 +12,15 @@ import {
   calendarSourceIssues,
   capabilityPage,
 } from "@k2b/cloud/contracts";
-import { err, fail, ok } from "@k2b/stdlib";
+import { err, fail, ok, requestCaller } from "@k2b/cloud/server";
 import { z } from "zod";
 
 // Example data only. A deployed app reads its own authorized absence records from its database.
 const absences = [{ id: "leave-1", ownerId: "user-42", title: "Annual leave", start: "2026-11-02", end: "2026-11-07", revision: "1" }];
-const callerId = (context: CapabilityExecutionContext) =>
-  context.user && context.accessSubject.type === "user" && context.user.id === context.accessSubject.userId ? context.user.id : null;
+const callerId = (context: CapabilityExecutionContext) => {
+  const person = context.authority && requestCaller(context.authority).person;
+  return person && context.accessSubject.type === "user" && context.accessSubject.userId === person.id ? person.id : null;
+};
 const cursorSchema = z.object({ scope: z.string(), offset: z.number().int().nonnegative() }).strict();
 export const absenceCapabilities = defineCapabilities({
   protocolVersion: 2,
