@@ -124,7 +124,15 @@ const waitFor = async (condition: () => boolean, timeoutMs: number) => {
   for (const deadline = performance.now() + timeoutMs; !condition() && performance.now() < deadline; ) await nextTask();
 };
 
-const mount = ({ pending: initialPending = true, locale = "en" } = {}) => {
+const mount = ({
+  pending: initialPending = true,
+  locale = "en",
+  lastSavedAt = null,
+}: {
+  pending?: boolean;
+  locale?: string;
+  lastSavedAt?: string | null;
+} = {}) => {
   let pending = initialPending;
   const dom = createDomTestHarness();
   delegateEvents(["click"], dom.document);
@@ -159,6 +167,8 @@ const mount = ({ pending: initialPending = true, locale = "en" } = {}) => {
               ended={ended()}
               markdown={() => mirror.editorView()!.state.doc.toString()}
               noteHref={() => notePath}
+              lastSavedAt={lastSavedAt}
+              dateConfig={{ locale, timeZone: "UTC" }}
             />
           )}
         </Show>
@@ -1328,6 +1338,19 @@ describe("sync ended editor recovery", () => {
     expect(refreshCurrentPath).toHaveBeenCalledTimes(1);
     expect(editor.sync.shouldConfirmLeave()).toBe(false);
     expect(editor.confirmed).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(reasons)("%s says since when nothing is saved", (code, title) => {
+    for (const [locale, pending, expected] of [
+      ["en", true, `Changes not saved · last saved 21:58. ${title}`],
+      ["en", false, `All changes saved · last saved 21:58. ${title}`],
+      ["de", true, "Nicht gespeichert · zuletzt gespeichert 21:58. "],
+      ["de", false, "Alles gespeichert · zuletzt gespeichert 21:58. "],
+    ] as const) {
+      using editor = mount({ locale, pending, lastSavedAt: "2026-11-30T21:58:00Z" });
+      editor.end(code);
+      expect(editor.bar().querySelector(".k2b-toolbar__label")?.textContent).toStartWith(expected);
+    }
   });
 
   test.each(reasons)("%s keeps pending text read-only and offers the recovery actions", async (code, title) => {

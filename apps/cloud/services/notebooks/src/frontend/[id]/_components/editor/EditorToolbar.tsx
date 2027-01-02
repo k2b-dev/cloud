@@ -27,8 +27,9 @@ import {
   toggleQuote,
 } from "./editor-actions";
 import { InsertMenu, TextStyleMenu } from "./editor-controls";
+import type { LIST_KINDS } from "./line-style";
 import { CONNECT_SETTLE_MS } from "./sync-state";
-import { headingNames, listNames, textStyleNames } from "./text-style-names";
+import { headingNames, textStyleName, textStyleNames } from "./text-style-names";
 
 type Props = {
   connected: boolean;
@@ -56,8 +57,6 @@ type Props = {
   /** The page half of the bar (Bearbeiten, Buch, people here, ⋯), after the writing tools. */
   page?: JSX.Element;
 };
-
-const LIST_KINDS = ["bullet", "ordered", "task"] as const;
 
 /**
  * The scroller's scroll padding beside the floating pills: the caret keeps clear of the fades and of the pills at the
@@ -166,16 +165,7 @@ export default function EditorToolbar(props: Props) {
       },
       { shortcut, isActive: () => props.format.list === kind, isEnabled: () => !inCell() },
     );
-  const listKind = () => LIST_KINDS.find((kind) => kind === props.format.list);
-  /** What the caret's line is, in the words its tool has. */
-  const style = () => {
-    const { heading, quote, codeBlock } = props.format;
-    const list = listKind();
-    if (codeBlock) return t().codeBlock;
-    if (heading) return headingNames(t())[heading]!;
-    if (list) return listNames(t())[list];
-    return quote ? t().quote : t().normalText;
-  };
+  const style = () => textStyleName(t(), props.format);
   const [showDisconnected, setShowDisconnected] = createSignal(false);
   let disconnectedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -254,8 +244,7 @@ export default function EditorToolbar(props: Props) {
           onChoose={(value) => {
             if (inCell()) return;
             const level = headingLevels.find((one) => String(one) === value) ?? 0;
-            const { heading, quote } = props.format;
-            const list = listKind();
+            const { heading, quote, list } = props.format;
             void props.editor.run(
               action(`heading${level}`, "", "", (view) => {
                 // normal text takes away what the line is, as the tool that set it does

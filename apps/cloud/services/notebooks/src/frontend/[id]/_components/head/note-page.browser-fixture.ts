@@ -32,6 +32,8 @@ export type NotePage = {
   lockedAt?: string;
   locale?: "en" | "de";
   mode?: "rich" | "source";
+  /** The person can dictate, so the bar has a microphone. */
+  dictation?: boolean;
   annotations?: Annotation[];
   /** The notes this person can open, for links written into the text. */
   notes?: Backlink[];
@@ -92,6 +94,8 @@ export const startNotePage = async () => {
   let held: Promise<void> | null = null;
   /** The notes' connection: while it is down, every try to connect is refused. */
   let connected = true;
+  /** The server answers what a page writes with this error, as after the end of a session. */
+  let refusal: string | null = null;
   const calls: string[] = [];
   const open = new Set<Bun.ServerWebSocket<{ peer: string }>>();
   const state = (noteId: string) => Buffer.from(Y.encodeStateAsUpdate(docs.get(noteId)!)).toString("base64");
@@ -138,7 +142,7 @@ export const startNotePage = async () => {
   const headOf = (noteId: string) => noteHeadOf(text(noteId), { ...notes[noteId]!.head, noteId });
 
   const markup = (noteId: string) => {
-    const { as, lockedAt, locale = "en", mode = "rich" } = notes[noteId]!;
+    const { as, lockedAt, locale = "en", mode = "rich", dictation } = notes[noteId]!;
     const content = text(noteId);
     const readOnly = as !== undefined || lockedAt !== undefined;
     const canWrite = as !== "reader";
@@ -178,6 +182,7 @@ export const startNotePage = async () => {
         initialRichMode: mode,
         readOnly,
         canWrite,
+        liveDictation: dictation && !readOnly,
         initialAnnotations: annotationsOf(noteId),
         initialHref: `/app/notebooks/book01/notes/${noteId}`,
         initialDetail: detailOf(noteId),
@@ -294,6 +299,8 @@ export const startNotePage = async () => {
               payload: { noteId, cursor: null, restoreRevision: "0", peerId: socket.data.peer },
             }),
           );
+        } else if (message.type === notebooksYjs.wsType.syncPublish && refusal) {
+          socket.send(JSON.stringify({ type: notebooksYjs.wsType.error, payload: { noteId, code: refusal } }));
         } else if (message.type === notebooksYjs.wsType.syncPublish) {
           Y.applyUpdate(docs.get(noteId)!, Buffer.from(message.payload.payload, "base64"));
           for (const other of open) other.send(push(noteId, message.payload.payload, socket.data.peer));
@@ -315,6 +322,7 @@ export const startNotePage = async () => {
       );
       held = null;
       connected = true;
+      refusal = null;
       calls.length = 0;
       return `http://127.0.0.1:${server.port}/app/notebooks/book01/notes/note01`;
     },
@@ -333,6 +341,10 @@ export const startNotePage = async () => {
     connect: (up: boolean) => {
       connected = up;
       if (!up) for (const socket of open) socket.close();
+    },
+    /** The server takes no more of what a page writes, and says why. */
+    refuse: (code: (typeof notebooksYjs.errorCode)[keyof typeof notebooksYjs.errorCode]) => {
+      refusal = code;
     },
     /** The note's text as the server has it. */
     text,

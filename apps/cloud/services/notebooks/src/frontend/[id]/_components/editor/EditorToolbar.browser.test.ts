@@ -1211,6 +1211,72 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
   }, 30_000);
 });
 
+// The time of the last save stays in the bar when the connection ends for good, whole, beside the state or below it.
+for (const width of [1440, 800, 390, 320])
+  for (const locale of ["en", "de"])
+    test(`a stopped sync says when the note was last saved (${width}, ${locale})`, async () => {
+      const phone = width < 600;
+      const page = await open(
+        { ...(phone ? devices.phone! : {}), viewport: { width, height: 800 } },
+        { shell: !phone, page: true, locale },
+      );
+      try {
+        await load(page, fullNote);
+        await page.evaluate(() => window.toolbarHarness.sending({ unsent: false, lastSavedAt: "2026-11-30T09:58:00Z" }));
+        for (const [code, unsent, recovery] of [
+          ["SESSION_EXPIRED", true, false],
+          ["ACCESS_REVOKED", true, false],
+          ["NOTE_LOCKED", false, false],
+          ["RESYNC_REQUIRED", true, true],
+        ] as const) {
+          await page.evaluate(
+            async ([code, unsent, recovery]) => {
+              window.toolbarHarness.endSync(code, unsent, recovery);
+              await window.toolbarHarness.settle();
+            },
+            [code, unsent, recovery] as const,
+          );
+          const label = page.locator("[data-sync-ended] .k2b-toolbar__label");
+          const state =
+            locale === "de" ? (unsent ? "Nicht gespeichert" : "Alles gespeichert") : unsent ? "Changes not saved" : "All changes saved";
+          expect(await label.textContent()).toStartWith(`${state} · ${locale === "de" ? "zuletzt gespeichert" : "last saved"} `);
+          expect(await label.locator(".nb-stop-time").textContent()).toMatch(/0?9:58/);
+          const seen = await label.evaluate((label) => {
+            const bar = label.closest(".k2b-toolbar")!.getBoundingClientRect();
+            const clip = label.getBoundingClientRect();
+            const whole = [...label.querySelectorAll(".nb-stop-state > span:not(.nb-stop-dot)")].map((part) => {
+              const box = part.getBoundingClientRect();
+              return (
+                box.width > 0 &&
+                box.left >= clip.left &&
+                box.right <= clip.right + 0.5 &&
+                box.top >= clip.top - 0.5 &&
+                box.bottom <= clip.bottom + 0.5
+              );
+            });
+            const detail = label.querySelector(".k2b-toolbar__label-detail")!.getBoundingClientRect();
+            return {
+              whole,
+              height: bar.height,
+              // the reason is there whole or not at all
+              reason: detail.top >= clip.bottom - 0.5 || detail.right <= clip.right + 0.5,
+              action: label.closest(".k2b-toolbar")!.querySelector(".k2b-toolbar__action")!.getBoundingClientRect().width >= 32,
+              pageFits: document.documentElement.scrollWidth <= innerWidth,
+            };
+          });
+          expect({ code, ...seen }).toEqual({ code, whole: [true, true], height: 44, reason: true, action: true, pageFits: true });
+          if (process.env.NOTEBOOKS_V2_SHOTS)
+            await page.screenshot({ path: `${process.env.NOTEBOOKS_V2_SHOTS}/ended-${width}-${locale}-${code}.png` });
+          await page.evaluate(async () => {
+            window.toolbarHarness.resumeSync();
+            await window.toolbarHarness.settle();
+          });
+        }
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
 // A stopped sync takes the writing tools, never the page: Bearbeiten, Buch and "⋯" stay, beside the statement
 // where both fit and below it, in the place they had, where they do not (also while the statement's button has the
 // focus). Both bars are as high as the note's own and as far from its bottom edge.

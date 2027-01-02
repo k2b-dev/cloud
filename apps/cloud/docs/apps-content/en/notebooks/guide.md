@@ -176,6 +176,11 @@ If the note itself loses its connection, the bar shows **Offline** with the time
 of the last save and **Reconnect**. You can go on writing. Your changes are sent
 once the connection is back.
 
+If the note can no longer be saved, for example because your session expired,
+your access changed or someone locked the note, the bar says whether your last
+changes were saved and when the note was last saved. Choose **Sign in again**
+where the bar offers it, or **Copy text** to keep what you wrote.
+
 Lines of text are at most 820 pixels wide, so they stay easy to read on a wide
 screen. Covers, tables and charts use the whole width of the note. While
 comments stand beside the text, tables and charts end where the text ends.

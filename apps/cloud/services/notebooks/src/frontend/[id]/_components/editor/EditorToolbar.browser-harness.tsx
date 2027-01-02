@@ -208,6 +208,8 @@ function Harness() {
                 sync={sync}
                 markdown={() => view()?.state.doc.toString() ?? ""}
                 noteHref={() => "/app/notebooks/Book01/Note01"}
+                lastSavedAt={syncState().lastSavedAt}
+                dateConfig={dateConfig}
                 page={pagePill()}
                 recovery={deviceCopy() ? { kept: false, canKeep: true, keep: () => undefined, discard: () => undefined } : undefined}
               />

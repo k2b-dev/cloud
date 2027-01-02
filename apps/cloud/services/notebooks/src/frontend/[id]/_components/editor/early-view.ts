@@ -2,6 +2,7 @@
  * The first view of a note as HTML, drawn on the server from the editor's own decorations (`note-blocks.ts`), so nothing
  * moves when the editor takes over. It holds what the highest screen shows and ends between two blocks.
  */
+import { syntaxTree } from "@codemirror/language";
 import { type Extension, Text } from "@codemirror/state";
 import {
   type BlockPreviewResult,
@@ -24,6 +25,7 @@ import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
 import { earlyText } from "./early-text";
 import { earlyViewClasses } from "./early-view-styles";
+import { lineStyle } from "./line-style";
 import { type EarlyView, editorAnnotations, editorText } from "./note-preview";
 import { titleLineExtension } from "./title-line";
 
@@ -143,6 +145,7 @@ export const drawEarlyView = (input: Input): EarlyView => {
   return {
     parts,
     lastNumber: "9".repeat(String(text.split("\n").length).length),
+    style: lineStyle(state, syntaxTree(state)),
     check: tableCheck(text, input.locale),
   };
 };

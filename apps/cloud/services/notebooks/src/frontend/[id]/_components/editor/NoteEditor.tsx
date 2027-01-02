@@ -2094,6 +2094,8 @@ function EditorInstance(
               page={props.readOnly ? undefined : props.pagePill?.(pageComments)}
               markdown={() => (collabActive() ? provider?.recoveryInput().text : undefined) ?? currentText()}
               noteHref={() => window.location.pathname + window.location.search}
+              lastSavedAt={syncDetail().lastSavedAt}
+              dateConfig={props.dateConfig}
               recovery={
                 device().recovery
                   ? {

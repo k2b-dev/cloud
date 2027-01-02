@@ -249,7 +249,12 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                       retrying={loading()}
                     />
                     <Show when={props.mode === "read" || !Editor()}>
-                      <NotePillRow {...page(view(), head, people, actions)} look={look.look} text={view().text} />
+                      <NotePillRow
+                        {...page(view(), head, people, actions)}
+                        look={look.look}
+                        style={view().early.style}
+                        dictation={view().editor.liveDictation}
+                      />
                     </Show>
                     <HeadPanels
                       head={head}

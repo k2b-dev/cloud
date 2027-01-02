@@ -2,6 +2,7 @@ import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { createLoginRedirectUrl } from "@k2b/cloud/shared";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { type DateContext, dates } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
 import { prompts, Toolbar, toast, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
@@ -89,6 +90,9 @@ const iconFor = (code: SyncEnded["code"]) => {
 export function SyncEndedBar(props: {
   ended: SyncEnded;
   sync: ReturnType<typeof createSyncEnded>;
+  /** When the note was last saved, as far as this page knows, and how this person reads a time. */
+  lastSavedAt: string | null;
+  dateConfig: DateContext;
   markdown: () => string;
   noteHref: () => string;
   recovery?: DeviceRecovery;
@@ -150,10 +154,21 @@ export function SyncEndedBar(props: {
     // a band of at most two deeds, and this pill offers three: copy, keep, discard), so it stays the v1 Toolbar.
     <div ref={row} class="notebooks-editor-toolbar text-base" data-sync-ended={props.ended.code}>
       <Toolbar label={t().syncStopped} variant="floating" tone="danger" class="k2-floatbar k2-floatbar-plain">
-        {/* The save state leads; a narrow phone row drops the reason, never whether text is lost. */}
+        {/* The save state leads; a narrow phone row drops the reason, never whether text is lost nor since when
+            (note.port.css sets the time below the state there). */}
         <Toolbar.Label detail={`. ${title()}`}>
           <i class={iconFor(props.ended.code)} aria-hidden="true" />
-          {props.ended.unsent ? t().changesNotSaved : t().allChangesSaved}
+          <span class="nb-stop-state">
+            <span>{props.ended.unsent ? t().changesNotSaved : t().allChangesSaved}</span>
+            <Show when={props.lastSavedAt}>
+              {(at) => (
+                <>
+                  <span class="nb-stop-dot"> · </span>
+                  <span class="nb-stop-time">{`${t().lastSaved} ${dates.formatTime(at(), props.dateConfig)}`}</span>
+                </>
+              )}
+            </Show>
+          </span>
         </Toolbar.Label>
         <Toolbar.Spacer />
         <Toolbar.Action

@@ -197,6 +197,8 @@
   flex: none;
   align-items: center;
   gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
   height: 32px;
   padding: 0 9px 0 13px;
   font-weight: 500;
@@ -210,9 +212,13 @@
 }
 .nb-note .nb-room-words {
   display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
 }
 .nb-note .nb-room-words > span {
   grid-area: 1 / 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .nb-note .nb-room-words > span:not(:first-child) {
   visibility: hidden;
@@ -257,10 +263,12 @@
   pointer-events: none;
 }
 /* A narrower note gives its room to the text, and nothing wraps: the tools the text style menu and "+" offer too go
-   first, then the word of Bearbeiten, which keeps its sign and its name, and last the sign for code. */
+   first, then the word of Bearbeiten, which keeps its sign and its name, then the sign for code, and last the one for a
+   link. The sign for a checklist stays: in a table the table's menu takes its place. A live tool goes with the wrapper of
+   its tip, which would keep its 2 px beside the next one. */
 @container notebook-surface (max-width: 54rem) {
   .nb-note .nb-room-tool[data-wide-only],
-  .nb-note .nb-pill-group button:has(.ti-list, .ti-highlight, .ti-quote, .ti-strikethrough) {
+  .nb-note .nb-pill-group > .k2b-tooltip-wrapper:has(.ti-list, .ti-highlight, .ti-quote, .ti-strikethrough) {
     display: none;
   }
 }
@@ -274,7 +282,7 @@
 }
 @container notebook-surface (max-width: 38rem) {
   .nb-note .nb-room-tool:has(.ti-code),
-  .nb-note .nb-pill-group button:has(.ti-code) {
+  .nb-note .nb-pill-group > .k2b-tooltip-wrapper:has(.ti-code) {
     display: none;
   }
   .nb-note .nb-style {
@@ -282,7 +290,8 @@
   }
 }
 @container notebook-surface (max-width: 420px) {
-  .nb-note .nb-pill.nb-with-dictation .nb-pill-group button:has(.ti-list-check) {
+  .nb-note .nb-with-dictation .nb-room-tool:has(.ti-link),
+  .nb-note .nb-with-dictation .nb-pill-group > .k2b-tooltip-wrapper:has(.ti-link) {
     display: none;
   }
 }
@@ -290,7 +299,8 @@
   .nb-note .nb-with-dictation .nb-style {
     max-width: 110px;
   }
-  .nb-note .nb-pill-group button:has(.ti-list-check) {
+  .nb-note .nb-room-tool:has(.ti-link),
+  .nb-note .nb-pill-group > .k2b-tooltip-wrapper:has(.ti-link) {
     display: none;
   }
 }
@@ -308,17 +318,22 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
-  padding: 0 10px;
+  box-sizing: border-box;
+  width: max-content;
+  /* a phone too narrow for the whole line breaks it */
+  max-width: calc(100cqw - 16px);
+  min-height: 24px;
+  padding: 3px 10px;
   border-radius: 12px;
   background: var(--k2-warn-tint);
   color: var(--k2-warn-ink);
   font: var(--k2-t-meta);
-  white-space: nowrap;
+  white-space: normal;
   transform: translateX(-50%);
 }
 .nb-note .nb-pill-status button {
   position: relative;
+  flex: none;
   margin-left: 2px;
   padding: 0;
   border: 0;
@@ -529,6 +544,35 @@
    have the type of that half's. Round ends about round controls, as that half's. */
 .k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] :is(.k2b-toolbar__label, .k2b-toolbar__text) {
   font-size: 13px;
+}
+.nb-note .nb-stop-time {
+  font-weight: 400;
+  color: var(--k2-text-2);
+}
+/* A phone has no room for the state and the time in one line: the time stands below the state, and the reason goes. */
+@container notebook-surface (max-width: 30rem) {
+  .k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar__label:has(.nb-stop-time) {
+    block-size: 32px;
+    line-height: 16px;
+  }
+  .k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar__label:has(.nb-stop-time) > .k2b-toolbar__label-main {
+    display: flex;
+    align-items: center;
+    height: 32px;
+  }
+  .k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar__label:has(.nb-stop-time) > .k2b-toolbar__label-detail {
+    flex-basis: 100%;
+  }
+  .nb-note .nb-stop-state {
+    display: grid;
+  }
+  .nb-note .nb-stop-dot {
+    display: none;
+  }
+  .nb-note .nb-stop-time {
+    font-size: 11px;
+    line-height: 14px;
+  }
 }
 .k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar .k2b-button i {
   font-size: 16px;
