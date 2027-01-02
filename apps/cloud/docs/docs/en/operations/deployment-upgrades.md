@@ -383,8 +383,8 @@ All three tables are new:
     Assistant could not find or create the agent of a person." Core then creates it only with their
     next message, or with the first memory that it stores for them.
 - **`ai.agent_access`** says who may use each shared agent. The Assistant needs it together with
-  `ai.agents` to ask whether somebody may use a chat, also if the chat has no agent. Without one of
-  these two grants, the Assistant does not open, its page in the mobile app shows no chats, the
+  `ai.agents` to ask whether somebody may use a chat, because every chat belongs to an agent. Without
+  one of these two grants, the Assistant does not open, its page in the mobile app shows no chats, the
   reminders of a chat are missing, and an AI call that names a chat but no person fails.
 - **`ai.message_draft_files`** holds the
   [files of messages that are not sent yet](/en/docs/reference/migrations-ai#the-files-of-a-draft-belong-to-the-draft).
