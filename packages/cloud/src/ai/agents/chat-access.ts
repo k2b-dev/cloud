@@ -10,6 +10,7 @@ import {
   buildAccessPrincipalCondition,
   buildAccessPrincipalPermission,
   buildAccessPrincipalTierConditions,
+  getEffectivePermissions,
 } from "../../server/services/access";
 import { accountLockedSql } from "../../services/account-lock";
 import { toPgTextArray } from "../../services/postgres";
@@ -111,6 +112,34 @@ export const agentsWithGrant = (subject: Asker["subject"], facts: KindFacts, lev
     JOIN auth.access a ON a.id = entry.access_id
     WHERE ${isOfKind(facts)} AND ${buildAccessPrincipalCondition(grant)} AND NOT ${buildAccessPrincipalTierConditions(grant).public}
       AND ${buildAccessPrincipalPermission(grant)}::text = ANY(${toPgTextArray([...levels])}::text[]))`;
+};
+
+/** The kinds that several people can have. Who may use one stands in its grants. */
+const SHARED_KINDS = Object.values(AGENT_KINDS).filter(({ shareable }) => shareable);
+
+/**
+ * The shared agents that the subject may use now, for a connection that Cloud let in with this subject. It says nothing about
+ * a chat: a private chat of such an agent still belongs to its one person.
+ */
+export const sharedAgentsOf = async (subject: AccessSubject): Promise<string[]> => {
+  // UNION, because a person can have an agent through several grants.
+  const agents = SHARED_KINDS.map((facts) => sql`SELECT unnest(${agentsWithGrant(subject, facts, AGENT_ACCESS_LEVELS)}) AS id`);
+  const rows = await sql<{ id: string }[]>`${agents.reduce((all, kind) => sql`${all} UNION ${kind}`)}`;
+  return rows.map(({ id }) => id);
+};
+
+/** Which of the subjects may use one shared agent, in their order, with one query for all of them. */
+export const mayUseSharedAgent = async (agentId: string, subjects: readonly AccessSubject[]): Promise<boolean[]> => {
+  const { public: everybody } = buildAccessPrincipalTierConditions({ subject: null, columns: grantColumns() });
+  const shared = SHARED_KINDS.map(isOfKind).reduce((all, kind) => sql`${all} OR ${kind}`, sql`FALSE`);
+  const levels = await getEffectivePermissions({
+    accessIds: sql`SELECT a.id FROM ai.agents agent
+      JOIN ai.agent_access entry ON entry.agent_id = agent.id
+      JOIN auth.access a ON a.id = entry.access_id
+      WHERE agent.id = ${agentId}::uuid AND (${shared}) AND NOT ${everybody}`,
+    subjects,
+  });
+  return levels.map((level) => level !== "none");
 };
 
 /**

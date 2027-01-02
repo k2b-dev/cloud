@@ -35,7 +35,7 @@ const KEPT = "23514 A job keeps everything except its state, its result and its 
 const STARTS = "23514 A new job starts at queued";
 const GIVER = "23514 A job is given by a person or a service account that exists";
 const STAYS = "23514 A job ends only with its chat or its agent";
-const CHAT_KEPT = "23514 A chat that has an agent keeps it and its id";
+const CHAT_KEPT = "23514 A chat keeps its id, its agent and its person, and stays a main chat or a thread";
 
 /** #7321, written down a second time: a state without a row here fails the first test. */
 const ALLOWED: Record<string, readonly JobState[]> = {
@@ -582,6 +582,7 @@ databaseSuite()("jobs of agents", () => {
     const job = await jobs.add({ state: "waiting" });
     const links = [await jobs.addMessage(job), await jobs.addTurn(job)];
     const chat = job.conversationId;
+    const ofOther = await jobs.addChat(other.id);
     const free = crypto.randomUUID();
     const ways = {
       moved: [sql`UPDATE ai.conversations SET id = ${free}::uuid WHERE id = ${chat}::uuid RETURNING id`, CHAT_KEPT],
@@ -596,9 +597,9 @@ databaseSuite()("jobs of agents", () => {
       );
       expect(
         await answer(sql`WITH away AS (${away}) UPDATE ai.conversations SET id = ${chat}::uuid
-          WHERE id = ${today}::uuid AND (SELECT count(*) FROM away) = 1`),
-        `${how}, then a chat of today`,
-      ).toBe(refusal);
+          WHERE id = ${ofOther}::uuid AND (SELECT count(*) FROM away) = 1`),
+        `${how}, then a chat of another agent`,
+      ).toBe(CHAT_KEPT);
     }
     expect(
       await answer(sql`MERGE INTO ai.conversations chat USING (VALUES (1, ${chat}::uuid), (2, ${free}::uuid)) AS wanted(place, id) ON chat.id = wanted.id
@@ -625,20 +626,30 @@ databaseSuite()("jobs of agents", () => {
     ).toEqual([]);
   });
 
-  test("a new job changes nothing at its chat, tells nobody, and does not wait for somebody who uses the chat", async () => {
+  test("a job writes nothing into its chat, tells everybody who may use it, and does not wait for somebody who uses the chat", async () => {
     const agentId = (await agents.addTeam()).id;
-    const { id } = await aiConversations.createConversation({ asker: { storedPersonId: await agents.addPerson() } });
-    await sql`UPDATE ai.conversations SET agent_id = ${agentId}::uuid WHERE id = ${id}::uuid`;
+    const id = await jobs.addChat(agentId);
+    const shortId = (await sql`SELECT short_id FROM ai.conversations WHERE id = ${id}::uuid`.values())[0]![0];
     // `xmin` changes with every write of the row, also one that leaves all values as they are.
     const chat = async () => (await sql`SELECT xmin::text, to_jsonb(c) FROM ai.conversations c WHERE id = ${id}::uuid`.values())[0];
-    const told = async () => (await sql`SELECT id::text FROM events.outbox ORDER BY 1`.values()).length;
-    const [before, count] = [await chat(), await told()];
+    const told = async () =>
+      (
+        await sql<{ key: string; chat: string }[]>`SELECT ordering_key AS key, payload->'d'->>'conversationId' AS chat
+          FROM events.outbox WHERE payload->'d'->>'conversationId' = ${shortId}`
+      ).map(({ key }) => key);
+    const key = `ai.agent:${agentId}`;
+    const before = await chat();
+    expect(await told()).toEqual([key]);
     const input = await newJob({ agentId, conversationId: id });
     const { job } = await create(input);
+    expect(await told()).toEqual([key, key]);
+    // The same order again finds its job and changes nothing.
+    await create(input);
+    expect(await told()).toEqual([key, key]);
     await sql.begin((tx) => changeJobState(tx, job.id, "queued", "running"));
     await sql.begin((tx) => finishJob(tx, job.id, ENDS.done));
+    expect(await told()).toEqual(Array(4).fill(key));
     expect(await chat()).toEqual(before);
-    expect(await told()).toBe(count);
 
     const user = await sql.reserve();
     try {
@@ -654,8 +665,6 @@ databaseSuite()("jobs of agents", () => {
       await user`ROLLBACK`.simple();
       user.release();
     }
-    // What a person does there is told, so the count above would have seen it.
-    expect(await told()).toBeGreaterThan(count);
     await sql`DELETE FROM ai.conversations WHERE id = ${id}::uuid`;
   });
 
@@ -690,7 +699,9 @@ databaseSuite()("jobs of agents", () => {
       await mine.addMessage(job);
       await mine.addTurn(job);
     }
-    expect((await count())?.slice(0, 5)).toEqual(empty!.slice(0, 5).map((value: number) => value + JOB_STATES.length));
+    // Each team agent also has its main chat.
+    const added = [1, 2, 1, 1, 1].map((each) => each * JOB_STATES.length);
+    expect((await count())?.slice(0, 5)).toEqual(empty!.slice(0, 5).map((value: number, at: number) => value + added[at]!));
     await mine.cleanUp();
     expect(await count()).toEqual(empty);
   });
@@ -703,17 +714,15 @@ databaseSuite()("jobs of agents", () => {
         WHERE attrelid IN ('ai.turns'::regclass, 'ai.queued_messages'::regclass) AND attname = 'job_id'
       UNION ALL SELECT 'constraint', conname, oid::text || ' ' || xmin FROM pg_constraint
         WHERE connamespace = 'ai'::regnamespace AND conname ~ '(agent_job|_job_fkey)'
-      UNION ALL SELECT 'trigger', tgname, oid::text || ' ' || xmin FROM pg_trigger WHERE NOT tgisinternal AND tgname ~ '^(agent_job|chat_agent)'
-      UNION ALL SELECT 'function', proname, oid::text FROM pg_proc WHERE pronamespace = 'ai'::regnamespace AND proname ~ '(agent_job|chat_agent)'
+      UNION ALL SELECT 'trigger', tgname, oid::text || ' ' || xmin FROM pg_trigger WHERE NOT tgisinternal AND tgname ~ '^agent_job'
+      UNION ALL SELECT 'function', proname, oid::text FROM pg_proc WHERE pronamespace = 'ai'::regnamespace AND proname ~ 'agent_job'
       ORDER BY 1, 2`.values();
   const settled = async () => expect(await settleBackgroundIndexBuilds(20_000)).toBe(true);
-  /** The database of cloud-v0.102.0 has neither the table nor the columns, also not those of the chat of an agent. */
+  /** A release before jobs has neither the table nor the columns. */
   const dropJobs = async () => {
-    await sql`DROP TRIGGER chat_agent_kept ON ai.conversations; ALTER TABLE ai.queued_messages DROP COLUMN job_id;
-      ALTER TABLE ai.turns DROP COLUMN job_id; DROP TABLE ai.agent_jobs;
+    await sql`ALTER TABLE ai.queued_messages DROP COLUMN job_id; ALTER TABLE ai.turns DROP COLUMN job_id; DROP TABLE ai.agent_jobs;
       DROP FUNCTION ai.check_agent_job_step(), ai.refuse_unknown_agent_job_giver(), ai.refuse_agent_job_delete(),
-        ai.refuse_agent_job_in_foreign_chat(), ai.refuse_chat_agent_change();
-      ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to`.simple();
+        ai.refuse_agent_job_in_foreign_chat()`.simple();
     expect(await objects()).toHaveLength(0);
   };
   const send = async (conversationId: string, text: string) => {
@@ -731,7 +740,7 @@ databaseSuite()("jobs of agents", () => {
     return id;
   };
 
-  test("a database of the newest release gets jobs, and an older Core starts beside them and sends messages as before", async () => {
+  test("a database without jobs gets them, and the messages from before and after are sent in their order", async () => {
     await settled();
     const fresh = (await objects()).map(([sort, name]) => [sort, name]);
     const ownerUserId = await agents.addPerson();
@@ -745,7 +754,7 @@ databaseSuite()("jobs of agents", () => {
     expect(made.map(([sort, name]) => [sort, name])).toEqual(fresh);
     expect(await sql`SELECT job_id FROM ai.queued_messages WHERE id = ${early}::uuid`.values()).toEqual([[null]]);
 
-    // The migration of chats, messages and turns is the same as in cloud-v0.102.0, so this is what its Core does at its start.
+    // The migration of chats, messages and turns runs before that of jobs at every start.
     const waiting = await jobs.add({ state: "waiting" });
     const turnOfJob = await jobs.addTurn(waiting);
     await migrateCloudAi();
@@ -754,7 +763,7 @@ databaseSuite()("jobs of agents", () => {
     expect(await read(waiting.id)).toEqual(waiting);
     expect(await sql`SELECT job_id FROM ai.turns WHERE id = ${turnOfJob}::uuid`.values()).toEqual([[waiting.id]]);
 
-    // Its queue takes the message from before and one from after, in this order.
+    // The queue takes the message from before and one from after, in this order.
     const late = await send(chat, "After the update");
     const started: string[] = [];
     const push = async ({ turnId }: { turnId: string }) => void started.push(turnId);
@@ -807,53 +816,26 @@ databaseSuite()("jobs of agents", () => {
     await settled();
   }, 90_000);
 
-  test("only the table of chats gets indexes in the background, and no step that needs a lock comes after the start of their builds", async () => {
+  test("no index of agents and their chats is built in the background, because the changeover holds the chats alone", async () => {
     await settled();
     // Without the tables of chats and agents each step has something to do, also one that asks the catalog first.
     await sql`DROP SCHEMA ai CASCADE`.simple();
     await migrateCloudAi();
     await settled();
-    const indexes = async () =>
-      (await sql`SELECT schemaname || '.' || tablename, indexname FROM pg_indexes ORDER BY 1, 2`.values()) as [
-        table: string,
-        name: string,
-      ][];
-    const before = await indexes();
-
-    let [building, late] = [false, 0];
-    // Notices the first question of a build, and every transaction of a step after it. It does not matter which one is faster.
+    let builds = 0;
     const watched = new Proxy(sql, {
       apply: (target, self, args) => {
-        if (Array.isArray(args[0]) && args[0].join("").includes("pg_stat_progress_create_index")) building = true;
+        if (Array.isArray(args[0]) && args[0].join("").includes("pg_stat_progress_create_index")) builds += 1;
         return Reflect.apply(target, self, args);
       },
       get: (target, key) => {
-        if (key === "begin")
-          return (run: (tx: TransactionSQL) => Promise<unknown>) =>
-            target.begin((tx) => {
-              if (building) late += 1;
-              return run(tx);
-            });
         const value = Reflect.get(target, key);
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
     await migrateCloudAgents(watched);
-    await settled();
-    expect(building).toBe(true);
-    expect(late, "steps after the start of the builds").toBe(0);
-
-    // The migration of chats changes its other tables at each start without asking the catalog, and would wait for a build there.
-    // The indexes for what agents learned are no such builds: they are complete before the first one begins, as shown above.
-    const [tables, names] = [new Set(before.map(([table]) => table)), new Set(before.map(([, name]) => name))];
-    const added = (await indexes()).filter(([table, name]) => tables.has(table) && !names.has(name));
-    expect(added).toEqual([
-      ["ai.conversations", "idx_ai_conversations_agent"],
-      ["ai.conversations", "idx_ai_conversations_private_to"],
-      ["ai.memories", "idx_ai_memories_agent"],
-      ["ai.memories", "uniq_ai_memories_agent_content_active"],
-      ["ai.memory_learning_runs", "idx_ai_memory_learning_runs_agent_created"],
-      ["ai.memory_workflow_evidence", "idx_ai_memory_workflow_evidence_agent"],
-    ]);
+    expect(builds).toBe(0);
+    const missing = sql`SELECT indexrelid::regclass::text FROM pg_index WHERE NOT indisvalid`;
+    expect(await missing.values()).toEqual([]);
   }, 90_000);
 });

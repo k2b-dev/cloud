@@ -2030,8 +2030,25 @@ export const migrateCloudAi = async (): Promise<void> => {
     DROP FUNCTION IF EXISTS ai.enqueue_live_for_user(UUID, TEXT, UUID, TEXT, TEXT, TEXT[])
   `.simple();
 
-  // Every AI live update goes through this function: one update for one user,
-  // keyed `u:<user>`, on Core's live topic. Its data is an `AiInvalidation`.
+  // The envelope of an AI live update. Its data is an `AiInvalidation`.
+  await sql`
+    CREATE OR REPLACE FUNCTION ai.live_invalidation(key TEXT, change_id UUID, chat TEXT, domains TEXT[]) RETURNS jsonb AS $$
+      SELECT jsonb_build_object(
+        'v', 1,
+        'k', key,
+        'd', jsonb_build_object(
+          'type', 'ai.invalidated',
+          'changeId', change_id,
+          'conversationId', chat,
+          'domains', to_jsonb(ARRAY(SELECT DISTINCT domain FROM unnest(domains) domain ORDER BY domain)),
+          'at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+        )
+      )
+    $$ LANGUAGE sql STABLE
+  `.simple();
+
+  // Every AI live update for one user goes through this function, keyed `u:<user>`, on Core's live topic. The chats of a
+  // shared agent tell everybody who may use it, see `./agents/chats-migrate`.
   // No coalesce key: the last payload would win and drop the domains of earlier ones.
   // Gateway health reports a body without events.enqueue: an older Core restored its own.
   // p_project_short_id is always NULL: Projects are gone. The name and the five parameters stay in this release, because
@@ -2052,17 +2069,7 @@ export const migrateCloudAi = async (): Promise<void> => {
         'core',
         'live',
         'u:' || p_user_id::text,
-        jsonb_build_object(
-          'v', 1,
-          'k', 'u:' || p_user_id::text,
-          'd', jsonb_build_object(
-            'type', 'ai.invalidated',
-            'changeId', p_change_id,
-            'conversationId', p_conversation_short_id,
-            'domains', to_jsonb(ARRAY(SELECT DISTINCT domain FROM unnest(p_domains) domain ORDER BY domain)),
-            'at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-          )
-        )
+        ai.live_invalidation('u:' || p_user_id::text, p_change_id, p_conversation_short_id, p_domains)
       );
     END
     $$ LANGUAGE plpgsql

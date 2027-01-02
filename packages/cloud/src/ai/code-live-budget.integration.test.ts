@@ -2,15 +2,19 @@ import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { createSync, type Sync } from "@k2b/sync";
 import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
 import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
+import { migrate as migrateRailPreferences } from "../../../../apps/cloud/services/core/src/migrate/core/rail-preferences";
+import { migrate as migrateRailShortcuts } from "../../../../apps/cloud/services/core/src/migrate/core/rail-shortcuts";
 import { migrate as migrateSettings } from "../../../../apps/cloud/services/core/src/migrate/core/settings";
 import { meterSql, type SqlMeter } from "../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { bindProcessSync, unbindProcessSync } from "../_internal/process-sync";
 import { liveTopic } from "../events/live-delivery";
-import { createLiveEngine, type LiveViewer } from "../events/live-engine";
+import { createLiveEngine, type LiveEnvelope, type LiveViewer } from "../events/live-engine";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services/accounts";
+import { prepareAgents } from "./agents/agents.test-fixture";
 import { migrateCloudAgents } from "./agents/agents-migrate";
+import { inBrowser } from "./agents/chat-access.test-fixture";
 import { __aiExecutorTest } from "./executor";
 import { aiLiveChannels } from "./live";
 import { migrateCloudAi } from "./migrate";
@@ -29,7 +33,7 @@ suiteFor(
   beforeAll(async () => {
     database = await useFreshDatabase("code_live_budget");
     // Core owns these prerequisites; the preview exercises the real AI store and NATS stream.
-    for (const migrate of [migrateAuth, migrateEvents, migrateSettings]) await migrate();
+    for (const migrate of [migrateAuth, migrateRailPreferences, migrateRailShortcuts, migrateEvents, migrateSettings]) await migrate();
     await migrateCloudAi();
     await migrateCloudAgents();
     await sql`INSERT INTO auth.users(id,uid,provider,profile)
@@ -173,7 +177,9 @@ suiteFor(
         await Promise.all(cards.map((card) => card.ready.promise));
         expect(cards.every((card) => card.frames.some((frame) => frame.t === "ready"))).toBe(true);
       });
-      expect(setup).toEqual([]);
+      // Each window asks once which shared agents its person may use, and nothing else.
+      expect(setup).toHaveLength(cards.length);
+      for (const statement of setup) expect(statement).toContain("ai.agents");
       for (let index = 0; index < 3; index++) {
         setSystemTime(fixed + index * 2_001);
         const statements = await meter.during(async () => {
@@ -208,4 +214,83 @@ suiteFor(
       setSystemTime();
     }
   });
+
+  test("a change in a chat of a team reaches 2 and 50 people without a query, and the chat of a stranger costs nobody one", async () => {
+    const agents = prepareAgents();
+    const topic = liveTopic("core");
+    /** What the database has written, on its way to the open windows. */
+    const publishAll = async () => {
+      const rows = await sql<{ payload: LiveEnvelope }[]>`DELETE FROM events.outbox WHERE kind = 'live'
+        AND (payload->>'k' LIKE 'ai.%' OR payload->>'k' LIKE 'u:%') RETURNING payload`;
+      return { rows, send: () => Promise.all(rows.map(({ payload }) => topic.publish({ data: payload }))) };
+    };
+    const costs: Record<number, { change: number; stranger: number }> = {};
+    try {
+      const stranger = await agents.addPerson();
+      for (const people of [2, 50]) {
+        const users = await Promise.all(Array.from({ length: people }, () => agents.addPerson()));
+        const team = await agents.addTeam({
+          grants: users.map((userId, position) => ({
+            principal: { type: "user" as const, userId },
+            level: position === 0 ? ("admin" as const) : ("read" as const),
+          })),
+        });
+        const chat = await aiConversations.createConversation({ asker: await inBrowser(users[0]!), agentShortId: team.shortId });
+        const foreign = await aiConversations.createConversation({ asker: { storedPersonId: stranger } });
+        await publishAll();
+        const engine = createLiveEngine({ appId: "core", topic: () => topic, channels: aiLiveChannels });
+        try {
+          const windows = await Promise.all(
+            users.map(async (userId) => {
+              const { actor, accessSubject } = await inBrowser(userId);
+              const viewer: LiveViewer = { id: `user:${userId}`, actor, accessSubject, scopes: [] };
+              const frames: { t: string; data?: { conversationId?: string } }[] = [];
+              const socket = engine.open(
+                { send: (frame) => void frames.push(JSON.parse(frame)), close: () => {}, getBufferedAmount: () => 0 },
+                viewer,
+                async () => viewer,
+              );
+              socket.message(JSON.stringify({ t: "sub", id: "list", channel: "user", scope: {} }));
+              return frames;
+            }),
+          );
+          const everybody = async (condition: (frames: (typeof windows)[number]) => boolean) => {
+            const deadline = performance.now() + 10_000;
+            while (!windows.every(condition)) {
+              if (performance.now() > deadline) throw new Error(`Not everybody got there: ${JSON.stringify(windows)}`);
+              await Bun.sleep(5);
+            }
+          };
+          const heard = (frames: (typeof windows)[number]) => frames.filter(({ data }) => data?.conversationId === chat.shortId).length;
+          await everybody((frames) => frames.some(({ t }) => t === "ready"));
+
+          await sql`UPDATE ai.conversations SET title = 'Quote for linen' WHERE id = ${chat.id}::uuid`;
+          const title = await publishAll();
+          expect(title.rows).toHaveLength(1);
+          const change = await meter.during(async () => {
+            await title.send();
+            await everybody((frames) => heard(frames) === 1);
+          });
+          // An archived chat is an access update: the connections that show this one chat have to hear of it.
+          await aiConversations.archiveConversation({ conversationId: foreign.id, asker: { storedPersonId: stranger } });
+          const archived = await publishAll();
+          expect(archived.rows.some(({ payload }) => payload.k === `ai.conversation:${foreign.id}` && payload.a === true)).toBe(true);
+          const strangers = await meter.during(async () => {
+            await archived.send();
+            // The next update of the team shows that everybody has read past the archived chat.
+            await title.send();
+            await everybody((frames) => heard(frames) === 2);
+            // fixed wait: a window that reads its agents again does it beside the delivery.
+            await Bun.sleep(100);
+          });
+          costs[people] = { change: change.length, stranger: strangers.length };
+        } finally {
+          engine.stop();
+        }
+      }
+    } finally {
+      await agents.cleanUp();
+    }
+    expect(costs).toEqual({ 2: { change: 0, stranger: 0 }, 50: { change: 0, stranger: 0 } });
+  }, 60_000);
 });
