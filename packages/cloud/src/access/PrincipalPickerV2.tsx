@@ -5,7 +5,7 @@ import type { Principal, ServiceAccountKind, ServiceAccountOwnerWord } from "../
 import { accessMessages } from "./messages";
 import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
-import { type PrincipalSearchEntry, type PrincipalSearchOptions, searchPrincipals } from "./principal-search";
+import { type PrincipalSearchEntry, type PrincipalSearchOptions, RESULTS, searchPrincipals, shortened } from "./principal-search";
 
 /** One principal the picker holds: who it is and how it shows. */
 export type PickedPrincipal = {
@@ -71,7 +71,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   const load = async (query: string, context: { signal: AbortSignal; limit: number }) => {
     const entries = await searchPrincipals(query, props, context.signal, locale());
     const existing = new Set(props.existing?.map(principalKey));
-    const items: LookupItem[] = [];
+    const items: (LookupItem & Pick<PrincipalSearchEntry, "own">)[] = [];
     // As in the v1 picker: a search lists only what it finds, so "everyone" does not answer a name nobody matched.
     const typed = query.trim().toLowerCase();
     const answers = (entry: PrincipalSearchEntry) =>
@@ -90,13 +90,13 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
           serviceAccountKind: entry.serviceAccountKind,
         },
       });
-      if (!existing.has(key)) items.push(itemOf(entry));
+      if (!existing.has(key)) items.push({ ...itemOf(entry), own: entry.own });
       else {
         const reason = props.takenReason?.(entry.principal);
-        if (reason) items.push(itemOf(entry, reason));
+        if (reason) items.push({ ...itemOf(entry, reason), own: entry.own });
       }
     }
-    return { items };
+    return { items: shortened(items, typed) };
   };
   // a single pick closes the search: the field shows what was picked
   const [open, setOpen] = createSignal(false);
@@ -135,7 +135,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
               onChange={pick}
               load={load}
               known={props.value.map(pickedItem)}
-              limit={10}
+              limit={RESULTS}
             />
           }
         >

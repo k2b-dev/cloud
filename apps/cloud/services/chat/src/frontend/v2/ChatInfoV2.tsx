@@ -336,7 +336,7 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
         : member.groupSize > GROUP_COUNT_LIMIT
           ? t().largeGroup
           : t().groupPeople({ count: member.groupSize }),
-      memberAccountLine(member, t(), locale()) || null,
+      memberAccountLine(member, members.reader(), t(), locale()) || null,
       // A code account acts with the authority of the code that runs it, as v1 says under its name.
       member.serviceAccountOwner === "code" ? t().codeAuthority : null,
       // a paused account can do nothing now

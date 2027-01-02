@@ -32,15 +32,13 @@ const PREVIEW_DELAY_MS = 250;
  * What an addition means for the chat: who joins and sees the history, and when the chat becomes quiet. Both sizes come
  * from the server's preview, so a member count the client cached earlier cannot misplace the quiet warning.
  */
-export function AddPeopleSummary(props: { preview: Preview; own?: boolean }): JSX.Element {
+export function AddPeopleSummary(props: { preview: Preview }): JSX.Element {
   const t = useChatMessages();
   const before = () => props.preview.memberCount - props.preview.joining;
   return (
     <div class="flex flex-col gap-2 text-sm" aria-live="polite">
       <p>{props.preview.joining > 0 ? t().joining({ count: props.preview.joining }) : t().alreadyMembers}</p>
-      <Show when={props.own && props.preview.joining === 0}>
-        <p>{t().pausedCountsAgain}</p>
-      </Show>
+      <Show when={props.preview.renewed}>{(count) => <p>{t().pausedCountsAgain({ count: count() })}</p>}</Show>
       <Show when={before() < QUIET_FROM && props.preview.memberCount >= QUIET_FROM}>
         <p class="text-dimmed">{t().quietChat}</p>
       </Show>
@@ -63,6 +61,8 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
   const [preview, setPreview] = createSignal<Preview | null>(null);
   const [checking, setChecking] = createSignal(false);
   const [previewError, setPreviewError] = createSignal("");
+  /** Why the server did not take the last attempt. It blocks nothing, because the name can be the reason too. */
+  const [refusal, setRefusal] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const intent = createIntent(`${props.viewerId}:fresh:${props.conversation.id}`, (saved) => {
     setChosen(saved.chosen);
@@ -76,14 +76,13 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
   const [added, setAdded] = createSignal(false);
   const unnamed = () => props.conversation.name === null;
   const principals = () => chosen().map((member) => member.principal);
-  /** A service account of the viewer is among the chosen. */
-  const own = () => chosen().some((member) => member.serviceAccountOwner === "person");
   // Retry asks again for the same choice.
   const [previewAttempt, setPreviewAttempt] = createSignal(0);
 
   createEffect(
     on([principals, previewAttempt], ([members]) => {
       setPreviewError("");
+      setRefusal("");
       if (!members.length) {
         setPreview(null);
         setChecking(false);
@@ -127,7 +126,7 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
   /** Whom the server does not take stands at the people, where the choice can change. Everybody else stays chosen. */
   const refuse = (failure: unknown) => {
     const words = errorMessage(failure, t().requestFailed);
-    if (failure instanceof ChatRequestError && failure.status === 400) setPreviewError(words);
+    if (failure instanceof ChatRequestError && failure.status === 400) setRefusal(words);
     else setError(words);
   };
   const ready = () => !busy() && (added() || (chosen().length > 0 && preview() !== null && !checking() && !previewError()));
@@ -135,6 +134,7 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
     if (intent.pending() || !ready()) return;
     setBusy(true);
     setError("");
+    setRefusal("");
     try {
       if (!added()) {
         await props.store.addMembers(props.conversation.id, principals());
@@ -155,6 +155,7 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
     if (busy() || added() || (!intent.pending() && (!ready() || !members))) return;
     setBusy(true);
     setError("");
+    setRefusal("");
     try {
       const result = await props.store.create(
         intent.begin(
@@ -181,12 +182,11 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
     t,
     chosen,
     setChosen,
-    own,
     name,
     setName,
     preview,
     checking,
-    previewError,
+    peopleError: () => refusal() || previewError(),
     retryPreview,
     busy,
     intent,
@@ -208,12 +208,11 @@ export function AddPeopleDialog(
     t,
     chosen,
     setChosen,
-    own,
     name,
     setName,
     preview,
     checking,
-    previewError,
+    peopleError,
     retryPreview,
     busy,
     intent,
@@ -250,19 +249,19 @@ export function AddPeopleDialog(
         <Show when={chosen().length > 0}>
           {/* The last answer stays while the next one loads, so the text changes in place. */}
           <Show
-            when={previewError()}
+            when={peopleError()}
             fallback={
               <Show when={preview()} fallback={<InlineGuidance loading>{t().previewLoading}</InlineGuidance>}>
                 {(answer) => (
                   <div aria-busy={checking()}>
-                    <AddPeopleSummary preview={answer()} own={own()} />
+                    <AddPeopleSummary preview={answer()} />
                   </div>
                 )}
               </Show>
             }
           >
             <InlineGuidance tone="danger" icon="ti ti-alert-circle" role="alert">
-              {previewError()}{" "}
+              {peopleError()}{" "}
               <Button variant="text" size="xs" onClick={retryPreview}>
                 {t().retry}
               </Button>

@@ -993,7 +993,12 @@ const previewMembers = async (input: ConversationContext & { input: unknown }) =
     const newServices = principals.filter((p) => p.type === "service_account").length;
     const memberCount = current.length + serviceCount!.count + joining.size + newServices;
     if (memberCount > MAX_PARTICIPANTS) return fail(err.badInput(messages(input).participantLimit));
-    return ok({ joining: joining.size + newServices, throughGroups: [...joining].filter((id) => !direct.has(id)).length, memberCount });
+    return ok({
+      joining: joining.size + newServices,
+      throughGroups: [...joining].filter((id) => !direct.has(id)).length,
+      memberCount,
+      ...(paused.length ? { renewed: paused.length } : {}),
+    });
   });
 };
 const addMembers = async (input: ConversationContext & { input: unknown }) => {

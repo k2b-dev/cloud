@@ -145,7 +145,7 @@ export function AddPeopleDialogV2(props: AddPeopleProps & Shown<string>): JSX.El
       <Show when={form.chosen().length > 0}>
         {/* The last answer stays while the next one loads, so the words change in place. */}
         <Show
-          when={form.previewError()}
+          when={form.peopleError()}
           fallback={
             <Show when={form.preview()} fallback={<Text type="meta">{t().previewLoading}</Text>}>
               {(answer) => {
@@ -153,9 +153,7 @@ export function AddPeopleDialogV2(props: AddPeopleProps & Shown<string>): JSX.El
                 return (
                   <>
                     <Text>{answer().joining > 0 ? t().joining({ count: answer().joining }) : t().alreadyMembers}</Text>
-                    <Show when={form.own() && answer().joining === 0}>
-                      <Text>{t().pausedCountsAgain}</Text>
-                    </Show>
+                    <Show when={answer().renewed}>{(count) => <Text>{t().pausedCountsAgain({ count: count() })}</Text>}</Show>
                     <Show when={before() < QUIET_FROM && answer().memberCount >= QUIET_FROM}>
                       <Text type="meta">{t().quietChat}</Text>
                     </Show>
@@ -169,7 +167,7 @@ export function AddPeopleDialogV2(props: AddPeopleProps & Shown<string>): JSX.El
           }
         >
           <Notice tone="bad" actions={[{ label: t().retry, onClick: form.retryPreview }]}>
-            {form.previewError()}
+            {form.peopleError()}
           </Notice>
         </Show>
       </Show>

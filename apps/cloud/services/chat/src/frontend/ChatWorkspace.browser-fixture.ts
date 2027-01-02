@@ -1638,6 +1638,7 @@ export const startChatHarness = async (
           const { members } = AddMembersSchema.parse(await request.json());
           const refusal = refuseMembers(members, chat);
           if (refusal) return refusal;
+          const renewed = members.flatMap((principal) => entryFor(chat, principal) ?? []).filter((entry) => entry.atRest);
           const additions = joiningMembers(chat, members);
           const throughGroups = additions.reduce(
             (count, principal) => count + (principal.type === "group" ? groups.get(principal.groupId)!.size : 0),
@@ -1646,10 +1647,14 @@ export const startChatHarness = async (
           const joining = additions.filter((principal) => principal.type !== "group").length + throughGroups;
           if (accessId === "preview")
             return Response.json(
-              MemberPreviewSchema.parse({ joining, throughGroups, memberCount: chat.conversation.memberCount + joining }),
+              MemberPreviewSchema.parse({
+                joining,
+                throughGroups,
+                memberCount: chat.conversation.memberCount + joining,
+                renewed: renewed.length || undefined,
+              }),
             );
           // Adding a paused account again keeps its entry, and nobody reads that somebody joined.
-          const renewed = members.flatMap((principal) => entryFor(chat, principal) ?? []).filter((entry) => entry.atRest);
           for (const entry of renewed) entry.atRest = undefined;
           const added = additions.map((principal) => makeMember(principal, "write", chat.conversation.lastActivityAt));
           chat.members.push(...added);

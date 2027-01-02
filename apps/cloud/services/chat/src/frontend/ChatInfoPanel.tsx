@@ -22,7 +22,7 @@ import ChatNotificationSettings from "./ChatNotificationSettings";
 import ChatSharedSection from "./ChatSharedSection";
 import { type ChatDialogStore, type Conversation, errorMessage, useChatMessages } from "./chat-dialog";
 import { MemberAvatar } from "./MemberPicker";
-import { canAddAgain, levelsOf, memberAccountLine } from "./member-accounts";
+import { canAddAgain, levelsOf, type MemberReader, memberAccountLine } from "./member-accounts";
 
 type Member = z.infer<typeof MemberSchema>;
 type Permission = z.infer<typeof PermissionSchema>;
@@ -74,8 +74,10 @@ export function createMemberList(
   const [changing, setChanging] = createSignal(false);
   const conversationId = createMemo(() => props.conversation.id);
   const membershipRevision = createMemo(() => props.revision);
+  const ownPermission = createMemo(() => props.conversation.permission);
   const system = () => props.conversation.kind === "system";
   const manager = () => !system() && props.conversation.permission === "admin";
+  const reader = (): MemberReader => ({ manages: manager(), guest: props.guest === true });
   let request = 0;
 
   const read = (after?: string) =>
@@ -138,12 +140,15 @@ export function createMemberList(
     }),
   );
   createEffect(
-    on([() => props.active, () => props.store, query, membershipRevision, conversationId], ([active, store, q, , id], previous) => {
-      // Only a new search starts again from the first page; a membership change or a return to the panel keeps the
-      // rows the reader loaded.
-      if (active && store && !system())
-        void load(!!previous && previous[1] === store && previous[2] === q && previous[4] === id && rows.length > 0);
-    }),
+    on(
+      [() => props.active, () => props.store, query, membershipRevision, conversationId, ownPermission],
+      ([active, store, q, , id], previous) => {
+        // Only a new search starts again from the first page; a membership change, another level of the reader or a return
+        // to the panel keeps the rows the reader loaded.
+        if (active && store && !system())
+          void load(!!previous && previous[1] === store && previous[2] === q && previous[4] === id && rows.length > 0);
+      },
+    ),
   );
 
   /**
@@ -192,11 +197,11 @@ export function createMemberList(
     }
   };
 
+  const mayAddAgain = (member: Member) => canAddAgain(member, reader());
   /**
    * Adding a paused account of the viewer gives it access again, with the level, place and read state it had. The list is
    * read again, because only the server knows what the entry gives now.
    */
-  const mayAddAgain = (member: Member) => manager() && !props.guest && canAddAgain(member);
   const addAgain = async (member: Member) => {
     const store = props.store;
     if (!store || changing() || member.principal.type !== "service_account") return;
@@ -206,7 +211,7 @@ export function createMemberList(
       await load(true);
       focus.list()?.focus();
     } catch (failure) {
-      toast.error(errorMessage(failure, t().requestFailed));
+      toast.error(errorMessage(failure, t().requestFailed), { title: t().addAgainFailedTitle });
     } finally {
       setChanging(false);
     }
@@ -250,6 +255,7 @@ export function createMemberList(
     changing,
     system,
     manager,
+    reader,
     load,
     more,
     changePermission,
@@ -352,6 +358,7 @@ export default function ChatInfoPanel(props: ChatInfoPanelProps): JSX.Element {
                       member={member}
                       own={member.principal.type === "user" && member.principal.userId === props.viewerId}
                       manager={manager()}
+                      guest={props.guest}
                       locked={member.principal.type !== "group" && !member.deactivated && managers() === 1 && isManagerEntry(member)}
                       disabled={changing()}
                       onPermission={(permission) => void changePermission(member, permission)}
@@ -417,6 +424,8 @@ export function ChatMemberRow(props: {
   member: Member;
   own: boolean;
   manager: boolean;
+  /** The reader is a guest. */
+  guest?: boolean;
   locked: boolean;
   disabled: boolean;
   onPermission: (permission: Permission) => void;
@@ -436,8 +445,8 @@ export function ChatMemberRow(props: {
       props.member.deactivated ? t().deactivatedMember : null,
       props.member.groupSize === null ? null : size(props.member.groupSize),
     ].filter((marker) => marker !== null);
-  // Groups always write, so only the level of a person or an account changes.
-  const editable = () => props.manager && props.member.principal.type !== "group";
+  // Groups always write, and a paused member has no level now, so only the level of the others changes.
+  const editable = () => props.manager && levelsOf(props.member).length > 0;
   return (
     <li class="chat-member-row">
       <MemberAvatar principal={props.member.principal} displayName={props.member.displayName} avatarHash={props.member.avatarHash} />
@@ -446,7 +455,9 @@ export function ChatMemberRow(props: {
           <span class="truncate text-sm">{props.member.displayName}</span>
         </span>
         {/* Whose account it is and why it pauses take as many lines as they need: the name keeps its own. */}
-        <Show when={memberAccountLine(props.member, t(), locale())}>{(line) => <span class="text-xs text-dimmed">{line()}</span>}</Show>
+        <Show when={memberAccountLine(props.member, { manages: props.manager, guest: props.guest === true }, t(), locale())}>
+          {(line) => <span class="text-xs text-dimmed">{line()}</span>}
+        </Show>
         <Show when={props.member.serviceAccountOwner === "code"}>
           <span class="text-xs text-dimmed">{t().codeAuthority}</span>
         </Show>

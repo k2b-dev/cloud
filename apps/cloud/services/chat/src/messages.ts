@@ -226,7 +226,8 @@ export const chatMessages = i18n.define({
       joining: ({ count }: { count: number }) =>
         count === 1 ? "1 person joins and can read the whole chat history." : `${count} people join and can read the whole chat history.`,
       alreadyMembers: "Everyone you chose is already in this chat.",
-      pausedCountsAgain: "If your service account is paused here, adding it gives it access again.",
+      pausedCountsAgain: ({ count }: { count: number }) =>
+        count === 1 ? "Your paused service account gets access again." : `${count} of your paused service accounts get access again.`,
       quietChat:
         "With more than 20 members, the chat becomes quiet: by default, people get a notification only when someone mentions them.",
       discoverableSuggestion:
@@ -252,6 +253,7 @@ export const chatMessages = i18n.define({
       guestMember: "Guest",
       deactivatedMember: "Deactivated",
       addAgain: "Add again",
+      addAgainFailedTitle: "Not added",
       groupPeople: ({ count }: { count: number }) => (count === 1 ? "1 person" : `${count} people`),
       largeGroup: "More than 500 people",
       permissionFor: ({ name }: { name: string }) => `Permission for ${name}`,
@@ -764,7 +766,10 @@ export const chatMessages = i18n.define({
           ? "1 Person kommt dazu und kann den ganzen bisherigen Verlauf lesen."
           : `${count} Personen kommen dazu und können den ganzen bisherigen Verlauf lesen.`,
       alreadyMembers: "Alle, die du gewählt hast, sind schon in diesem Chat.",
-      pausedCountsAgain: "Falls dein Dienstkonto hier ruht, bekommt es mit dem Hinzufügen wieder Zugriff.",
+      pausedCountsAgain: ({ count }) =>
+        count === 1
+          ? "Dein ruhendes Dienstkonto bekommt wieder Zugriff."
+          : `${count} deiner ruhenden Dienstkonten bekommen wieder Zugriff.`,
       quietChat: "Mit mehr als 20 Mitgliedern wird der Chat leise: Standardmäßig bekommt nur eine Benachrichtigung, wer erwähnt wird.",
       discoverableSuggestion:
         "Für eine große Gruppe passt ein auffindbarer Chat oft besser: Mit „Auffindbar für“ finden die Personen der Gruppe den Chat und treten bei, wenn sie möchten.",
@@ -789,6 +794,7 @@ export const chatMessages = i18n.define({
       guestMember: "Gast",
       deactivatedMember: "Deaktiviert",
       addAgain: "Erneut hinzufügen",
+      addAgainFailedTitle: "Nicht hinzugefügt",
       groupPeople: ({ count }: { count: number }) => (count === 1 ? "1 Person" : `${count} Personen`),
       largeGroup: "Mehr als 500 Personen",
       permissionFor: ({ name }: { name: string }) => `Berechtigung für ${name}`,
