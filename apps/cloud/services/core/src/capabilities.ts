@@ -1,3 +1,4 @@
+import { sql } from "@k2b/cloud";
 import {
   AI_OPEN_QUESTION_KINDS,
   AI_SHORT_ID_PATTERN,
@@ -22,6 +23,7 @@ import {
   aiCapabilityId,
   aiConversations,
   aiSkills,
+  chatsOfAskerSql,
   isConversationResourceCursor,
   listAiOpenQuestions,
 } from "@k2b/cloud/ai";
@@ -610,6 +612,19 @@ const visibleMessage = (stored: AiStoredMessage, locale: string) => {
     ...(stored.meta?.writerOrigin ? { origin: stored.meta.writerOrigin } : {}),
     createdAt: stored.createdAt,
   };
+};
+
+/** Where a message came from names another chat only to somebody who may read that one as well. */
+const visibleMessages = async (stored: readonly AiStoredMessage[], asker: RequestAuthority, locale: string) => {
+  const messages = stored.flatMap((message) => visibleMessage(message, locale) ?? []);
+  const sources = messages.flatMap(({ origin }) => (origin?.kind === "chat" ? [origin.id] : []));
+  if (!sources.length) return messages;
+  const readable = await sql<{ short_id: string }[]>`SELECT chat.short_id FROM ai.conversations chat
+    WHERE chat.short_id IN ${sql(sources)} AND ${chatsOfAskerSql(asker, { atLeast: "read", alias: "chat" })}`;
+  const named = new Set(readable.map((chat) => chat.short_id));
+  return messages.map((message) =>
+    message.origin?.kind === "chat" && !named.has(message.origin.id) ? { ...message, origin: undefined } : message,
+  );
 };
 
 const resourceData = (resource: AiConversationResourceRef) => ({
@@ -1211,7 +1226,7 @@ export const aiCapabilities = defineCapabilities({
               chat: chatSummary(chat),
               view,
               message: sent.data.data,
-              messages: messages.flatMap((message) => visibleMessage(message, context.locale) ?? []).slice(-input.limit),
+              messages: (await visibleMessages(messages, asker, context.locale)).slice(-input.limit),
             },
             refs: [chatReference(chat)],
             links: [{ rel: "open" as const, href: chatHref(chat.shortId) }],
@@ -1227,7 +1242,7 @@ export const aiCapabilities = defineCapabilities({
           data: {
             chat: chatSummary(chat),
             view,
-            messages: page.messages.flatMap((message) => visibleMessage(message, context.locale) ?? []),
+            messages: await visibleMessages(page.messages, asker, context.locale),
           },
           summary: coreCapabilityMessages(context.locale).t.chatRead({ title: chat.title }),
           refs: [chatReference(chat)],
@@ -1257,7 +1272,7 @@ export const aiCapabilities = defineCapabilities({
           limit: input.limit,
         });
         return ok({
-          data: { chat: chatSummary(chat), messages: page.messages.flatMap((message) => visibleMessage(message, context.locale) ?? []) },
+          data: { chat: chatSummary(chat), messages: await visibleMessages(page.messages, asker, context.locale) },
           refs: [chatReference(chat)],
           links: [{ rel: "open", href: chatHref(chat.shortId) }],
           page: capabilityPage(page.nextCursor),

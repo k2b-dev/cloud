@@ -263,6 +263,34 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     await sql`UPDATE ai.conversations SET archived_at = NULL WHERE id = ${chats.own.id}::uuid`;
   });
 
+  test("a message names the chat that it came from only to somebody who may read that one as well", async () => {
+    const origins = {
+      private: { kind: "chat", id: chats.private.shortId, turnId: "tUrn22" },
+      own: { kind: "chat", id: chats.own.shortId, turnId: "tUrn23" },
+      person: { kind: "person", id: anna },
+    } as const;
+    for (const origin of Object.values(origins))
+      await sql`INSERT INTO ai.messages (short_id, conversation_id, seq, kind, role, message, search_text, meta)
+        VALUES (${createAiShortId()}, ${chats.team.id}::uuid, (SELECT COALESCE(max(seq), 0) + 1 FROM ai.messages WHERE conversation_id = ${chats.team.id}::uuid),
+          'message', 'user', '{"role":"user","content":[{"type":"text","text":"Example plan"}]}'::jsonb, 'Example plan',
+          ${JSON.stringify({ writerOrigin: origin })}::text::jsonb)`;
+    for (const [person, seen] of [
+      [anna, Object.values(origins)],
+      [clara, [undefined, undefined, origins.person]],
+    ] as const) {
+      const context = callFor(await inBrowser(person));
+      const read = await aiCapabilities.queries["ai.chat.read"].run({ ...page, id: chats.team.shortId }, context);
+      const found = await aiCapabilities.queries["ai.chat.search"].run(
+        { ...page, chatId: chats.team.shortId, query: "Example plan" },
+        context,
+      );
+      // The search begins with the newest message.
+      for (const answer of [read, found])
+        expect(answer.ok && answer.data.data.messages.toSorted((a, b) => a.seq - b.seq).map(({ origin }) => origin)).toEqual([...seen]);
+    }
+    await sql`DELETE FROM ai.messages WHERE conversation_id = ${chats.team.id}::uuid`;
+  });
+
   test("a turn writes into another chat only for somebody who reads the chat of the turn", async () => {
     const lease = spyOn(nestedInvocationLeases, "read");
     try {

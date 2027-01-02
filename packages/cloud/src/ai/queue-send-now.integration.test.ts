@@ -79,7 +79,8 @@ integration("one FIFO combines people, automations and chats; only the person's 
     ]);
     expect(entries[2]?.origin).toMatchObject({ name: f.chat.title, href: `/app/assistant?conversation=${f.chat.shortId}` });
     const hidden = await listQueuedMessages(f.chat.id, { userId: "00000000-0000-4000-8000-000000000099" });
-    expect(hidden[2]?.origin).toEqual({ kind: "chat", id: f.chat.shortId, name: f.chat.title });
+    // Who may not read the chat gets the same as for one that is gone.
+    expect(hidden[2]?.origin).toEqual({ kind: "chat", id: f.chat.shortId, name: "Chat" });
     expect(await editQueuedMessage(f.chat.id, automation, "Changed", { signedInSession: true, author: f.author })).toBe("not_found");
     expect(await editQueuedMessage(f.chat.id, person, "Edited", { signedInSession: true, author: f.author })).toBe("edited");
     // An automation entry runs as its owner, so a phone app session may not retry it or send it now.

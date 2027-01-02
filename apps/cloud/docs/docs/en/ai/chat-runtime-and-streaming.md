@@ -424,8 +424,9 @@ resolved display name. Personal Code stores its automation origin with
 `resource: { type: "core.code", id }`; Code's own reader then names and links it
 for each viewer who may read it. Without a readable name the projection says
 `named: false` and `name` is only “Automation”, so surfaces read “From an
-automation” instead of naming it. Chat and automation links appear only when the viewer
-can open the target. Durable provenance stores IDs, never translated names or
+automation” instead of naming it. Automation links appear only when the viewer
+can open the target. A chat has its title and a link only for a viewer who may read it.
+For everybody else, `name` is only “Chat”. Durable provenance stores IDs, never translated names or
 display links.
 
 The admission limit is defined by `AI_MESSAGE_QUEUE_LIMIT` for the existing

@@ -102,7 +102,7 @@ export const loadAiMessageOrigins = async (
   const chats = idsOf("chat", false);
   const turnIds = [...new Set(turns?.turnIds.filter((id) => UUID.test(id)) ?? [])];
   const doneMessages = turns?.doneMessages?.filter((message) => UUID.test(message.conversationId)) ?? [];
-  // A link only leads somewhere for whoever may read the chat.
+  // Whoever may not read a chat learns neither its title nor a link to it.
   const viewerReads = (alias: string) => storedPersonChatAccessSql(viewer.userId ?? null, { atLeast: "read", alias });
   type NameRow = {
     id: string;
@@ -120,8 +120,8 @@ export const loadAiMessageOrigins = async (
     UNION ALL
     SELECT id::text, name, 'automation', NULL::text, NULL::int, NULL::text FROM auth.service_accounts WHERE id = ANY(${toPgTextArray(automations)}::uuid[])
     UNION ALL
-    SELECT chat.short_id, chat.title, 'chat', CASE WHEN ${viewerReads("chat")} AND chat.archived_at IS NULL
-      THEN '/app/assistant?conversation=' || chat.short_id ELSE NULL END, NULL::int, NULL::text FROM ai.conversations chat WHERE chat.short_id=ANY(${toPgTextArray(chats)}::text[])
+    SELECT chat.short_id, chat.title, 'chat', CASE WHEN chat.archived_at IS NULL THEN '/app/assistant?conversation=' || chat.short_id END,
+      NULL::int, NULL::text FROM ai.conversations chat WHERE chat.short_id=ANY(${toPgTextArray(chats)}::text[]) AND ${viewerReads("chat")}
     UNION ALL
     SELECT id::text, short_id, 'turn', NULL::text, NULL::int, NULL::text FROM ai.turns
     WHERE conversation_id = ${turns?.conversationId ?? null}::uuid AND id = ANY(${toPgTextArray(turnIds)}::uuid[])

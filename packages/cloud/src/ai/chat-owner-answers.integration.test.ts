@@ -340,9 +340,12 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
     await sql`DELETE FROM ai.conversations WHERE id = ${copy}::uuid`;
   });
 
-  test("the origin of a message links a chat only for whoever may read it", async () => {
+  test("the origin of a message names and links a chat only for whoever may read it", async () => {
     const load = async (userId: string | null, chatId = chats.own) => {
-      const [chat] = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.conversations WHERE id = ${chatId}::uuid`;
+      const title = `Plans ${chatId}`;
+      const [chat] = await sql<
+        { short_id: string }[]
+      >`UPDATE ai.conversations SET title = ${title} WHERE id = ${chatId}::uuid RETURNING short_id`;
       const done = { id: crypto.randomUUID(), conversationId: chatId, turnId: null, messageSeq: null };
       const { origins, doneChats } = await loadAiMessageOrigins(
         [{ kind: "chat", id: chat!.short_id, turnId: createAiShortId() }],
@@ -350,10 +353,11 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
         { conversationId: chatId, turnIds: [], doneMessages: [done] },
       );
       const href = "href" in origins[0]! ? origins[0].href : undefined;
-      return { link: href === `/app/assistant?conversation=${chat!.short_id}`, done: doneChats.has(done.id) };
+      const named = { [title]: true, Chat: false }[origins[0]!.name];
+      return { named, link: href === `/app/assistant?conversation=${chat!.short_id}`, done: doneChats.has(done.id) };
     };
-    const linked = { link: true, done: true };
-    const nothing = { link: false, done: false };
+    const linked = { named: true, link: true, done: true };
+    const nothing = { named: false, link: false, done: false };
     expect(await load(owner)).toEqual(linked);
     expect(await load(member, privateChat)).toEqual(linked);
     expect(await load(owner, privateChat)).toEqual(nothing);
