@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
+import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { approvals } from "../services/approvals";
@@ -6,6 +7,7 @@ import { settleBackgroundIndexBuilds } from "../services/concurrent-index";
 import { prepareAgents } from "./agents/agents.test-fixture";
 import { addChat, inBrowser } from "./agents/chat-access.test-fixture";
 import { editAiApprovalDraft } from "./draft-edit";
+import { writeAiConversationFile } from "./files-store";
 import { beginAiCall } from "./inference-calls";
 import { mapFixture } from "./map.test-fixture";
 import { aiMaps } from "./map-store";
@@ -17,9 +19,11 @@ import { quotaReport } from "./quota-report";
 import { aiQuotas } from "./quotas";
 import * as settings from "./settings";
 import { createAiShortId } from "./short-id";
+import { aiConversations } from "./store";
 import { recordAiStructuredRun } from "./structured-runs";
 import { aiToolAudit } from "./tool-audit";
 import { aiUsage } from "./usage";
+import { requireOwnedAiWakeupChat } from "./wakeups";
 
 const APP = "owner-answers";
 
@@ -122,21 +126,93 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
     expect(await aiToolAudit.capabilityConversation(privateRequest, member)).toBe(privateChat);
     await sql`UPDATE ai.turns SET status = 'completed' WHERE id = ${privateTurn}::uuid`;
 
-    expect(await countAiOpenQuestions(stranger)).toBe(0);
+    expect(await countAiOpenQuestions({ storedPersonId: stranger })).toBe(0);
     const map = { id: crypto.randomUUID(), revision: 1 } as Parameters<typeof aiMaps.save>[2]["map"];
-    await expect(aiMaps.save(chats.own, stranger, { map })).rejects.toThrow("MAP_FORBIDDEN");
-    await expect(whileOwnerIs("locked", () => aiMaps.save(chats.own, owner, { map }))).rejects.toThrow("MAP_FORBIDDEN");
+    await expect(aiMaps.save(chats.own, { storedPersonId: stranger }, { map })).rejects.toThrow("MAP_FORBIDDEN");
+    await expect(whileOwnerIs("locked", () => aiMaps.save(chats.own, { storedPersonId: owner }, { map }))).rejects.toThrow("MAP_FORBIDDEN");
   });
 
   test("a map is changed by whoever uses the chat, and not by a stored person in their private chat", async () => {
     const map = { ...mapFixture(), id: crypto.randomUUID() };
-    await aiMaps.save(chats.team, member, { map });
-    const next = () => aiMaps.mutate(chats.team, member, 1, map.id, async (before) => ({ map: { ...before.map, revision: 2 } }));
+    await aiMaps.save(chats.team, { storedPersonId: member }, { map });
+    const next = () =>
+      aiMaps.mutate(chats.team, { storedPersonId: member }, 1, map.id, async (before) => ({ map: { ...before.map, revision: 2 } }));
     expect((await next()).map.revision).toBe(2);
 
-    await expect(aiMaps.save(privateChat, member, { map: { ...map, id: crypto.randomUUID() } })).rejects.toThrow("MAP_FORBIDDEN");
+    await expect(aiMaps.save(privateChat, { storedPersonId: member }, { map: { ...map, id: crypto.randomUUID() } })).rejects.toThrow(
+      "MAP_FORBIDDEN",
+    );
     await sql`UPDATE ai.maps SET conversation_id = ${privateChat}::uuid WHERE id = ${map.id}::uuid`;
-    await expect(aiMaps.mutate(privateChat, member, 2, map.id, async (before) => before)).rejects.toThrow("MAP_FORBIDDEN");
+    await expect(aiMaps.mutate(privateChat, { storedPersonId: member }, 2, map.id, async (before) => before)).rejects.toThrow(
+      "MAP_FORBIDDEN",
+    );
+  });
+
+  /** Each work that locks the chat of the team, with what it answers somebody who may not use this chat. */
+  const LOCKING: Record<string, { work: () => Promise<unknown>; refused: unknown }> = {
+    "a new map": {
+      work: () => aiMaps.save(chats.team, { storedPersonId: member }, { map: { ...mapFixture(), id: crypto.randomUUID() } }),
+      refused: "MAP_FORBIDDEN",
+    },
+    "a file": {
+      work: () =>
+        writeAiConversationFile({
+          conversationId: chats.team,
+          asker: { storedPersonId: member },
+          path: "/notes.txt",
+          bytes: new TextEncoder().encode("Example"),
+          mediaType: "text/plain",
+          expectedVersion: null,
+        }),
+      refused: "Conversation access denied",
+    },
+    "a copy": {
+      work: () => aiConversations.forkConversation({ sourceConversationId: chats.team, asker: { storedPersonId: member }, throughSeq: 1 }),
+      refused: "Source conversation no longer exists.",
+    },
+    "an alarm": {
+      work: async () => {
+        const [chat] = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.conversations WHERE id = ${chats.team}::uuid`;
+        const authority = await inBrowser(member);
+        return sql.begin((tx) => requireOwnedAiWakeupChat(chat?.short_id ?? "", authority, tx, true));
+      },
+      refused: "Chat not found.",
+    },
+    "the mark for done": {
+      work: () => aiConversations.setConversationDone({ conversationId: chats.team, asker: { storedPersonId: member }, done: true }),
+      refused: { ok: false, reason: "not_found" },
+    },
+    "the archive": {
+      work: () => aiConversations.archiveConversation({ conversationId: chats.team, asker: { storedPersonId: member } }),
+      refused: false,
+    },
+  };
+  test.each(Object.entries(LOCKING))("whoever waits for a chat is asked again after the wait: %s", async (_, { work, refused }) => {
+    const grantOf = (from: string, to: string) => sql`UPDATE auth.access SET user_id = ${to}::uuid
+      WHERE user_id = ${from}::uuid AND id IN (SELECT grants.access_id FROM ai.agent_access grants
+        JOIN ai.conversations chat ON chat.agent_id = grants.agent_id WHERE chat.id = ${chats.team}::uuid)`;
+    const order: string[] = [];
+    let answer: unknown;
+    try {
+      // The second one starts when the first one waits for the chat or has ended, so a work that never waited comes first.
+      await inLockOrder(
+        (holder) => holder`SELECT id FROM ai.conversations WHERE id = ${chats.team}::uuid FOR UPDATE`,
+        [
+          async () => {
+            answer = await work().catch((error: unknown) => (error instanceof Error ? error.message : error));
+            order.push("the work ended");
+          },
+          async () => {
+            await grantOf(member, stranger);
+            order.push("the right was taken away");
+          },
+        ],
+      );
+    } finally {
+      await grantOf(stranger, member);
+    }
+    expect(order).toEqual(["the right was taken away", "the work ended"]);
+    expect(answer).toEqual(refused);
   });
 
   test("the origin of a message links a chat only for whoever may read it", async () => {

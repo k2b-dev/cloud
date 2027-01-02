@@ -7,12 +7,12 @@ import { checkChatOwnerSource, collectOwnerFunctions, formatBaseline, type Owner
 /** A platform of its own, in the shapes from which the rule reads who takes the owner of a chat. */
 const platform = {
   "packages/cloud/src/ai/types.ts": `
-type AiConversationOwnerInput = { owner: string } | { ownerUserId: string };
+type AiChatAskerInput = { owner: string } | { ownerUserId: string };
 export type AiConversationService = {
-  createConversation(input: AiConversationOwnerInput & { title: string }): Promise<string>;
-  getConversation(input: Partial<AiConversationOwnerInput> & { conversationId: string }): Promise<string>;
+  createConversation(input: AiChatAskerInput & { title: string }): Promise<string>;
+  getConversation(input: Partial<AiChatAskerInput> & { conversationId: string }): Promise<string>;
   listMessages(input: { conversationId: string }): Promise<string[]>;
-  findDraft(input: AiConversationOwnerInput): Promise<string>;
+  findDraft(input: AiChatAskerInput): Promise<string>;
 };`,
   "packages/cloud/src/ai/maps.ts": `
 export const aiMaps = { save: async (conversationId: string, ownerUserId: string, value: string) => value, get: async (conversationId: string) => conversationId };
@@ -205,7 +205,7 @@ test("migrations, tests and fixtures do not count, and a file that does not pars
   const source = "sql`SELECT created_by_user_id FROM ai.conversations`;";
   for (const file of [
     "packages/cloud/src/ai/migrate.ts",
-    "packages/cloud/src/ai/agents/chat-columns-migrate.ts",
+    "packages/cloud/src/ai/agents/chats-migrate.ts",
     "apps/cloud/services/core/src/migrate/core/code.ts",
     "apps/notes/src/chats.test.ts",
     "apps/notes/src/chats.integration.test.ts",

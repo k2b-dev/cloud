@@ -268,6 +268,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
   });
   beforeAll(async () => {
     await ai.migrateCloudAi();
+    await ai.migrateCloudAgents();
   });
   afterAll(async () => {
     dispose?.();
@@ -282,7 +283,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     for (const stopped of [true, false]) {
       const code = await newCode();
       const original = await submitCodeVersion(input(code, "first"), createCodeResourceContext(author));
-      const chat = await ai.aiConversations.createConversation({ ownerUserId: authorId });
+      const chat = await ai.aiConversations.createConversation({ asker: { storedPersonId: authorId } });
       const { turn } = await ai.aiConversations.submitChatTurn({
         conversationId: chat.id,
         modelId: "fixture",
@@ -956,7 +957,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
   });
   test("held review keeps its entry snapshot; the next entry rechecks rights and an expired version can be resubmitted unchanged", async () => {
     const code = await newCode();
-    const chat = await ai.aiConversations.createConversation({ ownerUserId: authorId });
+    const chat = await ai.aiConversations.createConversation({ asker: { storedPersonId: authorId } });
     const origin = { kind: "ai_chat" as const, conversationId: chat.id, cardAnchor: "original-card", automaticAfterReview: true };
     const submitted = await submitCodeVersion(
       { ...input(code, "same"), summary: "Mahnung per Mail" },
@@ -1008,6 +1009,24 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     expect(await sql`SELECT id FROM code.versions WHERE code_id=${code.id}`).toHaveLength(2);
     expect(next.version.number).toBe(submitted.version.number + 1);
     expect(next.approvalId).not.toBe(submitted.approvalId);
+  });
+  test("a new review request comes back into its chat only while its author still uses that chat", async () => {
+    for (const change of ["kept", "taken over", "deleted"] as const) {
+      const code = await newCode();
+      const chat = await ai.aiConversations.createConversation({ asker: { storedPersonId: authorId } });
+      const submissionOrigin = { kind: "ai_chat" as const, conversationId: chat.id, cardAnchor: "card", automaticAfterReview: false };
+      const submitted = await submitCodeVersion(input(code, `chat ${change}`), createCodeResourceContext({ ...author, submissionOrigin }));
+      await sql`UPDATE approvals.requests SET expires_at=created_at-interval '1 second' WHERE id=${submitted.approvalId}::uuid`;
+      if (change === "taken over") await sql`UPDATE ai.conversations SET created_by_user_id=${strangerId}::uuid WHERE id=${chat.id}::uuid`;
+      if (change === "deleted") await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+      const next = codeAuthoringContracts.reviewRequestAgain.data.parse(
+        await codeAuthoringServices.reviewRequestAgain(
+          { codeId: code.id, versionId: submitted.version.id },
+          createCodeResourceContext(author),
+        ),
+      );
+      expect(next.origin?.kind).toBe(change === "kept" ? "ai_chat" : "cli");
+    }
   });
   test("a new review request answers with the stored summary only to an editor who may read it", async () => {
     const code = await newCode();

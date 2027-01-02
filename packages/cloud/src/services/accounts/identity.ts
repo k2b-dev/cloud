@@ -23,7 +23,11 @@ export const reservedEmergencyIdentitySql = (alias: string): SQLQuery =>
 export const emergencyIdentitySql = (alias: string): SQLQuery =>
   sql`(${sql(`${alias}.emergency_admin`)} AND ${reservedEmergencyIdentitySql(alias)})`;
 
-/** Update ordinary identity fields atomically; only an actual change ends the emergency marker. */
+/**
+ * Update ordinary identity fields atomically; only an actual change ends the emergency marker.
+ * Give `uid` only when it changes: Postgres locks the whole account for an update that names the username, whatever its value,
+ * and everybody who writes in a chat as this person waits.
+ */
 export const ordinaryAccountIdentity = (identity: { source: "core" | "freeipa"; profile: UserProfile; uid?: string }): SQLQuery =>
   sql`emergency_admin = (users.emergency_admin AND users.source=${identity.source} AND users.profile=${identity.profile}
       AND ${identity.uid === undefined ? sql`true` : sql`users.uid=${identity.uid}`}),

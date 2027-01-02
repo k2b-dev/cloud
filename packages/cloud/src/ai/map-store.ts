@@ -1,10 +1,11 @@
+import type { SQL } from "bun";
 import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { toPgTextArray } from "../services/postgres";
-import { storedPersonChatAccessSql } from "./agents/chat-access";
+import { askUnderLock, chatsOfAskerSql } from "./chat-asker";
 import type { AiMap, AiMapCommand } from "./map-contracts";
 import { AiMapSchema, aiMapToolResult } from "./map-contracts";
-import type { AiStoredMessage } from "./types";
+import type { AiChatAsker, AiStoredMessage } from "./types";
 
 export class AiMapConflict extends Error {
   constructor() {
@@ -21,6 +22,13 @@ export const migrateAiMaps = async () => {
   await sql`CREATE INDEX IF NOT EXISTS idx_ai_maps_conversation ON ai.maps(conversation_id)`.simple();
 };
 const decode = (value: unknown): unknown => (typeof value === "string" ? JSON.parse(value) : value);
+const lockChatOfMap = async (tx: SQL, conversationId: string, asker: AiChatAsker) => {
+  const chat = await askUnderLock(
+    (lock) => tx<{ id: string }[]>`SELECT chat.id FROM ai.conversations chat WHERE chat.id=${conversationId}::uuid
+      AND ${chatsOfAskerSql(asker, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL ${lock ? tx`FOR SHARE` : tx``}`,
+  );
+  if (!chat) throw new Error("MAP_FORBIDDEN");
+};
 const referenceId = z.object({ map: z.object({ id: z.uuid() }) });
 export const aiMaps = {
   /** A model turn stops paid map work after an overrun, including a request for a new map. */
@@ -41,9 +49,10 @@ export const aiMaps = {
         }
       : null;
   },
+  /** `use` */
   async mutate(
     conversationId: string,
-    ownerUserId: string,
+    asker: AiChatAsker,
     revision: number,
     id: string,
     operation: (before: AiMapStored) => Promise<AiMapStored>,
@@ -55,9 +64,7 @@ export const aiMaps = {
         { snapshot: unknown; retry: AiMapCommand | null }[]
       >`SELECT snapshot,retry FROM ai.maps WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid AND revision=${revision} FOR UPDATE`;
       if (!row) throw new AiMapConflict();
-      const [owner] =
-        await tx`SELECT chat.id FROM ai.conversations chat WHERE chat.id=${conversationId}::uuid AND ${storedPersonChatAccessSql(ownerUserId, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL FOR SHARE`;
-      if (!owner) throw new Error("MAP_FORBIDDEN");
+      await lockChatOfMap(tx, conversationId, asker);
       const before = { map: AiMapSchema.parse(decode(row.snapshot)), retry: row.retry ?? undefined };
       if (before.map.pendingTurnId) {
         const [active] =
@@ -69,11 +76,10 @@ export const aiMaps = {
       return next;
     });
   },
-  async save(conversationId: string, ownerUserId: string, value: AiMapStored, expected?: number) {
+  /** `use` */
+  async save(conversationId: string, asker: AiChatAsker, value: AiMapStored, expected?: number) {
     return sql.begin(async (tx) => {
-      const [owner] =
-        await tx`SELECT chat.id FROM ai.conversations chat WHERE chat.id=${conversationId}::uuid AND ${storedPersonChatAccessSql(ownerUserId, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL FOR SHARE`;
-      if (!owner) throw new Error("MAP_FORBIDDEN");
+      await lockChatOfMap(tx, conversationId, asker);
       const snapshot = JSON.stringify(AiMapSchema.parse(value.map));
       const rows =
         expected === undefined

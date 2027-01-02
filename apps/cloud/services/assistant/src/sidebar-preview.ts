@@ -1,20 +1,16 @@
-import {
-  type AiResourceContext,
-  aiConversations,
-  isAiWorkingFilePath,
-  listAiConversationFiles,
-  listAssistantAiModels,
-} from "@k2b/cloud/ai";
+import { aiConversations, isAiWorkingFilePath, listAiConversationFiles, listAssistantAiModels } from "@k2b/cloud/ai";
+import type { RequestAuthority } from "@k2b/cloud/server";
+import { chatToRead } from "./asked-chat";
 
 /** Bounded, permission-aware details fetched only when a sidebar preview opens. */
-export async function loadAssistantSidebarPreview(identity: AiResourceContext, chatId: string) {
-  if (identity.accessSubject.type !== "user") throw new Error("A user-backed identity is required.");
-  const userId = identity.accessSubject.userId;
-  const conversation = await aiConversations.getConversationByShortId({ shortId: chatId, ownerUserId: userId });
+export async function loadAssistantSidebarPreview(asker: RequestAuthority, chatId: string) {
+  if (asker.accessSubject.type !== "user") throw new Error("A user-backed identity is required.");
+  const userId = asker.accessSubject.userId;
+  const conversation = await chatToRead(chatId, asker);
   if (!conversation) return null;
   const [sources, files, turn, models] = await Promise.all([
     aiConversations.listConversationSources({ conversationId: conversation.id, limit: 20 }),
-    listAiConversationFiles(conversation.id, userId),
+    listAiConversationFiles(conversation.id),
     aiConversations.getLatestTurn({ conversationId: conversation.id }),
     listAssistantAiModels({ type: "user", userId }),
   ]);

@@ -1,5 +1,5 @@
 import { type BoundNotificationMap, lazySync, listApps, notification, sql } from "@k2b/cloud";
-import { AI_SHORT_ID_PATTERN, aiApprovalUnwatched } from "@k2b/cloud/ai";
+import { AI_SHORT_ID_PATTERN, aiApprovalUnwatched, chatCountsForPersonSql } from "@k2b/cloud/ai";
 import { APPROVALS_PAGE_PATH } from "@k2b/cloud/contracts/approvals";
 import { coreSettings, logger, notifications, trace } from "@k2b/cloud/services";
 import { adminSql } from "@k2b/cloud/services/accounts/identity";
@@ -192,14 +192,14 @@ export const createAiNotificationService = (definitions: AiNotificationDefinitio
     const candidates = await sql<CompletionCandidate[]>`
       SELECT turn.id AS turn_id,
              conversation.short_id AS conversation_id,
-             conversation.created_by_user_id AS user_id
+             ${chatCountsForPersonSql("conversation")} AS user_id
       FROM ai.turns turn
       JOIN ai.conversations conversation ON conversation.id = turn.conversation_id
       JOIN notifications.definitions definition ON definition.id = ${definitions.turnCompleted.id}
       WHERE turn.status = 'completed'
         AND turn.completed_at >= definition.first_seen_at
         AND turn.run_config->>'kind' = 'chat'
-        AND conversation.created_by_user_id IS NOT NULL
+        AND ${chatCountsForPersonSql("conversation")} IS NOT NULL
         AND (${input.turnId ?? null}::uuid IS NULL OR turn.id = ${input.turnId ?? null}::uuid)
         AND NOT EXISTS (
           SELECT 1

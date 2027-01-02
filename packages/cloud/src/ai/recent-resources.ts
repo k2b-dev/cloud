@@ -46,7 +46,6 @@ export const recentResourcePreview = (value: string | undefined): string | undef
 };
 
 export const listAiRecentResources = async (input: {
-  ownerUserId: string;
   authority: RequestAuthority;
   locale: string;
   signal: AbortSignal;
@@ -55,9 +54,7 @@ export const listAiRecentResources = async (input: {
   const deps = input.dependencies ?? {};
   const signal = AbortSignal.any([input.signal, AbortSignal.timeout(deps.timeoutMs ?? CAPABILITY_DISCOVERY_TIMEOUT_MS)]);
   // Unreadable history is no answer, not an empty one: the request fails, so the browser asks again at its next opening.
-  const sent = await withinBudget(signal, () =>
-    (deps.store ?? aiConversations).listRecentSentResourceRefs({ ownerUserId: input.ownerUserId }),
-  );
+  const sent = await withinBudget(signal, () => (deps.store ?? aiConversations).listRecentSentResourceRefs({ asker: input.authority }));
   if (!sent.length || signal.aborted) return [];
   const candidates = sent.slice(0, RECENT_SENT_REF_LIMIT);
   const skillIds = candidates.flatMap(({ ref }) => (ref.type === "core.ai.skill" ? [ref.id] : []));

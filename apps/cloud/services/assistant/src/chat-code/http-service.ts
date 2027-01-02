@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
-import { aiConversations } from "@k2b/cloud/ai";
 import { requestPublicHttps, secrets } from "@k2b/cloud/services";
 import { z } from "zod";
+import { chatOfCall } from "./chat-access";
 import { LIMITS } from "./contracts";
 import {
   HeaderValue,
@@ -36,9 +36,7 @@ export function createHttpService() {
       actor = user(identity);
     let conversationId: string | null = null;
     if (scope.conversationId) {
-      const conversation = z.uuid().safeParse(scope.conversationId).success
-        ? await aiConversations.getConversation({ conversationId: scope.conversationId, ownerUserId: actor.id })
-        : await aiConversations.getConversationByShortId({ shortId: scope.conversationId, ownerUserId: actor.id });
+      const conversation = await chatOfCall(scope.conversationId, identity, "use");
       if (!conversation || conversation.archivedAt || (conversation.allowedTools !== null && conversation.allowedTools !== undefined))
         throw new HttpError("HTTP_DENIED");
       conversationId = conversation.id;

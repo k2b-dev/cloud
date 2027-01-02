@@ -28,7 +28,7 @@ integration(
     await migrateAiMessageQueue();
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,mail,given_name,sn)
     VALUES (${crypto.randomUUID()},'local','user','Queue test','queue@example.test','Queue','Test') RETURNING id`;
-    const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
     const file = await aiFileStore.createUserUpload({
       conversationId: chat.id,
       path: "source.txt",
@@ -74,12 +74,14 @@ integration(
       const first = await enqueue("First");
       const second = await enqueue("Second");
       expect((await listQueuedMessages(chat.id)).map((item) => item.id)).toEqual([first, second]);
-      expect(await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: user!.id, done: true })).toEqual({
+      expect(
+        await aiConversations.setConversationDone({ conversationId: chat.id, asker: { storedPersonId: user!.id }, done: true }),
+      ).toEqual({
         ok: false,
         reason: "active_turn",
       });
       await sql`UPDATE ai.files SET bytes=${new TextEncoder().encode("changed")},size=7,version=version+1 WHERE conversation_id=${chat.id}::uuid AND path=${file.path}`;
-      const before = await aiConversations.getConversation({ conversationId: chat.id });
+      const before = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
       await writeDraft(chat.id, user!.id, "Still editing");
       const jobs: Array<{ conversationId: string; turnId: string }> = [];
       const push = async (job: { conversationId: string; turnId: string }) => {
@@ -91,7 +93,7 @@ integration(
         client: { cwd: "/work" },
         localContext: { instructions: [{ path: "/work/AGENTS.md", content: "Rules." }] },
       });
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.lastUsedAt).toBe(before!.lastUsedAt);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.lastUsedAt).toBe(before!.lastUsedAt);
       const [snapshot] = await sql<
         { bytes: Uint8Array }[]
       >`SELECT bytes FROM ai.turn_files WHERE turn_id=${jobs[0]!.turnId}::uuid AND path=${file.path}`;
@@ -159,7 +161,7 @@ integration(
     await migrateAiMessageQueue();
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,mail,given_name,sn)
     VALUES (${crypto.randomUUID()},'local','user','Queue quotes','queue-quotes@example.test','Queue','Quotes') RETURNING id`;
-    const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
     // Ten quotes of 1999 characters leave room for ten characters of the person's own words.
     const quotes = Array.from({ length: 10 }, (_, index) => ({
       messageId: `Ans${index}`,
@@ -237,7 +239,7 @@ integration("cancellation retains the send account and trigger without assigning
   await migrateAiMessageQueue();
   const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile)
     VALUES (${crypto.randomUUID()},'local','user') RETURNING id`;
-  const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+  const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
   const id = crypto.randomUUID();
   const turnTrigger = { kind: "automation" as const, id: "c_report" };
   const send = { id, accountId: user!.id, keyHash: "a".repeat(64), requestHash: "b".repeat(64) };

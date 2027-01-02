@@ -76,7 +76,7 @@ suiteFor(
   afterAll(async () => {
     await database?.drop();
   });
-  const chat = () => aiConversations.createConversation({ ownerUserId: owner });
+  const chat = () => aiConversations.createConversation({ asker: { storedPersonId: owner } });
   const agents = prepareAgents();
   /** The chat belongs to an agent from here on, at which its person has "Use". */
   const giveTo = async (kind: "team" | "private_chats", chatId: string) => {
@@ -88,7 +88,7 @@ suiteFor(
 
   test("only owner with matching accessSubject can create, edit, delete or list", async () => {
     const own = await chat();
-    const foreign = await aiConversations.createConversation({ ownerUserId: other });
+    const foreign = await aiConversations.createConversation({ asker: { storedPersonId: other } });
     await expect(aiWakeups.create(foreign.shortId, note, subject, "de", now)).rejects.toMatchObject({ code: "not_found" });
     const alarm = await aiWakeups.create(own.shortId, note, subject, "de", now);
     const wrong = { ...subject, accessSubject: { type: "user" as const, userId: other } };

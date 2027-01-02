@@ -23,25 +23,68 @@ selection returns HTTP 403 before a retry changes the conversation.
 [Scheduled chat messages](/en/docs/ai/chat-alarms) use this same queue and send
 receipt contract for one-off and recurring Gustav alarms.
 
-## Store ownership
+## Who may use a chat
 
-Trusted platform runtime code using `aiConversations` can pass a typed `owner`:
-`{ type: "user", userId }` or `{ type: "service_account", serviceAccountId }`.
-The exported `AiConversationOwnerInput` accepts either this owner or the
-existing `ownerUserId` input, never both. Legacy callers keep person ownership.
-Creation, replay identities, lists, drafts, metadata, archive and place-chat
-uniqueness distinguish the two principal types, even when their UUIDs match.
+One rule decides what somebody may do with a chat, for every route, tool, and list. It gives
+one of these levels:
 
-`AiConversation.createdByUserId` remains the person's ID or `null`.
-`createdByServiceAccountId` contains the account owner's ID or `null` on updated
-stores. Removing the owner leaves an ownerless conversation; it does not
-assign the chat to an administrator or the account's creator.
+| Level | What it allows |
+| --- | --- |
+| `read` | Open the chat, find it in lists and in the search, and read its files |
+| `use` | Write, answer, start, and stop something, change files, rename, pin, and archive |
+| `manage` | Everything. No function needs this level yet. |
 
-The store is a trusted service, not an authorization entry point. Callers must
-resolve current authority and always pass an owner when handling untrusted
-input. Methods that already allow an omitted owner retain that internal
-runtime contract. Typed storage alone does not admit service accounts to the
-conversation HTTP API or change Cloud confirmations.
+A chat without an agent belongs to whoever started it. A chat with a personal agent belongs to
+the person of this agent. In a chat with a shared agent, the access to the agent decides: "Use"
+gives `use`, and "Manage" gives `manage`. In a private chat, a program or an agent of the person
+only reads. A person whose account is locked or expired gets nothing, and neither does anybody
+without one of these ways. An administrator gets nothing beyond that either.
+
+A function of `aiConversations` that takes an `asker` asks this rule itself. You say who asks,
+and the function knows which level it needs. You never pass a level:
+
+```ts
+import { aiConversations } from "@k2b/cloud/ai";
+import { auth } from "@k2b/cloud/server";
+
+// Somebody sends a request: pass all of its authority.
+const chats = await aiConversations.listConversations({ asker: auth.getAuthority(c) });
+
+// Work that runs later or without a request: name the person.
+const chat = await aiConversations.getConversation({ conversationId, asker: { storedPersonId } });
+```
+
+With a request, always pass its authority. Only the authority says whether the person acts
+themselves or a program acts for them. A stored person gets what a program of this person gets.
+
+A function without an `asker` asks nothing. Give it only the ID of a chat that you got for the
+same asker:
+
+- Before you read something, call `getConversation()` or `getConversationByShortId()`. They
+  answer `null` for a chat of somebody else and for one that does not exist.
+- Before you write, answer, start, or stop something, call `getConversationToUse()`. It answers
+  `{ ok: true, conversation }`, or `{ ok: false, reason }`. The reason `not_found` stands for a
+  chat of somebody else and for one that does not exist, so answer both with the same `404`. The
+  reason `only_in_person` means that a program may only read this private chat. Cloud answers it
+  with `403` and the code `chat_only_in_person`.
+
+`getConversationUnchecked()` returns every chat and asks nobody. Use it only for a chat that
+your own work already holds, and never with an ID from a request.
+
+In a query of your own, `chatsOfAskerSql(asker, { atLeast, alias })` from `@k2b/cloud/ai` is the
+condition that lets through exactly the chats with at least this level. Right before you write,
+ask it again in the transaction that has locked the chat, because somebody can lose their access
+while your transaction waits.
+
+`submitChatTurn()` takes an optional `asker` and asks them after it has locked the chat. If they
+may not use the chat any more, nothing is sent and Cloud answers like for a chat that does not
+exist. An answer to a choice or a form always needs the `asker`.
+
+`AiConversation.createdByUserId` and `createdByServiceAccountId` say who started a chat. They do
+not say who may use it. `chatCountsForPersonSql()` names the person for whom a chat counts in
+usage and reports, and it does not decide about access either.
+
+A service account can have chats in the store. The routes for chats refuse it with `403`.
 
 ## The draft belongs to the person who writes it
 
@@ -869,7 +912,7 @@ Do not maintain a second client-side chat state machine.
 Core serves AI live updates on the shared
 [live layer](/en/docs/automation/live-updates) at `/api/ai/live`. The channel
 `user` has an empty scope. Its data is an `AiInvalidation` from
-`@k2b/cloud/ai/live-events`: which of the six `AI_INVALIDATION_DOMAINS`
+`@k2b/cloud/ai/live-events`: which of the five `AI_INVALIDATION_DOMAINS`
 changed, and for which conversation. Database triggers on the AI
 tables write each update in the transaction of the change, keyed
 `u:<user ID>`, so a rolled-back write publishes nothing. A conversation change
@@ -908,6 +951,12 @@ key, `cld`, or an agent gets `revoked` for it and hears nothing on `user` either
 does not change the chat, so no list reloads. Check the data with `AiDraftChangedSchema`, and
 read the text again when `revision` is higher than the one you have. Never replace a text that
 the person is typing.
+
+The same channel tells the person's own sessions that one of their recordings is new, has its
+text, went into the draft, or was deleted. Its data is an `AiRecordingsChanged`,
+`{ type: "ai.recordings_changed", conversationId }`. Check it with `AiRecordingsChangedSchema`, and
+read the recordings of this chat again. See
+[Dictation and draft revisions](/en/docs/ai/chat-turns-and-recovery#dictation-and-draft-revisions).
 
 The browser reloads each affected view through its authorized HTTP query
 before it moves the cursor. A reconnect replays what the tab missed; a cursor
@@ -952,8 +1001,8 @@ The disposer removes that handler; ordinary turns do not invoke it.
 ### List the person's open questions
 
 Use `listAiOpenQuestions` from `@k2b/cloud/ai` on the server to seed a personal
-chat overview. Resolve `ownerUserId` from the authenticated user; the read
-includes that person's pending approvals in chats they own. An independently
+chat overview. Pass the authority of the request as `asker`. The list has the
+approvals that wait for this person in chats they may read. An independently
 deployed application passes a `caller` with the person's own credentials to
 read Core's other waiting sources through its authorized `ai.open_questions`
 Query. Only Core-owned code may pass `authority` for in-process dispatch; that
@@ -961,11 +1010,10 @@ authority must name the same person.
 
 ```ts
 import { listAiOpenQuestions } from "@k2b/cloud/ai";
-import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { auth, getLocale, getTimeZone } from "@k2b/cloud/server";
 
-const user = expectUserBackedActor(c);
 const questions = await listAiOpenQuestions({
-  ownerUserId: user.id,
+  asker: auth.getAuthority(c),
   locale: getLocale(c),
   timeZone: getTimeZone(c),
   caller: {
@@ -1233,7 +1281,7 @@ explanations through the same contract.
 
 Core's `ai.chat.create` Action and `POST /api/ai/conversations` share
 `aiConversations.createConversation`. A stable `requestId` claims one durable
-`ai.conversation_creations` receipt per owner, with normalized input hash.
+`ai.conversation_creations` receipt per person or service account, with normalized input hash.
 Concurrent retries return the same active chat. Conflicting input fails;
 archiving or deleting the original never creates a replacement.
 `AiConversationCreationError` from `@k2b/cloud/ai/runtime` distinguishes

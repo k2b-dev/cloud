@@ -5,17 +5,13 @@ import type { AgentChangeoverStep } from "./agent-changeover";
 /**
  * The text in the input of a chat becomes the draft of the person to whom the chat belongs, with its version and its time.
  * Also an empty one that has a version, so that an open page still saves from the version it knows, and also one of an
- * archived chat. The old columns stay as they are.
+ * archived chat. `chatsStep` drops the old columns after it has looked for every draft.
  *
- * A chat of a service account and one whose person is gone have nobody who could open a draft. The step only counts them.
- * A draft that exists already is newer: an older Core wrote it after the tables were made, and its trigger carried it over.
+ * A chat without a person has nobody who could open a draft. The step only counts its text, which goes away with the chat.
  */
 export const messageDraftsStep: AgentChangeoverStep = {
   name: "message drafts",
   run: async (tx: SQL) => {
-    // An older Core that writes into one of these chats waits for the end, and its trigger then finds the draft. The order
-    // keeps two of them from waiting for each other.
-    await tx`SELECT 1 FROM ai.conversations WHERE draft_revision > 0 OR draft_content <> '[]'::jsonb ORDER BY id FOR SHARE`;
     // An old error stored some lists as JSON in a string. One that is no list, or that PostgreSQL refuses, becomes an empty
     // draft and is counted, so no row stops the conversion. What goes in is the value that was read, never the old text.
     const strings = await tx<{ id: string; text: string }[]>`SELECT id, draft_content #>> '{}' AS text FROM ai.conversations
@@ -26,8 +22,7 @@ export const messageDraftsStep: AgentChangeoverStep = {
     });
     const [numbers] = await tx<Record<string, number>[]>`
       WITH stored AS (
-        SELECT chat.id, chat.created_by_user_id AS person, chat.created_by_service_account_id AS account, chat.draft_revision AS revision,
-          chat.draft_updated_at AS updated_at,
+        SELECT chat.id, chat.created_by_user_id AS person, chat.draft_revision AS revision, chat.draft_updated_at AS updated_at,
           CASE WHEN jsonb_typeof(chat.draft_content) = 'array' THEN chat.draft_content ELSE COALESCE(string.parts::jsonb, '[]'::jsonb) END AS content,
           jsonb_typeof(chat.draft_content) <> 'array' AND string.id IS NULL AS unreadable
         FROM ai.conversations chat
@@ -42,8 +37,7 @@ export const messageDraftsStep: AgentChangeoverStep = {
       )
       SELECT (SELECT count(*)::int FROM written) AS "drafts",
         (SELECT count(*)::int FROM written WHERE content = '[]'::jsonb) AS "of them empty",
-        (SELECT count(*)::int FROM stored WHERE person IS NULL AND account IS NOT NULL) AS "of service accounts, not converted",
-        (SELECT count(*)::int FROM stored WHERE person IS NULL AND account IS NULL) AS "without a person, not converted",
+        (SELECT count(*)::int FROM stored WHERE person IS NULL) AS "without a person, not converted",
         (SELECT count(*)::int FROM written JOIN stored USING (id) WHERE stored.unreadable) AS "unreadable, now empty"`;
     return { ...numbers };
   },

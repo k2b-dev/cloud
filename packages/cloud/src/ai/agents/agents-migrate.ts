@@ -1,10 +1,8 @@
 import type { SQL } from "bun";
 import { sql } from "../../runtime/clients";
-import { buildConcurrentIndexesInBackground } from "../../services/concurrent-index";
-import { logger } from "../../services/logging";
 import { createIndexes, replaceTrigger, withTableLock } from "../../services/migration-ddl";
 import { createDeferredTrigger, migrateAgentAccess } from "./agent-access-migrate";
-import { AGENT_CHAT_INDEXES, migrateChatColumns } from "./chat-columns-migrate";
+import { hasChatsFromBefore, migrateChats, switchOnChatRules } from "./chats-migrate";
 import {
   AGENT_ACCESS_LEVELS,
   AGENT_ACCOUNT_ENDED_CONSTRAINT,
@@ -310,10 +308,9 @@ export const migrateCloudAgents = async (db: SQL = sql): Promise<void> => {
     "EXECUTE FUNCTION ai.refuse_person_without_default_agent()",
   );
   await migrateAgentAccess(db);
-  await migrateChatColumns(db);
+  await migrateChats(db);
   await migrateAgentJobs(db);
   await migrateAgentMemory(db);
-  // Always last. A build holds `ai.conversations` until every older transaction in the database has ended, so a step that needs
-  // a lock on that table belongs above this line.
-  void buildConcurrentIndexesInBackground(AGENT_CHAT_INDEXES, { db, log: logger("ai:agents"), purpose: "chats of agents" });
+  // Chats from before agents get theirs in the changeover, which comes later and then switches the rules on itself.
+  if (!(await hasChatsFromBefore(db))) await switchOnChatRules(db);
 };

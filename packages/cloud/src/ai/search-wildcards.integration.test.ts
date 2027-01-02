@@ -33,15 +33,17 @@ suite("AI conversation search wildcards", () => {
     const conversationIds: string[] = [];
     try {
       for (const title of texts) {
-        conversationIds.push((await aiConversations.createConversation({ ownerUserId: userId, title })).id);
+        conversationIds.push((await aiConversations.createConversation({ asker: { storedPersonId: userId }, title })).id);
       }
-      const chat = await aiConversations.createConversation({ ownerUserId: userId, title: "Messages" });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Messages" });
       conversationIds.push(chat.id);
       const store = aiConversations.createSessionStore({ conversationId: chat.id });
       for (const text of texts) await store.append({ role: "assistant", content: [{ type: "text", text }] });
 
       const titles = async (search: string) =>
-        (await aiConversations.listConversations({ ownerUserId: userId, search })).map((conversation) => conversation.title).sort();
+        (await aiConversations.listConversations({ asker: { storedPersonId: userId }, search }))
+          .map((conversation) => conversation.title)
+          .sort();
       const messages = async (query: string) =>
         (await aiConversations.searchConversationMessages({ conversationId: chat.id, query })).messages.map((row) => textOf(row.message));
 

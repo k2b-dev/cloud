@@ -120,7 +120,7 @@ each message and never touches the text of the person.
 | `GET /api/ai/conversations/:id/submission/:draftRevision` and `aiConversations.getDraftSubmission` | `GET /api/ai/conversations/:id/sends/:key` with the key of the message |
 | `POST /api/ai/conversations/:id/turns` with `draftRevision` alone or with `queueId` | Always send a `key`. A program sends `content` instead of `draftRevision`, and `queue: true` instead of `queueId`. The answer in the queue is `{ queued: true, id }`; the server chooses `id`. |
 | `PUT /api/ai/conversations/:id/draft` from a program | Remove the call and send `content`. It answers `409` with the code `client_outdated`. |
-| `POST /api/ai/conversations/:id/dictations/:dictationId/apply` from a program | Read the text of the dictation and send it with `content` |
+| `POST /api/ai/conversations/:id/dictations/:dictationId/apply` from a program | Make the text with [`runAiTranscription()`](#a-recording-belongs-to-the-person-who-spoke) and send it with `content` |
 | `draft` in `POST /api/ai/conversations` from a program | Create the chat, then send its first message with `content` |
 | `AiSubmitConversationDraftInputSchema` from `@k2b/cloud/ai` | `AiSendMessageInputSchema` |
 | `aiConversations.saveDraft` | Nothing: a trusted service has no draft. The person's page uses the route. |
@@ -158,23 +158,19 @@ person. Only Core uses them, so an application with a database role of its own n
 The step `message drafts` of [the conversion](#the-conversion-of-old-data) reads
 `draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` and writes one
 draft for each stored text, with its version and its time. It also takes an empty text that has a
-version, and chats in the archive. It gives nobody a draft from a chat of a service account or
-from a chat whose person is gone, and only counts them:
+version, and chats in the archive. The text in a chat whose person is gone goes away with the
+chat, and the step only counts it:
 
 ```text
-✓ agents: message drafts, drafts 214, of them empty 180, of service accounts, not converted 3, without a person, not converted 1, unreadable, now empty 0
+✓ agents: message drafts, drafts 214, of them empty 180, without a person, not converted 1, unreadable, now empty 0
 ```
 
 The log contains numbers and no text. If the conversion stops in the middle, no draft is stored,
 all old data stays as it was, and the next start does all of it again.
 
-The three old columns stay in the database until a later release removes them. The new Core does
-not write them. [The update](/en/docs/operations/deployment-upgrades#update) stops every older Core
-first. If one still runs, or starts by mistake, two triggers on `ai.conversations` carry what it
-saves over to the draft of the person. They replace only the text that the older Core saved
-before, in its place, and take it out when the older Core sends it.
-Everything that the person wrote in the new release stays. If the person changed the text of the
-older Core there, the changed text also stays after the older Core has sent its own.
+The step `chats` then checks that every text has its draft, and drops the three old columns. A text
+that Core could not read, because an old error stored it in a wrong form, is lost with them. The
+number after `unreadable, now empty` counts these texts.
 
 If you [go back to the release before](/en/docs/operations/deployment-upgrades#go-back), people see
 the texts from the time of the backup. Everything that they wrote since then is lost, drafts too.
@@ -211,6 +207,56 @@ Core creates the table `ai.message_draft_files` when it starts. A row ends with 
 the person. If the Assistant has a database role of its own, this role needs
 [one more right](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
 Drafts that already name files keep them, and these files stay in the chat.
+
+## A recording belongs to the person who spoke
+
+**Breaking:** A recording in a chat, its sound, and its text belong to the chat and to the person
+who spoke. Before, the sound was a file of the chat. Then everybody who read the chat could listen
+to it, the agent found it, and a copy of the chat had it too.
+
+| Removed or changed | Use instead |
+| --- | --- |
+| `sourcePath` of a dictation, in the answers of `/api/ai/conversations/:id/dictations` | `GET /api/ai/conversations/:id/recordings` for the list, `GET /recordings/:recordingId/content` for one sound, and `DELETE /recordings/:recordingId` to delete it |
+| The sound of a new recording among the files of a chat | The same routes, or `readRecordings()` from `@k2b/cloud/ai/server` for a page |
+| `/api/ai/conversations/:id/dictations` from a program | Nothing: these routes answer `403`. The code is `draft_only_in_person`, unless an earlier check refuses a write with a code of its own. Make a text from audio with `runAiTranscription()` in your own service. |
+| `conversation-dictations` in `AI_INVALIDATION_DOMAINS` and `AiInvalidationDomainSchema` | `AiRecordingsChangedSchema` on the channel `draft` of `/api/ai/live`. The channel carries two kinds of data now. Check it with both schemas and look at `type`. |
+
+An open recording blocks only the input of the person who spoke. Somebody else in the same chat can
+record at the same time.
+
+A page that is open during the update goes on working. It does not hear about a recording on the
+live channel it knows, so Core holds back its answer to `GET /dictations` until the text is there,
+for a minute at most. If the page had already read before the update that a recording waits for its
+text, it does not ask again. It shows the text only after a reload, and the text is not lost. This
+page also does not show a new recording in the files of the chat until its reload.
+
+Core adds the column `keeps_sound` to `ai.dictations` when it starts. Nothing is converted:
+recordings from before the update stay files of the chat, and the person still finds them under
+**Voice recordings**. A recording that is open during the update can still be inserted.
+
+## Say who asks for a chat
+
+**Breaking:** Functions of `@k2b/cloud/ai` that take a chat ask the
+[rule for chats](/en/docs/ai/chat-runtime-and-streaming#who-may-use-a-chat) themselves. Your
+application says who asks, and no longer who owns the chat.
+
+| Removed or changed | Use instead |
+| --- | --- |
+| `ownerUserId` and `owner` in the input of `aiConversations`, `listAiOpenQuestions`, `statAiConversationFile`, `readAiConversationFile`, `writeAiConversationFile`, `createAiConversationArtifact`, and `createAiConversationView` | `asker` with the authority of the request, or `asker: { storedPersonId }` for work without a request |
+| `aiConversations.getConversation`, `getConversationByShortId`, and the functions that change one chat, without an owner | They need an `asker`. `getConversationUnchecked` returns a chat that your own work already holds. |
+| `countAiOpenQuestions(userId)` | `countAiOpenQuestions(asker)` |
+| `authorizeCodeExecution(conversationId, turnId, userId)` | `authorizeCodeExecution(conversationId, turnId, asker)` |
+| A comparison with `createdByUserId` to find out who may use a chat | `getConversation()` before you read, and `getConversationToUse()` before you write |
+| A query of your own with `created_by_user_id` | `chatsOfAskerSql(asker, { atLeast, alias })` |
+| `choice` or `form` in the input of `submitChatTurn` without a person | Pass `asker` too. Without it, the answer is refused. |
+| `AiConversationOwner` and `AiConversationOwnerInput` | `AiChatAsker` and `AiChatAskerInput` |
+
+Nobody can open more chats than before. Two things are different for a person:
+
+- While an account is locked or expired, a message of its person waits in the queue. It starts
+  when the account can be used again. Before, it started and its answer failed.
+- If somebody loses a chat in the moment in which they send, they get the answer for a chat that
+  does not exist. The message, the draft, and its files stay as they were.
 
 ## Tables for agents
 
@@ -356,6 +402,7 @@ log names the step.
 | `default agents` | Gives a default agent called Gustav to every person who has no agent and has old data |
 | `message drafts` | Makes the text in the input of each chat the draft of the person to whom the chat belongs. See [The draft belongs to a chat and a person](#the-draft-belongs-to-a-chat-and-a-person) |
 | `memories` | Gives every memory with its earlier versions, every learning run and every observation without an agent to the default agent of its person |
+| `chats` | Makes every chat a thread of the default agent of its person. See [Chats belong to an agent](#chats-belong-to-an-agent) |
 
 Old data is a chat, also an archived one, a wake-up, something that Gustav has learned, a
 learning run, or Code that the person owns. People who are locked or have expired get an
@@ -371,6 +418,37 @@ JOIN auth.users person ON person.id = agent.owner_user_id
 JOIN auth.service_accounts account ON account.id = agent.account_id
 ORDER BY person.uid, agent.name;
 ```
+
+### Chats belong to an agent
+
+**Breaking:** A chat names its agent and no longer the person who started it. Core makes every chat a
+thread of the default agent of its person. It writes only the agent, so the title, the messages, the
+files, the place, every time and the archive stay as they are. The main chat of each agent is new and
+empty. [Chats become threads of Gustav](/en/docs/operations/deployment-upgrades#chats-become-threads-of-gustav)
+tells an operator what to do before the update.
+
+| What goes away | What to do |
+| --- | --- |
+| `created_by_user_id` of `ai.conversations` | In `@k2b/cloud/ai`, [say who asks](#say-who-asks-for-a-chat). A query of your own finds the person of a thread in `owner_user_id` of the agent: `ai.conversations.agent_id` refers to `ai.agents.id` |
+| `created_by_service_account_id` of `ai.conversations`, and `owner_service_account_id` of `ai.conversation_creations` | Nothing: a service account has no chats any more |
+| `draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` | See [The draft belongs to a chat and a person](#the-draft-belongs-to-a-chat-and-a-person) |
+| The chats of a person or a service account that was removed | They are deleted with everything in them. The operator reads before the update how many there are |
+| What Core remembers of requests by people who have no chat and no other old data | If a program repeats such a request from before the update, it gets a new, empty chat instead of an error |
+
+The step stops, and everything stays as it was, if one of these is true:
+
+- There is a chat of a service account.
+- A text in the input has no draft.
+- A chat would belong to another person than before, or would be missing.
+
+The log names the number and no chat:
+
+```text
+✓ agents: chats, threads 2310, removed with their person 12
+```
+
+All files and recordings of a chat stand in the database. So they end in the same transaction as their
+chat, and a conversion that fails has deleted none of them.
 
 ## What an agent learns
 

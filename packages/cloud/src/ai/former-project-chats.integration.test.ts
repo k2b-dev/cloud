@@ -8,7 +8,7 @@ import { useRegisteredTestApp } from "../services/identity/application.test-fixt
 import { createTestSession } from "../services/session/session.test-fixture";
 import * as platformSettings from "../services/settings";
 import { processAiDictation } from "./dictation-runtime";
-import { aiDictations } from "./dictations";
+import { record } from "./dictations.test-fixture";
 import { AiTurnExecutor } from "./executor";
 import { drainQueuedMessages } from "./message-queue";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
@@ -168,7 +168,7 @@ suiteFor(
   };
   /** A chat with one finished turn. */
   const answeredChat = async (): Promise<Chat> => {
-    const chat = await aiConversations.createConversation({ ownerUserId: people.owner.id, title: "Standplan" });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: people.owner.id }, title: "Standplan" });
     await send(chat, "Wo steht der Stand?");
     // Long enough that a summary of it is shorter.
     answers = [says(`In Halle 4. ${"Der Weg führt am Eingang Nord vorbei. ".repeat(40)}`)];
@@ -322,7 +322,10 @@ suiteFor(
       const messages = await aiConversations.listMessages({ conversationId: chat.id });
       const detail = await accepted(await owner("POST", `/conversations/${chat.shortId}/messages/${messages.at(-1)!.shortId}/fork`, {}));
       expect(JSON.stringify(detail)).not.toMatch(FORMER_PROJECT_WORDS);
-      const copy = (await aiConversations.getConversationByShortId({ shortId: detail.conversation.id, ownerUserId: people.owner.id }))!;
+      const copy = (await aiConversations.getConversationByShortId({
+        shortId: detail.conversation.id,
+        asker: { storedPersonId: people.owner.id },
+      }))!;
       const [row] = await sql`SELECT project_id FROM ai.conversations WHERE id=${copy.id}::uuid`;
       expect(row!.project_id).toBeNull();
       await send(copy, "Und wie breit ist er?");
@@ -335,20 +338,11 @@ suiteFor(
       expectClean(PROJECT_MODEL, "In Halle 4.", "Stand noch einmal messen");
     },
     "a dictation": async (chat) => {
-      const bytes = new Uint8Array(44);
-      bytes.set(new TextEncoder().encode("RIFF"));
-      bytes.set(new TextEncoder().encode("WAVE"), 8);
-      const input = { conversationId: chat.id, userId: people.owner.id, operationId: crypto.randomUUID() };
-      const dictation = await aiDictations.start({
-        ...input,
-        bytes,
-        resolveModel: async () => ({
-          profile: { ...profile(), capabilities: ["transcription"] },
-          provider: { name: "test", model: "test", transcribe: async () => ({ text: "unused" }) },
-        }),
-      });
-      const [row] = await sql<{ id: string }[]>`SELECT id FROM ai.dictations WHERE short_id=${dictation.id}`;
-      await processAiDictation(row!.id, new AbortController().signal, async () => ({ text: "Und wie breit ist er?", modelId: MODEL }));
+      const dictation = await record(chat.id, people.owner.id, { modelId: MODEL });
+      await processAiDictation(dictation.rowId, new AbortController().signal, async () => ({
+        text: "Und wie breit ist er?",
+        modelId: MODEL,
+      }));
       const current = await accepted(await owner("GET", `/conversations/${chat.shortId}/draft`));
       const applied = await accepted(
         await owner("POST", `/conversations/${chat.shortId}/dictations/${dictation.id}/apply`, {
@@ -382,7 +376,7 @@ suiteFor(
 
   test("a new chat of the same person starts with the usual default, not with the model of the Project", async () => {
     await formerChat("open");
-    const fresh = await aiConversations.createConversation({ ownerUserId: people.owner.id, title: "Neu" });
+    const fresh = await aiConversations.createConversation({ asker: { storedPersonId: people.owner.id }, title: "Neu" });
     await send(fresh, "Was kostet Strom in der Halle?");
     expect(await settle(fresh)).toBe("completed");
     expectClean(MODEL, "Was kostet Strom in der Halle?");
@@ -612,9 +606,9 @@ suiteFor(
 
   /** What the owner's list of open questions says about the chat, and how many wait for them in all. */
   const openQuestions = async (chat: Chat) => {
-    const list = await listAiOpenQuestions({ ownerUserId: people.owner.id, locale: "de", timeZone: "Europe/Berlin" });
+    const list = await listAiOpenQuestions({ asker: { storedPersonId: people.owner.id }, locale: "de", timeZone: "Europe/Berlin" });
     return {
-      count: await countAiOpenQuestions(people.owner.id),
+      count: await countAiOpenQuestions({ storedPersonId: people.owner.id }),
       listed: list.items.map(({ id: _id, createdAt: _createdAt, conversationId, ...question }) => ({
         ...question,
         here: conversationId === chat.shortId,
@@ -835,7 +829,7 @@ suiteFor(
 
   test("stands in every list, page and search like any other chat, also when an old client asks by Project", async () => {
     const chat = await formerChat("closed");
-    const other = await aiConversations.createConversation({ ownerUserId: people.owner.id, title: "Ohne Herkunft" });
+    const other = await aiConversations.createConversation({ asker: { storedPersonId: people.owner.id }, title: "Ohne Herkunft" });
     for (const query of ["", "/page?page=1&perPage=50", "?projectId=Prj001", "?unassigned=true", "?q=Standplan"]) {
       const body = JSON.stringify(await accepted(await owner("GET", `/conversations${query}`)));
       expect({ query, found: body.includes(chat.shortId) }).toEqual({ query, found: true });

@@ -2424,7 +2424,7 @@ suite("isolated app approval protocol", () => {
       owner: Awaited<ReturnType<typeof account>>,
       options: { assurance?: "standard" | "confirm"; signedInSession?: true; review?: CapabilityActionCallReview } = {},
     ) => {
-      const chat = await aiConversations.createConversation({ ownerUserId: owner.id, title: "Send a letter" });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner.id }, title: "Send a letter" });
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
         modelId: "mock",

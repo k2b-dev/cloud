@@ -19,7 +19,6 @@ type Side = "phone" | "computer";
 const SPOKEN = "Verschick sie an alle.";
 export const recordingOf = (operationId: string) => ({
   id: "d1",
-  sourcePath: "/Aufnahme.wav",
   operationId,
   status: "succeeded",
   disposition: "pending",
@@ -91,7 +90,7 @@ export type Device = {
   >;
 };
 
-const randomOf = (seed: number) => {
+export const randomOf = (seed: number) => {
   let state = seed;
   const next = () => {
     state = (state + 0x6d2b79f5) | 0;

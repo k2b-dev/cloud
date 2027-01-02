@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { toOldChats } from "./old-chats.test-fixture";
 
 /** Every table of cloud-v0.102.0 in the schemas that hold accounts, their keys, the names of both, the events and the chats. */
 const RELEASE_TABLES: Record<string, string> = {
@@ -92,11 +93,33 @@ export const toReleaseSchema = async () => {
     CREATE UNIQUE INDEX uniq_service_accounts_user_delegated ON auth.service_accounts(delegated_user_id)
       WHERE kind = 'user_delegated' AND delegated_user_id IS NOT NULL`.simple();
   await withoutFacts();
+  // A chat named the person who started it, and everybody who acts for this person heard of it.
+  await toOldChats();
+  await sql`CREATE OR REPLACE FUNCTION ai.enqueue_live_for_conversation(p_conversation_id uuid, p_domains text[]) RETURNS void AS $$
+      SELECT ai.enqueue_live_for_user(gen_random_uuid(), created_by_user_id, short_id, NULL, p_domains)
+      FROM ai.conversations WHERE id = p_conversation_id
+    $$ LANGUAGE sql;
+    CREATE OR REPLACE FUNCTION ai.live_conversation_row_changed() RETURNS trigger AS $$
+    DECLARE chat record;
+    BEGIN
+      IF TG_OP = 'DELETE' THEN chat := OLD; ELSE chat := NEW; END IF;
+      PERFORM ai.enqueue_live_for_user(gen_random_uuid(), chat.created_by_user_id, chat.short_id, NULL,
+        ARRAY['conversation-list', 'conversation-detail']);
+      RETURN NULL;
+    END $$ LANGUAGE plpgsql`.simple();
   // The text in the input of a chat stood at the chat itself, and its files were files of the chat.
-  await sql`DROP TRIGGER ai_former_chat_draft_written ON ai.conversations;
-    DROP TRIGGER ai_former_chat_draft_created ON ai.conversations;
-    DROP TABLE ai.message_drafts, ai.message_sends, ai.message_draft_files;
-    DROP FUNCTION ai.carry_former_chat_draft(), ai.former_chat_draft_parts(jsonb), ai.live_message_draft_changed()`.simple();
+  await sql`DROP TABLE ai.message_drafts, ai.message_sends, ai.message_draft_files;
+    DROP FUNCTION ai.live_message_draft_changed()`.simple();
+  // The news of a recording went to everybody who acts for the person, and its sound was a file of the chat.
+  await sql`DROP TRIGGER ai_live_dictations_changed ON ai.dictations;
+    DROP TRIGGER ai_live_dictations_state_changed ON ai.dictations;
+    DROP FUNCTION ai.live_recording_changed();
+    ALTER TABLE ai.dictations DROP COLUMN keeps_sound;
+    CREATE TRIGGER ai_live_dictations_changed AFTER INSERT OR DELETE ON ai.dictations
+      FOR EACH ROW EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-dictations');
+    CREATE TRIGGER ai_live_dictations_state_changed AFTER UPDATE ON ai.dictations
+      FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status OR OLD.disposition IS DISTINCT FROM NEW.disposition)
+      EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-dictations')`.simple();
   // What was learned belonged to the person alone, with every text once.
   await sql`DROP TABLE ai.memory_learning_bookings;
     ALTER TABLE ai.memories DROP COLUMN agent_id;
@@ -106,12 +129,15 @@ export const toReleaseSchema = async () => {
       WHERE deleted_at IS NULL AND superseded_by_id IS NULL`.simple();
   // Agents and their jobs, with the rules that they need at grants and accounts, and what a chat says about them.
   await sql`DROP TRIGGER chat_agent_kept ON ai.conversations;
+    DROP TRIGGER chat_fits_agent ON ai.conversations;
     ALTER TABLE ai.queued_messages DROP COLUMN job_id;
     ALTER TABLE ai.turns DROP COLUMN job_id;
     DROP TABLE ai.agent_jobs;
     DROP FUNCTION ai.check_agent_job_step(), ai.refuse_unknown_agent_job_giver(), ai.refuse_agent_job_delete(),
-      ai.refuse_agent_job_in_foreign_chat(), ai.refuse_chat_agent_change();
-    ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to;
+      ai.refuse_agent_job_in_foreign_chat(), ai.refuse_chat_agent_change(), ai.refuse_chat_unlike_agent();
+    DROP INDEX ai.idx_ai_conversation_creations_chat;
+    ALTER TABLE ai.conversation_creations DROP COLUMN agent_id;
+    ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to, DROP COLUMN is_main;
     DROP TRIGGER agent_access_level ON auth.access;
     DROP TRIGGER agent_manager_leaves ON auth.access;
     DROP TRIGGER agent_manager_comes ON auth.access;

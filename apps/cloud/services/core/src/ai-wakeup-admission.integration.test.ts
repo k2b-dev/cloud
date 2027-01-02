@@ -63,7 +63,7 @@ suiteFor(
     const user = await accounts.users.get({ id: owner });
     if (!user) throw new Error("Alarm owner missing");
     const subject = { actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId: owner } };
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const alarm = await aiWakeups.create(chat.shortId, { at: planned, note: "Check later", timezone: "UTC" }, subject, "en", now);
     const messageId = crypto.randomUUID();
     const submission: QueuedChatSubmission = {
@@ -140,6 +140,27 @@ suiteFor(
     await expect(validate(f)).rejects.toMatchObject({ code: "source_restricted" });
     await expect(admitCodeChatTurn(f.worker)).rejects.toMatchObject({ code: "not_allowed" });
     expect(await sql`SELECT 1 FROM code.chat_turn_budgets WHERE turn_id=${f.worker.turnId}::uuid`).toHaveLength(0);
+  });
+
+  test("an alarm in a chat that belongs to somebody else by now starts nothing", async () => {
+    const f = await fixture();
+    await sql`UPDATE ai.conversations SET created_by_user_id=${other}::uuid WHERE id=${f.chat.id}::uuid`;
+    await expect(validate(f)).rejects.toMatchObject({ code: "chat_unavailable" });
+    await expect(admitCodeChatTurn(f.worker)).rejects.toMatchObject({ code: "not_allowed" });
+    await sql`DELETE FROM ai.conversations WHERE id=${f.chat.id}::uuid`;
+  });
+
+  test.each(["locked", "expired"] as const)("an alarm of a person who is %s starts nothing", async (state) => {
+    const f = await fixture();
+    await (state === "locked"
+      ? sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`
+      : sql`UPDATE auth.users SET account_expires='2020-01-01T00:00:00Z' WHERE id=${owner}::uuid`);
+    try {
+      await expect(validate(f)).rejects.toMatchObject({ code: "source_restricted" });
+      await expect(admitCodeChatTurn(f.worker)).rejects.toMatchObject({ code: "not_allowed" });
+    } finally {
+      await sql`UPDATE auth.users SET status='active',account_expires=NULL WHERE id=${owner}::uuid`;
+    }
   });
 
   test("a worker budget refusal marks the occurrence missed and exposes host_budget_limit", async () => {

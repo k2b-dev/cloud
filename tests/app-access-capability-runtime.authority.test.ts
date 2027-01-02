@@ -4,12 +4,13 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { createChatCodeServiceRoutes } from "../apps/cloud/services/assistant/src/chat-code/api";
 import { runtimeCapabilities } from "../apps/cloud/services/assistant/src/chat-code/capability-runtime";
+import { answerForChats } from "../apps/cloud/services/assistant/src/chat-code/chats.test-fixture";
 import { hostFetch } from "../apps/cloud/services/assistant/src/chat-code/host-fetch";
 import { ArtifactError } from "../apps/cloud/services/assistant/src/chat-code/identity";
 import { testIdentity } from "../apps/cloud/services/assistant/src/chat-code/test-identity";
 import * as registry from "../packages/cloud/src/_internal/registry";
 import * as cloudAi from "../packages/cloud/src/ai/index.ts";
-import { aiConversations } from "../packages/cloud/src/ai/index.ts";
+import { type AiConversation, aiConversations } from "../packages/cloud/src/ai/index.ts";
 import * as capabilityClient from "../packages/cloud/src/capabilities/server.ts";
 import { compileCapabilityManifest } from "../packages/cloud/src/capabilities/testing.ts";
 import { defineCapabilities } from "../packages/cloud/src/contracts/index.ts";
@@ -19,6 +20,26 @@ import type { AuthContext, RequestAuthority } from "../packages/cloud/src/server
 const identity = testIdentity("11111111-1111-4111-8111-111111111111");
 const conversationId = "22222222-2222-4222-8222-222222222222";
 const at = "2026-10-01T00:00:00.000Z";
+const conversation: AiConversation = {
+  id: conversationId,
+  shortId: "Cht234",
+  title: "Chat",
+  titleSource: "user",
+  description: "",
+  descriptionSource: "user",
+  keywords: [],
+  pinnedAt: null,
+  done: null,
+  isDone: false,
+  lastUsedAt: at,
+  archivedAt: null,
+  runStatus: "idle",
+  runError: null,
+  unreadCompletion: false,
+  createdByUserId: identity.user.id,
+  createdAt: at,
+  updatedAt: at,
+};
 const authority: RequestAuthority = {
   actor: {
     kind: "user",
@@ -94,28 +115,8 @@ function setup() {
   };
   spies.push(spyOn(registry, "getApp").mockImplementation(async () => app));
   spies.push(spyOn(registry, "getCapability").mockResolvedValue(capability));
-  spies.push(
-    spyOn(aiConversations, "getConversation").mockResolvedValue({
-      id: conversationId,
-      shortId: "Cht234",
-      title: "Chat",
-      titleSource: "user",
-      description: "",
-      descriptionSource: "user",
-      keywords: [],
-      pinnedAt: null,
-      done: null,
-      isDone: false,
-      lastUsedAt: at,
-      archivedAt: null,
-      runStatus: "idle",
-      runError: null,
-      unreadCompletion: false,
-      createdByUserId: identity.user.id,
-      createdAt: at,
-      updatedAt: at,
-    }),
-  );
+  // Only the chat of this person, so a wrong person or a wrong chat is refused like in the real service.
+  spies.push(answerForChats((personId, chat) => (personId === identity.user.id && chat === conversationId ? conversation : null)));
   return { app };
 }
 
@@ -192,7 +193,7 @@ test("managed host carries its verified invocation authority through the local c
     signal: new AbortController().signal,
   };
   const turnId = "44444444-4444-4444-8444-444444444444";
-  const chat = await aiConversations.getConversation({ conversationId });
+  const chat = await aiConversations.getConversation({ conversationId, asker: mobileAuthority });
   if (!chat) throw new Error("Missing chat fixture");
   spies.push(
     spyOn(cloudAi, "authorizeCodeExecution").mockResolvedValue({

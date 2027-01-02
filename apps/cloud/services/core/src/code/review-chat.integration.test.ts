@@ -87,7 +87,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
     withBoundChat = false,
   ) {
     const codeId = `c_async${String(++ordinal).padStart(3, "0")}`;
-    const chat = await aiConversations.createConversation({ ownerUserId: owner, title: "Fictional review chat" });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner }, title: "Fictional review chat" });
     const versionId = crypto.randomUUID();
     if (resource) {
       const [account] =
@@ -361,13 +361,16 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
       outcome: "approved",
       anchor: `code-version-${f.versionId}`,
     });
-    const waiting = await listCodeWaiting({ ownerUserId: owner, locale: "de", timeZone: "UTC", versionId: f.versionId }, signal());
+    const waiting = await listCodeWaiting(
+      { asker: { storedPersonId: owner }, ownerUserId: owner, locale: "de", timeZone: "UTC", versionId: f.versionId },
+      signal(),
+    );
     expect(waiting.items[0]?.anchor).toBe(messages[0]?.meta?.codeDecision?.anchor);
     expect(JSON.stringify(messages[0]?.message)).not.toContain("send mail");
     expect(messages[0]?.loopId).toBeNull();
     const fork = await aiConversations.forkConversation({
       sourceConversationId: f.chat.id,
-      ownerUserId: owner,
+      asker: { storedPersonId: owner },
       throughSeq: messages[0]!.seq,
     });
     expect((await aiConversations.listMessages({ conversationId: fork.id }))[0]?.meta?.codeDecision?.versionId).toBe(f.versionId);
@@ -504,12 +507,22 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
     const f = await fixture("changes_requested");
     await sql.begin((tx) => enqueueCodeReviewChat(f.versionId, "decision", tx));
     expect(await sql`SELECT id FROM code.review_chat_outbox WHERE version_id=${f.versionId}::uuid AND kind='revision'`).toHaveLength(1);
-    expect((await listCodeWaiting({ ownerUserId: owner, locale: "de", timeZone: "UTC", versionId: f.versionId }, signal())).items).toEqual(
-      [],
-    );
+    expect(
+      (
+        await listCodeWaiting(
+          { asker: { storedPersonId: owner }, ownerUserId: owner, locale: "de", timeZone: "UTC", versionId: f.versionId },
+          signal(),
+        )
+      ).items,
+    ).toEqual([]);
     await sql`UPDATE code.review_chat_work SET state='stopped',reason='stopped' WHERE version_id=${f.versionId}::uuid`;
     expect(
-      (await listCodeWaiting({ ownerUserId: owner, locale: "de", timeZone: "UTC", versionId: f.versionId }, signal())).items[0]?.kind,
+      (
+        await listCodeWaiting(
+          { asker: { storedPersonId: owner }, ownerUserId: owner, locale: "de", timeZone: "UTC", versionId: f.versionId },
+          signal(),
+        )
+      ).items[0]?.kind,
     ).toBe("code_changes");
     const automatic = await fixture("changes_requested", true);
     expect(
@@ -577,7 +590,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
         const statements = await meter.during(async () => {
           await expect(startCodeReviewRevision(f.versionId)).rejects.toBeInstanceOf(PgOutboxDeferred);
         });
-        expect(statements).toHaveLength(30);
+        expect(statements).toHaveLength(29);
         expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
         await expect(startCodeReviewRevision(f.versionId)).rejects.toBeInstanceOf(PgOutboxDeferred);
         expect(prepare).toHaveBeenCalledTimes(1);
@@ -733,6 +746,70 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
       (await sql`SELECT state,reason,decision_suppressed FROM code.review_chat_work WHERE version_id=${f.versionId}::uuid`)[0],
     ).toEqual({ state: "skipped", reason: "conversation_gone", decision_suppressed: true });
   });
+  const whileOwnerIs = async (state: "locked" | "expired", run: () => Promise<unknown>) => {
+    await (state === "locked"
+      ? sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`
+      : sql`UPDATE auth.users SET account_expires='2020-01-01T00:00:00Z' WHERE id=${owner}::uuid`);
+    try {
+      await run();
+    } finally {
+      await sql`UPDATE auth.users SET status='active',account_expires=NULL WHERE id=${owner}::uuid`;
+    }
+  };
+  const workOf = async (versionId: string) =>
+    (await sql`SELECT state,reason,decision_suppressed FROM code.review_chat_work WHERE version_id=${versionId}::uuid`)[0];
+  test.each(["locked", "expired"] as const)("a decision for a person who is %s stays out of the chat with its reason", async (state) => {
+    const f = await fixture("changes_requested");
+    await whileOwnerIs(state, async () => deliverCodeReviewChatFacts(await f.effects()));
+    await startCodeReviewRevision(f.versionId);
+    expect(await workOf(f.versionId)).toEqual({ state: "skipped", reason: "access_lost", decision_suppressed: true });
+    expect(await aiConversations.listMessages({ conversationId: f.chat.id })).toEqual([]);
+  });
+  test.each(["locked", "expired"] as const)(
+    "a decision that arrived stays, and no revision starts while its person is %s",
+    async (state) => {
+      const f = await fixture("changes_requested");
+      await deliverCodeReviewChatFacts(await f.effects());
+      await whileOwnerIs(state, () => startCodeReviewRevision(f.versionId));
+      expect(await workOf(f.versionId)).toEqual({ state: "skipped", reason: "conversation_gone", decision_suppressed: false });
+      expect(await aiConversations.listMessages({ conversationId: f.chat.id })).toHaveLength(1);
+      expect(await sql`SELECT 1 FROM ai.turns WHERE conversation_id=${f.chat.id}::uuid`).toHaveLength(0);
+    },
+  );
+  test.each(["deleted", "taken over", "locked"] as const)(
+    "nothing starts in a chat that is %s while the revision is prepared",
+    async (change) => {
+      const f = await fixture("changes_requested");
+      await deliverCodeReviewChatFacts(await f.effects());
+      const prepare = spyOn(runtime, "prepareAiChatTurn").mockImplementation(async (input) => {
+        if (change === "deleted") await sql`DELETE FROM ai.conversations WHERE id=${f.chat.id}::uuid`;
+        if (change === "taken over") await sql`UPDATE ai.conversations SET created_by_user_id=${admin}::uuid WHERE id=${f.chat.id}::uuid`;
+        if (change === "locked") await sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`;
+        return {
+          conversationId: input.conversationId,
+          modelId: "fixture",
+          runConfig: { kind: "chat", input: input.input, actor: input.actor },
+          userMessage: input.userMessage,
+          truncateFromSeq: undefined,
+          expectedDraftRevision: undefined,
+          resources: undefined,
+          retrySourceTurnId: undefined,
+        };
+      });
+      const enqueue = spyOn(runtime, "enqueueExistingAiTurn").mockResolvedValue(undefined);
+      try {
+        await startCodeReviewRevision(f.versionId);
+        expect(prepare).toHaveBeenCalledTimes(1);
+        expect(enqueue).not.toHaveBeenCalled();
+        expect(await workOf(f.versionId)).toEqual({ state: "skipped", reason: "conversation_gone", decision_suppressed: false });
+        expect(await sql`SELECT 1 FROM ai.turns WHERE conversation_id=${f.chat.id}::uuid`).toHaveLength(0);
+      } finally {
+        prepare.mockRestore();
+        enqueue.mockRestore();
+        await sql`UPDATE auth.users SET status='active' WHERE id=${owner}::uuid`;
+      }
+    },
+  );
   test("quota exhaustion is a durable visible reason, not a retry loop", async () => {
     const f = await fixture("changes_requested");
     await deliverCodeReviewChatFacts(await f.effects());
@@ -756,7 +833,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
       const f = await fixture("approved", false, false, false, undefined, false, false, now.toISOString(), true);
       ids.push(`code:${f.versionId}`);
     }
-    const input = { ownerUserId: owner, locale: "de", timeZone: "UTC", kind: "code_activate" as const };
+    const input = { asker: { storedPersonId: owner }, ownerUserId: owner, locale: "de", timeZone: "UTC", kind: "code_activate" as const };
     const first = await listCodeWaiting(input, signal());
     const second = await listCodeWaiting({ ...input, cursor: first.nextCursor }, signal());
     expect(first.count).toBe(21);
@@ -780,7 +857,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
   test("waiting items disappear after activation, withdrawal, expiry renewal and repaired secrets or mandates", async () => {
     await sql`UPDATE code.codes SET state='deleting'`;
     const f = await fixture();
-    const read = () => listCodeWaiting({ ownerUserId: owner, locale: "de", timeZone: "UTC" }, signal());
+    const read = () => listCodeWaiting({ asker: { storedPersonId: owner }, ownerUserId: owner, locale: "de", timeZone: "UTC" }, signal());
     expect((await read()).items.find((item) => item.id === `code:${f.versionId}`)?.kind).toBe("code_activate");
     await sql`UPDATE code.codes SET active_version_id=${f.versionId}::uuid,state='active' WHERE id=${f.codeId}`;
     expect((await read()).items.find((item) => item.id === `code:${f.versionId}`)).toBeUndefined();
@@ -832,7 +909,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
       other = await fixture();
     await sql`INSERT INTO code.activations(id,code_id,version_id,activating_person,locale,cloud_admin,state,failure)
       VALUES(gen_random_uuid(),${failed.codeId},${failed.versionId}::uuid,${owner}::uuid,'de',false,'failed','{"code":"FORBIDDEN"}')`;
-    const read = () => listCodeWaiting({ ownerUserId: owner, locale: "de", timeZone: "UTC" }, signal());
+    const read = () => listCodeWaiting({ asker: { storedPersonId: owner }, ownerUserId: owner, locale: "de", timeZone: "UTC" }, signal());
     const check = spyOn(eventAccess, "requireCodeEventAccess").mockRejectedValue(new CodeDataError("CONFLICT", "Fixture app unavailable"));
     try {
       const waiting = await read();
@@ -855,7 +932,8 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
     const check = spyOn(resources, "listResourceManagers").mockImplementation(async () => {
       throw new Error("fixture owner unavailable");
     });
-    const read = (userId: string) => listCodeWaiting({ ownerUserId: userId, locale: "de", timeZone: "UTC" }, signal());
+    const read = (userId: string) =>
+      listCodeWaiting({ asker: { storedPersonId: userId }, ownerUserId: userId, locale: "de", timeZone: "UTC" }, signal());
     const meter = await meterSql();
     try {
       const one = await meter.during(() => read(admin));

@@ -53,7 +53,7 @@ suiteFor(
   });
 
   test("alarms share the Code owner's day: a waiting turn and a worker see the same confirmed costs", async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: chat.id,
       modelId: profile.id,

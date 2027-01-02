@@ -932,7 +932,8 @@ data that must not leave it, read pages only from sources you trust.
 
 `readWebPageForPerson` and `WebReaderResultSchema` from `@k2b/cloud/ai` let an
 application offer Markdown from the same Firecrawl service as `web_extract`.
-The application must check that the user-backed actor owns the chat before
+The application must check that the person [may use the
+chat](/en/docs/ai/chat-runtime-and-streaming#who-may-use-a-chat) before
 passing its internal conversation UUID. The same address rule applies:
 provenance in that chat or a remembered website approval for that chat allows
 the read; otherwise `confirm` returns the full URL for the person to approve

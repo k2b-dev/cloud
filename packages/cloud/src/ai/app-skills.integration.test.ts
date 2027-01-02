@@ -197,7 +197,7 @@ databaseSuite()("app skills (integration)", () => {
       references: { "references/rules.md": "Rules" },
     });
     let entry = app([source]);
-    const conversation = await aiConversations.createConversation({ ownerUserId: subject.userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: subject.userId } });
     const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns(short_id,conversation_id,status)
       VALUES(${`links-${crypto.randomUUID()}`},${conversation.id}::uuid,'queued') RETURNING id`;
     try {
@@ -401,7 +401,7 @@ databaseSuite()("app skills (integration)", () => {
       name = `offline-${crypto.randomUUID()}`,
       first = definition(name);
     let entry = app([first]);
-    const conversation = await aiConversations.createConversation({ ownerUserId: subject.userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: subject.userId } });
     const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns(short_id, conversation_id, status)
       VALUES (${`app-skill-${crypto.randomUUID()}`}, ${conversation.id}::uuid, 'queued') RETURNING id`;
     try {

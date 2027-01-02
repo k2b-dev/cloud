@@ -8,18 +8,19 @@ import { requireCoreForPerson } from "../../services/service-accounts";
 import { agentName, agentSql, withNewShortIds } from "./agent-rows";
 import { AGENT_RESOURCE_TYPE, type Agent, type AgentLabel } from "./contracts";
 import { AGENT_KINDS } from "./kinds";
+import { addMainChats } from "./main-chats";
 
 /** The agent that Cloud gives to every person. */
 export const DEFAULT_AGENT_NAME = "Gustav";
 
-/** Agents of people, each with its account. */
+/** Agents of people, each with its account and its main chat. */
 const insertPersonalAgents = async (
   tx: SQL,
   agents: readonly { userId: string; name: string; isDefault: boolean }[],
   createShortId?: () => string,
 ): Promise<Agent[]> => {
   if (agents.length === 0) return [];
-  return withNewShortIds(
+  const created = await withNewShortIds(
     tx,
     async (db, newShortId) => {
       const rows = JSON.stringify(agents.map((agent) => ({ ...agent, shortId: newShortId() })));
@@ -34,6 +35,11 @@ const insertPersonalAgents = async (
     },
     createShortId,
   );
+  await addMainChats(
+    tx,
+    created.map(({ id }) => id),
+  );
+  return created;
 };
 
 /**

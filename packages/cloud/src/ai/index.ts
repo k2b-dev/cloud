@@ -2,6 +2,7 @@ export type { DecisionAnswers, DecisionImage, DecisionQuestions } from "@k2b/nes
 export * from "../shared/ai-models";
 export { migrateCloudAgents } from "./agents/agents-migrate";
 export { chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
+export { hasChatsFromBefore, switchOnChatRules } from "./agents/chats-migrate";
 export {
   AGENT_ACCESS_LEVELS,
   AGENT_PLACE_LEVELS,
@@ -15,6 +16,7 @@ export {
   type AgentRuleLevel,
 } from "./agents/contracts";
 export { AGENT_KINDS, type AgentKind, agentKindOf } from "./agents/kinds";
+export { addMainChats } from "./agents/main-chats";
 export {
   createPersonalAgent,
   DEFAULT_AGENT_NAME,
@@ -59,6 +61,7 @@ export { CODE_RUNTIME_TOOL_NAMES, CodeResourceId, CodeRuntimeInput, parseCodeToo
 export { aiCapabilityId, aiCapabilityToolName } from "./capabilities";
 /** Trusted runtime host: refresh the current conversation owner before calling a permission-aware service. */
 export { resolveAiCapabilityActor } from "./capability-execution";
+export { chatsOfAskerSql } from "./chat-asker";
 export { type AiChatOrigin, AiChatOriginSchema, type AiChatTurnTrigger } from "./chat-origin";
 export { getAiChatQuotas } from "./chat-quotas";
 export {
@@ -114,6 +117,7 @@ export {
   cloudAiNumberFormatSchema,
   parseCloudAiChartInput,
 } from "./default-tool-contracts";
+export type { AiRecording } from "./dictations";
 export {
   type AiChatEnrichment,
   AiChatEnrichmentSchema,
@@ -200,6 +204,8 @@ export {
   type AiInvalidationDomain,
   AiInvalidationDomainSchema,
   AiInvalidationSchema,
+  type AiRecordingsChanged,
+  AiRecordingsChangedSchema,
 } from "./live-events";
 export {
   AI_LOCAL_BATCH_MAX_ITEMS,
@@ -440,13 +446,14 @@ export type {
   AiApprovalTarget,
   AiAutomationTurnStop,
   AiCapabilityToolPresentation,
+  AiChatAsker,
+  AiChatAskerInput,
+  AiChatReference,
   AiClientToolId,
   AiCodeAuthoringStop,
   AiConversation,
   AiConversationCounts,
   AiConversationDraft,
-  AiConversationOwner,
-  AiConversationOwnerInput,
   AiConversationPage,
   AiConversationPlace,
   AiConversationPlaceFilter,
@@ -484,6 +491,7 @@ export type {
   AiSettingsErrorCode,
   AiSettingsState,
   AiStoredMessage,
+  AiStoredPerson,
   AiToolApprovalPolicy,
   AiToolDefinition,
   AiToolPresentation,
@@ -494,6 +502,7 @@ export type {
   AiTurnFinalizedEvent,
   AiTurnStatus,
   AiTurnToolSource,
+  AiUsableConversation,
   AiUserContentPart,
   AiWebsiteReceipt,
 } from "./types";

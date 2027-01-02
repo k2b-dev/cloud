@@ -26,8 +26,8 @@ suiteFor("database", "valkey")("place chat list API", () => {
       const ben = users[1]!;
       const headers = (index: number) => ({ Authorization: `Bearer ${tokens[index]}` });
       const place = { ref: { type: "fixture.conversation", id: "Marta1" }, title: "Marta" };
-      const chat = await aiConversations.createPlaceConversation({ ownerUserId: lea, place });
-      const normal = await aiConversations.createConversation({ ownerUserId: lea, title: "Ordinary" });
+      const chat = await aiConversations.createPlaceConversation({ asker: { storedPersonId: lea }, place });
+      const normal = await aiConversations.createConversation({ asker: { storedPersonId: lea }, title: "Ordinary" });
       await sql`UPDATE ai.conversations SET last_viewed_at='2026-11-07T00:00:00Z', background_received_at='2026-11-08T00:00:00Z' WHERE id=${chat.id}::uuid`;
       for (const endpoint of ["/conversations", "/conversations/page"]) {
         const ordinary = await aiRoutes.request(endpoint, { headers: headers(0) });
@@ -59,9 +59,9 @@ suiteFor("database", "valkey")("place chat list API", () => {
       const deniedStream = await aiRoutes.request(`/conversations/${chat.shortId}/stream`, { headers: headers(1) });
       expect(deniedStream.status).toBe(404);
       expect(deniedStream.headers.get("Content-Type")).not.toContain("text/event-stream");
-      expect(await aiConversations.findPlaceConversation({ ownerUserId: ben, ref: place.ref })).toBeNull();
-      await aiConversations.archivePlaceConversation({ ownerUserId: lea, conversationId: chat.id, ref: place.ref });
-      await aiConversations.createPlaceConversation({ ownerUserId: lea, place });
+      expect(await aiConversations.findPlaceConversation({ asker: { storedPersonId: ben }, ref: place.ref })).toBeNull();
+      await aiConversations.archivePlaceConversation({ asker: { storedPersonId: lea }, conversationId: chat.id, ref: place.ref });
+      await aiConversations.createPlaceConversation({ asker: { storedPersonId: lea }, place });
       const blocked = await aiRoutes.request(`/conversations/${chat.shortId}/restore`, { method: "POST", headers: headers(0) });
       expect(blocked.status).toBe(409);
       expect(await blocked.json()).toMatchObject({ code: "CONFLICT", message: expect.stringContaining("Archive the current chat") });

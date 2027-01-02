@@ -1,23 +1,27 @@
 import { aiConversations } from "./store";
+import type { AiChatAsker } from "./types";
 
-/** Trusted run context. Never accept a mandate or background flag from sandbox input. */
+/**
+ * Trusted run context. Never accept a mandate or background flag from sandbox input.
+ *
+ * `read`: the code belongs to a turn that is running, and whoever started it was asked for `use`.
+ */
 export async function authorizeCodeExecution(
   conversationId: string,
   turnId: string,
-  userId: string,
+  asker: AiChatAsker,
   dependencies: {
     store: Pick<typeof aiConversations, "getConversation" | "getTurn" | "getActiveTurn" | "getTurnRunConfig">;
   } = { store: aiConversations },
 ) {
   const { store } = dependencies;
   const [conversation, turn, config] = await Promise.all([
-    store.getConversation({ conversationId, ownerUserId: userId }),
+    store.getConversation({ conversationId, asker }),
     store.getTurn({ conversationId, turnId }),
     store.getTurnRunConfig({ conversationId, turnId }),
   ]);
   if (
     !conversation ||
-    conversation.createdByUserId !== userId ||
     conversation.archivedAt ||
     !turn ||
     turn.cancelRequestedAt ||

@@ -1,34 +1,4 @@
-total | 67
+total | 0
 # Places in the apps that still connect a chat with a person themselves (#7320): <file> | <count>.
 # The numbers only go down; the rule never raises one or adds an entry.
 # `bun scripts/check.ts chat-owner-questions --fix` lowers or removes entries whose places are gone.
-apps/cloud/services/assistant/src/api/index.ts | 1
-apps/cloud/services/assistant/src/chat-code/api.ts | 1
-apps/cloud/services/assistant/src/chat-code/attachment-stream.ts | 2
-apps/cloud/services/assistant/src/chat-code/chat-access.ts | 2
-apps/cloud/services/assistant/src/chat-code/client-calls.ts | 2
-apps/cloud/services/assistant/src/chat-code/file-transfer.ts | 4
-apps/cloud/services/assistant/src/chat-code/host-fetch.ts | 2
-apps/cloud/services/assistant/src/chat-code/http-service.ts | 2
-apps/cloud/services/assistant/src/chat-code/runtime-scope.ts | 2
-apps/cloud/services/assistant/src/chat-context.ts | 3
-apps/cloud/services/assistant/src/chat-reader.ts | 2
-apps/cloud/services/assistant/src/chat-workspace-service.ts | 1
-apps/cloud/services/assistant/src/frontend/page.tsx | 3
-apps/cloud/services/assistant/src/pwa/badge.ts | 1
-apps/cloud/services/assistant/src/pwa/page.tsx | 5
-apps/cloud/services/assistant/src/search.ts | 3
-apps/cloud/services/assistant/src/sidebar-preview.ts | 1
-apps/cloud/services/assistant/src/sidebar.ts | 5
-apps/cloud/services/core/src/ai-chat-budget.ts | 1
-apps/cloud/services/core/src/ai-chat-queue.ts | 2
-apps/cloud/services/core/src/ai-chat-send.ts | 2
-apps/cloud/services/core/src/ai-code-chat.ts | 2
-apps/cloud/services/core/src/ai-notifications.ts | 2
-apps/cloud/services/core/src/capabilities.ts | 4
-apps/cloud/services/core/src/code/chat-binding.ts | 2
-apps/cloud/services/core/src/code/chat-pages.ts | 1
-apps/cloud/services/core/src/code/review-chat.ts | 5
-apps/cloud/services/core/src/code/review-notifications.ts | 1
-apps/cloud/services/core/src/code/versions.ts | 1
-apps/cloud/services/core/src/code/waiting.ts | 2

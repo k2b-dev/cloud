@@ -160,6 +160,7 @@ suiteFor(
         await sql<{ row: string }[]>`SELECT concat('draft ', draft.xmin, draft) AS row FROM ai.message_drafts draft
           UNION ALL SELECT concat('entry ', entry.xmin, entry) FROM ai.memories entry
           UNION ALL SELECT concat('run ', run.xmin, run) FROM ai.memory_learning_runs run
+          UNION ALL SELECT concat('chat ', chat.xmin, chat) FROM ai.conversations chat
           UNION ALL SELECT concat('agent ', agent.xmin, agent) FROM ai.agents agent ORDER BY 1`
       ).map(({ row }) => row);
     return { url: database.url, state, written };
@@ -188,12 +189,14 @@ suiteFor(
       return core.log.filter((line) => line.includes("✓ agents: "));
     };
     const lines = await start();
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(4);
     expect(lines[1]).toContain("message drafts, drafts 2,");
     expect(lines[2]).toContain("memories, entries 2, runs 1, observations 0");
+    expect(lines[3]).toContain("chats, threads 2, removed with their person 0");
     expect(await state()).toMatchObject({ drafts: DRAFTS, learned: learnedBy("Gustav") });
     const before = await written();
-    expect(before).toHaveLength(6);
+    // With both chats and the new main chat.
+    expect(before).toHaveLength(9);
     expect(await start()).toEqual([]);
     expect(await written()).toEqual(before);
   }, 180_000);

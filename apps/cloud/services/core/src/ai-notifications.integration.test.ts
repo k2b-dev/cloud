@@ -35,9 +35,9 @@ suite("Core AI completion notifications", () => {
     const service = createAiNotificationService(app.notifications);
 
     try {
-      const direct = await aiConversations.createConversation({ ownerUserId: userId });
-      const resource = await aiConversations.createConversation({ ownerUserId: userId });
-      const compaction = await aiConversations.createConversation({ ownerUserId: userId });
+      const direct = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
+      const resource = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
+      const compaction = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(direct.id, resource.id, compaction.id);
 
       const turns = await sql<{ id: string; conversation_id: string }[]>`
@@ -150,7 +150,7 @@ suite("Core AI completion notifications", () => {
       return presentation;
     });
     const ask = async (signedInSession = false, linked = true, locale = "en") => {
-      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
         modelId: "mock",
@@ -277,7 +277,7 @@ suite("Core AI completion notifications", () => {
     const service = createAiNotificationService(app.notifications);
     try {
       const ask = async () => {
-        const chat = await aiConversations.createConversation({ ownerUserId: userId });
+        const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
         const { turn } = await aiConversations.submitChatTurn({
           conversationId: chat.id,
           modelId: "mock",
