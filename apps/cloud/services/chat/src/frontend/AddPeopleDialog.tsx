@@ -63,6 +63,8 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
   const [preview, setPreview] = createSignal<Preview | null>(null);
   const [checking, setChecking] = createSignal(false);
   const [previewError, setPreviewError] = createSignal("");
+  /** Why the server did not take the last attempt. It blocks nothing, because the name can be the reason too. */
+  const [refusal, setRefusal] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const intent = createIntent(`${props.viewerId}:fresh:${props.conversation.id}`, (saved) => {
     setChosen(saved.chosen);
@@ -84,6 +86,7 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
   createEffect(
     on([principals, previewAttempt], ([members]) => {
       setPreviewError("");
+      setRefusal("");
       if (!members.length) {
         setPreview(null);
         setChecking(false);
@@ -127,7 +130,7 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
   /** Whom the server does not take stands at the people, where the choice can change. Everybody else stays chosen. */
   const refuse = (failure: unknown) => {
     const words = errorMessage(failure, t().requestFailed);
-    if (failure instanceof ChatRequestError && failure.status === 400) setPreviewError(words);
+    if (failure instanceof ChatRequestError && failure.status === 400) setRefusal(words);
     else setError(words);
   };
   const ready = () => !busy() && (added() || (chosen().length > 0 && preview() !== null && !checking() && !previewError()));
@@ -135,6 +138,7 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
     if (intent.pending() || !ready()) return;
     setBusy(true);
     setError("");
+    setRefusal("");
     try {
       if (!added()) {
         await props.store.addMembers(props.conversation.id, principals());
@@ -155,6 +159,7 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
     if (busy() || added() || (!intent.pending() && (!ready() || !members))) return;
     setBusy(true);
     setError("");
+    setRefusal("");
     try {
       const result = await props.store.create(
         intent.begin(
@@ -186,7 +191,7 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
     setName,
     preview,
     checking,
-    previewError,
+    peopleError: () => refusal() || previewError(),
     retryPreview,
     busy,
     intent,
@@ -213,7 +218,7 @@ export function AddPeopleDialog(
     setName,
     preview,
     checking,
-    previewError,
+    peopleError,
     retryPreview,
     busy,
     intent,
@@ -250,7 +255,7 @@ export function AddPeopleDialog(
         <Show when={chosen().length > 0}>
           {/* The last answer stays while the next one loads, so the text changes in place. */}
           <Show
-            when={previewError()}
+            when={peopleError()}
             fallback={
               <Show when={preview()} fallback={<InlineGuidance loading>{t().previewLoading}</InlineGuidance>}>
                 {(answer) => (
@@ -262,7 +267,7 @@ export function AddPeopleDialog(
             }
           >
             <InlineGuidance tone="danger" icon="ti ti-alert-circle" role="alert">
-              {previewError()}{" "}
+              {peopleError()}{" "}
               <Button variant="text" size="xs" onClick={retryPreview}>
                 {t().retry}
               </Button>

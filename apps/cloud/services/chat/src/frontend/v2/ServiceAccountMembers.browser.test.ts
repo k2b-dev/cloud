@@ -61,14 +61,18 @@ const openSearch = async (page: Page, dialog: Locator) => {
   await dialog.locator('button[aria-haspopup="dialog"]', { hasText: "Add" }).click();
   await searchOf(page).waitFor();
 };
+const closeSearch = async (page: Page) => {
+  await page.keyboard.press("Escape");
+  await searchOf(page).waitFor({ state: "hidden" });
+  await settled(page);
+};
 const pick = async (page: Page, dialog: Locator, names: readonly string[]) => {
   await openSearch(page, dialog);
   for (const name of names) {
     await searchOf(page).fill(name);
     await page.getByRole("option").filter({ hasText: name }).click();
   }
-  await page.keyboard.press("Escape");
-  await searchOf(page).waitFor({ state: "hidden" });
+  await closeSearch(page);
 };
 const chosen = (dialog: Locator) => dialog.locator(".k2-chip").allInnerTexts();
 const saves = (dialog: Locator) => dialog.locator('button[data-variant="primary"]', { hasText: "Add" });
@@ -93,7 +97,7 @@ for (const width of sizes) {
       await openSearch(page, dialog);
       await settled(page);
       expect(await options.count()).toBe(0);
-      await page.keyboard.press("Escape");
+      await closeSearch(page);
 
       for (const index of [1, 2, 3]) harness.addServiceAccount(own(index, `Report ${index}`));
       await openSearch(page, dialog);
@@ -101,7 +105,7 @@ for (const width of sizes) {
       expect(await options.allInnerTexts()).toEqual(
         [1, 2, 3].map((index) => expect.stringMatching(new RegExp(`Report ${index}\\s+Your service account · cannot manage`))),
       );
-      await look(page, "body", "own-before-typing", width);
+      await look(page, '[data-k2-part="Dialog"]', "own-before-typing", width);
       await searchOf(page).fill("report");
       await options.nth(3).waitFor();
       expect((await options.allInnerTexts()).map((text) => text.split("\n").find((line) => /report/i.test(line)))).toEqual([
@@ -110,7 +114,7 @@ for (const width of sizes) {
         "Report 3",
         "Shared report",
       ]);
-      await page.keyboard.press("Escape");
+      await closeSearch(page);
 
       for (let index = 4; index <= 12; index += 1) harness.addServiceAccount(own(index, `Report ${index}`));
       await openSearch(page, dialog);
@@ -118,7 +122,7 @@ for (const width of sizes) {
       expect(await options.count()).toBe(10);
       await searchOf(page).fill("Report 12");
       await options.filter({ hasText: "Report 12" }).click();
-      await page.keyboard.press("Escape");
+      await closeSearch(page);
       expect(await chosen(dialog)).toEqual(["Report 12"]);
       expect(errors).toEqual([]);
     } finally {
@@ -195,6 +199,7 @@ for (const width of sizes) {
         // Another manager cannot wake it, but they can remove it.
         await other.getByRole("button").click();
         await page.getByRole("menuitem", { name: /^Remove/ }).click();
+        await page.getByRole("button", { name: "Remove", exact: true }).click();
         await other.waitFor({ state: "detached" });
         expect(harness.members(chat).map((member) => member.displayName)).not.toContain("Stock list");
         expect(errors).toEqual([]);
@@ -217,8 +222,7 @@ test("the keyboard alone adds an own account", async () => {
     await searchOf(page).press("ArrowDown");
     await page.keyboard.press("Space");
     await dialog.locator(".k2-chip", { hasText: "Report" }).waitFor();
-    await page.keyboard.press("Escape");
-    await searchOf(page).waitFor({ state: "hidden" });
+    await closeSearch(page);
     await dialog.getByText("1 person joins and can read the whole chat history.").waitFor();
     await saves(dialog).press("Enter");
     await dialog.waitFor({ state: "hidden" });

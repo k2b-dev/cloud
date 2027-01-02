@@ -192,11 +192,11 @@ export function createMemberList(
     }
   };
 
+  const mayAddAgain = (member: Member) => manager() && !props.guest && canAddAgain(member);
   /**
    * Adding a paused account of the viewer gives it access again, with the level, place and read state it had. The list is
    * read again, because only the server knows what the entry gives now.
    */
-  const mayAddAgain = (member: Member) => manager() && !props.guest && canAddAgain(member);
   const addAgain = async (member: Member) => {
     const store = props.store;
     if (!store || changing() || member.principal.type !== "service_account") return;
@@ -206,7 +206,7 @@ export function createMemberList(
       await load(true);
       focus.list()?.focus();
     } catch (failure) {
-      toast.error(errorMessage(failure, t().requestFailed));
+      toast.error(errorMessage(failure, t().requestFailed), { title: t().addAgainFailedTitle });
     } finally {
       setChanging(false);
     }

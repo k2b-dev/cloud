@@ -585,6 +585,7 @@ describe("chat dialogs and info", () => {
         expect(input('input:not([role="combobox"])').disabled).toBe(false);
         expect(input('input:not([role="combobox"])').value).toBe("Preserved name");
         expect(window.sessionStorage.length).toBe(0);
+        expect(dom.root.textContent).toContain("Selected member unavailable");
         type(input('input:not([role="combobox"])'), "Corrected name");
         submit();
         await settle();
