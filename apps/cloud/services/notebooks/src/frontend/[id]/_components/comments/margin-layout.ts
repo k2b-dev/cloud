@@ -12,6 +12,8 @@ const CARD_MIN = 200;
 const CARD_MAX = 300;
 export const CARD_GAP = 10;
 export const FACE = 26;
+/** A face beside a table on a phone: the note's margin there is 20 px. */
+export const FACE_SMALL = 18;
 
 /** The room right of the text: whether a card stands there, where it begins and how wide it is. */
 export const cardRoom = (host: number, textEnd: number): { beside: boolean; width: number; left: number } => {

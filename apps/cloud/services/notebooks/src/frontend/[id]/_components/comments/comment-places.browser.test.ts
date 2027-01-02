@@ -160,6 +160,14 @@ const look = (page: Page, ids: string[]): Promise<Shown> =>
     }
     if (port.scrollWidth > port.clientWidth) wrong.push("the note scrolls sideways");
     if (document.documentElement.scrollWidth > innerWidth) wrong.push("the page scrolls sideways");
+    // Columns that go on beside a table pass below the strip of its plus, or fade out in the margin of a phone.
+    const cells = [...content.querySelectorAll<HTMLElement>(".k2b-ste-table")].flatMap((table) => {
+      const end = table.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(table).gridTemplateColumns.split(" ").at(-1)!);
+      return [...table.querySelectorAll("th, td")]
+        .map(box)
+        .flatMap((cell) => (cell.left < end ? [{ ...cell, right: Math.min(cell.right, end) }] : []));
+    });
+    for (const face of faces) if (cells.some((cell) => covers(box(face), cell))) wrong.push(`${name(face)} covers a cell`);
     const waiting = faces.flatMap((face) => face.dataset.comments!.split(" "));
     for (const id of ids) {
       const times = beside.filter((card) => card.dataset.annotationCard === id).length + waiting.filter((other) => other === id).length;
@@ -196,7 +204,7 @@ describe("where comments stand", () => {
           // the text, 28 px, the card, 44 px
           if (room < 272) expect(Object.keys(cards), `${width} px`).toEqual([]);
           else {
-            // beside a table that ends where the text ends
+            // below the small table, whose height leaves no room for a card
             expect(Object.keys(cards), `${width} px, scrolled ${top}`).toContain(id(5));
             first ||= width;
           }
@@ -232,8 +240,7 @@ describe("where comments stand", () => {
   }, 60_000);
 
   test("a card becomes a face while a table grows into its place, and comes back, with the cursor in its field all the while", async () => {
-    const small = table(3);
-    const text = `# Plan\n\n${small}\n\nMike november. ${SENTENCE.repeat(4)}\n\n${SENTENCE.repeat(6)}`;
+    const text = `# Plan\n\nMike november. ${SENTENCE.repeat(4)}\n\n${SENTENCE.repeat(6)}`;
     const items = [comment(text, 1, "Plan", "Is this the plan we agreed on? ".repeat(7))];
     const { page, errors, close } = await open(text, items);
     try {
@@ -243,26 +250,54 @@ describe("where comments stand", () => {
       expect(await card.getAttribute("data-place")).toBe("beside");
       await field.click();
       await page.keyboard.type("Nearly");
-      // Somebody else makes the table wide.
-      const grown = table(14);
-      site.write((content) => {
-        const at = content.toString().indexOf(small);
-        content.delete(at, small.length);
-        content.insert(at, grown);
-      });
+      // Somebody else adds a table on the height of the card. Also one with two columns is as wide as the note.
+      const grown = `${table(2)}\n\n`;
+      site.write((content) => content.insert(content.toString().indexOf("Mike november."), grown));
       await page.locator('.notebook-comments > [data-place="open"]').waitFor();
       await page.keyboard.type(" every");
       await settled(page);
       expect((await look(page, ids(items))).wrong).toEqual([]);
       site.write((content) => {
-        const at = content.toString().indexOf(grown);
-        content.delete(at, grown.length);
-        content.insert(at, small);
+        content.delete(content.toString().indexOf(grown), grown.length);
       });
       await page.locator('.notebook-comments > [data-place="beside"]').waitFor();
       await page.keyboard.type("thing");
       expect(await field.inputValue()).toBe("Nearly everything");
       expect(await page.locator(".notebook-comments-face").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  test("beside a table a comment waits behind a face that covers no cell, and the keyboard opens it", async () => {
+    const text = `# Plan\n\nAbove the table. ${SENTENCE}\n\n${table(2, 3)}\n\nBelow the table. ${SENTENCE.repeat(4)}`;
+    const items = [
+      comment(text, 1, "Above", "Who wrote this?"),
+      comment(text, 2, "Value 1.1", "Is this number right?"),
+      comment(text, 3, "Below", "And this?"),
+    ];
+    const { page, errors, close } = await open(text, items);
+    try {
+      for (const width of [1700, 1440, 1100, 900, 820, 600, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        const { faces, wrong } = await look(page, ids(items));
+        expect(wrong, `${width} px`).toEqual([]);
+        expect(faces, `${width} px`).toContain(items[1]!.id);
+        // from the card of the passage above the table to the face beside it
+        await page.locator(".cm-content [data-annotation]", { hasText: "Above" }).click();
+        await page.keyboard.press("Escape");
+        await page.locator(".cm-content").focus();
+        await page.keyboard.press("Alt+Enter");
+        await page.waitForFunction(() => !!(document.activeElement as HTMLElement | null)?.dataset.annotationCard);
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Enter");
+        const card = page.locator(`.notebook-comments > [data-annotation-card="${items[1]!.id}"][data-place="open"]`);
+        await card.waitFor();
+        await page.keyboard.press("Escape");
+        await card.waitFor({ state: "detached" });
+      }
       expect(errors).toEqual([]);
     } finally {
       await close();

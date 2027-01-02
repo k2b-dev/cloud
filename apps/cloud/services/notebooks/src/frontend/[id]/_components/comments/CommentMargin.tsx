@@ -9,7 +9,7 @@ import { CommentComposer } from "./CommentComposer";
 import { CommentSheet } from "./CommentSheet";
 import { focusComment, keepFocus, whereFocused } from "./comment-focus";
 import type { CommentsUi } from "./comments-ui";
-import { type Band, type CardForm, cardRoom, FACE, groupFaces, placeCards } from "./margin-layout";
+import { type Band, type CardForm, cardRoom, FACE, FACE_SMALL, groupFaces, placeCards } from "./margin-layout";
 
 /** A card stands a little above its passage's first line, where the eye starts reading it. */
 const LIFT = 8;
@@ -22,7 +22,7 @@ const DRAFT = "__draft";
 /** What may be wider than the text (app.css, `--notebook-room`). */
 const WIDE = ".k2b-ste-table, .cm-query-block-widget";
 
-type Face = { ids: string[]; top: number; left: number };
+type Face = { ids: string[]; top: number; left: number; small: boolean };
 type Places = { cards: ReadonlyMap<string, CardForm>; faces: readonly Face[]; head: boolean };
 /** What the page gives the cards; `left` is where those beside the text begin. */
 type Room = { phone: boolean; beside: boolean; width: number; left: number };
@@ -74,7 +74,7 @@ const samePlaces = (a: Places, b: Places) =>
   a.faces.length === b.faces.length &&
   a.faces.every((face, index) => {
     const other = b.faces[index]!;
-    return face.top === other.top && face.left === other.left && face.ids.join() === other.ids.join();
+    return face.top === other.top && face.left === other.left && face.small === other.small && face.ids.join() === other.ids.join();
   });
 
 /** The top of a document position in the host, measured where drawn and estimated from the height map elsewhere. */
@@ -87,14 +87,23 @@ const bottomOf = (view: EditorView, hostTop: number, pos: number) => {
   return (view.coordsAtPos(at, -1)?.bottom ?? view.documentTop + view.lineBlockAt(at).bottom) - hostTop;
 };
 
-/** What is drawn wider than the text. The box of a table always reaches to the note's edge, so its columns count. */
-const wideBands = (elements: readonly HTMLElement[], hostBox: DOMRect, textEnd: number): (Band & { end: number })[] =>
+/**
+ * Where tables and charts stand: `cells` is where what they show ends, `end` also counts the strip that adds a column. The
+ * last track of a table's grid is that strip; on a phone it is an empty margin. Columns that go on pass below it.
+ */
+const drawnBands = (elements: readonly HTMLElement[], hostBox: DOMRect): (Band & { cells: number; end: number })[] =>
   elements.flatMap((element) => {
     const box = element.getBoundingClientRect();
-    const inner = element.matches(".k2b-ste-table") ? [...element.querySelectorAll("table, .k2b-ste-addColumn")] : [];
-    const drawn = inner.length ? Math.max(...inner.map((part) => part.getBoundingClientRect().right)) : box.right;
-    const end = Math.min(box.right, drawn) - hostBox.left;
-    return end > textEnd + 4 && box.height ? [{ top: box.top - hostBox.top - 2, bottom: box.bottom - hostBox.top + 2, end }] : [];
+    if (!box.height) return [];
+    // The box of a table always reaches to the note's edge, so its columns count.
+    const band = { top: box.top - hostBox.top - 2, bottom: box.bottom - hostBox.top + 2 };
+    const right = box.right - hostBox.left;
+    const table = element.matches(".k2b-ste-table") && element.querySelector("table");
+    if (!table) return [{ ...band, cells: right, end: right }];
+    const columns = table.getBoundingClientRect().right - hostBox.left;
+    const strip = (element.querySelector(".k2b-ste-addColumn")?.getBoundingClientRect().right ?? 0) - hostBox.left;
+    const margin = Number.parseFloat(getComputedStyle(element).gridTemplateColumns.split(" ").at(-1)!) || 0;
+    return [{ ...band, cells: Math.min(right - margin, columns), end: Math.min(right, Math.max(columns, strip)) }];
   });
 
 export function CommentMargin(props: Props) {
@@ -142,7 +151,9 @@ export function CommentMargin(props: Props) {
 
     const wideElements = [...view.contentDOM.querySelectorAll<HTMLElement>(WIDE)];
     watchWide(wideElements);
-    const wide = now.beside ? wideBands(wideElements, hostBox, end) : [];
+    const bands = drawnBands(wideElements, hostBox);
+    // No card stands beside what is wider than the text.
+    const wide = bands.filter((band) => band.end > end + 4);
     const head = !!headBox && !wide.some((band) => band.top < headBox!.offsetTop + headBox!.offsetHeight);
     const minTop = head ? headBox!.offsetTop + headBox!.offsetHeight + 8 : 0;
 
@@ -188,10 +199,15 @@ export function CommentMargin(props: Props) {
     const faces = groupFaces(waits.map(({ id, top }) => ({ id, top: Math.max(free, top - 1) }))).map((group): Face => {
       const top = Math.round(group[0]!.top);
       const beside = [...next].some(([id, place]) => place.top < top + FACE && place.top + height(id) > top);
-      const over = wide.find((band) => band.top <= top + 1 && band.bottom > top + 1);
-      const left = Math.max(end + (beside ? 1 : 8), over ? over.end + 4 : 0);
+      const over = bands.find((band) => band.top < top + FACE && band.bottom > top + 1);
+      const last = width - FACE - (phone ? 2 : 4);
       bottom = Math.max(bottom, top + FACE);
-      return { ids: group.map(({ id }) => id), top, left: Math.round(Math.min(left, width - FACE - (phone ? 2 : 4))) };
+      const face = { ids: group.map(({ id }) => id), top };
+      // A face never covers a cell. Where the margin beside a table is too narrow for it, a small one stands there.
+      if (over && over.cells + 1 > last)
+        return { ...face, top: top + (FACE - FACE_SMALL) / 2, left: Math.min(Math.ceil(over.cells) + 1, width - FACE_SMALL), small: true };
+      const left = Math.max(end + (beside ? 1 : 8), over ? over.end + 4 : 0);
+      return { ...face, left: Math.round(Math.min(left, last)), small: false };
     });
 
     // The open comment whose card has no room beside the text stands over it, below its passage or above it.
@@ -400,6 +416,7 @@ export function CommentMargin(props: Props) {
         type="button"
         class="notebook-comments-face"
         data-comments={found().ids.join(" ")}
+        data-small={found().small ? "" : undefined}
         data-active={open() ? "" : undefined}
         data-hover={found().ids.includes(ui.hover() ?? "") ? "" : undefined}
         data-resolved={people().every((other) => other.state !== "open") ? "" : undefined}

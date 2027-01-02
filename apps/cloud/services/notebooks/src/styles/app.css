@@ -1915,9 +1915,21 @@
     var(--k2b-shadow-raised);
   cursor: pointer;
 }
+/* Beside a table in a narrow note: it fits into the margin, so it covers no cell. */
+.notebook-comments-face[data-small] {
+  width: 18px;
+  height: 18px;
+  padding: 1px;
+}
 .notebook-comments-face > .k2b-avatar {
   width: 100%;
   height: 100%;
+}
+/* `[data-size]` keeps this ahead of the avatar's own size, which would reach past the note and let it scroll sideways. */
+.notebook-comments-face[data-small] > .k2b-avatar[data-size] {
+  width: 16px;
+  height: 16px;
+  font-size: 0.5rem;
 }
 .notebook-comments-face[data-resolved] > .k2b-avatar {
   filter: grayscale(1);
@@ -1929,6 +1941,9 @@
 .notebook-comments-face:focus-visible {
   outline: var(--k2b-focus-width, 2px) solid var(--k2b-focus-ring);
   outline-offset: 2px;
+}
+.notebook-comments-face[data-small]:focus-visible {
+  outline-offset: -1px;
 }
 .notebook-comments-face__count {
   position: absolute;
@@ -1946,12 +1961,18 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+.notebook-comments-face[data-small] > .notebook-comments-face__count {
+  right: 0;
+}
 /* A finger gets more room than the face, but no more than the page has on a phone. */
 @media (any-pointer: coarse) {
   .notebook-comments-face::after {
     position: absolute;
     inset: -7px -2px -7px -4px;
     content: "";
+  }
+  .notebook-comments-face[data-small]::after {
+    inset: -11px -1px -11px 0;
   }
 }
 

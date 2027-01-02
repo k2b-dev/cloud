@@ -423,7 +423,7 @@ read which column and row to correct.
 Select text and choose **Comment** to discuss a passage. The comment stands on
 a card beside its passage, with a field for replies. A long thread and a
 suggestion are folded until you click the card. Where the note has no room for
-a card, for example next to a wide table, you see the author's face at the
+a card, for example next to a table, you see the author's face at the
 edge instead. Click it, or click the passage, to open the same card. Comments on
 the same line can share a face with a number. Each click on it opens the next
 comment.
