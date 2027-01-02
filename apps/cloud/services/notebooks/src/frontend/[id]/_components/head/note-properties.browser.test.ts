@@ -243,7 +243,8 @@ test("undo takes back one value after the other and leads to the start, and redo
     await until(() => values().status === "closed");
     await tab.locator(".cm-line").filter({ hasText: "Six stands" }).click();
     await tab.keyboard.press("End");
-    await tab.keyboard.type(" and a bar");
+    // At once, so that it is one step for undo.
+    await tab.keyboard.insertText(" and a bar");
     await until(() => site.text().includes("Six stands and a bar"));
     const end = site.text();
     await undo(tab);
@@ -253,7 +254,7 @@ test("undo takes back one value after the other and leads to the start, and redo
     await until(() => values().status === "open");
     await undo(tab);
     await until(() => site.text() === start);
-    for (let step = 0; step < 3; step++) await tab.keyboard.press("ControlOrMeta+Shift+z");
+    for (let step = 0; step < 3; step++) await tab.keyboard.press("ControlOrMeta+Shift+Z");
     await until(() => site.text() === end);
   } finally {
     await close();
