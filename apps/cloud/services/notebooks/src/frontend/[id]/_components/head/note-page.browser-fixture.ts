@@ -173,9 +173,12 @@ export const startNotePage = async () => {
     const content = text(noteId);
     const readOnly = as !== undefined || lockedAt !== undefined;
     const canWrite = as !== "reader";
-    const list = sampleNotes().map((entry, index) => (index === 0 ? { ...entry, shortId: noteId, title: titleOf(noteId) } : entry));
-    const ctx = { ...notesContext(list, canWrite ? "write" : "read"), selectedNoteId: noteId };
     const template = templateOf(noteId);
+    // The tree holds the open note, but never a template.
+    const list = sampleNotes().map((entry, index) =>
+      index === 0 && !template ? { ...entry, shortId: noteId, title: titleOf(noteId) } : entry,
+    );
+    const ctx = { ...notesContext(list, canWrite ? "write" : "read"), selectedNoteId: noteId };
     ctx.notebook = { ...ctx.notebook, id: "book01" };
     if (template) ctx.pageTemplates = [template];
     const head = headOf(noteId);
