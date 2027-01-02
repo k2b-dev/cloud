@@ -7,6 +7,7 @@ import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-accou
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
+import { filesActor } from "../../test/files-call";
 import { bindings } from "../data/bases";
 import { migrate } from "../migrate";
 import { FilesError } from "./errors";
@@ -24,9 +25,10 @@ suite("Files Code principals use normal storage grants", () => {
     const user = await accounts.users.get({ id: person.id });
     const serviceAccount = await serviceAccounts.get({ id: machine.id });
     if (!user || !serviceAccount) throw new Error("Missing identity");
-    const manager: RequestActor = { kind: "user", user };
+    const manager = filesActor({ kind: "user", user });
     // The invocation resolver projects this non-manager ceiling for a verified Code run.
-    const actor: RequestActor = { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["read", "write"] };
+    const code: RequestActor = { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["read", "write"] };
+    const actor = filesActor(code);
     const [base] = await sql<{ id: string }[]>`INSERT INTO filesv2.bases (area, kind, identity_id, identity_name, root, path)
       VALUES ('cloud', 'users', ${machine.id}::uuid, 'Storage', 'fixture', ${suffix}) RETURNING id`;
     if (!base) throw new Error("Missing storage fixture");
@@ -72,7 +74,7 @@ suite("Files Code principals use normal storage grants", () => {
       expect((await route.request("/configured-target")).status).toBe(200);
       expect((await grantStorage(manager, base.id, "", principal, "write")).id).toBe(grant.id);
       expect(await storagePermission(actor, binding, "")).toBe("write");
-      expect(await storagePermission({ ...actor, scopes: ["read"] }, binding, "")).toBe("read");
+      expect(await storagePermission(filesActor({ ...code, scopes: ["read"] }), binding, "")).toBe("read");
       await expect(grantStorage(manager, base.id, "", principal, "admin")).rejects.toMatchObject({ status: 400 });
       await revokeStorage(manager, base.id, grant.id);
       expect((await route.request("/configured-target")).status).toBe(403);

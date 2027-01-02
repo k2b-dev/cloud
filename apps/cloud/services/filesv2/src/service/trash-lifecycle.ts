@@ -1,4 +1,3 @@
-import type { RequestActor } from "@k2b/cloud/server";
 import { FilegateError, type Node, type TransferResult } from "@k2b/filegate";
 import { z } from "zod";
 import type { BaseSummary, EntryResult, TrashEntry } from "../contracts";
@@ -10,6 +9,7 @@ import { openCursor, readerOf, sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 import { fileEntry } from "./file-entry";
 import type { FilesRoot } from "./filegate-facade";
+import type { FilesActor } from "./machine-access";
 import { joinPath, relativePath, userPath } from "./paths";
 import type { UnixIdentity } from "./posix";
 import { sameTrashNode } from "./trash-evidence";
@@ -32,7 +32,7 @@ export type TrashLocation = {
   forget: (relative: string) => Promise<void>;
 };
 export type TrashAuthority = (
-  actor: RequestActor,
+  actor: FilesActor,
   baseId: string,
   path: string,
   access: "read" | "move" | "write-parent",

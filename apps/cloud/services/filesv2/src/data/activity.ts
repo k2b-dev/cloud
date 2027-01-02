@@ -2,13 +2,13 @@ import { sql } from "@k2b/cloud";
 import type { SQL, TransactionSQL } from "bun";
 import type { FilesCall, Finished, Intent } from "../service/activity";
 import { FilesError } from "../service/errors";
-import { actingPerson } from "../service/machine-access";
+import { actingPerson, principalMetadata } from "../service/machine-access";
 
 export async function insertActivity(call: FilesCall, intent: Intent, db: SQL | TransactionSQL = sql, uploadId?: string): Promise<string> {
   const id = Bun.randomUUIDv7();
   const userId =
     call.kind === "user" ? (actingPerson(call.actor)?.id ?? null) : call.kind === "system" ? (call.actor?.userId ?? null) : null;
-  const serviceAccountId = call.kind === "user" && call.actor.kind === "service_account" ? call.actor.serviceAccount.id : null;
+  const serviceAccountId = call.kind === "user" ? (principalMetadata(call.actor).serviceAccountId ?? null) : null;
   const detail = {
     ...intent.detail,
     ...(intent.lifecycleMkdirs ? { lifecycle_mkdirs: intent.lifecycleMkdirs } : {}),

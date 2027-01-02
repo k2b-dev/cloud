@@ -9,10 +9,10 @@ import {
   grantRule,
   type PermissionLevel,
   type RequestAuthority,
+  requestCaller,
   respond,
-  userFromActor,
 } from "@k2b/cloud/server";
-import { accounts, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { accounts, isCodeAccount, isOrganizationAccount } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -77,9 +77,11 @@ export const personOf = (authority: RequestAuthority): string | null =>
 
 /** Whether the caller still administers this installation, held until the transaction ends. */
 export const isAdministrator = async (authority: RequestAuthority, tx: typeof sql): Promise<boolean> => {
-  const user = userFromActor(authority.actor);
-  if (!user || credentialLevel(authority) !== "admin") return false;
-  return accounts.users.hasInstallationAdminInTransaction(authority.actor.kind === "user" ? authority.actor : { kind: "user", user }, tx);
+  const { person, credential } = requestCaller(authority);
+  if (!person || credentialLevel(authority) !== "admin") return false;
+  // The Cloud app on a phone never acts as an administrator.
+  const session = credential?.kind === "mobile" ? { sessionKind: "app" as const } : {};
+  return accounts.users.hasInstallationAdminInTransaction({ kind: "user", user: person, ...session }, tx);
 };
 
 /**
@@ -87,7 +89,7 @@ export const isAdministrator = async (authority: RequestAuthority, tx: typeof sq
  * A change asks `isAdministrator` in its transaction instead.
  */
 export const requireAdministrator = (authority: RequestAuthority): Result<void> =>
-  userFromActor(authority.actor)?.roles.includes("admin") && credentialLevel(authority) !== "none" ? ok() : fail(err.forbidden());
+  requestCaller(authority).person?.roles.includes("admin") && credentialLevel(authority) !== "none" ? ok() : fail(err.forbidden());
 
 /**
  * Whether the credential of the account may do something in Files. Whether the account may use the application was
@@ -95,7 +97,10 @@ export const requireAdministrator = (authority: RequestAuthority): Result<void> 
  */
 export const requireCaller = (authority: RequestAuthority): Result<void> => {
   const { actor } = authority;
-  const known = actor.kind === "user" || actor.delegatedUser !== null || serviceAccountUsesOwnGrants(actor.serviceAccount.kind);
+  const known =
+    requestCaller(authority).person !== null ||
+    // `requestCaller` does not say who owns the account, so this reads the stored account of the request.
+    (actor.kind === "service_account" && (isOrganizationAccount(actor.serviceAccount) || isCodeAccount(actor.serviceAccount)));
   return known && credentialLevel(authority) !== "none" ? ok() : fail(err.forbidden());
 };
 
