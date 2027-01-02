@@ -1,6 +1,6 @@
 import { parseStorageBucketId, storage } from "@k2b/cloud";
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
-import { auth, expectUserBackedActor, getLocale, jsonResponse, requiresAuth, v } from "@k2b/cloud/server";
+import { auth, getLocale, jsonResponse, requiresAuth, v } from "@k2b/cloud/server";
 import { settingsService } from "@k2b/cloud/services";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -131,7 +131,7 @@ export default new Hono<MailApiContext>()
         audit: {
           action: "settings.update",
           outcome: "allowed",
-          actor: { userId: expectUserBackedActor(c).id },
+          actor: { userId: auth.getCaller(c).person?.id ?? null },
           target: { type: "setting", id: key },
         },
       });

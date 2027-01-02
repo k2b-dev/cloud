@@ -199,7 +199,7 @@ export const createMailbox = async (context: MailRequestContext, input: CreateMa
             ${input.name.trim()},
             ${input.description?.trim() || null},
             ${owner.id}::uuid,
-            ${context.actor.kind === "service_account" ? context.actor.serviceAccount.id : null}::uuid
+            ${actorRef.kind === "service_account" ? actorRef.serviceAccountId : null}::uuid
           )
           RETURNING id, name, description, health, health_reason, sync_enabled, search_backend,
             automatic_reply_management_permission, compose_safety, draft_edit_mode, deleted_at, created_at, updated_at

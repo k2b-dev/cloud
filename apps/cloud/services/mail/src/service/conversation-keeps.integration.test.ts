@@ -180,6 +180,7 @@ suite("Mail conversation keeps", () => {
           kind,
           status: "active",
           delegatedUserId: kind === "user_delegated" ? user.id : null,
+          access: kind === "user_delegated" ? "owner" : "own",
           appId: kind === "resource_bound" ? "mail" : null,
           resourceType: kind === "resource_bound" ? "mailbox" : null,
           resourceId: kind === "resource_bound" ? mailboxId : null,

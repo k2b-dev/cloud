@@ -22,6 +22,7 @@ import {
   ensureManagerRemains,
   getEffectivePermissions,
   hasPermission,
+  isAppSessionActor,
   listUsersWithAccess,
   lockAccessMutationAuthority,
   type PermissionContext,
@@ -31,7 +32,6 @@ import {
   renewAccess,
   resolveDisplayNames,
   updateAccess,
-  userFromActor,
 } from "@k2b/cloud/server";
 import { accounts, audit, toPgTextArray } from "@k2b/cloud/services";
 import { organizationAccountSql } from "@k2b/cloud/services/accounts/group-sql";
@@ -41,7 +41,15 @@ import { err, fail, ok, type Result, tryCatch, unwrap } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import { z } from "zod";
 import { MAIL_APP_ID, MAILBOX_RESOURCE_TYPE } from "../app-identity";
-import { auditActorFromRequest, capByCredentialScopes, type MailRequestContext, userBackedActor, type WholeMailRequest } from "./auth";
+import {
+  auditActorFromRequest,
+  capByCredentialScopes,
+  isPlatformAdmin,
+  type MailRequestContext,
+  projectedAuthority,
+  userBackedActor,
+  type WholeMailRequest,
+} from "./auth";
 
 type SqlClient = typeof sql;
 
@@ -256,12 +264,6 @@ const PERMISSION_ORDER = () => sql`
 // A view has one authority and one executor. Direct service calls and each transaction
 // get fresh decisions, even if the caller passed an already admitted view.
 const views = new WeakMap<MailRequestContext, { authority: RequestAuthority; permissions: PermissionContext }>();
-const projectedAuthority = (context: MailRequestContext): RequestAuthority => ({
-  actor: context.actor,
-  accessSubject: context.accessSubject,
-  credentialKind: "invocation",
-  scopes: context.actor.kind === "service_account" ? context.actor.scopes : [],
-});
 export const withOneAccessRead = <T extends MailRequestContext>(
   context: T,
   authority: RequestAuthority = views.get(context)?.authority ?? projectedAuthority(context),
@@ -612,7 +614,10 @@ const currentPlatformAdmin = async (context: MailRequestContext, db: SqlClient) 
   const user = userBackedActor(context);
   return (
     !!user?.roles.includes("admin") &&
-    accounts.users.hasInstallationAdminInTransaction(context.actor.kind === "user" ? context.actor : { kind: "user", user }, db)
+    accounts.users.hasInstallationAdminInTransaction(
+      { kind: "user", user, ...(isAppSessionActor(context.actor) ? { sessionKind: "app" as const } : {}) },
+      db,
+    )
   );
 };
 
@@ -713,7 +718,7 @@ const listMailboxAccessWithAuthority = async (
     await loadMailboxAccessEntries(mailboxId, {
       canManageTarget,
       locale: context.locale,
-      cloudAdmin: userFromActor(context.actor)?.roles.includes("admin"),
+      cloudAdmin: isPlatformAdmin(context),
     }),
   );
 };
@@ -801,7 +806,7 @@ const grantMailboxAccessWithAuthority = async (params: {
       });
       const [resolved] = await resolveDisplayNames([created], {
         canManageTarget: params.authority === "mailbox_admin",
-        cloudAdmin: userFromActor(params.context.actor)?.roles.includes("admin"),
+        cloudAdmin: isPlatformAdmin(params.context),
         locale: params.context.locale,
       });
       if (!resolved) throw new Error("Created access entry could not be resolved");

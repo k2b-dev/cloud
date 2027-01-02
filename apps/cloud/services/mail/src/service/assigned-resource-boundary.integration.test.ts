@@ -501,6 +501,7 @@ suite("Mail assigned resource and SSR boundaries", () => {
             resourceId: null,
             createdBy: null,
             createdAt: at,
+            access: "owner",
           },
           delegatedUser: users.admin!,
           scopes,

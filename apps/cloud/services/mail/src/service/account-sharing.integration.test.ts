@@ -214,7 +214,12 @@ suiteFor(
       const created = await createMailbox(caller.signIn(), { name: `Created ${mailbox.shortId}` });
       const ofPerson = sort === "person" || sort === "owner";
       expect(`${sort} ${created.ok}`).toBe(`${sort} ${ofPerson}`);
-      if (created.ok) await sql`DELETE FROM mail.mailboxes WHERE id = ${created.data.id}::uuid`;
+      if (created.ok) {
+        const [creator] = await sql<{ person: string; account: string | null }[]>`SELECT created_by_user_id AS person,
+          created_by_service_account_id AS account FROM mail.mailboxes WHERE id = ${created.data.id}::uuid`;
+        expect(creator).toEqual({ person: caller.person.id, account: caller.account?.id ?? null });
+        await sql`DELETE FROM mail.mailboxes WHERE id = ${created.data.id}::uuid`;
+      }
       if (!ofPerson && sort !== "object" && sort !== "organization" && sort !== "agent") continue;
       const manager = await addPerson();
       await manages(manager, mailbox);
