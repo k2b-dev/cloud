@@ -281,16 +281,30 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   line draws its own copy. Not for a pane whose content scrolls itself (a
   large table), and not in a phone's sheet (`phone="sheet"`), whose head
   stays with its grip. Recipe: `record-scroll.tsx`.
-  A pane whose column is a table that scrolls itself (`Table virtual` or
-  `Table sticky`) under a `RecordHead` needs no prop: on a wide screen the
-  head gives way to the rows as they scroll, pixel for pixel, down to its
-  line of 60 px (sign, name, deeds; the quiet line, facts, problem and note
-  fade out, the sign goes to 32 px, the name to 16 px). Its `tabs`, the
-  pane's `status` and the column head stand under it. The server's page and
-  the first frame keep the whole head; with less motion a wide screen keeps
-  it. On the phone the head, its tabs, the `status` and the way back scroll
-  away with the rows, pixel for pixel, and come back (also with less
-  motion: it follows the finger).
+  A `Table sticky`, or a `Table virtual` alone in the column, under a
+  `RecordHead` scrolls itself and needs no prop: on a wide screen the
+  head gives way to the rows as they scroll, pixel for pixel, down to
+  its line of 60 px (sign, name, deeds; the quiet line, facts, problem
+  and note fade out, the sign goes to 32 px, the name to 16 px). Its
+  `tabs`, the pane's `status` and the column head stand under it. The
+  server's page and the first frame keep the whole head; with less
+  motion a wide screen keeps it. On the phone the head, its tabs, the
+  `status` and the way back scroll away with the rows, pixel for pixel,
+  and come back (also with less motion: it follows the finger). Other
+  content in the column, such as a search field or a notice above a
+  `Table sticky`, moves up with the head's lower edge and stays, so the
+  rows can be read in a low window too. A `Table virtual` beside other
+  content scrolls with the column: the head stays whole on a wide screen
+  and scrolls away on the phone. With two large tables in one column
+  each `Table sticky` scrolls in its own part, which has room for at
+  least four rows, and each `Table virtual` stands in full height and
+  scrolls with the column; the head then stays whole on a wide screen
+  and scrolls away with the column on the phone. The pane reads
+  all that from the layout while the page is open: the head can arrive
+  after the table or change to another record's, and what is hidden or
+  has no height does not count. The column head and the group's row stay
+  in view either way, and content that comes or goes above scrolled rows
+  moves none of them.
 - `scrollKey` (such as "mail-list"): back and forward bring the column
   back to where it was scrolled.
 - `side`: the context column (the info column of a record, what a form
@@ -1464,7 +1478,7 @@ cut mid-word: give their column room, wrap or drop a lesser column.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
 out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 `app`: the app's ink at 4.5:1, for what belongs to the app), `href`
-(underlined words that lead somewhere; blue is only for the main action),
+(words that lead somewhere; blue is only for the main action),
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept), `icon` (a quiet symbol 6 px
 before the words, held to them on a wrapping line, such as the kind of a
@@ -1472,12 +1486,15 @@ table in a list of names), `wideOnly` (words the phone leaves out, such as
 a count beside a head's actions; never the only place of what a person
 needs).
 Every value that refers to a person, place, document or other destination
-uses `Text href`: it renders an `a`, keeps the surrounding ink and draws
-an underline with a 3 px offset. Do not add a blue tone. A leading `Mark`
-suppresses the underline until hover/focus: keep a value link to words
-when it must stay underlined. No `Text href` inside a linked `Row` or
+uses `Text href`: it renders an `a` and keeps the surrounding ink. Its place
+decides whether the line under it shows at rest: not when the link stands
+alone, always in a sentence ([content links](look.md#content-links)). A
+`Text` around the link, such as one for its weight, changes nothing. Any other
+element beside the link counts as words, even an empty one. Do not
+add a blue tone, a line or a rule that hides one. A link that leads with its
+`Mark` counts as alone everywhere. No `Text href` inside a linked `Row` or
 `Cells.Cell`; each thing is linked once per screen. Overview numbers use
-a quiet “›” only for a target elsewhere ([content links](look.md#content-links)).
+a quiet “›” only for a target elsewhere.
 A state word, `Chip` or count with a state tone is not a reference: keep
 its dot and word in their tone, without `Text href`; the tile/head links.
 A standalone `Text href` in a column, its `Inline` row or a `Facts` value

@@ -7,6 +7,7 @@ import { useBehaviorMessages } from "./behavior/messages";
 import { useBoardMessages } from "./board-messages";
 import { Button } from "./button";
 import { Icon } from "./icon";
+import { linkAlone } from "./link-alone";
 import { Mark } from "./marks";
 import { safeProps } from "./safe-props";
 import { Empty, type EmptyProps } from "./states";
@@ -290,7 +291,9 @@ export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
         </order.Root>
       </Show>
       <Show when={foot()}>
-        <div class="k2-board-foot">{foot()}</div>
+        <div class="k2-board-foot" data-link-alone={linkAlone(foot())}>
+          {foot()}
+        </div>
       </Show>
     </section>
   );

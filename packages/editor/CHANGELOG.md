@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.25.0
+
+### Minor Changes
+
+- 06147c2: The table host of the text editor accepts `withoutUndo`, and `@k2b/editor/collab` exports `withoutUndoStep` for it. With
+  it, a word whose cell somebody else moved while you typed stays in one piece when you undo the next word.
+
+### Patch Changes
+
+- 06147c2: Tables in the text editor work like a spreadsheet: one click selects a cell and typing replaces its content, and a
+  second click, Enter or F2 opens it. Several cells can be selected, copied, pasted and emptied together. Text that you
+  type next to a table stays text. When text cannot go into its cell, it comes back to copy, and you can go on writing
+  meanwhile.
+- 6a444fb: Scripts with these libraries start in Safari 15.4 and later. Before, one expression that Safari before 16.4 cannot read stopped the whole script, so buttons, menus and dialogs did nothing. Menus, dialogs, calendars and charts also no longer call what these versions lack. In `@k2b/ui`, three parts still need Safari 16.4 until the next change: the text editor, views that render Markdown, and the custom elements of `dist/elements.js`.
+- e248c7a: A note shows its diagrams, pictures and colored code again by itself after the computer stood still while the editor read the text. Before, a block could keep showing its source until you typed the next letter. After a short stall the drawings no longer flash, and the text below them stays in place.
+- Updated dependencies [e9ed094]
+- Updated dependencies [06147c2]
+- Updated dependencies [d6e8c5b]
+- Updated dependencies [251d9a4]
+- Updated dependencies [d38697a]
+- Updated dependencies [f640eac]
+- Updated dependencies [476f13f]
+- Updated dependencies [a1601fa]
+- Updated dependencies [529f0c9]
+- Updated dependencies [20c54e7]
+- Updated dependencies [c555ac1]
+- Updated dependencies [3175a0a]
+- Updated dependencies [18fb791]
+- Updated dependencies [476f13f]
+- Updated dependencies [a847e10]
+- Updated dependencies [efa672b]
+- Updated dependencies [a1601fa]
+- Updated dependencies [06147c2]
+- Updated dependencies [7cf2ce0]
+- Updated dependencies [83bd4ad]
+- Updated dependencies [6250e75]
+- Updated dependencies [29d515b]
+- Updated dependencies [fc2a1ec]
+- Updated dependencies [45f2703]
+- Updated dependencies [aa45680]
+- Updated dependencies [896a498]
+- Updated dependencies [b4cc9fd]
+- Updated dependencies [06147c2]
+- Updated dependencies [aaa11b2]
+- Updated dependencies [f52bcc7]
+- Updated dependencies [f35f043]
+- Updated dependencies [d25606d]
+- Updated dependencies [38e6697]
+- Updated dependencies [f6faeab]
+- Updated dependencies [f4e4fc5]
+- Updated dependencies [43d2b45]
+- Updated dependencies [6a444fb]
+- Updated dependencies [3ded604]
+- Updated dependencies [c2a87bd]
+- Updated dependencies [21b26c6]
+  - @k2b/ui@0.85.0
+  - @k2b/stdlib@0.45.1
+
 ## 0.24.0
 
 ### Minor Changes
