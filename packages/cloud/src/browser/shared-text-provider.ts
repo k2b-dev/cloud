@@ -2,7 +2,7 @@ import { encoding } from "@k2b/stdlib";
 import * as awarenessProtocol from "y-protocols/awareness";
 import * as Y from "yjs";
 import type { SharedTextUpdateSource } from "../shared-text/source";
-import { createSharedTextActionHistory, type SharedTextInverseRequest } from "./shared-text-history";
+import { createSharedTextActionHistory, type OwnStep, type SharedTextInverseRequest } from "./shared-text-history";
 
 /** Application-independent error; adapters retain their own wire codes and messages. */
 export type SharedTextProviderError = {
@@ -901,6 +901,7 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
     },
     isUndoing: () => actionHistory?.isUndoing() ?? false,
     groupUndo: () => actionHistory?.groupUndo() ?? (() => {}),
+    addUndoStep: (step: OwnStep) => actionHistory?.addStep(step),
     canUndo: () => actionHistory?.canUndo() ?? false,
     canRedo: () => actionHistory?.canRedo() ?? false,
     setInverseHandler: (handler: (request: SharedTextInverseRequest) => Promise<void>) => actionHistory?.setInverseHandler(handler),

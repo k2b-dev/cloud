@@ -26,7 +26,12 @@ type Edit = { at: number; removed: string; inserted: string };
 type Written = { edits: Edit[]; after: { text: string } | { print: string }; first: number; last: number };
 /** Without `native`, the manager does not know the step, because its edits were done backwards here. */
 type TextFrame = { kind: "text"; native: Native | null; written: Written | null; refused?: true };
-type Frame = TextFrame | { kind: "structure"; cursor: string; refused?: true };
+/**
+ * A change that says itself how it goes back. Each returns false when somebody else has changed the same thing since:
+ * then there is nothing of this person left to take back, and the step before it is next.
+ */
+export type OwnStep = { undo: () => boolean; redo: () => boolean };
+type Frame = TextFrame | { kind: "structure"; cursor: string; refused?: true } | { kind: "own"; step: OwnStep; refused?: true };
 
 // UndoManager deliberately skips effectless native frames. A remote structural
 // deletion can make an earlier typing frame effectless; reject it before a
@@ -481,7 +486,7 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
       }
     }, backwards);
   };
-  const move = async (direction: "undo" | "redo") => {
+  const move = async (direction: "undo" | "redo"): Promise<Frame | null> => {
     if (disposed || pending) return null;
     const from = direction === "undo" ? undo : redo,
       to = direction === "undo" ? redo : undo;
@@ -489,6 +494,21 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
     if (!frame) return null;
     if (frame.refused) for (const other of from) delete other.refused;
     history.stopCapturing();
+    if (frame.kind === "own") {
+      from.splice(from.indexOf(frame), 1);
+      moving = true;
+      let moved: boolean;
+      try {
+        moved = frame.step[direction]();
+      } finally {
+        moving = false;
+      }
+      if (!moved) return move(direction);
+      push(to, frame);
+      history.stopCapturing();
+      notify();
+      return frame;
+    }
     if (frame.kind === "structure") {
       if (!inverse) throw new Error("Structural history requires an authorized inverse handler");
       const actionId = crypto.randomUUID();
@@ -569,6 +589,20 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
         history.undoStack.length -= steps.length - 1;
         notify();
       };
+    },
+    /** Adds a change that the undo manager did not see (`withoutUndoStep`) as a step of its own. */
+    addStep(step: OwnStep) {
+      if (disposed) return;
+      history.stopCapturing();
+      push(undo, { kind: "own", step });
+      redo.length = 0;
+      moving = true;
+      try {
+        history.clear(false, true);
+      } finally {
+        moving = false;
+      }
+      notify();
     },
     setInverseHandler(handler: (request: SharedTextInverseRequest) => Promise<void>) {
       inverse = handler;
