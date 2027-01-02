@@ -31,7 +31,7 @@ one of these levels:
 | Level | What it allows |
 | --- | --- |
 | `read` | Open the chat, find it in lists and in the search, and read its files |
-| `use` | Write, answer, start, and stop something, change files, rename, pin, and archive |
+| `use` | Write, answer, start, and stop something, change files, rename, pin, and archive. A main chat cannot be archived (`409`) |
 | `manage` | Everything. No function needs this level yet. |
 
 A chat without an agent belongs to whoever started it. A chat with a personal agent belongs to

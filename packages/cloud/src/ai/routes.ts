@@ -49,6 +49,7 @@ import { userVisibleTextFromMessage } from "./chat/message-utils";
 import { aiChatMessages } from "./chat/messages";
 import { AiChatGone, changeChatToUse } from "./chat-asker";
 import { getAiChatQuotas } from "./chat-quotas";
+import { chatRefusalMessages } from "./chat-refusal-messages";
 import { createAiChoiceRoutes } from "./choice-routes";
 import { AiChoiceConflict } from "./choices";
 import { AI_CLIENT_TOOL_ACTION_MAX_BYTES, aiClientToolOutputSchemas } from "./client-tool-results";
@@ -159,6 +160,7 @@ import { aiSkills } from "./skills";
 import {
   AI_TOOL_CHECK_STALE_MS,
   AiConversationRestoreConflict,
+  AiMainChatKept,
   aiConversations,
   claimAiToolCheck,
   readAiToolCheck,
@@ -445,7 +447,7 @@ export const aiRoutes = (() => {
   /** The answer when no chat was created or copied. Any other failure goes on. */
   const refuseNewChat = (c: Context<AuthContext>, error: unknown) => {
     if (!(error instanceof AiConversationCreationError)) throw error;
-    const t = aiChatMessages(getLocale(c));
+    const t = chatRefusalMessages(getLocale(c));
     switch (error.reason) {
       case "conflict":
         return respond(c, fail(err.conflict(error.message)));
@@ -1135,7 +1137,10 @@ export const aiRoutes = (() => {
             ),
             401: jsonResponse(ErrorResponseSchema, "Authentication required"),
             404: jsonResponse(ErrorResponseSchema, "Chat not found"),
-            409: jsonResponse(ErrorResponseSchema, "Stop the active turn or answer its decision before archiving"),
+            409: jsonResponse(
+              ErrorResponseSchema,
+              "Stop the active turn or answer its decision before archiving, or it is a main chat, which cannot be archived",
+            ),
           },
         }),
         async (c) => {
@@ -1146,10 +1151,14 @@ export const aiRoutes = (() => {
           const active = await aiConversations.getActiveTurn({ conversationId: conversation.id });
           const archived =
             !active &&
-            (await aiConversations.archiveConversation({
-              conversationId: conversation.id,
-              asker: ctx.authority,
-            }));
+            (await aiConversations
+              .archiveConversation({ conversationId: conversation.id, asker: ctx.authority })
+              .catch((error: unknown) => {
+                if (error instanceof AiMainChatKept) return "main_chat" as const;
+                throw error;
+              }));
+          if (archived === "main_chat")
+            return respond(c, fail({ ...err.conflict("Conversation"), message: chatRefusalMessages(getLocale(c)).mainChatKept }));
           if (!archived) {
             const blocker = active ?? (await aiConversations.getActiveTurn({ conversationId: conversation.id }));
             if (!blocker) return notFound(c);

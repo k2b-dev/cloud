@@ -1016,7 +1016,7 @@ export type AiConversationService = {
       done: boolean | null;
     },
   ): Promise<{ ok: true; conversation: AiConversation } | { ok: false; reason: "not_found" | "active_turn" }>;
-  /** `use`. Archiving only puts a chat away; its messages and files stay. */
+  /** `use`. Archiving only puts a chat away; its messages and files stay. A main chat cannot be put away (`AiMainChatKept`). */
   archiveConversation(input: AiChatAskerInput & { conversationId: string }): Promise<false | { discardedQueuedMessages: number }>;
   /** `use` */
   restoreConversation(input: AiChatAskerInput & { conversationId: string }): Promise<AiConversation | null>;

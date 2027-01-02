@@ -1434,6 +1434,13 @@ const toolMessageMeta = (
   return Object.keys(toolPresentations).length > 0 ? { toolPresentations } : null;
 };
 
+/** Every agent has its main chat, and every person their private chat. It cannot be put away. */
+export class AiMainChatKept extends Error {
+  constructor() {
+    super("The main chat of an agent cannot be archived.");
+  }
+}
+
 export class AiConversationRestoreConflict extends Error {
   constructor() {
     super("Archive the current chat at this place before restoring an older one.");
@@ -2191,6 +2198,8 @@ export const aiConversations: AiConversationService = {
       // Read the active turn in a fresh statement after acquiring the promotion lock. A single UPDATE could wait on
       // an in-flight promotion and then keep its older NOT EXISTS snapshot, archiving a chat whose turn just started.
       if (!(await lockChatToUse(tx, input))) return false;
+      const [main] = await tx`SELECT 1 FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND is_main`;
+      if (main) throw new AiMainChatKept();
       // Archiving considers pending learning work once, just like learning being
       // off at completion. Restoring cannot backfill these turns or receipts.
       const rows = await tx<{ id: string; discardedQueuedMessages: number; cancelledIds: string[] }[]>`
