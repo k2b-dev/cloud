@@ -229,7 +229,7 @@
   gap: 6px;
   margin-right: 4px;
 }
-.nb-person > :last-child {
+.nb-person > .nb-person-name {
   min-width: 0;
 }
 .nb-prop .nb-title-face {
@@ -253,7 +253,7 @@
   white-space: normal;
 }
 /* A link lies on the button of its row, so it is high enough to be pressed by itself. What shows stays as high as before. */
-.nb-prop-behind + .nb-prop-value a {
+.nb-prop-links a {
   box-sizing: border-box;
   display: inline-block;
   min-height: 24px;
@@ -261,7 +261,7 @@
   padding-block: 2px;
   line-height: 20px;
 }
-.nb-prop-behind + .nb-prop-value a.nb-tag {
+.nb-prop-links a.nb-tag {
   height: 24px;
   border-block: 2px solid transparent;
   border-radius: 5px;
@@ -275,12 +275,12 @@
   z-index: 0;
   cursor: pointer;
 }
-.nb-prop .nb-prop-behind + .nb-prop-value {
+.nb-prop .nb-prop-value.nb-prop-links {
   position: relative;
   z-index: 1;
   pointer-events: none;
 }
-.nb-prop-behind + .nb-prop-value :is(a, button) {
+.nb-prop-links :is(a, button) {
   pointer-events: auto;
 }
 .nb-prop:is([data-kind="person"], [data-kind="tags"], [data-kind="link"]) button.nb-prop-value {

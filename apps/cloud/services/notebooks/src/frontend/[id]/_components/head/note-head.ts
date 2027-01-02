@@ -363,7 +363,7 @@ const memberHtml = ({ member, text }: PropertyMember, kind: ValueKind, state: No
     const face = person
       ? faceHtml({ name: person.name, src: avatarOf(person) })
       : `<span class="nb-title-face nb-face-unknown" aria-hidden="true">${icon("ti ti-user-question")}</span>`;
-    return `<span class="nb-person" data-nb-key="${key}"${person ? ` title="${highlight.escape(person.account)}"` : ""}>${face}<span>${words}</span></span>`;
+    return `<span class="nb-person" data-nb-key="${key}"${person ? ` title="${highlight.escape(person.account)}"` : ""}>${face}<span class="nb-person-name">${words}</span></span>`;
   }
   if (kind === "tags")
     return `<span data-nb-key="${key}">${tagLabelHtml(member, "a", ` href="${highlight.escape(buildTagPageUrl(options.notebookId, member, options.presentationMode))}"`)}</span>`;
@@ -478,7 +478,7 @@ const propertyHtml = (property: HeadProperty, state: NoteHeadState, options: Hea
     : `aria-label="${highlight.escape(`${t.changeValue({ name })}: ${property.value === null ? t.empty : property.text}${reason && ` · ${reason}`}`)}"`;
   // Links stand beside the button that changes them, which fills the place behind them: none lies in another.
   if (isMemberKind(kind) && kind !== "person")
-    return `${settings}<button type="button" class="nb-prop-value nb-prop-behind" data-nb-value="${key}" ${value}></button>${plain}</div>`;
+    return `${settings}<button type="button" class="nb-prop-value nb-prop-behind" data-nb-value="${key}" ${value}></button><span class="nb-prop-value nb-prop-links">${shown}${sign}</span></div>`;
   // The letter in a face belongs to no name, so the button is named by what it shows and not by a second text.
   if (members)
     return `${settings}<button type="button" class="nb-prop-value" data-nb-value="${key}"><span class="nb-sr">${highlight.escape(t.changeValue({ name }))}: </span>${shown}${sign}</button></div>`;
