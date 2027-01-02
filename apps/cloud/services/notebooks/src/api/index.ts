@@ -1280,6 +1280,7 @@ const renderNotePdfResponse = async (c: Context<AuthContext>, input: z.infer<typ
     const rendered = await renderNotePdf(
       {
         properties: properties.data,
+        look: { icon: note.icon ?? null, cover: note.cover ?? null },
         markdown: input.markdown,
         publicOrigin: publicCloudOrigin(await settings.get<string>("app.url")),
         title: note.title.trim() || filename.slice(0, -".pdf".length),

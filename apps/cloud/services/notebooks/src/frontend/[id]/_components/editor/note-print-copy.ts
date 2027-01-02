@@ -11,6 +11,8 @@ type Options = {
   locale: () => string;
   /** The notebook's properties as the page knows them now. */
   properties?: () => readonly NoteProperty[];
+  /** What stands above the title (`noteLookHtml`). */
+  look?: () => string;
 };
 
 async function loadDiagrams() {
@@ -42,7 +44,7 @@ async function loadDiagrams() {
 /** A complete Book copy, independent of the editor's virtualized viewport. Mount per note. */
 export function createNotePrintCopy(article: HTMLElement, options: Options) {
   let renderBook: typeof renderNotebookBook | undefined;
-  let last: { markdown: string; locale: string; properties?: readonly NoteProperty[] } | undefined;
+  let last: { markdown: string; locale: string; properties?: readonly NoteProperty[]; look?: string } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cancelIdle: (() => void) | undefined;
   let disposed = false;
@@ -57,7 +59,8 @@ export function createNotePrintCopy(article: HTMLElement, options: Options) {
     const markdown = options.markdown();
     const locale = options.locale();
     const properties = options.properties?.();
-    if (last?.markdown === markdown && last.locale === locale && last.properties === properties) return;
+    const look = options.look?.() ?? "";
+    if (last?.markdown === markdown && last.locale === locale && last.properties === properties && last.look === look) return;
     try {
       const { html } = renderBook({
         markdown,
@@ -68,12 +71,14 @@ export function createNotePrintCopy(article: HTMLElement, options: Options) {
         properties,
       });
       // Only the hidden print copy changes; the styled editor/Book keeps its drawing bytes.
-      article.innerHTML = html.replace(
-        /(<div class="k2b-chart__svg"[^>]*>)(<svg\b[\s\S]*?<\/svg>)/g,
-        (_match, viewport: string, svg: string) => viewport + chartSvgWithUiPalette(svg),
-      );
+      article.innerHTML =
+        look +
+        html.replace(
+          /(<div class="k2b-chart__svg"[^>]*>)(<svg\b[\s\S]*?<\/svg>)/g,
+          (_match, viewport: string, svg: string) => viewport + chartSvgWithUiPalette(svg),
+        );
       article.setAttribute("data-print-region", "");
-      last = { markdown, locale, properties };
+      last = { markdown, locale, properties, look };
       diagrams.refresh();
       if (media.matches) eagerImages();
     } catch (error) {

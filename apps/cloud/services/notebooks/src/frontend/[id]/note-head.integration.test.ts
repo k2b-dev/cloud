@@ -127,9 +127,21 @@ suite("what stands under a note's title", () => {
         };
       };
 
+      // No way through the app leads there: its parent is a note of the other notebook.
+      await sql`UPDATE notebooks.notes SET parent_id = ${salaries.id}::uuid WHERE id = ${plan.id}::uuid`;
+      await sql`UPDATE notebooks.notes SET icon = 'emoji:🗝️' WHERE id = ${salaries.id}::uuid`;
       const byReader = await as(reader);
       const byWriter = await as(writer);
-      const hidden = [closed.shortId, "Closed room", "Secret salaries", "Secret review", "Hidden words", "secret-wages.txt"];
+      const hidden = [
+        closed.shortId,
+        "Closed room",
+        "Secret salaries",
+        "Secret review",
+        "Hidden words",
+        "secret-wages.txt",
+        "🗝️",
+        "nb-above",
+      ];
       for (const [person, answers] of Object.entries({ reader: byReader, writer: byWriter }))
         for (const [name, answer] of Object.entries(answers))
           for (const words of hidden) expect(answer.includes(words), `${name} tells the ${person} "${words}"`).toBe(false);
@@ -166,6 +178,20 @@ suite("what stands under a note's title", () => {
         outgoing: [{ title: "Stock list" }],
         attachments: [{ filename: "rules.txt" }],
       });
+
+      expect(JSON.parse(byWriter.route).state).toMatchObject({ note: { parentId: null }, detail: { above: null } });
+
+      // a note above in the same notebook shows its symbol and name in every view
+      await sql`UPDATE notebooks.notes SET parent_id = ${stock.id}::uuid WHERE id = ${plan.id}::uuid`;
+      await sql`UPDATE notebooks.notes SET icon = 'emoji:🏠' WHERE id = ${stock.id}::uuid`;
+      const below = { reader: await as(reader), writer: await as(writer) };
+      for (const html of [below.reader.readonly, below.reader.book, below.writer.write, below.writer.book]) {
+        const link = /<a class="nb-above"[\s\S]*?<\/a>/.exec(html)?.[0] ?? "";
+        expect(link).toContain(`/app/notebooks/${team.shortId}/notes/${stock.shortId}`);
+        expect(link).toContain("🏠");
+        expect(link).toContain("Stock list");
+      }
+      expect(JSON.parse(below.writer.route).state.detail.above).toEqual({ id: stock.shortId, title: "Stock list", icon: "emoji:🏠" });
 
       // the owner may open both notebooks and sees all four
       const byOwner = await as(owner);

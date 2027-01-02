@@ -4,7 +4,7 @@ import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { Button, prompts, ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, type JSX, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
-import { patchHeadInPage } from "../head/patch-head";
+import { patchHead, patchHeadInPage } from "../head/patch-head";
 import { earlyChangeWaits, earlyInputScript, holdEarlyPresses, keepEarlyPlace, startEarlyInput } from "./early-input";
 import { EditorNotice } from "./editor-controls";
 import { returnToEntryPlace } from "./entry-position";
@@ -20,6 +20,8 @@ type Props = {
   readOnly: boolean;
   /** What stands under the title now (`noteHeadHtml`). */
   noteHead?: string | null;
+  /** What a writer can add behind the title now (`titleOffersHtml`). */
+  titleOffers?: string | null;
   historyIncomplete: boolean;
   /** The note's symbol and cover, above its text as the editor shows them. */
   head?: JSX.Element;
@@ -64,6 +66,11 @@ export default function NotePreview(props: Props) {
     const head = view?.querySelector(".nb-head");
     const scroller = head?.closest<HTMLElement>(".k2b-scroll-area");
     if (html && head && scroller) patchHeadInPage(head, html, scroller);
+  });
+  createEffect(() => {
+    const html = props.titleOffers;
+    const offers = view?.querySelector(".nb-offers");
+    if (html && offers) patchHead(offers, html);
   });
   return (
     <div

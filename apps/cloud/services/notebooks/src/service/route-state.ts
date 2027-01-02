@@ -1,6 +1,6 @@
 import type { EarlyBlocks } from "../frontend/[id]/_components/editor/NoteEditor";
 import type { AnnotationProjection } from "../lib/annotation-contracts";
-import type { NoteCover, NoteLook } from "../lib/note-appearance";
+import type { NoteAbove, NoteCover, NoteLook } from "../lib/note-appearance";
 import { type PresentationMode, resolvePresentationMode } from "../lib/presentation-mode";
 import { requestedPresentationMode, withPresentationMode } from "../lib/presentation-url";
 import { hasOnlySidebarFilterQuery, parseSidebarFilter, withSidebarFilter } from "../lib/sidebar-filter";
@@ -30,6 +30,8 @@ export type SelectedNoteRouteState = {
     /** The note's symbol and cover (lib/note-appearance.ts). */
     icon?: string | null;
     cover?: NoteCover | null;
+    /** The note one level up, as the way there shows it. */
+    above: NoteAbove | null;
   };
   readonlyMode: boolean;
   head: NoteHeadData;
@@ -59,6 +61,8 @@ export type EditableNoteRouteData = {
     head: NoteHeadData;
     /** The note's symbol and cover, for the look above its title. */
     look: NoteLook;
+    /** The note one level up, for the way there. */
+    above: NoteAbove | null;
   };
   firstView: NoteFirstView;
 };
@@ -79,21 +83,23 @@ type LoadSelectedNoteParams = {
   note?: Note | null;
 };
 
-const toSelectedNote = async (note: Note): Promise<SelectedNoteRouteState["note"]> => ({
-  id: note.shortId,
-  title: note.title,
-  historyIncomplete: note.historyIncomplete,
-  contentMd: note.contentMd,
-  lockedAt: note.lockedAt,
-  parentId: note.parentId
-    ? ((await notebooksService.note.resolveIdsToShortIds({ ids: [note.parentId] })).get(note.parentId) ?? null)
-    : null,
-  createdAt: note.createdAt,
-  updatedAt: note.updatedAt,
-  createdBy: note.createdBy,
-  icon: note.icon ?? null,
-  cover: note.cover ?? null,
-});
+const toSelectedNote = async (note: Note): Promise<SelectedNoteRouteState["note"]> => {
+  const above = await notebooksService.note.getAbove(note);
+  return {
+    id: note.shortId,
+    title: note.title,
+    historyIncomplete: note.historyIncomplete,
+    contentMd: note.contentMd,
+    lockedAt: note.lockedAt,
+    parentId: above?.id ?? null,
+    above,
+    createdAt: note.createdAt,
+    updatedAt: note.updatedAt,
+    createdBy: note.createdBy,
+    icon: note.icon ?? null,
+    cover: note.cover ?? null,
+  };
+};
 
 export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams): Promise<SelectedNoteRouteState | null> => {
   // The saved Markdown is all a note needs to open; its Yjs state loads only when someone edits it.
@@ -194,6 +200,7 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
         isLocked: false,
         head: state.head,
         look: { icon: state.note.icon ?? null, cover: state.note.cover ?? null },
+        above: state.note.above,
       },
       firstView,
     },

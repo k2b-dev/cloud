@@ -28,7 +28,16 @@ import {
   SHOW_FILE_EVENT,
   TASK_TOGGLE_EVENT,
 } from "./head-events";
-import { headHeadings, headProperties, headState, type LastChange, type NoteHeadState, noteHeadHtml, type Writer } from "./note-head";
+import {
+  hasPropertyRows,
+  headHeadings,
+  headProperties,
+  headState,
+  type LastChange,
+  type NoteHeadState,
+  noteHeadHtml,
+  type Writer,
+} from "./note-head";
 import { notePropertyMessages } from "./property-messages";
 import { steadyHeadings } from "./steady-headings";
 
@@ -557,7 +566,7 @@ export const createNoteHead = (options: Options) => {
       all: properties,
       shown: createMemo(() => headProperties({ properties: properties(), values: values(), added: added() }, options.locale())),
       /** The rows are there, with their "+"; without them the note's own offer starts the first. */
-      hasRows: () => html().includes('class="nb-props"'),
+      hasRows: () => hasPropertyRows(html()),
       define: defineProperties,
       show: showProperty,
       hide: (key: string) => setAdded((before) => new Set([...before].filter((other) => other !== key))),

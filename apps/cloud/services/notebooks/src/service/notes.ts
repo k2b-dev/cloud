@@ -19,7 +19,7 @@ import { ConflictError, RetentionGapError } from "@k2b/sync";
 import type { TransactionSQL } from "bun";
 import * as Y from "yjs";
 import { markNoteUpdated, publishNoteCreated } from "../app-events";
-import { coverOf, type NoteCover } from "../lib/note-appearance";
+import { coverOf, type NoteAbove, type NoteCover } from "../lib/note-appearance";
 import { NOTE_DELETE_ADMIN_ONLY, NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "../lib/note-delete-permission";
 import {
   applyNoteEdits,
@@ -797,6 +797,20 @@ export const resolveIdsToShortIds = async (params: { ids: string[] }): Promise<M
     WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])
   `;
   return new Map(rows.map((row) => [row.id, row.short_id]));
+};
+
+/**
+ * The note one level up, for the way there. Access belongs to the notebook, so the caller's right to read the note
+ * covers it; a parent in any other notebook is none.
+ */
+export const getAbove = async (note: Pick<Note, "notebookId" | "parentId">): Promise<NoteAbove | null> => {
+  if (!note.parentId) return null;
+  const [row] = await sql<{ short_id: string; title: string; icon: string | null }[]>`
+    SELECT short_id, title, icon
+    FROM notebooks.notes
+    WHERE id = ${note.parentId}::uuid AND notebook_id = ${note.notebookId}::uuid
+  `;
+  return row ? { id: row.short_id, title: row.title, icon: row.icon } : null;
 };
 
 /** Titles of the notes of one notebook with these public IDs; IDs of other notebooks are left out. */

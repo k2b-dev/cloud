@@ -5,7 +5,9 @@ import { parseNoteIcon } from "../../../../lib/note-appearance";
 import { buildAttachmentContentUrl } from "../../../lib/editor/attachment-url";
 import { noteLookMessages } from "./messages";
 import type { LookPickersProps } from "./NoteLookPickers";
+import type { NoteAboveLink } from "./note-above";
 import type { LookPicker, NoteLookStore } from "./note-look";
+import { NOTE_LOOK_BUTTON, type NoteOffer } from "./title-offers";
 
 /** The note's symbol as the page draws it: an emoji as text, a Tabler sign as its glyph. */
 export function NoteSymbolGlyph(props: { icon: string | null | undefined; fallback?: string }) {
@@ -28,17 +30,25 @@ export function NoteCoverBand(props: { notebookId: string; cover: { kind: string
   );
 }
 
+/** Whether the page shows this button: on a phone the offers and the cover's button do not stand there. */
+const stands = (element: HTMLElement | null | undefined): element is HTMLElement =>
+  !!element?.isConnected && element.getClientRects().length > 0;
+
 /**
- * The note's symbol and cover above its title, outside the text (ported from cloud-dev/notebooks-editor-pill v4,
- * section 5, note-look.port.css). The server draws it in the first HTML, so nothing moves when the editor mounts; the
- * pickers load when one opens. Writers get the two offers in a row of their own, which is always there and invisible at
- * rest, so a pointer over the title moves nothing; on a phone the offers live in the bar's "⋯". Readers see the look
- * without any offer, and its row stays as empty room, so the title stands where Bearbeiten and Book have it.
+ * What stands above the note's title, outside the text (note-look.port.css): the way to the note above, the cover and the
+ * symbol. The server draws it in the first HTML, so nothing moves when the editor mounts; the pickers load when one
+ * opens. What a note does not have yet is offered behind its title (`titleOffersHtml`), which is a part of the text's
+ * markup: this component answers those buttons, too. Readers see the look without any button. Without a symbol, a cover
+ * and a note above, nothing stands here but the room above the title.
  */
 export default function NoteLookHead(props: {
   store: NoteLookStore;
   canEdit: boolean;
-  /** The editor could not load: the offers keep their room but take no press. */
+  /** The way to the note one level up. */
+  above?: NoteAboveLink | null;
+  /** The note's surface: the offers behind the title stand in it, and its text is drawn anew while the page lives. */
+  surface?: () => HTMLElement | undefined;
+  /** The editor could not load: the look stays, but takes no press. */
   unavailable?: boolean;
   /** Starts the first property of a note without any; then its rows offer the next. */
   onAddProperty?: (from: HTMLElement) => void;
@@ -48,13 +58,12 @@ export default function NoteLookHead(props: {
   const t = () => noteLookMessages.resolve([locale()]).t;
   const symbol = () => parseNoteIcon(props.store.look().icon);
   const cover = () => props.store.look().cover;
-  /** A note with a symbol and a cover has no row of offers, and "+" in the bar starts its first property. */
-  const offers = () => props.canEdit && (!symbol() || !cover());
   const [Pickers, setPickers] = createSignal<Component<LookPickersProps>>();
   const id = createUniqueId();
-  let root: HTMLDivElement | undefined;
   let opener: HTMLElement | null = null;
 
+  /** The one button that now opens this picker: behind the title, or what the note shows already. */
+  const buttonOf = (picker: LookPicker) => props.surface?.()?.querySelector<HTMLElement>(`[${NOTE_LOOK_BUTTON}="${picker}"]`);
   const open = (picker: LookPicker, from: HTMLElement) => {
     opener = from;
     props.store.setPicker(props.store.picker() === picker ? null : picker);
@@ -64,12 +73,11 @@ export default function NoteLookHead(props: {
     const from = opener;
     opener = null;
     props.store.setPicker(null);
-    // The focus goes back where the picker came from. A pick that took its offer away (the offer shows only while
-    // there is nothing to change) hands it to what now changes the same: the symbol, or the cover's first button.
+    // The focus goes back where the picker came from. A pick that took its offer away hands it to what now changes the
+    // same, and a removal hands it to the offer that came back.
     queueMicrotask(() => {
-      const same = picker === "symbol" ? ".nb-pageicon" : ".nb-cover-act button";
-      const back = from?.isConnected ? from : (root?.querySelector<HTMLElement>(same) ?? root?.querySelector<HTMLElement>(".nb-offer"));
-      back?.focus({ preventScroll: true });
+      const back = stands(from) ? from : picker && buttonOf(picker);
+      if (stands(back)) back.focus({ preventScroll: true });
     });
   };
   createEffect(() => {
@@ -84,80 +92,66 @@ export default function NoteLookHead(props: {
       else close();
     });
   });
-  // a picker opened from the phone's "⋯" starts from the note's place, not from an offer
+  // a picker opened from the bar's "⋯" starts from the note's place, not from an offer
   createEffect(() => {
     if (props.store.picker() && !opener) opener = (document.activeElement as HTMLElement | null) ?? null;
   });
-  onMount(() => onCleanup(props.store.claim(id)));
+  onMount(() => {
+    onCleanup(props.store.claim(id));
+    const surface = props.surface?.();
+    if (!surface) return;
+    const onClick = (event: MouseEvent) => {
+      const offer = (event.target as Element).closest<HTMLElement>(`.nb-offers [${NOTE_LOOK_BUTTON}]`);
+      if (!offer || !props.store.owns(id)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const name = offer.getAttribute(NOTE_LOOK_BUTTON) as NoteOffer;
+      if (name === "property") props.onAddProperty?.(offer);
+      else open(name, offer);
+    };
+    surface.addEventListener("click", onClick, true);
+    onCleanup(() => surface.removeEventListener("click", onClick, true));
+  });
 
-  // The look always stands, also for a reader without symbol or cover: its row keeps the title's place in every view.
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a press on the look stays with it (the note's surface moves a missed press into the text); its buttons take the keys.
     <div
-      ref={root}
       class="nb-look"
       inert={props.unavailable}
       data-cover={cover() ? "" : undefined}
       data-symbol={symbol() ? "" : undefined}
+      data-above={props.above ? "" : undefined}
       onMouseDown={(event) => event.stopPropagation()}
     >
+      <Show when={props.above}>
+        {(above) => (
+          <a class="nb-above" href={above().href} aria-label={above().label}>
+            <NoteSymbolGlyph icon={above().icon} fallback="ti ti-file-text" />
+            <span>{above().title}</span>
+          </a>
+        )}
+      </Show>
       <Show when={cover()}>
         {(shown) => (
-          // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: on touch, where the cover's buttons hide, a tap on the band opens the picker; keys use the buttons.
-          <div
-            class="nb-cover-wrap"
-            onClick={(event) => {
-              // a touch screen has no pointer over the cover, so its buttons stay hidden: a tap on the band opens the
-              // picker, as the entry of the bar's "⋯" does
-              if (!props.canEdit || (event.target as Element).closest("button") || !matchMedia("(pointer: coarse)").matches) return;
-              open("cover", event.currentTarget);
-            }}
-          >
+          <div class="nb-cover-wrap">
             <NoteCoverBand notebookId={props.store.notebookId} cover={shown()} />
             <Show when={props.canEdit}>
-              <div class="nb-cover-act">
-                <button type="button" onClick={(event) => open("cover", event.currentTarget)}>
-                  <i class="ti ti-photo" aria-hidden="true" />
-                  {t().changeCover}
-                </button>
-                <button type="button" onClick={() => void props.store.save({ cover: null })}>
-                  <i class="ti ti-trash" aria-hidden="true" />
-                  {t().remove}
-                </button>
-              </div>
+              <button
+                type="button"
+                class="nb-cover-act"
+                data-nb-look="cover"
+                aria-haspopup="dialog"
+                aria-expanded={props.store.picker() === "cover"}
+                onClick={(event) => open("cover", event.currentTarget)}
+              >
+                <i class="ti ti-photo" aria-hidden="true" />
+                {t().changeCover}
+              </button>
             </Show>
           </div>
         )}
       </Show>
       <div class="nb-look-col">
-        {/* The offers' row stands also for a reader, empty: the title keeps its place in every view. */}
-        <Show when={!offers() && (!symbol() || !cover())}>
-          <div class="nb-offers" aria-hidden="true" />
-        </Show>
-        <Show when={offers()}>
-          <div class="nb-offers">
-            <Show when={!symbol()}>
-              <button type="button" class="nb-offer" onClick={(event) => open("symbol", event.currentTarget)}>
-                <i class="ti ti-mood-smile" aria-hidden="true" />
-                {t().addSymbol}
-              </button>
-            </Show>
-            <Show when={!cover()}>
-              <button type="button" class="nb-offer" onClick={(event) => open("cover", event.currentTarget)}>
-                <i class="ti ti-photo" aria-hidden="true" />
-                {t().addCover}
-              </button>
-            </Show>
-            <Show when={props.onAddProperty}>
-              {(add) => (
-                <button type="button" class="nb-offer" onClick={(event) => add()(event.currentTarget)}>
-                  <i class="ti ti-list-details" aria-hidden="true" />
-                  {t().addProperty}
-                </button>
-              )}
-            </Show>
-          </div>
-        </Show>
         <Show when={symbol()}>
           {(shown) =>
             props.canEdit ? (
@@ -165,7 +159,9 @@ export default function NoteLookHead(props: {
                 type="button"
                 class="nb-pageicon"
                 data-kind={shown().kind}
+                data-nb-look="symbol"
                 aria-label={t().changeSymbol}
+                aria-haspopup="dialog"
                 aria-expanded={props.store.picker() === "symbol"}
                 onClick={(event) => open("symbol", event.currentTarget)}
               >
@@ -178,13 +174,13 @@ export default function NoteLookHead(props: {
             )
           }
         </Show>
-        <Show when={props.canEdit && props.store.owns(id) && props.store.picker() && Pickers()}>
-          {(Loaded) => {
-            const Panel = Loaded();
-            return <Panel store={props.store} picker={props.store.picker()!} me={props.me} opener={() => opener} onClose={close} />;
-          }}
-        </Show>
       </div>
+      <Show when={props.canEdit && props.store.owns(id) && props.store.picker() && Pickers()}>
+        {(Loaded) => {
+          const Panel = Loaded();
+          return <Panel store={props.store} picker={props.store.picker()!} me={props.me} opener={() => opener} onClose={close} />;
+        }}
+      </Show>
     </div>
   );
 }

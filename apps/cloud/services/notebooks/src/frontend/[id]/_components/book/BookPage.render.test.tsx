@@ -5,7 +5,7 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { selectHtml } from "../../../../../../../../../tests/fixtures/select-html";
 import type { NoteAuthors } from "../../../../lib/activity-actions";
-import { bookLookHtml } from "../../../../service/book";
+import { coverImageHtml, noteLookHtml } from "../../../../lib/note-look-html";
 import { noteHeadOf } from "../head/note-head.fixture";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import { bookMessages } from "./messages";
@@ -173,7 +173,7 @@ describe("Book on v2", () => {
       expect(await selectHtml(page, "#notebook-book-content .nb-title-meta .nb-title-face")).toHaveLength(1);
     }
     // a page whose first line is no title has the line above its text, below the note's symbol and cover
-    const look = bookLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, "book01");
+    const look = noteLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, { image: coverImageHtml("book01") });
     for (const [html, order] of [
       ["<p>Our <b>handbook</b>.</p><h1>Later</h1>", ["nb-head", undefined, undefined]],
       [`${look}<p>Our handbook.</p>`, ["nb-look", "nb-head", undefined]],

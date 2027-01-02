@@ -1,7 +1,7 @@
 import { toast } from "@k2b/ui";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { apiClient } from "@/api/client";
-import type { NoteCover, NoteLook } from "../../../../lib/note-appearance";
+import type { NoteAbove, NoteCover, NoteLook } from "../../../../lib/note-appearance";
 import { NOTE_SOFT_NAVIGATED_EVENT } from "../detail/events";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { noteLookMessages } from "./messages";
@@ -20,9 +20,17 @@ export type NoteLookStore = ReturnType<typeof createNoteLook>;
  * the server refuses it), a change made elsewhere (its workspace event names it, then the note is read again), and the
  * look of a note opened in place.
  */
-export function createNoteLook(props: { notebookId: string; noteId: string; look: NoteLook; images: LookImage[]; locale: () => string }) {
+export function createNoteLook(props: {
+  notebookId: string;
+  noteId: string;
+  look: NoteLook;
+  above?: NoteAbove | null;
+  images: LookImage[];
+  locale: () => string;
+}) {
   const [noteId, setNoteId] = createSignal(props.noteId);
   const [look, setLook] = createSignal<NoteLook>(props.look);
+  const [above, setAbove] = createSignal<NoteAbove | null>(props.above ?? null);
   const [images, setImages] = createSignal<LookImage[]>(props.images);
   const [picker, setPicker] = createSignal<LookPicker | null>(null);
   // The preview and the editor each draw the look; the one mounted last (the editor) holds the pickers.
@@ -61,12 +69,18 @@ export function createNoteLook(props: { notebookId: string; noteId: string; look
   onMount(() => {
     const onSoftNavigated = (event: Event) => {
       const detail = (
-        event as CustomEvent<{ noteId?: string; look?: NoteLook; attachments?: { id: string; kind: string; filename: string }[] }>
+        event as CustomEvent<{
+          noteId?: string;
+          look?: NoteLook;
+          above?: NoteAbove | null;
+          attachments?: { id: string; kind: string; filename: string }[];
+        }>
       ).detail;
       if (!detail?.noteId) return;
       setNoteId(detail.noteId);
       setPicker(null);
       setLook(detail.look ?? NO_LOOK);
+      setAbove(detail.above ?? null);
       setImages((detail.attachments ?? []).filter((attachment) => attachment.kind === "image"));
     };
     const onWorkspaceEvent = (event: Event) => {
@@ -92,6 +106,8 @@ export function createNoteLook(props: { notebookId: string; noteId: string; look
     notebookId: props.notebookId,
     noteId,
     look,
+    /** The note one level up as it was when the note opened. */
+    above,
     images,
     addImage: (image: LookImage) => setImages((current) => [image, ...current.filter((known) => known.id !== image.id)]),
     picker,

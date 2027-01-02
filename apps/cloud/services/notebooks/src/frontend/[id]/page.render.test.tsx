@@ -614,7 +614,7 @@ const renderEditorPage = async (
   );
   spies.push(
     spyOn(routeState, "loadSelectedNoteRouteState").mockResolvedValue({
-      note: { ...note, id: note.shortId },
+      note: { ...note, id: note.shortId, above: options.above ?? null },
       head: noteHeadOf(note.contentMd ?? "", { noteAuthors, updatedAt: note.updatedAt }),
       readonlyMode: !!options.locked,
     }),
@@ -653,27 +653,24 @@ test("a note's symbol and cover stand in the first HTML above its text, outside 
   const [symbol] = await select(html, "#notebook-note-preview button.nb-pageicon");
   expect(symbol?.text).toBe("📦");
   expect(symbol?.attributes["aria-label"]).toBe("Symbol ändern");
-  expect((await select(html, "#notebook-note-preview .nb-cover-act button")).map((button) => button.text)).toEqual([
-    "Titelbild ändern",
-    "Entfernen",
-  ]);
-  // with both set there is nothing to offer, and the title stays the first line of the text
-  expect(await select(html, ".nb-offers")).toEqual([]);
+  // one button: its picker takes the cover away as well
+  expect((await select(html, "#notebook-note-preview button.nb-cover-act")).map((button) => button.text)).toEqual(["Titelbild ändern"]);
+  // with both set only the first property is offered, and the title stays the first line of the text
+  expect((await select(html, ".nb-offer")).map((offer) => offer.attributes["aria-label"])).toEqual(["Eigenschaft hinzufügen"]);
   expect((await select(html, "#notebook-note-preview .notebook-note-preview__line"))[0]?.text).toBe("Wochenplan");
 });
 
-test("a note without a look offers a symbol, a cover and a property to writers; readers keep only the row's empty room", async () => {
+test("a note without a look offers a symbol, a cover and a property behind its title to writers, and nothing to readers", async () => {
   const html = await renderEditorPage();
-  expect((await select(html, "#notebook-note-preview .nb-offers .nb-offer")).map((offer) => offer.text)).toEqual([
+  expect((await select(html, "#notebook-note-preview .nb-title-line .nb-offer")).map((offer) => offer.attributes["aria-label"])).toEqual([
     "Symbol hinzufügen",
     "Titelbild hinzufügen",
     "Eigenschaft hinzufügen",
   ]);
-  // the title stands where Bearbeiten and Book have it (cloud-dev/notebooks-lesen v3): the reader's row is empty room
+  // no row stands above the title, for nobody
+  expect(await select(html, "#notebook-note-preview .nb-look :is(a, button, .nb-cover, .nb-pageicon)")).toEqual([]);
   const reader = await renderEditorPage({ mode: "readonly" });
-  const [row] = await select(reader, "#notebook-note-preview .nb-look .nb-offers");
-  expect(row?.attributes["aria-hidden"]).toBe("true");
-  expect(await select(reader, ".nb-look button")).toEqual([]);
+  expect(await select(reader, ":is(.nb-offers, .nb-look button)")).toEqual([]);
 });
 
 test.each([{ mode: "readonly" as const }, { locked: true }])(
@@ -687,6 +684,18 @@ test.each([{ mode: "readonly" as const }, { locked: true }])(
     expect(await select(html, ".nb-look button")).toEqual([]);
   },
 );
+
+test("the way to the note above is a link with its symbol and name, for writers and readers", async () => {
+  for (const mode of ["write", "readonly"] as const) {
+    const html = await renderEditorPage({ mode, above: { id: "note02", title: "Lager <Nord>", icon: "emoji:🏠" } });
+    const [above, ...others] = await select(html, "#notebook-note-preview .nb-look a");
+    expect(others).toEqual([]);
+    expect(above?.attributes.href).toStartWith("/app/notebooks/book01/notes/note02");
+    expect(above?.attributes["aria-label"]).toContain("Übergeordnete Notiz: ");
+    expect(above?.text).toContain("🏠");
+    expect(html).not.toContain("Lager <Nord>");
+  }
+});
 
 test("a saved writable note has readable server text before its editor mounts", async () => {
   const html = await renderEditorPage();

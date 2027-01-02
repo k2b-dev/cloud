@@ -72,17 +72,18 @@ domTest("a failed picker import releases the opener for a second attempt", async
   const { default: Head } = await import("./NoteLook");
   const { createNoteLook, NO_LOOK } = await import("./note-look");
   const load = spyOn(reload, "importOnDemand").mockResolvedValue(undefined);
+  const look = { ...NO_LOOK, icon: "emoji:📦" };
   const dispose = render(
     () =>
       createComponent(Head, {
-        store: createNoteLook({ notebookId: "Book01", noteId: "Note01", look: NO_LOOK, images: [], locale: () => "en" }),
+        store: createNoteLook({ notebookId: "Book01", noteId: "Note01", look, images: [], locale: () => "en" }),
         canEdit: true,
         me: "me",
       }),
     dom.root,
   );
   try {
-    const button = dom.root.querySelector<HTMLButtonElement>(".nb-offer")!;
+    const button = dom.root.querySelector<HTMLButtonElement>(".nb-pageicon")!;
     button.click();
     await Promise.resolve();
     await Promise.resolve();

@@ -13,12 +13,15 @@ import { LIGATURE_CLASS, LIGATURES } from "@k2b/editor/markdown/lib/ligatures";
 import katexCss from "katex/dist/katex.min.css" with { type: "text" };
 import { type BookImagePlacement, type BookReferences, renderNotebookBook } from "../lib/book-renderer";
 import { type NotebookMapImage, notebookMapRevision, parseNotebookMapBlocks } from "../lib/map-blocks";
+import { type NoteLook, parseNoteIcon } from "../lib/note-appearance";
+import { noteLookHtml } from "../lib/note-look-html";
 import type { NoteProperty } from "../lib/note-properties";
 import type { NotePdfOmission } from "../lib/pdf-omissions";
 import * as attachments from "./attachments";
 import { resolveBookQueries, resolveBookReferences } from "./book";
 import { NOTE_PDF_PAGE_BOX_MM, type NotePdfImageDependencies, prepareNotePdfImages } from "./note-pdf-images";
 import type { NoteQueryResult } from "./note-query";
+import { printSign } from "./print-sign";
 
 /**
  * Display ligatures that become arrows or relations (`->` →, `!=` ≠), the
@@ -96,6 +99,23 @@ i.ti { display: none; }
 .hl-number { color: #b45309; }
 .hl-variable { color: #0369a1; }
 .hl-operator { color: #52525b; }
+/* What stands above the title, as the note's page shows it (note-look.port.css). */
+.nb-look { display: flow-root; margin-bottom: 18px; }
+.nb-look .nb-cover { height: 196px; overflow: hidden; print-color-adjust: exact; }
+.nb-look .nb-cover .notebook-book-image { display: block; width: 100%; height: 100%; max-height: none; object-fit: cover; }
+.nb-look .nb-pageicon { position: relative; display: block; width: fit-content; margin-left: -4px; padding: 4px; font-size: 44px; line-height: 1; }
+.nb-look[data-cover] .nb-pageicon { margin-top: -38px; font-size: 68px; }
+.nb-look .nb-pageicon svg { display: block; box-sizing: border-box; width: 44px; height: 44px; padding: 9px; border-radius: 22%; background: #faf3e6; color: #854d0e; print-color-adjust: exact; }
+.nb-look[data-cover] .nb-pageicon svg { width: 68px; height: 68px; padding: 14px; box-shadow: 0 0 0 3px #fff; }
+.nb-look + h1 { margin-top: 0; }
+.nb-cover[data-value="app"] { background: linear-gradient(120deg, #f1e1be, #faf3e6); }
+.nb-cover[data-value="sky"] { background: linear-gradient(120deg, #bae6fd, #e0f2fe); }
+.nb-cover[data-value="green"] { background: linear-gradient(120deg, #bbf7d0, #ecfdf5); }
+.nb-cover[data-value="rose"] { background: linear-gradient(120deg, #fecdd3, #fff1f2); }
+.nb-cover[data-value="gray"] { background: #e4e4e7; }
+.nb-cover[data-value="violet"] { background: linear-gradient(120deg, #c4b5fd, #f5f3ff); }
+.nb-cover[data-value="amber"] { background: linear-gradient(120deg, #fde68a, #fb923c); }
+.nb-cover[data-value="night"] { background: linear-gradient(120deg, #0f172a, #334155); }
 ${SYMBOL_LIGATURE_CSS}
 `;
 
@@ -117,6 +137,10 @@ export type NotePdfHtmlInput = {
   mapImages?: ReadonlyMap<number, NotebookMapImage>;
   /** The notebook's properties; those with a value are printed under the title. */
   properties?: readonly NoteProperty[];
+  /** The symbol and the cover of the note, printed above its title. */
+  look?: NoteLook;
+  /** The drawing of its sign (`printSign`); without one, a sign is left out. */
+  sign?: string | null;
 };
 
 /** The reader's Book rendering of a note inside the chosen print preset. */
@@ -126,7 +150,7 @@ export const buildNotePdfHtml = (
   if (!input.markdown.trim()) throw new MarkdownPdfError("bad_input", "Markdown must not be empty.", "markdown_empty");
   // Custom CSS without a preset prints on the document page box, like buildPresetPdfHtml.
   const preset = input.templateId ?? "document";
-  const { html, omissions, images } = renderNotebookBook({
+  const book = renderNotebookBook({
     markdown: input.markdown,
     notebookId: input.notebookShortId,
     noteId: input.noteShortId,
@@ -138,6 +162,24 @@ export const buildNotePdfHtml = (
     publicOrigin: input.publicOrigin,
     properties: input.properties,
   });
+  const { omissions } = book;
+  const { look } = input;
+  const cover: BookImagePlacement | null =
+    look?.cover?.kind === "image"
+      ? {
+          // a slot like those of the text, which count from 0
+          token: `${book.images[0]?.token.replace(/\d+END$/, "") ?? `NOTEBOOKCOVERSLOT${crypto.randomUUID().replaceAll("-", "")}IMAGE`}${book.images.length + 1_000_000}END`,
+          href: `attach://${look.cover.value}`,
+          alt: "",
+          title: null,
+          width: null,
+          height: null,
+          omissionIndex: 0,
+        }
+      : null;
+  const images = cover ? [cover, ...book.images] : book.images;
+  const prints = look && (parseNoteIcon(look.icon)?.kind !== "sign" || input.sign) ? look : look && { ...look, icon: null };
+  const html = (prints ? noteLookHtml(prints, { image: () => cover?.token ?? "", sign: () => input.sign ?? "" }) : "") + book.html;
   const css = html.includes("notebook-book-math") ? `${NOTE_PRINT_CSS}\n${KATEX_PRINT_CSS}` : NOTE_PRINT_CSS;
   const imageCss = `.notebook-book-image { max-width: 100%; height: auto; max-height: ${NOTE_PDF_PAGE_BOX_MM[preset].height}mm; object-fit: contain; }
 .notebook-book-image-missing { display: inline-block; box-sizing: border-box; max-width: 100%; padding: .5em .75em; border: 1px dashed #94a3b8; border-radius: 4px; color: #475569; font-style: italic; font-size: .9em; line-height: 1.4; vertical-align: middle; }`;
@@ -233,7 +275,9 @@ export const renderNotePdf = async (
     const mapImages = new Map<number, NotebookMapImage>(
       mapAssets.map((asset) => [Number(asset.id.slice(5)), { src: asset.name, width: asset.width, height: asset.height }]),
     );
-    const built = buildNotePdfHtml({ ...params, queryResults, references, mapImages });
+    const symbol = parseNoteIcon(params.look?.icon);
+    const sign = symbol?.kind === "sign" ? await printSign(symbol.name) : null;
+    const built = buildNotePdfHtml({ ...params, queryResults, references, mapImages, sign });
     const mapBytes = mapAssets.reduce((sum, asset) => sum + asset.data.size, 0);
     const prepared = await prepareNotePdfImages(
       {

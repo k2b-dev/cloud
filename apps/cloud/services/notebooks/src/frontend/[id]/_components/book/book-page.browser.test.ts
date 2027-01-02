@@ -8,7 +8,7 @@ import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
-import { bookLookHtml } from "../../../../service/book";
+import { coverImageHtml, noteLookHtml } from "../../../../lib/note-look-html";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import { earlyViewOf } from "../editor/early-view.fixture";
 import { headState, noteHeadHtml } from "../head/note-head";
@@ -179,7 +179,10 @@ const SAMPLES: Record<string, Sample> = {
     ]),
     noteTitle: "Blöcke",
   },
-  cover: { html: bookLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, "book01") + OVERVIEW.html },
+  cover: {
+    html:
+      noteLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, { image: coverImageHtml("book01") }) + OVERVIEW.html,
+  },
   // tasks, a link and three headings: everything a note can have under its title
   belongs: {
     ...bookNote(
@@ -345,6 +348,7 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
                   },
                 },
                 look: { icon: null, cover: null },
+                above: null,
                 images: [],
               },
             });

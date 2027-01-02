@@ -325,7 +325,10 @@ export const noteHeadHtml = (state: NoteHeadState, options: HeadOptions): string
   return `<div class="nb-head"><div class="nb-title-meta" role="group" aria-label="${highlight.escape(t.aboutNote)}">${parts}</div><div class="nb-head-row">${propertiesHtml(state, options)}${contentsHtml(state, options.locale)}</div></div>`;
 };
 
-/** Where the page's own text starts: after the note's symbol and cover (`bookLookHtml`, service/book.ts), nested divs. */
+/** Whether what stands under the title has the rows of the properties, which offer the next one themselves. */
+export const hasPropertyRows = (head: string | null): boolean => !!head?.includes('class="nb-props"');
+
+/** Where the page's own text starts: after what stands above the title (`noteLookHtml`), nested divs. */
 const textStart = (html: string): number => {
   if (!html.startsWith('<div class="nb-look"')) return 0;
   let depth = 0;

@@ -49,12 +49,35 @@ class NoteHeadWidget extends HtmlWidget {
   }
 }
 
+/** The offers behind the title (`titleOffersHtml`): a part of its line that takes no room in it. */
+class TitleOffersWidget extends HtmlWidget {
+  constructor(readonly offers: string) {
+    super();
+  }
+  override eq(other: TitleOffersWidget) {
+    return other.offers === this.offers;
+  }
+  override html() {
+    return this.offers;
+  }
+  /** The offer that opened a picker, or has the focus, stays the same element. */
+  override updateDOM(dom: HTMLElement) {
+    if (!dom.classList.contains("nb-offers")) return false;
+    patchHead(dom, this.offers);
+    return true;
+  }
+  override ignoreEvent() {
+    return true;
+  }
+}
+
 /** Under the title; above the text of a note that begins without one; nowhere while a note is still empty. */
 type Place = "title" | "above" | "none";
 /** `held`: the person writes in the first line, so the line keeps its place until their caret leaves it. */
-type Head = { html: string | null; place: Place; held: boolean; decorations: DecorationSet };
+type Head = { html: string | null; offers: string | null; place: Place; held: boolean; decorations: DecorationSet };
 
 const setNoteHead = StateEffect.define<string | null>();
+const setTitleOffers = StateEffect.define<string | null>();
 const leaveNote = StateEffect.define<null>();
 
 /** The first line of the text, below the lines of the properties. */
@@ -72,9 +95,12 @@ export const titleLineEnd = (state: EditorState): number => {
   return title ? state.doc.line(title).to : firstLine(state).to;
 };
 
+/** Whether the offers have a title to stand behind: not in Markdown, and not in a note that begins without one. */
+export const offersStand = (state: EditorState, rich: boolean): boolean => rich && titleOf(state) > 0;
+
 const placeOf = (state: EditorState): Place => (titleOf(state) ? "title" : state.doc.length > firstLine(state).from ? "above" : "none");
 
-const decorate = (state: EditorState, html: string | null, place: Place, rich: boolean): DecorationSet => {
+const decorate = (state: EditorState, { html, offers, place }: Pick<Head, "html" | "offers" | "place">, rich: boolean): DecorationSet => {
   const builder = new RangeSetBuilder<Decoration>();
   const title = titleOf(state);
   const first = firstLine(state);
@@ -86,6 +112,8 @@ const decorate = (state: EditorState, html: string | null, place: Place, rich: b
     builder.add(first.from, first.from, Decoration.widget({ widget: new NoteHeadWidget(html, false, true), block: true, side: -1 }));
   // With "===" under it, too: that line stays the note's own Markdown.
   if (rich && title > 0) builder.add(first.from, first.from, Decoration.line({ class: "nb-title-line" }));
+  if (offers && offersStand(state, rich))
+    builder.add(first.to, first.to, Decoration.widget({ widget: new TitleOffersWidget(offers), side: 1 }));
   if (!html || place !== "title") return builder.finish();
   builder.add(last.to, last.to, Decoration.widget({ widget: new NoteHeadWidget(html, blankAfter, false), block: true, side: 1 }));
   if (next && blankAfter) builder.add(next.from, next.from, Decoration.line({ class: "nb-title-gap" }));
@@ -113,22 +141,26 @@ const holds = (held: boolean, transaction: Transaction): boolean => {
  * note the line comes in below that row, and once the caret is in another line it goes above a first line that is no
  * title. Both places are equally high, so then only the first line moves, and the row with the caret stays.
  */
-export const titleLineExtension = (head: string | null, options: { rich: boolean }): Extension => [
+export const titleLineExtension = (head: string | null, options: { rich: boolean; offers?: string | null }): Extension => [
   StateField.define<Head>({
     create: (state) => {
       const place = placeOf(state);
-      return { html: head, place, held: false, decorations: decorate(state, head, place, options.rich) };
+      const drawn = { html: head, offers: options.offers ?? null, place };
+      return { ...drawn, held: false, decorations: decorate(state, drawn, options.rich) };
     },
     update: (value, transaction) => {
-      let html = value.html;
-      for (const effect of transaction.effects) if (effect.is(setNoteHead)) html = effect.value;
+      let { html, offers } = value;
+      for (const effect of transaction.effects) {
+        if (effect.is(setNoteHead)) html = effect.value;
+        if (effect.is(setTitleOffers)) offers = effect.value;
+      }
       const held = holds(value.held, transaction);
       const touched = transaction.docChanged && touchesTitle(transaction.startState, transaction.changes);
-      if (html === value.html && held === value.held && !touched)
+      if (html === value.html && offers === value.offers && held === value.held && !touched)
         return transaction.docChanged ? { ...value, decorations: value.decorations.map(transaction.changes) } : value;
       const wanted = placeOf(transaction.state);
       const place = !held ? wanted : value.place === "none" && wanted !== "none" ? "title" : value.place;
-      return { html, place, held, decorations: decorate(transaction.state, html, place, options.rich) };
+      return { html, offers, place, held, decorations: decorate(transaction.state, { html, offers, place }, options.rich) };
     },
     provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
   }),
@@ -138,3 +170,7 @@ export const titleLineExtension = (head: string | null, options: { rich: boolean
 /** Brings the line and the contents up to date without a new extension, so nothing else of the note is drawn anew. */
 export const showNoteHead = (view: EditorView, head: string | null): void =>
   view.dispatch({ effects: setNoteHead.of(head), annotations: drawnByPage.of(true) });
+
+/** The same for the offers behind the title: one comes back with what was taken away. */
+export const showTitleOffers = (view: EditorView, offers: string | null): void =>
+  view.dispatch({ effects: setTitleOffers.of(offers), annotations: drawnByPage.of(true) });

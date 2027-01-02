@@ -4,7 +4,7 @@
 
 /* Book's column is the editor's, so the title and the text stand at the same place while the note is written and here:
    the note's inset beside the text, the text at most the note's measure wide, with room for the comments' dots as the
-   editor keeps it (app.css, `.notebook-comments-host .cm-content`), 40 px above the title (20 px on the phone,
+   editor keeps it (app.css, `.notebook-comments-host .cm-content`), 38 px above the title (26 px on the phone,
    note-look.port.css) and below the page the bar's room. */
 .nb-book {
   container: notebook-surface / inline-size;
@@ -19,7 +19,7 @@
 }
 .nb-book .nb-book-col {
   width: 100%;
-  padding: 40px 1rem 120px;
+  padding: 38px 1rem 120px;
 }
 /* the article and the way on after it, which stands in its island */
 .nb-book .nb-book-col :is(.notebook-book-content, .nb-book-pn) {
@@ -44,9 +44,9 @@
 }
 /* The title, as the editor draws the note's first line (note.port.css), and the quiet line under it. */
 .nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1) {
-  font-size: 32px;
-  line-height: 40px;
-  letter-spacing: -0.01em;
+  font-size: 34px;
+  line-height: 42px;
+  letter-spacing: -0.6px;
 }
 /* on paper the line is left out (note.port.css), so the title keeps its own gap there */
 @media screen {
@@ -526,14 +526,14 @@
   text-align: right;
 }
 
-/* the phone: the title 20 px below the top in 26/32 */
+/* the phone: the title 26 px below the top in 28/35 */
 @container k2b-app-area (max-width: 600px) {
   .nb-book .nb-book-col {
-    padding-top: 20px;
+    padding-top: 26px;
   }
   .nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1) {
-    font-size: 26px;
-    line-height: 32px;
+    font-size: 28px;
+    line-height: 35px;
   }
 }
 
@@ -553,11 +553,7 @@
   }
 }
 
-/* A cover spans the whole pane, whatever the column beside it does. */
-.nb-book .nb-look[data-book] .nb-cover-wrap {
-  width: 100cqi;
-  margin-inline: calc(-1 * var(--notebook-inset));
-}
-.nb-book .nb-book-col:has(.nb-look[data-cover]) {
+/* What stands above the title keeps the room above itself (note-look.port.css). */
+.nb-book .nb-book-col:has(.nb-look) {
   padding-top: 0;
 }

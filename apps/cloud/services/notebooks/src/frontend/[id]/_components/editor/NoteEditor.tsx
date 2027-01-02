@@ -47,7 +47,7 @@ import * as Y from "yjs";
 import { apiClient } from "@/api/client";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import { drawnInEditor, partsOf } from "../../../../lib/drawn-parts";
-import type { NoteLook } from "../../../../lib/note-appearance";
+import type { NoteAbove, NoteLook } from "../../../../lib/note-appearance";
 import { countWords, extractHeadingLines, hasOwnContents, headingAtLine, outlineSections } from "../../../../lib/note-insights";
 import { type NoteProperty, withHistoryWarning } from "../../../../lib/note-properties";
 import { deriveNoteTitle } from "../../../../lib/note-title";
@@ -172,7 +172,7 @@ import {
   type TableStructureProvider,
   type UnknownTableAction,
 } from "./table-structure";
-import { showNoteHead, titleLineEnd, titleLineExtension } from "./title-line";
+import { offersStand, showNoteHead, showTitleOffers, titleLineEnd, titleLineExtension } from "./title-line";
 
 const TOC_DEBOUNCE_MS = 300;
 /** A heading this close to the top of the page is the one the reader is at, also right after a press on it. */
@@ -215,6 +215,12 @@ type EditorInstanceProps = {
   lookHead?: () => JSX.Element;
   /** What stands under the title of that note (`noteHeadHtml`), as the workspace knows it now; none for another note. */
   noteHead?: (noteId: string) => string | null;
+  /** What a writer can add behind the title of that note (`titleOffersHtml`). */
+  titleOffers?: (noteId: string) => string | null;
+  /** Whether those offers have a title to stand behind, each time that changes. */
+  onTitleOffers?: (stand: boolean) => void;
+  /** What stands above the title on paper (`noteLookHtml`). */
+  printLook?: () => string;
   /** The properties of the notebook as the workspace knows them now, for the printed note. */
   noteProperties?: () => readonly NoteProperty[];
   /** The note's comments from the server response; a note opened in the page loads its own. */
@@ -253,6 +259,8 @@ type SoftNavigatedDetail = {
   head: NoteHeadData;
   /** The note's symbol and cover. */
   look?: NoteLook;
+  /** The note one level up. */
+  above?: NoteAbove | null;
 };
 
 type LoadedNote = {
@@ -1089,7 +1097,23 @@ function EditorInstance(
   // What stands under the title, as the preview and Book draw it. A newer one is written into what is drawn.
   const noteHead = () => props.noteHead?.(props.noteId) ?? null;
   addExtension(() => (richMode() ? [propertyLinesExtension, propertyRowKeys] : []));
-  addExtension(() => titleLineExtension(untrack(noteHead), { rich: richMode() }));
+  const titleOffers = () => props.titleOffers?.(props.noteId) ?? null;
+  addExtension(() => titleLineExtension(untrack(noteHead), { rich: richMode(), offers: untrack(titleOffers) }));
+  createEffect(() => {
+    const offers = titleOffers();
+    const view = editorView();
+    if (view) showTitleOffers(view, offers);
+  });
+  createEffect(() => {
+    const view = editorView();
+    if (view) props.onTitleOffers?.(offersStand(view.state, richMode()));
+  });
+  addExtension(() => {
+    const rich = richMode();
+    return EditorView.updateListener.of((update) => {
+      if (update.docChanged) props.onTitleOffers?.(offersStand(update.state, rich));
+    });
+  });
   createEffect(() => {
     const head = noteHead();
     const view = editorView();
@@ -1739,6 +1763,7 @@ function EditorInstance(
       markdown: exportContent,
       locale,
       properties: props.noteProperties,
+      look: props.printLook,
     });
     writeSettings(props.notebookId, { lastNoteId: props.noteId });
     const opensHeading = linkedHeadingJump.open();

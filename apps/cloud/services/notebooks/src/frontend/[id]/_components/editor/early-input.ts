@@ -18,7 +18,7 @@ type Place = Row & { path: number[] };
  * of this kind and name in its row. `text` is what the row says, unless a drawn block stands there.
  */
 type Press = Row & { changes: boolean; comment: boolean; kind: string; name: string; nth: number; text: string; head?: HeadPress };
-/** What was pressed under the title (`noteHeadHtml`), by its attribute and the value of it. The page answers it, not the editor. */
+/** What was pressed in the head of the note (`noteHeadHtml`, `titleOffersHtml`, `NoteLookHead`), by its attribute and the value of it. The page answers it, not the editor. */
 type HeadPress = { name: string; value: string };
 type Selected = { anchor: Place & { offset: number }; head: Place & { offset: number } };
 /** The row at the top edge of the scroll port, by its place among the rows, and how far below the edge it begins. */
@@ -102,6 +102,8 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     const element = node instanceof Element ? node : node?.parentElement;
     return element?.closest(`#${viewId} [data-line]`) ?? null;
   };
+  /** What stands above the text is no row, but its buttons wait as those of a row do. */
+  const pressedRowOf = (node: Node | null) => rowOf(node) ?? (node instanceof Element ? node.closest(`#${viewId} .nb-look`) : null);
   const noteOf = () => document.getElementById(viewId)?.getAttribute("data-note") ?? "";
   const placeOf = (row: Element) => ({
     note: noteOf(),
@@ -122,12 +124,13 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     link.remove();
   };
   const headOf = (element: Element): HeadPress | null => {
-    const attribute = element.closest(".nb-head") && [...element.attributes].find(({ name }) => name.startsWith("data-nb-"));
+    const attribute =
+      element.closest(".nb-head, .nb-offers, .nb-look") && [...element.attributes].find(({ name }) => name.startsWith("data-nb-"));
     return attribute ? { name: attribute.name, value: attribute.value } : null;
   };
   /** What a press here does: nothing, something at once, or something that waits for the editor. */
   const actionOf = (target: EventTarget | null) => {
-    const row = target instanceof Node ? rowOf(target) : null;
+    const row = target instanceof Node ? pressedRowOf(target) : null;
     if (!row || !(target instanceof Element)) return null;
     const element = [target.closest(input.pressable), target.closest(input.passages)].find((element) => row.contains(element));
     if (!element) return null;
@@ -214,7 +217,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     (event) => {
       giveUp();
       acted = false;
-      const inside = event.target instanceof Node && rowOf(event.target);
+      const inside = event.target instanceof Node && pressedRowOf(event.target);
       // Another button opens a menu, and with a second finger a person zooms.
       if (!inside || event.button !== 0 || !event.isPrimary) return;
       input.held = true;
@@ -239,7 +242,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
         // Until the page's code guards the change, a link loads a new document, so that the browser asks.
         if (unguarded() && event.target instanceof Element && event.target.closest("a[href]")) event.stopPropagation();
         // The page answers this click, also when the press began before it could.
-        if (event.target instanceof Element && event.target.closest(".nb-head button")) {
+        if (event.target instanceof Element && event.target.closest(".nb-head button, .nb-offers button, .nb-look button")) {
           down = null;
           releaseSoon();
         }

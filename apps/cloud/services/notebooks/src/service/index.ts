@@ -221,6 +221,7 @@ export const notebooksService = {
     getCurrentWithContent: notes.getCurrentWithContent,
     getWithContentByShortId: notes.getWithContentByShortId,
     resolveIdsToShortIds: notes.resolveIdsToShortIds,
+    getAbove: notes.getAbove,
     resolveShortIdsToNotebookShortIds: notes.resolveShortIdsToNotebookShortIds,
     getTree: notes.getTree,
     /** The sidebar's bounded view of the tree: opened levels as windows, and the filtered lists. */

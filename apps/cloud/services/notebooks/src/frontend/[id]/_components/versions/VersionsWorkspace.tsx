@@ -31,11 +31,14 @@ import { diffLines } from "diff";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { renderNotebookBook } from "@/lib/book-renderer";
+import type { NoteAbove, NoteCover } from "@/lib/note-appearance";
+import { coverImageHtml, noteLookHtml } from "@/lib/note-look-html";
 import type { NoteProperty } from "@/lib/note-properties";
 import { withSidebarFilter } from "@/lib/sidebar-filter";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { NoteSymbolGlyph } from "../look/NoteLook";
+import { noteAboveLink } from "../look/note-above";
 import { readErrorMessage } from "../settings/utils";
 import NotebookSidebarBody from "../sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "../sidebar/notebook-sidebar-state";
@@ -66,6 +69,8 @@ export type VersionsWorkspaceProps = {
   noteTitle: string;
   /** The note's symbol, in the head's sign. */
   noteIcon?: string | null;
+  noteCover?: NoteCover | null;
+  noteAbove?: NoteAbove | null;
   /** A saved comparison target, or the live note, when Changes is open. */
   initialComparison?: string;
   isLocked: boolean;
@@ -326,6 +331,19 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
         querySource: true,
         properties: props.properties,
       }).html,
+  );
+
+  // A version holds the text only: its symbol, its cover and its place in the notebook are the note's of today.
+  const lookHtml = createMemo(() =>
+    noteLookHtml(
+      { icon: props.noteIcon ?? null, cover: props.noteCover ?? null },
+      {
+        image: coverImageHtml(notebookId()),
+        above:
+          props.noteAbove &&
+          noteAboveLink(props.noteAbove, { notebookId: notebookId(), locale: locale(), presentationMode: props.ctx.presentationMode }),
+      },
+    ),
   );
 
   // ── Restore ──
@@ -621,7 +639,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                           fallback={<Empty illustration={<Illustration name="preview" />} text={t().emptyVersionDescription} />}
                         >
                           <Canvas label={selectedVersionMeta() ? formatDate(selectedVersionMeta()!.createdAt) : t().versionPreview}>
-                            <VersionContent html={selectedContentHtml()} />
+                            <VersionContent look={lookHtml()} html={selectedContentHtml()} />
                           </Canvas>
                         </Show>
                       )}
