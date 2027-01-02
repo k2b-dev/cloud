@@ -49,7 +49,7 @@ describe("Assistant frontend contracts", () => {
     expect(workspace).toContain("catalog.ready(query, search, locale())");
     // Autosave waits for both attachment pickers and command preparation to settle.
     expect(workspace).toContain("const composerBusy = () => composerPicking() > 0 || pendingCommandSaves() > 0;");
-    expect(workspace).toContain("if (composerSubmitting() || composerBusy()) return;");
+    expect(workspace).toContain("if (composerSubmitting() || composerBusy() || chat.ended()) return;");
     expect(workspace).toContain("track: trackComposerPicking");
     expect(workspace).toContain("commandFallback={insert().fallback}");
     expect(workspace).not.toContain("type / ...");
