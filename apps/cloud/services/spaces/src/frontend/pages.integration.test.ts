@@ -434,6 +434,17 @@ const measure = async (fixture: Fixture, admin: string) => {
           .transform(html);
         expect(tails.sort()).toEqual(["desktop", "phone"]);
       }
+      // The service accounts of a Space read themselves in the browser, so their section comes with one loading state.
+      if (target.name === "settings integrations") {
+        new HTMLRewriter()
+          .on('#service-accounts [data-k2-part="Loading"]', {
+            element() {
+              tails.push("service accounts");
+            },
+          })
+          .transform(html);
+        expect(tails).toEqual(["service accounts"]);
+      }
       loading[target.name] = html.split('data-k2-part="Loading"').length - 1 - tails.length;
       // A Space view's entries name their tags and people by ID: a whole tag or person object per entry is what made
       // the month 808 KB (#4487) and every board card 1.4 KB (#4690).
