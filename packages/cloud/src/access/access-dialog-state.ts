@@ -721,7 +721,6 @@ export function createAccessDialogState(
     isViewer,
     isYours,
     ownDisplay,
-    startLevel,
     addOwn,
     addCreated,
     /** The new accounts that the draft leaves without access. */
