@@ -637,15 +637,25 @@ names are presentation, never identity or authorization.
 | `object` | An object, such as a mailbox, or an application that signs in with it |
 | `code` | Code of an object or an application, also after that Code was deleted |
 
-A deleted account has none. The word is for reading. Never decide about access with it.
+A deleted account has none. The word is for reading. Never decide about access with it. The
+one exception is `isManagerEntry()`, which reads it for the rule of the last manager if an
+entry has no `serviceAccountFacts`.
 If your own query lists accounts, select `serviceAccountOwnerWordSql()` from
 `@k2b/cloud/server`; it expects `auth.service_accounts` as `sa`, or takes another alias. For an
 account that you already loaded, use `serviceAccountOwnerWord(account)` from
 `@k2b/cloud/services`. Both give the same word.
 
-`serviceAccountKind` is the older field. It goes with the next major version. Until then both
-are filled, and the components of Cloud read `serviceAccountKind` only if
-`serviceAccountOwner` is missing. An application that fills only the older field keeps its look.
+`serviceAccountKind` is the older field. It goes with the next major version. Until then
+return it beside the new one. The components of Cloud read it only if `serviceAccountOwner`
+is missing, so an application that fills only the older field keeps its look. There are
+three exceptions:
+
+- An account of a person with rights of its own has no older kind. Its entry has only
+  `serviceAccountOwner: "person"`.
+- A program with all rights of a person has `person` too. Only
+  `serviceAccountKind: "user_delegated"` beside it gives it the label "Personal" and its icon.
+- The limits for AI costs send and keep only the older field. See
+  [Usage and feedback](/en/docs/ai/usage-and-feedback).
 
 Missing principals have no `displayName`; audiences carry no stored name.
 Use `principalLabel(entry, locale)` from `@k2b/cloud/shared` or
@@ -1266,11 +1276,10 @@ that is missing. Return entries from `resolveDisplayNames()`, or select
 `grantAccess`. A form that keeps new grants as a draft builds the entry from the
 `display` argument of `grantAccess`, which carries what the picker showed. An entry
 with neither field, or with a value that the app's `@k2b/cloud` version does not
-know yet, shows a key icon and no label. Only `user_delegated` in the older field
-tells the program with all rights of a person from an account with rights of its own, so
-return both fields until the next major version. A form that renders its own rows for
-`PrincipalPicker` selections, such as the AI cost limit rules, keeps both fields
-from `onSelect` and uses the same icons and labels.
+know yet, shows a key icon and no label. When you need both fields is described in
+[Show names instead of IDs](#show-names-instead-of-ids). A form that renders its own rows
+for `PrincipalPicker` selections keeps both fields from `onSelect` and uses the same icons
+and labels.
 
 On narrow screens the name and the label stay on one line. When both do not
 fit, each gets an equal share and the shorter one stays whole.

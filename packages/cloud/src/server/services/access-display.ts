@@ -117,12 +117,12 @@ export const resolveDisplayNames = async <
         owner_name: string | null;
       }[]
     >`
-      SELECT account.id, account.name, account.kind, account.title, account.handle, account.status,
-        ${serviceAccountOwnerWordSql(sql`account`)} AS owner_word,
+      SELECT sa.id, sa.name, sa.kind, sa.title, sa.handle, sa.status,
+        ${serviceAccountOwnerWordSql()} AS owner_word,
         COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS owner_name
-      FROM auth.service_accounts account
-      LEFT JOIN auth.users owner ON owner.id = account.owned_by_user_id
-      WHERE account.id = ANY(${toPgUuidArray(serviceAccountIds)}::uuid[])
+      FROM auth.service_accounts sa
+      LEFT JOIN auth.users owner ON owner.id = sa.owned_by_user_id
+      WHERE sa.id = ANY(${toPgUuidArray(serviceAccountIds)}::uuid[])
     `;
     for (const serviceAccount of serviceAccounts) {
       serviceAccountsById.set(serviceAccount.id, serviceAccount);

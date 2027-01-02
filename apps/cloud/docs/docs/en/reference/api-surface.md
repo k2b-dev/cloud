@@ -318,6 +318,10 @@ moved, keep `kind` for the checks that this documentation describes.
 [An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 `@k2b/cloud/contracts` exports `ServiceAccountOwnerSchema`,
 `ServiceAccountAccessSchema` and `ServiceAccountManagerSchema` with their types.
+For the one word that a list shows, it exports `ServiceAccountOwnerWordSchema` with the type
+`ServiceAccountOwnerWord`. `serviceAccountOwnerWord` from `@k2b/cloud/services` computes the
+word from a loaded account, and `serviceAccountOwnerWordSql` from `@k2b/cloud/server` in a
+query. See [Show names instead of IDs](/en/docs/identity/authorization#show-names-instead-of-ids).
 
 `readAccountCategoryPolicy` supplies server-side presentation settings;
 `isAccountCategoryAllowed` and the per-account `isAccountAllowed` are for
