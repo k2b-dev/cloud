@@ -255,7 +255,7 @@ const numbers = (seed: number) => () => {
   seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
   return seed / 2_147_483_648;
 };
-test("random writing around tags never leaves the caret in a tag, and undo leads back to the beginning", async () => {
+test("after random writing around tags the editor shows the text of the note, and undo leads back to the beginning", async () => {
   const doc = "Water #garden and #größe today\n\n| A | B |\n| --- | --- |\n| #garden | x |\n\nEnd #house/garden";
   for (const seed of [1, 7, 42]) {
     await using opened = await open(doc);
