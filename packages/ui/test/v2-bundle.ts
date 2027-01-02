@@ -1,8 +1,8 @@
 import { basename, resolve } from "node:path";
 import { ownerlessGuard } from "./ownerless-guard";
 
-/** Compile a hydratable fixture with Solid's strict development checks in the browser. */
-const buildEntry = async (entry: string, mode: "ssr" | "dom" | "modules") => {
+/** Compile a hydratable fixture, with Solid's strict development checks in the browser unless it is built as it ships. */
+const buildEntry = async (entry: string, mode: "ssr" | "dom" | "modules" | "shipped") => {
   const generate = mode === "ssr" ? "ssr" : "dom";
   const { transformAsync } = await import("@babel/core");
   const typescript = (await import("@babel/preset-typescript")).default;
@@ -10,9 +10,10 @@ const buildEntry = async (entry: string, mode: "ssr" | "dom" | "modules") => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, entry)],
     target: generate === "ssr" ? "bun" : "browser",
-    format: mode === "dom" ? "iife" : "esm",
+    format: mode === "dom" || mode === "shipped" ? "iife" : "esm",
+    ...(mode === "shipped" && { minify: true, define: { "process.env.NODE_ENV": '"production"' } }),
     ...(mode === "modules" && { splitting: true, metafile: true, naming: { entry: "[name].js", chunk: "[name]-[hash].js" } }),
-    conditions: generate === "ssr" ? [] : ["browser", "development"],
+    conditions: generate === "ssr" ? [] : mode === "shipped" ? ["browser"] : ["browser", "development"],
     plugins: [
       {
         name: "v2-entry",
@@ -41,6 +42,9 @@ export const bundleV2Entry = async (entry: string, generate: "ssr" | "dom"): Pro
   // the browser's bundle fails its test on a computation without an owner
   return generate === "dom" ? ownerlessGuard + (await build.outputs[0]!.text()) : build.outputs[0]!.text();
 };
+
+/** One browser script as an application ships it, for a fixture that measures time. `entry` may be the path of another checkout's. */
+export const shippedV2Entry = async (entry: string): Promise<string> => (await buildEntry(entry, "shipped")).outputs[0]!.text();
 
 /** Keep dynamic imports separate so a test can delay or refuse the real request for one control. */
 export const splitV2Entry = async (entry: string) => {

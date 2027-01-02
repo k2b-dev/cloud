@@ -5579,6 +5579,53 @@
 .k2-ui .k2-acts[data-form="words"] > .k2-act[data-live]:not([data-state]) {
   color: var(--k2-act-ink);
 }
+/* Words stand in their cell without a box around them, and one that only waits for a press (`data-plain`) draws its symbol
+   and its text without elements: Safari takes as long for each element that comes into a scrolling table, whatever it is
+   (#7612). The rules above for words in a box (`k2-acts`) are for applications that still use Cloud 0.103.0. */
+.k2-ui .k2-table td[data-actions="words"] > .k2-act {
+  --k2-act-half: calc((100% - 1px) / 2);
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 1px;
+  width: calc(100% - 1px);
+  height: 100%;
+  justify-content: flex-start;
+  padding-inline: 11px 12px;
+}
+/* two words meet on a whole pixel, and the line between them belongs to the second one, as in a box */
+@supports (width: round(1%, 1px)) {
+  .k2-ui .k2-table td[data-actions="words"] > .k2-act {
+    --k2-act-half: round(calc((100% - 1px) / 2), 1px);
+  }
+}
+.k2-ui .k2-table td[data-actions="words"] > .k2-act[data-half="first"] {
+  width: var(--k2-act-half);
+}
+.k2-ui .k2-table td[data-actions="words"] > .k2-act[data-half="second"] {
+  inset-inline-start: calc(1px + var(--k2-act-half));
+  width: calc(100% - 1px - var(--k2-act-half));
+  border-inline-start: 1px solid var(--k2-table-line);
+}
+.k2-ui .k2-table td[data-actions="words"] > .k2-act[data-live]:not([data-state]) {
+  color: var(--k2-act-ink);
+}
+.k2-ui .k2-act[data-plain] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-act[data-plain]::before {
+  display: inline-block;
+  width: 16px;
+  margin-inline-end: 8px;
+  vertical-align: top;
+  font-family: "tabler-icons";
+  font-size: 16px;
+  text-align: center;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
 .k2-ui .k2-act[data-state="done"] > .k2-act-word {
   color: var(--k2-text);
 }
@@ -5623,24 +5670,33 @@
   padding-inline: 1px 0 !important;
   vertical-align: top !important;
 }
-.k2-ui .k2-table td[data-row-menu] > .k2-btn {
+.k2-ui .k2-dots {
+  box-sizing: border-box;
   display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  min-width: 0;
   height: 100%;
-  min-height: 0;
-  padding: 0;
   margin: 0;
   border: 0;
-  border-radius: 0;
+  padding: 0;
   background: transparent;
   color: var(--k2-subtle);
 }
 /* its focus ring lies around it, over the cells beside and below */
-.k2-ui .k2-table td[data-row-menu] > .k2-btn:focus-visible {
+.k2-ui .k2-dots:focus-visible {
   position: relative;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
 }
-.k2-ui .k2-table tr[data-menu-open] > td[data-row-menu] > .k2-btn,
+@media (forced-colors: active) {
+  .k2-ui .k2-dots:focus-visible {
+    box-shadow: none;
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}
+.k2-ui .k2-table tr[data-menu-open] > td > .k2-dots,
 .k2-ui .k2-act:focus-visible {
   background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 14%, transparent);
   color: var(--k2-text);
@@ -5650,18 +5706,21 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:hover,
-  .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover {
+  .k2-ui .k2-table td:not([data-resting]) > .k2-act[data-live]:hover,
+  .k2-ui .k2-dots:hover {
     background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 14%, transparent);
   }
-  .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:not([data-state="failed"], :active):hover {
+  .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:not([data-state="failed"], :active):hover,
+  .k2-ui .k2-table td:not([data-resting]) > .k2-act[data-live]:not([data-state="failed"], :active):hover {
     color: var(--k2-act-ink);
   }
-  .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover {
+  .k2-ui .k2-dots:hover {
     color: var(--k2-text);
   }
 }
 .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:active,
-.k2-ui .k2-table td[data-row-menu] > .k2-btn:active {
+.k2-ui .k2-table td:not([data-resting]) > .k2-act[data-live]:active,
+.k2-ui .k2-dots:active {
   background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 24%, transparent);
   color: var(--k2-act-pressed);
 }
@@ -26782,6 +26841,7 @@
   /* Controls do not print: buttons and menus, fields, the way back, tabs, chips that only act, and the filter bar's
      deeds (its filters stay, they say what the column shows); the head's title stays */
   html[data-k2-print] .k2-ui [data-print-region] .k2-btn,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-dots,
   html[data-k2-print] .k2-ui [data-print-region] .k2-pane-back,
   html[data-k2-print] .k2-ui [data-print-region] .k2-tabs-nav,
   html[data-k2-print] .k2-ui [data-print-region] .k2-chip[type="button"][data-kind="control"],

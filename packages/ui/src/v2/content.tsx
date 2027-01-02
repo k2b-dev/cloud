@@ -4184,77 +4184,83 @@ export function Table<T>(incoming: TableProps<T>) {
                                 </td>
                               </Show>
                               <For each={columns()}>
-                                {(column, columnIndex) => (
-                                  <td
-                                    data-align={column.align}
-                                    data-edit-column={hasEditor(column) ? column.id : undefined}
-                                    data-drop={!layout() && column.drop ? "" : undefined}
-                                    data-from={personal.from(column)}
-                                    data-below={personal.below(column)}
-                                    data-sticky={firstSticky(columnIndex())}
-                                    data-actions={holdsActions(column) ? "" : undefined}
-                                    data-tree-cell={inTree && columnIndex() === lead() ? "" : undefined}
-                                    data-expand-cell={unfolds() && columnIndex() === lead() ? "" : undefined}
-                                    style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
-                                  >
-                                    <Show when={unfolds() && columnIndex() === lead()}>
-                                      <DetailChevron
-                                        rowKey={rowKey}
-                                        open={unfolded()}
-                                        controls={detailId}
-                                        name={nameId()}
-                                        words={t().rowDetails}
-                                        onToggle={() => toggleDetail(rowKey)}
-                                      />
-                                    </Show>
-                                    <Show when={inTree && columnIndex() === lead() ? at() : undefined}>
-                                      {(at) => (
-                                        // the arrow folds the row open and shut; Right and Left on the row do the same
-                                        <span
-                                          class="k2-tree-chev"
-                                          aria-hidden="true"
-                                          data-branch={at().branch ? "" : undefined}
-                                          data-expanded={at().expanded ? "" : undefined}
-                                          data-loading={busy().includes(rowKey) ? "" : undefined}
-                                          data-failed={failed().includes(rowKey) && !busy().includes(rowKey) ? "" : undefined}
-                                          onClick={(event) => {
-                                            if (!at().branch) return;
-                                            event.stopPropagation();
-                                            toggleOpen(rowKey, rowLabel(event.currentTarget.closest("tr")));
-                                          }}
-                                        >
-                                          <Show when={at().branch}>
-                                            <Icon name="chevron-right" />
-                                            <Icon name="loader-2" />
-                                            <Icon name="alert-circle" />
-                                          </Show>
-                                        </span>
-                                      )}
-                                    </Show>
-                                    {holdsActions(column) ? (
-                                      <ActionCell column={column} row={current} />
-                                    ) : (
-                                      <>
-                                        {cell(
-                                          column,
-                                          () => rowCells()()[columnIndex()]!,
-                                          () => (columnIndex() === lead() ? target() : undefined),
-                                          current,
-                                          inTree,
-                                          () => (columnIndex() === lead() && unfolds() ? nameId() : undefined),
+                                {(column, columnIndex) => {
+                                  let actionsIn: HTMLTableCellElement | undefined;
+                                  return (
+                                    <td
+                                      ref={(element) => {
+                                        if (holdsActions(column)) actionsIn = element;
+                                      }}
+                                      data-align={column.align}
+                                      data-edit-column={hasEditor(column) ? column.id : undefined}
+                                      data-drop={!layout() && column.drop ? "" : undefined}
+                                      data-from={personal.from(column)}
+                                      data-below={personal.below(column)}
+                                      data-sticky={firstSticky(columnIndex())}
+                                      data-actions={holdsActions(column) ? (column.actions.words ? "words" : "symbols") : undefined}
+                                      data-tree-cell={inTree && columnIndex() === lead() ? "" : undefined}
+                                      data-expand-cell={unfolds() && columnIndex() === lead() ? "" : undefined}
+                                      style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
+                                    >
+                                      <Show when={unfolds() && columnIndex() === lead()}>
+                                        <DetailChevron
+                                          rowKey={rowKey}
+                                          open={unfolded()}
+                                          controls={detailId}
+                                          name={nameId()}
+                                          words={t().rowDetails}
+                                          onToggle={() => toggleDetail(rowKey)}
+                                        />
+                                      </Show>
+                                      <Show when={inTree && columnIndex() === lead() ? at() : undefined}>
+                                        {(at) => (
+                                          // the arrow folds the row open and shut; Right and Left on the row do the same
+                                          <span
+                                            class="k2-tree-chev"
+                                            aria-hidden="true"
+                                            data-branch={at().branch ? "" : undefined}
+                                            data-expanded={at().expanded ? "" : undefined}
+                                            data-loading={busy().includes(rowKey) ? "" : undefined}
+                                            data-failed={failed().includes(rowKey) && !busy().includes(rowKey) ? "" : undefined}
+                                            onClick={(event) => {
+                                              if (!at().branch) return;
+                                              event.stopPropagation();
+                                              toggleOpen(rowKey, rowLabel(event.currentTarget.closest("tr")));
+                                            }}
+                                          >
+                                            <Show when={at().branch}>
+                                              <Icon name="chevron-right" />
+                                              <Icon name="loader-2" />
+                                              <Icon name="alert-circle" />
+                                            </Show>
+                                          </span>
                                         )}
-                                        <Show when={hasEditor(column) || (columnIndex() === lead() && editing.hasAction(current()))}>
-                                          <editing.CellAction
-                                            row={current()}
-                                            rowId={rowKey}
-                                            column={column}
-                                            first={columnIndex() === lead()}
-                                          />
-                                        </Show>
-                                      </>
-                                    )}
-                                  </td>
-                                )}
+                                      </Show>
+                                      {holdsActions(column) ? (
+                                        <ActionCell column={column} row={current} cell={() => actionsIn} />
+                                      ) : (
+                                        <>
+                                          {cell(
+                                            column,
+                                            () => rowCells()()[columnIndex()]!,
+                                            () => (columnIndex() === lead() ? target() : undefined),
+                                            current,
+                                            inTree,
+                                            () => (columnIndex() === lead() && unfolds() ? nameId() : undefined),
+                                          )}
+                                          <Show when={hasEditor(column) || (columnIndex() === lead() && editing.hasAction(current()))}>
+                                            <editing.CellAction
+                                              row={current()}
+                                              rowId={rowKey}
+                                              column={column}
+                                              first={columnIndex() === lead()}
+                                            />
+                                          </Show>
+                                        </>
+                                      )}
+                                    </td>
+                                  );
+                                }}
                               </For>
                               <Show when={actions().length > 0}>
                                 <td data-row-action="">
@@ -4272,7 +4278,7 @@ export function Table<T>(incoming: TableProps<T>) {
                               <Show when={props.menu}>
                                 <td data-row-menu="">
                                   <Show when={deeds()}>
-                                    <RowDeedsButton />
+                                    <RowDeedsButton cell />
                                   </Show>
                                 </td>
                               </Show>

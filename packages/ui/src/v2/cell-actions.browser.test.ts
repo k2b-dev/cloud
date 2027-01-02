@@ -304,13 +304,20 @@ const weak = (page: Page, theme: "light" | "dark", within = "") =>
         known.set(layers.join(), value);
         return value;
       };
-      const inks = [...document.querySelectorAll<HTMLElement>(`${within} .k2-act > *, ${within} td[data-row-menu] > .k2-btn > *`)];
+      const inks = [
+        ...document.querySelectorAll<HTMLElement>(
+          `${within} .k2-act > *, ${within} .k2-act[data-plain], ${within} td[data-row-menu] > .k2-dots > *`,
+        ),
+      ];
       const found: string[] = [];
       for (const [colour, own] of colours) {
         document.body.style.setProperty("--k2-app", colour);
         document.body.style.setProperty("--k2-app-ink", own);
         for (const ink of inks) {
-          const ground = light(getComputedStyle(ink.closest("td")!).backgroundColor, getComputedStyle(ink.parentElement!).backgroundColor);
+          const ground = light(
+            getComputedStyle(ink.closest("td")!).backgroundColor,
+            getComputedStyle(ink.closest("button, a")!).backgroundColor,
+          );
           const [high, low] = [light(getComputedStyle(ink).color), ground].sort((a, b) => b - a);
           const ratio = (high! + 0.05) / (low! + 0.05);
           if (ratio < 4.5) found.push(`${colour} ${ink.closest("[aria-label]")?.getAttribute("aria-label")} ${ratio.toFixed(2)}`);

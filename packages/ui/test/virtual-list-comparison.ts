@@ -72,8 +72,8 @@ export const stepTimes = (times: readonly number[]): Record<Kind, number> => ({
 
 const proper = (time: number | undefined) => time !== undefined && Number.isFinite(time) && time > 0;
 
-/** Passes when the median of current to reference stays within the allowed ratio. Whatever is no proper comparison fails. */
-export const compare = (pairs: readonly Pair[]): Comparison => {
+/** Passes when the median of current to reference stays within `allowed`. Whatever is no proper comparison fails. */
+export const compare = (pairs: readonly Pair[], allowed = allowedRatio): Comparison => {
   const ratios = pairs.map((pair) => (pair.current ?? Number.NaN) / (pair.reference ?? Number.NaN));
   const sorted = ratios.toSorted((a, b) => a - b);
   const middle = sorted.length / 2;
@@ -81,7 +81,7 @@ export const compare = (pairs: readonly Pair[]): Comparison => {
   if (pairs.length < leastPairs) return { passed: false, ratios, median, problem: `${pairs.length} of at least ${leastPairs} pairs` };
   if (!pairs.every((pair) => proper(pair.current) && proper(pair.reference)))
     return { passed: false, ratios, median, problem: "a pair without a proper time" };
-  return { passed: median <= allowedRatio, ratios, median };
+  return { passed: median <= allowed, ratios, median };
 };
 
 /** One built state: the checkout it was built from, its styles and its script. */
@@ -143,7 +143,8 @@ const medianTime = (pairs: readonly Pair[], side: Side) => {
   const times = pairs.map((pair) => pair[side] ?? Number.NaN).toSorted((a, b) => a - b);
   return times.length ? `${times[Math.floor(times.length / 2)]!.toFixed(2)} ms` : "–";
 };
-const change = (ratio: number) => (Number.isFinite(ratio) ? `${ratio < 1 ? "−" : "+"}${Math.abs((ratio - 1) * 100).toFixed(1)} %` : "–");
+export const change = (ratio: number) =>
+  Number.isFinite(ratio) ? `${ratio < 1 ? "−" : "+"}${Math.abs((ratio - 1) * 100).toFixed(1)} %` : "–";
 
 export type Result = { name: string; measured: Measured };
 

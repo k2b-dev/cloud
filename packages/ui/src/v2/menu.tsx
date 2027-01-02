@@ -1447,16 +1447,20 @@ export const AreaMenu = (props: {
   );
 };
 
-/** The "…" of a row whose menu `RowsMenu` holds: the pointer's only, as a tree place's (no Tab stop, unseen by readers). */
-export const RowDeedsButton = () => {
+/**
+ * The "…" of a row whose menu `RowsMenu` holds: the pointer's only, as a tree place's (no Tab stop, unseen by readers).
+ * In a table's `cell` it has a class of its own: as a `k2-btn` every one in the page would be styled again with each row
+ * that comes or goes, since rules about other buttons ask with `:has()` what stands on the page (#7612).
+ */
+export const RowDeedsButton = (props: { cell?: boolean }) => {
   const t = useOverlayMessages();
   return (
     <button
       type="button"
-      class="k2-btn"
+      class={props.cell ? "k2-dots" : "k2-btn"}
       data-k2-part="Button"
-      data-variant="ghost"
-      data-icon-only=""
+      data-variant={props.cell ? undefined : "ghost"}
+      data-icon-only={props.cell ? undefined : ""}
       data-row-deeds=""
       data-k2-tip={tipText(t().moreActions)}
       tabindex={-1}

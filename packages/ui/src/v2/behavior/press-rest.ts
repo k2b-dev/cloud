@@ -39,7 +39,7 @@ type Held = Seen & { cell: Element | null };
 const signOf = (part: Element | null) => (part?.hasAttribute("aria-pressed") ? "switch" : (part?.getAttribute("aria-label") ?? ""));
 const isSwitch = (part: Element) => part.hasAttribute("aria-pressed");
 /** The room that rests with a part: words share their cell one after the other, a symbol keeps its own place. */
-const roomOf = (part: Element) => (part.closest("[data-form=words]") ? (part.closest(CELL) ?? part) : part).getBoundingClientRect();
+const roomOf = (part: Element) => (part.closest("td[data-actions=words]") ? (part.closest(CELL) ?? part) : part).getBoundingClientRect();
 
 const partOf = (target: EventTarget | null) => (target instanceof Element ? target.closest(PART) : null);
 const within = ({ left, right, top, bottom }: DOMRect, x: number, y: number) => x >= left && x < right && y >= top && y < bottom;
