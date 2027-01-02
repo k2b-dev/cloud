@@ -140,7 +140,10 @@ if (process.env.NOTEBOOKS_CLI_CHILD !== "1") {
       await sql`DELETE FROM notebooks.notebooks WHERE created_by = ${user.id}::uuid`;
       await sql`DELETE FROM auth.access WHERE user_id = ${user.id}::uuid`;
       await sql`DELETE FROM auth.users WHERE id = ${user.id}::uuid`;
-      for (const other of others) await sql`DELETE FROM auth.users WHERE id = ${other.user.id}::uuid`;
+      for (const other of others) {
+        await sql`DELETE FROM auth.access WHERE user_id = ${other.user.id}::uuid`;
+        await sql`DELETE FROM auth.users WHERE id = ${other.user.id}::uuid`;
+      }
       await rm(home, { recursive: true, force: true });
       await sync.drain();
       unbindProcessSync();
@@ -410,7 +413,10 @@ for f in $(find . -name '*.md'); do cld notebooks write ~/docs-mirror/\${f#./} -
         cldJson<{ note: { id: string } }>(["notebooks", "write", `${book.id}:${path}`, "--content", `# ${path.split("/").at(-1)}\n`]);
       const parent = (await write("Inventur")).note.id;
       const child = (await write("Inventur/Halle")).note.id;
-      await cldJson(["notebooks", "access", "grant", book.id, "--user", readerId, "--permission", "read"]);
+      const [access] = await sql<{ id: string }[]>`
+        INSERT INTO auth.access (user_id, permission) VALUES (${readerId}::uuid, 'read') RETURNING id`;
+      await sql`INSERT INTO notebooks.notebook_access (notebook_id, access_id)
+        SELECT id, ${access!.id}::uuid FROM notebooks.notebooks WHERE short_id = ${book.id}`;
       type Trash = { data: Array<{ id: string; title: string; subnotes: number; deletedBy: string | null }>; notes: number };
       const trash = () => cldJson<Trash>(["notebooks", "trash", "list", book.id]);
       const titles = async () => {

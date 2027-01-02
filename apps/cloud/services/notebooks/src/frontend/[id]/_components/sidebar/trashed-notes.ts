@@ -22,8 +22,20 @@ type Notice =
       movedToTop: boolean;
     };
 
+/** A browser may refuse the session storage. Then only the message on the next page is missing. */
+const storedNotice = (change?: string | null): string | null => {
+  try {
+    const stored = sessionStorage.getItem(NOTICE_KEY);
+    if (change) sessionStorage.setItem(NOTICE_KEY, change);
+    else if (change === null) sessionStorage.removeItem(NOTICE_KEY);
+    return stored;
+  } catch {
+    return null;
+  }
+};
+
 /** This page deleted the note it shows and is on its way to another one. */
-export const leavesForTrash = (): boolean => sessionStorage.getItem(NOTICE_KEY) !== null;
+export const leavesForTrash = (): boolean => storedNotice() !== null;
 
 /** Puts a deleted note back. Throws with the reason when the server refuses. */
 export const restoreTrashedNote = async (params: { notebookId: string; noteId: string; failed: string }): Promise<RestoredNote> => {
@@ -52,15 +64,16 @@ export function useTrashedNotes(
   const report = (error: unknown, fallback: string) =>
     toast(error instanceof Error && error.message ? error.message : fallback, { status: "bad" });
 
-  const remember = (notice: Notice) => sessionStorage.setItem(NOTICE_KEY, JSON.stringify(notice));
+  const remember = (notice: Notice) => {
+    storedNotice(JSON.stringify(notice));
+  };
   const say = (notice: Notice) => {
     if (notice.kind === "trashed") toast(t().noteTrashed(notice), { undo: () => void undo(notice) });
     else toast(notice.movedToTop ? t().noteRestoredToTop(notice) : t().noteRestored(notice), { status: "ok" });
   };
   const showNotice = () => {
-    const stored = sessionStorage.getItem(NOTICE_KEY);
+    const stored = storedNotice(null);
     if (!stored) return;
-    sessionStorage.removeItem(NOTICE_KEY);
     const notice = JSON.parse(stored) as Notice;
     if (notice.notebookId === notebookId) say(notice);
   };

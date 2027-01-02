@@ -93,7 +93,8 @@ const open = async (view: View, options: { address?: string; sample?: string; ru
   const errors = pageErrors(tab);
   // what the server holds
   let trash = trashedSample(sample);
-  const tree = sampleNotes();
+  const all = sampleNotes();
+  let tree = all;
   const calls: string[] = [];
   const pages: string[] = [];
   let refuse = false;
@@ -118,7 +119,8 @@ const open = async (view: View, options: { address?: string; sample?: string; ru
     if (api && method !== "GET" && refuse) return route.fulfill({ status: 500, json: { message: "Der Server antwortet nicht." } });
     const restored = api?.match(/^trash\/(\w+)\/restore$/)?.[1];
     if (restored) {
-      const title = trash.find((entry) => entry.id === restored)?.title ?? tree.find((note) => note.shortId === restored)?.title;
+      const title = trash.find((entry) => entry.id === restored)?.title ?? all.find((note) => note.shortId === restored)?.title;
+      tree = all;
       trash = trash.filter((entry) => entry.id !== restored);
       return route.fulfill({ json: { id: restored, title, notes: 1, movedToTop: restored === "T00002" } });
     }
@@ -128,7 +130,10 @@ const open = async (view: View, options: { address?: string; sample?: string; ru
       return route.fulfill({ json: { message: "gone" } });
     }
     const deleted = api?.match(/^notes\/(\w+)$/)?.[1];
-    if (deleted && method === "DELETE") return route.fulfill({ json: { message: "trashed", notes: 3 } });
+    if (deleted && method === "DELETE") {
+      tree = all.filter((note) => note.shortId !== deleted);
+      return route.fulfill({ json: { message: "trashed", notes: 3 } });
+    }
     if (api === "trash")
       return route.fulfill({
         json: {
@@ -138,19 +143,19 @@ const open = async (view: View, options: { address?: string; sample?: string; ru
         },
       });
     if (api === "workspace-state") {
-      const { notebook, favoriteNoteIds, tags, pageTemplates, sidebarTree } = notesContext(tree);
+      const { notebook, favoriteNoteIds, tags, pageTemplates } = notesContext(tree);
       return route.fulfill({
         json: {
           notebook: { ...notebook, noteDeletePermission: options.rule ?? "write" },
           favoriteNoteIds,
           tags,
           pageTemplates,
-          sidebarTree,
           attachmentCount: 12,
-          trashCount: notes(),
+          trashCount: notes() + (tree === all ? 0 : 3),
         },
       });
     }
+    if (api === "tree/levels") return route.fulfill({ json: notesContext(tree).sidebarTree });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
     if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
@@ -285,10 +290,13 @@ describe("the trash of a notebook", () => {
       await tab.getByRole("button", { name: "Aktionen für Onboarding Lager" }).click();
       await tab.getByRole("menuitem", { name: "Löschen", exact: true }).click();
       await tab.getByText("„Onboarding Lager“ und 2 Unternotizen liegen im Papierkorb.").waitFor();
+      await tab.locator('[data-k2b-nav-tree-id="N00002"]').waitFor({ state: "detached" });
+      await settled(tab);
       await shoot(tab, "undo-1440");
       expect(calls).toEqual(["DELETE notes/N00002"]);
       await tab.getByRole("button", { name: "Rückgängig" }).click();
       await tab.getByText("„Onboarding Lager“ liegt wieder am alten Platz.").waitFor();
+      await tab.locator('[data-k2b-nav-tree-id="N00002"]').waitFor();
       expect(calls).toEqual(["DELETE notes/N00002", "POST trash/N00002/restore"]);
       expect(errors).toEqual([]);
     } finally {

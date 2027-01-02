@@ -23,6 +23,8 @@ import {
 } from "../detail/events";
 
 const refreshCurrentPath = mock(async () => "refreshed" as const);
+/** The shown note as the server answers for it now: 404 once it is in the trash. */
+const noteGet = mock(async () => Response.json({}));
 const load = async () => {
   const dom = createDomTestHarness();
   try {
@@ -37,7 +39,11 @@ const load = async () => {
           "route-state": { $get: routeGet },
           // The next note asks for its document ahead; the providers of these tests need none.
           notes: {
-            ":noteId": { "table-action": { $post: tablePost }, document: { $get: async () => new Response(null, { status: 503 }) } },
+            ":noteId": {
+              $get: noteGet,
+              "table-action": { $post: tablePost },
+              document: { $get: async () => new Response(null, { status: 503 }) },
+            },
           },
         },
         notes: {
@@ -403,7 +409,7 @@ const tableCell = (editor: Awaited<ReturnType<typeof mountNoteEditor>>, row = 1,
 const reasons = [
   ["SESSION_EXPIRED", "Session expired"],
   ["LOGIN_REQUIRED", "Session expired"],
-  ["NOTE_NOT_FOUND", "Note not found"],
+  ["NOTE_NOT_FOUND", "This note is in the trash or was deleted"],
   ["ACCESS_REVOKED", "Access changed"],
   ["ACCESS_DENIED", "Access changed"],
   ["NOTE_LOCKED", "Note locked"],
@@ -906,6 +912,29 @@ describe("sync ended editor recovery", () => {
       savedTexts.clear();
       reload.mockRestore();
     }
+  });
+
+  test("before the first edit, a note that went to the trash with the note above it reopens", async () => {
+    using _editor = await mountNoteEditor({ pending: false });
+    const event = async (scopes: string[]) => {
+      const coverages: Promise<void>[] = [];
+      window.dispatchEvent(
+        new CustomEvent("notebooks.workspace.event", {
+          detail: {
+            cursor: null,
+            event: { v: 1, type: "workspace.invalidated", notebookId: "Book01", reason: "bulk", scopes },
+            cover: (read: Promise<void>) => coverages.push(read),
+          },
+        }),
+      );
+      await Promise.all(coverages);
+    };
+    // Another note was deleted: this one stays open.
+    await event(["tree", "permissions"]);
+    expect(refreshCurrentPath).not.toHaveBeenCalled();
+    noteGet.mockImplementationOnce(async () => new Response(null, { status: 404 }));
+    await event(["tree", "permissions"]);
+    expect(refreshCurrentPath).toHaveBeenCalledTimes(1);
   });
 
   test("Undo takes back the edits made before the live note arrived as one step", async () => {
