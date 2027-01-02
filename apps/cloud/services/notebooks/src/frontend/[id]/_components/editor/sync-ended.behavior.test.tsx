@@ -430,6 +430,13 @@ const reasons = [
   ["BACKPRESSURE", "Connection closed"],
 ] as const;
 
+/** The bar says the save state and then the reason (`reasons` holds it in English), or nothing more when there is none. */
+const expectStopped = (bar: Element, state: string, reason: string | null, locale = "en") => {
+  const label = bar.querySelector(".k2b-toolbar__label")?.textContent;
+  if (reason === null) expect(label).toBe(state);
+  else expect(label).toStartWith(`${state}. ${locale === "en" ? reason : ""}`);
+};
+
 describe("sync ended editor recovery", () => {
   if (isServer) {
     test.skip("runs with browser export conditions", () => {});
@@ -1429,14 +1436,14 @@ describe("sync ended editor recovery", () => {
 
   test.each(reasons)("%s says since when nothing is saved", (code, title) => {
     for (const [locale, pending, expected] of [
-      ["en", true, `Changes not saved · last saved 21:58. ${title}`],
-      ["en", false, `All changes saved · last saved 21:58. ${title}`],
-      ["de", true, "Nicht gespeichert · zuletzt gespeichert 21:58. "],
-      ["de", false, "Alles gespeichert · zuletzt gespeichert 21:58. "],
+      ["en", true, "Changes not saved · last saved 21:58"],
+      ["en", false, "All changes saved · last saved 21:58"],
+      ["de", true, "Nicht gespeichert · zuletzt gespeichert 21:58"],
+      ["de", false, "Alles gespeichert · zuletzt gespeichert 21:58"],
     ] as const) {
       using editor = mount({ locale, pending, lastSavedAt: "2026-11-30T21:58:00Z" });
       editor.end(code);
-      expect(editor.bar().querySelector(".k2b-toolbar__label")?.textContent).toStartWith(expected);
+      expectStopped(editor.bar(), expected, title, locale);
     }
   });
 
@@ -1448,7 +1455,7 @@ describe("sync ended editor recovery", () => {
     expect(editor.mirror.editorView()!.state.readOnly).toBe(true);
     expect(editor.dom.root.querySelector(".cm-content")?.getAttribute("contenteditable")).toBe("false");
     expect(editor.mirror.editorView()!.state.doc.toString()).toBe(markdown);
-    expect(editor.bar().textContent).toContain(title ? `Changes not saved. ${title}` : "Changes not saved");
+    expectStopped(editor.bar(), "Changes not saved", title);
     expect(editor.bar().querySelector(".k2b-toolbar")?.getAttribute("data-tone")).toBe("danger");
     const originalBar = editor.bar();
     const originalEnd = editor.sync.ended();
@@ -1492,7 +1499,7 @@ describe("sync ended editor recovery", () => {
   test.each(reasons)("%s uses the same model with all changes saved", async (code, title) => {
     using editor = mount({ pending: false });
     editor.end(code);
-    expect(editor.bar().textContent).toContain(title ? `All changes saved. ${title}` : "All changes saved");
+    expectStopped(editor.bar(), "All changes saved", title);
     expect(editor.mirror.editorView()!.state.readOnly).toBe(true);
     expect(refreshCurrentPath).not.toHaveBeenCalled();
     expect(editor.bar().querySelector(".k2b-toolbar")?.getAttribute("data-tone")).toBe("danger");
