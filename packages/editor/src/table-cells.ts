@@ -1,6 +1,6 @@
 /**
  * The shared table grid replaces a table's source with drawn cells and one input field. These extensions keep the editor's
- * caret and its one completion popup working there; `slashMenu` installs both.
+ * caret and its popups working there; `slashMenu` installs both.
  */
 import {
   acceptCompletion,
@@ -18,6 +18,7 @@ import { type EditorView, getTooltip, repositionTooltips, showTooltip, ViewPlugi
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { tableHost, tablesIn } from "@k2b/ui/text-editor";
 import { gridLine, rowCount, type Table } from "@k2b/ui/text-editor/model";
+import { slashKey } from "./slash-popup";
 
 /** The shared grid and the Markdown presentation use the same document parse. */
 export const tablesOf = tablesIn;
@@ -89,7 +90,8 @@ export const tableCellCompletions: Extension = ViewPlugin.define((view) => {
     if (event.key === "Tab" && view.state.facet(tableHost)?.tabMovesFocus?.()) return;
     let handled = false;
     const open = completionStatus(view.state) === "active";
-    if ((event.ctrlKey || event.metaKey) && event.code === "Space") handled = startCompletion(view);
+    if (slashKey(view, event)) handled = true;
+    else if ((event.ctrlKey || event.metaKey) && event.code === "Space") handled = startCompletion(view);
     else if (event.key === "Escape" && open) handled = closeCompletion(view);
     else if (open && (event.key === "ArrowDown" || event.key === "ArrowUp"))
       handled = moveCompletionSelection(event.key === "ArrowDown")(view);

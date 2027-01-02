@@ -43,12 +43,10 @@ describe("Notebooks internationalization", () => {
 
   test("localizes slash-command help by stable command name", () => {
     const { t } = slashCommandMessages.resolve(["de-CH"]);
-    expect(t.label({ name: "file", fallback: "Reference file" })).toBe("Datei referenzieren");
-    expect(t.label({ name: "upload", fallback: "Upload file" })).toBe("Datei hochladen");
-    expect(t.label({ name: "id", fallback: "Readable ID" })).toBe("Lesbare ID");
-    expect(t.description({ name: "switch", fallback: "Open a different note in this notebook" })).toBe(
-      "Eine andere Notiz in diesem Notizbuch öffnen",
-    );
+    expect(t.label({ name: "file" })).toBe("Datei aus dem Notizbuch");
+    expect(t.label({ name: "upload" })).toBe("Datei hochladen");
+    expect(t.label({ name: "id" })).toBe("Lesbare ID");
+    expect(t.sentence({ name: "switch" })).toBe("Öffnet eine andere Notiz in diesem Notizbuch");
   });
 
   test("selects explicit German templates without changing stable ids or note keys", () => {

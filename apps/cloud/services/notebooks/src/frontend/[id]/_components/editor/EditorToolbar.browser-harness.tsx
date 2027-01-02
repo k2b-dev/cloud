@@ -195,6 +195,7 @@ function Harness() {
                   const editor = view();
                   if (editor) undo(editor);
                 }}
+                insert={{ notebookId: "Book01", notebookName: "Budget", locale, openTablePicker: () => {} }}
                 onRedo={() => {
                   const editor = view();
                   if (editor) redo(editor);

@@ -336,6 +336,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // asking for the open dialog. Together with the column of an island (#7547) it is 75 581 bytes, 148 more than both limits
 // allow: each change alone also let the minifier write the same other files shorter, above all `v2/menu.tsx`, and that
 // saving counts only once. No reserve is left.
+// A submenu of a menu that leaves the focus in the text (`keepFocus`) leaves it there too, closes alone on Escape, and
+// opens under its entry on the phone (#7810). Every `Menu` draws its submenus this way. Measured 02.01.2027: 75 581
+// bytes, with it 75 928 (347 more). No reserve is left.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -384,7 +387,8 @@ const leanBudget =
   874 /* the width of a column in an island of its own (#7547), see above */ +
   255 /* what a `Setting` asks of its Input (the unit in the name, a secret), which Nav's search brings: 73 633 bytes without it, 73 888 with it, measured 01.01.2027 */ +
   654 /* the helpers for Safari from 15.4 (#7493), see above */ +
-  148; /* what both of them saved in the same files, see above */
+  148 /* what both of them saved in the same files, see above */ +
+  347; /* submenus of a menu with `keepFocus` (#7810), see above */
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

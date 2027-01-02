@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { hoverInPlace, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { compareNoteOrder } from "../../../../lib/note-order";
 import type { SidebarLevel, SidebarNote, SidebarTreeState } from "../../../../lib/sidebar-tree";
+import { SOFT_NOTE_NAVIGATION_REQUEST_EVENT } from "../../../lib/soft-navigation";
 import { extractTags } from "../../../lib/tag-extract";
 import type { NotebookContext } from "./types";
 
@@ -153,6 +154,8 @@ const api = {
   favoriteNoteIds: [] as string[],
   tags: [] as NotebookContext["tags"],
   requests: [] as { path: string; body: unknown }[],
+  /** Whether the server refuses a new note. */
+  refuseNotes: false,
 };
 const levelOf = (nodes: NoteTreeNode[], id: string | null): NoteTreeNode[] | null => {
   if (id === null) return nodes;
@@ -220,6 +223,14 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
   }
   const body = (await request.json()) as { before?: string; after?: string; parentId?: string | null; favorite?: boolean };
   api.requests.push({ path, body });
+  if (path === "notes") {
+    if (api.refuseNotes) return Response.json({ message: "Out of order" }, { status: 500 });
+    const id = `Added${api.requests.length}`;
+    const siblings = levelOf(api.tree, body.parentId ?? null);
+    if (!siblings) return new Response("Not found", { status: 404 });
+    siblings.push(note(id, "Untitled", [], body.parentId ?? null));
+    return Response.json({ id });
+  }
   const favorited = /^notes\/(\w+)\/favorite$/u.exec(path)?.[1];
   if (favorited) {
     // The server keeps the choice, so the next favorites list reflects it.
@@ -733,6 +744,7 @@ describe("Notebook sidebar order by hand", () => {
     api.favoriteNoteIds = [];
     api.tags = [];
     api.requests = [];
+    api.refuseNotes = false;
     return { ...ctx(), sidebarTree: stateOf(tree), permission: "write" };
   };
   const startTree = () => [
@@ -868,6 +880,185 @@ describe("Notebook sidebar order by hand", () => {
       await page.context().close();
     }
   }, 30_000);
+
+  const add = (page: Page, title: string) => page.getByRole("button", { name: `Add subnote to ${title}`, exact: true });
+
+  test("+ in a row creates one note below it, opens the branch and the note, also for a double click", async () => {
+    const page = await open(desktop, writable(startTree()));
+    try {
+      // As the note opens, + has given the focus up: the editor puts the caret into the title only where nothing else has it.
+      await page.evaluate((opens) => {
+        window.addEventListener(opens, () =>
+          document.documentElement.toggleAttribute("data-focus-free", document.activeElement === document.body),
+        );
+      }, SOFT_NOTE_NAVIGATION_REQUEST_EVENT);
+      await row(page, "Exam01").hover();
+      await add(page, "Examples").dblclick();
+      await page.locator('[data-k2b-nav-tree-parent-id="Exam01"]').waitFor();
+      expect(api.requests).toEqual([{ path: "notes", body: { parentId: "Exam01" } }]);
+      expect(await order(page, "Exam01")).toEqual(["Added1"]);
+      expect(await page.evaluate(() => window.openedNotes)).toEqual(["/app/notebooks/Book01/notes/Added1?mode=write"]);
+      // The editor puts the caret into the title of the note that this names.
+      expect(await page.evaluate(() => sessionStorage.getItem("notebooks.selectInitialTitle"))).toBe("Added1");
+      expect(await page.evaluate(() => document.documentElement.hasAttribute("data-focus-free"))).toBe(true);
+      // The second press of a slow double click meets ⋯ where + was: it opens no menu and takes no focus.
+      const more = (await page.getByRole("button", { name: "Actions for Examples" }).boundingBox())!;
+      await page.mouse.move(more.x + 8, more.y + 8);
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+      expect(await page.getByRole("menu").count()).toBe(0);
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+      // A press on another row right afterwards counts again.
+      await row(page, "Reels1").hover();
+      await add(page, "Reels").click();
+      await page.locator('[data-k2b-nav-tree-parent-id="Reels1"]').waitFor();
+      expect(api.requests).toHaveLength(2);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("what a person types at once after + waits for the title of the new note, and a press elsewhere drops it", async () => {
+    const page = await open(desktop, writable(startTree()));
+    const typed = () => page.evaluate(() => sessionStorage.getItem("notebooks.typedTitle"));
+    try {
+      await row(page, "Exam01").hover();
+      await add(page, "Examples").click();
+      await page.keyboard.type("Ticketss 2");
+      for (const _ of "s 2") await page.keyboard.press("Backspace");
+      await page.keyboard.type(" and food");
+      await page.locator('[data-k2b-nav-tree-parent-id="Exam01"]').waitFor();
+      expect(await typed()).toBe("Tickets and food");
+      expect(api.requests).toHaveLength(1);
+      await page.mouse.click(900, 600);
+      await page.keyboard.type("lost");
+      expect(await typed()).toBeNull();
+      // Two notes one after the other, before either title has the caret: every letter counts once.
+      for (const [id, title, made] of [
+        ["Reels1", "Reels", "Added2"],
+        ["Rules1", "Content rules", "Added3"],
+      ] as const) {
+        await row(page, id).hover();
+        await add(page, title).click();
+        await page.locator(`[data-k2b-nav-tree-id="${made}"]`).waitFor();
+      }
+      await page.keyboard.type("Once");
+      expect(await typed()).toBe("Once");
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("the keyboard reaches + from the row, and a closed branch opens", async () => {
+    const page = await open(desktop, writable(startTree()));
+    try {
+      const rules = page.locator('[data-k2b-nav-tree-id="Rules1"]');
+      await rules.focus();
+      await page.keyboard.press("ArrowLeft");
+      expect(await rules.getAttribute("aria-expanded")).toBe("false");
+      await page.keyboard.press("Tab");
+      expect(await add(page, "Content rules").evaluate((button) => button === document.activeElement)).toBe(true);
+      await page.keyboard.press("Enter");
+      await page.locator('[data-k2b-nav-tree-id="Added1"]').waitFor();
+      expect(await rules.getAttribute("aria-expanded")).toBe("true");
+      expect(await order(page, "Rules1")).toEqual(["Lang01", "Tone01", "Added1"]);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("a press on + that moves a little still counts and drags no note", async () => {
+    const page = await open(desktop, writable(startTree()));
+    try {
+      await hoverInPlace(row(page, "Exam01"));
+      await settled(page);
+      const box = (await add(page, "Examples").boundingBox())!;
+      await page.mouse.move(box.x + 6, box.y + 6);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 14, box.y + 12, { steps: 4 });
+      await page.mouse.up();
+      await page.locator('[data-k2b-nav-tree-parent-id="Exam01"]').waitFor();
+      expect(api.requests).toEqual([{ path: "notes", body: { parentId: "Exam01" } }]);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("+ has its place kept free: no row moves and no title reads shorter when it shows", async () => {
+    const long = "Planning the spring exhibition ".repeat(4).trim();
+    const page = await open(desktop, writable([...startTree(), note("Long01", long)]));
+    try {
+      const shown = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>(".notebook-note-row .k2b-app-workspace__sidebar-item-label-text")].map((label) => {
+            const box = label.getBoundingClientRect();
+            return [box.left, box.top, box.width, getComputedStyle(label).maskImage];
+          }),
+        );
+      await page.mouse.move(900, 600);
+      await settled(page);
+      const before = await shown();
+      for (const id of ["Long01", "Rules1", "Exam01"]) {
+        await hoverInPlace(row(page, id));
+        await settled(page);
+        expect(await shown()).toEqual(before);
+      }
+      // The title ends before the buttons.
+      await hoverInPlace(row(page, "Long01"));
+      await settled(page);
+      const plus = (await add(page, long).boundingBox())!;
+      const fade = await row(page, "Long01")
+        .locator(".k2b-app-workspace__sidebar-item-main")
+        .evaluate((main) => getComputedStyle(main).getPropertyValue("--k2b-sidebar-item-overlay"));
+      expect(fade).not.toBe("");
+      expect(plus.width).toBeGreaterThanOrEqual(24);
+      expect(plus.height).toBeGreaterThanOrEqual(24);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("a note that could not be created says so by name and leaves nothing behind", async () => {
+    const page = await open(desktop, writable(startTree()));
+    try {
+      api.refuseNotes = true;
+      await row(page, "Exam01").hover();
+      await add(page, "Examples").click();
+      await page.getByText("Creating a subnote in “Examples” failed. Try again.").waitFor();
+      expect(await order(page)).toEqual(["Home01", "Rules1", "Exam01", "Reels1"]);
+      expect(await page.evaluate(() => window.openedNotes)).toEqual([]);
+      api.refuseNotes = false;
+      await add(page, "Examples").click();
+      await page.locator('[data-k2b-nav-tree-parent-id="Exam01"]').waitFor();
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("readers see no + and a finger finds the entry in the note's menu", async () => {
+    const reader = await open(desktop, { ...writable(startTree()), permission: "read" });
+    try {
+      await row(reader, "Exam01").hover();
+      await reader.getByRole("button", { name: "Actions for Examples" }).waitFor();
+      expect(await reader.locator(".notebook-row-add").count()).toBe(0);
+    } finally {
+      await reader.context().close();
+    }
+    const writer = await open(phone, writable(startTree()));
+    try {
+      await writer.evaluate(() => window.mountPhoneMenu("en"));
+      await writer
+        .locator("#phone-menu")
+        .getByRole("button", { name: /Examples/ })
+        .first()
+        .click();
+      await writer.getByRole("menuitem", { name: "New subnote" }).click();
+      await writer.waitForFunction(() => window.openedNotes.length === 1);
+      expect(api.requests).toEqual([{ path: "notes", body: { parentId: "Exam01" } }]);
+    } finally {
+      await writer.context().close();
+    }
+  }, 60_000);
 
   test("readers see the order but cannot change it", async () => {
     const page = await open(desktop, { ...writable(startTree()), permission: "read" });

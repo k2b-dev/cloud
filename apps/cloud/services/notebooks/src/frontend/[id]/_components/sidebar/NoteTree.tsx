@@ -18,7 +18,7 @@ import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
 import { isHandOrdered } from "../../../../lib/note-order";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
 import type { SidebarNote } from "../../../../lib/sidebar-tree";
-import { navigateToNotebookNote } from "../../../lib/soft-navigation";
+import { holdTypedTitle, navigateToNotebookNote } from "../../../lib/soft-navigation";
 import { buildNoteUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { useDuplicateNote } from "../detail/duplicate-note";
@@ -44,6 +44,8 @@ type Props = {
   onMove?: (move: AppWorkspaceNavTreeMove) => void;
   /** A note's menu, from its ⋯ button, a right-click, the Context Menu key or Shift+F10. */
   noteMenu?: (node: SidebarNote, level: SidebarNote[]) => DropdownItem[];
+  /** Creates a note below another one, for people who may write. */
+  onAddSubnote?: (parentId: string) => void;
 };
 
 /**
@@ -81,22 +83,35 @@ export const placementForMove = (move: AppWorkspaceNavTreeMove): NotePlacement |
 
 export function useNoteActions(
   notebookId: string,
-  options: { onOrderChanged?: () => void; findNote?: (id: string) => SidebarNote | undefined } = {},
+  options: {
+    onOrderChanged?: () => void;
+    findNote?: (id: string) => SidebarNote | undefined;
+    /** A note now stands below another one: its branch opens. */
+    onSubnoteCreated?: (parentId: string) => void;
+  } = {},
 ) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
+  /** The new note is on its way to the screen; until it is there, another press creates no second one. */
+  let opening = false;
   const createNoteMut = mutations.create<{ id: string }, { parentId?: string; templateId?: string }>({
     mutation: async (data: { parentId?: string; templateId?: string }) => {
-      const res = await apiClient[":id"].notes.$post({
-        param: { id: notebookId },
-        json: data,
+      const failed = () => {
+        const parent = data.parentId && options.findNote?.(data.parentId);
+        return parent ? t().failedCreateSubnote({ title: parent.title || t().untitled }) : t().failedCreateNote;
+      };
+      const res = await apiClient[":id"].notes.$post({ param: { id: notebookId }, json: data }).catch(() => {
+        throw new Error(failed());
       });
       // A template deleted in the meantime says so; everything else keeps the general message.
-      if (!res.ok) throw new Error(data.templateId ? await readErrorMessage(res, t().failedCreateNote) : t().failedCreateNote);
+      if (!res.ok) throw new Error(data.templateId ? await readErrorMessage(res, t().failedCreateNote) : failed());
       return (await res.json()) as { id: string };
     },
     onSuccess: (data) => {
-      void navigateToNotebookNote(buildNoteUrl(notebookId, data.id, "write"), { selectInitialTitle: data.id });
+      opening = true;
+      void navigateToNotebookNote(buildNoteUrl(notebookId, data.id, "write"), { selectInitialTitle: data.id }).finally(() => {
+        opening = false;
+      });
     },
     onError: (err) => toast.error(err.message),
   });
@@ -174,7 +189,13 @@ export function useNoteActions(
     onError: (err) => prompts.error(err.message),
   });
 
-  const handleCreateNote = (parentId?: string) => createNoteMut.mutate({ parentId });
+  const handleCreateNote = async (parentId?: string) => {
+    if (opening || createNoteMut.loading()) return;
+    const dropTypedTitle = holdTypedTitle();
+    const end = await createNoteMut.mutate({ parentId });
+    if (end !== "success") return dropTypedTitle();
+    if (parentId) options.onSubnoteCreated?.(parentId);
+  };
   const handleCreateFromTemplate = (templateId: string, parentId?: string) => createNoteMut.mutate({ parentId, templateId });
   const saveAsTemplate = useSaveAsTemplate(notebookId);
   const handleSaveAsTemplate = (node: SidebarNote) => saveAsTemplate.save({ id: node.id, title: node.title });
@@ -412,6 +433,7 @@ function NoteTreeLevel(props: {
   homepageId: string | null;
   movable: boolean;
   noteMenu?: (node: SidebarNote, level: SidebarNote[]) => DropdownItem[];
+  onAddSubnote?: (parentId: string) => void;
 }) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
@@ -447,7 +469,7 @@ function NoteTreeLevel(props: {
         {(node) => (
           <AppWorkspace.NavTree.Item
             id={node.id}
-            class="notebook-note-row"
+            class={props.onAddSubnote ? "notebook-note-row notebook-note-row-add" : "notebook-note-row"}
             label={
               <NoteRowLabel note={node} title={props.titleOf(node)} emoji={node.id === props.homepageId ? null : noteEmoji(node.icon)} />
             }
@@ -457,7 +479,16 @@ function NoteTreeLevel(props: {
             navigation="document"
             movable={props.movable && node.id !== props.homepageId}
             hasChildren={node.hasChildren}
-            actions={props.noteMenu ? <NoteRowMenu note={node} items={props.noteMenu(node, items())} /> : undefined}
+            actions={
+              props.noteMenu ? (
+                <NoteRowMenu
+                  note={node}
+                  title={props.titleOf(node)}
+                  items={props.noteMenu(node, items())}
+                  onAddSubnote={props.onAddSubnote && (() => props.onAddSubnote?.(node.id))}
+                />
+              ) : undefined
+            }
           >
             <Show when={node.hasChildren && props.tree.isExpanded(node.id)}>
               <NoteTreeLevel {...props} parentId={node.id} />
@@ -521,6 +552,7 @@ export default function NoteTree(props: Props) {
             homepageId={props.homepageId ?? null}
             movable={Boolean(props.onMove)}
             noteMenu={props.noteMenu}
+            onAddSubnote={props.onAddSubnote}
           />
         </AppWorkspace.NavTree>
       </NoteRowsContextMenu>

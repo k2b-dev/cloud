@@ -46,7 +46,8 @@ type FenceLang = {
   bodyPlaceholder?: string;
 };
 
-const LANGUAGES: FenceLang[] = [
+/** The languages that are offered after three backticks; a host may offer the same ones in a place of its own. */
+export const codeFenceLanguages: readonly FenceLang[] = [
   // Notebooks-specific specials — surface FIRST in the list because
   // they're the most distinctive feature of the editor, not generic
   // syntax-highlighted code.
@@ -111,7 +112,7 @@ const LANG_BOOSTS: Record<string, number> = {
   math: 80,
 };
 
-const COMPLETIONS: Completion[] = LANGUAGES.map((lang) => {
+const COMPLETIONS: Completion[] = codeFenceLanguages.map((lang) => {
   const aliasHint = lang.aliases && lang.aliases.length > 0 ? ` · ${lang.aliases.join(", ")}` : "";
   const c = snippetCompletion(buildSnippet(lang), {
     label: lang.name,

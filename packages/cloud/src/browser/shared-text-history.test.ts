@@ -259,6 +259,34 @@ test("what follows a grouped step at once is a step of its own, also when the gr
   }
 });
 
+test("a group that left nothing behind is no step, whether it was typed with a pause or without", async () => {
+  const doc = new Y.Doc();
+  const text = doc.getText("codemirror");
+  const manager = new Y.UndoManager(text);
+  const history = createSharedTextActionHistory(doc, manager);
+  try {
+    text.insert(0, "before");
+    for (const typed of [["/chart"], ["/ch", "art"]]) {
+      const close = history.groupUndo();
+      for (const letters of typed) {
+        manager.stopCapturing();
+        text.insert(text.length, letters);
+      }
+      doc.transact(() => text.insert(0, "x"), "remote");
+      text.delete(text.length - 6, 6);
+      close();
+      expect(history.undoDepth()).toBe(1);
+      expect(manager.undoStack).toHaveLength(1);
+    }
+    await history.undo();
+    expect(text.toString()).toBe("xx");
+  } finally {
+    history.dispose();
+    manager.destroy();
+    doc.destroy();
+  }
+});
+
 test("a grouped step takes back everything in it, across another person's change, and stops at a table action", async () => {
   const f = createStructuralFixture("| Price |\n| --- |\n| =Price |\n\nEnd");
   try {

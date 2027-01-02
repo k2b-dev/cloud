@@ -277,8 +277,8 @@ export type MenuProps = TriggerProps & {
    * The menu leaves the focus where it is, such as a text style in an editor's toolbar: a press on its button or an
    * entry takes no focus, so the caret stays in the text and a phone's keyboard stays open. It opens beside its
    * button also on the phone, never as a sheet, and a press beside it reaches what it hits. Only the pointer's way
-   * holds the focus: keys open and walk it as any menu's, also after the pointer opened it. It holds flat menus and
-   * choices; a submenu or a panel takes the focus.
+   * holds the focus: keys open and walk it as any menu's, also after the pointer opened it. It holds entries, choices
+   * and submenus, which open by a press, on the phone under their entry; a panel takes the focus.
    */
   keepFocus?: boolean;
   /**
@@ -704,9 +704,10 @@ const quietPointer = (holds: Accessor<boolean>, popup = false) => {
 
 /** One entry of one kind (submenu, tick, link, deed); its words and states follow the data. */
 const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; value: string; lead: boolean }) => {
+  const holds = useContext(HoldsFocus);
   const shared = {
     // keepFocus, opened by the pointer: no focus from hovering or pressing an entry; its click still chooses it
-    ...quietPointer(useContext(HoldsFocus)),
+    ...quietPointer(holds),
     class: "k2-mi",
     get "data-danger"() {
       return props.item.danger ? "" : undefined;
@@ -767,14 +768,33 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
         lift = 0;
       });
     });
-    // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
-    const side = () => (props.item.submenuBelow ? "bottom" : menu()?.dataset.side === "left" ? "left" : undefined);
+    // keepFocus: core's Escape would put the focus on the entry that opened the submenu; here it only closes it
+    createEffect(() => {
+      if (!sub.shown() || !holds()) return;
+      const escape = (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        sub.toggleQuietly(event);
+      };
+      window.addEventListener("keydown", escape, true);
+      onCleanup(() => window.removeEventListener("keydown", escape, true));
+    });
+    // A submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came. A phone has
+    // no room beside a menu that is no sheet (keepFocus): there it opens under its entry, which closes it again.
+    const phone = usePhone();
+    const side = () => (props.item.submenuBelow || phone() ? "bottom" : menu()?.dataset.side === "left" ? "left" : undefined);
     return (
       <>
         <sub.Trigger
           {...shared}
           ref={(element: HTMLElement) => {
             trigger = element;
+          }}
+          onClick={(event: MouseEvent) => {
+            if (!holds() || event.detail === 0) return;
+            event.preventDefault();
+            sub.toggleQuietly(event);
           }}
         >
           <EntryFace item={props.item} lead={props.lead} end={<Icon name={props.item.submenuBelow ? "chevron-down" : "chevron-right"} />} />
@@ -783,6 +803,8 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
           class="k2-menu"
           data-k2-part="Menu"
           data-submenu-below={props.item.submenuBelow ? "" : undefined}
+          data-keep-focus={holds() ? "" : undefined}
+          {...quietPointer(holds, true)}
           side={side()}
           ref={(element: HTMLElement) => {
             panel = element;
@@ -931,11 +953,11 @@ const MenuRoot = (incoming: MenuRootProps) => {
   const byKeys = (event: KeyboardEvent) => {
     if (quiet() && ["ArrowDown", "ArrowUp", "Home", "End", "Enter", " "].includes(event.key)) setQuiet(false);
   };
-  // keepFocus holds flat menus and choices; a submenu or a panel takes the focus as any (tell the author while building)
+  // keepFocus holds entries, choices and submenus; a panel takes the focus as any (tell the author while building)
   if (DEV && untrack(() => props.keepFocus))
     createEffect(() => {
-      if (props.items.some((entry) => entry !== "separator" && !isSection(entry) && !!(entry.items || entry.panel)))
-        console.warn("Menu keepFocus holds flat menus and choices only: a submenu or a panel takes the focus.");
+      if (props.items.some((entry) => entry !== "separator" && !isSection(entry) && !!entry.panel))
+        console.warn("Menu keepFocus holds entries, choices and submenus only: a panel takes the focus.");
     });
   // A menu for a wide screen only (`wideOnly`) keeps its open state here: when the window turns there it closes the usual
   // way, instead of staying beside a button that has gone; in a head, the pane's watcher hands the focus on

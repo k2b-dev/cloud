@@ -105,6 +105,43 @@ for (const phone of [false, true])
     });
   });
 
+for (const phone of [false, true])
+  test(`${phone ? "390 px, touch" : "1440 px, mouse"}: a submenu opens, closes and chooses, the text keeps the focus`, async () => {
+    await withPage(phone, async (page) => {
+      const press = (name: string, role: "button" | "menuitem") =>
+        phone ? page.getByRole(role, { name, exact: true }).tap() : page.getByRole(role, { name, exact: true }).click();
+      const numbers = page.getByRole("menuitem", { name: "Nummern" });
+      await press("Textstil", "button");
+      await press("Liste", "menuitem");
+      await numbers.waitFor();
+      await settled(page);
+      const box = (await numbers.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(phone ? 390 : 1440);
+      // the entry that opened it stays in reach and closes it again, as Escape does
+      await press("Liste", "menuitem");
+      await numbers.waitFor({ state: "hidden" });
+      await press("Liste", "menuitem");
+      await numbers.waitFor();
+      await page.keyboard.press("Escape");
+      await numbers.waitFor({ state: "hidden" });
+      expect(await page.getByRole("menu").count()).toBe(1);
+      expect(await textHoldsFocus(page)).toEqual({ focused: "Notiz", blurs: 0 });
+      await press("Liste", "menuitem");
+      await numbers.waitFor();
+      if (!phone) {
+        // over the submenu and out of it again
+        await numbers.hover();
+        await page.getByRole("menuitem", { name: "Text", exact: true }).hover();
+      }
+      await press("Nummern", "menuitem");
+      await page.getByRole("menu").first().waitFor({ state: "hidden" });
+      await settled(page);
+      expect(await page.evaluate(() => window.__k2Styles)).toEqual(["Nummern"]);
+      expect(await textHoldsFocus(page)).toEqual({ focused: "Notiz", blurs: 0 });
+    });
+  });
+
 test("1440 px: keys in a menu the pointer opened hand it to core's way: the focus goes in, the pointer's marking ends", async () => {
   await withPage(false, async (page) => {
     // the button holds the focus (a keyboard person tabbed to it) and the mouse opens the menu
