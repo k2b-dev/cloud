@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.5
+
+### Patch Changes
+
+- 970eee9: A link to a place on a page, such as `/me/notifications#quiet-hours`, holds when an island starts after the page has loaded. Before, the island drew its part anew and the page or a scroll area in it went back to the top. A person who has scrolled on in the meantime stays where they are.
+- f35f043: When an island mounts, the page, the scroll areas around it and the areas with `data-scroll-preserve` inside it stay where the person scrolled them, also in Safari and when nothing has the focus. An island that draws part of its markup in an effect of its mount no longer scrolls the page to the focused element in that part.
+- 6a444fb: Scripts with these libraries start in Safari 15.4 and later. Before, one expression that Safari before 16.4 cannot read stopped the whole script, so buttons, menus and dialogs did nothing. Menus, dialogs, calendars and charts also no longer call what these versions lack. In `@k2b/ui`, three parts still need Safari 16.4 until the next change: the text editor, views that render Markdown, and the custom elements of `dist/elements.js`.
+
 ## 0.26.4
 
 ### Patch Changes
