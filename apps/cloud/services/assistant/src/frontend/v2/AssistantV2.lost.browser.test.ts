@@ -59,6 +59,12 @@ const attach = (page: Page) =>
     .locator("input[type=file]")
     .last()
     .setInputFiles([{ name: "Anfahrt.txt", mimeType: "text/plain", buffer: Buffer.from("Text") }]);
+/** What the page around the side panel asks before it closes the panel. */
+const mayClose = () => {
+  const detail = { allowed: true };
+  window.dispatchEvent(new CustomEvent("cloud.panel.before-leave", { detail }));
+  return detail.allowed;
+};
 /** A page that loaded again has lost the mark. */
 const mark = (page: Page) => page.evaluate(() => void Object.assign(window, { stillTheSame: true }));
 const sameDocument = (page: Page) => page.evaluate(() => "stillTheSame" in window);
@@ -66,7 +72,8 @@ const sameDocument = (page: Page) => page.evaluate(() => "stillTheSame" in windo
 describe("a person who loses the agent while the chat is open", () => {
   for (const { view, address } of pages)
     test(`${view.name}: the chat goes, and what they have not sent stays with them`, async () => {
-      const { context, page, errors, created } = await open(view, address, { busy: true, results: true, recording: true });
+      // No answer runs yet, because the field takes files only then.
+      const { context, page, errors, created } = await open(view, address, { queued: true, results: true, recording: true });
       const core = await refuseFromNowOn(page, { stream: true });
       try {
         await page.reload();
@@ -130,6 +137,35 @@ describe("a person who loses the agent while the chat is open", () => {
         await context.close();
       }
     }, 60_000);
+
+  test("the side panel closes again once they went on without what they have not sent", async () => {
+    const { context, page, errors, created } = await open(panelViews[0]!, "/app/assistant/panel");
+    const core = await refuseFromNowOn(page, { stream: true });
+    try {
+      await page.reload();
+      const field = page.locator(".assistant-chat-composer__column textarea").first();
+      await field.fill(TEXT);
+      await attach(page);
+      await core.uploading();
+      core.lose();
+      const attached = page.getByText("Angehängt: Anfahrt.txt");
+      await attached.waitFor();
+      await page.getByText(TEXT).waitFor();
+      // It stands here for the last time, so the panel does not go away with it by accident.
+      expect(await page.evaluate(mayClose)).toBe(false);
+
+      await page.getByRole("button", { name: "Meinen Agenten öffnen" }).click();
+      await field.waitFor();
+      expect(created()).toBe(1);
+      await page.waitForFunction(mayClose);
+      await settled(page);
+      expect(await page.getByText("Entwurf noch nicht gespeichert").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      core.lose();
+      await context.close();
+    }
+  }, 60_000);
 
   test("the page learns it from a change of their agents before the stream ends, and forgets what was open in the chat", async () => {
     const tab = encodeURIComponent(JSON.stringify(["context", FIXTURE_OPEN_ID, "files"]));

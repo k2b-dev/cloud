@@ -198,14 +198,15 @@ suiteFor(
             // The app sends only what was queued in the app. Nobody sends ahead what Code wrote for a team.
             const theirs = who.startsWith("ben") && (name !== "of Code" || kind === "of one person");
             const allowed = theirs && (who !== "ben's phone" || queuedIn === "phone");
-            expect({ kind, name, queuedIn, who, offered, sent, retryRefused: retried === 403 }).toEqual({
+            expect({ kind, name, queuedIn, who, offered, sent, retried }).toEqual({
               kind,
               name,
               queuedIn,
               who,
               offered: [allowed],
               sent: allowed ? 200 : 403,
-              retryRefused: !allowed,
+              // Only what a person wrote can wait after a failure. Whoever may send the message hears that there is nothing to try.
+              retried: !allowed ? 403 : name === "written by Ben" ? 200 : 404,
             });
           }
   }, 120_000);

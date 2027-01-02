@@ -1153,8 +1153,17 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   };
   type UnknownExit = { sends: Record<string, string>; generations: Map<string, number>; creations: Map<string, string> };
   let confirmedUnknownExit: UnknownExit | undefined;
+  /**
+   * The person lost this chat and went on. What they had not sent there stood in the place of the chat, so it holds nothing up
+   * any more. Whoever is signed out can still come back to it.
+   */
+  const leftLostChat = (id: string) => {
+    const shown = chat.ended();
+    return chat.hasEnded(id) && shown?.id !== id && !shown?.signedOut;
+  };
+  const uncertainSends = () => Object.fromEntries(Object.entries(chat.uncertainSubmissions()).filter(([id]) => !leftLostChat(id)));
   const unknownExitSnapshot = (): UnknownExit => ({
-    sends: { ...chat.uncertainSubmissions() },
+    sends: uncertainSends(),
     generations: new Map(
       [...new Set([...sessions.keys(), ...creationRequests.keys()])].map((key) => [key, session(creationComposerKey(key)).editGeneration]),
     ),
@@ -1187,8 +1196,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       dictation.busy() ||
       dictation.hasLocalAudio() ||
       artifactWorkspace.hasDirty() ||
-      Object.entries(chat.uncertainSubmissions()).some(([id, sendKey]) => exit?.sends[id] !== sendKey) ||
+      Object.entries(uncertainSends()).some(([id, sendKey]) => exit?.sends[id] !== sendKey) ||
       [...sessions].some(([key, local]) => {
+        if (leftLostChat(key)) return false;
         const explicitlyDiscarded =
           exit &&
           chat.uncertainSubmissions()[key] !== undefined &&
@@ -1201,7 +1211,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   createEffect(() => {
     if (!hasUnsavedPanelState()) setPanelLeaveAttempted(false);
   });
-  const hasUnknownSends = () => Object.keys(chat.uncertainSubmissions()).length > 0;
+  const hasUnknownSends = () => Object.keys(uncertainSends()).length > 0;
   const unknownExitLabel = () => (hasUnknownSends() ? t().panelLeaveUnknown : t().panelLeaveUnknownCreate);
   const leaveUnknownSubmission = async () => {
     const exit = unknownExitSnapshot();
@@ -1248,7 +1258,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       }
       // Save known conversations first: a creation replay may resolve to one of these local drafts.
       for (const [key, local] of [...sessions]) {
-        if (key === "__new__" || !local.dirty || local.conflict) continue;
+        if (key === "__new__" || !local.dirty || local.conflict || leftLostChat(key)) continue;
         if (chat.uncertainSubmissions()[key] !== undefined) continue;
         if (!(await saveComposer(key, key))) return;
       }
@@ -1263,7 +1273,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         if (!(await createConversation(false, false, place, !current))) return;
       }
       for (const [original, local] of [...sessions]) {
-        if (!local.dirty || local.conflict) continue;
+        if (!local.dirty || local.conflict || leftLostChat(original)) continue;
         let target = original;
         if (target === "__new__") {
           const created = await createConversation(false, true, newChatPlace());
@@ -2562,7 +2572,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             </Show>
             <Show when={hasUnknownSends()}>
               <p>{t().panelUnknownHint}</p>
-              <For each={Object.keys(chat.uncertainSubmissions())}>
+              <For each={Object.keys(uncertainSends())}>
                 {(id) => (
                   <Button
                     size="sm"

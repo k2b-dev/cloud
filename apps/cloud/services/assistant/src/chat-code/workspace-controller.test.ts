@@ -135,7 +135,8 @@ test("nothing remembers the tabs of a chat that its person lost, and they come b
   const address = (chat: string, tab?: WorkspaceTab) =>
     `/app/assistant?conversation=${chat}${tab ? `&workspace=${encodeURIComponent(tab.key)}` : ""}`;
   const shownAddress = () => dom.window.location.pathname + dom.window.location.search;
-  dom.window.history.replaceState(null, "", address("gone", page));
+  // A link opened the file, and then the person went to another tab.
+  dom.window.history.replaceState(null, "", `${address("gone", page)}&artifact=${encodeURIComponent("/report.pdf")}`);
   const calls: string[] = [];
   const failed = mock(() => {});
   let held: ((answer: { conflict: false; revision: number }) => void) | undefined;
@@ -177,8 +178,12 @@ test("nothing remembers the tabs of a chat that its person lost, and they come b
   expect(failed).not.toHaveBeenCalled();
 
   // Back to an earlier entry of that chat.
-  for (const tab of [page, file]) {
-    dom.window.history.replaceState(null, "", address("gone", tab));
+  for (const earlier of [
+    address("gone", page),
+    address("gone", file),
+    `${address("gone")}&artifact=${encodeURIComponent("/report.pdf")}`,
+  ]) {
+    dom.window.history.replaceState(null, "", earlier);
     controller.restore();
     expect(controller.state().tabs).toEqual([]);
     expect(shownAddress()).toBe(address("gone"));

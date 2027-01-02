@@ -2,6 +2,7 @@ import { replaceUrl } from "@k2b/ssr/nav";
 import type { PanesLayout, PanesNode } from "@k2b/ui";
 import { createSignal } from "solid-js";
 import type { ChatWorkspaceSnapshot, SaveChatWorkspaceInput, SaveChatWorkspaceResult } from "../chat-workspace";
+import { assistantArtifactHref } from "../frontend/assistant-navigation";
 import { isWebAddress } from "../web-address";
 import {
   closeWorkspaceTab,
@@ -237,7 +238,8 @@ export function createChatWorkspace(
   };
   const belongs = (tab: WorkspaceTab) =>
     !("conversationId" in tab) || (!lostChats.has(tab.conversationId) && (chatId === null || tab.conversationId === chatId));
-  const forgetUrl = () => replaceUrl(workspaceSelectionHref(window.location.href, null));
+  /** Takes the open tab out of the address, also a file that a link names (`artifact`). */
+  const forgetUrl = () => replaceUrl(workspaceSelectionHref(assistantArtifactHref(window.location.href, null), null));
   const select = (key: string) => {
     if (state().active === key) return;
     update((current) => ({

@@ -58,8 +58,11 @@ const keepDoing = (step: (round: number) => Promise<unknown>) => {
 };
 /** 0, 1, 2 and so on. */
 const upTo = (count: number) => Array.from({ length: count }, (_, index) => index);
-/** The changes that a page hears of, in their order, and when each was there to read. */
+/** The changes that a page hears of, in their order, and since when each was published for sure. Before that it is `UNTOLD`. */
 type Told = { changeId: string; at: number }[];
+const UNTOLD = Number.POSITIVE_INFINITY;
+/** How long an open window may still show what is new after the change that takes the access away, as the documentation says. */
+const RIGHT_AFTER_MS = 1_000;
 const done = async <T extends { ok: boolean }>(run: Promise<T>) => {
   const result = await run;
   if (!result.ok) throw new Error(JSON.stringify(result));
@@ -179,9 +182,18 @@ suiteFor(
   const openWindow = async (who: Person, chat?: Chat) => {
     const abort = new AbortController();
     const socket = new BunWebSocket(`${server.url.href.replace("http", "ws")}api/ai/live`, { headers: who.headers });
-    const frames: { t: string; data?: unknown; at: number }[] = [];
+    const frames: { t: string; at: number; news: { changeId: string; conversationId: string } | null }[] = [];
     const seen = { answer: "", answerEnded: 0, socketEnded: 0 };
-    socket.onmessage = (message) => void frames.push({ ...JSON.parse(String(message.data)), at: performance.now() });
+    /** When each piece of the answer came. */
+    const arrived: number[] = [];
+    const pieces = () => [...seen.answer.matchAll(/piece (\d+)\./g)].map((found) => Number(found[1]));
+    socket.onmessage = (message) => {
+      const at = performance.now();
+      const { t, data } = JSON.parse(String(message.data)) as { t: string; data?: unknown };
+      const parsed = t === "event" ? AiInvalidationSchema.safeParse(data) : null;
+      const { changeId, conversationId } = parsed?.data ?? { changeId: "", conversationId: undefined };
+      frames.push({ t, at, news: conversationId ? { changeId, conversationId } : null });
+    };
     socket.onclose = () => {
       seen.socketEnded = performance.now();
     };
@@ -197,7 +209,11 @@ suiteFor(
       void (async () => {
         const decoder = new TextDecoder();
         try {
-          for await (const piece of response.body!) seen.answer += decoder.decode(piece, { stream: true });
+          for await (const piece of response.body!) {
+            const at = performance.now();
+            seen.answer += decoder.decode(piece, { stream: true });
+            for (const count = pieces().length; arrived.length < count; ) arrived.push(at);
+          }
         } catch {
           // An end is an end, however the connection goes.
         }
@@ -209,27 +225,31 @@ suiteFor(
     return {
       seen,
       close,
-      news: () =>
-        frames.flatMap(({ t, data }) => {
-          const news = t === "event" ? AiInvalidationSchema.safeParse(data) : null;
-          return news?.success && news.data.conversationId ? [news.data.conversationId] : [];
-        }),
+      news: () => frames.flatMap(({ news }) => (news ? [news.conversationId] : [])),
       /** How often the page was told to read everything again. */
       reloads: () => frames.filter(({ t }) => t === "resync").length,
       /** The pieces of the answer in the order in which they came. */
-      pieces: () => [...seen.answer.matchAll(/piece (\d+)\./g)].map((found) => Number(found[1])),
+      pieces,
+      /** What came after this moment: pieces of the answer, and news of these changes. */
+      after: (moment: number, told: Told) => {
+        const changes = new Set(told.map(({ changeId }) => changeId));
+        return {
+          pieces: pieces().filter((_, position) => arrived[position]! > moment),
+          news: frames.filter(({ at, news }) => at > moment && news !== null && changes.has(news.changeId)).length,
+        };
+      },
       /**
        * Goes through the news of these changes as they came, and fails when one comes twice or out of order. A change can be
-       * missing only when the page was told after it to read everything again. `last` is the last one that came, and the page
-       * knows all before `known`.
+       * missing only when the page was told to read everything again once it was published. `last` is the last one that came,
+       * and the page knows all before `known`.
        */
       follow: (told: Told) => {
+        const positions = new Map(told.map(({ changeId }, position) => [changeId, position]));
         let [last, known] = [-1, 0];
-        for (const { t, data, at } of frames) {
+        for (const { t, news, at } of frames) {
           if (t === "resync") known = Math.max(known, told.filter((change) => change.at <= at).length);
-          const news = t === "event" ? AiInvalidationSchema.safeParse(data) : null;
-          const change = news?.success ? told.findIndex(({ changeId }) => changeId === news.data.changeId) : -1;
-          if (change < 0) continue;
+          const change = news ? positions.get(news.changeId) : undefined;
+          if (change === undefined) continue;
           if (change <= last || change > known) throw new Error(`Change ${change} came after ${last}, and the page knew ${known}`);
           last = change;
           known = Math.max(known, change + 1);
@@ -280,7 +300,15 @@ suiteFor(
     const entry = grants.data.find(({ principal }) => principal.type === "user" && principal.userId === ben.id);
     await done(revokeAgentAccess({ shortId: agent.shortId, id: entry!.id }, caller));
   };
-  const LOSSES: Record<string, { hold?: Hold; ofTheAccount?: true; ofTheAgent?: true; run: (scene: Scene) => Promise<unknown> }> = {
+  type Loss = {
+    hold?: Hold;
+    ofTheAccount?: true;
+    ofTheAgent?: true;
+    /** The change names a later moment, from which the access is gone. */
+    inMs?: number;
+    run: (scene: Scene) => Promise<unknown>;
+  };
+  const LOSSES: Record<string, Loss> = {
     "the grant ends": { hold: "a grant", run: revoke },
     "the grant to manage ends": { hold: "a grant to manage", run: revoke },
     "he leaves the group": { hold: "a group", run: ({ ben, outer }) => done(accounts.groups.removeMember({ id: outer, user: ben.id })) },
@@ -296,11 +324,9 @@ suiteFor(
     "his account is locked": { ofTheAccount: true, run: ({ ben }) => done(setAccountLocked({ id: ben.id, locked: true })) },
     "his account expires": {
       ofTheAccount: true,
-      run: async ({ ben }) => {
-        const end = new Date(Date.now() + 1_500);
-        await done(providers.local.users.setExpiry({ id: ben.id, profile: "user", accountExpires: end }));
-        await until("the end of the account", () => Date.now() >= end.getTime());
-      },
+      inMs: 1_500,
+      run: ({ ben }) =>
+        done(providers.local.users.setExpiry({ id: ben.id, profile: "user", accountExpires: new Date(Date.now() + 1_500) })),
     },
     "his account is deleted": {
       ofTheAccount: true,
@@ -338,34 +364,36 @@ suiteFor(
         // The answer grows and its news go out all the time: before the loss, while it happens, and after it.
         const told: Told = [];
         const stop = keepDoing(async (round) => {
-          const change = { changeId: crypto.randomUUID(), at: performance.now() };
+          const change = { changeId: crypto.randomUUID(), at: UNTOLD };
           told.push(change);
           for (const [person, own] of common ? [[ben, chat] as const] : chats) {
             await write(own, `piece ${round}.`);
             await tell(key(person), own, change.changeId);
           }
+          change.at = performance.now();
         });
         const bens = open.get(ben)!;
-        let [lossAt, lostBy] = [0, 0];
+        // Both moments are fixed before anything takes the access away, whatever the windows do then.
+        let [begins, over] = [0, 0];
         try {
           for (const window of open.values())
             await until("the news before the loss", () => window.pieces().length > 2 && window.follow(told).last >= 2);
           const reloads = bens.reloads();
           expect({ answer: bens.seen.answerEnded, socket: bens.seen.socketEnded }).toEqual({ answer: 0, socket: 0 });
 
-          lossAt = performance.now();
+          begins = performance.now();
+          over = begins + (loss.inMs ?? 0) + RIGHT_AFTER_MS;
           await loss.run(scene);
           await until("the end of the answer", () => bens.seen.answerEnded > 0);
           // The live updates also carry what else this person has, so they go on unless the sign-in ended.
           if (loss.ofTheAccount) await until("the end of the live updates", () => bens.seen.socketEnded > 0);
           else if (common) await until("the live updates without the agent", () => bens.reloads() > reloads);
-          lostBy = told.length;
-          await until("what comes after the loss", () => told.length > lostBy + 5);
+          await until("what comes after the loss", () => told.filter(({ at }) => at !== UNTOLD && at > over).length > 20);
         } finally {
           await stop();
         }
         // It went on in the very moment in which Ben lost the agent.
-        expect(told.filter(({ at }) => at > lossAt && at < bens.seen.answerEnded).length).toBeGreaterThan(0);
+        expect(told.filter(({ at }) => at > begins && at < bens.seen.answerEnded).length).toBeGreaterThan(0);
 
         for (const [person, window] of open) {
           if (person === ben || loss.ofTheAgent) continue;
@@ -384,8 +412,13 @@ suiteFor(
         expect(newsHere(davids)).toEqual([]);
         // What Ben got before the end has no hole, and nothing follows from after it.
         expect(bens.pieces()).toEqual(upTo(bens.pieces().length));
-        expect(bens.pieces().length).toBeLessThanOrEqual(lostBy);
-        if (common) expect(bens.follow(told).last).toBeLessThan(lostBy);
+        const late = bens.after(over, told);
+        expect(late.pieces).toEqual([]);
+        // His own channel still says that something changed in a private chat of his, and no more. Reading it answers 404.
+        if (common || loss.ofTheAccount) expect(late.news).toBe(0);
+        expect(bens.seen.answerEnded).toBeLessThan(over);
+        // The same look at Anna's window finds what came then, so it would also find it in his.
+        if (others.length && !loss.ofTheAgent) expect(open.get(anna)!.after(over, told).pieces.length).toBeGreaterThan(0);
 
         const again = await openStream(ben, chat);
         expect([401, 404]).toContain(again.status);
@@ -400,11 +433,22 @@ suiteFor(
     const chat = await addChat(ben, agent);
     const [annas, bens] = [await openWindow(anna, chat), await openWindow(ben, chat)];
     const reloads = bens.reloads();
-    setIdentitySilenceForTest(1_000);
+    const silenceMs = 1_000;
+    setIdentitySilenceForTest(silenceMs);
+    // The answer grows all the time. Its pieces do not end the silence, which is about the changes that Core tells.
+    const written: number[] = [];
+    let stop = async () => {};
     try {
       // The followers take the shorter time with the next message that they hear.
       await tell(`ai.agent:${agent.id}`, chat);
       await until("the news before the loss", () => annas.news().length > 0 && bens.news().length > 0);
+      stop = keepDoing(async (round) => {
+        await write(chat, `piece ${round}.`);
+        written.push(performance.now());
+      });
+      await until("the answer before the loss", () => bens.pieces().length > 2);
+      // Fixed before the loss. The heartbeat of Core can come in between, and then the silence begins once more.
+      const over = performance.now() + 2 * silenceMs + RIGHT_AFTER_MS;
       await sql.begin(async (tx) => {
         await tx`DELETE FROM auth.access WHERE user_id = ${ben.id}::uuid`;
         const held = await tx`UPDATE events.outbox SET next_attempt_at = now() + interval '1 hour'
@@ -412,11 +456,18 @@ suiteFor(
         expect(held.length).toBeGreaterThanOrEqual(2);
       });
       await until("the end of the connections", () => bens.seen.answerEnded > 0 && bens.reloads() > reloads);
-      await write(chat, "after ");
-      await until("the answer for Anna", () => annas.seen.answer.includes("after "));
+      await until("what comes after the loss", () => written.filter((at) => at > over).length > 20);
+      const change = { changeId: crypto.randomUUID(), at: UNTOLD };
+      await tell(`ai.agent:${agent.id}`, chat, change.changeId);
+      await until("the last news for Anna", () => annas.follow([change]).last === 0);
+      await stop();
+      await until("the whole answer for Anna", () => annas.pieces().length === written.length);
+      expect(annas.pieces()).toEqual(upTo(written.length));
       expect(annas.seen.answerEnded).toBe(0);
-      expect(bens.seen.answer).not.toContain("after ");
+      expect(bens.pieces()).toEqual(upTo(bens.pieces().length));
+      expect(bens.after(over, [change])).toEqual({ pieces: [], news: 0 });
     } finally {
+      await stop();
       setIdentitySilenceForTest();
       await sql`DELETE FROM events.outbox WHERE app_id = 'core' AND kind = 'live'
         AND (payload::text LIKE ${`%${ben.id}%`} OR payload::text LIKE ${`%${agent.id}%`})`;
@@ -493,9 +544,10 @@ suiteFor(
     const told: Told = [];
     const stop = keepDoing(async (round) => {
       await store.append({ role: "assistant", content: [{ type: "text", text: `Line ${round}.` }] });
-      const change = { changeId: crypto.randomUUID(), at: performance.now() };
+      const change = { changeId: crypto.randomUUID(), at: UNTOLD };
       told.push(change);
       await tell(`ai.agent:${agent.id}`, chat, change.changeId);
+      change.at = performance.now();
     });
     try {
       await until("the first lines", () => bens.follow(told).last >= 2);
@@ -505,13 +557,12 @@ suiteFor(
       await until("the next lines for David", () => davids.follow(told).last > given + 2);
 
       const reloads = bens.reloads();
+      const over = performance.now() + RIGHT_AFTER_MS;
       await revoke(scene);
       await until("the end for Ben", () => bens.seen.answerEnded > 0 && bens.reloads() > reloads);
-      const gone = bens.follow(told).last;
-      const away = told.length;
-      await until("lines without Ben", () => told.length > away + 2);
+      await until("lines without Ben", () => told.filter(({ at }) => at !== UNTOLD && at > over).length > 5);
       expect((await read(ben)).status).toBe(404);
-      expect(bens.follow(told).last).toBe(gone);
+      expect(bens.after(over, told).news).toBe(0);
       await give(ben);
       const back = told.length;
       await until("the next lines for Ben", () => bens.follow(told).last > back + 2);

@@ -130,8 +130,8 @@ person does.
 An open window shows nothing more of a chat as soon as its person may no longer use the agent. It does
 not matter how they lose it: a grant ends, they leave a group, a group leaves another group, their
 account is locked, expires, or is deleted, their session ends, or somebody deletes the agent. Cloud asks
-the rule for chats again right after the change. Nothing of the chat reaches the window after that,
-also nothing that was written before. Two cases take longer:
+the rule for chats again right after the change, within a second. Nothing of the chat reaches the window
+after that, also nothing that was written before. Two cases take longer:
 
 - A change that an account source reports counts within 5 seconds.
 - If the message about the change gets lost, such as during a failure of the broker, the connection
