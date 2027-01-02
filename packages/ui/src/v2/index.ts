@@ -57,6 +57,9 @@ export {
   type CodeOptionProps,
   type CodeTokenProps,
 } from "./code-field";
+export type { ColorGradient } from "./color-edit";
+// the ground and the title of a box in a colour somebody chose, readable in both themes
+export { type BoxTones, boxTones } from "./colors";
 export { ColumnMenu, type ColumnMenuProps } from "./column-menu";
 export { Combobox, type ComboboxProps } from "./combobox";
 // Layer 2: components made of the primitives.

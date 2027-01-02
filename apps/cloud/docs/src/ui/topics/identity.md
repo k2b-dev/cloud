@@ -126,7 +126,7 @@ Always say the state in words: `<Chip status="warn">Due today</Chip>`. The colou
 #### Details
 
 - **State:** `ok`, `warn` and `bad` ask for attention. `neutral`, `open` and `running` only inform. Use `quiet` in a table or list where every row has a state.
-- **Tag:** `<Chip tag color={tag.color}>{tag.name}</Chip>`. Add `compact` in rows and headings.
+- **Tag:** `<Chip tag color={tag.color}>{tag.name}</Chip>`. Add `compact` in rows and headings. For a hex colour, the words get darker or lighter until they reach a contrast of 4.5 to 1, also on light yellow.
 - **Amount:** `amount="in"` and `amount="out"` add an arrow that assistive technology also reads.
 - **Pressable:** `onClick` or `href` on a plain chip. Add `pressed` for one that can be on or off, such as a filter.
 - **Removable:** `remove={{ name, onClick }}`. Such a chip cannot be pressed itself. After a removal the focus moves to the next chip.
