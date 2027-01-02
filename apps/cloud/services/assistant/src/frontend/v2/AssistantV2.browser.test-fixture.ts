@@ -891,7 +891,10 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
       return route.fulfill({ json: { ...found, isDone: true } });
     }
     const preview = /^\/api\/assistant\/workspace\/conversations\/([^/]+)\/preview$/.exec(url.pathname);
-    if (preview) return route.fulfill({ json: { model: "Standard", files: [{ path: "/Rechnung 2026-118.pdf" }], hasMoreSources: false } });
+    if (preview)
+      return route.fulfill({
+        json: { model: "Standard", files: [{ path: "/Rechnung 2026-118.pdf" }], fileCount: 1, hasMoreSources: false },
+      });
     const chat = /^\/api\/ai\/conversations\/(\w+)(\/.*)?$/.exec(url.pathname);
     if (chat) {
       const [, , suffix = ""] = chat;

@@ -161,7 +161,7 @@ describe("Assistant on v2", () => {
     try {
       await page.route("**/preview", (route) =>
         route.fulfill({
-          json: { model: null, files: ["/a/Plan.pdf", "/b/Plan.pdf", "/c/Liste.pdf", "/1", "/2", "/3"].map((path) => ({ path })) },
+          json: { model: null, files: ["/a/Plan.pdf", "/b/Plan.pdf", "/c/Liste.pdf", "/1", "/2"].map((path) => ({ path })), fileCount: 6 },
         }),
       );
       await openChatMenu(page);

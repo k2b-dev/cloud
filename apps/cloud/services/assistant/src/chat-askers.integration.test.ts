@@ -318,7 +318,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
     throw new Error(JSON.stringify(answer.error));
   };
   const fileIn = (chat: Chat, path = "/example.txt") => ({ scope: "chat" as const, id: chat.shortId, path });
-  /** The tools that run Code answer here with a call that has ended, so that no Runner is needed. */
+  /** The first call reaches the Runner. Everybody who asks for it again gets the answer of that one execution. */
   const runTool =
     (name: "code_run" | "code_inspect" | "code_stop" | "code_export", args: Record<string, unknown>): Row["ask"] =>
     (authority, chat) =>
@@ -719,6 +719,10 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
     const empty = { state: { tabs: [], layout: null, front: null }, revision: 0 };
     const list = (authority: RequestAuthority, locale: string) =>
       send(authority, "POST", "/api/assistant/chat-code/runtime/secrets/list", { conversationId: shortId }, locale);
+    const copyInto = async (authority: RequestAuthority, from: Chat, to: Chat, review: boolean, locale: string) => {
+      const input = { source: { ...fileIn(from), version: "unknown" }, destination: fileIn(to, "/refused.txt"), expectedVersion: null };
+      return (await send(authority, "POST", "/tools/code_file_copy", { conversationId: from.shortId, input, review }, locale)).json();
+    };
     for (const [locale, message] of [
       ["en", "Only you can write in this chat. Open it in the browser."],
       ["de", "Nur du kannst in diesem Chat schreiben. Öffne ihn im Browser."],
@@ -726,9 +730,43 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
       const [saved, listed] = [await send(program, "PUT", tabs, empty, locale), await list(program, locale)];
       expect([saved.status, await saved.json()]).toMatchObject([403, { code: "FORBIDDEN", message }]);
       expect([listed.status, await listed.json()]).toEqual([403, { code: "ONLY_IN_PERSON", message }]);
+      // A tool answers for the model and for the card before the approval. Both need the sentence, not its code.
+      for (const review of [true, false])
+        expect(await copyInto(program, chats.own, chats.private, review, locale)).toEqual({
+          ok: false,
+          error: { code: "ONLY_IN_PERSON", message, status: 403 },
+        });
     }
+    expect(await copyInto(stranger, chats.foreign, chats.private, false, "en")).toEqual(
+      await copyInto(stranger, chats.foreign, missing, false, "en"),
+    );
     expect((await send(stranger, "PUT", tabs, empty)).status).toBe(404);
     expect(await (await list(stranger, "en")).json()).toMatchObject({ code: "HTTP_DENIED" });
+  });
+
+  test("the details of a chat name five files, first what the person brought, and count the others", async () => {
+    const chat = await addChat({ userId: anna });
+    try {
+      await sql`INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, updated_at)
+        SELECT ${chat.id}::uuid, path, ${bytes}, 'text/plain', ${bytes.byteLength}, 'assistant', at FROM (
+          SELECT '/brought-' || n || '.txt', TIMESTAMPTZ '2026-01-01' + n * INTERVAL '1 day' FROM generate_series(1, 3) n
+          UNION ALL SELECT '/temp/run/step-' || n || '.txt', TIMESTAMPTZ '2030-01-01' + n * INTERVAL '1 day' FROM generate_series(1, 200) n
+        ) file(path, at)`;
+      const response = await send(await inBrowser(anna), "GET", `/api/assistant/workspace/conversations/${chat.shortId}/preview`);
+      const { files, fileCount } = z
+        .object({ files: z.array(z.object({ path: z.string() })), fileCount: z.number() })
+        .parse(await response.json());
+      expect(files.map(({ path }) => path)).toEqual([
+        "/example.txt",
+        "/brought-3.txt",
+        "/brought-2.txt",
+        "/brought-1.txt",
+        "/temp/run/step-200.txt",
+      ]);
+      expect(fileCount).toBe(204);
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
+    }
   });
 
   test("a file goes only from a chat that the person reads into one that the request may use", async () => {
@@ -750,10 +788,6 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
     expect(await copy(ways["OAuth program"], chats.private, chats.own)).toBe(true);
     expect(await copy(ways["OAuth program"], chats.own, chats.private)).toBe(false);
     expect(await copy(ways.browser, chats.own, chats.private)).toBe(true);
-    const copyInto = async (authority: RequestAuthority, from: Chat, to: Chat, review: boolean, locale: string) => {
-      const input = { source: { ...fileIn(from), version: "unknown" }, destination: fileIn(to, "/refused.txt"), expectedVersion: null };
-      return (await send(authority, "POST", "/tools/code_file_copy", { conversationId: from.shortId, input, review }, locale)).json();
-    };
     expect(await copy(ways.browser, chats.own, chats.foreign)).toBe(false);
     expect(await copy(ways.browser, chats.foreign, chats.own)).toBe(false);
   });
@@ -761,16 +795,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   test("bytes, requests and calls that were granted ask for the chat again when they leave", async () => {
     const browser = await inBrowser(anna);
     const { run, stream, input } = assistantCapabilities.queries["chat.file.read.v1"];
-      // A tool answers for the model and for the card before the approval. Both need the sentence, not its code.
-      for (const review of [true, false])
-        expect(await copyInto(program, chats.own, chats.private, review, locale)).toEqual({
-          ok: false,
-          error: { code: "ONLY_IN_PERSON", message, status: 403 },
-        });
     /** Takes what Anna was given in the chat of the team and uses it after `change`. */
-    expect(await copyInto(stranger, chats.foreign, chats.private, false, "en")).toEqual(
-      await copyInto(stranger, chats.foreign, missing, false, "en"),
-    );
     const after = async (change: string, lose: () => Promise<unknown>, back: () => Promise<unknown>) => {
       const issued = await run(input.parse({ chatId: chats.team.shortId, path: "/example.txt" }), callOf(browser));
       const [request, call] = [await storedRequest(browser, chats.team), await storedCall(browser, chats.team)];

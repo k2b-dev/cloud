@@ -6,9 +6,6 @@ import type { AssistantSidebarChat } from "../../sidebar";
 import { assistantArtifactHref, assistantConversationHref } from "../assistant-navigation";
 import { useAssistantText } from "../ui-copy";
 
-/** How many files the details name before offering the full list. */
-const FILES_SHOWN = 5;
-
 /**
  * The details of one chat, as v1's sidebar preview showed them: what Gustav does now, the last tool, the model,
  * the files the person brought and received. They load when the dialog opens; the pin and "Chat settings"
@@ -75,9 +72,9 @@ export default function AssistantChatDetailsDialog(props: {
         <Show when={details.state === "ready" ? details() : undefined} fallback={<Loading rows={2} />}>
           {(value) => (
             <Show when={value().files.length > 0}>
-              <Section title={text("Files")} count={value().files.length}>
+              <Section title={text("Files")} count={value().fileCount}>
                 <List label={text("Files")}>
-                  <For each={value().files.slice(0, FILES_SHOWN)}>
+                  <For each={value().files}>
                     {(file) => (
                       <Row
                         icon="file"
@@ -91,7 +88,7 @@ export default function AssistantChatDetailsDialog(props: {
                     )}
                   </For>
                 </List>
-                <Show when={value().files.length > FILES_SHOWN}>
+                <Show when={value().fileCount > value().files.length}>
                   <Button variant="text" href={fileHref("/")}>
                     {text("All files")}
                   </Button>
