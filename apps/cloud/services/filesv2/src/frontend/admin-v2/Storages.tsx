@@ -1,3 +1,4 @@
+import { accessMemberEntries } from "@k2b/cloud/access/members";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { personColor } from "@k2b/ui";
@@ -822,7 +823,9 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                             <Icon
                                               name={
                                                 entry.principal.type === "service_account"
-                                                  ? "robot"
+                                                  ? entry.serviceAccountKind === "code"
+                                                    ? "code"
+                                                    : "robot"
                                                   : entry.principal.type === "group"
                                                     ? "users"
                                                     : "user"
@@ -830,6 +833,10 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                             />
                                           </span>
                                           <span class="fa-trunc">{entry.displayName ?? t().unknownAccount}</span>
+                                          {/* what the picker says about it, such as "Agent" */}
+                                          <Show when={accessMemberEntries([entry], { locale: locale() })[0]?.detail}>
+                                            {(word) => <span class="fa-word">{word()}</span>}
+                                          </Show>
                                           <code class="fa-muted">{entry.path ? `/${entry.path}` : "/"}</code>
                                           <span class="fa-lv">{machines.levelWord(entry.permission)}</span>
                                           <span class="fa-dots">

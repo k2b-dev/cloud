@@ -1,4 +1,5 @@
 import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
+import type { AccessMember } from "@k2b/cloud/contracts";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, confirm, Dialog, Field, Input, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
@@ -10,14 +11,7 @@ import { read } from "./actions";
 import { filesAdminMessages } from "./messages";
 
 /** A path permission of a machine storage, as the admin API answers it. */
-export type MachineGrant = {
-  id: string;
-  principal: { type: "user"; userId: string } | { type: "group"; groupId: string } | { type: "service_account"; serviceAccountId: string };
-  permission: string;
-  path: string;
-  displayName?: string;
-  serviceAccountKind?: string;
-};
+export type MachineGrant = AccessMember & { id: string; path: string };
 
 export type MachinesData = {
   storages: { items: MachineStorage[]; next: string | null };
