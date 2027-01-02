@@ -278,6 +278,25 @@ test("formulas name the same cells in the picture as in the note", async () => {
   expect(before).toBe(`1,3 open ${formula}`);
 }, 60_000);
 
+test("a moved row takes the result of its formula along, also when every row has the same formula", async () => {
+  await using note = await open([
+    ["A", "B", "C"],
+    ["1", "2", "=ROWSUM()"],
+    ["30", "40", "=ROWSUM()"],
+  ]);
+  const { page } = note;
+  const results = async () => (await shown(page)).slice(1).map((row) => row[2]!.replace(/\D.*/s, ""));
+  await cell(page, 1, 0).click();
+  expect(await results()).toEqual(["3", "70"]);
+  await hold(page, true);
+  await act(page, "moveRowDown");
+  await page.waitForFunction(() => document.querySelector(".k2b-ste-table tr:nth-child(2)")?.textContent?.includes("40"));
+  expect(await results()).toEqual(["70", "3"]);
+  await hold(page, false);
+  await sent(page);
+  expect(await results()).toEqual(["70", "3"]);
+}, 60_000);
+
 test("others see nothing of it before the server confirms it, and their letters stand in the picture at once", async () => {
   await using note = await open();
   const { page } = note;

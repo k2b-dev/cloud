@@ -210,11 +210,34 @@ const spotOf = ({ cols, rows }: Names, { col, row }: At) => {
   return r < 0 || c < 0 ? undefined : { r, c };
 };
 
+/** The cells that look the same in the next picture when they have the same text: no formula in the row, and no other side. */
+const looksIn = (wrap: HTMLElement, table: Table) => {
+  const rows = new Set<string | undefined>();
+  for (const cell of wrap.querySelectorAll<HTMLElement>('.k2b-ste-cell[data-raw^="="]')) rows.add(cell.dataset.r);
+  for (let r = 0; r < rowCount(table); r++) if (gridLine(table, r)?.cells.some(({ text }) => text.startsWith("="))) rows.add(String(r));
+  return ({ dataset, parentElement }: HTMLElement) =>
+    !rows.has(dataset.r) && parentElement!.style.textAlign === (table.align[Number(dataset.c)] ?? "left");
+};
+
+/** To freeze the widths of new columns lays out the whole table once more, so the person sees them first. */
+const showFirst = (view: EditorView, { chosenWrap, show }: TableTools, wrap: HTMLElement | null | undefined) => {
+  const table = wrap?.querySelector("table");
+  if (!table || table.dataset.fresh) return;
+  table.dataset.fresh = "1";
+  requestAnimationFrame(() =>
+    setTimeout(() => {
+      delete table.dataset.fresh;
+      if (!table.dataset.sized && chosenWrap(view) === wrap) show(view, wrap);
+    }),
+  );
+};
+
 /** Draws the tables with all steps. The choice stays with its cell, unless the caller chooses another one anyway. */
 const draw = (view: EditorView, tools: TableTools, queue: Queue, keeps = true) => {
   queue.due = false;
   const { cellDisplayMap, cellOf, choices, findTables, findWrap, inTable, lose, own, pictures, placeSelection, scans, show, tablesIn } =
     tools;
+  const { renderedDocuments } = tools;
   const { tellCell, textOf } = tools;
   const choice = choices.get(view);
   const at = queue.grids.find((grid) => grid.index === choice?.table);
@@ -234,14 +257,22 @@ const draw = (view: EditorView, tools: TableTools, queue: Queue, keeps = true) =
     const picture = onNote(note[grid.index]!, grid, next, table);
     grid.drawn = { table: picture, rows: next.rows, cols: next.cols };
     tables[grid.index] = picture;
-    pictures.add(picture);
+    const wrap = findWrap(view, grid.index);
+    pictures.set(picture, wrap && renderedDocuments.get(wrap) === view.state.doc ? looksIn(wrap, picture) : () => false);
   }
   if (tables.some((table, index) => table !== note[index])) {
     const scan = scans.get(view.state.doc)!;
     real.set(view.state.doc, scan);
     scans.set(view.state.doc, { ...scan, tables });
   }
+  const current = queue.grids
+    .flatMap(({ index }) => findWrap(view, index) ?? [])
+    .filter((wrap) => renderedDocuments.get(wrap) === view.state.doc);
+  // The note is the same, but the result of a formula can be another one.
+  for (const wrap of current) renderedDocuments.delete(wrap);
+  for (const { index } of queue.grids) showFirst(view, tools, findWrap(view, index));
   own(view, () => view.dispatch({ annotations: inTable.of(true) }));
+  for (const wrap of current) renderedDocuments.set(wrap, view.state.doc);
   // The person is somewhere else already, and the event of it comes later.
   const active = view.dom.ownerDocument.activeElement;
   if (choice && active && active !== view.dom.ownerDocument.body && !active.matches(".k2b-ste-field")) choice.held = false;

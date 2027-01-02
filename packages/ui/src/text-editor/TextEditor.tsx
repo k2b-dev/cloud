@@ -337,12 +337,13 @@ export function TextEditor(props: TextEditorProps) {
         : [...(target.closest(".k2b-ste-table")?.querySelectorAll<HTMLElement>(`.k2b-ste-cell[data-c="${target.dataset.c}"]`) ?? [])].map(
             (element) => element.parentElement,
           );
-    const opener = grip;
+    // The table knows it too. To look for the open grip with `:has` would style every grip anew after every change.
+    const opener = [grip, grip?.closest(".k2b-ste-table")];
     for (const element of marked) element?.setAttribute("data-marked", "");
-    opener?.setAttribute("data-open", "");
+    for (const element of opener) element?.setAttribute("data-open", "");
     onCleanup(() => {
       for (const element of marked) element?.removeAttribute("data-marked");
-      opener?.removeAttribute("data-open");
+      for (const element of opener) element?.removeAttribute("data-open");
     });
   });
   let disposed = false;

@@ -187,8 +187,11 @@ const undoing = new WeakMap<EditorView, Choice | undefined>();
 const inTable = Annotation.define<true>();
 
 const scans = new WeakMap<Text, TableScan>();
-/** Tables with actions that the server has not confirmed yet. Each one stays as it is drawn until the next one comes. */
-const pictures = new WeakSet<T.Table>();
+/**
+ * Tables with actions that the server has not confirmed yet. Each one stays as it is drawn until the next one comes, and says
+ * which cells with the same text also look the same in it.
+ */
+const pictures = new WeakMap<T.Table, (cell: HTMLElement) => boolean>();
 /** One reading serves everybody who asks about the same document; every edit makes a new one. */
 const scanOf = (doc: Text): TableScan => {
   const scan = scans.get(doc) ?? scanTables(doc.toString());
@@ -477,13 +480,13 @@ const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
   const field = fieldOf(wrap);
   const was = field.getAttribute("contenteditable");
   const waited = was === "false";
-  // Setting it again makes the browser lay out the whole page, also when nothing changes.
+  // Setting one of these again makes the browser lay out the whole page, also when nothing changes.
   if (!was || waited === on) {
     field.contentEditable = on ? "plaintext-only" : "false";
     if (on && field.contentEditable !== "plaintext-only") field.contentEditable = "true";
+    field.tabIndex = on ? 0 : -1;
+    field.setAttribute("aria-hidden", String(!on));
   }
-  field.tabIndex = on ? 0 : -1;
-  field.setAttribute("aria-hidden", String(!on));
   // Without the field, a person reads, selects and copies in the cells themselves.
   const focused = wrap.ownerDocument.activeElement;
   const pressed = focused instanceof HTMLElement && focused.matches(".k2b-ste-cell") && wrap.contains(focused) ? focused : null;
@@ -575,7 +578,7 @@ const fillCells = (view: EditorView, t: T.Table, root: ParentNode, all: boolean)
     const { r, c } = spotOf(el);
     const raw = grid[r]?.[c] ?? "";
     if (el.dataset.raw === raw) {
-      if (!all || !host?.renderCell) return;
+      if (!all || !host?.renderCell || pictures.get(t)?.(el)) return;
       // The host may read more than this cell, so every result is made again. Only another one changes the page.
       const next = el.cloneNode(false) as HTMLElement;
       renderCell(view, next, raw, t, r, c);
@@ -982,9 +985,9 @@ const lose = (view: EditorView, choice: Choice) => {
   homeless.get(field)!(REST_MS);
 };
 
-/** Freezes the widths, so that nothing moves while a person writes. */
+/** Freezes the widths, so that nothing moves while a person writes. A `fresh` picture waits for it until it is on the screen. */
 const size = (grid: HTMLTableElement) => {
-  if (grid.dataset.sized) return;
+  if (grid.dataset.sized || grid.dataset.fresh) return;
   const widths = Array.from(grid.rows[0]?.cells ?? []).map((cell) => cell.getBoundingClientRect().width);
   if (!widths.every((width) => width > 0)) return;
   const columns = document.createElement("colgroup");
@@ -1806,6 +1809,7 @@ const tableTools = {
   queueSelection,
   recover,
   renderCell,
+  renderedDocuments,
   scans,
   scrollMargins: EditorView.scrollMargins,
   selectionOffsets,

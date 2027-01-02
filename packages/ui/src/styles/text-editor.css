@@ -135,7 +135,7 @@
 .k2b-ui .k2b-ste-grip .ti { font-size: 14px; }
 .k2b-ui .k2b-ste-grip:hover { background: linear-gradient(var(--k2b-hover), var(--k2b-hover)) var(--k2b-surface); color: var(--k2b-text-secondary); }
 .k2b-ui .k2b-ste-grip[data-open] { visibility: visible; background: linear-gradient(var(--k2b-selected), var(--k2b-selected)) var(--k2b-surface); color: var(--k2b-action); }
-.k2b-ui .k2b-ste-table:has(.k2b-ste-grip[data-open]) .k2b-ste-grip:not([data-open]) { visibility: hidden; }
+.k2b-ui .k2b-ste-table[data-open] .k2b-ste-grip:not([data-open]) { visibility: hidden; }
 .k2b-ui .k2b-ste-rowMenu { left: -24px; top: 5px; width: 20px; height: 26px; }
 .k2b-ui .k2b-ste-columnMenu { top: -20px; left: calc(50% - 15px); width: 30px; height: 18px; }
 .k2b-ui .k2b-ste-table tr:hover .k2b-ste-rowMenu, .k2b-ui .k2b-ste-table .k2b-ste-rowMenu[data-current],
