@@ -88,8 +88,8 @@ export default function BrowserScreen(props: BrowserScreenProps) {
                   <Text type="meta" muted>
                     {t().note}
                   </Text>
-                  {/* without any measurement the list of routes says so, once */}
-                  <Show when={data().charts.some((chart) => chart.error || chart.table.rows.length > 0)}>
+                  {/* without any measurement the list of routes says so, once; a filter that leaves none keeps their room */}
+                  <Show when={filtered() || data().charts.some((chart) => chart.error || chart.table.rows.length > 0)}>
                     <For each={data().charts}>
                       {(chart) => (
                         <OpsChartSection
