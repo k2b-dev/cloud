@@ -294,13 +294,13 @@ at that moment. Cloud reads the person, the API key and the account again and ke
 of the sign-in that sent the message. Nobody can change the scopes of a key after it was made,
 so the scopes stored with the message count. If the sender may not go on, the entry fails with
 one of these codes and keeps its text and files. Cloud never answers it with the rights of somebody else,
-also not with those of the chat's owner:
+also not with those of others who use the chat:
 
 | `error` | Meaning |
 | --- | --- |
 | `sender_blocked` | The person is locked, their account has expired, or their category may not use Cloud |
 | `sender_key_ended` | The API key was revoked, has expired, or no longer exists |
-| `sender_account_ended` | The OAuth client of the program was deleted, its account is disabled, is gone, or does not act for the person of this chat, or the message does not say how the program signed in |
+| `sender_account_ended` | The OAuth client of the program was deleted, its account is disabled, is gone, or does not act for the person for whom it sent the message, or the message does not say how the program signed in |
 
 If the person may still use Cloud but no longer has the chat, the entry fails with
 `chat_unavailable` and also keeps its text and files.
