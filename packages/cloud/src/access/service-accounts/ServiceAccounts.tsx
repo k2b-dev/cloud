@@ -26,6 +26,12 @@ export type ServiceAccountsProps = {
    */
   onChange?: () => void;
   /**
+   * Runs each time the section has read accounts again, for a page whose `accessNote` comes from data of its own: read that
+   * data here, because somebody else may have changed it too. The section shows the accounts when the promise has ended, so
+   * both change together. It shows them also when the promise fails; what `accessNote` says then is up to the page.
+   */
+  onRead?: () => void | Promise<void>;
+  /**
    * What a level covers at one account, if that differs in the application: one short phrase in the language of the person.
    * It stands beside the level in the list and below the chosen level in the dialog. `accountId` is null for a new account.
    */
@@ -61,7 +67,10 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
       const response = await accepted(
         routes.$get({ param, query: { page: String(cursor), per_page: String(PAGE_SIZE) } }, { init: { signal: abortSignal } }),
       );
-      return { ...(await response.json()), levels };
+      const page = { ...(await response.json()), levels };
+      // After the accounts, so that a note about one of them is never older than the account.
+      await Promise.allSettled([Promise.resolve().then(() => props.onRead?.())]);
+      return page;
     },
     getNextCursor: ({ pagination }) => (pagination.has_next ? pagination.page + 1 : null),
   });

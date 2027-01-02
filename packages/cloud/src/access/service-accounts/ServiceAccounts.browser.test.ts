@@ -1538,6 +1538,28 @@ describe("an account", () => {
     });
   });
 
+  test("a page that fails to follow changes nothing here: the new key shows, and so does the list", async () => {
+    await withPage(new Server(usual()), {}, async (tab) => {
+      const errors = pageErrors(tab);
+      const reads = () => tab.evaluate(() => Reflect.get(window, "reads")() as number);
+      const before = await reads();
+      expect(before).toBeGreaterThan(0);
+      await tab.evaluate(() => Reflect.get(window, "setPageFailure")("The page could not follow"));
+      await section(tab).getByRole("button", { name: "New service account" }).click();
+      const create = dialog(tab, "New service account");
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      await row(tab, "Harbour scale").first().waitFor();
+      expect(await reads()).toBeGreaterThan(before);
+      // The failure stays an error of the page.
+      expect(errors.splice(0)).toEqual(["Error: The page could not follow"]);
+    });
+  });
+
   test("changes its name and level only when somebody changed them", async () => {
     const server = new Server(usual());
     await withPage(server, {}, async (tab) => {

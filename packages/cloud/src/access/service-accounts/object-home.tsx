@@ -25,7 +25,11 @@ export const objectHome = (props: {
 }): AccountHome => {
   const { object, levels } = props;
   const time = () => ({ t: props.t, locale: props.locale });
-  const changing = <T,>(run: () => Promise<T>): Promise<T> => run().finally(() => props.onChange?.());
+  const changing = <T,>(run: () => Promise<T>): Promise<T> =>
+    run().finally(() => {
+      // On its own: if the page fails to follow, the person still gets the answer, which can hold a new key.
+      queueMicrotask(() => props.onChange?.());
+    });
   const offered = (value: string | null | undefined) => levels.find((known) => known === value);
   const accessRow = (value: Level | null, ...meta: [string] | [string, string]) => (
     <Row icon={value ? LEVEL_ICONS[value] : "lock"} lines={[levelWords(value, props.t), ...meta]} wrapMiddle />

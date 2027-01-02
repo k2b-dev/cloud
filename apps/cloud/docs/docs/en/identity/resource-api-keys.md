@@ -237,6 +237,7 @@ export function ItemAccounts(props: { item: { id: string; level: "read" | "write
 | `type` | Yes | The full type with the ID of your application |
 | `id` | Yes | The ID of the object |
 | `onChange()` | No | Runs after somebody created or deleted an account here, or changed its name or its level. Use it if your page also shows the access of the accounts in another place, and load that place again. It also runs after a request that failed or got no answer, because the change may have happened. A new picture and a new or deleted key do not run it |
+| `onRead()` | No | Runs each time the section has read accounts again: when it opens, when somebody opens an account or comes back to the page, and after a change. Use it if `accessNote` needs data of your own, and read that data again here. Return the promise, and the section shows the accounts when it has ended, so both change together. If it fails, the section shows the accounts anyway |
 | `accessNote({ accountId, level })` | No | Returns what a level covers at one account, or `undefined`. Use it if the same level can cover more or less in your application, as in Mail with "Assigned conversations only". Write a short phrase in the language of the person. It stands beside the level in the list, and below the chosen level in the dialog. `accountId` is `null` for a new account |
 | `levelDescriptions` | No | A sentence of your own for a level. See below |
 
