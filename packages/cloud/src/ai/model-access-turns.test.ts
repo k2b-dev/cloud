@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { Provider } from "@k2b/nessi";
 import type { AccessSubject } from "../server";
+import * as chatAsker from "./chat-asker";
 import { __aiExecutorTest, AiTurnExecutor } from "./executor";
 import { aiModelAccess } from "./model-access";
 import { aiModelFixture, aiSettingsFixture } from "./model-fixture";
@@ -51,7 +52,7 @@ beforeEach(() => {
   access = spyOn(aiModelAccess, "assertAllowed").mockRejectedValue(denied());
   // The person has the chat on every path here; answer-needs-chat.integration.test.ts covers the one who lost it.
   conversations = [
-    spyOn(aiConversations, "getConversation").mockResolvedValue(chat),
+    spyOn(chatAsker, "mayReadChat").mockResolvedValue(true),
     spyOn(aiConversations, "getConversationUnchecked").mockResolvedValue(chat),
   ];
 });
