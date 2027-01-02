@@ -1051,6 +1051,10 @@ describe("own service accounts in the access dialog", () => {
         .getByRole("button", { name: /Gießplan/ })
         .click();
       await row(dialog, "Gießplan").getByText("New").waitFor();
+      // beside other entries an account keeps its owner and the menu with its level
+      expect(await row(dialog, "Gießplan").innerText()).toContain("You");
+      expect(await levelButton(dialog, "Gießplan").getAttribute("aria-haspopup")).toBe("menu");
+      expect(await dialog.getByRole("button", { name: /^Remove / }).count()).toBe(0);
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await dialog.getByRole("button", { name: "Close", exact: true }).last().waitFor();
       expect(await calls(tab)).toMatchObject([{ permission: "read" }]);
@@ -1077,6 +1081,38 @@ describe("own service accounts in the access dialog", () => {
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await dialog.getByRole("button", { name: "Close", exact: true }).last().waitFor();
       expect(await calls(tab)).toMatchObject([{ grant: { type: "service_account" }, permission: "read" }]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("an own account at the one level is added and removed with a button, also by keyboard", async () => {
+    const { context, tab, dialog, errors } = await open(views[0]!, "?embedded&own=3&ownOnly&lastUsed");
+    try {
+      await dialog.getByRole("tab", { name: "Access" }).click();
+      await dialog.getByRole("searchbox").click();
+      const offered = offer(dialog).getByRole("button", { name: "Gießplan" });
+      await offered.waitFor();
+      expect(await row(offer(dialog), "Gießplan").innerText()).toContain("Add");
+      await offered.press("Enter");
+      const added = row(dialog, "Gießplan");
+      const remove = added.getByRole("button", { name: "Remove Gießplan", exact: true });
+      await remove.waitFor();
+      expect(await added.getByRole("button").count()).toBe(1);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      // once it is in the list, the app says what it knows of the account, and nobody is told whose it is
+      await added.getByText("Never used").waitFor();
+      expect(await added.innerText()).not.toContain("Belongs to");
+
+      const focused = () => tab.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent);
+      await remove.press("Enter");
+      await added.getByText("Will be removed").waitFor();
+      expect(await focused()).toBe("Undo");
+      await tab.keyboard.press("Enter");
+      await added.getByText("Will be removed").waitFor({ state: "detached" });
+      expect(await focused()).toBe("Remove Gießplan");
+      expect(await calls(tab)).toMatchObject([{ grant: { type: "service_account" }, permission: "read" }]);
+      expect(errors).toEqual([]);
     } finally {
       await context.close();
     }

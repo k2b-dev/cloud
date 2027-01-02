@@ -25,7 +25,8 @@ import { type AccessDialogProps, AccessEditor, AccessSummary, openAccessDialog, 
  * `?own=<n>` offers Mia her own `n` service accounts: with `&resting` the first has a paused entry here, beside one of
  * Jonas; with `&refused` the server refuses the second once; with `&ownFails` the directory fails once; with
  * `&ownWaits` it answers after `window.answer()`. She can create one, unless Cloud wants her to sign in again first
- * (`&signIn`, until `window.signedIn()`). `&ownOnly` is an editor for nothing but her own accounts at one level. The
+ * (`&signIn`, until `window.signedIn()`). `&ownOnly` is an editor for nothing but her own accounts at one level. With
+ * `&lastUsed` the app says of each account when it was last used. The
  * signed-in person is Mia Hoffmann, as the shell names her on every Cloud page.
  */
 const params = new URLSearchParams(location.search);
@@ -307,7 +308,8 @@ page.openShare = () => {
         }
       : {}),
     inherited,
-    entryDetail: (entry) => (entry.principal.type === "group" ? groupSizes[entry.displayName ?? ""] : undefined),
+    entryDetail: (entry) =>
+      entry.principal.type === "group" ? groupSizes[entry.displayName ?? ""] : params.has("lastUsed") ? "Never used" : undefined,
     canEdit: !params.has("readonly"),
     allowPublic: params.has("public"),
     ownAccounts: params.has("ownOnly") ? "only" : params.has("own"),

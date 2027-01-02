@@ -382,6 +382,8 @@ function AccessContent(
   // space keeps its height, so the foot stays where it is when the list goes and comes back.
   const offersOwn = () => Boolean(props.ownAccounts && state.canEdit());
   const onlyOwn = () => props.ownAccounts === "only";
+  /** Nothing to choose: an account is in the list or not, so its row and its offer name no level. */
+  const inOrOut = () => onlyOwn() && addLevels().length === 1;
   const [choosing, setChoosing] = createSignal(false);
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
   const ownOf = (entry: PrincipalSearchEntry): OwnAccount | undefined =>
@@ -460,13 +462,13 @@ function AccessContent(
   }
   /** The id of the title of each row that stands in the list, by the key of the row. */
   const rowTitles = new Map<string, string>();
-  /** The press that added an account is gone with its row: the focus goes to the level of the new one. */
-  const focusRow = (account: OwnAccount) =>
+  /** The pressed button went with the change: the focus goes to the first one that the row has now. */
+  const focusRowOf = (key: () => string | undefined) =>
     queueMicrotask(() => {
-      const added = listedRow({ type: "service_account", serviceAccountId: account.id });
-      const title = document.getElementById((added && rowTitles.get(added.key)) ?? "");
+      const title = document.getElementById(rowTitles.get(key() ?? "") ?? "");
       title?.closest('[data-k2-part="Row"]')?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
     });
+  const focusRow = (account: OwnAccount) => focusRowOf(() => listedRow({ type: "service_account", serviceAccountId: account.id })?.key);
   const pickOwn = (account: OwnAccount) => {
     state.addOwn(account, chosenAddLevel());
     setRevealed(undefined);
@@ -521,7 +523,7 @@ function AccessContent(
   };
   /** The level a new entry gets, said before it is chosen: an account that never manages gets Edit instead. */
   const levelOnAdd = (principal: Principal, display: Parameters<AccessDialogState["startLevel"]>[1]) =>
-    `+ ${t().addAs({ level: state.levelLabel(principal, state.startLevel(principal, display, chosenAddLevel())) })}`;
+    inOrOut() ? t().add : `+ ${t().addAs({ level: state.levelLabel(principal, state.startLevel(principal, display, chosenAddLevel())) })}`;
   /** Those words at the end of a row that adds somebody. The button of the row covers it, so a screen reader hears them there. */
   const LevelOnAdd = (wordsProps: { children: string }) => {
     const id = createUniqueId();
@@ -574,6 +576,10 @@ function AccessContent(
     level === "read" ? t().levelReadDescription : level === "write" ? t().levelWriteDescription : t().levelAdminDescription;
 
   // ── Rows ──────────────────────────────────────────────────────────────
+  const remove = (row: DraftRow) => {
+    setRevealed(undefined);
+    state.edit((draft) => removeRow(draft, row));
+  };
   const levelMenu = (row: DraftRow): MenuEntry[] => {
     const alone = state.lastManagers().has(row.key);
     const current = row.next ? levelKey(row.next.permission, row.next.scope) : "";
@@ -600,10 +606,7 @@ function AccessContent(
         danger: true,
         disabled: alone,
         description: alone ? t().lastManagerNote({ name: state.nameOf(row), level: state.manageLabel(row.principal) }) : undefined,
-        onClick: () => {
-          setRevealed(undefined);
-          state.edit((draft) => removeRow(draft, row));
-        },
+        onClick: () => remove(row),
       },
     ];
   };
@@ -625,14 +628,14 @@ function AccessContent(
     // The sentence of a paused entry needs a line of its own.
     const resting = () => row().entry?.atRest && !row().renewed;
     const refused = () => state.refusal(row());
-    const inline = () => grouped() && !phone() && !resting() && !refused();
+    const inline = () => grouped() && !phone() && !resting() && !refused() && !onlyOwn();
     const description = () => {
       if (refused()) return <Text tone="bad">{refused()}</Text>;
       if (!resting() && isCodeAccount(row().display) && state.canEdit() && row().next)
         return row().display.serviceAccountDescription ?? t().serviceAccount;
       return state.kindLine(row(), { grouped: grouped() });
     };
-    const you = () => (state.isViewer(row()) || state.isYours(row()) ? t().you : undefined);
+    const you = () => (!onlyOwn() && (state.isViewer(row()) || state.isYours(row())) ? t().you : undefined);
     const detail = () => [you(), description()].filter(Boolean).join(" · ");
     const memberButton = () => (
       <Button variant="text" onClick={() => setMembers(!members())}>
@@ -704,7 +707,10 @@ function AccessContent(
                     <Button
                       variant="text"
                       disabled={!editable() || !state.canRestore(row())}
-                      onClick={() => state.edit((draft) => restoreRow(draft, row()))}
+                      onClick={() => {
+                        state.edit((draft) => restoreRow(draft, row()));
+                        if (inOrOut()) focusRowOf(() => key);
+                      }}
                     >
                       {t().undo}
                     </Button>
@@ -716,9 +722,30 @@ function AccessContent(
                   when={row().next?.permission !== "none"}
                   fallback={<Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>}
                 >
-                  <Menu label={t().levelFor({ name: state.nameOf(row()) })} variant="ghost" disabled={!editable()} items={levelMenu(row())}>
-                    {state.levelLabel(row().principal, row().next)}
-                  </Menu>
+                  <Show
+                    when={inOrOut()}
+                    fallback={
+                      <Menu
+                        label={t().levelFor({ name: state.nameOf(row()) })}
+                        variant="ghost"
+                        disabled={!editable()}
+                        items={levelMenu(row())}
+                      >
+                        {state.levelLabel(row().principal, row().next)}
+                      </Menu>
+                    }
+                  >
+                    <Button
+                      variant="ghost"
+                      icon="x"
+                      label={t().removeNamed({ name: state.nameOf(row()) })}
+                      disabled={!editable()}
+                      onClick={() => {
+                        remove(row());
+                        focusRowOf(() => key);
+                      }}
+                    />
+                  </Show>
                 </Show>
               </Show>
             </>

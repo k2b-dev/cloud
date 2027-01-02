@@ -912,6 +912,11 @@ level to choose either:
 />
 ```
 
+A row then ends with a button that removes the account, and an offer says **Add**. `entryDetail`
+stands in place of the owner, because every account in the list belongs to the person, but an entry at
+rest keeps its own sentence. `accountLastUsed(lastUsedAt, { locale, timeZone })` from the same
+entry says when an account was last used.
+
 A linked page that unmounts tabs can call `createAccessEditor(props, settings)`
 in the page owner and render the returned component on its access tab. Keep the
 controller bound to one resource. After a partial save, retry sends only the
