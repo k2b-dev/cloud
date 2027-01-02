@@ -33,6 +33,13 @@ const addressOf = ({ r0, r1, c0, c1 }: ReturnType<TableTools["areaOf"]>) => {
   return first === last ? first : `${first}:${last}`;
 };
 
+/** Changes the text in its node. With a new node the browser would check the styles around it once more, at every key. */
+const write = (element: HTMLElement, text: string) => {
+  const { firstChild: node } = element;
+  if (node instanceof Text && !node.nextSibling && text) node.data = text;
+  else element.textContent = text;
+};
+
 /** What the line of a grid covers at the top when a key goes to another cell; a little air belongs to it. */
 const rooms = new WeakMap<HTMLElement, () => number>();
 export const lineRoom = (wrap: HTMLElement): number => rooms.get(wrap)?.() ?? 0;
@@ -165,11 +172,11 @@ export const attachLine = (view: EditorView, tools: TableTools, wrap: HTMLElemen
     const area = areaOf(choice);
     const text = choice.edit || choice.composing ? field.textContent : cellDisplayMap(cellOf(tableOf(view), choice.a)?.text ?? "").text;
     // The input with the caret has its text already.
-    if (inputs.get(field) !== input && input.textContent !== text) input.textContent = text;
+    if (inputs.get(field) !== input && input.textContent !== text) write(input, text);
     const at = addressOf(area);
     if (at === shown) return;
     shown = at;
-    address.textContent = at;
+    write(address, at);
     formula.disabled = choice.a.r === 0;
     input.setAttribute("aria-label", `${label("cellContent")} ${at}`);
     element.removeAttribute("data-waits");
