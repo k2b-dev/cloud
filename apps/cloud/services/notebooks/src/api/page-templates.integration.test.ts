@@ -120,15 +120,15 @@ suite("Notebooks page templates", () => {
       const listed = (await (await asReader(`/${notebook.shortId}/page-templates`)).json()) as { id: string; builtIn: boolean }[];
       expect(listed.map((template) => template.id)).toEqual([own.id, "meeting-notes", "project-page", "decision-record"]);
 
-      // A new page from the template gets today's date and the caller's name; other placeholders stay as typed.
+      // The name given while saving is the title. A new page from the template gets the caller's name; unknown names stay as typed.
       const created = await asWriter(`/${notebook.shortId}/notes`, { method: "POST", body: { templateId: own.id } });
       expect(created.status).toBe(200);
       const note = (await created.json()) as { id: string; title: string };
       const content = (await notebooksService.note.getWithContentByShortId({ shortId: note.id }))?.contentMd ?? "";
-      expect(content).toMatch(/^# Weekly \d{4}-\d{2}-\d{2}\n/);
+      expect(content).toMatch(/^# Weekly\n/);
       expect(content).toContain("- **By:** Wanda Writer\n");
       expect(content).toContain("- {{ unknown }}\n");
-      expect(note.title).toMatch(/^Weekly \d{4}-\d{2}-\d{2}$/);
+      expect(note.title).toBe("Weekly");
       expect(
         (await asWriter(`/${notebook.shortId}/notes`, { method: "POST", body: { templateId: own.id, contentMd: "# Both" } })).status,
       ).toBe(400);
@@ -194,7 +194,11 @@ suite("Notebooks page templates", () => {
       expect(await notebooksService.note.getByShortId({ shortId: note.id })).not.toBeNull();
 
       // The service enforces the rule for every caller, not only these routes.
-      const direct = { notebookId: notebook.id, templateId: "meeting-notes", placeholders: { date: "2026-01-02", author: "A" } };
+      const direct = {
+        notebookId: notebook.id,
+        templateId: "meeting-notes",
+        placeholders: { now: new Date("2026-12-26T09:05:00Z"), timeZone: "UTC", locale: "en", author: "A" },
+      };
       expect(await notebooksService.pageTemplate.draft({ ...direct, permissions: testPermissions(reader) })).toMatchObject({
         ok: false,
         error: { code: "FORBIDDEN" },

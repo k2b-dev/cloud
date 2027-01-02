@@ -614,7 +614,7 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
               "Optionale 0-basierte Position; Einordnen nummeriert alle Notizen der Ebene in der gewählten manuellen Reihenfolge. Ohne Position folgt die Notiz dem Ordnungsmodus der Ebene.",
             content: "Ursprüngliche Markdown-Quelle; Ein Titel wird vom Notizbuch abgeleitet oder generiert.",
             templateId:
-              "Statt content mit dieser Seitenvorlage von template.list beginnen; {{date}} und {{author}} werden für den Aufrufer eingesetzt.",
+              "Statt content mit dieser Seitenvorlage von template.list beginnen; {{date}}, {{date+14}}, {{date-7}}, {{time}}, {{week}}, {{month}}, {{year}} und {{author}} werden für den Aufrufer eingesetzt. Ohne parentId kommt die Notiz unter das Ziel der Vorlage.",
           },
         },
         "note.edit": {

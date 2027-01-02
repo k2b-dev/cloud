@@ -1,6 +1,7 @@
 import { previousBookLevels } from "../lib/book-pager";
 import type { SidebarLevel, SidebarList, SidebarNote, SidebarTreeState } from "../lib/sidebar-tree";
 import { resolveIdsToShortIds } from "./notes";
+import { counts } from "./trash";
 import {
   countNotes,
   firstRootWindow,
@@ -51,8 +52,15 @@ const projectLevels = async (windows: TreeLevelWindow[]): Promise<{ levels: Side
 };
 
 /** What the page shows on arrival: a small notebook whole, otherwise the top level and the way to the open note. */
-export const loadSidebarTree = async (params: Scope & { selectedNoteId: string | null }): Promise<SidebarTreeState> => {
-  const total = await countNotes(params.notebookId);
+export const loadSidebarTree = async ({
+  showsTrash,
+  ...params
+}: Scope & {
+  selectedNoteId: string | null;
+  /** Whether the person may write in the notebook, and so sees its trash. */
+  showsTrash: boolean;
+}): Promise<SidebarTreeState> => {
+  const { notes: total, trashed } = await counts({ notebookId: params.notebookId });
   const loaded =
     total <= SMALL_TREE_NOTES
       ? await readSmallTree(params)
@@ -60,7 +68,12 @@ export const loadSidebarTree = async (params: Scope & { selectedNoteId: string |
         ? await revealNote({ ...params, noteId: params.selectedNoteId })
         : { levels: [await firstRootWindow(params)], expandedIds: [] };
   const { levels, shortIds } = await projectLevels(loaded.levels);
-  return { total, levels, expandedIds: loaded.expandedIds.map((id) => shortIds.get(id)).filter((id): id is string => !!id) };
+  return {
+    total,
+    ...(showsTrash ? { trashed } : {}),
+    levels,
+    expandedIds: loaded.expandedIds.map((id) => shortIds.get(id)).filter((id): id is string => !!id),
+  };
 };
 
 /** The windows a sidebar has open, read again after a change. */

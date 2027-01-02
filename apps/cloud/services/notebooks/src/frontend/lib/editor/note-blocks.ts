@@ -6,6 +6,7 @@ import type { Extension } from "@codemirror/state";
 import {
   type BlockPreviewResult,
   codeFontExtension,
+  type DecorateBody,
   dataBlocksExtension,
   imageExtension,
   infoBlocksExtension,
@@ -25,6 +26,7 @@ import {
 } from "@k2b/editor/markdown";
 import type { createNotebookTablePresentation } from "@k2b/editor/markdown/shared-tables";
 import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "./notebook-options";
+import { labelledBody, labelledCells, placeholderLabels } from "./placeholders/labels";
 import { notebookBlockDrawing } from "./query-block-drawing";
 import { sectionFolding, staticSectionArrows } from "./section-folding";
 import { tagBody, taggedCells } from "./tag-inline";
@@ -36,6 +38,8 @@ type Common = {
   labels: Parameters<typeof sectionFolding>[0];
   tables: ReturnType<typeof createNotebookTablePresentation>;
   imageSize?: MarkdownUrlOptions["imageSize"];
+  /** The note is a template: its placeholders show as labels. */
+  template?: boolean;
 };
 /** What only the running editor has. */
 type EditorContext = Common & {
@@ -55,9 +59,9 @@ export const NOTE_BLOCKS = {
   table: {
     // The shared engine adds the grid itself.
     editor: ({ tables }) => tables.extension,
-    page: ({ editable, locale, notebookId, tables }) => [
+    page: ({ editable, locale, notebookId, tables, template }) => [
       tables.cells,
-      staticTables({ editable, locale, drawn: tables.drawn, cellHtml: taggedCells(notebookId, () => locale, tables).cellHtml }),
+      staticTables({ editable, locale, drawn: tables.drawn, cellHtml: noteCells(notebookId, () => locale, tables, template).cellHtml }),
     ],
   },
   image: {
@@ -65,7 +69,7 @@ export const NOTE_BLOCKS = {
     page: (context) => imageExtension(urls(context)),
   },
   list: same(() => listsExtension(notebookListOptions)),
-  notice: same((context) => infoBlocksExtension(context.locale, noticeTags(context.notebookId, context.locale), urls(context))),
+  notice: same((context) => infoBlocksExtension(context.locale, noticeBody(context), urls(context))),
   data: same(({ locale }) => dataBlocksExtension(locale)),
   preview: {
     editor: ({ previews }) => previews,
@@ -90,18 +94,32 @@ export const NOTE_BLOCKS = {
 
 export type NoteBlockKind = keyof typeof NOTE_BLOCKS;
 
+/** What draws the cells of a note's tables: with its tags, and in a template with the labels of its placeholders. */
+export const noteCells = (notebookId: string, locale: () => string, tables: Common["tables"], template?: boolean) =>
+  taggedCells(notebookId, locale, template ? labelledCells(tables, locale) : tables);
+
 /** A notice compares its decorator to know whether it changed, so a notebook keeps one for each language. */
-const noticeDecorators = new Map<string, ReturnType<typeof tagBody>>();
-const noticeTags = (notebookId: string, locale: string) => {
-  const key = `${notebookId} ${locale}`;
+const noticeDecorators = new Map<string, DecorateBody>();
+const noticeBody = ({ notebookId, locale, template }: Common): DecorateBody => {
+  const key = `${notebookId} ${locale} ${!!template}`;
   const known = noticeDecorators.get(key);
   if (known) return known;
   // One page shows few notebooks; the server sees many.
   if (noticeDecorators.size >= 50) noticeDecorators.clear();
-  const decorator = tagBody(notebookId, () => locale);
+  const tags = tagBody(notebookId, () => locale);
+  const decorator = template ? labelledBody(tags, () => locale) : tags;
   noticeDecorators.set(key, decorator);
   return decorator;
 };
 
-export const editorNoteBlocks = (context: EditorContext): Extension => Object.values(NOTE_BLOCKS).map(({ editor }) => editor(context));
-export const pageNoteBlocks = (context: PageContext): Extension => Object.values(NOTE_BLOCKS).map(({ page }) => page(context));
+/** Only a template has placeholders, so they are no kind of block that a note draws. */
+const labels = ({ locale, template }: Common): Extension => (template ? placeholderLabels(locale) : []);
+
+export const editorNoteBlocks = (context: EditorContext): Extension => [
+  Object.values(NOTE_BLOCKS).map(({ editor }) => editor(context)),
+  labels(context),
+];
+export const pageNoteBlocks = (context: PageContext): Extension => [
+  Object.values(NOTE_BLOCKS).map(({ page }) => page(context)),
+  labels(context),
+];

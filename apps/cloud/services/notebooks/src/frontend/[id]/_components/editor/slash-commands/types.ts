@@ -1,3 +1,4 @@
+import type { CompletionSource } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
 
 /** Per-editor context made available to every slash command at runtime. */
@@ -7,6 +8,8 @@ export type SlashCommandContext = {
   locale?: string;
   /** Opens the same size picker as the toolbar. */
   openTablePicker: () => void;
+  /** In a template: what `{{` offers. */
+  placeholders?: CompletionSource;
 };
 
 /**

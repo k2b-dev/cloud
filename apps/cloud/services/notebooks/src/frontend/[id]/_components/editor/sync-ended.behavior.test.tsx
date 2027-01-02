@@ -2,7 +2,7 @@ import { describe, expect, jest, mock, setSystemTime, spyOn, test } from "bun:te
 import { closeCompletion, completionStatus } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import { createCodeMirror } from "solid-codemirror";
-import { Show } from "solid-js";
+import { createRoot, Show } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import * as Y from "yjs";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
@@ -22,6 +22,9 @@ import {
 } from "../detail/events";
 
 const refreshCurrentPath = mock(async () => "refreshed" as const);
+/** The shown note as the server answers for it now: 404 once it is in the trash. */
+const noteGet = mock(async () => Response.json({}));
+const noteDelete = mock(async (): Promise<Response> => Response.json({ message: "deleted", notes: 1 }));
 const load = async () => {
   const dom = createDomTestHarness();
   try {
@@ -36,7 +39,12 @@ const load = async () => {
           "route-state": { $get: routeGet },
           // The next note asks for its document ahead; the providers of these tests need none.
           notes: {
-            ":noteId": { "table-action": { $post: tablePost }, document: { $get: async () => new Response(null, { status: 503 }) } },
+            ":noteId": {
+              $get: noteGet,
+              $delete: noteDelete,
+              "table-action": { $post: tablePost },
+              document: { $get: async () => new Response(null, { status: 503 }) },
+            },
           },
         },
         notes: {
@@ -64,7 +72,9 @@ const load = async () => {
     const { tableHost, runMenuAction } = await import("@k2b/ui/text-editor");
     const { clipboard } = await import("@k2b/stdlib/browser");
     const { noteHeadOf } = await import("../head/note-head.fixture");
+    const { useTrashedNotes } = await import("../sidebar/trashed-notes");
     return {
+      useTrashedNotes,
       noteHeadOf,
       ...sync,
       ...ui,
@@ -411,13 +421,21 @@ const tableCell = (editor: Awaited<ReturnType<typeof mountNoteEditor>>, row = 1,
 const reasons = [
   ["SESSION_EXPIRED", "Session expired"],
   ["LOGIN_REQUIRED", "Session expired"],
-  ["NOTE_NOT_FOUND", "Note not found"],
+  // the notice above the text gives this reason, not the bar
+  ["NOTE_NOT_FOUND", null],
   ["ACCESS_REVOKED", "Access changed"],
   ["ACCESS_DENIED", "Access changed"],
   ["NOTE_LOCKED", "Note locked"],
   ["STORAGE_EXHAUSTED", "Storage is full"],
   ["BACKPRESSURE", "Connection closed"],
 ] as const;
+
+/** The bar says the save state and then the reason (`reasons` holds it in English), or nothing more when there is none. */
+const expectStopped = (bar: Element, state: string, reason: string | null, locale = "en") => {
+  const label = bar.querySelector(".k2b-toolbar__label")?.textContent;
+  if (reason === null) expect(label).toBe(state);
+  else expect(label).toStartWith(`${state}. ${locale === "en" ? reason : ""}`);
+};
 
 describe("sync ended editor recovery", () => {
   if (isServer) {
@@ -497,6 +515,22 @@ describe("sync ended editor recovery", () => {
     named("Discard device changes")[0]!.click();
     await flush();
     expect(editor.confirmed).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ["NOTE_NOT_FOUND", false, "This note is in the trash or was deleted", ["Copy text", "Reload"]],
+    ["NOTE_NOT_FOUND", true, "This note is in the trash or was deleted", ["Copy text", "Keep on this device", "Discard device changes"]],
+    ["ACCESS_REVOKED", false, "Access changed", ["Copy text", "Reload"]],
+    ["BACKPRESSURE", false, "Connection closed", ["Copy text", "Reload"]],
+  ] as const)("%s with a device copy %p says why exactly once, and how to go on", async (code, deviceCopy, reason, ways) => {
+    using editor = await mountNoteEditor({ deviceCopy, pending: false });
+    editor.providers[0]!.opts.onFatal?.({ code, message: "ended" });
+    await flush();
+    expect(editor.dom.root.textContent!.split(reason)).toHaveLength(2);
+    expect(editor.dom.root.querySelectorAll("[data-sync-ended]")).toHaveLength(1);
+    const pill = editor.dom.root.querySelector("[data-sync-ended]")!;
+    const actions = Array.from(pill.querySelectorAll(".k2b-toolbar__action"), (button) => button.getAttribute("aria-label"));
+    expect(actions).toEqual([...ways]);
   });
 
   test("the red pill announces its message to screen readers at once", async () => {
@@ -913,6 +947,66 @@ describe("sync ended editor recovery", () => {
     } finally {
       savedTexts.clear();
       reload.mockRestore();
+    }
+  });
+
+  test("before the first edit, a note that went to the trash with the note above it reopens", async () => {
+    using _editor = await mountNoteEditor({ pending: false });
+    const event = async (scopes: string[]) => {
+      const coverages: Promise<void>[] = [];
+      window.dispatchEvent(
+        new CustomEvent("notebooks.workspace.event", {
+          detail: {
+            cursor: null,
+            event: { v: 1, type: "workspace.invalidated", notebookId: "Book01", reason: "bulk", scopes },
+            cover: (read: Promise<void>) => coverages.push(read),
+          },
+        }),
+      );
+      await Promise.all(coverages);
+    };
+    // Another note was deleted: this one stays open.
+    await event(["tree", "permissions"]);
+    expect(refreshCurrentPath).not.toHaveBeenCalled();
+    noteGet.mockImplementationOnce(async () => new Response(null, { status: 404 }));
+    await event(["tree", "permissions"]);
+    expect(refreshCurrentPath).toHaveBeenCalledTimes(1);
+  });
+
+  test("the page that deletes its own note waits for the answer, also when the news of it comes first", async () => {
+    using _editor = await mountNoteEditor({ pending: false });
+    const news = () =>
+      window.dispatchEvent(
+        new CustomEvent("notebooks.workspace.event", {
+          detail: { cursor: null, event: { v: 1, type: "note.deleted", notebookId: "Book01", noteId: "Note01" }, cover: () => {} },
+        }),
+      );
+    const answer = Promise.withResolvers<Response>();
+    noteDelete.mockImplementationOnce(() => answer.promise);
+    const { trashed, dispose } = createRoot((dispose) => ({
+      trashed: loaded!.useTrashedNotes("Book01", { openNoteId: () => "Note01" }),
+      dispose,
+    }));
+    try {
+      const deleting = trashed.moveToTrash({
+        id: "Note01",
+        parentId: null,
+        title: "Mine",
+        position: 0,
+        hasChildren: false,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        lockedAt: null,
+      });
+      news();
+      expect(refreshCurrentPath).not.toHaveBeenCalled();
+      // The server refused: the next news counts again.
+      answer.resolve(Response.json({ message: "refused" }, { status: 500 }));
+      await deleting;
+      news();
+      expect(refreshCurrentPath).toHaveBeenCalledTimes(1);
+    } finally {
+      dispose();
     }
   });
 
@@ -1342,14 +1436,14 @@ describe("sync ended editor recovery", () => {
 
   test.each(reasons)("%s says since when nothing is saved", (code, title) => {
     for (const [locale, pending, expected] of [
-      ["en", true, `Changes not saved · last saved 21:58. ${title}`],
-      ["en", false, `All changes saved · last saved 21:58. ${title}`],
-      ["de", true, "Nicht gespeichert · zuletzt gespeichert 21:58. "],
-      ["de", false, "Alles gespeichert · zuletzt gespeichert 21:58. "],
+      ["en", true, "Changes not saved · last saved 21:58"],
+      ["en", false, "All changes saved · last saved 21:58"],
+      ["de", true, "Nicht gespeichert · zuletzt gespeichert 21:58"],
+      ["de", false, "Alles gespeichert · zuletzt gespeichert 21:58"],
     ] as const) {
       using editor = mount({ locale, pending, lastSavedAt: "2026-11-30T21:58:00Z" });
       editor.end(code);
-      expect(editor.bar().querySelector(".k2b-toolbar__label")?.textContent).toStartWith(expected);
+      expectStopped(editor.bar(), expected, title, locale);
     }
   });
 
@@ -1361,7 +1455,7 @@ describe("sync ended editor recovery", () => {
     expect(editor.mirror.editorView()!.state.readOnly).toBe(true);
     expect(editor.dom.root.querySelector(".cm-content")?.getAttribute("contenteditable")).toBe("false");
     expect(editor.mirror.editorView()!.state.doc.toString()).toBe(markdown);
-    expect(editor.bar().textContent).toContain(`Changes not saved. ${title}`);
+    expectStopped(editor.bar(), "Changes not saved", title);
     expect(editor.bar().querySelector(".k2b-toolbar")?.getAttribute("data-tone")).toBe("danger");
     const originalBar = editor.bar();
     const originalEnd = editor.sync.ended();
@@ -1405,7 +1499,7 @@ describe("sync ended editor recovery", () => {
   test.each(reasons)("%s uses the same model with all changes saved", async (code, title) => {
     using editor = mount({ pending: false });
     editor.end(code);
-    expect(editor.bar().textContent).toContain(`All changes saved. ${title}`);
+    expectStopped(editor.bar(), "All changes saved", title);
     expect(editor.mirror.editorView()!.state.readOnly).toBe(true);
     expect(refreshCurrentPath).not.toHaveBeenCalled();
     expect(editor.bar().querySelector(".k2b-toolbar")?.getAttribute("data-tone")).toBe("danger");

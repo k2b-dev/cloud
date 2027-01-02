@@ -41,6 +41,8 @@ export function createSidebarList(options: { notebookId: Accessor<string>; initi
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   let request = 0;
+  /** A note went to the trash or came back, and no answer of the server has said since which notes are left. */
+  let recheck = false;
 
   /** Loads a page of the list; a failure stays visible with Retry and rejects, so a live event is not covered by it. */
   const run = async (next: SidebarFilter, offset: number, limit: number, mode: "fresh" | "refresh" | "more") => {
@@ -50,17 +52,20 @@ export function createSidebarList(options: { notebookId: Accessor<string>; initi
       const page = await fetchPage(options.notebookId(), next, offset, limit);
       if (current !== request || !sameFilter(next, filter())) return;
       const loaded = list();
-      // Recent keeps the notes it showed until it opens again; a refresh only updates their rows.
+      // Recent keeps the notes it showed until it opens again; a refresh only updates their rows. After a deletion a note
+      // stays only if the server still names it, because the event does not name the notes below the deleted one.
       const keep = mode === "refresh" && next.view === "recents" && loaded;
+      const known = recheck ? [] : (loaded?.items ?? []);
       const items = keep
         ? shown()
-            .map((id) => page.items.find((item) => item.id === id) ?? loaded.items.find((item) => item.id === id))
+            .map((id) => page.items.find((item) => item.id === id) ?? known.find((item) => item.id === id))
             .filter((item): item is SidebarListNote => !!item)
         : mode === "more" && loaded
           ? [...loaded.items, ...page.items]
           : page.items;
       if (mode === "fresh") setShown(items.map((item) => item.id));
       else if (mode === "more") setShown((ids) => [...ids, ...page.items.map((item) => item.id)]);
+      if (mode !== "more") recheck = false;
       setList({ total: keep ? items.length : page.total, offset: 0, items });
       setError(null);
     } catch (cause) {
@@ -99,15 +104,15 @@ export function createSidebarList(options: { notebookId: Accessor<string>; initi
       const loaded = list();
       if (loaded && !loading()) await run(filter(), loaded.items.length, SIDEBAR_PAGE_SIZE, "more").catch(() => undefined);
     },
-    /** Reads the shown rows again after a change; the rows keep their places. */
-    refresh: async () => {
+    /** Reads the shown rows again after a change; the rows keep their places. `members`: notes may have left or come back. */
+    refresh: async (members = false) => {
       const current = filter();
+      recheck ||= members;
       if (!current.view) return;
       await run(current, 0, Math.min(SIDEBAR_MAX_WINDOW, Math.max(SIDEBAR_PAGE_SIZE, list()?.items.length ?? 0)), "refresh");
     },
-    /** A deleted note leaves the list at once; Recent would otherwise keep its row until it opens again. */
+    /** A deleted note leaves the list at once. Its place is kept, so it comes back there when it is restored. */
     forget: (id: string) => {
-      setShown((ids) => ids.filter((shownId) => shownId !== id));
       setList((loaded) =>
         loaded?.items.some((item) => item.id === id)
           ? { ...loaded, total: Math.max(0, loaded.total - 1), items: loaded.items.filter((item) => item.id !== id) }

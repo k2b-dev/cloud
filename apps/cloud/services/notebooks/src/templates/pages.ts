@@ -1,6 +1,6 @@
 // ==========================
 // Built-in page templates: short pages every notebook offers, in English and German.
-// `{{date}}` and `{{author}}` are filled in when a page is made.
+// Their placeholders (`lib/placeholders.ts`) are filled in when a page is made.
 // ==========================
 
 type Localized = { name: string; description: string; content: string };

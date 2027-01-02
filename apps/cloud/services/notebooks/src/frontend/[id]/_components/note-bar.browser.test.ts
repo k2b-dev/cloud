@@ -274,10 +274,10 @@ for (const [who, page, state, expected] of [
     "a writer",
     note,
     null,
-    ["Add favorite", "Copy link", "Edit with AI", ...KEEPS.slice(2), "Duplicate", "Save as template…", "Formatted", "Markdown", "Delete"],
+    ["Add favorite", "Copy link", "Edit with AI", ...KEEPS.slice(2), "Duplicate", "Save as template", "Formatted", "Markdown", "Delete"],
   ],
-  ["a writer of a note that is only shown", { ...note, as: "viewer" }, null, [...KEEPS, "Duplicate", "Save as template…", "Delete"]],
-  ["a writer of a locked note", { ...note, lockedAt: NOW }, "Locked", [...KEEPS, "Duplicate", "Save as template…", "Delete"]],
+  ["a writer of a note that is only shown", { ...note, as: "viewer" }, null, [...KEEPS, "Duplicate", "Save as template", "Delete"]],
+  ["a writer of a locked note", { ...note, lockedAt: NOW }, "Locked", [...KEEPS, "Duplicate", "Save as template", "Delete"]],
   ["a reader", { ...note, as: "reader" }, "Read only", READS],
 ] satisfies [string, NotePage, string | null, string[]][])
   test(`"⋯" for ${who} holds what this person can do with the note`, async () => {
@@ -290,6 +290,21 @@ for (const [who, page, state, expected] of [
       await tab.getByRole("menuitem", { name: "Export" }).click();
       await tab.getByRole("menuitem", { name: "Download as Markdown" }).waitFor();
       await tab.getByRole("menuitem", { name: "Export as PDF…" }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+// What makes the template a note again or deletes it stands in the menu of the strip.
+for (const width of [1440, 390])
+  test(`${width}: "⋯" for a template offers nothing that only a note has`, async () => {
+    const { tab, errors, close } = await open(width, { ...note, template: { target: null } });
+    try {
+      if (width === 390) await blur(tab);
+      const same = ["Copy link", "Version history", "Copy as text", "Copy Cloud ID", "Export", "Print", "Formatted", "Markdown"];
+      // a phone has no other place for these three
+      expect(await entries(tab)).toEqual(width === 390 ? [...same, "Symbol", "Cover", "Comments"] : same);
       expect(errors).toEqual([]);
     } finally {
       await close();

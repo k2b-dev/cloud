@@ -8,13 +8,15 @@ import { NOTE_SOFT_NAVIGATED_EVENT, NOTE_TITLE_CHANGED_EVENT } from "../detail/e
 import { createSidebarList } from "./sidebar-list";
 import { createSidebarTree } from "./sidebar-tree";
 import type { Notebook, NotebookContext, TagSummary } from "./types";
-import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "./workspace-events";
+import { changesNoteSet, WORKSPACE_EVENT, type WorkspaceEventDetail } from "./workspace-events";
 
 type WorkspaceState = {
   notebook: Notebook;
   favoriteNoteIds: string[] | null;
   tags: TagSummary[];
+  noteCount: number;
   attachmentCount: number;
+  trashCount?: number | null;
   pageTemplates: PageTemplateSummary[];
   calloutLooks?: CalloutLook[];
 };
@@ -31,7 +33,7 @@ const loadWorkspaceState = async (source: string, abortSignal: AbortSignal): Pro
 };
 
 /**
- * The sidebar's live state: the notebook, favorites, tags and attachment count from one small snapshot, and the note
+ * The sidebar's live state: the notebook, favorites, tags and its counts from one small snapshot, and the note
  * tree and filtered list as bounded windows. A change anywhere in the notebook reads them again; none of it ever
  * loads every note.
  */
@@ -47,7 +49,9 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
           notebook: ctx.notebook,
           favoriteNoteIds: null,
           tags: ctx.tags,
+          noteCount: ctx.sidebarTree.total,
           attachmentCount: ctx.attachmentCount,
+          trashCount: ctx.sidebarTree.trashed,
           pageTemplates: ctx.pageTemplates,
           calloutLooks: ctx.calloutLooks,
         },
@@ -73,18 +77,21 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
     return { ids: new Set(ids ?? ctx.favoriteNoteIds), complete: ids != null };
   });
   const tags = createMemo(() => current()?.tags ?? ctx.tags);
+  const noteCount = createMemo(() => current()?.noteCount ?? ctx.sidebarTree.total);
   const attachmentCount = createMemo(() => current()?.attachmentCount ?? ctx.attachmentCount);
+  const trashCount = createMemo(() => current()?.trashCount ?? 0);
   const pageTemplates = createMemo(() => current()?.pageTemplates ?? ctx.pageTemplates);
   /** A title typed in the editor shows in the sidebar before the next save reaches every reader. */
   const titleOf = (note: { id: string; title: string }) => optimisticTitles().get(note.id) ?? note.title;
 
-  const refreshViews = async () => {
-    await Promise.all([tree.refresh(), list.refresh()]);
+  /** `members`: notes may have left the notebook or come back, also some that the event does not name. */
+  const refreshViews = async (members: boolean) => {
+    await Promise.all([tree.refresh(), list.refresh(members)]);
   };
   const refreshWorkspace = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([workspace.refresh(), refreshViews()]);
+      await Promise.all([workspace.refresh(), refreshViews(true)]);
       setRefreshError(null);
     } catch (error) {
       setRefreshError(error);
@@ -107,7 +114,7 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
         return;
       }
       if (detail.event.type === "note.deleted") list.forget(detail.event.noteId);
-      const views = refreshViews().then(
+      const views = refreshViews(changesNoteSet(detail.event)).then(
         () => setRefreshError(null),
         (error: unknown) => {
           setRefreshError(error);
@@ -165,12 +172,14 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
     favoriteSnapshot,
     selectedNoteId,
     tags,
+    noteCount,
     attachmentCount,
+    trashCount,
     pageTemplates,
     workspaceError: () => workspace.error() ?? refreshError() ?? tree.error() ?? list.error(),
     workspaceRefreshing: () => workspace.refreshing() || refreshing(),
     refreshWorkspace,
-    /** Reads only the snapshot again (notebook, favorites, tags, attachment count), not the tree or the list. */
+    /** Reads only the snapshot again (notebook, favorites, tags, counts), not the tree or the list. */
     refreshSnapshot: () => workspace.refresh(),
   };
 }

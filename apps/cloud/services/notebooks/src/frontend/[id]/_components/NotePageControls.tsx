@@ -34,6 +34,8 @@ export type NotePageProps = {
   look?: () => NoteLook;
   /** The way to the contents where the page is too narrow to have them beside the text (head/ContentsButton.tsx). */
   contents?: () => JSX.Element;
+  /** The note is a template: it is always written in, and has no Book page. */
+  template?: boolean;
   /** In Bearbeiten the phone's "⋯" opens the comments, which a wide window has beside the text. */
   comments?: NoteComments;
 };
@@ -71,7 +73,7 @@ export function NotePagePill(props: NotePageProps) {
           </span>
         )}
       </Show>
-      <Show when={props.canEdit}>
+      <Show when={props.canEdit && !props.template}>
         <button
           type="button"
           class="nb-edit"
@@ -85,19 +87,21 @@ export function NotePagePill(props: NotePageProps) {
           <span>{t().openAsEdit}</span>
         </button>
       </Show>
-      <Link
-        class="nb-book-link"
-        href={bookHref()}
-        title={t().readAsBook}
-        aria-label={props.canEdit ? t().readAsBook : undefined}
-        onNavigate={() => navigateToNotebookNote(bookHref())}
-      >
-        <i class="ti ti-book" aria-hidden="true" />
-        <Show when={!props.canEdit}>
-          <span>{book().book}</span>
-        </Show>
-      </Link>
-      <span class="nb-sep" aria-hidden="true" />
+      <Show when={!props.template}>
+        <Link
+          class="nb-book-link"
+          href={bookHref()}
+          title={t().readAsBook}
+          aria-label={props.canEdit ? t().readAsBook : undefined}
+          onNavigate={() => navigateToNotebookNote(bookHref())}
+        >
+          <i class="ti ti-book" aria-hidden="true" />
+          <Show when={!props.canEdit}>
+            <span>{book().book}</span>
+          </Show>
+        </Link>
+        <span class="nb-sep" aria-hidden="true" />
+      </Show>
       <PeopleButton people={props.people} knowsPlaces={writing()} dateConfig={props.dateConfig} />
       <Show when={props.contents}>{(contents) => <span class="nb-bar-contents">{contents()()}</span>}</Show>
       <NoteViewMenu

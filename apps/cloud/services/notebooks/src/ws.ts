@@ -254,7 +254,7 @@ type ResolvedNote = NonNullable<Awaited<ReturnType<typeof notebooksService.note.
 type ResolvedNotebook = NonNullable<Awaited<ReturnType<typeof notebooksService.notebook.get>>>;
 
 const evaluateResolvedNoteAccess = async (
-  note: Pick<ResolvedNote, "id" | "notebookId" | "lockedAt">,
+  note: Pick<ResolvedNote, "id" | "notebookId" | "lockedAt" | "isTemplate">,
   publicDocId: string,
   user: User,
   mode: "read" | "write" | "presence",
@@ -276,6 +276,10 @@ const evaluateResolvedNoteAccess = async (
   }
 
   const canWrite = isWritablePermission(permission);
+  // A template opens only for people who may write; others learn nothing of it.
+  if (note.isTemplate && !canWrite) {
+    return { ok: false, code: ERROR_CODE.noteNotFound, message: messages.noteNotFound, noteId: publicDocId };
+  }
   if (mode === "write" && !canWrite) {
     return {
       ok: false,
@@ -309,7 +313,7 @@ const evaluateAccess = async (
   deniedCode: NotebooksYjsErrorCode,
   messages: NotebooksWsMessages,
 ): Promise<AccessEvaluation> => {
-  const note = await notebooksService.note.getByShortId({ shortId: publicDocId });
+  const note = await notebooksService.note.getByShortId({ shortId: publicDocId, template: true });
   if (!note) {
     return {
       ok: false,
@@ -701,7 +705,7 @@ const room = createSharedTextRoom<User, Messages, WsContext>({
   adapter: {
     authenticate: resolveSessionUser,
     authorize: async (id, user, messages) => {
-      const note = await notebooksService.note.getByShortId({ shortId: id });
+      const note = await notebooksService.note.getByShortId({ shortId: id, template: true });
       if (!note) return { ok: false, code: ERROR_CODE.noteNotFound, message: messages.noteNotFound };
       const invalidationCursor = await notebooksService.workspaceEvents.latestCursor({ notebookId: note.notebookId });
       const access = await evaluateResolvedNoteAccess(note, id, user, "read", ERROR_CODE.accessDenied, messages);

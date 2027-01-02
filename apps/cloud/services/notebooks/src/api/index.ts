@@ -48,7 +48,7 @@ import {
 } from "@k2b/cloud/services/pdf";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { toBase64 } from "@k2b/cloud/shared-text";
-import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
+import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { isIconName } from "@k2b/ui/icon-names";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -64,6 +64,7 @@ import { NOTE_PATH_MAX_LENGTH, NOTE_PATH_MAX_SEGMENTS } from "@/lib/note-path";
 import { NOTES_PAGE_MAX, NOTES_PER_PAGE, NOTES_SEARCH_MAX } from "@/lib/notes-list";
 import { PAGE_TEMPLATE_LIMIT, PAGE_TEMPLATE_NAME_MAX_LENGTH } from "@/lib/page-templates";
 import { encodeNotePdfOmissions, NOTE_PDF_OMISSIONS_HEADER, NOTE_PDF_OMISSIONS_HEADER_MAX_BYTES } from "@/lib/pdf-omissions";
+import type { PlaceholderContext } from "@/lib/placeholders";
 import { PRESENTATION_MODES } from "@/lib/presentation-mode";
 import { QUERY_MAX_BLOCKS } from "@/lib/query-blocks";
 import { SIDEBAR_MAX_LEVELS, SIDEBAR_MAX_WINDOW, SIDEBAR_PAGE_SIZE, type SidebarNote } from "@/lib/sidebar-tree";
@@ -74,6 +75,7 @@ import {
   NoteTableActionRequestSchema,
   NoteTableActionResponseSchema,
 } from "@/lib/table-actions";
+import { TRASH_DAYS } from "@/lib/trash";
 import { readAdminActivity } from "../admin-activity";
 import { editorText } from "../frontend/[id]/_components/editor/note-preview";
 import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
@@ -102,6 +104,7 @@ import {
   toPublicNoteComment,
   toPublicSnapshotLog,
 } from "./public-resources";
+import { trashFailure, trashRoutes } from "./trash";
 import { notebookV as v } from "./validator";
 
 // ==========================
@@ -366,6 +369,7 @@ const NoteListQuerySchema = z.object({
   q: z.string().max(NOTES_SEARCH_MAX).optional(),
   sort: z.enum(["updated", "created", "title", "attachments", "editor"]),
   direction: z.enum(["asc", "desc"]),
+  total: z.literal("yes").optional().describe("Also count all notes that match"),
 });
 const NoteListItemSchema = SidebarNoteSchema.omit({ position: true }).extend({
   favorite: z.boolean(),
@@ -395,32 +399,50 @@ const PageTemplateSchema = z.object({
   icon: z.string(),
   builtIn: z.boolean(),
   updatedAt: z.string().nullable(),
+  isNote: z.boolean().describe("The template is a note of its own, which opens in the editor and has a symbol, a cover and files"),
+  target: z
+    .object({ id: ResourceShortIdSchema, title: z.string() })
+    .nullable()
+    .describe("The note its new notes go below unless a request names another place; null for the top level"),
 });
 
 const PageTemplateNameSchema = z.string().trim().min(1).max(PAGE_TEMPLATE_NAME_MAX_LENGTH);
 
 const CreatePageTemplateSchema = z.object({
-  name: PageTemplateNameSchema,
-  noteId: ResourceShortIdSchema.describe("The page of this notebook whose current text becomes the template"),
+  name: PageTemplateNameSchema.optional().describe("The template's title; without it, the template keeps the page's title"),
+  noteId: ResourceShortIdSchema.describe(
+    "The page of this notebook whose current text, symbol, cover and files are copied into the template",
+  ),
 });
 
 const UpdatePageTemplateSchema = z
   .object({
     name: PageTemplateNameSchema.optional(),
-    noteId: ResourceShortIdSchema.optional().describe("Replace the template's text with this page's current text"),
+    noteId: ResourceShortIdSchema.optional().describe(
+      "Replace the template's text, and its symbol, cover and files where it is a note, with those of this page",
+    ),
+    targetId: ResourceShortIdSchema.nullable()
+      .optional()
+      .describe("The note new notes go below, or null for the top level. Only for a template that is a note"),
   })
-  .refine((value) => value.name !== undefined || value.noteId !== undefined, { message: "Pass a name, a noteId, or both" });
+  .refine((value) => value.name !== undefined || value.noteId !== undefined || value.targetId !== undefined, {
+    message: "Pass a name, a noteId or a targetId",
+  });
 
 const PageTemplateDraftSchema = z.object({
   name: z.string(),
-  contentMd: z.string().describe("The template's Markdown with {{date}} and {{author}} filled in for the caller"),
+  contentMd: z.string().describe("The template's Markdown with its placeholders filled in for the caller"),
+  look: NoteSchema.pick({ icon: true, cover: true }).describe("The template's symbol and cover, for a blank note that becomes its text"),
+  target: PageTemplateSchema.shape.target,
 });
 
 const WorkspaceStateSchema = z.object({
   notebook: NotebookSchema,
   favoriteNoteIds: z.array(ResourceShortIdSchema),
   tags: z.array(TagSummarySchema),
+  noteCount: z.number().int().nonnegative().describe("Notes of the notebook, without those in the trash"),
   attachmentCount: z.number().int().nonnegative(),
+  trashCount: z.number().int().nonnegative().nullable().describe("Notes in the trash; null for people who may only read"),
   pageTemplates: z.array(PageTemplateSchema),
   calloutLooks: z.array(CalloutLookSchema).describe("Looks of the kinds of boxes that differ from their default"),
 });
@@ -438,7 +460,9 @@ const CreateNoteSchema = z
     createParents: z.boolean().optional().describe("Create missing parentPath segments as notes titled after the segment"),
     position: z.number().int().min(0).optional().describe("0-based place among siblings; placing switches this level to hand order."),
     contentMd: z.string().optional(),
-    templateId: PageTemplateIdSchema.optional().describe("Start from this page template instead of contentMd"),
+    templateId: PageTemplateIdSchema.optional().describe(
+      "Start from this page template instead of contentMd. Without parentId and parentPath the note goes where the template's notes go",
+    ),
   })
   .refine((value) => value.contentMd === undefined || value.templateId === undefined, {
     message: "Pass either contentMd or templateId",
@@ -608,7 +632,13 @@ const AttachmentSchema = z.object({
   createdAt: z.string(),
 });
 
-const AttachmentUsageSchema = z.object({ count: z.number().int() });
+const AttachmentUsageSchema = z.object({
+  count: z.number().int().describe("Notes that use the attachment, in their text or as their cover, including those in the trash"),
+  trashed: z
+    .number()
+    .int()
+    .describe("How many of them are in the trash. Always 0 without write permission, and then count leaves them out"),
+});
 
 const NotebookSnapshotConfigSchema = z.object({
   enabled: z.boolean(),
@@ -740,6 +770,7 @@ const EditableNoteRouteStateSchema = z.object({
     lockedAt: z.string().nullable(),
     historyIncomplete: z.boolean(),
     isLocked: z.boolean(),
+    template: PageTemplateSchema.nullable().describe("The template this note is, or null for a note"),
     head: NoteHeadSchema.describe("What stands under the title: last change, links, files, tasks, tags and contents"),
   }),
 });
@@ -967,12 +998,14 @@ const getNotebookActivityActor = (c: Context<AuthContext>) => {
     : ({ kind: "service_account", id: actor.serviceAccount.id } as const);
 };
 
-/** `{{date}}` and `{{author}}` for the caller: their day in their time zone, and their name. */
-const pageTemplatePlaceholders = (c: Context<AuthContext>) => {
+/** What fills in a template for the caller: now, in their time zone and language, and their name. */
+const placeholderContext = (c: Context<AuthContext>): PlaceholderContext => {
   const actor = c.get("actor");
   const person = getUserBackedActor(c);
   return {
-    date: dates.formatDateKey(new Date(), getDateConfig(c)),
+    now: new Date(),
+    timeZone: getTimeZone(c),
+    locale: getLocale(c),
     author: person ? person.displayName || person.uid : actor.kind === "service_account" ? actor.serviceAccount.name : "",
   };
 };
@@ -1078,6 +1111,18 @@ const requireNoteInNotebook = async (notebookId: string, noteShortId: string, lo
     return fail(notFoundMessage(t.noteNotFound));
   }
   return ok(note);
+};
+
+/**
+ * The note an editor route works on: also a template, for people who may write. Everybody else gets the answer for a note
+ * that does not exist.
+ */
+const requireOpenNote = async (permission: PermissionLevel, notebookId: string, noteShortId: string, locale?: string) => {
+  const template =
+    hasPermission(permission, "write") && (await notebooksService.note.getByShortId({ shortId: noteShortId, template: true }));
+  return template && template.isTemplate && template.notebookId === notebookId
+    ? ok(template)
+    : requireNoteInNotebook(notebookId, noteShortId, locale);
 };
 
 const pathCandidates = (candidates: NotePathCandidate[]) =>
@@ -1263,6 +1308,7 @@ const renderNotePdfResponse = async (c: Context<AuthContext>, input: z.infer<typ
         markdown: input.markdown,
         publicOrigin: publicCloudOrigin(await settings.get<string>("app.url")),
         title: note.title.trim() || filename.slice(0, -".pdf".length),
+        template: note.isTemplate,
         templateId: input.templateId,
         customCss: input.customCss,
         notebookId,
@@ -1312,6 +1358,7 @@ const app = new Hono<AuthContext>()
   .route("/annotations", annotationResourceRoutes)
   .route("/notes/:noteId/annotations", annotationRoutes)
   .route("/:id/callouts", calloutRoutes)
+  .route("/:id/trash", trashRoutes)
 
   // ==========================
   // NOTEBOOKS
@@ -1500,7 +1547,15 @@ const app = new Hono<AuthContext>()
       }
 
       if (query.note) {
-        const note = await notebooksService.note.getByShortId({ shortId: query.note });
+        const found = await notebooksService.note.getByShortId({ shortId: query.note, template: true });
+        // A template is there only for people who may write in its notebook.
+        const hidden =
+          found?.isTemplate &&
+          !hasPermission(
+            await notebooksService.notebook.permission.get({ notebookId: found.notebookId, permissions: c.get("notebookPermissions") }),
+            "write",
+          );
+        const note = hidden ? null : found;
         if (!note) return respond(c, fail(notFoundMessage(messages(c).noteNotFound)));
         const notebook = await notebooksService.notebook.get({ id: note.notebookId });
         if (!notebook) return respond(c, fail(notFoundMessage(messages(c).notebookNotFound)));
@@ -1683,13 +1738,14 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const userResult = requireUserBackedActor(c);
       if (!userResult.ok) return respond(c, userResult);
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
 
       const permissions = c.get("notebookPermissions");
-      const [favoriteRows, tags, attachmentCount, pageTemplates, calloutLooks] = await Promise.all([
+      const [favoriteRows, tags, counts, attachmentCount, pageTemplates, calloutLooks] = await Promise.all([
         notebooksService.note.favorites.listIds({ notebookId: notebook!.id, userId: userResult.data.id }),
         notebooksService.tag.listForNotebook({ notebookId: notebook!.id }),
+        notebooksService.note.trash.counts({ notebookId: notebook!.id }),
         notebooksService.attachment.count({ notebookId: notebook!.id }),
         notebooksService.pageTemplate.list({ notebookId: notebook!.id, permissions, locale: getLocale(c) }),
         notebooksService.calloutLook.list({ notebookId: notebook!.id, permissions, locale: getLocale(c) }),
@@ -1702,7 +1758,9 @@ const app = new Hono<AuthContext>()
           notebook: toPublicNotebook(notebook!),
           favoriteNoteIds: favoriteRows.map((row) => row.noteId),
           tags,
+          noteCount: counts.notes,
           attachmentCount,
+          trashCount: hasPermission(permission, "write") ? counts.trashed : null,
           pageTemplates: pageTemplates.data,
           calloutLooks: calloutLooks.data,
         }),
@@ -1784,7 +1842,12 @@ const app = new Hono<AuthContext>()
       ...requiresAuth,
       responses: {
         200: jsonResponse(
-          z.object({ page: z.number().int().positive(), items: z.array(NoteListItemSchema), hasMore: z.boolean() }),
+          z.object({
+            page: z.number().int().positive(),
+            items: z.array(NoteListItemSchema),
+            hasMore: z.boolean(),
+            total: z.number().int().nonnegative().optional().describe("All notes that match, only when the request asks for it"),
+          }),
           "Notes table rows",
         ),
         400: jsonResponse(ErrorResponseSchema, "Invalid query"),
@@ -1798,9 +1861,9 @@ const app = new Hono<AuthContext>()
       if (!actor.ok) return respond(c, actor);
       const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
-      const { page, favorite, q, tag, sort, direction } = c.req.valid("query");
+      const { page, favorite, q, tag, sort, direction, total } = c.req.valid("query");
       const notebookId = notebook!.id;
-      const result = await notebooksService.pages.next({
+      const params = {
         notebookId,
         userId: actor.data.id,
         offset: (page - 1) * NOTES_PER_PAGE,
@@ -1810,11 +1873,18 @@ const app = new Hono<AuthContext>()
         tag: tag ?? null,
         sort,
         direction,
-      });
+      };
+      const counted = total ? await notebooksService.pages.list(params) : null;
+      const result = counted
+        ? { items: counted.items, hasMore: page * NOTES_PER_PAGE < counted.total }
+        : await notebooksService.pages.next(params);
       const items = result.items.map(({ shortId, ...row }) => ({ id: shortId, ...row, favorite: favorite === "yes" }));
       if (favorite === undefined) await markFavorites(notebookId, actor.data.id, items);
       c.header("Cache-Control", "private, no-store");
-      return respond(c, ok({ page, items, hasMore: page < NOTES_PAGE_MAX && result.hasMore }));
+      return respond(
+        c,
+        ok({ page, items, hasMore: page < NOTES_PAGE_MAX && result.hasMore, ...(counted ? { total: counted.total } : {}) }),
+      );
     },
   )
   // The notes of a sidebar filter, newest first
@@ -2240,7 +2310,8 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Notebooks:Page templates"],
       summary: "Save a page as a template",
-      description: "Saves the page's current text as a template of its notebook. Names are unique per notebook, ignoring case.",
+      description:
+        "Copies the page's current text, symbol, cover and files into a new template of its notebook. New notes from it go below the page's parent. A name must be free in the notebook, ignoring case.",
       ...requiresAuth,
       responses: {
         201: jsonResponse(PageTemplateSchema, "Saved template"),
@@ -2265,6 +2336,7 @@ const app = new Hono<AuthContext>()
           name: body.name,
           noteId: note.data.id,
           createdBy: getUserBackedActor(c)?.id ?? null,
+          actor: getNotebookActivityActor(c),
           locale: getLocale(c),
         }),
         201,
@@ -2276,7 +2348,7 @@ const app = new Hono<AuthContext>()
     "/:id/page-templates/:templateId",
     describeRoute({
       tags: ["Notebooks:Page templates"],
-      summary: "Rename a page template or replace its text",
+      summary: "Rename a page template, replace its content or set where its notes go",
       ...requiresAuth,
       responses: {
         200: jsonResponse(PageTemplateSchema, "Changed template"),
@@ -2298,6 +2370,12 @@ const app = new Hono<AuthContext>()
         if (!note.ok) return respond(c, note);
         noteId = note.data.id;
       }
+      let targetId = body.targetId;
+      if (targetId) {
+        const target = await requireNoteInNotebook(notebook!.id, targetId, getLocale(c));
+        if (!target.ok) return respond(c, target);
+        targetId = target.data.id;
+      }
       return respond(
         c,
         notebooksService.pageTemplate.update({
@@ -2306,6 +2384,9 @@ const app = new Hono<AuthContext>()
           permissions: c.get("notebookPermissions"),
           name: body.name,
           noteId,
+          targetId,
+          actor: getNotebookActivityActor(c),
+          createdBy: getUserBackedActor(c)?.id ?? null,
           locale: getLocale(c),
         }),
       );
@@ -2317,7 +2398,7 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Notebooks:Page templates"],
       summary: "Delete a page template",
-      description: "Pages made from the template stay as they are.",
+      description: "Deletes the template for good, with the files only it shows. Pages made from it stay as they are.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(MessageResponseSchema, "Deleted"),
@@ -2343,13 +2424,44 @@ const app = new Hono<AuthContext>()
     },
   )
 
+  .post(
+    "/:id/page-templates/:templateId/note",
+    describeRoute({
+      tags: ["Notebooks:Page templates"],
+      summary: "Turn a page template into a normal note",
+      description:
+        "The template becomes a note below the note its new notes went to, with its text, files, versions and comments. Only for a template that is a note.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(z.object({ id: ResourceShortIdSchema }), "The note, under the template's ID"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        404: jsonResponse(ErrorResponseSchema, "Notebook or template not found"),
+      },
+    }),
+    v("param", z.object({ id: z.string(), templateId: PageTemplateIdSchema })),
+    async (c) => {
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      if (error) return error;
+      return respond(
+        c,
+        notebooksService.pageTemplate.turnIntoNote({
+          notebookId: notebook!.id,
+          templateId: c.req.valid("param").templateId,
+          permissions: c.get("notebookPermissions"),
+          actor: getNotebookActivityActor(c),
+          locale: getLocale(c),
+        }),
+      );
+    },
+  )
+
   .get(
     "/:id/page-templates/:templateId/draft",
     describeRoute({
       tags: ["Notebooks:Page templates"],
       summary: "Fill in a page template",
       description:
-        "The template's Markdown with {{date}} (YYYY-MM-DD in the caller's time zone) and {{author}} filled in, as a new page from it would start. Needs write access.",
+        "The template's Markdown with its placeholders ({{date}}, {{date+14}}, {{date-7}}, {{time}}, {{week}}, {{month}}, {{year}} and {{author}}) filled in, in the caller's language and time zone, as a new page from it would start. Needs write access.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(PageTemplateDraftSchema, "Filled-in template"),
@@ -2367,7 +2479,7 @@ const app = new Hono<AuthContext>()
           notebookId: notebook!.id,
           templateId: c.req.valid("param").templateId,
           permissions: c.get("notebookPermissions"),
-          placeholders: pageTemplatePlaceholders(c),
+          placeholders: placeholderContext(c),
           locale: getLocale(c),
         }),
       );
@@ -2399,16 +2511,19 @@ const app = new Hono<AuthContext>()
       if (error) return error;
       notebookId = notebook!.id;
       let contentMd = data.contentMd;
+      let template: Extract<Awaited<ReturnType<typeof notebooksService.pageTemplate.prepareNote>>, { ok: true }>["data"] | undefined;
       if (data.templateId) {
-        const drafted = await notebooksService.pageTemplate.draft({
+        const prepared = await notebooksService.pageTemplate.prepareNote({
           notebookId,
           templateId: data.templateId,
           permissions: c.get("notebookPermissions"),
-          placeholders: pageTemplatePlaceholders(c),
+          placeholders: placeholderContext(c),
+          creatorId: user?.id ?? null,
           locale: getLocale(c),
         });
-        if (!drafted.ok) return respond(c, drafted);
-        contentMd = drafted.data.contentMd;
+        if (!prepared.ok) return respond(c, prepared);
+        template = prepared.data;
+        contentMd = template.contentMd;
       }
       let parentId = data.parentId;
       if (parentId) {
@@ -2416,6 +2531,8 @@ const app = new Hono<AuthContext>()
         if (!parentResult.ok) return respond(c, parentResult);
         parentId = parentResult.data.id;
       }
+      // Nobody named a place, so the note goes where the template's notes go.
+      if (data.parentId === undefined && data.parentPath === undefined) parentId = template?.targetId ?? undefined;
       if (data.parentPath !== undefined) {
         const created = await notebooksService.note.paths.create({
           notebookId,
@@ -2427,6 +2544,7 @@ const app = new Hono<AuthContext>()
           creatorId: user?.id ?? null,
           actor: getNotebookActivityActor(c),
           dateConfig: getDateConfig(c),
+          ...template?.from,
         });
         if (!created.ok) return respond(c, notePathProblemResult(c, created.problem));
         const [note] = await toPublicNotes([created.note], notebook!.shortId);
@@ -2440,6 +2558,7 @@ const app = new Hono<AuthContext>()
             creatorId: user?.id ?? null,
             actor: getNotebookActivityActor(c),
             dateConfig: getDateConfig(c),
+            ...template?.from,
           }),
           notebook!.shortId,
           getLocale(c),
@@ -2468,9 +2587,9 @@ const app = new Hono<AuthContext>()
       const actor = c.get("actor");
       if (actor?.kind !== "user" || actor.user.id !== c.req.valid("query").expectedUserId)
         return respond(c, fail(err.forbidden(messages(c).accessDenied)));
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
-      const note = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      const note = await requireOpenNote(permission, notebook!.id, c.req.param("noteId")!, getLocale(c));
       if (!note.ok) return respond(c, note);
       const stored = await notebooksService.note.getAnchoredYjsState({ noteId: note.data.id, signal: c.req.raw.signal });
       if (!stored?.yjsState) return respond(c, fail(err.notFound(messages(c).noteNotFound)));
@@ -2508,11 +2627,11 @@ const app = new Hono<AuthContext>()
       let notebookId = c.req.param("id")!;
       let noteId = c.req.param("noteId")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
 
-      const note = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
+      const note = await requireOpenNote(permission, notebookId, noteId, getLocale(c));
       if (!note.ok) return respond(c, note);
       const [data] = await toPublicNotes([note.data], notebook!.shortId);
       return respond(c, ok(data!));
@@ -2536,10 +2655,10 @@ const app = new Hono<AuthContext>()
     async (c) => {
       let notebookId = c.req.param("id")!;
       const noteShortId = c.req.param("noteId")!;
-      const { notebook, user, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, user, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const note = await requireNoteInNotebook(notebookId, noteShortId, getLocale(c));
+      const note = await requireOpenNote(permission, notebookId, noteShortId, getLocale(c));
       if (!note.ok) return respond(c, note);
 
       const page = await notebooksService.note.comments.listPage({
@@ -2576,10 +2695,10 @@ const app = new Hono<AuthContext>()
       const user = userResult.data;
       let notebookId = c.req.param("id")!;
       const noteShortId = c.req.param("noteId")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId, "write");
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId, "write");
       if (error) return error;
       notebookId = notebook!.id;
-      const note = await requireNoteInNotebook(notebookId, noteShortId, getLocale(c));
+      const note = await requireOpenNote(permission, notebookId, noteShortId, getLocale(c));
       if (!note.ok) return respond(c, note);
 
       const result = localizeResult(
@@ -2616,10 +2735,10 @@ const app = new Hono<AuthContext>()
       const user = userResult.data;
       let notebookId = c.req.param("id")!;
       const noteShortId = c.req.param("noteId")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId, "write");
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId, "write");
       if (error) return error;
       notebookId = notebook!.id;
-      const note = await requireNoteInNotebook(notebookId, noteShortId, getLocale(c));
+      const note = await requireOpenNote(permission, notebookId, noteShortId, getLocale(c));
       if (!note.ok) return respond(c, note);
 
       const result = localizeResult(
@@ -2655,10 +2774,10 @@ const app = new Hono<AuthContext>()
       const user = userResult.data;
       let notebookId = c.req.param("id")!;
       const noteShortId = c.req.param("noteId")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId, "write");
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId, "write");
       if (error) return error;
       notebookId = notebook!.id;
-      const note = await requireNoteInNotebook(notebookId, noteShortId, getLocale(c));
+      const note = await requireOpenNote(permission, notebookId, noteShortId, getLocale(c));
       if (!note.ok) return respond(c, note);
 
       return respondMessage(
@@ -2758,11 +2877,11 @@ const app = new Hono<AuthContext>()
       let notebookId = c.req.param("id")!;
       let noteId = c.req.param("noteId")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
 
-      const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       // Include live edits the open editor has not snapshotted yet: edits and
       // their preconditions apply to this content, not to the stored snapshot.
@@ -2809,9 +2928,9 @@ const app = new Hono<AuthContext>()
     // Admit the caller before reading the body. The conversion slot is taken only after parsing,
     // so a slowly streamed body cannot hold a slot that no conversion uses.
     async (c, next) => {
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
-      const note = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      const note = await requireOpenNote(permission, notebook!.id, c.req.param("noteId")!, getLocale(c));
       if (!note.ok) return respond(c, note);
       const [config, maxAttachmentBytes] = await Promise.all([getGotenbergConfig(), getMaxAttachmentSizeBytes()]);
       // bodyLimit replaces c.req.raw for a chunked body. Bun's idle timer and the client's abort signal
@@ -2878,9 +2997,9 @@ const app = new Hono<AuthContext>()
     // Admit the caller before reading the body. The conversion slot is taken only after parsing,
     // so a slowly streamed body cannot hold a slot that no conversion uses.
     async (c, next) => {
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
-      const note = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      const note = await requireOpenNote(permission, notebook!.id, c.req.param("noteId")!, getLocale(c));
       if (!note.ok) return respond(c, note);
       const [config, maxAttachmentBytes] = await Promise.all([getGotenbergConfig(), getMaxAttachmentSizeBytes()]);
       // bodyLimit replaces c.req.raw for a chunked body. Bun's idle timer and the client's abort signal
@@ -2938,10 +3057,10 @@ const app = new Hono<AuthContext>()
       let noteId = c.req.param("noteId")!;
       const data = c.req.valid("json");
 
-      const { notebook, user, error } = await checkNotebookAccess(c, notebookId, "write");
+      const { notebook, permission, user, error } = await checkNotebookAccess(c, notebookId, "write");
       if (error) return error;
       notebookId = notebook!.id;
-      const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
 
@@ -2978,9 +3097,9 @@ const app = new Hono<AuthContext>()
     }),
     v("json", NoteTableActionRequestSchema),
     async (c) => {
-      const { notebook, user, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      const { notebook, permission, user, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
-      const noteCheck = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebook!.id, c.req.param("noteId")!, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       const data = c.req.valid("json");
       const result = await notebooksService.note.tableAction({
@@ -3160,11 +3279,14 @@ const app = new Hono<AuthContext>()
     "/:id/notes/:noteId",
     describeRoute({
       tags: ["Notebooks"],
-      summary: "Delete note",
-      description: `Delete a note and all its children. Requires write permission, or admin permission when the notebook's \`noteDeletePermission\` is \`admin\`; that case returns 403 with code \`${NOTE_DELETE_ADMIN_ONLY}\`.`,
+      summary: "Move note to the trash",
+      description: `Move a note and all notes below it to the trash of the notebook. They stay there for ${TRASH_DAYS} days and can be restored. Requires write permission, or admin permission when the notebook's \`noteDeletePermission\` is \`admin\`; that case returns 403 with code \`${NOTE_DELETE_ADMIN_ONLY}\`.`,
       ...requiresAuth,
       responses: {
-        200: jsonResponse(MessageResponseSchema, "Note deleted"),
+        200: jsonResponse(
+          MessageResponseSchema.extend({ notes: z.number().int().positive().describe("Notes moved, the note itself included") }),
+          "Note moved to the trash",
+        ),
         403: jsonResponse(ErrorResponseSchema, `Access denied, or code \`${NOTE_DELETE_ADMIN_ONLY}\` when only admins may delete notes`),
         404: jsonResponse(ErrorResponseSchema, "Note not found"),
       },
@@ -3179,11 +3301,14 @@ const app = new Hono<AuthContext>()
       const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
-      const removed = await notebooksService.note.remove({ id: noteId, notebookId, permissions: c.get("notebookPermissions") });
-      if (!removed.ok && removed.error.code === NOTE_DELETE_ADMIN_ONLY) {
-        return respond(c, fail({ ...removed.error, message: messages(c).noteDeleteAdminOnly }));
-      }
-      return respondMessage(c, Promise.resolve(removed), messages(c).noteDeleted);
+      const deleted = await notebooksService.note.trash.put({
+        id: noteId,
+        notebookId,
+        permissions: c.get("notebookPermissions"),
+        actor: getNotebookActivityActor(c),
+      });
+      if (!deleted.ok) return respond(c, trashFailure(c, deleted.error));
+      return respond(c, ok({ message: messages(c).noteDeleted({ count: deleted.data.notes }), notes: deleted.data.notes }));
     },
   )
 
@@ -3238,9 +3363,9 @@ const app = new Hono<AuthContext>()
     }),
     v("json", NoteAppearanceSchema),
     async (c) => {
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
-      const noteCheck = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebook!.id, c.req.param("noteId")!, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       return respond(
         c,
@@ -3338,10 +3463,10 @@ const app = new Hono<AuthContext>()
       let noteId = c.req.param("noteId")!;
       const pagination = parsePagination(c.req.valid("query"));
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
 
@@ -3378,10 +3503,10 @@ const app = new Hono<AuthContext>()
       let noteId = c.req.param("noteId")!;
       const versionId = c.req.param("versionId")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
 
@@ -3423,10 +3548,10 @@ const app = new Hono<AuthContext>()
       let noteId = c.req.param("noteId")!;
       const { yjsSnapshot } = c.req.valid("json");
 
-      const { notebook, user, error } = await checkNotebookAccess(c, notebookId, "write");
+      const { notebook, permission, user, error } = await checkNotebookAccess(c, notebookId, "write");
       if (error) return error;
       notebookId = notebook!.id;
-      const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
       return respond(
@@ -3459,9 +3584,9 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const { notebook, user, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      const { notebook, permission, user, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
-      const noteCheck = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebook!.id, c.req.param("noteId")!, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       const result = await notebooksService.note.versions.restoreInPlace({
         noteId: noteCheck.data.id,
@@ -3492,9 +3617,9 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const { notebook, user, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      const { notebook, permission, user, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
-      const noteCheck = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebook!.id, c.req.param("noteId")!, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       const result = await notebooksService.note.versions.restoreAsCopy({
         noteId: noteCheck.data.id,
@@ -3582,10 +3707,10 @@ const app = new Hono<AuthContext>()
       let noteId = c.req.param("noteId")!;
       const versionId = c.req.param("versionId")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
 
@@ -3634,10 +3759,10 @@ const app = new Hono<AuthContext>()
       const { q, ...paging } = c.req.valid("query");
       const pagination = parsePagination(paging);
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
 
@@ -3677,9 +3802,9 @@ const app = new Hono<AuthContext>()
     }),
     v("query", LinkedNotesQuerySchema),
     async (c) => {
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
-      const noteCheck = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebook!.id, c.req.param("noteId")!, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
 
       const subject = getNotebookAccessSubject(c);
@@ -3719,10 +3844,10 @@ const app = new Hono<AuthContext>()
     v("query", VersionBeforeQuerySchema),
     async (c) => {
       let notebookId = c.req.param("id")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const noteCheck = await requireNoteInNotebook(notebookId, c.req.param("noteId")!, getLocale(c));
+      const noteCheck = await requireOpenNote(permission, notebookId, c.req.param("noteId")!, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
 
       const version = await notebooksService.note.versions.latestBefore({
@@ -4151,11 +4276,11 @@ const appWithAttachments = app
       let notebookId = c.req.param("id")!;
       const attId = c.req.param("attId")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
 
-      const att = await notebooksService.attachment.getContentByShortId({ shortId: attId });
+      const att = await notebooksService.attachment.getContentByShortId({ shortId: attId, trash: hasPermission(permission, "write") });
       if (!att || att.notebookId !== notebookId) return respond(c, fail(notFoundMessage(messages(c).attachmentNotFound)));
 
       const isSafeInline =
@@ -4185,7 +4310,7 @@ const appWithAttachments = app
     "/:id/attachments/:attId/usage",
     describeRoute({
       tags: ["Notebooks"],
-      summary: "Count notes referencing an attachment",
+      summary: "Count notes that use an attachment",
       ...requiresAuth,
       responses: {
         200: jsonResponse(AttachmentUsageSchema, "Usage count"),
@@ -4195,13 +4320,13 @@ const appWithAttachments = app
     async (c) => {
       let notebookId = c.req.param("id")!;
       const attachmentShortId = c.req.param("attId")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId });
-      if (!att || att.notebookId !== notebookId) return respond(c, ok({ count: 0 }));
-      const count = await notebooksService.attachment.usageCount({ notebookId, attachmentId: att.id });
-      return respond(c, ok({ count }));
+      const trash = hasPermission(permission, "write");
+      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId, trash });
+      if (!att || att.notebookId !== notebookId) return respond(c, ok({ count: 0, trashed: 0 }));
+      return respond(c, ok(await notebooksService.attachment.usageCount({ notebookId, attachmentId: att.id, trash })));
     },
   )
 
@@ -4222,10 +4347,13 @@ const appWithAttachments = app
     async (c) => {
       let notebookId = c.req.param("id")!;
       const attachmentShortId = c.req.param("attId")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId });
+      const att = await notebooksService.attachment.getByShortId({
+        shortId: attachmentShortId,
+        trash: hasPermission(permission, "write"),
+      });
       if (!att || att.notebookId !== notebookId) return respond(c, fail(notFoundMessage(messages(c).attachmentNotFound)));
       return respond(c, ok(toPublicAttachment(att, notebook!.shortId)));
     },
@@ -4251,7 +4379,7 @@ const appWithAttachments = app
       const { notebook, error } = await checkNotebookAccess(c, notebookId, "write");
       if (error) return error;
       notebookId = notebook!.id;
-      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId });
+      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId, trash: true });
       if (!att || att.notebookId !== notebookId) return respond(c, fail(notFoundMessage(messages(c).attachmentNotFound)));
       await notebooksService.attachment.remove({ id: att.id });
       return respond(c, ok({ message: messages(c).attachmentDeleted }));

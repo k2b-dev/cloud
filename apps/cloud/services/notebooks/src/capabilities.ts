@@ -65,6 +65,7 @@ import { notebooksCapabilityPresentation } from "./capability-presentation";
 import { NoteComposeInputSchema } from "./commands";
 import { noteSignClass } from "./lib/note-appearance";
 import { noteContentHash, summarizeNoteEditBlocks } from "./lib/note-edit";
+import type { PlaceholderContext } from "./lib/placeholders";
 import { noteReaderView } from "./note-reader-view";
 import { capabilityPermissions, type NotebookMinimum, type NotebookPermissions } from "./permissions";
 import { RECENT_NOTES_LIMIT, recentNotesView } from "./recent-notes-view";
@@ -75,6 +76,7 @@ import { resolveNotebookApiKeyPermission } from "./service/api-key-permissions";
 import { loadBookBlockPreview } from "./service/book";
 import * as commentStore from "./service/comments";
 import * as noteLinks from "./service/links";
+import { liveNotes } from "./service/live-notes";
 import type { Notebook, NotebookWithPermission } from "./service/notebooks";
 import * as notebookStore from "./service/notebooks";
 import type { Note, NotePlacement } from "./service/notes";
@@ -995,31 +997,30 @@ const noteMutationResult = async (result: MutationResult<Note>, notebook: Notebo
   });
 };
 
-/** `{{date}}` in the installation's zone, as notes made through capabilities title themselves, and the caller's name. */
-const pageTemplatePlaceholders = async (context: CapabilityExecutionContext) => ({
-  date: dates.formatDateKey(new Date(), await noteStore.defaultDateConfig()),
+/**
+ * What fills in a template for the caller: now, in their language, and their name. A capability is not told a person's
+ * time zone, so the installation's decides the day, as in the titles of notes made here.
+ */
+const placeholderContext = async (context: CapabilityExecutionContext): Promise<PlaceholderContext> => ({
+  now: new Date(),
+  timeZone: (await noteStore.defaultDateConfig()).timeZone ?? "UTC",
+  locale: context.locale,
   author:
     context.actor.kind === "user"
       ? context.actor.user.displayName || context.actor.user.uid
       : (context.user?.displayName ?? context.actor.serviceAccount.name),
 });
 
-/** The filled-in template for a writable notebook, through the same service rule as the API. */
-const draftPageTemplate = async (
+/** What the service needs to fill in a template of a writable notebook, the same as the API passes. */
+const usePageTemplate = async (
   notebookId: string,
   templateId: string,
   permissions: NotebookPermissions,
   context: CapabilityExecutionContext,
-): Promise<Result<{ name: string; contentMd: string }>> => {
-  const drafted = await pageTemplateStore.draft({
-    notebookId,
-    templateId,
-    permissions,
-    placeholders: await pageTemplatePlaceholders(context),
-    locale: context.locale,
-  });
-  return drafted.ok || drafted.error.status !== 404 ? drafted : capabilityNotFound(capabilityMessages(context).pageTemplateNotFound);
-};
+) => ({ notebookId, templateId, permissions, placeholders: await placeholderContext(context), locale: context.locale });
+
+const pageTemplateResult = <T>(result: Result<T>, context: CapabilityExecutionContext): Result<T> =>
+  result.ok || result.error.status !== 404 ? result : capabilityNotFound(capabilityMessages(context).pageTemplateNotFound);
 
 const runPageTemplateList = async (input: z.infer<typeof PageTemplateListInputSchema>, context: CapabilityExecutionContext) => {
   const access = await requireNotebookByShortId(input.notebookId, context);
@@ -1036,6 +1037,7 @@ const runPageTemplateList = async (input: z.infer<typeof PageTemplateListInputSc
       name: template.name,
       description: template.description,
       builtIn: template.builtIn,
+      target: template.target,
     })),
     refs: [notebookRef(access.data.notebook)],
   });
@@ -1051,12 +1053,11 @@ const runNoteCreate = async (input: z.infer<typeof NoteCreateInputSchema>, conte
     if (!parent.ok || parent.data.note.notebookId !== access.data.notebook.id) return capabilityNotFound(t.parentNotFound);
     parentId = parent.data.note.id;
   }
-  let contentMd = input.content;
-  if (input.templateId) {
-    const drafted = await draftPageTemplate(access.data.notebook.id, input.templateId, access.data.permissions, context);
-    if (!drafted.ok) return drafted;
-    contentMd = drafted.data.contentMd;
-  }
+  const use = input.templateId ? await usePageTemplate(access.data.notebook.id, input.templateId, access.data.permissions, context) : null;
+  const prepared = use && pageTemplateResult(await pageTemplateStore.prepareNote({ ...use, creatorId: context.user?.id ?? null }), context);
+  if (prepared && !prepared.ok) return prepared;
+  // Without a place the note goes where the template's notes go.
+  if (input.parentId === undefined) parentId = prepared?.data.targetId ?? undefined;
   return audited(actionAudit(context, "note.create", "notebook", access.data.notebook.id), async () =>
     noteMutationResult(
       await noteStore.create({
@@ -1064,11 +1065,12 @@ const runNoteCreate = async (input: z.infer<typeof NoteCreateInputSchema>, conte
           notebookId: access.data.notebook.id,
           parentId,
           position: input.position,
-          contentMd,
+          contentMd: prepared ? prepared.data.contentMd : input.content,
         },
         creatorId: context.user?.id ?? null,
         actor: activityActor(context),
         locale: context.locale ?? "en",
+        ...prepared?.data.from,
       }),
       access.data.notebook,
       (note) =>
@@ -1256,7 +1258,7 @@ const readableNotebook = async (input: ResourceReadableInput) => {
 const readableNote = async (input: ResourceReadableInput) => {
   if (input.container?.type !== "notebooks.notebook") return [];
   const [[note], notebook] = await Promise.all([
-    sql<{ notebook_id: string }[]>`SELECT notebook_id FROM notebooks.notes WHERE short_id = ${input.id}`,
+    sql<{ notebook_id: string }[]>`SELECT notebook_id FROM ${liveNotes()} AS notes WHERE short_id = ${input.id}`,
     notebookStore.getByShortId({ shortId: input.container.id }),
   ]);
   return note && notebook && note.notebook_id === notebook.id ? readableNotebookPrincipals(notebook.id, input.principals) : [];
@@ -1600,9 +1602,15 @@ export const notebooksCapabilities = defineCapabilities({
           parentTitle = parent.data.note.title;
         }
         const template = input.templateId
-          ? await draftPageTemplate(access.data.notebook.id, input.templateId, access.data.permissions, context)
+          ? pageTemplateResult(
+              await pageTemplateStore.draft(
+                await usePageTemplate(access.data.notebook.id, input.templateId, access.data.permissions, context),
+              ),
+              context,
+            )
           : null;
         if (template && !template.ok) return template;
+        if (input.parentId === undefined && template?.data.target) parentTitle = template.data.target.title;
         const content = template?.data.contentMd ?? input.content ?? "";
         return ok(
           notebookAutomationReview("note.create", context.locale, {

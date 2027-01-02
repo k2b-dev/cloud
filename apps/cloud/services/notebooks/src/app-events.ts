@@ -3,6 +3,7 @@ import { appEvents } from "@k2b/cloud/events";
 import type { SQL } from "bun";
 import { z } from "zod";
 import type { notebooksCapabilities } from "./capabilities";
+import { liveNotes } from "./service/live-notes";
 
 export const notebooksEvents = {
   "comment.created": {
@@ -81,8 +82,9 @@ export const sweepNoteUpdates = async (now?: Date): Promise<number> => {
         OR last_swept_at <= ${at}::timestamptz - ${NOTE_UPDATED_SWEEP_MS} * interval '1 millisecond')
       RETURNING singleton`;
     if (!claimed) return 0;
+    // The change of a note in the trash waits until the note is restored.
     const pending = await tx<{ id: string; short_id: string; notebook_id: string }[]>`
-      SELECT id, short_id, notebook_id FROM notebooks.notes
+      SELECT id, short_id, notebook_id FROM ${liveNotes()} AS notes
       WHERE app_event_pending_since IS NOT NULL
         AND (app_event_changed_at <= ${at}::timestamptz - ${NOTE_UPDATED_QUIET_MS} * interval '1 millisecond'
           OR app_event_pending_since <= ${at}::timestamptz - ${NOTE_UPDATED_MAX_DELAY_MS} * interval '1 millisecond')

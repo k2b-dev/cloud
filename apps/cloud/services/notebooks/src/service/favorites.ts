@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { MutationResult } from "@k2b/cloud/contracts";
+import { liveNotes } from "./live-notes";
 import { noteFavoriteChanged, workspaceTransaction } from "./workspace-events";
 
 export type FavoriteNoteId = {
@@ -12,7 +13,7 @@ export const listIds = async (params: { notebookId: string; userId: string; shor
   const rows = await sql<{ note_id: string; created_at: Date }[]>`
     SELECT n.short_id AS note_id, f.created_at
     FROM notebooks.note_favorites f
-    JOIN notebooks.notes n ON n.id = f.note_id
+    JOIN ${liveNotes()} n ON n.id = f.note_id
     WHERE f.notebook_id = ${params.notebookId}::uuid
       AND f.user_id = ${params.userId}::uuid
     ${params.shortIds ? sql`AND n.short_id = ANY(${sql.array(params.shortIds, "TEXT")})` : sql``}
@@ -25,9 +26,10 @@ export const isFavorite = async (params: { noteId: string; userId: string }): Pr
   const [row] = await sql<{ exists: boolean }[]>`
     SELECT EXISTS (
       SELECT 1
-      FROM notebooks.note_favorites
-      WHERE note_id = ${params.noteId}::uuid
-        AND user_id = ${params.userId}::uuid
+      FROM notebooks.note_favorites f
+      JOIN ${liveNotes()} n ON n.id = f.note_id
+      WHERE f.note_id = ${params.noteId}::uuid
+        AND f.user_id = ${params.userId}::uuid
     ) AS exists
   `;
   return row?.exists ?? false;

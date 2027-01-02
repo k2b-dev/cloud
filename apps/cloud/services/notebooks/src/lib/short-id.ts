@@ -22,11 +22,11 @@ import { sql } from "@k2b/cloud";
 import { crypto } from "@k2b/stdlib";
 
 /** Length of the generated readable ID. */
-const SHORT_ID_LEN = 6;
+export const SHORT_ID_LEN = 6;
 
 /** Cap on retries before giving up — pure paranoia, in practice the
  *  loop never exits past attempt 0 because the keyspace is huge. */
-const MAX_ATTEMPTS = 10;
+export const MAX_ATTEMPTS = 10;
 
 /** Anchored public short-id format. */
 export const SHORT_ID_REGEX = /^[0-9a-zA-Z]{6}$/;
@@ -42,9 +42,7 @@ export const SHORT_ID_REGEX = /^[0-9a-zA-Z]{6}$/;
  * interpolate identifiers — and we want to keep the call sites
  * parameterized for the candidate value.
  */
-export type ShortIdTable = "notebook" | "note" | "attachment" | "comment" | "page_template";
-/** Tables whose rows may predate their `short_id` column; page templates always had one. */
-export type BackfilledShortIdTable = Exclude<ShortIdTable, "page_template">;
+export type ShortIdTable = "notebook" | "note" | "attachment" | "comment";
 
 /**
  * Generate a short-id that doesn't collide with an existing row in the
@@ -87,12 +85,6 @@ const isShortIdTaken = async (table: ShortIdTable, candidate: string): Promise<b
       `;
       return r?.exists ?? false;
     }
-    case "page_template": {
-      const [r] = await sql<{ exists: boolean }[]>`
-        SELECT EXISTS (SELECT 1 FROM notebooks.page_templates WHERE short_id = ${candidate}) AS "exists"
-      `;
-      return r?.exists ?? false;
-    }
   }
 };
 
@@ -107,7 +99,7 @@ const isShortIdTaken = async (table: ShortIdTable, candidate: string): Promise<b
  * first deploy) it's well below 1 s and avoids the complexity of
  * generating-then-deduping a batch.
  */
-export const backfillShortIds = async (table: BackfilledShortIdTable): Promise<number> => {
+export const backfillShortIds = async (table: ShortIdTable): Promise<number> => {
   const rows = await selectNullShortIdRows(table);
   if (rows.length === 0) return 0;
 
@@ -120,7 +112,7 @@ export const backfillShortIds = async (table: BackfilledShortIdTable): Promise<n
   return filled;
 };
 
-const selectNullShortIdRows = async (table: BackfilledShortIdTable): Promise<{ id: string }[]> => {
+const selectNullShortIdRows = async (table: ShortIdTable): Promise<{ id: string }[]> => {
   switch (table) {
     case "notebook":
       return sql<{ id: string }[]>`SELECT id FROM notebooks.notebooks WHERE short_id IS NULL`;
@@ -133,7 +125,7 @@ const selectNullShortIdRows = async (table: BackfilledShortIdTable): Promise<{ i
   }
 };
 
-const updateShortId = async (table: BackfilledShortIdTable, id: string, shortId: string): Promise<void> => {
+const updateShortId = async (table: ShortIdTable, id: string, shortId: string): Promise<void> => {
   switch (table) {
     case "notebook":
       await sql`UPDATE notebooks.notebooks SET short_id = ${shortId} WHERE id = ${id}::uuid AND short_id IS NULL`;

@@ -17,10 +17,16 @@ import RememberNotebook from "./_components/RememberNotebook.island";
 import WorkspaceEventBridge from "./_components/sidebar/WorkspaceEventBridge.island";
 import VersionsWorkspace from "./_components/versions/VersionsWorkspace.island";
 import { loadNotebookPageData } from "./page-data";
+import { renderTrashPage } from "./trash/trash-page";
 
 export default ssr<AuthContext>(async (c) => {
   const { t } = notebooksPageMessages.resolve([getLocale(c)]);
   const data = await loadNotebookPageData(c);
+
+  // A link to a deleted note says that the note is in the trash, to people who may see the notebook.
+  const noteParam = c.req.param("noteId");
+  const trashed = data.kind === "not_found" && noteParam ? await renderTrashPage(c, noteParam) : null;
+  if (trashed) return trashed;
 
   if (data.kind === "not_found") return ssr.error(c, 404, { action: { label: t.notebooks, href: "/app/notebooks" } });
 
@@ -31,7 +37,8 @@ export default ssr<AuthContext>(async (c) => {
 
   const pageContext = {
     scope: { type: "notebooks.notebook", id: data.notebook.id },
-    open: data.selectedNote && !data.isGraphMode ? [{ type: "notebooks.note", id: data.selectedNote.id }] : [],
+    // The assistant reads notes; a template is none.
+    open: data.selectedNote && !data.isGraphMode && !data.template ? [{ type: "notebooks.note", id: data.selectedNote.id }] : [],
   };
   if (data.isGraphMode && data.graphShell === "book") {
     c.get("page").title = data.selectedNote?.title ?? data.notebook.name;
@@ -190,6 +197,7 @@ export default ssr<AuthContext>(async (c) => {
             selectedNote && head
               ? {
                   head,
+                  template: data.template,
                   now: data.now,
                   text: selectedNote.contentMd,
                   early: data.early.view,

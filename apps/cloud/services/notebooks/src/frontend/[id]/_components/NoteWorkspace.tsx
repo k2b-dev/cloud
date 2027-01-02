@@ -1,10 +1,13 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { Canvas, Empty, Illustration, Pane, Workspace } from "@k2b/ui/v2";
 import { batch, type Component, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { NoteLook } from "../../../lib/note-appearance";
+import type { PageTemplateSummary } from "../../../lib/page-templates";
 import type { NoteHeadData } from "../../../service/note-head";
+import { PlaceholderButton } from "../../lib/editor/placeholders/PlaceholderButton.port";
 import { notebookWorkspaceMessages } from "../messages";
 import { ACTIVE_HEADING_EVENT, type ActiveHeadingEventDetail, NOTE_SOFT_NAVIGATED_EVENT } from "./detail/events";
 import { afterEarlyPress } from "./editor/early-input";
@@ -24,6 +27,7 @@ import { createNoteActions, type NoteActions } from "./note-actions";
 import NotebookSidebarBody from "./sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "./sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "./sidebar/types";
+import { TemplateStrip } from "./template/TemplateStrip.port";
 
 export type NoteWorkspaceProps = {
   ctx: NotebookContext;
@@ -41,6 +45,8 @@ type InitialDetail = NoteEditorProps["initialDetail"];
 type InitialAnnotations = NonNullable<NoteEditorProps["initialAnnotations"]>;
 
 export type NoteView = {
+  /** What the strip above a template says; null for a note. */
+  template: PageTemplateSummary | null;
   /** The note's Markdown, once in the page however many parts of it read it. */
   text: string | null;
   /** What the editor opens with. */
@@ -59,8 +65,9 @@ export type NoteView = {
   now: string;
 };
 
-const editorProps = ({ text, editor, head }: NoteView): Omit<NoteEditorProps, "dateConfig"> => ({
+const editorProps = ({ text, editor, head, template }: NoteView): Omit<NoteEditorProps, "dateConfig"> => ({
   ...editor,
+  template: !!template,
   initialContent: text,
   initialDetail: { ...editor.initialDetail, contentMd: text, head },
   initialAnnotations: editor.initialAnnotations && { ...editor.initialAnnotations, text: editor.initialAnnotations.text ?? text ?? "" },
@@ -139,6 +146,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
     actions,
     contents: () => <ContentsButton headings={head.headings} current={() => head.headingOf(heading())} onOpen={head.openHeading} />,
     initialRich: view.editor.initialRichMode !== "source",
+    template: !!view.template,
   });
 
   return (
@@ -190,6 +198,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
               mode,
               canWrite,
               presentationMode: props.ctx.presentationMode,
+              template: !!view().template,
               favorite: () => sidebar.favorites.isFavorite({ id: note() }),
               toggleFavorite: () => void sidebar.favorites.toggleFavorite({ id: note() }),
               // the tree holds the open note's row; its question names the subnotes that go with it
@@ -214,8 +223,19 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                     ref={surface}
                     class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col"
                     data-comments=""
-                    data-comment-cards={view().editor.initialAnnotations?.items.some((item) => item.state === "open") ? "" : undefined}
+                    data-template={view().template ? "" : undefined}
                   >
+                    <Show when={view().template}>
+                      {(template) => (
+                        <TemplateStrip
+                          notebookId={props.ctx.notebook.id}
+                          template={sidebar.pageTemplates().find((known) => known.id === template().id) ?? template()}
+                          onDeleted={() => swapPage(`/app/notebooks/${props.ctx.notebook.id}`)}
+                        >
+                          <PlaceholderButton author={view().editor.displayName} />
+                        </TemplateStrip>
+                      )}
+                    </Show>
                     <Show when={!isServer && Editor()}>
                       {(Loaded) => {
                         const Loaded_ = Loaded();

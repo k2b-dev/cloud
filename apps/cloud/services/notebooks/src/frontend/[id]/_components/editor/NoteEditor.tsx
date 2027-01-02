@@ -49,14 +49,17 @@ import { notebookTableOptions } from "../../../../lib/table-options";
 import type { NoteHeadData } from "../../../../service/note-head";
 import { editor } from "../../../lib/editor";
 import { cloudLinkPasteExtension } from "../../../lib/editor/cloud-link-paste";
-import { editorNoteBlocks } from "../../../lib/editor/note-blocks";
+import { editorNoteBlocks, noteCells } from "../../../lib/editor/note-blocks";
 import { noteLinkPreview } from "../../../lib/editor/note-link-autocomplete";
 import { notebookListOptions, notebookUrlOptions } from "../../../lib/editor/notebook-options";
+import { placeholderCompletionSource } from "../../../lib/editor/placeholders/completion";
+import { insertPlaceholder } from "../../../lib/editor/placeholders/insert";
+import { PlaceholderPanel } from "../../../lib/editor/placeholders/PlaceholderPanel";
+import { browserContext } from "../../../lib/editor/placeholders/words";
 import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { type BlockPreviewResult, createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { openSectionsAt } from "../../../lib/editor/section-folding";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
-import { taggedCells } from "../../../lib/editor/tag-inline";
 import {
   consumeInitialTitleSelection,
   handleSoftNoteNavigationRequests,
@@ -85,10 +88,14 @@ import {
   EDITOR_INSERT_ATTACHMENT_EVENT,
   EDITOR_PDF_EVENT,
   type EditorPdfEventDetail,
+  INSERT_PLACEHOLDER_EVENT,
+  type InsertPlaceholderEventDetail,
   JUMP_TO_PARTICIPANT_EVENT,
   type JumpToParticipantEventDetail,
+  NOTE_SEND_EVENT,
   NOTE_SOFT_NAVIGATED_EVENT,
   NOTE_TITLE_CHANGED_EVENT,
+  type NoteSendEventDetail,
   PRESENCE_LOCATIONS_EVENT,
   RICH_MODE_CHANGED_EVENT,
   SIDEBAR_FILTER_CHANGED_EVENT,
@@ -114,6 +121,7 @@ import {
   NAVIGATION_VISIBILITY_EVENT,
   NAVIGATION_VISIBILITY_WILL_CHANGE_EVENT,
 } from "../sidebar/navigation-visibility";
+import { leavesForTrash } from "../sidebar/trashed-notes";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { openAttachmentPicker } from "./AttachmentPicker";
 import type { AttachmentRef } from "./attachments-client";
@@ -205,6 +213,8 @@ type EditorInstanceProps = {
   early?: EarlyBlocks | null;
   /** The templates a blank note offers, where they came with it. */
   templates?: PageTemplateSummary[] | null;
+  /** The note is a template: it offers no template to start from, and another note opens with its own page. */
+  template?: boolean;
 };
 
 /** The drawings of a note's blocks and the sizes of its images, as far as its first view shows them. */
@@ -506,6 +516,8 @@ export default function NoteEditor(props: NoteEditorProps) {
     setRetry(undefined);
     const target = resolveSameNotebookNoteTarget(href, window.location.href, props.notebookId);
     const mode = modeOf(target);
+    // The page of a template differs from a note's, so the page navigation opens the other note, and asks about leaving.
+    if (props.template && target && !keepsEditor(target)) return { kind: "fallback" };
     const guard = keepsEditor(target) ? undefined : leaveGuard;
     if (guard && !traversal && !(await guard.confirmLeave())) return { kind: "superseded" };
     if (!target) return { kind: "fallback" };
@@ -604,7 +616,7 @@ export default function NoteEditor(props: NoteEditorProps) {
         const target = inheritPresentationMode(href, window.location.href);
         const noteTarget = resolveSameNotebookNoteTarget(target, window.location.href, props.notebookId);
         const mode = requestedPresentationMode(new URL(target, window.location.href).searchParams);
-        if (noteTarget && !props.readOnly && (!mode || mode === "write")) {
+        if (noteTarget && !props.readOnly && !props.template && (!mode || mode === "write")) {
           const result = await navigateSoft(target, "push");
           if (result.kind === "fallback" || retry()?.href === target) {
             // Search reports the failure and the note stays open, so a confirmed leave must not outlive it.
@@ -843,8 +855,8 @@ function EditorInstance(
       }),
     );
   }
-  /** Edits get a moment to arrive; words in a field that nobody has sent are asked about, with the edits or alone. */
-  const leaveAfterSent = async (): Promise<boolean> => {
+  /** Edits get a moment to arrive. Whether they did. */
+  const waitUntilSent = async (): Promise<boolean> => {
     if (holdsLeave()) {
       props.onStoring(true);
       await Promise.race([
@@ -853,6 +865,11 @@ function EditorInstance(
       ]);
       props.onStoring(false);
     }
+    return !holdsLeave() && !syncEnded.shouldConfirmLeave();
+  };
+  /** Words in a field that nobody has sent are asked about, with the edits or alone. */
+  const leaveAfterSent = async (): Promise<boolean> => {
+    await waitUntilSent();
     if (!holdsLeave() && !holdsUnsent()) return syncEnded.confirmLeave();
     const text = t();
     return (
@@ -1006,6 +1023,9 @@ function EditorInstance(
           notebookName: props.notebookName,
           locale: locale(),
           openTablePicker: () => openTablePicker(),
+          placeholders: props.template
+            ? placeholderCompletionSource(locale(), () => browserContext(locale(), props.displayName))
+            : undefined,
         }),
   );
   addExtension(editor.markdownExtension());
@@ -1086,6 +1106,7 @@ function EditorInstance(
             loadedImage: takePicture,
             previews: blockPreviews.extension,
             settling,
+            template: props.template,
           }),
           noteLinkPreview(props.notebookId, locale()),
           editor.initialMarkdownDecorationRefreshExtension(),
@@ -1627,6 +1648,12 @@ function EditorInstance(
     if (!view || !detail || !deviceReady() || props.readOnly || syncEnded.ended()) return;
     insertAttachment(view, detail);
   };
+  const onInsertPlaceholder = (event: Event) => {
+    const view = editorView();
+    if (!view || !deviceReady() || props.readOnly || syncEnded.ended()) return;
+    event.preventDefault();
+    insertPlaceholder(view, (event as CustomEvent<InsertPlaceholderEventDetail>).detail, caretPlaced);
+  };
   const onAddTag = (event: Event) => {
     const view = editorView();
     if (!view || !writable()) return;
@@ -1644,7 +1671,8 @@ function EditorInstance(
 
   onMount(() => {
     printCopy = createNotePrintCopy(printArticle, { notebookId: props.notebookId, noteId: props.noteId, markdown: exportContent, locale });
-    writeSettings(props.notebookId, { lastNoteId: props.noteId });
+    // The notebook opens with the last note, never with a template.
+    if (!props.template) writeSettings(props.notebookId, { lastNoteId: props.noteId });
     const opensHeading = linkedHeadingJump.open();
     const startPosition = props.startPosition;
     // The editor view arrives later in this flush; the microtask still runs before the next paint.
@@ -1689,8 +1717,13 @@ function EditorInstance(
           if (!ready || initialFocusHandled) return;
           initialFocusHandled = true;
           queueMicrotask(() => {
-            if (disposed || document.activeElement !== document.body) return;
+            if (disposed) return;
             const newNote = consumeInitialTitleSelection(props.noteId);
+            const focused = document.activeElement;
+            // After a page swap a visible heading has the focus, or else the whole new page, for screen readers. A new note
+            // takes it from there.
+            const fromSwap = newNote && !!focused?.matches("h1, h2, h3, h4, h5, h6, [data-nav-root]");
+            if (focused !== document.body && !fromSwap) return;
             // Where the reader went before stays: a heading they opened, or what they selected.
             if (caretPlaced) editorView()?.focus();
             else if (newNote) selectInitialTitle();
@@ -1791,15 +1824,26 @@ function EditorInstance(
         return readSavedText(request, attempt + 1);
       }
     };
+    /** Opens the address again, which shows what it holds now. A page that deletes its own note goes elsewhere itself. */
+    const reopenDeleted = () => {
+      if (!leavesForTrash()) void refreshCurrentPath();
+    };
+    const leaveIfDeleted = async () => {
+      const response = await apiClient[":id"].notes[":noteId"].$get({ param: { id: props.notebookId, noteId: props.noteId } });
+      if (response.status === 404 && !documentAbort.signal.aborted && !collabStarted()) reopenDeleted();
+    };
     const onWorkspaceEvent = (raw: Event) => {
       const detail = (raw as CustomEvent<WorkspaceEventDetail>).detail;
       const { event } = detail;
-      if (props.readOnly || collabStarted() || event.notebookId !== props.notebookId) return;
+      if (collabStarted() || event.notebookId !== props.notebookId) return;
       // A note deleted elsewhere before anyone typed here reopens as the server now shows it.
       if (event.type === "note.deleted" && event.noteId === props.noteId) {
-        void refreshCurrentPath();
+        reopenDeleted();
         return;
       }
+      // A note below a deleted one goes with it, without an event of its own.
+      if (event.type === "workspace.invalidated" && event.scopes.includes("permissions")) detail.cover(leaveIfDeleted());
+      if (props.readOnly) return;
       if (event.type === "note.updated") {
         if (event.note.id !== props.noteId) return;
         if (event.note.historyIncomplete) setHistoryIncomplete(true);
@@ -1819,6 +1863,9 @@ function EditorInstance(
       leaves: props.leavesNote,
       confirm: confirmLeave,
     });
+    const onSend = (event: Event) => (event as CustomEvent<NoteSendEventDetail>).detail.cover(waitUntilSent());
+    window.addEventListener(NOTE_SEND_EVENT, onSend);
+    onCleanup(() => window.removeEventListener(NOTE_SEND_EVENT, onSend));
     window.addEventListener(TOC_SCROLL_EVENT, onScrollToHeading);
     window.addEventListener(TOGGLE_RICH_MODE_EVENT, onToggleRich);
     window.addEventListener(EDITOR_COPY_EVENT, onCopy);
@@ -1826,6 +1873,8 @@ function EditorInstance(
     window.addEventListener(EDITOR_PDF_EVENT, onPdf);
     window.addEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
     window.addEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
+    window.addEventListener(INSERT_PLACEHOLDER_EVENT, onInsertPlaceholder);
+    onCleanup(() => window.removeEventListener(INSERT_PLACEHOLDER_EVENT, onInsertPlaceholder));
     window.addEventListener(TASK_TOGGLE_EVENT, onToggleTask);
     window.addEventListener(SHOW_FILE_EVENT, onShowFile);
 
@@ -1881,6 +1930,13 @@ function EditorInstance(
       <Show when={storageExhausted() && !syncEnded.ended()}>
         <EditorNotice tone="bad" title={t().storageExhaustedTitle}>
           {t().storageExhaustedDetail}
+        </EditorNotice>
+      </Show>
+      {/* The bar below drops its reason where it has little room. This one must reach whoever was writing, so only the notice
+          says it, and the bar keeps the way on. */}
+      <Show when={syncEnded.ended()?.code === "NOTE_NOT_FOUND"}>
+        <EditorNotice tone="warn" announce title={t().noteNotFound}>
+          {t().noteNotFoundDetail}
         </EditorNotice>
       </Show>
       <Show when={historyIncomplete()}>
@@ -1956,7 +2012,7 @@ function EditorInstance(
               withoutUndo: (change) => (undoManager ? withoutUndoStep(undoManager, change) : change()),
               structure: tableStructure,
               tabMovesFocus: () => !tabKeys.indents(),
-              renderCell: taggedCells(props.notebookId, locale, tablePresentation).renderCell,
+              renderCell: noteCells(props.notebookId, locale, tablePresentation, props.template).renderCell,
               settling,
               formulas: tablePresentation.formulas,
               onCellSelection: publishCellSelection,
@@ -1968,7 +2024,16 @@ function EditorInstance(
               editorState.attach(controller.view, { controller, controls });
             }}
           />
-          <Show when={!props.readOnly && props.canWrite && (deviceReady() || props.templates) && !syncEnded.ended() && blankNote()}>
+          <Show
+            when={
+              !props.readOnly &&
+              !props.template &&
+              props.canWrite &&
+              (deviceReady() || props.templates) &&
+              !syncEnded.ended() &&
+              blankNote()
+            }
+          >
             <EmptyNoteTemplates
               view={editorView}
               host={() => commentsHost}
@@ -1978,11 +2043,10 @@ function EditorInstance(
               layout={layoutTick}
             />
           </Show>
-          {comments.margin(
-            () => commentsHost,
-            () => commentsHost?.closest<HTMLElement>(".notebook-document-surface") ?? undefined,
-            setCommentsExtent,
-          )}
+          <Show when={props.template && richMode() && !props.readOnly}>
+            <PlaceholderPanel view={editorView} author={props.displayName} />
+          </Show>
+          {comments.margin(() => commentsHost, setCommentsExtent)}
         </div>
       </ScrollArea>
       {comments.toolbar(() => scrollPort)}

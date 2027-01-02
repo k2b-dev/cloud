@@ -62,7 +62,13 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
 
   const isAdmin = permission === "admin";
   const canWrite = permission === "write" || isAdmin;
-  const mode = c.req.query("mode");
+  // The note in the address, read once for this request. A template opens for people who may write, and always in the
+  // editor: it has no Book page and no links to draw.
+  const noteParam = c.req.param("noteId");
+  const openedRow = noteParam ? await readNoteInNotebook(notebookId, noteParam, canWrite) : undefined;
+  const isTemplate = !!openedRow?.isTemplate;
+  const requestedMode = c.req.query("mode");
+  const mode = isTemplate && requestedMode !== "versions" ? "write" : requestedMode;
   const isVersionsMode = canWrite && mode === "versions";
   const isGraphMode = mode === "graph";
   const from = c.req.query("from");
@@ -84,10 +90,9 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   const cookieHeader = c.req.header("Cookie");
   const settings = parseSettings(cookieHeader, notebook.shortId);
   const sidebarScope = { notebookId, sort: settings.treeSort, locale, homepageId: notebook.homepageNoteId };
-  const noteParam = c.req.param("noteId");
   const resolvedNote = await resolveSelectedNote({
     notebookId,
-    noteParam,
+    openedRow,
     graphNoteParam: isGraphMode ? c.req.query("note") : undefined,
     lastNoteId: settings.lastNoteId,
     homepageNoteId: notebook.homepageNoteShortId,
@@ -159,6 +164,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     sidebarList,
     appUrl,
     bookOpenComments,
+    template,
   ] = await Promise.all([
     showsEditor && selected.note && selectedRow && settings.richMode === "rich"
       ? readEarlyBlocks({
@@ -173,6 +179,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
           text,
           waitMs: EARLY_BLOCKS_WAIT_MS,
           linkMode: readonlyMode ? "readonly" : "write",
+          trash: selectedRow.isTemplate,
           bypassAccess: hasRole(user, "admin"),
           geoCaller: { cookie: cookieHeader, authorization: c.req.header("Authorization"), locale, signal: c.req.raw.signal },
         })
@@ -209,11 +216,14 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
           .catch(() => null)
       : null,
     readsBook ? loadBookNavigation(notebook, selectedInternalId, locale) : EMPTY_NAVIGATION,
-    readsBook ? EMPTY_NAVIGATION : notebooksService.note.sidebar.tree({ ...sidebarScope, selectedNoteId: selectedInternalId }),
+    readsBook
+      ? EMPTY_NAVIGATION
+      : notebooksService.note.sidebar.tree({ ...sidebarScope, selectedNoteId: selectedInternalId, showsTrash: canWrite }),
     readsBook ? null : loadFirstListPage(notebookId, user.id, sidebarFilter),
     get<string>("app.url"),
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     isBookMode && selected.internalNoteId ? countOpenAnnotations(selected.internalNoteId).catch(() => 0) : 0,
+    openedRow?.isTemplate ? notebooksService.pageTemplate.get({ notebookId, templateId: openedRow.shortId }) : null,
   ]);
   const publicVersionHistory = versionHistory
     ? { ...versionHistory, versions: versionHistory.versions.map((version) => ({ ...version, noteId: selected.note!.id })) }
@@ -249,6 +259,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
         notebookId: notebook.shortId,
         locale,
         editable: !readonlyMode,
+        template: !!template,
         head:
           selected.head &&
           noteHeadHtml(headState(selected.head), {
@@ -294,6 +305,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     appUrl,
     currentHref: `${requestUrl.pathname}${requestUrl.search}`,
     initialAnnotations,
+    template,
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     bookOpenComments,
     dateConfig: ctx.dateConfig,
@@ -314,9 +326,9 @@ function parseGraphBack(back: string | undefined, notebookShortId: string): stri
   }
 }
 
-/** A note of this notebook by its short id, or null when it is gone or belongs to another notebook. */
-async function readNoteInNotebook(notebookId: string, shortId: string): Promise<Note | null> {
-  const note = await notebooksService.note.getByShortId({ shortId });
+/** A note of this notebook by its short id, or null when it is gone or belongs to another notebook; `template` also finds a template. */
+async function readNoteInNotebook(notebookId: string, shortId: string, template = false): Promise<Note | null> {
+  const note = await notebooksService.note.getByShortId({ shortId, template });
   return note?.notebookId === notebookId ? note : null;
 }
 
@@ -326,7 +338,8 @@ async function readNoteInNotebook(notebookId: string, shortId: string): Promise<
  */
 async function resolveSelectedNote(params: {
   notebookId: string;
-  noteParam: string | undefined;
+  /** The note in the address as it was read, null when there is none under it; undefined when the address names no note. */
+  openedRow: Note | null | undefined;
   graphNoteParam: string | undefined;
   lastNoteId: string | null;
   homepageNoteId: string | null;
@@ -338,7 +351,7 @@ async function resolveSelectedNote(params: {
     return row ? { shortId: row.shortId, row } : null;
   };
   // An explicit link must never display another note under the requested URL.
-  if (params.noteParam) return candidate(params.noteParam);
+  if (params.openedRow !== undefined) return params.openedRow && { shortId: params.openedRow.shortId, row: params.openedRow };
   const found =
     (await candidate(params.graphNoteParam)) ?? (await candidate(params.lastNoteId)) ?? (await candidate(params.homepageNoteId));
   if (found) return found;
@@ -505,6 +518,7 @@ export const loadSidebarWithoutNote = async (params: {
   locale: string;
   filter: SidebarFilter;
   permissions: NotebookPermissions;
+  canWrite: boolean;
 }) => {
   const [sidebarTree, sidebarList, pageTemplates] = await Promise.all([
     notebooksService.note.sidebar.tree({
@@ -513,6 +527,7 @@ export const loadSidebarWithoutNote = async (params: {
       locale: params.locale,
       homepageId: params.notebook.homepageNoteId,
       selectedNoteId: null,
+      showsTrash: params.canWrite,
     }),
     loadFirstListPage(params.notebook.id, params.userId, params.filter),
     notebooksService.pageTemplate.list({ notebookId: params.notebook.id, permissions: params.permissions, locale: params.locale }),

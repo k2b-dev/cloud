@@ -56,7 +56,7 @@ const routes = (markdown: string): Answer[] => [
   [/\/api\/notebooks\/Book01\/notes\/Note01\/version-before$/, () => Response.json({ version: null } satisfies VersionBefore)],
 ];
 
-const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], props: Partial<NoteEditorProps> = {}) => {
+const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], props: Partial<NoteEditorProps> = {}, before = () => {}) => {
   const dom = createDomTestHarness();
   delegateEvents(["click", "mousedown"], dom.document);
   const previousBindings = new Map<string, PropertyDescriptor | undefined>();
@@ -139,6 +139,7 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
       dispose: () => provider.dispose(),
     };
   });
+  before();
   const dispose = render(
     () => (
       <LocaleProvider locale="en">
@@ -359,6 +360,29 @@ describe("Notebook attachment and recovery surface integration", () => {
     answer.resolve(new Response(null, { status: 503 }));
     while (pending()) await Bun.sleep(5);
     expect(app.dom.root.textContent).toContain("Could not open the note");
+  });
+
+  test("a new note selects its title, also after the page swap moved the focus, but not while somebody writes elsewhere", async () => {
+    const open = async (tag: "h1" | "main" | "input", newNote: boolean) => {
+      let before: HTMLElement | undefined;
+      const app = await mount("# Meeting\n\nText", undefined, [], {}, () => {
+        if (newNote) sessionStorage.setItem("notebooks.selectInitialTitle", "Note01");
+        before = document.body.appendChild(document.createElement(tag));
+        before.tabIndex = tag === "input" ? 0 : -1;
+        if (tag === "main") before.dataset.navRoot = "";
+        before.focus();
+      });
+      await Bun.sleep(20);
+      const { from, to } = app.view.state.selection.main;
+      const result = { selected: app.view.state.sliceDoc(from, to), stays: document.activeElement === before };
+      before?.remove();
+      await app[Symbol.asyncDispose]();
+      return result;
+    };
+    expect(await open("h1", true)).toEqual({ selected: "Meeting", stays: false });
+    expect(await open("main", true)).toEqual({ selected: "Meeting", stays: false });
+    expect(await open("h1", false)).toEqual({ selected: "", stays: true });
+    expect(await open("input", true)).toEqual({ selected: "", stays: true });
   });
 
   test("the attachment picker remains available while a table cell has focus", async () => {

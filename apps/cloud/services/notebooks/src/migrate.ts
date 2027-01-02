@@ -4,7 +4,7 @@ import { buildConcurrentIndexesInBackground } from "@k2b/cloud/services/concurre
 import { addColumns, createIndexes, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 import { deriveNoteTitle } from "./lib/note-title";
-import { type BackfilledShortIdTable, backfillShortIds } from "./lib/short-id";
+import { backfillShortIds, type ShortIdTable } from "./lib/short-id";
 
 export const migrate = async (): Promise<void> => {
   await sql`CREATE SCHEMA IF NOT EXISTS notebooks`.simple();
@@ -110,6 +110,13 @@ export const migrate = async (): Promise<void> => {
     cover_value: "TEXT",
     app_event_pending_since: "TIMESTAMPTZ",
     app_event_changed_at: "TIMESTAMPTZ",
+    // The trash (service/trash.ts). Empty for every note outside it. The note a person deleted is the root of the notes
+    // that went with it; only the root remembers the note it stood below.
+    trashed_at: "TIMESTAMPTZ",
+    trashed_by_kind: "TEXT",
+    trashed_by_id: "UUID",
+    trash_root_id: "UUID",
+    trash_parent_id: "UUID",
     // The native search projection remains available without the optional BM25 ranker.
     search_document: `tsvector GENERATED ALWAYS AS (
       setweight(to_tsvector('simple', COALESCE(title, '')), 'A') ||
@@ -156,6 +163,20 @@ export const migrate = async (): Promise<void> => {
     { name: "idx_notes_created", definition: "(created_at, id)" },
     { name: "idx_notes_search_document", definition: "USING GIN(search_document)" },
     { name: "idx_notes_app_event_pending", definition: "(app_event_pending_since, id) WHERE app_event_pending_since IS NOT NULL" },
+    { name: "idx_notes_trash", definition: "(notebook_id, trashed_at, id) WHERE trashed_at IS NOT NULL" },
+    { name: "idx_notes_trash_root", definition: "(trash_root_id) WHERE trashed_at IS NOT NULL" },
+  ]);
+
+  // A template is a note with a mark, so the editor, its look and its versions work on it as on any note. `liveNotes()`
+  // leaves it out of everything that shows notes. The note it makes new notes under is no parent: a template stands in
+  // no tree. Once that note is deleted for good, new notes go to the top level.
+  await addColumns(sql, "notebooks.notes", {
+    is_template: "BOOLEAN NOT NULL DEFAULT false",
+    template_target_id: "UUID REFERENCES notebooks.notes(id) ON DELETE SET NULL",
+  });
+  await createIndexes(sql, "notebooks.notes", [
+    { name: "idx_notes_template", definition: "(notebook_id, id) WHERE is_template" },
+    { name: "idx_notes_template_target", definition: "(template_target_id) WHERE template_target_id IS NOT NULL" },
   ]);
 
   // pg_textsearch is an optional ranking accelerator. Production operators
@@ -579,7 +600,7 @@ export const migrate = async (): Promise<void> => {
   // The UNIQUE index above guarantees we never write duplicates.
   // Keep at the END of `migrate()` so the columns + indexes exist
   // before we try to populate them.
-  const tables: BackfilledShortIdTable[] = ["notebook", "note", "attachment", "comment"];
+  const tables: ShortIdTable[] = ["notebook", "note", "attachment", "comment"];
   for (const table of tables) {
     const filled = await backfillShortIds(table);
     if (filled > 0) console.log(`  ✓ short_id backfill: ${filled} ${table}(s)`);

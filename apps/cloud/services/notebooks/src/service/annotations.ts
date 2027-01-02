@@ -35,6 +35,7 @@ import { capabilityPermissions, type NotebookPermissions, notebookGrant } from "
 
 import * as activity from "./activity";
 import { COMMENT_MUTATION_WINDOW_MS } from "./comments";
+import { liveNotes } from "./live-notes";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
 import * as workspaceEvents from "./workspace-events";
@@ -121,7 +122,7 @@ const notFound = (context: AnnotationContext): Result<never> =>
 
 export const authorize = async (noteId: string, context: AnnotationContext, write = false) => {
   context.signal.throwIfAborted();
-  const note = await notes.getByShortId({ shortId: noteId });
+  const note = await notes.getByShortId({ shortId: noteId, template: true });
   if (!note) return notFound(context);
   if (context.target) {
     const notebook = await notebooks.get({ id: note.notebookId });
@@ -147,6 +148,8 @@ export const authorize = async (noteId: string, context: AnnotationContext, writ
   if (!read.ok) return notFound(context);
   const notebookId = authorizedId(read.data, notebookGrant, "read");
   const writable = await permissions.context.require(notebookGrant, notebookId, "write");
+  // A template opens only for people who may write; others learn nothing of it.
+  if (note.isTemplate && !writable.ok) return notFound(context);
   if (write && !writable.ok) return fail(err.forbidden(words(context).write));
   return ok({ note, canWrite: writable.ok, permissions });
 };
@@ -456,7 +459,7 @@ export const readResource = async (id: string, context: AnnotationContext) => {
   if (!AnnotationIdSchema.safeParse(id).success) return notFound(context);
   const [row] = await sql<
     { short_id: string }[]
-  >`SELECT note.short_id FROM notebooks.annotations annotation JOIN notebooks.notes note ON note.id = annotation.note_id WHERE annotation.id = ${id}::uuid`;
+  >`SELECT note.short_id FROM notebooks.annotations annotation JOIN ${liveNotes()} note ON note.id = annotation.note_id WHERE annotation.id = ${id}::uuid`;
   return row ? read(row.short_id, id, context) : notFound(context);
 };
 const changed = async (note: notes.Note, tx: TransactionSQL) => {
@@ -778,7 +781,7 @@ export const operate = async (
     const root = await loadRoot(access.data.note.id, id);
     if (!root || root.deleted_at) return notFound(context);
     // Recheck lock inside the serialization boundary, including retries.
-    const fresh = await notes.get({ id: access.data.note.id });
+    const fresh = await notes.get({ id: access.data.note.id, template: true });
     if (!fresh || fresh.lockedAt) return fail(err.forbidden(words(context).locked));
     const [existing] = await sql<
       OperationRow[]

@@ -42,6 +42,8 @@ export const createNoteActions = (options: {
   mode: Accessor<"edit" | "read">;
   canWrite: boolean;
   presentationMode?: PresentationMode;
+  /** The note is a template: it stands in no graph and no list, and the assistant and a copy take notes only. */
+  template?: boolean;
   favorite: Accessor<boolean>;
   toggleFavorite: () => void;
   /** Deletes the open note after a question; none where the person may not. */
@@ -108,7 +110,7 @@ export const createNoteActions = (options: {
       downloadMarkdown,
     );
     offer("pdf", { title: t().downloadNotePdf, description: copy.pdfDescription({ title }), icon: "ti ti-file-type-pdf" }, exportPdf);
-    if (writes() && !offline() && !editWithAi.loading())
+    if (writes() && !options.template && !offline() && !editWithAi.loading())
       offer("ai", { title: t().editWithAi, description: copy.aiDescription({ title }), icon: "ti ti-sparkles" }, async () => {
         await editWithAi.mutate();
       });
@@ -140,17 +142,21 @@ export const createNoteActions = (options: {
 
   /** Every entry acts during the tap: a phone's clipboard and a download take the request only then. */
   const menu = (): MenuEntry[] => {
-    const { noteId, noteTitle } = note();
-    const { notebookId, canWrite } = options;
+    const { noteId } = note();
+    const { notebookId, canWrite, template } = options;
     return [
-      {
-        label: options.favorite() ? t().removeFavorite : t().addFavorite,
-        icon: options.favorite() ? "star-off" : "star",
-        danger: false, // the note stays, and the same entry brings the favorite back
-        onClick: options.toggleFavorite,
-      },
+      ...(template
+        ? []
+        : [
+            {
+              label: options.favorite() ? t().removeFavorite : t().addFavorite,
+              icon: options.favorite() ? "star-off" : "star",
+              danger: false, // the note stays, and the same entry brings the favorite back
+              onClick: options.toggleFavorite,
+            },
+          ]),
       { label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(notebookId, noteId) },
-      ...(writes()
+      ...(writes() && !template
         ? [
             {
               label: t().editWithAi,
@@ -162,7 +168,9 @@ export const createNoteActions = (options: {
         : []),
       // the server opens versions only for those who may write
       ...(canWrite ? [{ label: t().versionHistory, icon: "history", href: buildVersionsUrl(notebookId, noteId) }] : []),
-      { label: t().showInGraph, icon: "affiliate", href: buildGraphUrl(notebookId, noteId, options.presentationMode) },
+      ...(template
+        ? []
+        : [{ label: t().showInGraph, icon: "affiliate", href: buildGraphUrl(notebookId, noteId, options.presentationMode) }]),
       "separator",
       { label: t().copyAsText, icon: "copy", onClick: copyText },
       ...cloudId.items({ type: "notebooks.note", id: noteId }).map((item) => ({ label: item.label, icon: "id", onClick: item.action })),
@@ -177,11 +185,16 @@ export const createNoteActions = (options: {
       },
       // the note prints its own copy (editor/note-print-copy.ts)
       printEntry(t().print),
-      ...(canWrite
+      ...(canWrite && !template
         ? [
             "separator" as const,
             { label: t().duplicate, icon: "copy-plus", onClick: () => void duplicateNote.duplicate(noteId) },
-            { label: t().saveAsTemplate, icon: "template", onClick: () => void saveAsTemplate.save({ id: noteId, title: noteTitle }) },
+            {
+              label: t().saveAsTemplate,
+              icon: "template",
+              disabled: saveAsTemplate.loading(),
+              onClick: () => saveAsTemplate.save(noteId),
+            },
           ]
         : []),
     ];

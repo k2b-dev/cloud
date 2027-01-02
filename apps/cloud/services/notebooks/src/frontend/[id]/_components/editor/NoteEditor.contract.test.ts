@@ -6,10 +6,13 @@ describe("Note editor surface", () => {
     // sync-ended.behavior.test.tsx covers the bar itself; this pins the editor's wiring to it.
     const source = await Bun.file(resolve(import.meta.dir, "NoteEditor.tsx")).text();
     expect(source).toMatch(/onFatal: \(error\) => \{\s*syncState\.end\(\);\s*syncEnded\.end\(error\);\s*structureChanged\(\);\s*\},/);
-    // The only soft refresh is a deletion received before collaborative editing started.
+    // The only soft refresh is a deletion received before collaborative editing started, of this note or the one above it.
     expect(source.match(/\brefreshCurrentPath\(/g)).toHaveLength(1);
+    expect(source).toMatch(/const reopenDeleted = \(\) => \{\s*if \(!leavesForTrash\(\)\) void refreshCurrentPath\(\);\s*\};/);
+    expect(source.match(/\breopenDeleted\(\)/g)).toHaveLength(2);
+    expect(source).toMatch(/response\.status === 404 && !documentAbort\.signal\.aborted && !collabStarted\(\)\) reopenDeleted\(\);/);
     expect(source).toMatch(
-      /if \(props\.readOnly \|\| collabStarted\(\) \|\| event\.notebookId !== props\.notebookId\) return;[^{}]*if \(event\.type === "note\.deleted" && event\.noteId === props\.noteId\) \{\s*void refreshCurrentPath\(\);/,
+      /if \(collabStarted\(\) \|\| event\.notebookId !== props\.notebookId\) return;[^{}]*if \(event\.type === "note\.deleted" && event\.noteId === props\.noteId\) \{\s*reopenDeleted\(\);/,
     );
   });
   test("moves the caret to the end only for presses that missed the editor", async () => {

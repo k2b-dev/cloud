@@ -3,6 +3,7 @@ import { escapeLikePattern, logger, toPgTextArray } from "@k2b/cloud/services";
 import { drawnInEditor } from "../lib/drawn-parts";
 import { linkSentence, linkSentenceOf, SENTENCE_REACH } from "../lib/link-sentence";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
+import { liveNotes } from "./live-notes";
 
 const log = logger("notebooks:links");
 
@@ -103,6 +104,7 @@ export const reindexLinks = async (sourceNoteId: string, contentMd: string | nul
   if (targetShortIds.length === 0) return;
 
   const arr = toPgTextArray(targetShortIds);
+  // A link to a note in the trash is kept, so it leads there again after a restore. Readers leave it out.
   await db`
     INSERT INTO notebooks.note_links (source_note_id, target_note_id)
     SELECT ${sourceNoteId}::uuid, n.id
@@ -192,7 +194,7 @@ export const listBacklinks = async (params: {
   const sources = sql`
     SELECT DISTINCT src.id, src.short_id, src.title, src.icon, src.notebook_id, src.updated_at
     FROM notebooks.note_links nl
-    JOIN notebooks.notes src ON src.id = nl.source_note_id
+    JOIN ${liveNotes()} src ON src.id = nl.source_note_id
     WHERE nl.target_note_id = ${noteId}::uuid ${titleMatch} ${readable}
   `;
   const rows = await sql<
@@ -235,11 +237,11 @@ export const listBacklinks = async (params: {
         COUNT(*) OVER (PARTITION BY sources.notebook_id)::int AS notebook_total
       FROM (${sources}) sources
       JOIN notebooks.notebooks nb ON nb.id = sources.notebook_id
-      LEFT JOIN notebooks.notes target ON target.id = ${noteId}::uuid
+      LEFT JOIN ${liveNotes()} target ON target.id = ${noteId}::uuid
       ORDER BY own DESC, nb.name, sources.notebook_id, sources.updated_at DESC, sources.id
       LIMIT ${params.limit} OFFSET ${offset}
     ) linked
-    JOIN notebooks.notes source ON source.id = linked.id
+    JOIN ${liveNotes()} source ON source.id = linked.id
     ORDER BY linked.own DESC, linked.notebook_name, linked.notebook_id, linked.updated_at DESC, linked.id
   `;
   const total =
@@ -304,7 +306,7 @@ export const listOutgoingLinks = async (params: {
       nb.short_id AS notebook_short_id,
       nb.name AS notebook_name,
       target.updated_at
-    FROM notebooks.notes target
+    FROM ${liveNotes()} target
     JOIN notebooks.notebooks nb ON nb.id = target.notebook_id
     WHERE target.short_id = ANY(${toPgTextArray([...params.shortIds])}::text[])
       AND target.id <> ${params.noteId}::uuid ${readable}
@@ -362,7 +364,7 @@ export const listNoteRelations = async (params: {
         src.notebook_id,
         src.updated_at
       FROM notebooks.note_links nl
-      JOIN notebooks.notes src ON src.id = nl.source_note_id
+      JOIN ${liveNotes()} src ON src.id = nl.source_note_id
       WHERE nl.target_note_id = ${params.noteId}::uuid
         AND ${params.direction !== "outgoing"}
 
@@ -377,7 +379,7 @@ export const listNoteRelations = async (params: {
         target.notebook_id,
         target.updated_at
       FROM notebooks.note_links nl
-      JOIN notebooks.notes target ON target.id = nl.target_note_id
+      JOIN ${liveNotes()} target ON target.id = nl.target_note_id
       WHERE nl.source_note_id = ${params.noteId}::uuid
         AND ${params.direction !== "incoming"}
     )
@@ -473,8 +475,8 @@ export const buildNotebookGraph = async (params: { notebookId: string }): Promis
 
   const noteRows = await sql<GraphNoteRow[]>`
     SELECT n.id, n.short_id, n.title, p.short_id AS parent_short_id, n.position, n.updated_at, n.icon
-    FROM notebooks.notes n
-    LEFT JOIN notebooks.notes p ON p.id = n.parent_id AND p.notebook_id = n.notebook_id
+    FROM ${liveNotes()} n
+    LEFT JOIN ${liveNotes()} p ON p.id = n.parent_id AND p.notebook_id = n.notebook_id
     WHERE n.notebook_id = ${notebookId}::uuid
     ORDER BY n.created_at ASC, n.short_id ASC
   `;
@@ -482,7 +484,7 @@ export const buildNotebookGraph = async (params: { notebookId: string }): Promis
   const linkRows = await sql<GraphLinkRow[]>`
     SELECT nl.source_note_id, nl.target_note_id
     FROM notebooks.note_links nl
-    JOIN notebooks.notes src ON src.id = nl.source_note_id
+    JOIN ${liveNotes()} src ON src.id = nl.source_note_id
     WHERE src.notebook_id = ${notebookId}::uuid
   `;
   const { edges, inDegree } = readGraphLinks(linkRows, noteRows);
@@ -511,7 +513,7 @@ const linkedWith = async (notebookId: string, ids: string[], except: Iterable<st
       UNION ALL
       SELECT source_note_id AS id FROM notebooks.note_links WHERE target_note_id = ANY(${sql.array(ids, "UUID")})
     ) linked
-    JOIN notebooks.notes other ON other.id = linked.id AND other.notebook_id = ${notebookId}::uuid
+    JOIN ${liveNotes()} other ON other.id = linked.id AND other.notebook_id = ${notebookId}::uuid
     WHERE other.id <> ALL(${sql.array([...except], "UUID")})
     ORDER BY other.id
     LIMIT ${limit}
@@ -529,7 +531,7 @@ export const buildNotebookGraphAround = async (params: { notebookId: string; not
   const { notebookId } = params;
   const first = await linkedWith(notebookId, [params.noteId], [params.noteId], GRAPH_AROUND_NOTES);
   const children = await sql<{ id: string }[]>`
-    SELECT id FROM notebooks.notes
+    SELECT id FROM ${liveNotes()} AS notes
     WHERE notebook_id = ${notebookId}::uuid AND parent_id = ${params.noteId}::uuid
     ORDER BY position, title, short_id
     LIMIT ${GRAPH_AROUND_NOTES}
@@ -540,9 +542,9 @@ export const buildNotebookGraphAround = async (params: { notebookId: string; not
   // Each candidate's way up. UNION ends the walk even if a broken tree loops.
   const ways = await sql<{ start: string; id: string }[]>`
     WITH RECURSIVE up(start, id) AS (
-      SELECT id, parent_id FROM notebooks.notes WHERE id = ANY(${sql.array(candidates, "UUID")}) AND parent_id IS NOT NULL
+      SELECT id, parent_id FROM ${liveNotes()} AS notes WHERE id = ANY(${sql.array(candidates, "UUID")}) AND parent_id IS NOT NULL
       UNION
-      SELECT up.start, n.parent_id FROM notebooks.notes n JOIN up ON n.id = up.id WHERE n.parent_id IS NOT NULL
+      SELECT up.start, n.parent_id FROM ${liveNotes()} n JOIN up ON n.id = up.id WHERE n.parent_id IS NOT NULL
     )
     SELECT start, id FROM up
   `;
@@ -559,8 +561,8 @@ export const buildNotebookGraphAround = async (params: { notebookId: string; not
   const [noteRows, linkRows, inRows] = await Promise.all([
     sql<GraphNoteRow[]>`
       SELECT n.id, n.short_id, n.title, p.short_id AS parent_short_id, n.position, n.updated_at, n.icon
-      FROM notebooks.notes n
-      LEFT JOIN notebooks.notes p ON p.id = n.parent_id AND p.notebook_id = n.notebook_id
+      FROM ${liveNotes()} n
+      LEFT JOIN ${liveNotes()} p ON p.id = n.parent_id AND p.notebook_id = n.notebook_id
       WHERE n.id = ANY(${idArray}) AND n.notebook_id = ${notebookId}::uuid
       ORDER BY n.created_at ASC, n.short_id ASC
     `,
@@ -573,7 +575,7 @@ export const buildNotebookGraphAround = async (params: { notebookId: string; not
     sql<{ id: string; count: number }[]>`
       SELECT nl.target_note_id AS id, COUNT(*)::int AS count
       FROM notebooks.note_links nl
-      JOIN notebooks.notes src ON src.id = nl.source_note_id AND src.notebook_id = ${notebookId}::uuid
+      JOIN ${liveNotes()} src ON src.id = nl.source_note_id AND src.notebook_id = ${notebookId}::uuid
       WHERE nl.target_note_id = ANY(${idArray})
       GROUP BY nl.target_note_id
     `,
@@ -598,7 +600,7 @@ export const buildNotebookGraphAround = async (params: { notebookId: string; not
 /** The graph the Links page draws: the whole notebook while it is small, otherwise the pages around one page. */
 export const buildNotebookGraphView = async (params: { notebookId: string; noteId: string | null }): Promise<NoteGraph> => {
   const [count] = await sql<{ total: number }[]>`
-    SELECT COUNT(*)::int AS total FROM notebooks.notes WHERE notebook_id = ${params.notebookId}::uuid
+    SELECT COUNT(*)::int AS total FROM ${liveNotes()} AS notes WHERE notebook_id = ${params.notebookId}::uuid
   `;
   const total = count?.total ?? 0;
   if (total <= GRAPH_WHOLE_NOTES) return buildNotebookGraph(params);
@@ -606,7 +608,7 @@ export const buildNotebookGraphView = async (params: { notebookId: string; noteI
     params.noteId ??
     (
       await sql<{ id: string }[]>`
-        SELECT id FROM notebooks.notes WHERE notebook_id = ${params.notebookId}::uuid AND parent_id IS NULL
+        SELECT id FROM ${liveNotes()} AS notes WHERE notebook_id = ${params.notebookId}::uuid AND parent_id IS NULL
         ORDER BY position, title, short_id LIMIT 1
       `
     )[0]?.id;

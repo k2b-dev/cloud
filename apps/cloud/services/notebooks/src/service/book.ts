@@ -120,14 +120,14 @@ export const resolveBookQueries = async (params: {
  * notebook. One query each, bounded by the distinct links in the note; the reader can already read the notebook.
  */
 export const resolveBookReferences = async (
-  params: { notebookId: string; markdown: string },
+  params: { notebookId: string; markdown: string; trash?: boolean },
   attachmentMetadata?: readonly attachments.Attachment[],
 ): Promise<BookReferences> => {
   const headingNoteIds = [...params.markdown.matchAll(/note:\/\/([0-9a-zA-Z]{6})#/g)].map((match) => match[1]!);
   const attachmentIds = attachments.extractIds(params.markdown);
   const [titles, files] = await Promise.all([
     notes.titlesByShortIds({ notebookId: params.notebookId, shortIds: headingNoteIds }),
-    attachmentMetadata ?? attachments.listByShortIds({ shortIds: attachmentIds, notebookId: params.notebookId }),
+    attachmentMetadata ?? attachments.listByShortIds({ shortIds: attachmentIds, notebookId: params.notebookId, trash: params.trash }),
   ]);
   return {
     notes: titles,
@@ -149,6 +149,8 @@ const renderBookDocument = async (params: {
   pages?: ReadonlyMap<number, number>;
   /** The beginning of `markdown` whose queries are asked; it ends between two blocks. Without it, all are. */
   queriesIn?: string;
+  /** The text is that of a note in the trash or of a template, whose files no list shows. */
+  trash?: boolean;
 }) => {
   const { markdown } = params;
   const [queryResults, references, mapState] = await Promise.all([
@@ -173,6 +175,23 @@ const renderBookDocument = async (params: {
   return { document, diagnostics };
 };
 
+/** A note in the trash as Book would show it, to read. Call only for people who may write in the notebook. */
+export const renderTrashedNote = async ({
+  note,
+  ...params
+}: Omit<BookRequest, "permissions" | "noteShortId" | "pages"> & { note: { internalId: string; id: string; contentMd: string } }) =>
+  (
+    await renderBookDocument({
+      ...params,
+      noteId: note.internalId,
+      noteShortId: note.id,
+      markdown: note.contentMd,
+      pages: new Map(),
+      linkMode: "readonly",
+      trash: true,
+    })
+  ).document.html;
+
 /** Drafts are never persisted. Read-only callers can preview only the saved document. */
 export const loadBookBlockPreview = async ({
   notebookId: requested,
@@ -196,12 +215,14 @@ export const loadBookBlockPreview = async ({
   const allowed = await context.require(rule, requested, requiredLevel);
   if (!allowed.ok) return { kind: "denied" as const };
   const notebookId = authorizedId(allowed.data, rule, requiredLevel);
-  const note = await notes.getWithContentByShortId({ shortId: params.noteShortId });
+  // Only the editor draws a draft, and a template opens there for whoever may write.
+  const note = await notes.getWithContentByShortId({ shortId: params.noteShortId, template: requiredLevel === "write" });
   if (!note || note.notebookId !== notebookId) return { kind: "not_found" as const };
   if (params.markdown !== undefined && note.lockedAt) return { kind: "denied" as const };
   const markdown = (params.markdown ?? note.contentMd ?? "").replace(/\r\n?/g, "\n");
   const linkMode = params.markdown === undefined ? "readonly" : "write";
-  return { kind: "ok" as const, preview: await renderBlockPreview({ ...params, notebookId, noteId: note.id, markdown, linkMode }) };
+  const source = { noteId: note.id, markdown, linkMode, trash: note.isTemplate } as const;
+  return { kind: "ok" as const, preview: await renderBlockPreview({ ...params, notebookId, ...source }) };
 };
 
 /** A note's blocks as Book draws them for this reader, who may read the note: the caller has checked it. */

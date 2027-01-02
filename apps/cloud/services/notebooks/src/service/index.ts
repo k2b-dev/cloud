@@ -26,6 +26,7 @@ import * as search from "./search";
 import * as sidebarTree from "./sidebar-tree";
 import * as tags from "./tags";
 import * as templates from "./templates";
+import * as trash from "./trash";
 import * as workspaceEvents from "./workspace-events";
 import { yjsSnapshotWorker } from "./yjs-snapshot-worker";
 
@@ -160,7 +161,10 @@ export const notebooksService = {
   },
   pageTemplate: {
     list: pageTemplates.list,
+    get: pageTemplates.get,
     draft: pageTemplates.draft,
+    prepareNote: pageTemplates.prepareNote,
+    turnIntoNote: pageTemplates.turnIntoNote,
     create: pageTemplates.create,
     update: pageTemplates.update,
     remove: pageTemplates.remove,
@@ -233,7 +237,17 @@ export const notebooksService = {
     editContent: notes.editContent,
     tableAction: notes.tableAction,
     acceptYjsUpdate: notes.acceptYjsUpdate,
-    remove: notes.remove,
+    /** Deleted notes of a notebook, kept for 30 days. */
+    trash: {
+      put: trash.moveToTrash,
+      counts: trash.counts,
+      list: trash.list,
+      has: trash.has,
+      get: trash.get,
+      restore: trash.restore,
+      deleteForGood: trash.deleteForGood,
+      purgeExpired: trash.purgeExpired,
+    },
     move: notes.move,
     resetOrder: notes.resetOrder,
     save: notes.save,

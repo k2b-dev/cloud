@@ -323,14 +323,19 @@ cld notebooks mv kolb-docs:betrieb/backup --after kolb-docs:betrieb/setup
 cld notebooks mv ns98Kq --first
 cld notebooks mv ns98Kq --position 0                        # 0-based place
 cld notebooks cp <note> "Archive:2026"                     # copy into another notebook
-cld notebooks rm <note> --yes                              # delete with all children
+cld notebooks rm <note> --yes                              # to the trash, with all children
+cld notebooks trash list Docs                              # what was deleted, by whom, and until when
+cld notebooks trash restore Docs <note-id>                 # back in the old place
+cld notebooks trash delete Docs <note-id> --yes            # gone for good
 cld notebooks lock <note> --yes                            # permanent lock
 cld notebooks favorites add <note>
 ```
 
+`rm` moves a note and all notes below it to the trash of its notebook. There they are missing from every other command, and open links to them stop working. Cloud deletes them for good after 30 days. Until then, `trash restore` puts them back in the old place, or on the top level if the note above is gone or in the trash too (`movedToTop` in the JSON output). `trash delete` removes them at once and cannot be undone; ask the person first. Only people who may delete notes in the notebook can restore them or delete them for good. Editors can list the trash, readers cannot. The trash takes note IDs, no paths.
+
 Each level starts alphabetically, with every note at position 0. Placing a note with `--first`, `--last`, `--before`, `--after`, or `--position` renumbers that level to 1..n in hand order, which the sidebar, Book, `ls`, and `tree` follow. New notes join the end of a hand-ordered level. Without a target, exactly one placement flag is required; an anchor supplies its parent, and first/last/position keep the current parent. With a target and no placement, the target level keeps its order mode. Reset to alphabetical order in the web UI.
 
-`mv` moves into the target when it names an existing note, like `mv file dir/`. Otherwise the last target segment becomes the new title below its parent path. Moving between notebooks is not supported; use `cp` and `rm`. `rm` and `lock` ask for confirmation in a terminal and require `--yes` otherwise. A lock is permanent. A notebook admin can reserve deleting and locking notes for admins with `cld notebooks update <notebook> --note-delete-permission admin` (`write` restores the default). Then `rm` and `lock` by anyone else fail with status 403 and the message that deleting or locking is reserved for admins (API codes `NOTE_DELETE_ADMIN_ONLY` and `NOTE_LOCK_ADMIN_ONLY`); editing, including removing content, still works. Do not work around the rule by emptying the note; ask an admin instead.
+`mv` moves into the target when it names an existing note, like `mv file dir/`. Otherwise the last target segment becomes the new title below its parent path. Moving between notebooks is not supported; use `cp` and `rm`. `rm`, `trash delete`, and `lock` ask for confirmation in a terminal and require `--yes` otherwise. A lock is permanent. A notebook admin can reserve deleting and locking notes for admins with `cld notebooks update <notebook> --note-delete-permission admin` (`write` restores the default). Then `rm` and `lock` by anyone else fail with status 403 and the message that deleting or locking is reserved for admins (API codes `NOTE_DELETE_ADMIN_ONLY` and `NOTE_LOCK_ADMIN_ONLY`); editing, including removing content, still works. Do not work around the rule by emptying the note; ask an admin instead.
 
 ## Page templates
 
@@ -342,7 +347,21 @@ cld notebooks page-templates rename Docs "Weekly" "Weekly sync"
 cld notebooks page-templates delete Docs "Weekly" --yes
 ```
 
-A page template is Markdown a new note starts from. Every notebook offers built-in templates (`meeting-notes`, `project-page`, `decision-record`, named in your language) and up to 100 own templates. Own templates belong to their notebook: everyone who can read it lists them, everyone who can write it uses, saves, renames, and deletes them. Built-in ones cannot be changed. `save` copies the note's current text; links and files keep working because they stay in the same notebook. `{{date}}` becomes today as `YYYY-MM-DD` in your time zone and `{{author}}` your name; other `{{…}}` stay as typed. A note made from a template keeps no link to it.
+A page template is Markdown a new note starts from. Every notebook offers built-in templates (`meeting-notes`, `project-page`, `decision-record`, named in your language) and up to 100 own templates. Own templates belong to their notebook: everyone who can read it lists them, everyone who can write it uses, saves, renames, and deletes them. Built-in ones cannot be changed. `save` copies the note's text, symbol, cover, and files into the template, whose title becomes the given name, which may hold placeholders; `--replace` does the same to an existing one and keeps its name. A new note gets its own copies of the files. It goes below the note named under `NEW NOTES GO BELOW` in `list` (`target` with `--json`), which is at first the note the saved one stands below; `--parent` names another place. A template saved this way is a note marked as a template: `read` and the other note commands find it by its ID if you can write in the notebook, but no list, search, query, or export shows it. A note made from a template keeps no link to it.
+
+A template's title, text, and tables may hold placeholders, which are filled in when a note is made, in your language and time zone:
+
+| Placeholder | Example | |
+| --- | --- | --- |
+| `{{date}}` | `Dec 26, 2026` | the day the note is made; `2026-12-26` in `:::data` blocks and addresses |
+| `{{date+14}}`, `{{date-7}}` | `Jan 9, 2027` | that many days later or earlier, up to 9999 |
+| `{{time}}` | `10:05` | |
+| `{{week}}` | `Week 52` | ISO 8601 |
+| `{{month}}` | `December` | |
+| `{{year}}` | `2026` | |
+| `{{author}}` | `Ada Lovelace` | who makes the note |
+
+Any other `{{…}}`, and a placeholder in code, stays as typed.
 
 New notes without content get their H1 from the notebook's default note title template (default `New Document`, or `Neue Notiz` for a person who uses German). Change it with `cld notebooks update <notebook> --default-note-title-template '<liquid>'`. The template receives `notebook.id`, `notebook.name`, `note.id`, `note.depth`, `parent.exists`, `parent.id`, `parent.title`, `parent.path`, `date`, `time`, `datetime`, and `timezone`.
 
@@ -396,7 +415,7 @@ cld notebooks create "Team handbook" --template <template-id>
 cld notebooks export Docs --out ./docs.zip
 ```
 
-`attach` uploads a file to the note's notebook and prints a ready-to-paste Markdown link; paste it with `edit` or into a mirror file. Attachments belong to the notebook, so `attach Docs: ./file.pdf` works without a note. `attachments delete` shows how many notes link the file before it asks. A version restore needs an existing empty target note, so the current note is never overwritten. The ZIP export is portable notebook data; keep it secure.
+`attach` uploads a file to the note's notebook and prints a ready-to-paste Markdown link; paste it with `edit` or into a mirror file. Attachments belong to the notebook, so `attach Docs: ./file.pdf` works without a note. `attachments delete` says how many notes use the file before it asks, and how many of them are in the trash. A note in the trash loses the file too and comes back without it. With `--json`, `linkedNotes` counts all of them and `linkedNotesInTrash` those in the trash. A version restore needs an existing empty target note, so the current note is never overwritten. The ZIP export is portable notebook data; keep it secure.
 
 ## Access, API keys, and snapshots
 
@@ -435,7 +454,8 @@ All commands support the global options `--json`, `--profile`, `--server`, and `
 | `preview <note>` | Validate query, TOC and chart blocks of the saved page or a draft. |
 | `mv <note> [target] [--before <note> \| --after <note> \| --first \| --last \| --position <n>]` | Move, rename, or order (position is 0-based). |
 | `cp <note> <notebook>[:<path>]` | Copy into another notebook. |
-| `rm <note>` | Delete with children; confirmation or `--yes`. |
+| `rm <note>` | Move to the trash with children; confirmation or `--yes`. |
+| `trash list\|restore\|delete` | Deleted notes: list, put back, or delete for good. |
 | `lock <note>` | Permanent lock; confirmation or `--yes`. |
 | `attach <note> <file>` | Upload and print a Markdown link. |
 | `pull [<notebook>] <dir>` | Download a notebook as a Markdown mirror; `--force`. |
@@ -463,6 +483,7 @@ Treat JSON fields as the contract and tolerate additional fields.
 - `cat --json` returns `{ note, content, contentHash, firstLine, lineCount, blocks: [{ name, type, line, startLine, endLine, hash }] }`; `cat --block --json` returns `{ note, block: { name, type, index, startLine, endLine, hash, content } }`. `firstLine` is the number of the first `content` line, and block lines use the same numbering: 1 for a note ID or `<notebook>:<path>`, below the front matter for a mirror file. `lineCount` counts the lines of `content`.
 - `write --json` returns `{ action: "created" | "updated" | "unchanged", note, contentHash, mirrorPath? }`. `edit --json` returns `{ note, content, changed, beforeHash, afterHash, firstLine, blocks, mirrorPath? }`, numbered like `cat --json`; through a mirror file, as the refreshed file shows them. `mv --json` returns `{ note, mirrorPath? }`.
 - `pull --json` returns `{ root, notebook, notes, written, removed, kept: [{ path, reason }], attachments: { downloaded, removed } }`. Reasons are `local-changes`, `changed-on-both-sides`, `deleted-on-server`, and `path-occupied`.
+- `trash list --json` returns `{ data: [{ id, title, icon, subnotes, deletedAt, deletedBy, expiresAt }], pagination, notes }`; `notes` counts every note in the trash, including those below the listed ones. `trash restore --json` returns `{ id, title, notes, movedToTop }`.
 - `attach --json` returns `{ attachment, markdown }`.
 - Errors in `--json` mode are printed to stderr as `{ "error": { "message", "status", "exitCode" } }`.
 

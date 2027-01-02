@@ -15,6 +15,8 @@ export const notebookServiceMessages = i18n.define({
       pageTemplateSaveFailed: "The template could not be saved.",
       pageTemplateNameTaken: ({ name }: { name: string }) => `A template named “${name}” already exists in this notebook.`,
       pageTemplateBuiltIn: "Built-in templates cannot be changed or deleted.",
+      pageTemplateTargetNotFound: "The note for new notes was not found in this notebook. Choose another one.",
+      pageTemplateNoTarget: "This template holds only a text, so it has no place for new notes. Save a note as a template to choose one.",
       calloutReadForbidden: "You need access to this notebook to see how its boxes look.",
       calloutForbidden: "You need write access to this notebook to change how its boxes look.",
       calloutKindInvalid:
@@ -93,6 +95,9 @@ export const notebookServiceMessages = i18n.define({
       pageTemplateSaveFailed: "Die Vorlage konnte nicht gespeichert werden.",
       pageTemplateNameTaken: ({ name }) => `In diesem Notizbuch gibt es schon eine Vorlage „${name}“.`,
       pageTemplateBuiltIn: "Eingebaute Vorlagen lassen sich nicht ändern oder löschen.",
+      pageTemplateTargetNotFound: "Die Notiz, unter die neue Notizen kommen sollen, gibt es in diesem Notizbuch nicht. Wähle eine andere.",
+      pageTemplateNoTarget:
+        "Diese Vorlage besteht nur aus Text und hat keinen Platz für neue Notizen. Speichere eine Notiz als Vorlage, um einen zu wählen.",
       calloutReadForbidden: "Du brauchst Zugriff auf dieses Notizbuch, um das Aussehen seiner Kästen zu sehen.",
       calloutForbidden: "Du brauchst Schreibzugriff auf dieses Notizbuch, um das Aussehen seiner Kästen zu ändern.",
       calloutKindInvalid:

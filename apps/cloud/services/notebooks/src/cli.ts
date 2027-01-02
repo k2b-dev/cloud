@@ -55,6 +55,7 @@ import {
   writeManifest,
 } from "./cli-mirror";
 import type { Annotation, AnnotationProjection } from "./lib/annotation-contracts";
+import { type AttachmentUsage, attachmentUsageText } from "./lib/attachment-usage";
 import { NOTE_DELETE_PERMISSIONS } from "./lib/note-delete-permission";
 import {
   applyNoteEdits,
@@ -69,6 +70,7 @@ import { noteSlug } from "./lib/note-path";
 import { hasNoteTitleHeading } from "./lib/note-title";
 import { normalizePageTemplateName } from "./lib/page-templates";
 import { PRESENTATION_MODES } from "./lib/presentation-mode";
+import { type RestoredNote, TRASH_DAYS, type TrashEntry, type TrashedNote } from "./lib/trash";
 
 type Notebook = {
   id: string;
@@ -361,7 +363,14 @@ function notebooksCommands(locale?: string) {
     return getNotebook(ctx, raw.endsWith(":") ? raw.slice(0, -1) : raw);
   };
 
-  type PageTemplate = { id: string; name: string; description: string | null; builtIn: boolean };
+  type PageTemplate = {
+    id: string;
+    name: string;
+    description: string | null;
+    builtIn: boolean;
+    isNote: boolean;
+    target: { id: string; title: string } | null;
+  };
   /** A name as the notebook compares it: normalized, ignoring case. */
   const templateNameKey = (name: string) => (normalizePageTemplateName(name) ?? name.trim()).toLowerCase();
   const listPageTemplates = async (ctx: CloudCliContext, notebookId: string) =>
@@ -461,6 +470,13 @@ function notebooksCommands(locale?: string) {
         en: "Notebook ID or exact name, or a pulled mirror folder",
         de: "Notizbuch-ID oder exakter Name oder ein gepullter Spiegelordner",
       }),
+    }),
+  };
+  const trashedNoteArgs = {
+    ...notebookArg,
+    note: arg.required({
+      valueLabel: "note-id",
+      description: t({ en: "ID of a note in the trash, from trash list", de: "ID einer Notiz im Papierkorb, aus trash list" }),
     }),
   };
   const inputFlags = {
@@ -752,6 +768,10 @@ function notebooksCommands(locale?: string) {
       }),
       discussion: t({ en: "Discuss a note on its page", de: "Eine Notiz in ihrer Seitendiskussion besprechen" }),
       versions: t({ en: "Inspect and restore note versions", de: "Notizversionen prüfen und wiederherstellen" }),
+      trash: t({
+        en: "List, restore, or delete deleted notes for good",
+        de: "Gelöschte Notizen auflisten, wiederherstellen oder endgültig löschen",
+      }),
       attachments: t({ en: "List, download, and delete notebook files", de: "Notizbuch-Dateien auflisten, laden und löschen" }),
       favorites: t({ en: "Keep your favorite notes", de: "Eigene Lieblingsnotizen pflegen" }),
       "api-keys": t({ en: "Manage notebook-bound API keys", de: "API Keys des Notizbuchs verwalten" }),
@@ -1642,7 +1662,10 @@ function notebooksCommands(locale?: string) {
         },
       }),
       command("rm", {
-        summary: t({ en: "Delete a note and all of its children", de: "Eine Notiz mit allen Unternotizen löschen" }),
+        summary: t({
+          en: "Move a note and all of its children to the trash",
+          de: "Eine Notiz mit allen Unternotizen in den Papierkorb legen",
+        }),
         args: noteArg,
         flags: { yes: confirmFlag(t({ en: "Delete without asking", de: "Ohne Nachfrage löschen" })) },
         async run({ ctx, args, flags }) {
@@ -1652,14 +1675,86 @@ function notebooksCommands(locale?: string) {
           await confirm(
             flags.yes,
             t({
-              en: `Delete "${note.title}" (${note.id}) and all of its children?`,
-              de: `„${note.title}“ (${note.id}) mit allen Unternotizen löschen?`,
+              en: `Move "${note.title}" (${note.id}) and all of its children to the trash?`,
+              de: `„${note.title}“ (${note.id}) mit allen Unternotizen in den Papierkorb legen?`,
             }),
           );
           const payload = await ctx.readJson<MessageResponse>(await ctx.fetch(noteApi(target), { method: "DELETE" }));
           if (target.mirror) await refreshMirror(ctx, target.mirror);
           if (!printStructured(ctx, { deleted: { id: note.id, title: note.title }, message: payload.message }))
-            ctx.print(`${t({ en: "Deleted", de: "Gelöscht" })} ${note.title} (${note.id})`);
+            ctx.print(
+              t({
+                en: `Moved to the trash: ${note.title} (${note.id}). Restore it within ${TRASH_DAYS} days with: cld notebooks trash restore ${target.notebookId} ${note.id}`,
+                de: `In den Papierkorb gelegt: ${note.title} (${note.id}). Wiederherstellen in den nächsten ${TRASH_DAYS} Tagen mit: cld notebooks trash restore ${target.notebookId} ${note.id}`,
+              }),
+            );
+        },
+      }),
+      command("trash list", {
+        summary: t({ en: "List the deleted notes of a notebook", de: "Gelöschte Notizen eines Notizbuchs auflisten" }),
+        args: notebookArg,
+        flags: pageFlags,
+        async run({ ctx, args, flags }) {
+          const notebook = await resolveNotebookRef(ctx, args.notebook);
+          const payload = await ctx.readJson<Page<TrashEntry> & { notes: number }>(
+            await ctx.fetch(
+              withQuery(`/api/notebooks/${encodeURIComponent(notebook.id)}/trash`, { page: flags.page, per_page: flags.perPage }),
+            ),
+          );
+          printRows(ctx, payload, payload.data, [
+            { key: "id", label: "ID" },
+            { key: "title", label: t({ en: "TITLE", de: "TITEL" }) },
+            { key: "subnotes", label: t({ en: "SUBNOTES", de: "UNTERNOTIZEN" }) },
+            { key: "deletedBy", label: t({ en: "DELETED BY", de: "GELÖSCHT VON" }) },
+            { key: "deletedAt", label: t({ en: "DELETED", de: "GELÖSCHT" }) },
+            { key: "expiresAt", label: t({ en: "GONE FOR GOOD", de: "ENDGÜLTIG WEG" }) },
+          ]);
+        },
+      }),
+      command("trash restore", {
+        summary: t({
+          en: "Put a deleted note and its children back where they stood",
+          de: "Eine gelöschte Notiz mit ihren Unternotizen zurücklegen",
+        }),
+        args: trashedNoteArgs,
+        async run({ ctx, args }) {
+          const notebook = await resolveNotebookRef(ctx, args.notebook);
+          const restored = await ctx.readJson<RestoredNote>(
+            await ctx.fetch(api(notebook.id, `/trash/${encodeURIComponent(args.note)}/restore`), { method: "POST" }),
+          );
+          if (printStructured(ctx, withCloudResourcePermalink(ctx, "notebooks.note", restored))) return;
+          ctx.print(`${t({ en: "Restored", de: "Wiederhergestellt" })}: ${restored.title} (${restored.id})`);
+          if (restored.movedToTop)
+            ctx.print(
+              t({
+                en: "It is on the top level now, because the note above it is gone or in the trash.",
+                de: "Sie liegt jetzt auf der obersten Ebene, weil die Notiz darüber fehlt oder im Papierkorb liegt.",
+              }),
+            );
+        },
+      }),
+      command("trash delete", {
+        summary: t({
+          en: "Delete a note in the trash and its children for good",
+          de: "Eine Notiz im Papierkorb mit ihren Unternotizen endgültig löschen",
+        }),
+        args: trashedNoteArgs,
+        flags: { yes: confirmFlag(t({ en: "Delete without asking", de: "Ohne Nachfrage löschen" })) },
+        async run({ ctx, args, flags }) {
+          requireConfirmable(flags.yes);
+          const notebook = await resolveNotebookRef(ctx, args.notebook);
+          const path = api(notebook.id, `/trash/${encodeURIComponent(args.note)}`);
+          const note = await ctx.readJson<TrashedNote>(await ctx.fetch(path));
+          await confirm(
+            flags.yes,
+            t({
+              en: `Delete "${note.title}" (${note.id}) and all of its children for good? This cannot be undone.`,
+              de: `„${note.title}“ (${note.id}) mit allen Unternotizen endgültig löschen? Das lässt sich nicht rückgängig machen.`,
+            }),
+          );
+          const payload = await ctx.readJson<MessageResponse>(await ctx.fetch(path, { method: "DELETE" }));
+          if (!printStructured(ctx, { deleted: { id: note.id, title: note.title }, message: payload.message }))
+            ctx.print(`${t({ en: "Deleted for good", de: "Endgültig gelöscht" })}: ${note.title} (${note.id})`);
         },
       }),
       command("lock", {
@@ -2493,20 +2588,19 @@ function notebooksCommands(locale?: string) {
         async run({ ctx, args, flags }) {
           requireConfirmable(flags.yes);
           const notebook = await resolveNotebookRef(ctx, args.notebook);
-          const usage = await ctx.readJson<{ count: number }>(
+          const usage = await ctx.readJson<AttachmentUsage>(
             await ctx.fetch(api(notebook.id, `/attachments/${encodeURIComponent(args.attachment)}/usage`)),
           );
+          const uses = t(attachmentUsageText(usage));
           await confirm(
             flags.yes,
-            t({
-              en: `Delete attachment ${args.attachment}? ${usage.count} notes link to it.`,
-              de: `Anhang ${args.attachment} löschen? ${usage.count} Notizen verlinken ihn.`,
-            }),
+            t({ en: `Delete attachment ${args.attachment}? ${uses}`, de: `Anhang ${args.attachment} löschen? ${uses}` }),
           );
           const payload = await ctx.readJson<MessageResponse>(
             await ctx.fetch(api(notebook.id, `/attachments/${encodeURIComponent(args.attachment)}`), { method: "DELETE" }),
           );
-          if (!printStructured(ctx, { ...payload, linkedNotes: usage.count })) ctx.print(payload.message);
+          if (!printStructured(ctx, { ...payload, linkedNotes: usage.count, linkedNotesInTrash: usage.trashed }))
+            ctx.print(payload.message);
         },
       }),
       command("favorites list", {
@@ -2562,11 +2656,13 @@ function notebooksCommands(locale?: string) {
             payload.map((template) => ({
               ...template,
               kind: template.builtIn ? t({ en: "built-in", de: "eingebaut" }) : t({ en: "own", de: "eigene" }),
+              place: template.target?.title ?? "",
             })),
             [
               { key: "id", label: "ID" },
               { key: "name", label: t({ en: "NAME", de: "NAME" }) },
               { key: "kind", label: t({ en: "KIND", de: "ART" }) },
+              { key: "place", label: t({ en: "NEW NOTES GO BELOW", de: "NEUE NOTIZEN UNTER" }) },
             ],
           );
         },
@@ -2574,8 +2670,8 @@ function notebooksCommands(locale?: string) {
       command("page-templates use", {
         summary: t({ en: "Create a note from a page template", de: "Eine Notiz aus einer Seitenvorlage anlegen" }),
         description: t({
-          en: "{{date}} becomes today as YYYY-MM-DD in your time zone and {{author}} your name. Needs write access to the notebook.",
-          de: "{{date}} wird zum heutigen Datum als JJJJ-MM-TT in deiner Zeitzone und {{author}} zu deinem Namen. Braucht Schreibzugriff auf das Notizbuch.",
+          en: "{{date}}, {{date+14}}, {{date-7}}, {{time}}, {{week}}, {{month}}, {{year}} and {{author}} are filled in, in your language and time zone. Needs write access to the notebook.",
+          de: "{{date}}, {{date+14}}, {{date-7}}, {{time}}, {{week}}, {{month}}, {{year}} und {{author}} werden ausgefüllt, in deiner Sprache und Zeitzone. Braucht Schreibzugriff auf das Notizbuch.",
         }),
         args: {
           ...notebookArg,
@@ -2587,7 +2683,10 @@ function notebooksCommands(locale?: string) {
         flags: {
           parent: flag.string({
             valueLabel: "note",
-            description: t({ en: "Create it below this note of the notebook", de: "Unter dieser Notiz des Notizbuchs anlegen" }),
+            description: t({
+              en: "Create it below this note, not where the template puts its notes",
+              de: "Unter dieser Notiz anlegen, nicht dort, wohin die Vorlage ihre Notizen legt",
+            }),
           }),
         },
         examples: [
@@ -2613,19 +2712,19 @@ function notebooksCommands(locale?: string) {
       }),
       command("page-templates save", {
         summary: t({
-          en: "Save a note's current text as a template of its notebook",
-          de: "Den aktuellen Text einer Notiz als Vorlage ihres Notizbuchs speichern",
+          en: "Save a copy of a note as a template of its notebook",
+          de: "Eine Kopie einer Notiz als Vorlage ihres Notizbuchs speichern",
         }),
         description: t({
-          en: "Write {{date}} or {{author}} in the note where new notes should get the date or the name. Names are unique per notebook, ignoring case.",
-          de: "Schreibe {{date}} oder {{author}} in die Notiz, wo neue Notizen das Datum oder den Namen bekommen sollen. Namen sind je Notizbuch eindeutig, ohne Groß- und Kleinschreibung.",
+          en: "Copies the text, symbol, cover and files. New notes from the template go below the note this one stands below. Write a placeholder such as {{date}}, {{date+14}} or {{author}} where new notes should get the date or the name. Names are unique per notebook, ignoring case.",
+          de: "Kopiert Text, Symbol, Titelbild und Dateien. Neue Notizen aus der Vorlage kommen unter die Notiz, unter der diese steht. Schreibe einen Platzhalter wie {{date}}, {{date+14}} oder {{author}} dorthin, wo neue Notizen das Datum oder den Namen bekommen sollen. Namen sind je Notizbuch eindeutig, ohne Groß- und Kleinschreibung.",
         }),
         args: { ...noteArg, name: arg.required({ valueLabel: "name", description: t({ en: "Template name", de: "Name der Vorlage" }) }) },
         flags: {
           replace: flag.boolean({
             description: t({
-              en: "Replace the text of the notebook's template with this name",
-              de: "Den Text der Vorlage mit diesem Namen ersetzen",
+              en: "Replace the content of the notebook's template with this name",
+              de: "Den Inhalt der Vorlage mit diesem Namen ersetzen",
             }),
           }),
         },

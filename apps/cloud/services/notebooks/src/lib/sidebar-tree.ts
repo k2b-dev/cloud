@@ -36,6 +36,8 @@ export type SidebarLevel = {
 export type SidebarTreeState = {
   /** Notes in the notebook. */
   total: number;
+  /** Notes in its trash; absent for readers, who do not see it. */
+  trashed?: number;
   levels: SidebarLevel[];
   /** Branches open on arrival: every branch of a small notebook, otherwise the way to the open note. */
   expandedIds: string[];

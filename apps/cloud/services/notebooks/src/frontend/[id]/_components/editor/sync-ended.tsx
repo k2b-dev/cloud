@@ -106,8 +106,9 @@ export function SyncEndedBar(props: {
   const title = () => {
     const code = props.ended.code;
     if (props.recovery) return props.recovery.kept ? t().deviceKeptShort : t().deviceCopyShort;
+    // The notice above the text says that the note is gone, at every width; the bar does not repeat it.
+    if (code === "NOTE_NOT_FOUND") return null;
     if (signInCodes.has(code)) return t().sessionExpired;
-    if (code === "NOTE_NOT_FOUND") return t().noteNotFound;
     if (code === "ACCESS_REVOKED" || code === "ACCESS_DENIED") return t().accessChanged;
     if (code === "NOTE_LOCKED") return t().noteLocked;
     if (code === "STORAGE_EXHAUSTED") return t().storageFull;
@@ -156,7 +157,7 @@ export function SyncEndedBar(props: {
       <Toolbar label={t().syncStopped} variant="floating" tone="danger" class="k2-floatbar k2-floatbar-plain">
         {/* The save state leads; a narrow phone row drops the reason, never whether text is lost nor since when
             (note.port.css sets the time below the state there). */}
-        <Toolbar.Label detail={`. ${title()}`}>
+        <Toolbar.Label detail={title() ? `. ${title()}` : undefined}>
           <i class={iconFor(props.ended.code)} aria-hidden="true" />
           <span class="nb-stop-state">
             <span>{props.ended.unsent ? t().changesNotSaved : t().allChangesSaved}</span>

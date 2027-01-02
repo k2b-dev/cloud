@@ -19,8 +19,8 @@ import { ConflictError, RetentionGapError } from "@k2b/sync";
 import type { TransactionSQL } from "bun";
 import * as Y from "yjs";
 import { markNoteUpdated, publishNoteCreated } from "../app-events";
-import { coverOf, type NoteCover } from "../lib/note-appearance";
-import { NOTE_DELETE_ADMIN_ONLY, NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "../lib/note-delete-permission";
+import { coverOf, type NoteCover, type NoteLook } from "../lib/note-appearance";
+import { NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "../lib/note-delete-permission";
 import {
   applyNoteEdits,
   NoteEditError,
@@ -43,10 +43,11 @@ import {
 import type { NotebookPermissions } from "../permissions";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 import * as activity from "./activity";
+import { liveNotes, openNotes } from "./live-notes";
 import { dataPropertiesForContent } from "./note-properties";
 import { reindexNoteRefsSafe } from "./note-refs";
 import { buildTextQuery } from "./search";
-import { invalidated, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
+import { invalidated, noteCreated, noteUpdated, workspaceTransaction } from "./workspace-events";
 import {
   applyYjsTopicEvent,
   compareStreamCursor,
@@ -82,6 +83,8 @@ export type Note = {
   icon?: string | null;
   /** The note's cover; an image whose attachment is gone reads as none. */
   cover?: NoteCover | null;
+  /** A template (service/page-templates.ts): no list shows it, and only people who may write open it. */
+  isTemplate?: boolean;
 };
 
 export type NoteWithContent = Note & {
@@ -160,6 +163,7 @@ type DbNote = {
   icon?: string | null;
   cover_kind?: string | null;
   cover_value?: string | null;
+  is_template?: boolean;
 };
 
 type DbYjsState = {
@@ -226,6 +230,7 @@ const mapToNote = (row: DbNote): Note => ({
   lockedAt: row.locked_at?.toISOString() ?? null,
   icon: row.icon ?? null,
   cover: coverOf(row.cover_kind, row.cover_value),
+  ...(row.is_template ? { isTemplate: true } : {}),
 });
 
 /**
@@ -247,11 +252,11 @@ const mapToNoteWithContent = (row: DbNote & { yjs_restore_revision: string }): N
   yjsRestoreRevision: row.yjs_restore_revision,
 });
 
-const parentExistsInNotebook = async (parentId: string, notebookId: string): Promise<boolean> => {
-  const [row] = await sql<{ exists: boolean }[]>`
+const parentExistsInNotebook = async (parentId: string, notebookId: string, db: typeof sql | TransactionSQL = sql): Promise<boolean> => {
+  const [row] = await db<{ exists: boolean }[]>`
     SELECT EXISTS(
       SELECT 1
-      FROM notebooks.notes
+      FROM ${liveNotes()} AS notes
       WHERE id = ${parentId}::uuid
         AND notebook_id = ${notebookId}::uuid
     ) AS exists
@@ -301,12 +306,12 @@ const initialContentForNote = async (params: {
     ? await sql<DbParentTitleContext[]>`
         WITH RECURSIVE chain AS (
           SELECT id, short_id, parent_id, title, 0 AS depth
-          FROM notebooks.notes
+          FROM ${liveNotes()} AS notes
           WHERE id = ${params.parentId}::uuid
             AND notebook_id = ${params.notebookId}::uuid
           UNION ALL
           SELECT parent.id, parent.short_id, parent.parent_id, parent.title, chain.depth + 1
-          FROM notebooks.notes parent
+          FROM ${liveNotes()} parent
           INNER JOIN chain ON parent.id = chain.parent_id
         )
         SELECT id, short_id, title, depth
@@ -341,14 +346,14 @@ const initialContentForNote = async (params: {
  * touches two levels and a delete a whole subtree, so row locks per level could be taken in
  * opposite orders and deadlock; one lock per notebook leaves nothing to order.
  */
-const lockTree = async (tx: TransactionSQL, notebookId: string): Promise<void> => {
+export const lockTree = async (tx: TransactionSQL, notebookId: string): Promise<void> => {
   await tx`SELECT pg_advisory_xact_lock(hashtextextended('notebooks.note-tree:' || ${notebookId}::text, 0))`;
 };
 
 type LevelNote = Pick<DbNote, "id" | "short_id" | "title" | "position">;
 
-const readLevel = (tx: TransactionSQL, notebookId: string, parentId: string | null): Promise<LevelNote[]> =>
-  tx<LevelNote[]>`SELECT id, short_id, title, position FROM notebooks.notes
+export const readLevel = (tx: TransactionSQL, notebookId: string, parentId: string | null): Promise<LevelNote[]> =>
+  tx<LevelNote[]>`SELECT id, short_id, title, position FROM ${liveNotes()} AS notes
     WHERE notebook_id = ${notebookId}::uuid AND parent_id IS NOT DISTINCT FROM ${parentId}::uuid`;
 
 export const appendPositionQuery = (tx: TransactionSQL, notebookId: string, parentId: string | null) => {
@@ -357,14 +362,14 @@ export const appendPositionQuery = (tx: TransactionSQL, notebookId: string, pare
   return tx<{ position: number }[]>`
     SELECT CASE WHEN MIN(position) IS NULL OR (MIN(position) = 0 AND MAX(position) = 0)
       THEN 0 ELSE GREATEST(0, MAX(position)) + 1 END::int AS position
-    FROM notebooks.notes WHERE notebook_id = ${notebookId}::uuid AND ${parent}
+    FROM ${liveNotes()} AS notes WHERE notebook_id = ${notebookId}::uuid AND ${parent}
   `;
 };
 
-const appendPosition = async (tx: TransactionSQL, notebookId: string, parentId: string | null): Promise<number> =>
+export const appendPosition = async (tx: TransactionSQL, notebookId: string, parentId: string | null): Promise<number> =>
   (await appendPositionQuery(tx, notebookId, parentId))[0]!.position;
 
-const placeInLevel = async (
+export const placeInLevel = async (
   tx: TransactionSQL,
   siblings: LevelNote[],
   note: LevelNote,
@@ -413,14 +418,14 @@ const createDocFromState = (state: Uint8Array | null, fallbackContent: string | 
  */
 export const isLocked = async (params: { id: string }): Promise<boolean> => {
   const [row] = await sql<{ locked_at: Date | null }[]>`
-    SELECT locked_at FROM notebooks.notes WHERE id = ${params.id}::uuid
+    SELECT locked_at FROM ${openNotes()} AS notes WHERE id = ${params.id}::uuid
   `;
   return row != null && row.locked_at !== null;
 };
 
-type NotePolicyRequest = { id: string; notebookId: string; permissions: NotebookPermissions };
+export type NotePolicyRequest = { id: string; notebookId: string; permissions: NotebookPermissions };
 
-const currentNotePolicy = async (tx: TransactionSQL, permissions: NotebookPermissions, target: string) => {
+export const currentNotePolicy = async (tx: TransactionSQL, permissions: NotebookPermissions, target: string) => {
   const { rule } = permissions;
   const context = permissions.forExecutor(tx);
   const current = await context.require(rule, target, "write");
@@ -457,6 +462,7 @@ export const lock = async ({
     SET locked_at = now(), updated_at = now()
     FROM notebooks.notebooks nb
     WHERE n.id = ${id}::uuid
+      AND n.trashed_at IS NULL
       AND n.locked_at IS NULL
       AND nb.id = n.notebook_id AND nb.id = ${policy.notebookId}::uuid
       AND nb.note_delete_permission = ANY(${toPgTextArray(policy.allowedRules)}::text[])
@@ -505,6 +511,7 @@ export const setAppearance = async (params: { id: string; change: NoteAppearance
           cover_kind = CASE WHEN ${setsCover} THEN ${cover?.kind ?? null}::text ELSE n.cover_kind END,
           cover_value = CASE WHEN ${setsCover} THEN ${cover?.value ?? null}::text ELSE n.cover_value END
       WHERE n.id = ${params.id}::uuid
+        AND n.trashed_at IS NULL
         AND n.locked_at IS NULL
         AND (${coverImage}::text IS NULL OR EXISTS (
           SELECT 1 FROM notebooks.attachments a
@@ -513,13 +520,13 @@ export const setAppearance = async (params: { id: string; change: NoteAppearance
       RETURNING n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
                 n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at,
                 n.icon, n.cover_kind, n.cover_value,
-                EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) AS has_children
+                EXISTS(SELECT 1 FROM ${liveNotes()} c WHERE c.parent_id = n.id) AS has_children
     `;
     if (updated) await noteUpdated({ ...mapToNote(updated), appearance: true }, tx);
     return updated;
   });
   if (row) return { ok: true, data: mapToNote(row) };
-  const current = await get({ id: params.id });
+  const current = await get({ id: params.id, template: true });
   if (!current) return { ok: false, error: "Note not found", status: 404 };
   if (current.lockedAt) return { ok: false, error: "Cannot modify locked note", status: 403 };
   return { ok: false, error: "Cover image not found", status: 400 };
@@ -565,7 +572,7 @@ export const recentForUserQuery = (params: { userId: string; limit: number }) =>
     FROM notebooks.notebooks nb
     CROSS JOIN LATERAL (
       SELECT n.id, n.short_id, n.notebook_id, n.title, n.updated_at
-      FROM notebooks.notes n WHERE n.notebook_id = nb.id
+      FROM ${liveNotes()} n WHERE n.notebook_id = nb.id
       ORDER BY n.updated_at DESC, n.id ASC LIMIT ${params.limit}
     ) nt
     WHERE EXISTS (
@@ -602,8 +609,8 @@ export const list = async (params: { notebookId: string }): Promise<Note[]> => {
     SELECT
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
       n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
-      EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) as has_children
-    FROM notebooks.notes n
+      EXISTS(SELECT 1 FROM ${liveNotes()} c WHERE c.parent_id = n.id) as has_children
+    FROM ${liveNotes()} n
     WHERE n.notebook_id = ${params.notebookId}::uuid
     ORDER BY n.parent_id NULLS FIRST, n.position, n.title
   `;
@@ -618,12 +625,12 @@ export const readBatchQuery = (params: { notebookId: string; after?: string; inc
         n.yjs_history_incomplete, n.yjs_snapshot_at,
         ${params.includeContent === false ? sql`NULL::text` : sql`n.content_md`} AS content_md,
         n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()}
-      FROM notebooks.notes n
+      FROM ${liveNotes()} n
       WHERE n.notebook_id = ${params.notebookId}::uuid
         AND ${params.after ? sql`n.id > ${params.after}::uuid` : sql`true`}
       ORDER BY n.id LIMIT 100
     )
-    SELECT page.*, EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = page.id) AS has_children
+    SELECT page.*, EXISTS(SELECT 1 FROM ${liveNotes()} c WHERE c.parent_id = page.id) AS has_children
     FROM page ORDER BY page.id
   `;
 
@@ -664,11 +671,11 @@ export const listPageQuery = (params: NoteListParams) => {
       SELECT n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
         n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
         ${query ? sql`CASE WHEN n.title ILIKE ${`%${escapeLikePattern(query)}%`} THEN 0 ELSE 1 END` : sql`0`} AS title_rank
-      FROM notebooks.notes n WHERE ${listCondition(params)}
+      FROM ${liveNotes()} n WHERE ${listCondition(params)}
       ORDER BY title_rank, n.position ASC, n.updated_at DESC, n.id DESC
       ${params.pagination ? sql`LIMIT ${params.pagination.limit} OFFSET ${params.pagination.offset}` : sql``}
     )
-    SELECT page.*, EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = page.id) AS has_children
+    SELECT page.*, EXISTS(SELECT 1 FROM ${liveNotes()} c WHERE c.parent_id = page.id) AS has_children
     FROM page
     ORDER BY page.title_rank, page.position ASC, page.updated_at DESC, page.id DESC
   `;
@@ -677,7 +684,7 @@ export const listPageQuery = (params: NoteListParams) => {
 export const listPaged = async (params: NoteListParams): Promise<{ items: Note[]; total: number }> => {
   const rows = await listPageQuery(params);
   const [countRow] = await sql<{ count: number }[]>`
-    SELECT COUNT(*)::int AS count FROM notebooks.notes n WHERE ${listCondition(params)}
+    SELECT COUNT(*)::int AS count FROM ${liveNotes()} n WHERE ${listCondition(params)}
   `;
   return { items: rows.map(mapToNote), total: countRow?.count ?? 0 };
 };
@@ -739,8 +746,8 @@ export const listTreePage = async (params: {
       n.parent_id,
       n.title,
       n.position,
-      EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id) AS has_children
-    FROM notebooks.notes n
+      EXISTS(SELECT 1 FROM ${liveNotes()} child WHERE child.parent_id = n.id) AS has_children
+    FROM ${liveNotes()} n
     WHERE n.notebook_id = ${params.notebookId}::uuid
       AND (${params.parentId === undefined} OR n.parent_id IS NOT DISTINCT FROM ${params.parentId ?? null}::uuid)
       AND (${afterId}::uuid IS NULL OR n.id > ${afterId}::uuid)
@@ -757,30 +764,39 @@ export const listTreePage = async (params: {
   }));
 };
 
-/**
- * Get a note by ID.
- */
-export const get = async (params: { id: string }): Promise<Note | null> => {
+const readById = async (id: string, source: ReturnType<typeof liveNotes>): Promise<Note | null> => {
   const [row] = await sql<DbNote[]>`
-    SELECT
+    SELECT n.is_template,
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
       n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
-      EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) as has_children
-    FROM notebooks.notes n
-    WHERE n.id = ${params.id}::uuid
+      EXISTS(SELECT 1 FROM ${liveNotes()} c WHERE c.parent_id = n.id) as has_children
+    FROM ${source} n
+    WHERE n.id = ${id}::uuid
   `;
 
   return row ? mapToNote(row) : null;
 };
 
+/**
+ * `template` also finds a template. Only people who may write in its notebook may open one, so a caller that passes it
+ * compares `isTemplate` with the permission, or works on a note that was checked before.
+ */
+type OpensTemplate = { template?: boolean };
+
+/**
+ * Get a note by ID.
+ */
+export const get = (params: { id: string } & OpensTemplate): Promise<Note | null> =>
+  readById(params.id, params.template === true ? openNotes() : liveNotes());
+
 /** Resolve the public note identity to its internal UUID-backed model. */
-export const getByShortId = async (params: { shortId: string }): Promise<Note | null> => {
+export const getByShortId = async (params: { shortId: string } & OpensTemplate): Promise<Note | null> => {
   const [row] = await sql<DbNote[]>`
-    SELECT
+    SELECT n.is_template,
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
       n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
-      EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) as has_children
-    FROM notebooks.notes n
+      EXISTS(SELECT 1 FROM ${liveNotes()} c WHERE c.parent_id = n.id) as has_children
+    FROM ${params.template === true ? openNotes() : liveNotes()} n
     WHERE n.short_id = ${params.shortId}
   `;
   return row ? mapToNote(row) : null;
@@ -792,7 +808,7 @@ export const resolveIdsToShortIds = async (params: { ids: string[] }): Promise<M
   if (ids.length === 0) return new Map();
   const rows = await sql<{ id: string; short_id: string }[]>`
     SELECT id, short_id
-    FROM notebooks.notes
+    FROM ${liveNotes()} AS notes
     WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])
   `;
   return new Map(rows.map((row) => [row.id, row.short_id]));
@@ -804,7 +820,7 @@ export const titlesByShortIds = async (params: { notebookId: string; shortIds: s
   if (shortIds.length === 0) return new Map();
   const rows = await sql<{ short_id: string; title: string }[]>`
     SELECT short_id, title
-    FROM notebooks.notes
+    FROM ${liveNotes()} AS notes
     WHERE notebook_id = ${params.notebookId}::uuid
       AND short_id = ANY(${toPgTextArray(shortIds)}::text[])
   `;
@@ -823,7 +839,7 @@ export const findByTitle = async (params: {
   const query = params.query.trim();
   const rows = await sql<{ short_id: string; title: string }[]>`
     SELECT n.short_id, n.title
-    FROM notebooks.notes n
+    FROM ${liveNotes()} n
     WHERE n.notebook_id = ${params.notebookId}::uuid
       AND (${query === ""} OR n.title ILIKE ${`%${escapeLikePattern(query)}%`})
     ORDER BY
@@ -850,9 +866,9 @@ const getWithContentRow = async (id: string): Promise<(DbNote & { yjs_restore_re
     SELECT
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
       n.yjs_snapshot, n.yjs_restore_revision::text, n.yjs_stream_cursor, n.yjs_history_incomplete, n.yjs_snapshot_at,
-      n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
-      EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) as has_children
-    FROM notebooks.notes n
+      n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()}, n.is_template,
+      EXISTS(SELECT 1 FROM ${liveNotes()} c WHERE c.parent_id = n.id) as has_children
+    FROM ${openNotes()} n
     WHERE n.id = ${id}::uuid
   `;
 
@@ -911,13 +927,13 @@ export const resolveShortIdsToNotebookShortIds = async (params: {
   const rows = params.bypassAccess
     ? await sql<{ note_short_id: string; notebook_short_id: string }[]>`
       SELECT n.short_id AS note_short_id, nb.short_id AS notebook_short_id
-      FROM notebooks.notes n
+      FROM ${liveNotes()} n
       JOIN notebooks.notebooks nb ON nb.id = n.notebook_id
       WHERE n.short_id = ANY(${arr}::text[])
     `
     : await sql<{ note_short_id: string; notebook_short_id: string }[]>`
       SELECT n.short_id AS note_short_id, nb.short_id AS notebook_short_id
-      FROM notebooks.notes n
+      FROM ${liveNotes()} n
       JOIN notebooks.notebooks nb ON nb.id = n.notebook_id
       WHERE n.short_id = ANY(${arr}::text[])
         AND EXISTS (
@@ -937,13 +953,13 @@ export const resolveShortIdsToNotebookShortIds = async (params: {
 };
 
 /** Resolve the public note identity and include its collaborative content. */
-export const getWithContentByShortId = async (params: { shortId: string }): Promise<NoteWithContent | null> => {
+export const getWithContentByShortId = async (params: { shortId: string } & OpensTemplate): Promise<NoteWithContent | null> => {
   const [row] = await sql<(DbNote & { yjs_restore_revision: string })[]>`
-    SELECT
+    SELECT n.is_template,
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
       n.yjs_snapshot, n.yjs_restore_revision::text, n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
-      EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) as has_children
-    FROM notebooks.notes n
+      EXISTS(SELECT 1 FROM ${liveNotes()} c WHERE c.parent_id = n.id) as has_children
+    FROM ${params.template === true ? openNotes() : liveNotes()} n
     WHERE n.short_id = ${params.shortId}
   `;
   return row ? mapToNoteWithContent(row) : null;
@@ -963,6 +979,12 @@ export const create = async (params: {
   exactContent?: boolean;
   /** Notebook creation can seed its first note in the same transaction. */
   tx?: TransactionSQL;
+  /** The note's symbol and cover from the start. */
+  look?: NoteLook;
+  /** Makes a template, which stands in no tree; `targetId` is the note its new notes go below. */
+  template?: { targetId: string | null };
+  /** Runs first in the note's transaction. A failure it returns ends the transaction without a note. */
+  before?: (tx: TransactionSQL) => Promise<Extract<MutationResult<never>, { ok: false }> | null>;
 }): Promise<MutationResult<Note>> => {
   const { data, creatorId } = params;
 
@@ -987,15 +1009,21 @@ export const create = async (params: {
     const doc = createDocFromState(null, contentMd);
     const snapshot = Buffer.from(Y.encodeStateAsUpdate(doc));
     doc.destroy();
+    const { icon = null, cover = null } = params.look ?? {};
     const persist = async (tx: TransactionSQL) => {
+      const refused = await params.before?.(tx);
+      if (refused) throw new NoteTextAbort(refused);
       await lockTree(tx, data.notebookId);
+      // The parent may have gone to the trash since the check above; under the lock it stays where it is.
+      if (data.parentId && !(await parentExistsInNotebook(data.parentId, data.notebookId, tx))) return null;
       const placement = params.placement ?? (data.position === undefined ? undefined : { position: data.position });
       const level = placement ? await readLevel(tx, data.notebookId, data.parentId ?? null) : [];
       const position = await appendPosition(tx, data.notebookId, data.parentId ?? null);
       const [row] = await tx<DbNote[]>`
       INSERT INTO notebooks.notes (
         short_id, notebook_id, parent_id, title, title_projection_version, position,
-        yjs_snapshot, yjs_snapshot_at, content_md, data_properties, created_by
+        yjs_snapshot, yjs_snapshot_at, content_md, data_properties, created_by,
+        icon, cover_kind, cover_value, is_template, template_target_id
       )
       VALUES (
         ${shortId},
@@ -1008,16 +1036,24 @@ export const create = async (params: {
         now(),
         ${contentMd},
         ${dataProperties}::jsonb,
-        ${creatorId}::uuid
+        ${creatorId}::uuid,
+        ${icon},
+        ${cover?.kind ?? null},
+        ${cover?.value ?? null},
+        ${params.template !== undefined},
+        ${params.template?.targetId ?? null}::uuid
       )
-      RETURNING id, short_id, notebook_id, parent_id, title, position,
+      RETURNING id, short_id, notebook_id, parent_id, title, position, is_template,
                 yjs_history_incomplete, yjs_snapshot_at, content_md, created_by, created_at, updated_at, locked_at, icon, cover_kind, cover_value
     `;
 
       if (row && placement) {
         await placeInLevel(tx, level, row, placement, params.locale ?? params.dateConfig?.locale ?? "en");
       }
-      if (row) {
+      if (row && params.template) {
+        await reindexNoteRefsSafe({ noteId: row.id, notebookId: data.notebookId, contentMd }, tx);
+        await invalidated({ notebookId: data.notebookId, reason: "template", scopes: ["templates"] }, tx);
+      } else if (row) {
         await activity.record(
           {
             notebookId: data.notebookId,
@@ -1035,12 +1071,14 @@ export const create = async (params: {
     };
     const row = await (params.tx ? persist(params.tx) : workspaceTransaction(persist));
 
+    if (row === null) return { ok: false, error: "Parent note not found in notebook", status: 404 };
     if (!row) {
       return { ok: false, error: "Failed to create note", status: 500 };
     }
     const note = mapToNote({ ...row, has_children: false });
     return { ok: true, data: note };
   } catch (e: unknown) {
+    if (e instanceof NoteTextAbort) return e.result;
     const error = e as { code?: string };
     if (error.code === "23503") {
       return {
@@ -1070,47 +1108,14 @@ export const update = (params: { id: string; data: UpdateNote; locale?: string }
 const checkIsDescendant = async (ancestorId: string, descendantId: string, tx: TransactionSQL): Promise<boolean> => {
   const [result] = await tx<{ is_descendant: boolean }[]>`
     WITH RECURSIVE ancestors AS (
-      SELECT id, parent_id FROM notebooks.notes WHERE id = ${descendantId}::uuid
+      SELECT id, parent_id FROM ${liveNotes()} AS notes WHERE id = ${descendantId}::uuid
       UNION ALL
-      SELECT n.id, n.parent_id FROM notebooks.notes n
+      SELECT n.id, n.parent_id FROM ${liveNotes()} n
       INNER JOIN ancestors a ON n.id = a.parent_id
     )
     SELECT EXISTS(SELECT 1 FROM ancestors WHERE id = ${ancestorId}::uuid) as is_descendant
   `;
   return result?.is_descendant ?? false;
-};
-
-/** Delete a note and its children inside the notebook admitted by the write proof. */
-export const remove = async ({ id, notebookId, permissions }: NotePolicyRequest): Promise<Result<void>> => {
-  const admitted = await permissions.context.require(permissions.rule, notebookId, "write");
-  if (!admitted.ok) return fail(err.forbidden());
-  const target = authorizedId(admitted.data, permissions.rule, "write");
-  const deleted = await workspaceTransaction(async (tx) => {
-    await lockTree(tx, target);
-    const policy = await currentNotePolicy(tx, permissions, target);
-    if (!policy) return null;
-    // The rule is checked in the same statement, so a concurrent settings change cannot slip a delete through.
-    const [deleted] = await tx<{ id: string; notebook_id: string; short_id: string }[]>`
-      DELETE FROM notebooks.notes n
-      USING notebooks.notebooks nb
-      WHERE n.id = ${id}::uuid
-        AND nb.id = n.notebook_id AND nb.id = ${policy.notebookId}::uuid
-        AND nb.note_delete_permission = ANY(${toPgTextArray(policy.allowedRules)}::text[])
-      RETURNING n.id, n.notebook_id, n.short_id
-    `;
-    if (deleted) await noteDeleted({ notebookId: deleted.notebook_id, noteId: deleted.id, shortId: deleted.short_id }, tx);
-    return deleted;
-  });
-
-  if (deleted === null) return fail(err.forbidden());
-  if (!deleted) {
-    const [exists] = await sql<{ id: string }[]>`SELECT id FROM notebooks.notes WHERE id = ${id}::uuid AND notebook_id=${target}::uuid`;
-    return exists
-      ? fail({ code: NOTE_DELETE_ADMIN_ONLY, message: "Deleting notes is reserved for admins in this notebook.", status: 403 })
-      : fail(err.notFound("Note"));
-  }
-
-  return ok();
 };
 
 /**
@@ -1135,12 +1140,14 @@ export const move = async (params: {
     await lockTree(tx, existing.notebookId);
     // The row lock keeps a concurrent lock() from slipping in between the check and the move.
     const [row] = await tx<DbNote[]>`SELECT n.*,
-      EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) AS has_children
-      FROM notebooks.notes n WHERE n.id = ${params.id}::uuid FOR NO KEY UPDATE OF n`;
+      EXISTS(SELECT 1 FROM ${liveNotes()} c WHERE c.parent_id = n.id) AS has_children
+      FROM ${liveNotes()} n WHERE n.id = ${params.id}::uuid FOR NO KEY UPDATE OF n`;
     if (!row) return { ok: false, error: "Note not found", status: 404 };
     const level = params.placement ? await readLevel(tx, existing.notebookId, parentId) : [];
     if (anchorId && !level.some((note) => note.id === anchorId)) {
-      const [currentAnchor] = await tx<{ notebook_id: string }[]>`SELECT notebook_id FROM notebooks.notes WHERE id = ${anchorId}::uuid`;
+      const [currentAnchor] = await tx<
+        { notebook_id: string }[]
+      >`SELECT notebook_id FROM ${liveNotes()} AS notes WHERE id = ${anchorId}::uuid`;
       return !currentAnchor || currentAnchor.notebook_id !== row.notebook_id
         ? { ok: false, error: "Anchor note not found", status: 404 }
         : { ok: false, error: "The anchor note is not in the target level", status: 400 };
@@ -1153,7 +1160,8 @@ export const move = async (params: {
     }
     if (parentChanged && row.locked_at) return { ok: false, error: "Cannot modify locked note", status: 403 };
     if (parentId !== null) {
-      const [parent] = await tx`SELECT id FROM notebooks.notes WHERE id = ${parentId}::uuid AND notebook_id = ${row.notebook_id}::uuid`;
+      const [parent] =
+        await tx`SELECT id FROM ${liveNotes()} AS notes WHERE id = ${parentId}::uuid AND notebook_id = ${row.notebook_id}::uuid`;
       if (!parent) return { ok: false, error: "Parent note not found in notebook", status: 404 };
       if (parentChanged && (await checkIsDescendant(row.id, parentId, tx)))
         return { ok: false, error: "Cannot move note to be a child of itself", status: 400 };
@@ -1179,11 +1187,11 @@ export const resetOrder = async (params: { notebookId: string; parentId: string 
     await lockTree(tx, params.notebookId);
     if (params.parentId) {
       const [parent] =
-        await tx`SELECT id FROM notebooks.notes WHERE id = ${params.parentId}::uuid AND notebook_id = ${params.notebookId}::uuid`;
+        await tx`SELECT id FROM ${liveNotes()} AS notes WHERE id = ${params.parentId}::uuid AND notebook_id = ${params.notebookId}::uuid`;
       if (!parent) return fail(err.notFound("Parent note"));
     }
     const changed = await tx<{ id: string }[]>`UPDATE notebooks.notes SET position = 0
-      WHERE notebook_id = ${params.notebookId}::uuid AND parent_id IS NOT DISTINCT FROM ${params.parentId}::uuid AND position <> 0
+      WHERE trashed_at IS NULL AND notebook_id = ${params.notebookId}::uuid AND parent_id IS NOT DISTINCT FROM ${params.parentId}::uuid AND position <> 0
       RETURNING id`;
     if (changed.length > 0) await invalidated({ notebookId: params.notebookId, reason: "bulk", scopes: ["tree"] }, tx);
     return ok(changed.length > 0);
@@ -1347,7 +1355,8 @@ export const save = async (params: SaveNoteParams): Promise<MutationResult<{ ver
     params.contributors ??
     (createdBy ? [{ kind: "user" as const, id: createdBy, lastContributedAt: new Date(requestedAt ?? Date.now()) }] : []);
 
-  const existing = await get({ id: noteId });
+  // Words that arrived before someone deleted the note are still stored with it, so a restore brings them back.
+  const existing = await readById(noteId, sql`notebooks.notes`);
   if (!existing) return { ok: false, error: "Note not found", status: 404 };
   if (existing.lockedAt) return { ok: false, error: "Cannot modify locked note", status: 403 };
 
@@ -1363,8 +1372,8 @@ export const save = async (params: SaveNoteParams): Promise<MutationResult<{ ver
     // Take the parent before the note so projection FKs cannot deadlock with
     // notebook deletion cascading down to this note.
     await tx`SELECT id FROM notebooks.notebooks WHERE id = ${existing.notebookId}::uuid FOR KEY SHARE`;
-    const [before] = await tx<{ changed: boolean; yjs_history_incomplete: boolean }[]>`
-      SELECT content_md IS DISTINCT FROM ${contentMd} AS changed, yjs_history_incomplete FROM notebooks.notes WHERE id = ${noteId}::uuid FOR NO KEY UPDATE`;
+    const [before] = await tx<{ changed: boolean; yjs_history_incomplete: boolean; trashed: boolean }[]>`
+      SELECT content_md IS DISTINCT FROM ${contentMd} AS changed, yjs_history_incomplete, trashed_at IS NOT NULL AS trashed FROM notebooks.notes WHERE id = ${noteId}::uuid FOR NO KEY UPDATE`;
     const result = parsedCursor
       ? await tx`
         UPDATE notebooks.notes
@@ -1447,7 +1456,11 @@ export const save = async (params: SaveNoteParams): Promise<MutationResult<{ ver
     }
     if (result.count > 0 && before && (before.changed || (params.historyIncomplete === true && !before.yjs_history_incomplete))) {
       await markNoteUpdated(tx, noteId);
-      await noteUpdated({ ...existing, historyIncomplete: before.yjs_history_incomplete || params.historyIncomplete === true }, tx);
+      if (!before.trashed)
+        await noteUpdated({ ...existing, historyIncomplete: before.yjs_history_incomplete || params.historyIncomplete === true }, tx);
+      // The lists of templates show the name.
+      if (existing.isTemplate && existing.title !== title)
+        await invalidated({ notebookId: existing.notebookId, reason: "template", scopes: ["templates"] }, tx);
     }
     return { result, versionId };
   });
@@ -1559,7 +1572,7 @@ export const editContent = async (params: {
   }
   if (result.status !== "edited" && result.status !== "unchanged") return noteTextFailure(result);
   if (result.status === "edited" && !result.saved.ok) return result.saved;
-  const note = await get({ id: params.noteId });
+  const note = await get({ id: params.noteId, template: true });
   if (!note) return { ok: false, error: "Note not found", status: 404 };
   if (result.status === "unchanged") return { ok: true, data: { ...editResult, note } };
   return {
@@ -1626,7 +1639,7 @@ export const tableAction = async ({
     const target = authorizedId(admitted.data, rule, "write");
     if (replay && !(await permissions.forExecutor(sql).require(rule, target, "write")).ok)
       return tableActionFailure("table_action_access_denied", "Access denied", 403);
-    const note = await get({ id: params.noteId });
+    const note = await get({ id: params.noteId, template: true });
     if (!note || note.notebookId !== target) return tableActionFailure("table_action_note_not_found", "Note not found", 404);
     if (note.lockedAt) return tableActionFailure("table_action_locked", "Cannot modify locked note", 403);
     if (note.historyIncomplete)
@@ -1796,9 +1809,9 @@ export const acceptYjsUpdate = (params: {
 
 /** Access invalidations read lineage without loading the Yjs blob. */
 export const getRoomAccessState = async ({ noteId }: { noteId: string }) => {
-  const [row] = await sql<{ id: string; notebookId: string; lockedAt: Date | null; restoreRevision: string }[]>`
-    SELECT id, notebook_id AS "notebookId", locked_at AS "lockedAt", yjs_restore_revision::text AS "restoreRevision"
-    FROM notebooks.notes WHERE id = ${noteId}::uuid`;
+  const [row] = await sql<{ id: string; notebookId: string; lockedAt: Date | null; restoreRevision: string; isTemplate: boolean }[]>`
+    SELECT id, notebook_id AS "notebookId", locked_at AS "lockedAt", yjs_restore_revision::text AS "restoreRevision", is_template AS "isTemplate"
+    FROM ${openNotes()} AS notes WHERE id = ${noteId}::uuid`;
   return row ? { ...row, lockedAt: row.lockedAt?.toISOString() ?? null } : null;
 };
 
@@ -1839,7 +1852,7 @@ export const deliverAtRestoreRevision = async (params: {
 }): Promise<"delivered" | "notFound" | "stale"> =>
   sql.begin(async (tx) => {
     const [row] = await tx<{ revision: string }[]>`
-      SELECT yjs_restore_revision::text AS revision FROM notebooks.notes
+      SELECT yjs_restore_revision::text AS revision FROM ${openNotes()} AS notes
       WHERE id = ${params.noteId}::uuid FOR SHARE
     `;
     if (!row) return "notFound";
@@ -2244,7 +2257,7 @@ export const restoreFromSnapshot = async (params: {
     const [current] = await tx<(DbYjsState & { locked_at: Date | null })[]>`
       SELECT yjs_snapshot, yjs_stream_cursor, content_md, yjs_restore_revision::text,
         yjs_history_incomplete, locked_at
-      FROM notebooks.notes WHERE id = ${noteId}::uuid FOR NO KEY UPDATE
+      FROM ${openNotes()} AS notes WHERE id = ${noteId}::uuid FOR NO KEY UPDATE
     `;
     if (!current) return { ok: false, error: "Note not found", status: 404 };
     if (current.locked_at) return { ok: false, error: "Cannot restore locked note", status: 403 };
@@ -2349,7 +2362,7 @@ export const restoreFromSnapshot = async (params: {
     return { ok: true, data: { versionId: version.id } };
   }).catch(async (error) => {
     if (pendingRestoreMarker) {
-      const committed = await getRoomAccessState({ noteId });
+      const committed = await getYjsStateWithCursor({ noteId });
       if (committed?.restoreRevision === pendingRestoreMarker.revision)
         await restoreTopic.publish({
           tenantId: noteId,
@@ -2370,7 +2383,7 @@ export const restoreFromSnapshot = async (params: {
 
   if (!restored.ok) return restored;
 
-  const updated = await get({ id: noteId });
+  const updated = await get({ id: noteId, template: true });
   return { ok: true, data: updated! };
 };
 
@@ -2478,7 +2491,8 @@ const restoreInPlaceLocked = async (params: {
         });
         previousVersionId = previousVersion.id;
         if (!previousVersionId) {
-          if (!(await get({ id: params.noteId }))) throw new NoteTextAbort({ ok: false, error: "Note not found", status: 404 });
+          if (!(await get({ id: params.noteId, template: true })))
+            throw new NoteTextAbort({ ok: false, error: "Note not found", status: 404 });
           throw new NoteTextAbort({ ok: false, error: "Note version changed during restore; retry from its current state", status: 409 });
         }
         if (previousVersion.inserted) {
@@ -2505,13 +2519,13 @@ const restoreInPlaceLocked = async (params: {
   }
   if (result.status !== "edited" && result.status !== "unchanged") return noteTextFailure(result);
   if (result.status === "unchanged") {
-    const note = await get({ id: params.noteId });
+    const note = await get({ id: params.noteId, template: true });
     return note
       ? { ok: true, data: { note, changed: false, previousVersionId: null, versionId: null } }
       : { ok: false, error: "Note not found", status: 404 };
   }
   if (!result.saved.ok) return result.saved;
-  const note = await get({ id: params.noteId });
+  const note = await get({ id: params.noteId, template: true });
   return note
     ? { ok: true, data: { note, changed: true, previousVersionId, versionId: result.saved.data.versionId } }
     : { ok: false, error: "Note not found", status: 404 };
@@ -2546,7 +2560,7 @@ export const restoreAsCopy = async (params: {
   actor?: activity.NotebookActivityIdentity;
   locale?: string;
 }): Promise<MutationResult<Note>> => {
-  const existing = await get({ id: params.noteId });
+  const existing = await get({ id: params.noteId, template: true });
   if (!existing) return { ok: false, error: "Note not found", status: 404 };
   const version = await getVersionWithContent(params);
   if (!version) return { ok: false, error: "Version not found", status: 404 };
@@ -2555,7 +2569,8 @@ export const restoreAsCopy = async (params: {
     creatorId: params.creatorId,
     actor: params.actor,
     locale: params.locale,
-    placement: { after: existing.id },
+    // A template stands beside no note.
+    ...(existing.isTemplate ? {} : { placement: { after: existing.id } }),
     exactContent: true,
   });
 };

@@ -11,6 +11,8 @@ const template = (id: string, name: string, builtIn = false): PageTemplateSummar
   icon: builtIn ? "ti ti-users" : "ti ti-template",
   builtIn,
   updatedAt: builtIn ? null : "2026-11-01T10:00:00.000Z",
+  isNote: !builtIn,
+  target: null,
 });
 const builtIns = [template("meeting-notes", "Meeting notes", true), template("project-page", "Project page", true)];
 const labels = (items: readonly DropdownItem[]) =>

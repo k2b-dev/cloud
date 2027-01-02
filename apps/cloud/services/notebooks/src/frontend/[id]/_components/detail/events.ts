@@ -5,6 +5,8 @@
  * editor logic) can import constants without crossing island boundaries via
  * JSX.
  */
+import type { Placeholder } from "../../../../lib/placeholders";
+
 export const TOGGLE_RICH_MODE_EVENT = "notebooks.editor.toggleRich";
 /** Settings → editor: the personal Tab key preference changed; the editor rereads it. */
 export const TAB_KEY_PREFERENCE_EVENT = "notebooks.editor.tabKeyPreference";
@@ -76,3 +78,26 @@ export type PresenceLocationsEventDetail = Record<string, { writing: boolean; he
 /** Bar → editor: center a remote cursor without moving the local selection. */
 export const JUMP_TO_PARTICIPANT_EVENT = "notebooks.editor.jumpToParticipant";
 export type JumpToParticipantEventDetail = { userId: string };
+/** Page → editor: store the last words now. Each editor passes a promise that says whether they are stored. */
+export const NOTE_SEND_EVENT = "notebooks.note.send";
+export type NoteSendEventDetail = { cover: (sent: Promise<boolean>) => void };
+/** Whether the server has every word of the open note, also those typed a moment ago. A copy of the note starts from there. */
+export const noteIsSent = async (): Promise<boolean> => {
+  const waits: Promise<boolean>[] = [];
+  window.dispatchEvent(
+    new CustomEvent<NoteSendEventDetail>(NOTE_SEND_EVENT, {
+      detail: {
+        cover: (sent) => {
+          waits.push(sent);
+        },
+      },
+    }),
+  );
+  return (await Promise.all(waits)).every(Boolean);
+};
+/** Strip of a template → editor: put a placeholder where the caret stood last. The editor takes it with `preventDefault`. */
+export const INSERT_PLACEHOLDER_EVENT = "notebooks.editor.insertPlaceholder";
+export type InsertPlaceholderEventDetail = Placeholder;
+/** Whether an editor took the placeholder. */
+export const insertsPlaceholder = (placeholder: Placeholder): boolean =>
+  !window.dispatchEvent(new CustomEvent<InsertPlaceholderEventDetail>(INSERT_PLACEHOLDER_EVENT, { detail: placeholder, cancelable: true }));

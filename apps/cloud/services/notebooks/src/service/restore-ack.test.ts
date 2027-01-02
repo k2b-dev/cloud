@@ -56,8 +56,9 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
     versions = 0;
     underLock = null;
   };
-  const fixtureSql = async (parts: TemplateStringsArray, ...values: unknown[]) => {
-    const query = parts.join("?");
+  const answer = async (query: string, values: unknown[]) => {
+    // The live notes (liveNotes) and a note's look columns (noteLook) are fragments inside a read, not statements.
+    if (query.startsWith("(SELECT") || query.startsWith("n.icon,")) return [];
     if (query.includes("FROM notebooks.notebooks") && query.includes("FOR KEY SHARE")) {
       expect(locked).toBe(true);
       expect(lockKind).toBeNull();
@@ -98,9 +99,15 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
       expect(locked).toBe(false); // No second pool connection/anchor under lock.
       return row ? [{ ...row }] : [];
     }
-    // The note's look columns (noteLook) are a fragment inside the note's read, not a statement of their own.
-    if (query.trimStart().startsWith("n.icon,")) return [];
     throw new Error("Unexpected SQL: " + query);
+  };
+  /** Statement text per result, so a fragment shows its own text inside the statement that uses it. */
+  const fragments = new Map<unknown, string>();
+  const fixtureSql = (parts: TemplateStringsArray, ...values: unknown[]) => {
+    const query = parts.map((part, index) => part + (index < values.length ? (fragments.get(values[index]) ?? "?") : "")).join("");
+    const result = answer(query, values);
+    fragments.set(result, query);
+    return result;
   };
   const fixtureBegin = async (callback: (tx: typeof fixtureSql) => Promise<unknown>) => {
     expect(locked).toBe(false);

@@ -74,7 +74,9 @@ Editors and managers can open **Attachments** and filter by images, PDFs,
 or spreadsheets. Search by file name or by the title of a note that uses
 the file. Select a file to preview it. The link underneath opens the most
 recently changed matching note. Use the file menu to download, save, copy
-as Markdown, or delete an attachment.
+as Markdown, or delete an attachment. Deleting asks first and names how many
+notes use the file and how many of them are in the trash. A note in the trash
+loses the file too, so it comes back without it.
 
 Switching between the two lists keeps your place in the unfiltered sidebar.
 If you searched in the sidebar, the switch clears that search. If loading
@@ -93,11 +95,41 @@ titles when you edit the template.
 
 ### Reuse a note as a template
 
-Choose **Save as template…** in a note's menu. Everyone with Edit access to that
-notebook can use, rename, and delete its templates under **Settings → Notebook
-→ Templates**. A notebook has up to 100 own templates, alongside built-in ones.
-`{{date}}` and `{{author}}` fill in when the new note is made. Later template
-changes leave existing notes as they are.
+Choose **Save as template** in a note's menu. The note is copied with its text,
+symbol, cover, and files, and the copy opens on yellow paper. Change it like any
+note; your changes only affect notes made later.
+
+The strip above the template shows where its new notes go. Choose another note,
+or **Top level**, there. If that note is deleted, new notes go to the top level
+until you restore it. **Use template** creates a note with the same content, its
+own copies of the files, and its title selected. The strip's menu turns the
+template into a normal note or deletes it for good, with its files.
+
+Templates do not appear in the tree, lists, search, queries, the graph, or Book.
+Everyone with Edit access can open, use, rename, and delete them, also under
+**Settings → Notebook → Templates**. Others only see their names. A notebook has
+up to 100 own templates, alongside built-in ones.
+
+#### Let a template fill in the date or a name
+
+A template can hold placeholders in its title, text, and tables. They are filled
+in when a note is made, in your language and time zone. Choose **Placeholders**
+in the strip, or type `{{` where you write and pick one:
+
+| Placeholder | In the new note |
+| --- | --- |
+| **Date**, `{{date}}` | Dec 26, 2026 |
+| **Date + 14 days**, `{{date+14}}` or `{{date-7}}` | Jan 9, 2027 |
+| **Time**, `{{time}}` | 10:05 |
+| **Week**, `{{week}}` | Week 52 |
+| **Month**, `{{month}}` | December |
+| **Year**, `{{year}}` | 2026 |
+| **Author**, `{{author}}` | your name |
+
+In the template a placeholder shows as a label. Click it to choose another, to
+change the number of days, or to remove it. A placeholder in code stays as it is
+typed, and so does a name that is not in the list. In a data block the date
+reads 2026-12-26.
 
 ## Choose a reading or writing view
 
@@ -182,8 +214,8 @@ changes were saved and when the note was last saved. Choose **Sign in again**
 where the bar offers it, or **Copy text** to keep what you wrote.
 
 Lines of text are at most 820 pixels wide, so they stay easy to read on a wide
-screen. Covers, tables and charts use the whole width of the note. While
-comments stand beside the text, tables and charts end where the text ends.
+screen. Covers, tables and charts use the whole width of the note, also in a
+note with comments.
 
 Hover over a heading or use **Tab** to reveal its arrow. On a touchscreen the
 arrow stays visible. Collapsing a section affects only your view.
@@ -408,8 +440,21 @@ read which column and row to correct.
 
 ## Discuss a passage
 
-Select text and choose **Comment** to discuss a passage. Open the comment
-in the margin to read replies or resolve the thread. From Book, the comment
+Select text and choose **Comment** to discuss a passage. The comment stands on
+a card beside its passage, with a field for replies. A long thread and a
+suggestion are folded until you click the card. Where the note has no room for
+a card, for example next to a wide table, you see the author's face at the
+edge instead. Click it, or click the passage, to open the same card. Comments on
+the same line can share a face with a number. Each click on it opens the next
+comment.
+
+With the keyboard, put the cursor into the passage and press **Alt+Enter** to go
+to its comment. **Escape** takes you back to the passage. The arrow keys go from
+one comment to the next.
+
+To see all comments in one list, choose **+** in the bar and then **Comments**.
+There you can also show the resolved ones. If you are answering a comment that
+somebody else resolves, it stays until you are done. From Book, the comment
 count takes editors to the first unresolved passage in the protected editor.
 On a phone, closing the comment keeps your draft. Open the comments again to
 continue, or choose **Cancel** to discard it. The draft follows its passage
@@ -420,15 +465,50 @@ For older page discussions, see [comment tools](/en/apps/notebooks/automation#au
 **Links** shows connections between pages. Above 500 notes it shows the
 neighborhood of the open note and says so.
 
+## Delete and restore a note
+
+**Delete** in a note's menu moves the note and all notes below it to the trash
+of the notebook. The message that follows offers **Undo**. If the deleted note
+was open, the note above it opens, or the notebook's overview.
+
+With Edit access, **Trash** at the bottom of the sidebar shows how many notes
+are in it. It lists who deleted a note, when, and when it will be gone. Select
+a note to read it; you cannot change it there.
+
+- **Restore** puts the note and the notes below it back in the old place. If
+  the note above it is gone or also in the trash, the restored note goes to the
+  top level, and the message says so.
+- **Delete for good** asks first. Nobody can bring the note back after that.
+- After 30 days, Cloud deletes the note for good.
+
+Whoever may delete a note may also restore it and delete it for good. People
+with View access cannot open the trash. If they follow a link to a deleted
+note, the page says **In the trash**.
+
+While a note is in the trash, it is missing from the tree, search, lists, Book,
+exports, the command line, and Assistant. Open links to it and to its files stop
+working and work again after you restore it. If someone else deletes the note
+you are writing in, the page says so and accepts no more text. What you typed
+before is in the trash with the note.
+
+If the note is the home page of the notebook, the notebook has no home page
+meanwhile. Restoring the note brings the home page back, unless somebody changed
+that setting in between.
+
+Files stay in the notebook under **Attachments**, also after a note is deleted
+for good. Deleting a whole notebook does not use the trash and cannot be undone.
+
 ## Reserve deleting and locking notes for admins
 
-Deleting or permanently locking a note cannot be undone. By default, Edit
-access permits both. A manager can choose **Admins only** for **Who can delete
-and lock notes** under **Settings → Sharing → Access**. It saves immediately.
-Others keep editing, but their Delete and Lock actions are disabled with a reason.
+Permanently locking a note cannot be undone. A deleted note can be restored for
+30 days. By default, Edit access permits both. A manager can choose
+**Admins only** for **Who can delete and lock notes** under
+**Settings → Sharing → Access**. It saves immediately. Others keep editing, but
+their Delete and Lock actions are disabled with a reason.
 A locked note's saved versions remain readable but cannot be restored into it.
 
-Use saved versions to recover earlier text before deleting or locking.
+The same rule decides who restores a note from the trash or deletes it there
+for good. Use saved versions to recover earlier text before locking.
 Restricting deletion does not prevent writers from removing text inside a note.
 
 ### Recover an earlier version
@@ -591,6 +671,7 @@ from the middle of a body word does not match.
 | A note cannot be edited | Check whether it is locked and whether you have Edit access. A permanent lock cannot be removed. |
 | Pending text or a save failure | Keep the tab open and use **Retry saving**. Copy your text before discarding device changes. **Edit in this tab only** loses unsent text when the tab closes. |
 | Incomplete-history warning | Contact an administrator and compare the preserved version or backups before relying on the recovered text. Editing does not clear the warning; downloads retain it. |
+| A note is gone | Look in **Trash** at the bottom of the sidebar. It keeps deleted notes for 30 days. Without Edit access, ask an editor to restore the note. |
 | A query shows old data | Queries read saved notes. Wait for the source note to save, then reload the protected editor. |
 | A PDF is unavailable | Ask the operator to check the optional PDF renderer in deployment requirements. Markdown download remains available. |
 | Delete or Lock is disabled | A manager may have reserved these actions for admins. Ask an admin; do not empty the note to work around the rule. |

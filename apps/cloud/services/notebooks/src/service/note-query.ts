@@ -12,6 +12,7 @@ import {
   type QueryScalar,
 } from "../lib/query-blocks";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
+import { liveNotes } from "./live-notes";
 
 export type NoteQueryDiagnostic = {
   code: "invalid-query" | "unavailable";
@@ -312,13 +313,13 @@ const scopeCondition = (params: { notebookId: string; noteId: string; scope: Que
         n.id IN (
           WITH RECURSIVE descendants AS (
             SELECT child.id
-            FROM notebooks.notes child
+            FROM ${liveNotes()} child
             WHERE child.notebook_id = ${params.notebookId}::uuid
               AND child.parent_id = ${params.noteId}::uuid
               AND child.id <> ${params.noteId}::uuid
             UNION
             SELECT child.id
-            FROM notebooks.notes child
+            FROM ${liveNotes()} child
             JOIN descendants parent ON child.parent_id = parent.id
             WHERE child.notebook_id = ${params.notebookId}::uuid
               AND child.id <> ${params.noteId}::uuid
@@ -389,7 +390,7 @@ export const resolveNoteQuery = async (params: {
       ))`;
   const [context] = await sql<{ exists: boolean }[]>`
     SELECT EXISTS(
-      SELECT 1 FROM notebooks.notes n
+      SELECT 1 FROM ${liveNotes()} n
       WHERE n.id = ${params.noteId}::uuid AND n.notebook_id = ${params.notebookId}::uuid AND ${visible}
     ) AS exists
   `;
@@ -398,7 +399,7 @@ export const resolveNoteQuery = async (params: {
   const scope = scopeCondition({ notebookId: params.notebookId, noteId: params.noteId, scope: query.scope });
   const predicates = combineConditions(query.where, query.match);
   const visibleMatches = sql`
-    FROM notebooks.notes n
+    FROM ${liveNotes()} n
     JOIN notebooks.notebooks nb ON nb.id = n.notebook_id
     WHERE n.notebook_id = ${params.notebookId}::uuid
       AND (${boundNotebookId}::uuid IS NULL OR n.notebook_id = ${boundNotebookId}::uuid)

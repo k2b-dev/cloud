@@ -1,12 +1,12 @@
 import type { User } from "../contracts/shared";
 import { logger } from "../services/logging";
+import { fillTemplateSetting } from "../services/settings/templates";
 import {
   AI_LOCAL_CLIENT_DEFAULT_INSTRUCTIONS,
   type AiToolPromptHint,
   aiPlatformSections,
   aiPromptContext,
 } from "../shared/ai-platform-prompt";
-import { renderLiquidTemplate } from "../shared/template-rendering";
 import { renderAiConversationFileManifest } from "./file-context";
 import type { AiLocalClient } from "./local-tool-contracts";
 import type { AiAboutYou, AiAnswerStyle } from "./prefs";
@@ -34,7 +34,7 @@ const platformFallbackPrompt = (locale: string, localSkills: boolean) =>
     "Only your final message and delivered files stay visible after the turn; put the result there.",
   ].join("\n");
 
-/** Liquid context available to the admin-configured global instructions. */
+/** The values for the global instructions: exactly the names in `templateVars` of their setting. */
 export const aiGlobalInstructionsContext = (input: {
   user?: Pick<User, "displayName" | "uid" | "mail">;
   chatId?: string;
@@ -43,20 +43,16 @@ export const aiGlobalInstructionsContext = (input: {
   now?: Date;
   timeZone?: string;
   locale?: string;
-}): Record<string, unknown> => aiPromptContext(input);
+}): Record<string, unknown> => {
+  const { user, chatId, appId, now, today, time, locale, timeZone } = aiPromptContext(input);
+  return { user, chatId, appId, now, today, time, locale, timeZone };
+};
 
-/** Render the admin global instructions as Liquid; fall back to the raw template on render errors. */
+/** Render the admin global instructions as Liquid; a template that cannot be filled is left out, as no instructions ship with Cloud. */
 export const renderAiGlobalInstructions = (template: string, context: Record<string, unknown>): string => {
   const trimmed = template.trim();
   if (!trimmed) return "";
-  try {
-    return renderLiquidTemplate(trimmed, context, { escapeOutput: false }).trim();
-  } catch (error) {
-    log.warn("AI global instructions failed to render; using raw template", {
-      error,
-    });
-    return trimmed;
-  }
+  return fillTemplateSetting("ai.global_instructions", trimmed, context, { escapeOutput: false }).trim();
 };
 
 export type AiSystemPromptInput = {
@@ -166,7 +162,7 @@ export const composeAiSystemPrompt = (input: AiSystemPromptInput): string => {
   }
 
   const memory = input.memory?.trim();
-  const organizationInstructions = renderAiGlobalInstructions(input.globalInstructions, aiPromptContext(contextInput));
+  const organizationInstructions = renderAiGlobalInstructions(input.globalInstructions, aiGlobalInstructionsContext(contextInput));
   const turnInstructions = input.turnInstructions?.trim();
   const projectInstructions = input.project?.instructions.trim();
   const projectContext = input.project?.context.trim();
