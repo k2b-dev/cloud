@@ -11,6 +11,7 @@ import { Readable } from "node:stream";
 import { afterEach, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { SQL } from "bun";
+import { addOldChat } from "./old-chats.test-fixture";
 import { toReleaseSchema } from "./service-account-release.test-fixture";
 
 type Report = { event: string; at: number; message?: string };
@@ -105,6 +106,19 @@ suiteFor(
     return cores;
   };
 
+  /** One Core alone, from its start to its regular end. Returns what it printed. */
+  const startAlone = async (url: string) => {
+    const core = startCore(url, testSyncNamespace("core-start"));
+    cleanup.push(core.end);
+    await core.wait("armed");
+    core.next();
+    await core.wait("ready");
+    core.next();
+    expect(await core.child.exited).toBe(0);
+    return core.log;
+  };
+  const agentLines = (log: string[]) => log.filter((line) => line.includes("✓ agents: "));
+
   test("an empty database gets its tables once", async () => {
     const database = await createDisposableDatabase("core_start_empty");
     cleanup.push(database.drop);
@@ -178,17 +192,7 @@ suiteFor(
 
   test("the unsent text and the memories of a person both arrive with one start, and the next start changes neither", async () => {
     const { url, state, written } = await releaseDatabase();
-    const start = async () => {
-      const core = startCore(url, testSyncNamespace("core-start"));
-      cleanup.push(core.end);
-      await core.wait("armed");
-      core.next();
-      await core.wait("ready");
-      core.next();
-      expect(await core.child.exited).toBe(0);
-      return core.log.filter((line) => line.includes("✓ agents: "));
-    };
-    const lines = await start();
+    const lines = agentLines(await startAlone(url));
     expect(lines).toHaveLength(4);
     expect(lines[1]).toContain("message drafts, drafts 2,");
     expect(lines[2]).toContain("memories, entries 2, runs 1, observations 0");
@@ -197,7 +201,7 @@ suiteFor(
     const before = await written();
     // With both chats and the new main chat.
     expect(before).toHaveLength(9);
-    expect(await start()).toEqual([]);
+    expect(agentLines(await startAlone(url))).toEqual([]);
     expect(await written()).toEqual(before);
   }, 180_000);
 
@@ -222,6 +226,76 @@ suiteFor(
     expect(core.log.join("\n")).not.toMatch(/Key [123]\b/);
     expect(await state()).toEqual({ accounts: 1, unlimited: 0, created: 0, drafts: [], learned: learnedBy("nobody") });
   }, 120_000);
+
+  test("the accounts are converted before the chats, and stay converted while chats of service accounts stop the start", async () => {
+    const { url, state, written } = await releaseDatabase();
+    // The only key of Ben has a limit, so the first conversion ends it and disables his account. The one of a Space waits.
+    const [ben, limited, space] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    await sql`INSERT INTO auth.users(id, uid, provider, profile) VALUES (${ben}::uuid, 'ben', 'local', 'user')`;
+    await sql`INSERT INTO auth.service_accounts(id, name, kind, delegated_user_id, app_id, resource_type, resource_id) VALUES
+      (${limited}::uuid, 'Secret program', 'user_delegated', ${ben}::uuid, NULL, NULL, NULL),
+      (${space}::uuid, 'Secret space', 'resource_bound', NULL, 'spaces', 'space', 's_1')`;
+    await sql`INSERT INTO auth.service_account_credentials(service_account_id, name, kind, token_prefix, secret_hash, scopes)
+      SELECT id, 'Reader', 'api_token', lpad(kind, 24, '0'), 'sha256:' || repeat('0', 64), '{read}' FROM auth.service_accounts
+      WHERE id IN (${limited}::uuid, ${space}::uuid)`;
+    await addOldChat({ person: ben });
+    await addOldChat({ account: limited, title: "Secret title" });
+    await addOldChat({ account: space, title: "Secret title", archived: true });
+    const chats = async () =>
+      (await sql<{ chat: object }[]>`SELECT to_jsonb(chat) AS chat FROM ai.conversations chat ORDER BY id`).map(({ chat }) => chat);
+    const accounts = async () =>
+      (
+        await sql<{ row: string }[]>`SELECT concat('account ', account.xmin, account) AS row FROM auth.service_accounts account
+          UNION ALL SELECT concat('key ', key.xmin, key) FROM auth.service_account_credentials key
+          UNION ALL SELECT concat('ran ', ran.xmin, ran) FROM auth.service_account_changeover ran ORDER BY 1`
+      ).map(({ row }) => row);
+    const released = await chats();
+    expect(released).toHaveLength(5);
+
+    const refused = async () => {
+      const core = startCore(url, testSyncNamespace("core-start"), "./core-start-production.test-fixture.ts");
+      cleanup.push(core.end);
+      const code = await Promise.race([core.child.exited, Bun.sleep(60_000).then(() => "still running")]);
+      await core.end();
+      const log = core.log.join("\n");
+      expect(code).toBe(1);
+      expect(log).toContain('The conversion to agents failed in the step "chats"');
+      expect(log).toContain("chats of service accounts: 2.");
+      expect(log).not.toMatch(/Secret (program|space|title)/);
+      return core.log;
+    };
+    const first = await refused();
+    expect(first.filter((line) => line.startsWith("[setup] core:")).slice(-2)).toEqual([
+      "[setup] core:service-account-changeover",
+      "[setup] core:agent-changeover",
+    ]);
+    expect(conversionLines([{ log: first }])[0]!.at(-1)).toContain("done and saved");
+    // Everything about the accounts is done, and nothing about the chats.
+    const halfway = { accounts: 3, unlimited: 3, created: 2, drafts: [], learned: learnedBy("nobody") };
+    expect(await state()).toEqual(halfway);
+    expect(await chats()).toMatchObject(released);
+    expect(await sql`SELECT 1 FROM ai.agent_changeover`).toHaveLength(0);
+    // The query of the upgrade guide still finds both, because the first conversion deletes no account.
+    const found = await sql<{ status: string; chats: number }[]>`SELECT account.status, count(*)::int AS chats FROM ai.conversations chat
+      JOIN auth.service_accounts account ON account.id = chat.created_by_service_account_id GROUP BY account.id, account.status ORDER BY 1`;
+    expect(found.map((row) => ({ ...row }))).toEqual([
+      { status: "disabled", chats: 1 },
+      { status: "waiting", chats: 1 },
+    ]);
+
+    const [converted, rows] = [await accounts(), await written()];
+    // The next start repeats only what is missing.
+    expect(conversionLines([{ log: await refused() }])).toEqual([[]]);
+    expect(await accounts()).toEqual(converted);
+    expect(await written()).toEqual(rows);
+
+    await sql`DELETE FROM ai.conversations WHERE created_by_service_account_id IS NOT NULL`;
+    const last = await startAlone(url);
+    expect(conversionLines([{ log: last }])).toEqual([[]]);
+    expect(agentLines(last).at(-1)).toContain("chats, threads 3, removed with their person 0");
+    expect(await accounts()).toEqual(converted);
+    expect(await state()).toEqual({ ...halfway, drafts: DRAFTS, learned: learnedBy("Gustav") });
+  }, 240_000);
 
   test("a Core that is killed in the middle of the conversion changes nothing, and the next start converts", async () => {
     const { url, state } = await releaseDatabase();

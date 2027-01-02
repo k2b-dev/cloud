@@ -268,7 +268,7 @@ databaseSuite()("the conversion makes every chat a thread of an agent", () => {
       (error: Error) => error.message,
     );
     expect(failure).toContain("chats of service accounts: 2.");
-    expect(failure).toContain("all data is as before");
+    expect(failure).toContain("nothing of it was saved");
     expect(failure).not.toContain("Secret");
     expect(failure).not.toContain(program.data.id);
     expect(await everythingOfChats()).toEqual(before);

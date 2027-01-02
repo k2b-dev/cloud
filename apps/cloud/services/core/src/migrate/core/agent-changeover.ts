@@ -81,7 +81,8 @@ export const migrate = async (db: SQL = sql, steps: readonly AgentChangeoverStep
   } catch (error) {
     if (running === undefined) throw error;
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`The conversion to agents failed in the step "${running}", so all data is as before: ${reason}`, { cause: error });
+    // The accounts and keys were converted before, in a transaction of their own, and stay converted.
+    throw new Error(`The conversion to agents failed in the step "${running}", and nothing of it was saved: ${reason}`, { cause: error });
   }
   for (const report of reports) console.log(`  ✓ agents: ${report}`);
 };
