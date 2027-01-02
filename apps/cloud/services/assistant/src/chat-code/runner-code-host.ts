@@ -9,6 +9,7 @@ import { runtimeCapabilities } from "./capability-runtime";
 import type { CodeToolContext } from "./context";
 import { LIMITS } from "./contracts";
 import { HttpRequest, HttpResult, HttpReview } from "./http-contracts";
+import { user } from "./identity";
 import { artifactMessages } from "./messages";
 import { encodePdfRequest } from "./pdf-contracts";
 import { runnerMessages } from "./runner-messages";
@@ -214,8 +215,7 @@ export function createRunnerCodeHost(options: Options) {
           },
           capability: async (name, input, signal, coordinates) => {
             const { context, turnId } = options.current();
-            if (context.actor.kind !== "user") throw new Error("User required");
-            await authorizeCodeExecution(conversationId, turnId, context.actor.user.id);
+            await authorizeCodeExecution(conversationId, turnId, user(context).id);
             admittedSdk ??= codeRunSdk(context.authority ?? null, context.locale, lifetime.signal).catch((error) => {
               admittedSdk = undefined;
               throw error;

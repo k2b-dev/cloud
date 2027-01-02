@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { nextEmojiIndex } from "./EmojiPicker";
 import {
   completedEmojiShortcode,
   EMOJI_SKIN_TONES,
@@ -9,6 +8,7 @@ import {
   emojiShortcodeQuery,
   findEmoji,
   loadEmojiIndex,
+  nextEmojiIndex,
   parseEmojiData,
   RECENT_EMOJI_LIMIT,
   rememberEmoji,

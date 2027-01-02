@@ -3,15 +3,7 @@ import type { LiveViewer } from "@k2b/cloud/events";
 import { getEffectivePermissions, hasPermission } from "@k2b/cloud/server";
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { z } from "zod";
-import {
-  boundConversation,
-  capPermission,
-  conversationPermission,
-  discoveryAllowed,
-  personalChannelKey,
-  readableMemberCondition,
-  subjectPrincipal,
-} from "./access";
+import { capPermission, discoveryAllowed, personalChannelKey, readableMemberCondition, subjectPrincipal } from "./access";
 
 import { ShortIdSchema } from "./contracts";
 import { cachedResource, invalidateResource, readerBatch } from "./resource-access";
@@ -41,10 +33,10 @@ const chatReaders = async (
         if (thread) await invalidateResource(viewer.id, { type: thread.resource_type, id: thread.resource_id });
         // Retain the subscription, never a delivery decision. The engine clears its
         // cache and checks the next actual frame (including replay) before sending.
-        return hasPermission(conversationPermission(shortId, "read", viewer.actor), "read") ? viewer.id : null;
+        return hasPermission(capPermission("read", viewer.actor), "read") ? viewer.id : null;
       }
       const container = await cachedResource(viewer.id, containerRef);
-      if (!container || !hasPermission(conversationPermission(shortId, container.permission, viewer.actor), "read")) return null;
+      if (!container || !hasPermission(capPermission(container.permission, viewer.actor), "read")) return null;
       if (thread) {
         const item = await cachedResource(viewer.id, { type: thread.resource_type, id: thread.resource_id });
         if (item?.container?.ref.type !== conversation.resource_type || item.container.ref.id !== conversation.resource_id) return null;
@@ -71,15 +63,12 @@ const chatReaders = async (
       subjects: batch.map((viewer) => viewer.accessSubject),
     });
     for (const [index, viewer] of batch.entries())
-      if (hasPermission(conversationPermission(shortId, permissions[index] ?? "none", viewer.actor), "read")) allowed.add(viewer.id);
+      if (hasPermission(capPermission(permissions[index] ?? "none", viewer.actor), "read")) allowed.add(viewer.id);
   }
   return allowed;
 };
 
-const canReadPersonal = (viewer: LiveViewer) => {
-  const bound = boundConversation(viewer.actor);
-  return bound.ok && bound.data === null && capPermission("read", viewer.actor) !== "none";
-};
+const canReadPersonal = (viewer: LiveViewer) => capPermission("read", viewer.actor) !== "none";
 const conversationKeys = async (conversation: string, prefix: "c" | "l") => {
   const rows = await sql<{ short_id: string }[]>`SELECT t.short_id FROM chat.threads t JOIN chat.conversations c ON c.id = t.conversation_id
     WHERE c.short_id = ${conversation} AND c.kind = 'system' ORDER BY t.last_activity_at DESC, t.short_id LIMIT ${LIST_KEY_LIMIT - 1}`;
@@ -96,16 +85,15 @@ export const chatLiveChannels = {
     collection: true as const,
     scope: z.object({}).strict(),
     keys: async (_scope: unknown, viewer: LiveViewer) => {
-      const bound = boundConversation(viewer.actor);
-      if (!bound.ok || capPermission("read", viewer.actor) === "none") return [];
+      if (capPermission("read", viewer.actor) === "none") return [];
       // Directory membership changes are visible on reads but do not publish Chat live hints.
       const self = subjectPrincipal(viewer.accessSubject);
 
       const rows = await sql<{ short_id: string }[]>`
         SELECT c.short_id, c.last_activity_at FROM chat.conversations c
-        WHERE ${bound.data ? sql`c.short_id = ${bound.data}` : sql`true`} AND (
+        WHERE (
           EXISTS (SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
-            WHERE ca.conversation_id = c.id AND ${readableMemberCondition(viewer.accessSubject, bound.data)})
+            WHERE ca.conversation_id = c.id AND ${readableMemberCondition(viewer.accessSubject)})
           OR (c.kind = 'system' AND EXISTS (SELECT 1 FROM chat.participants p WHERE p.conversation_id = c.id
             AND p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid)))
         ORDER BY c.last_activity_at DESC, c.short_id DESC LIMIT ${LIST_KEY_LIMIT}

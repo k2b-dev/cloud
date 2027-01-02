@@ -16,6 +16,7 @@ import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import { app as chatApp } from "../config";
 import { resolveConversation } from "../conversation-entry";
+import { chatMessages } from "../messages";
 import { migrate } from "../migrate";
 import {
   ChangesPageSchema,
@@ -2075,7 +2076,7 @@ suite("chat conversations, people, and directory groups", () => {
     expect((await request(headers, `/${chat.shortId}/members/${grant.id}`, "DELETE")).status).toBe(200);
   });
 
-  test("bound and delegated service accounts cannot become inactive direct members", async () => {
+  test("an account with all rights of a person cannot become a member, an account of an object can", async () => {
     const owner = await user();
     const headers = await cookie(owner);
     const chat = await fixture(owner);
@@ -2089,7 +2090,7 @@ suite("chat conversations, people, and directory groups", () => {
       const response = await request(headers, `/${chat.shortId}/members`, "POST", {
         members: [{ type: "service_account", serviceAccountId: account.id }],
       });
-      expect(response.status).toBe(400);
+      expect(response.status, kind).toBe(kind === "resource_bound" ? 200 : 400);
     }
   });
 
@@ -2165,8 +2166,19 @@ suite("chat conversations, people, and directory groups", () => {
     const preview = await discoveryRequest(managerHeaders, `/preview?conversation=${channel.id}`, "POST", entries);
     expect(preview.status).toBe(200);
     expect(DiscoveryPreviewSchema.parse(await preview.json()).includesAuthenticated).toBe(true);
-    expect((await discoveryRequest(managerHeaders, "/preview", "POST", entries)).status).toBe(403);
-    expect((await discoveryRequest(managerHeaders, `/preview?conversation=${other.shortId}`, "POST", entries)).status).toBe(403);
+    // Preparing a new channel is for people. Another channel stays hidden, like for everybody who is no member.
+    expect((await discoveryRequest(managerHeaders, "/preview", "POST", entries)).status).toBe(400);
+    expect((await discoveryRequest(managerHeaders, `/preview?conversation=${other.shortId}`, "POST", entries)).status).toBe(404);
+    // Saving holds the same boundary: its own channel, and neither a new one nor another one.
+    const saved = async (id: string) => (await request(managerHeaders, `/${id}/discovery`, "PUT", { entries, purpose: "Managed" })).status;
+    expect(await saved(channel.id)).toBe(200);
+    expect(await saved(other.shortId)).toBe(404);
+    // Creating refuses every account that is no person, before it looks at the channel the account is bound to.
+    const second = await request(managerHeaders, "", "POST", { name: "Second", purpose: "Updates", discovery: entries });
+    expect({ status: second.status, message: (await second.json()).message }).toEqual({
+      status: 400,
+      message: chatMessages.resolve(["en"]).t.personalAccountRequired,
+    });
   });
   test("channel create intents compare normalized audience order and reject changed roles", async () => {
     const owner = await user();
@@ -2345,7 +2357,7 @@ suite("chat conversations, people, and directory groups", () => {
     expect(history.items.at(-1)?.system).toMatchObject({ code: "permission_changed", params: { permission: "admin" } });
     expect((await request(agent.headers, `/${channel.id}/join`, "POST")).status).toBe(404);
   });
-  test("deleted service accounts retain messages and a former-account title marker", async () => {
+  test("deleted service accounts retain messages and their name", async () => {
     const owner = await user();
     const headers = await cookie(owner);
     const account = await credential("standalone", null, ["openid", "read", "write"]);
@@ -2353,13 +2365,14 @@ suite("chat conversations, people, and directory groups", () => {
     expect((await request(account.headers, `/${chat.id}/messages`, "POST", { clientId: "service-history", body: "Retained" })).status).toBe(
       201,
     );
+    const [{ name }] = await sql<[{ name: string }]>`SELECT name FROM auth.service_accounts WHERE id = ${account.id}::uuid`;
     await sql`DELETE FROM auth.service_accounts WHERE id = ${account.id}::uuid`;
     expect(ConversationSchema.parse(await (await request(headers, `/${chat.id}`)).json())).toMatchObject({
-      title: "Former account",
-      lastMessage: { author: { name: "Former account" } },
+      title: name,
+      lastMessage: { author: { name } },
     });
     const history = MessagePageSchema.parse(await (await request(headers, `/${chat.id}/messages`)).json());
-    expect(history.items.find((row) => row.body === "Retained")?.author.name).toBe("Former account");
+    expect(history.items.find((row) => row.body === "Retained")?.author.name).toBe(name);
   });
   test("a 5000-member channel resolves permission with the SQL principal condition", async () => {
     const owner = await user(),
@@ -2610,7 +2623,7 @@ suite("chat conversations, people, and directory groups", () => {
       setting.mockRestore();
     }
   });
-  test("service-account memberships keep scope caps and bound discovery stays in one conversation", async () => {
+  test("service-account memberships keep scope caps, and an account of a chat reads another one only as its member", async () => {
     const owner = await user();
     const headers = await cookie(owner);
     const service = await credential("standalone", null, ["openid", "read", "write", "admin"]);
@@ -2659,11 +2672,16 @@ suite("chat conversations, people, and directory groups", () => {
     // All signed-in people are people: a bound account discovers no channel through that audience.
     expect(ConversationPageSchema.parse(await (await discoveryRequest(boundHeaders, "")).json()).items.map((row) => row.id)).toEqual([]);
     expect(ConversationPageSchema.parse(await (await request(boundHeaders)).json()).items.map((row) => row.id)).toEqual([channel.id]);
-    for (const path of [`/${other.id}`, `/${other.id}/discovery`]) expect((await request(boundHeaders, path)).status).toBe(403);
-    expect((await request(boundHeaders, `/${other.id}/join`, "POST")).status).toBe(403);
+    for (const path of [`/${other.id}`, `/${other.id}/discovery`]) expect((await request(boundHeaders, path)).status).toBe(404);
+    expect((await request(boundHeaders, `/${other.id}/join`, "POST")).status).toBe(404);
     expect(
       (await request(headers, `/${other.id}/members`, "POST", { members: [{ type: "service_account", serviceAccountId: bound!.id }] }))
         .status,
-    ).toBe(400);
+    ).toBe(200);
+    expect((await request(boundHeaders, `/${other.id}`)).status).toBe(200);
+    const elsewhere = MemberPageSchema.parse(await (await request(headers, `/${other.id}/members`)).json());
+    const place = elsewhere.items.find((member) => member.principal.type === "service_account")!;
+    // Only at its own chat it can manage.
+    expect((await request(headers, `/${other.id}/members/${place.accessId}`, "PATCH", { permission: "admin" })).status).toBe(403);
   });
 });

@@ -4,12 +4,10 @@ import { toPgUuidArray } from "@k2b/cloud/services";
 import type { z } from "zod";
 import {
   type AdmittedConversation,
-  boundConversation,
   type ChatContext,
   type ConversationContext,
   capPermission,
   conversationAccess,
-  conversationPermission,
   messages,
   personalChannelKey,
   principalCondition,
@@ -344,8 +342,6 @@ export const openAdmittedParticipant = async (admission: AdmittedConversation) =
 const readAll = async (input: ChatContext & { input: unknown }): Promise<Result<z.infer<typeof ReadAllOutcomeSchema>>> => {
   const parsed = parse(ReadAllSchema, input.input, input);
   if (!parsed.ok) return parsed;
-  const bound = boundConversation(input.actor, input.locale);
-  if (!bound.ok) return bound;
   if (capPermission("read", input.actor) === "none") return ok({ outcome: "done", marked: 0, more: false });
   const result = await sql.begin(async (db): Promise<Result<z.infer<typeof ReadAllOutcomeSchema>>> => {
     const self = subjectPrincipal(input.accessSubject);
@@ -362,9 +358,8 @@ const readAll = async (input: ChatContext & { input: unknown }): Promise<Result<
             : db`(c.last_activity_at, c.short_id) < (${after.at}::timestamptz, ${after.id})`
           : db`true`
       }
-      AND ${bound.data ? db`c.short_id = ${bound.data}` : db`true`}
       AND (c.kind = 'system' OR EXISTS (SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
-        WHERE ca.conversation_id = c.id AND ${readableMemberCondition(input.accessSubject, bound.data, db)}))
+        WHERE ca.conversation_id = c.id AND ${readableMemberCondition(input.accessSubject, db)}))
       AND (c.kind = 'system' OR EXISTS (SELECT 1 FROM (${threadStates(db, input.accessSubject, db`c.id`)}) states
         WHERE states.unread > 0 OR states.unread_from_seq IS NOT NULL))
       ORDER BY c.last_activity_at DESC, c.short_id DESC LIMIT ${READ_ALL_BATCH + 1}`;
@@ -377,7 +372,7 @@ const readAll = async (input: ChatContext & { input: unknown }): Promise<Result<
       nextCursor = index + 1 < rows.length ? JSON.stringify(position) : null;
       if (row.kind === "system") {
         const resource = await readResource(input, { type: row.resource_type, id: row.resource_id });
-        if (conversationPermission(row.short_id, resource?.permission ?? "none", input.actor) === "none") continue;
+        if (capPermission(resource?.permission ?? "none", input.actor) === "none") continue;
       }
       const page = await visibleThreadIdPage(db, input, row.id, after?.id === row.short_id ? after.thread : undefined, budget);
       const states = await threadStates(db, input.accessSubject, row.id, page.ids);
@@ -426,17 +421,12 @@ const readAll = async (input: ChatContext & { input: unknown }): Promise<Result<
   return result;
 };
 /** The reader's readable chats with unread messages, newest activity first. */
-const unreadChats = (
-  db: typeof sql,
-  input: ChatContext,
-  bound: Extract<ReturnType<typeof boundConversation>, { ok: true }>["data"],
-  limit: number,
-) => {
+const unreadChats = (db: typeof sql, input: ChatContext, limit: number) => {
   const self = subjectPrincipal(input.accessSubject);
   return db<{ id: string }[]>`SELECT c.id FROM chat.conversations c
     JOIN chat.participants p ON p.conversation_id = c.id AND p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid
     WHERE EXISTS (SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
-      WHERE ca.conversation_id = c.id AND ${readableMemberCondition(input.accessSubject, bound, db)})
+      WHERE ca.conversation_id = c.id AND ${readableMemberCondition(input.accessSubject, db)})
     AND EXISTS (SELECT 1 FROM (${threadStates(db, input.accessSubject, db`c.id`)}) states
       WHERE states.unread > 0)
     ORDER BY c.last_activity_at DESC, c.short_id DESC LIMIT ${limit}`;
@@ -447,10 +437,8 @@ const unreadChats = (
  * Every chat counted has at least one, so reading that many chats is enough to reach the cap.
  */
 const unreadTotal = async (input: ChatContext): Promise<Result<{ count: number }>> => {
-  const bound = boundConversation(input.actor, input.locale);
-  if (!bound.ok) return bound;
   if (capPermission("read", input.actor) === "none") return ok({ count: 0 });
-  const chats = await unreadChats(sql, input, bound.data, UNREAD_TOTAL_CAP);
+  const chats = await unreadChats(sql, input, UNREAD_TOTAL_CAP);
   if (!chats.length) return ok({ count: 0 });
   const rows = await sql<ReadProjection[]>`${unreadQuery(
     sql,

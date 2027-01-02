@@ -14,11 +14,15 @@ const EntitiesSchema = z.object({
 
 /**
  * Searches or names identities through the directory API the v1 identity search used (`/api/accounts/entities`). A personal
- * key can be the one that acted, and the directory gives its account only to an administrator who asks for this kind.
+ * key or an app itself can be the one that acted, and the directory gives their accounts only to an administrator who asks.
  */
 const entities = async (params: Record<string, string>, signal: AbortSignal): Promise<LookupItem[]> => {
   const response = await fetch(
-    `/api/accounts/entities?${new URLSearchParams({ service_account_kinds: "user_delegated,resource_bound,standalone,agent", ...params })}`,
+    `/api/accounts/entities?${new URLSearchParams({
+      service_account_kinds: "user_delegated,resource_bound,standalone,agent",
+      sign_in_accounts_of_apps: "true",
+      ...params,
+    })}`,
     { signal },
   );
   if (!response.ok) throw new Error(`entities ${response.status}`);

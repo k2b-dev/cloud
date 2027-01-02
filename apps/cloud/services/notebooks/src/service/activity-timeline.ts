@@ -10,8 +10,6 @@ export const activityTimelineMessages = i18n.define({
     en: {
       you: "You",
       system: "System",
-      formerUser: "Former user",
-      formerService: "Former service account",
       created: ({ actor }: Words) => `${actor} created the note`,
       edited: ({ actor }: Words) => `${actor} edited the note`,
       restored: ({ actor }: Words) => `${actor} restored a version of the note`,
@@ -24,8 +22,6 @@ export const activityTimelineMessages = i18n.define({
     de: {
       you: "Du",
       system: "System",
-      formerUser: "Ehemaliger Benutzer",
-      formerService: "Ehemaliges Dienstkonto",
       created: ({ actor, self }: Words) => `${actor} ${self ? "hast" : "hat"} die Notiz erstellt`,
       edited: ({ actor, self }: Words) => `${actor} ${self ? "hast" : "hat"} die Notiz bearbeitet`,
       restored: ({ actor, self }: Words) => `${actor} ${self ? "hast" : "hat"} eine Version der Notiz wiederhergestellt`,
@@ -41,14 +37,7 @@ export const activityTimelineMessages = i18n.define({
 export const notebookActivityRow = (event: NotebookActivityEvent, options: { viewer: NotebookActivityIdentity; locale: string }) => {
   const { t } = activityTimelineMessages.resolve([options.locale]);
   const self = event.actor.kind === options.viewer.kind && event.actor.id !== null && event.actor.id === options.viewer.id;
-  const actor =
-    event.actor.kind === "system"
-      ? t.system
-      : event.actor.displayName === "Former user"
-        ? t.formerUser
-        : event.actor.displayName === "Former service account"
-          ? t.formerService
-          : event.actor.displayName.slice(0, 1000);
+  const actor = event.actor.kind === "system" ? t.system : event.actor.displayName.slice(0, 1000);
   const words = { actor: self ? t.you : actor, self };
   const annotation = event.action === "annotation.create" ? AnnotationIdSchema.safeParse(event.metadata.annotationId) : null;
   const describe =

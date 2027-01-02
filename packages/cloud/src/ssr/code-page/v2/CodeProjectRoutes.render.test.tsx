@@ -38,11 +38,11 @@ const routes = (patch: Partial<CodePageReady> = {}, locale = "de"): CodePageData
 const words = (markup: string) => renderedText(markup, " ").replace(/\s+/g, " ").trim();
 /** One group of the table: its head row's words and each route row's cells. */
 const groups = (markup: string) =>
-  [...markup.matchAll(/<tr class="cp-routes-grp" data-group="([^"]+)"[^>]*>(.*?)(?=<tr class="cp-routes-grp"|<\/tbody>)/g)].map(
+  [...markup.matchAll(/<tr[^>]* class="cp-routes-grp" data-group="([^"]+)"[^>]*>(.*?)(?=<tr[^>]* class="cp-routes-grp"|<\/tbody>)/g)].map(
     (group) => ({
       id: group[1],
       head: words(group[2]!.split("</tr>")[0]!),
-      rows: [...group[2]!.matchAll(/<tr data-entrypoint="([^"]+)"[^>]*>(.*?)<\/tr>/g)].map((row) => ({
+      rows: [...group[2]!.matchAll(/<tr[^>]* data-entrypoint="([^"]+)"[^>]*>(.*?)<\/tr>/g)].map((row) => ({
         entrypoint: row[1],
         cells: [...row[2]!.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((cell) => words(cell[1]!.replaceAll("<wbr>", ""))),
         html: row[2]!,
@@ -157,7 +157,7 @@ describe("Routes tab", () => {
     const markup = html({ ...routes(), tab: "overview" });
     const start = markup.indexOf("<h2>Seiten");
     const pages = markup.slice(start, markup.indexOf("</table>", start));
-    const rows = [...pages.matchAll(/<tr>(.*?)<\/tr>/g)].slice(1).map((row) => row[1]!);
+    const rows = [...pages.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].slice(1).map((row) => row[1]!);
     // Name and path lead each row, its deed ends it.
     expect(
       rows.map((row) => {

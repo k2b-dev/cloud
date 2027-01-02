@@ -22,7 +22,7 @@ import { readCalendarSourcePage } from "./items";
 import { projectSpaces } from "./public-resources";
 import { listPage } from "./spaces";
 
-type SourceContext = { subject: AccessSubject; boundSpaceId?: string | null; dateConfig: DateContext };
+type SourceContext = { subject: AccessSubject; dateConfig: DateContext };
 export class CalendarSourceError extends Error {
   constructor(readonly code: string) {
     super(code);
@@ -47,7 +47,7 @@ const encode = (offset: number, scope: string) => Buffer.from(JSON.stringify({ o
 export const listSourceCalendars = async (raw: CalendarListInput, context: SourceContext) => {
   const input = CalendarListInputSchema.parse(raw);
   const limit = input.limit ?? CALENDAR_SOURCE_PAGE_LIMIT;
-  const scope = hash({ subject: context.subject, boundSpaceId: context.boundSpaceId, limit });
+  const scope = hash({ subject: context.subject, limit });
   const offset = decode(input.cursor, scope);
   if (offset % limit) throw new CalendarSourceError("CALENDAR_INVALID_CURSOR");
   const page = await listPage({ ...context, pagination: { page: offset / limit + 1, perPage: limit } });
@@ -142,7 +142,6 @@ export const readSourceEvents = async (raw: CalendarEventsInput, context: Source
     to: input.to,
     limit,
     subject: context.subject,
-    boundSpaceId: context.boundSpaceId,
     dateConfig: context.dateConfig,
   });
   let after: { at: number; id: string } | undefined;
@@ -160,7 +159,6 @@ export const readSourceEvents = async (raw: CalendarEventsInput, context: Source
   }
   const page = await readCalendarSourcePage({
     subject: context.subject,
-    boundSpaceId: context.boundSpaceId,
     dateConfig: context.dateConfig,
     spaceIds: ids,
     from: input.from,

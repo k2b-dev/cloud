@@ -461,29 +461,6 @@ describe("admin CLI", () => {
     expect(lines).toEqual(["# HELP cloud_up\ncloud_up 1"]);
   });
 
-  test("creates metrics tokens with normalized expiry", async () => {
-    const { ctx, calls, lines } = createContext(["metrics", "tokens", "create", "grafana"], { "expires-at": "never" }, [
-      jsonResponse({
-        token: "cld_metric_secret",
-        credential: {
-          id: "tok_1",
-          name: "grafana",
-          tokenPrefix: "cld_metric",
-          expiresAt: null,
-          lastUsedAt: null,
-          createdAt: "2026-06-29T10:00:00.000Z",
-        },
-      }),
-    ]);
-
-    await adminCli.run(ctx);
-
-    expect(calls[0]?.path).toBe("/api/gateway/metrics/tokens");
-    expect(calls[0]?.init?.method).toBe("POST");
-    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ name: "grafana", expiresAt: null });
-    expect(lines[0]).toContain("Token: cld_metric_secret");
-  });
-
   test("pages workflow runs and drills into one parent", async () => {
     const { ctx, calls } = createContext(
       ["workflows", "runs"],

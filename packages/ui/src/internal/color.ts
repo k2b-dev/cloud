@@ -24,6 +24,10 @@ const COLOR_FUNCTIONS = new Set([
   "var",
 ]);
 
+/** Each name before a parenthesis. A name is read with the sign after it, so it always counts as a whole. */
+export const functionNames = (color: string): string[] =>
+  [...color.matchAll(/([a-z-]*)([^a-z-]|$)/gi)].flatMap(([, name = "", sign]) => (sign === "(" ? [name] : []));
+
 /** No colour value is longer than this; a longer one is no colour, and the check stays linear in time on any input. */
 const MAX_COLOR_LENGTH = 200;
 
@@ -43,7 +47,7 @@ export const cssColor = (value: string | null | undefined): string | undefined =
     else if (sign === ")" && --depth < 0) return undefined;
   }
   if (depth !== 0) return undefined;
-  for (const [, name] of color.matchAll(/(?<![a-z-])([a-z-]*)\(/gi)) if (!COLOR_FUNCTIONS.has(name!.toLowerCase())) return undefined;
+  if (functionNames(color).some((name) => !COLOR_FUNCTIONS.has(name.toLowerCase()))) return undefined;
   return color;
 };
 

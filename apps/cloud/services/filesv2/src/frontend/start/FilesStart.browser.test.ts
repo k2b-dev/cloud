@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { statePlaces } from "../../../test/state-place";
@@ -121,7 +122,7 @@ beforeAll(async () => {
     (await Bun.file(resolve(import.meta.dir, "../../styles/start.port.css")).text());
   fonts =
     (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
-    (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://files.test/$1");
+    iconSheet("https://files.test/");
   // the shares with their island running, for what a click does
   const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));

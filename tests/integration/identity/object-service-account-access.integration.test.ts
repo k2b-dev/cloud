@@ -460,7 +460,7 @@ suiteFor(
           if (!made.ok) throw new Error(made.error.message);
           return made.data.id;
         },
-        answers: { read: "400 BAD_INPUT", write: "400 BAD_INPUT", admin: "400 BAD_INPUT" },
+        answers: { read: "403 ACCOUNT_NOT_AVAILABLE", write: "403 ACCOUNT_NOT_AVAILABLE", admin: "400 BAD_INPUT" },
       },
       "a disabled account": { account: () => withStatus("disabled"), answers: all("400 SERVICE_ACCOUNT_NOT_ACTIVE") },
       "an account that waits for its application": {
@@ -514,12 +514,16 @@ suiteFor(
         await sql<{ id: string }[]>`SELECT access_id AS id FROM greenhouse_bed_access
         WHERE app_id = ${example.id} AND bed_id = ${bedId}`
       ).map((row) => row.id);
-      // As an application does it that says on what such access rests.
-      const given = await createAccess({
-        principal: { type: "service_account", serviceAccountId: accountId },
-        permission: "read",
-        resourceAccess: { own, inherited: null },
-      });
+      // As an application does it that says on what such access rests and who asks. Only the person of the account can.
+      const addedBy = (userId: string) =>
+        createAccess({
+          principal: { type: "service_account", serviceAccountId: accountId },
+          permission: "read",
+          resourceAccess: { own, inherited: null },
+          requestedBy: { type: "user", userId },
+        });
+      expect(await addedBy(await person())).toMatchObject({ ok: false, error: { code: "ACCOUNT_NOT_AVAILABLE", status: 403 } });
+      const given = await addedBy(manager);
       if (!given.ok) throw new Error(given.error.message);
       await sql`INSERT INTO greenhouse_bed_access (app_id, bed_id, access_id) VALUES (${example.id}, ${bedId}, ${given.data.id}::uuid)`;
 
@@ -528,7 +532,7 @@ suiteFor(
       expect(await give(bedId, accountId, "admin")).toBe("400 BAD_INPUT");
       expect(await look(bedId, accountId)).toBe("write");
       expect(await take(bedId, accountId)).toBeNull();
-      expect(await give(bedId, accountId, "read")).toBe("400 BAD_INPUT");
+      expect(await give(bedId, accountId, "read")).toBe("403 ACCOUNT_NOT_AVAILABLE");
       expect(await grantsOf(accountId)).toEqual([]);
       // The entry holds no name of it: that goes with the person.
       expect((await historyOf(accountId)).map(({ label, metadata }) => [label, metadata.previousLevel, metadata.level])).toEqual([

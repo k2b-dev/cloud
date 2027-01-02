@@ -3,6 +3,7 @@ import { IconButton } from "../actions/Button";
 import { useChatMessages } from "../chat/chat-messages";
 import { positionTooltipSurface } from "../feedback/tooltip-position";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { ScrollArea } from "../layout/ScrollArea";
 
 export type ReactionBarItem = {
@@ -101,7 +102,7 @@ export function ReactionBar(props: ReactionBarProps): JSX.Element {
       clearTimer();
       openChip = undefined;
       try {
-        tooltip.hidePopover();
+        hidePopover(tooltip);
       } catch {
         /* The surface may already be disconnected. */
       }
@@ -112,7 +113,7 @@ export function ReactionBar(props: ReactionBarProps): JSX.Element {
     };
     const dismiss = () => close();
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !tooltip.matches(":popover-open")) return;
+      if (event.key !== "Escape" || !tooltip.matches(POPOVER_OPEN)) return;
       event.preventDefault();
       close();
     };
@@ -123,9 +124,9 @@ export function ReactionBar(props: ReactionBarProps): JSX.Element {
       if (!reaction?.label?.trim() || !chip.isConnected) return false;
       setHintKey(reaction.key);
       setTouch(fromTouch);
-      if (!tooltip.matches(":popover-open")) {
+      if (!tooltip.matches(POPOVER_OPEN)) {
         try {
-          tooltip.showPopover();
+          showPopover(tooltip);
           standAbovePopover(tooltip);
         } catch {
           return false;

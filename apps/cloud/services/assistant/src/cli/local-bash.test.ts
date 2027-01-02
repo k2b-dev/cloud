@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { runLocalBash } from "./local-bash";
+import { reportOpenLocalCommands } from "./local-bash-watch.test-fixture";
+
+reportOpenLocalCommands();
 
 describe("local Assistant Bash tool", () => {
   test("captures exit status and both output streams", async () => {

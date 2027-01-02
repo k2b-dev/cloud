@@ -6,6 +6,7 @@ import { describeV2Page } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 
 // Who did something, as a history shows it: the person stands out, the account follows, a key marks the picture, and
 // names that are long or written from right to left keep to their place. Invented people only.
@@ -48,14 +49,8 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 beforeAll(async () => {
   harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
@@ -84,8 +79,8 @@ const open = async (width: number, locale: "en" | "de") => {
           `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`,
       });
     if (pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(pathname) });
     // the robot of an account without a photo
     if (pathname.endsWith("/avatar"))
       return route.fulfill({

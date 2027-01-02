@@ -72,13 +72,14 @@ export const renderAnnouncement = (entry: AnnouncementEntry): AnnouncementDispla
   return { ...rest, bodyHtml: markdown.renderSync(body) };
 };
 
+/** The words name the refused field first, as the check of a request does ("title: Too big …"), so a form can mark it. */
 const validateDates = (input: Pick<CreateAnnouncement | UpdateAnnouncement, "publishedAt" | "expiresAt">) => {
   const publishedAt = input.publishedAt ? new Date(input.publishedAt) : null;
   const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
-  if (publishedAt && Number.isNaN(publishedAt.getTime())) return fail(err.badInput("Invalid publish date."));
-  if (expiresAt && Number.isNaN(expiresAt.getTime())) return fail(err.badInput("Invalid expiry date."));
+  if (publishedAt && Number.isNaN(publishedAt.getTime())) return fail(err.badInput("publishedAt: Invalid publish date."));
+  if (expiresAt && Number.isNaN(expiresAt.getTime())) return fail(err.badInput("expiresAt: Invalid expiry date."));
   if (publishedAt && expiresAt && expiresAt.getTime() <= publishedAt.getTime()) {
-    return fail(err.badInput("Expiry date must be after publish date."));
+    return fail(err.badInput("expiresAt: Expiry date must be after publish date."));
   }
   return ok({ publishedAt, expiresAt });
 };
@@ -115,7 +116,8 @@ const get = async (params: { id: string }): Promise<AnnouncementEntry | null> =>
 };
 
 const create = async (params: { data: CreateAnnouncement; actorId: string }): Promise<Result<AnnouncementEntry>> => {
-  const dateResult = validateDates(params.data);
+  // without a start the entry shows at once, so an end that is over is refused here and not by the database
+  const dateResult = validateDates({ ...params.data, publishedAt: params.data.publishedAt ?? new Date().toISOString() });
   if (!dateResult.ok) return dateResult;
 
   try {

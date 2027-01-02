@@ -138,35 +138,29 @@ try {
       VALUES (${uid}, 'local', 'user', 'Load Person', 'load@example.test') RETURNING id`
     )[0];
   if (!user) throw new Error("Missing fixture user");
-  const context: MailRequestContext = {
-    actor: {
-      kind: "user",
-      user: {
-        id: user.id,
-        uid,
-        provider: "local",
-        profile: "user",
-        roles: ["user"],
-        displayName: "Load Person",
-        givenname: "Load",
-        sn: "Person",
-        mail: "load@example.test",
-        avatarHash: null,
-        accountExpires: null,
-        lastLoginLocal: null,
-        ipa: null,
-        memberofGroup: [],
-        memberofGroupIds: [],
-        manages: [],
-        managesGroupIds: [],
-      },
-    },
-    accessSubject: { type: "user", userId: user.id },
+  const person: Extract<MailRequestContext["actor"], { kind: "user" }>["user"] = {
+    id: user.id,
+    uid,
+    provider: "local",
+    profile: "user",
+    roles: ["user"],
+    displayName: "Load Person",
+    givenname: "Load",
+    sn: "Person",
+    mail: "load@example.test",
+    avatarHash: null,
+    accountExpires: null,
+    lastLoginLocal: null,
+    ipa: null,
+    memberofGroup: [],
+    memberofGroupIds: [],
+    manages: [],
+    managesGroupIds: [],
   };
-  if (context.actor.kind !== "user") throw new Error("Expected fixture user");
+  const context: MailRequestContext = { actor: { kind: "user", user: person }, accessSubject: { type: "user", userId: user.id } };
   const session = {
     data: { userId: user.id, sid: "load", authEpoch: 0, expiresAt: "2100-01-01T00:00:00.000Z", kind: "web" as const },
-    user: context.actor.user,
+    user: person,
   };
   const authentication = spyOn(auth.session, "authenticate").mockImplementation(async (token) =>
     token === "load-session" ? session : null,

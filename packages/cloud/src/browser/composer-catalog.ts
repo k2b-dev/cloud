@@ -38,6 +38,9 @@ export type CloudComposerCatalogState = "loading" | "ready" | "failed";
 /** The budget of one Capability query (and of resolving a Command), applied to each catalog page. */
 const CATALOG_PAGE_TIMEOUT_MS = 15_000;
 
+/** The settings of the account are places to go to, not content a message could hold, so no composer offers them. */
+const NO_CONTENT = "core\u0000profile";
+
 const catalogs = new Map<string, Promise<CloudComposerCatalog>>();
 
 const loadCatalog = async (locale: string): Promise<CloudComposerCatalog> => {
@@ -77,7 +80,7 @@ const loadCatalog = async (locale: string): Promise<CloudComposerCatalog> => {
       for (const query of app.manifest.queries) {
         for (const tag of query.universalSearch?.tags ?? []) {
           const key = `${app.appId}\u0000${tag.tag}`;
-          if (seen.has(key)) continue;
+          if (key === NO_CONTENT || seen.has(key)) continue;
           seen.add(key);
           tags.push({ appId: app.appId, appName: app.appName, appIcon: app.appIcon, ...tag, aliases: tag.aliases ?? [] });
         }

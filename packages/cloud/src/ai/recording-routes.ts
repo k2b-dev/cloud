@@ -1,9 +1,8 @@
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { attachmentDisposition } from "../_internal/attachment-disposition";
 import { sql } from "../runtime/clients";
-import { type AuthContext, auth, err, fail, getLocale, ok, respond, v } from "../server";
+import { type AuthContext, auth, contentDisposition, err, fail, getLocale, ok, respond, v } from "../server";
 import { isInPerson } from "../server/in-person";
 import { REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "../server/request-timeout";
 import { resolveAssistantAudioModel } from "./assistant-models";
@@ -151,7 +150,7 @@ export const aiRecordingRoutes = new Hono<AuthContext>()
     if (!recording) return recordingMissing(c);
     return c.body(recording.bytes, 200, {
       "Content-Type": recording.mediaType,
-      "Content-Disposition": attachmentDisposition(recording.name),
+      "Content-Disposition": contentDisposition(recording.name, "attachment"),
       "Content-Length": String(recording.bytes.byteLength),
       "Cache-Control": "private, no-store",
     });

@@ -257,7 +257,7 @@ describe("Contacts administration access", () => {
         .find((button) => button.textContent?.includes("Remove"))!
         .click();
       await waitFor(
-        () => ui.dialog()?.querySelector('[role="alert"]')?.textContent?.includes("1 change open") === true,
+        () => ui.dialog()?.querySelector('[role="alert"]')?.textContent?.includes("Ben Albers · offline") === true,
         "the failed removal",
       );
       // Leaving closes the access dialog too, including a partial save.

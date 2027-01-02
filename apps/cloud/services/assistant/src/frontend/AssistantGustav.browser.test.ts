@@ -17,6 +17,7 @@ const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 const entry = resolve(import.meta.dir, "AssistantGustav.browser-entry.tsx");
 const fakeLive = resolve(import.meta.dir, "AssistantGustav.browser-live.ts");
 const entrySource = `
+import { codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { default as RevisionDecision, AssistantCodeReviewStartLine as RevisionStart } from ${JSON.stringify(resolve(import.meta.dir, "AssistantCodeDecisionLine.tsx"))};
@@ -29,6 +30,10 @@ import { AssistantLiveProvider, createAssistantLiveHub } from ${JSON.stringify(r
 // The person's AI live channel, as the workspace provides it; a test hands it the updates Core would send.
 const live = createAssistantLiveHub();
 window.harnessLive = live;
+
+// The server says what the pane of an open Code shows; the page itself does not bring the words for it.
+const code = window.harness.props?.code;
+if (code?.detail) code.detailPane = codeProjectPane(code.detail, { label: "Code", href: "/app/assistant?code=1" }, window.harness.locale);
 
 render(
   () => (

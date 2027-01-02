@@ -62,7 +62,7 @@ beforeAll(async () => {
       if (url.pathname === "/bundle.js") return new Response(bundle, { headers: { "Content-Type": "text/javascript" } });
       if (url.pathname === "/style.css")
         return new Response(fonts + icons + style + globalCss, { headers: { "Content-Type": "text/css" } });
-      if (/^\/(fonts\/[a-z0-9-]+|tabler-icons-[a-z0-9]+)\.woff2$/.test(url.pathname))
+      if (/^\/(fonts\/|tabler-icons-)[a-z0-9-]+\.woff2$/.test(url.pathname))
         return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(1))));
       const initial = fixtureSnapshot();
       if (url.searchParams.has("neutral")) initial.visit = null;

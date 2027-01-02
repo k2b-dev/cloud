@@ -111,12 +111,14 @@ suite("Spaces live channel", () => {
     expect((await api.request(`/${shared.shortId}`, { headers: admin.headers })).status).toBe(403);
     expect(await firstAnswer(admin.headers, { space: shared.shortId })).toEqual(notFound);
 
-    // A Space API key reads its own Space and nothing else, even with a grant on another.
+    // The account of a Space reads what is shared with it: at first one Space, then another too.
     const bound = await keyFor({ kind: "resource_bound", spaceId: shared.id }, shared.id, ["read"]);
-    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${other.id}::uuid, ${bound.accessId}::uuid)`;
-    expect((await api.request(`/${other.shortId}`, { headers: bound.headers })).status).toBe(403);
     expect(await firstAnswer(bound.headers, { space: shared.shortId })).toMatchObject({ t: "ready" });
+    expect((await api.request(`/${other.shortId}`, { headers: bound.headers })).status).toBe(403);
     expect(await firstAnswer(bound.headers, { space: other.shortId })).toEqual(notFound);
+    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${other.id}::uuid, ${bound.accessId}::uuid)`;
+    expect((await api.request(`/${other.shortId}`, { headers: bound.headers })).status).toBe(200);
+    expect(await firstAnswer(bound.headers, { space: other.shortId })).toMatchObject({ t: "ready" });
   });
 
   test("credentials of one principal that the API treats differently never share a live decision", async () => {

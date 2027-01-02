@@ -10,7 +10,7 @@ describe("account messages", () => {
   test("falls back from de-CH to German and unknown locales to English", () => {
     const swiss = accountMessages.resolve(["de-CH"]);
     expect(swiss.locale).toBe("de");
-    expect(swiss.t.revokeApiKeyConfirm({ name: "Desktop" })).toContain("verlieren sofort den Zugriff");
+    expect(swiss.t.serviceAccounts).toBe("Dienstkonten");
     expect(accountMessages.resolve(["fr"]).t.security).toBe("Sign-in");
   });
 

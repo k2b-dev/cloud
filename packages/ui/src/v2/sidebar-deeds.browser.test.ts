@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-sidebar-deeds.client";
 import { measureV2Layout } from "./testing";
@@ -23,12 +24,7 @@ let browser: Browser;
 let client: string;
 beforeAll(async () => {
   // real icon glyphs, without a server or network: the buttons are icons alone
-  let icons = readFileSync(resolve(import.meta.dir, "../../dist/tabler.css"), "utf8");
-  for (const match of icons.matchAll(/url\(([^)]+\.woff2[^)]*)\)/g)) {
-    const font = readFileSync(resolve(import.meta.dir, "../../dist", match[1]!.split("?")[0]!));
-    icons = icons.replace(match[0], `url(data:font/woff2;base64,${font.toString("base64")})`);
-  }
-  css += `\n${icons}`;
+  css += `\n${inlineIconSheet()}`;
   [client, browser] = await Promise.all([bundleV2Entry("v2-sidebar-deeds.client.tsx", "dom"), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {

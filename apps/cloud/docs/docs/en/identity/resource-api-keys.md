@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Resource API keys
@@ -190,6 +190,9 @@ Only a person who has `admin` at the object right now can use these routes:
 - **Someone who can only view or edit** gets `403`, also for the list.
 - **Someone who cannot see the object** gets the same `404` as for an object that
   does not exist.
+- **Someone who signed in with OAuth but without the scope `admin`**, such as with a
+  plain `cld login`, gets `403` with the code `ADMIN_SCOPE_REQUIRED`. The answer is the
+  same for every object and says nothing about it. A browser never gets it.
 - **A service account** gets `403`, whatever level it has.
 - **A personal API key** can list and rename accounts, change their level up to
   `admin`, and create accounts without a key. It cannot create, replace or delete a
@@ -200,7 +203,8 @@ Only a person who has `admin` at the object right now can use these routes:
   (`SERVICE_ACCOUNT_MANAGED`).
 
 Every route can answer `409` if someone else changes the same object at that moment.
-The person can try again.
+The person can try again. Deletions of accounts do not get in each other's way. If two
+people delete the same account, the second one gets `404`.
 
 An account keeps working after the person who created it is gone. Each change
 writes one entry to the audit log, with the person who made it.
@@ -284,8 +288,28 @@ export function ItemAccounts(props: { item: { id: string; level: "read" | "write
 ```
 
 `type` is the full type with the ID of your application, and `id` is the ID of the
-object. There are no other props. The section finds the routes and the levels itself. It
+object. The section finds the routes and the levels itself. It
 loads the list in the browser, page by page, and says so when loading fails.
+
+Where a person chooses between levels, each one is a card that says what the program can do. By
+default, that is "Reads what is here." for **View**, "Reads and changes what is here." for **Edit**
+and "Also changes settings and access." for **Manage**. Where nobody can choose, the dialog shows
+the level in a row, and by default only the word "Access" stands below it. This is so for an account
+that can only be read. If the type has only one level, it is also so for a new account and for one
+that has this level already. An account that people can edit shows a card even then if it has no
+access, or a level that the type no longer offers. The person selects the card once before saving.
+
+If a default says too little or is not true in your application, pass a sentence of your own in
+`levelDescriptions`, in the language of the person. It then stands on the card and in the row. A
+level that you leave out keeps its default:
+
+```tsx
+<ServiceAccounts
+  type="inventory.item"
+  id={props.item.id}
+  levelDescriptions={{ write: t().programMayBook, admin: t().programMayManage }}
+/>
+```
 
 People can do all of this in the section:
 
@@ -294,12 +318,15 @@ People can do all of this in the section:
   Code shows its last run. Whether a key still works comes from the server, also if the
   device of the person has the wrong date.
 - Create an account with a name, a robot, a level and a key. The key is valid for 90 days
-  unless the person chooses another end.
+  unless the person chooses another end: 15 minutes, 1 hour, 30 days, 1 year, until a day,
+  or no end. A key until a day works through that day in the time zone of the browser. For a
+  key that ends less than a day after its creation, the section also says the time of day.
 - Copy a new key. The section shows it once, and asks before somebody closes it or goes
   Back in the browser without a copy.
 - Change the name, the robot and the level, replace or delete the key, and delete the
-  account. If somebody took the access of an account away elsewhere, or if the type does
-  not offer its level, the dialog says so and lets the person choose an offered level.
+  account, unless Cloud or your application manages it. If somebody took its access away
+  elsewhere, or if the type does not offer its level, the dialog says so and lets the person
+  choose an offered level.
 
 Show the section only to people with `admin` at the object. For everybody else the routes
 answer `403`, and the section then says who can see the accounts. If an administrator
@@ -316,9 +343,11 @@ Texts, dates and times follow the language and the time zone of the person.
 ### Use the command line
 
 `cld service-accounts` manages the accounts of every type that offers service accounts. Your
-application supplies nothing for it:
+application supplies nothing for it. The command is a plugin that each person installs once
+for each profile:
 
 ```bash
+cld plugins install service-accounts
 cld service-accounts ls inventory.item 42
 cld service-accounts add inventory.item 42 --name "Website form" --level write --out ./form.key
 cld service-accounts set inventory.item 42 <account> --level read
@@ -328,6 +357,15 @@ cld service-accounts rm inventory.item 42 <account> --yes
 
 A Cloud link can stand in place of the type and the ID. `--out` writes the key to a new
 file that only the person can read. Without it the key is on standard output once.
+
+Every command needs a sign-in with the scope `admin`, which `cld login` does not ask for
+by itself. If it is missing, `cld` names the command that signs in with it:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+Instead of a sign-in, a personal API key is enough for what the routes allow it.
 `cld service-accounts reference` explains every command.
 
 ### What a new key can enter
@@ -467,7 +505,9 @@ export const stopReminder = (itemId: string, reminderId: string) => removeManage
 for. Both must be types of your application. Take the ID in `owner` from your table too, or
 the account does not end with its object. The account has no access at first. Give
 it what it needs with `createAccess()`, `write` at most. It never gets an API
-key, and it ends with its object. An administrator can
+key, and it ends with its object. Never share something with
+[the account with which your application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in):
+Cloud refuses that. An administrator can
 [disable it](/en/docs/identity/service-accounts#disable-and-enable), so check the `status` that
 `ensureManagedServiceAccount()` returns before you start the work.
 
@@ -493,20 +533,36 @@ OAuth client. Only your application knows its objects today, so only it can end 
 ```ts
 import { takeOverServiceAccounts } from "@k2b/cloud";
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** A UUID in capital letters is the same ID. In any other ID they can make another one. */
+const sameUuid = (id: string) => (UUID.test(id) ? id.toLowerCase() : id);
+
 export const takeOverItemAccounts = () =>
   takeOverServiceAccounts(inventoryAccountCapabilities, "item", {
     // The `resourceType` that your application used for these accounts until now.
     type: "inventory_item",
     objects: async (tx, ids) => {
-      const items = await tx<{ id: string; old_id: string }[]>`
-        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL ORDER BY id FOR SHARE`;
-      const today = new Map(items.map((item) => [item.old_id, item.id]));
-      return ids.map((before) => ({ before, id: today.get(before) ?? null }));
+      const known = ids.map(sameUuid);
+      // A key can have been created with the ID of today, so both IDs lead to the item. An ID can be any text.
+      const items = await tx<{ id: string; old_id: string; deleted_at: Date | null }[]>`
+        SELECT id, old_id, deleted_at FROM inventory.items
+        WHERE CASE WHEN old_id ~* ${UUID.source} THEN lower(old_id) ELSE old_id END IN ${tx(known)} OR id::text IN ${tx(known)}
+        ORDER BY id FOR SHARE`;
+      return ids.map((before) => {
+        const [item, another] = items.filter(({ id, old_id }) => [id, sameUuid(old_id)].includes(sameUuid(before)));
+        // Also if one of them is in the trash: nobody can tell whose key it is.
+        if (another) throw new Error(`Two items have the ID ${before}`);
+        return { before, id: item && !item.deleted_at ? item.id : null };
+      });
     },
-    // Only for scopes that Cloud does not know.
+    // Every scope that your application accepted besides `read`, `write` and `admin`.
     scopes: { "inventory:import": "write" },
   });
 ```
+
+Every stored ID must lead to one object only. The example throws if two items have the same ID, also
+if one of them is in the trash. "Never choose between two objects", further down, says what you can
+do then.
 
 Call it in [`lifecycle.setup`](/en/docs/build/lifecycle), after your own
 migrations and before your application answers requests:
@@ -525,27 +581,133 @@ await app.start({
 
 | Field | Required | What it says |
 | --- | --- | --- |
-| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call: with the old name of another type, your query does not know the IDs, and the accounts of that type go on waiting |
-| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
+| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call. [Several types can have the same old name](#types-with-the-same-old-name) |
+| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Its accounts end if it is still missing 10 minutes after your application is ready. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
 | `scopes` | Without `grants` | The level that a scope of your own gave |
 
 `grants` and `levels` come from the declaration. Pass the definitions of all your types.
 The function throws before it changes anything if `type` names another one of them,
 because it cannot tell whose the accounts are.
 
+Cloud reads the three fields once, when you call the function. It calls `objects` as a method of
+the object that you pass, so that can also be an instance of a class. Do not change what `objects`
+reads there, because Cloud calls it again after the start.
+
 Answer `null` for an object that is gone, and also for one in the trash, as `deleted_at`
-does in the example. The function does not touch its accounts. They go on waiting, their keys
-stay refused, and your application starts. Once somebody restores the object, the next start
-of your application takes them over. A missing answer stops the takeover.
+does in the example. One `null` is not the end yet: Cloud asks again right before the deletion.
+Only if the object is missing then too, Cloud deletes its accounts with their keys, as
+[`resourceEnded()`](#end-the-accounts-with-the-object) does today. An object that somebody restores
+after the deletion needs new keys. A missing answer stops the takeover, and so do two different
+answers for the same stored ID, for example if your query finds a living and a deleted object with
+it.
 
-If your application gives the ID of a deleted object to a new one, answer `null` for the
-accounts of the deleted object. Otherwise its old keys open the new object. It is safer never
-to use an ID again.
+**A wrong `null` can end the keys of an object that is still there, and only a backup brings them
+back.** So `objects` must throw if it cannot know the answer. Never turn an error into `null`.
 
-Cloud knows the scopes `read`, `write`, `admin`, `<app>:read`, `<app>:write`,
-`<app>:admin` and `<app>:*`. Without `grants`, none of them counts by itself: name every
-scope that opened the object, and give each one the level of the declaration. All other
-keys end.
+**Only accounts from before the changeover are deleted.** An account that was created since then,
+the old way or with the declared type, stays also if its object is gone, because its key works. An
+administrator can disable it.
+
+**`objects` can also receive IDs of today,** if keys were created under the old type with such an
+ID: before the update, through a route that you forgot, or in an earlier release that declared the
+type under its old name. These objects are there, so `objects` has to find them too, as the example
+does, or throw. If it answers `null`, the accounts from before the changeover are deleted with
+their keys.
+
+**Never choose between two objects.** An ID of today can also be the old ID of another object, for
+example if both are numbers. If you then search for both IDs, the key of one object can open the
+other one. This also holds if one of the two objects is gone. Which IDs to search for depends on
+your application:
+
+- **No ID of today was ever the old ID of another object:** search for both, as the example does.
+- **Some were, and your application always stored the old ID:** search only for the old ID.
+- **Some were, and it can have stored both:** nobody can tell which object such an ID means, and
+  Cloud cannot either. Throw, and the takeover stops there until you know. Or answer `null` for
+  exactly these IDs. Then the keys from before with these IDs end, and people create new ones. This
+  `null` is your decision that these keys end, not the answer to an error. Search for both with all
+  other IDs.
+
+The deletion begins 10 minutes after `app.start()` has made your application ready, and takes a
+few accounts at a time. The log says at the start how many accounts will end if their object is not
+back by then. If this number cannot be right, an operator has to stop all containers of the
+application within 10 minutes after the first of them became ready, because each container has its
+own 10 minutes. Cloud calls `objects` again in every transaction that deletes, so it can run several
+times and while your application works. It must have no effect of its own. An object that is back by
+then keeps its accounts, and the next start takes them over.
+
+An object that comes back while Cloud deletes its accounts can lose them, as if it came back right
+after. All accounts from before with the same old `type` and the same stored ID end in one
+transaction, with their keys and grants. If an object has accounts under two old types or two
+stored IDs, they can end in two transactions, and an object that comes back in between can lose
+only a part of its keys. The object then works as usual. So tell people in your release notes to
+**bring an object back before the update. If its accounts are already deleted, they create new keys
+at the object.**
+
+After a lock conflict during the deletion, also one that `objects` throws, Cloud tries again in the
+same pass. It makes up to 20 attempts in all. If all of them fail, or after any other error, the
+accounts stay for a later pass. Your application goes on, and its log says why.
+
+**Restore an object with [`resourceRestored()`](#end-the-accounts-with-the-object)** if
+`resourceEnded()` was called for it. Otherwise Cloud goes on counting it as ended, also if
+`objects` returns its ID, and deletes its accounts from before the changeover with their keys.
+
+If your application gives the ID of a deleted object to a new one, this ID can mean two objects,
+too: throw, or answer `null` for it. Otherwise the old keys of the deleted object open the new one.
+It is safer never to use an ID again.
+
+Compare a stored ID the way your application did until now. If it also accepted a UUID in
+capital letters, `objects` has to find that spelling too, and return `before` as stored. The
+example finds a UUID in capital and in small letters if its hyphens divide it into 8, 4, 4, 4 and
+12 digits, such as `5b0c8a1e-7d42-4f6b-9a3d-c1e2f4a6b8d0`. It compares every other text exactly. A
+`uuid` column accepts more spellings of the same UUID: without hyphens, with hyphens after other
+groups of four digits, or in braces. The example does not find those. If your application accepted
+them, bring a stored ID into the form above before you compare it, and still return `before` as
+stored. If `objects` misses a spelling, it answers `null` for an object that is there, and Cloud
+deletes the accounts from before the changeover with this ID and their keys.
+
+A converted key never allows more than its application allowed before. One thing is new: an old key
+that still works can also read what is public. If your application accepted scopes with its own name
+in front, name them in `scopes`.
+
+With `grants`, only `read`, `write` and `admin` count without being named. If your
+application also accepted `<app>:read`, `<app>:write`, `<app>:admin` or `<app>:*`, give
+each of them its level in `scopes`, `admin` for `<app>:*`. Without `grants`, no scope counts
+by itself: name every scope that opened the object, and give each one the level of the
+declaration. All other keys end.
+
+### Types with the same old name
+
+If several of your types had the same `type` before, **take all of them over in the same
+start**, with one call for each. Cloud cannot tell whose an account is. So it asks the `objects`
+of all these calls, and deletes an account only if none of them knows its object. If you leave a
+type out, for example until a later release, its accounts are deleted with their keys.
+
+This does not work if one of your types still has the old name, because the function throws for
+the others. If you catch the error, [this container deletes none of your
+accounts](#if-a-takeover-fails). If you leave these calls out, the accounts of the other types are
+deleted after the takeover of that type.
+
+You can make these calls one after the other or at the same time.
+
+### The number of accounts that end
+
+The object of some accounts from before can be gone or in the trash. As soon as your application is
+ready, a warning in its log says how many of them will end if their object is not back by then, once
+for each old name. An account counts if none of the calls for this name knows its object. An
+account that was created since the changeover does not count, because it stays.
+
+The log of each single call has a number of its own, `objectMissing`. It can also count accounts
+that another call takes over, and accounts that were created since the changeover.
+
+### If a takeover fails
+
+If one of your calls throws and your application starts all the same, this container does not know
+which accounts have lost their object. Then it deletes none of your accounts before its next start,
+under whatever old name, and its log says why. This also holds if Cloud refuses a call, for
+example because `scopes` is missing, and if a call is not done when your application is ready.
+
+It holds only for this container. Another one in which all calls succeeded knows all your objects,
+so it deletes the accounts whose object is gone.
 
 ### Lock the objects that you look up
 
@@ -558,14 +720,22 @@ Without it, the two can block each other if you delete the row before you call
 with the error `40P01`. It can be the deletion. `busyOnLockConflict()` answers it with "Try
 again", but the lock avoids it.
 
+The [deletion after the start](#take-over-the-accounts-from-before) calls `objects` in the same way.
+An object that it finds stays locked until this transaction is over, also while the `objects` of
+another type runs, and whoever changes this object waits until then. Cloud ends a transaction that
+sends nothing to the database for five seconds, but not a slow query, so keep the query fast.
+
 ### What happens to each account
 
-- **Every valid key** gets an account of its own at the object, with the name of the
-  key. The key that was used last keeps the old account with its ID.
+- **Some valid keys end:** a key that only opens AI models, and without `grants` also a key whose
+  scopes gave nothing. The rest of this list is about the valid keys that go on.
+- **The OAuth clients** of an old account keep it with its ID and its grant at the object. Without
+  a client, the key that was used last keeps it. If no key was used, or several at the same time,
+  the newest of them keeps it, and of equally new ones the one with the lowest ID. Every other key
+  gets a new account at the object. The account of a key has the name of the key.
 - **The access of a key** is the lower of the old grant and the old scopes. The key
   then has no scopes, so people see and change its access at the object. A key whose
-  scopes gave nothing keeps an account without a grant. Without `grants` such a key ends.
-  A key that only opens AI models always ends.
+  scopes gave nothing keeps an account without a grant.
 - **After the takeover, an account has access only at its own object, and it can still enter
   its own application.** If the old account stood in the
   [list of who may enter](/en/docs/identity/app-access) your application, every account that
@@ -573,12 +743,12 @@ again", but the lock avoids it.
   and Skills. If one key opened several objects in your application, somebody gives its
   account this access again afterwards. Say so in your release notes, and link to
   [where that is done](/en/docs/operations/deployment-upgrades#give-an-account-other-access-again).
-- **An OAuth client** keeps the old account with its grant at the object, and every key gets
-  a new one.
 - **An account that an administrator disabled** stays disabled. An account without a
   valid key and without an OAuth client becomes disabled.
-- **An account of an object that is gone or in the trash** stays as it is. The last line in
-  the log says how many there are (`stillWaitingBecauseObjectIsMissing`).
+- **An account of an object that is gone or in the trash** is deleted with its keys after the
+  start, whatever its status is and also if an OAuth client uses it. The log says how many there
+  are before the first one ends, and at the end how many have ended. Say so in your release
+  notes, because only a backup brings them back.
 
 Like every key of an object, an old key [only reads what is public](#what-a-new-key-can-enter).
 Two things can change, so say them in your release notes if your objects can have a public
@@ -586,9 +756,9 @@ share:
 
 - A key that could write only through a public share can only read afterwards. It needs a
   grant of its own.
-- Every old key can read what is public, also one whose scopes opened nothing.
+- An old key that still works can also read what is public, even if its scopes opened nothing.
 
-New names never contain the title of an object. Every new account, every key that ended
+The takeover puts no title of an object into a name. Every new account, every key that ended
 and every account that became disabled has an entry in the audit log. So has every account
 that lost grants, with their number and the highest level among them.
 
@@ -605,8 +775,9 @@ later. Stop using `createResourceApiToken()` in the same release.
 If your application still creates a key the old way, for example in an older container that
 runs beside the new one, no key that is there gets more access. `getByResource()` and
 `getOrCreateResourceBound()` no longer find an account that was taken over. The new key gets
-an account of its own, and the next start takes it over. It must have the old type and the
-old ID, because your query gets this ID.
+an account of its own, and the next start takes it over. It must have the old type, and an ID
+that your `objects` finds. Otherwise the account stays as it is, and its key goes on working with
+its scopes.
 
 There is one exception. A container with a version of `@k2b/cloud` from before this function
 still finds the account if neither the type nor the ID has changed. If it raises the access
@@ -788,10 +959,9 @@ const account = await serviceAccounts.get({ id: serviceAccountId });
 if (
   !account ||
   account.status !== "active" ||
-  account.kind !== "resource_bound" ||
-  account.appId !== "inventory" ||
-  account.resourceType !== "item" ||
-  account.resourceId !== item.id
+  account.owner?.kind !== "resource" ||
+  account.owner.ref.type !== "inventory.item" ||
+  account.owner.ref.id !== item.id
 ) {
   return fail(err.notFound("Resource service account"));
 }
@@ -831,7 +1001,6 @@ List keys with resource filters:
 const page = await serviceAccountCredentials.listOverview({
   pagination: { page: 1, perPage: 100 },
   filter: {
-    serviceAccountKind: "resource_bound",
     credentialStatus: "active",
     appId: "inventory",
     resourceType: "item",
@@ -861,10 +1030,9 @@ const credential = await serviceAccountCredentials.getOverview({
 
 if (
   !credential ||
-  credential.serviceAccount.kind !== "resource_bound" ||
-  credential.serviceAccount.appId !== "inventory" ||
-  credential.serviceAccount.resourceType !== "item" ||
-  credential.serviceAccount.resourceId !== item.id
+  credential.serviceAccount.owner?.kind !== "resource" ||
+  credential.serviceAccount.owner.ref.type !== "inventory.item" ||
+  credential.serviceAccount.owner.ref.id !== item.id
 ) {
   return fail(err.notFound("API key"));
 }
@@ -880,8 +1048,8 @@ if (!revoked.ok) return revoked;
 Revocation disables the secret. It does not remove the service account or its
 resource grant.
 
-Every request made with the key must match its exact `appId`, `resourceType`,
-and `resourceId`. Resolve the service-account grant. For a key with scopes, cap
+If your application keeps such an account at its own resource, every request made with the
+key must match its exact `appId`, `resourceType`, and `resourceId`. Resolve the service-account grant. For a key with scopes, cap
 it with them. Scopes never create access.
 
 Your application can also receive the key of a resource of another application,
@@ -937,11 +1105,16 @@ one-time token and revoke confirmation appear in place. Keep the token
 out of draft values, change descriptions and logs.
 
 Keep every other grant in `PermissionEditor` next to the key list, and hide
-only the resource-bound entries that `ResourceApiKeys` manages:
+only the entries of the accounts that `ResourceApiKeys` shows. Compare the
+account of each key:
 
 ```tsx
+const keyAccounts = new Set(apiKeys.map((key) => key.serviceAccountId));
+
 <PermissionEditor
-  initialEntries={entries.filter((entry) => entry.serviceAccountKind !== "resource_bound")}
+  initialEntries={entries.filter(
+    ({ principal }) => principal.type !== "service_account" || !keyAccounts.has(principal.serviceAccountId),
+  )}
   grantAccess={grantAccess}
   updateAccess={updateAccess}
   revokeAccess={revokeAccess}

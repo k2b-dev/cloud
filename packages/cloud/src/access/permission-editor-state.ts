@@ -75,6 +75,9 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
     }
   }
 
+  /** A listed entry that counts. One at rest gives nothing, so its account can be added again. */
+  const hasAccess = (key: string) => entries.some((entry) => !entry.atRest && principalKey(entry.principal) === key);
+
   const grant = async (
     principal: Principal,
     display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind },
@@ -82,7 +85,7 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
   ) => {
     if (!canStart()) return;
     const key = principalKey(principal);
-    if (entries.some((entry) => principalKey(entry.principal) === key)) {
+    if (hasAccess(key)) {
       // A retry or selection for a principal already in the list has nothing left to add.
       setFeedback("add", undefined);
       if (draft() && principalKey(draft()!.principal) === key) {
@@ -109,6 +112,8 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
     try {
       const entry = await props.grantAccess(principal, first.level, display, first.scope);
       if (disposed) return;
+      // The grant replaces the entry at rest of the same account.
+      setEntries((current) => current.filter((entry) => entry.id === id || principalKey(entry.principal) !== key));
       const index = entries.findIndex((entry) => entry.id === id);
       const saved = {
         ...entry,
@@ -243,7 +248,7 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
       if (!editable || wasEditable !== false) return;
       for (const [id, state] of Object.entries(feedback)) if (state?.retry) setFeedback(id, undefined);
       const selection = draft();
-      if (selection && entries.some((entry) => principalKey(entry.principal) === principalKey(selection.principal))) setDraft(undefined);
+      if (selection && hasAccess(principalKey(selection.principal))) setDraft(undefined);
     }),
   );
   const shareEntries = () => entries;

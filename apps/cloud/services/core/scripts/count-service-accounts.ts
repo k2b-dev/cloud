@@ -1,7 +1,7 @@
 /**
  * Counts the service accounts and API keys of an installation. Before the changeover to one account for each API key
- * (#6929) it lists the keys that end; afterwards it lists the accounts that wait for their app and those that the
- * changeover disabled. It only reads.
+ * (#6929) it lists the keys of people, of the organization and of the metrics that end; afterwards it lists the accounts
+ * that wait for their app and those that the changeover disabled. It only reads.
  *
  * It has to run in a container of an installation whose image does not contain it. So this is one file that imports
  * nothing from the workspace.
@@ -9,9 +9,9 @@
 import { SQL } from "bun";
 
 const help = `Counts the service accounts and API keys of a Cloud. Before the changeover to one account
-for each API key it lists the keys that end. Afterward it says when the changeover ran, how
-many accounts wait for their app, and which accounts it disabled. It only reads: the database
-refuses every write.
+for each API key it lists the valid keys of people, of the organization, and of the metrics
+that end. Afterward it says when the changeover ran, how many accounts wait for their app,
+and which accounts it disabled. It only reads: the database refuses every write.
 
 The output contains names of people. Only administrators may see it.
 
@@ -236,7 +236,7 @@ function groupOf(key: Omit<Key, "account" | "valid" | "group">, account: Account
     return key.scopes.length > 0 && key.scopes.every((scope) => scope === WORKLOAD) ? "app.workload" : "app.other";
   }
   if (key.kind !== "api_token") return "unknown";
-  // Cloud accepts a key for AI models only when this is its one scope.
+  // Before the changeover, a key opened the AI models only when this was its one scope.
   const onlyModels = key.scopes.length === 1 && has(MODELS);
   if (account.sort === "person") return key.unlimited ? "person.full" : onlyModels ? "person.models" : "person.other";
   if (account.sort === "own") return "own";
@@ -254,7 +254,7 @@ function groupOf(key: Omit<Key, "account" | "valid" | "group">, account: Account
 
 /** The highest level, as Cloud reads the scopes of a key at an object. */
 function levelOf(scopes: KeyRow["scopes"], appId: string | null): string {
-  // Cloud refuses a key for AI models everywhere else, whatever other scopes it has.
+  // Before the changeover, Cloud refused a key for AI models everywhere else, whatever other scopes it had.
   for (const level of scopes.includes(MODELS) ? [] : ["admin", "write", "read"])
     if (scopes.some((scope) => scope === level || scope === `${appId}:${level}` || scope === `${appId}:*`)) return level;
   return `no level (scopes: ${showScopes(scopes)})`;
@@ -440,13 +440,22 @@ function report(data: Data): string {
   // 3. The changeover: which keys end, or what it left behind
   const validIn = (...groups: string[]) => keys.filter((key) => key.valid && groups.includes(key.group));
   const ending = validIn("person.models", "person.other", "organization.models", "organization.other");
+  /** It opened nothing, so it ends when Gateway operations takes over the accounts of the metrics. */
+  const cannotReadMetrics = ({ valid, unlimited, scopes, account }: Key) =>
+    valid &&
+    !unlimited &&
+    account?.sort === "object" &&
+    account.app_id === "gateway-ops" &&
+    account.resource_type === "metrics" &&
+    (!scopes.includes("metrics:read") || scopes.includes("ai:inference"));
+  const listed = keys.filter((key) => ending.includes(key) || cannotReadMetrics(key));
   const goingOn = validIn("organization.admin", "organization.admin-partly");
   const entry = (key: Key, reason: string) => {
     const account = key.account;
     const owner =
       account?.sort === "person"
         ? `${quote(account.display_name ?? "")}, user name ${quote(account.uid ?? "")}`
-        : `the organization, account ${quote(account?.name ?? "")}`;
+        : `the ${account?.sort === "object" ? "metrics" : "organization"}, account ${quote(account?.name ?? "")}`;
     return [
       `  ${quote(key.name)}`,
       `    of ${owner}`,
@@ -478,16 +487,21 @@ function report(data: Data): string {
               : `    at ${objectOf(account)} ${show(account.resource_id)}`,
       );
   } else {
-    section(`3. KEYS THAT END WITH THE CHANGEOVER: ${ending.length}`);
-    lines.push("  Valid keys of people and of the organization, the last used first.");
-    for (const key of ending)
+    section(`3. KEYS THAT END WITH THE CHANGEOVER: ${listed.length}`);
+    lines.push(
+      "  Valid keys of people, of the organization, and of the metrics, the last used first.",
+      "  Keys of objects that are gone or in the trash end later. The update notes have a query for them.",
+    );
+    for (const key of listed)
       lines.push(
         "",
         ...entry(
           key,
           key.group.endsWith(".models")
             ? "ends because it is only for AI models"
-            : `ends because it has only these scopes: ${showScopes(key.scopes)}`,
+            : cannotReadMetrics(key)
+              ? `ends because it cannot read the metrics, its scopes: ${showScopes(key.scopes)}`
+              : `ends because it has only these scopes: ${showScopes(key.scopes)}`,
         ),
       );
     lines.push(

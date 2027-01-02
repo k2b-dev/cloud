@@ -2,7 +2,8 @@ import { useLocale } from "@k2b/ui";
 import { Field, Select } from "@k2b/ui/v2";
 import type { JSX } from "solid-js";
 import type { AiModelRequest } from "../shared/ai-models";
-import { type AiModelChooserState, aiModelFieldItems, aiModelFieldRequest, aiModelFieldValue } from "./model-chooser";
+import type { AiModelChooserState } from "./model-choice";
+import { aiModelFieldItems, aiModelFieldRequest, aiModelFieldValue } from "./model-chooser";
 import { aiModelChooserMessages } from "./model-chooser-messages";
 
 /**

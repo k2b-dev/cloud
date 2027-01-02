@@ -134,6 +134,36 @@ if (!databaseName) {
         expect(notify).not.toHaveBeenCalled();
       }
 
+      // A text that cannot be read as Markdown is created, saved and restored like any other. Only its properties are empty.
+      const { Lexer } = await import("marked");
+      const properties = "@meta\n:::data\nstatus: draft\n:::";
+      const empty = await notes.create({ data: { notebookId, contentMd: "" }, creatorId: null, exactContent: true });
+      if (!empty.ok) throw new Error(empty.error);
+      const reader = spyOn(Lexer.prototype, "blockTokens").mockImplementation(() => {
+        throw new Error("Not readable");
+      });
+      try {
+        const created = await notes.create({ data: { notebookId, contentMd: properties }, creatorId: null, exactContent: true });
+        if (!created.ok) throw new Error(created.error);
+        const stored = (id: string) => sql`SELECT content_md, data_properties FROM notebooks.notes WHERE id = ${id}::uuid`;
+        expect(await stored(created.data.id)).toEqual([{ content_md: properties, data_properties: {} }]);
+        const contentMd = `${properties}\n\nMore`;
+        expect(
+          await notes.save({ noteId: created.data.id, yjsState: encode(contentMd), contentMd, createdBy: null, createVersion: true }),
+        ).toMatchObject({ ok: true, data: { versionId: expect.any(String) } });
+        expect(await stored(created.data.id)).toEqual([{ content_md: contentMd, data_properties: {} }]);
+        expect(
+          await notes.restoreFromSnapshot({
+            noteId: empty.data.id,
+            yjsSnapshot: Buffer.from(encode(contentMd)).toString("base64"),
+            createdBy: null,
+          }),
+        ).toMatchObject({ ok: true });
+        expect(await stored(empty.data.id)).toEqual([{ content_md: contentMd, data_properties: {} }]);
+      } finally {
+        reader.mockRestore();
+      }
+
       const { yjsSnapshotWorker } = await import("./yjs-snapshot-worker");
       try {
         await yjsSnapshotWorker.start();

@@ -133,14 +133,8 @@ for (const [name, options] of Object.entries(profiles))
           return { available: wrapper.clientWidth - gutter, table: wrapper.querySelector("table")!.getBoundingClientRect().width };
         });
         expect(tableWidth.table).toBeGreaterThanOrEqual(tableWidth.available - (name === "desktop" ? 32 : 0));
+        // On a chosen cell the bar formats everything in it.
         await cell.click();
-        await cell.evaluate((el) => {
-          const range = document.createRange();
-          range.selectNodeContents(el);
-          const selection = window.getSelection()!;
-          selection.removeAllRanges();
-          selection.addRange(range);
-        });
         await page.getByRole("button", { name: "Fett", exact: true }).click();
         expect(await page.evaluate(() => window.sharedComponentHarness.view.state.doc.toString())).toContain("**Visitenkarten**");
         // Editing is always formatted: the toolbar offers no Formatted/Markdown switch.
@@ -210,17 +204,16 @@ for (const [name, options] of Object.entries(profiles))
         const page = await context.newPage();
         await page.goto(server.url.href + "?state=error");
         await page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]').click();
-        expect(await page.locator(":focus").getAttribute("data-r")).toBe("1");
-        await page.keyboard.press("End");
+        await page.keyboard.press("F2");
         await page.keyboard.type("!");
         const recovery = page.locator(".k2b-ste-recovery");
         expect(await recovery.inputValue()).toBe("Visitenkarten!");
-        expect(await page.locator(".k2b-ste-cell").first().getAttribute("contenteditable")).toBe("false");
+        expect(await page.locator(".k2b-ste-field").first().getAttribute("contenteditable")).toBe("false");
         await page.getByRole("button", { name: "Schließen", exact: true }).click();
         expect(await recovery.inputValue()).toBe("Visitenkarten!");
         await page.getByRole("button", { name: "Gesicherte Eingabe verwerfen", exact: true }).click();
         expect(await recovery.count()).toBe(0);
-        expect(await page.locator(".k2b-ste-cell").first().getAttribute("contenteditable")).toBe("plaintext-only");
+        expect(await page.locator(".k2b-ste-field").first().getAttribute("contenteditable")).toBe("plaintext-only");
       } finally {
         await context.close();
       }
@@ -235,8 +228,9 @@ for (const [name, options] of Object.entries(profiles))
         const center = page.getByRole("menuitemradio", { name: "Mitte" });
         await center.waitFor();
         await settled(page);
-        const activeCell = page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]');
-        const targetOutline = await activeCell.evaluate((element) => {
+        // The field keeps its frame around the cell that the menu acts on.
+        const field = page.locator(".k2b-ste-field").first();
+        const targetOutline = await field.evaluate((element) => {
           const style = getComputedStyle(element);
           return { style: style.outlineStyle, width: parseFloat(style.outlineWidth) };
         });
@@ -261,10 +255,9 @@ for (const [name, options] of Object.entries(profiles))
         await page.locator("#outside").click();
         expect(await page.locator(".k2b-ste-floating-menu .k2b-dropdown__trigger").count()).toBe(0);
         await page.waitForFunction(() => {
-          const cell = document.querySelector('.k2b-ste-cell[data-r="1"][data-c="0"]');
-          return cell && getComputedStyle(cell).outlineStyle === "none";
+          const field = document.querySelector(".k2b-ste-field");
+          return field && getComputedStyle(field).outlineStyle === "none";
         });
-        expect(await activeCell.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
       } finally {
         await context.close();
       }
@@ -346,9 +339,10 @@ for (const [name, options] of Object.entries(profiles))
       const cell = (r: number, c: number) => page.locator(`.k2b-ste-cell[data-r="${r}"][data-c="${c}"]`);
       const openMenu = page.locator(".k2b-ste-table-menu:popover-open");
       const focused = () =>
-        page.evaluate(
-          () => (document.activeElement as HTMLElement | null)?.dataset.r + "," + (document.activeElement as HTMLElement | null)?.dataset.c,
-        );
+        page.evaluate(() => {
+          const { activeR, activeC } = document.activeElement?.closest<HTMLElement>(".k2b-ste-table")?.dataset ?? {};
+          return document.activeElement?.matches(".k2b-ste-field") ? `${activeR},${activeC}` : null;
+        });
       return { context, page, errors, cell, openMenu, focused };
     };
     test("no cell or header has a menu button; grips sit outside the grid without moving it", async () => {
@@ -429,7 +423,12 @@ for (const [name, options] of Object.entries(profiles))
         expect(Math.max(...rows.cells) - Math.min(...rows.cells)).toBeLessThan(0.5);
         expect(rows.cells[1]).toBeGreaterThan(50);
         expect(Math.abs(rows.row - rows.cells[1]! - 1)).toBeLessThan(1.5);
-        expect(await cell(1, 1).evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("solid");
+        const field = await page.locator(".k2b-ste-field[data-state]").evaluate((element) => ({
+          outline: getComputedStyle(element).outlineStyle,
+          height: element.getBoundingClientRect().height,
+        }));
+        expect(field.outline).toBe("solid");
+        expect(Math.abs(rows.cells[1]! - field.height)).toBeLessThan(0.5);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -456,14 +455,48 @@ for (const [name, options] of Object.entries(profiles))
           expect(await openMenu.count()).toBe(0);
           expect(await focused()).toBe("2,1");
         }
-        expect(await cell(2, 1).getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
+        expect(await page.locator(".k2b-ste-field").first().getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
         // Moving the row keeps the menu open; Escape returns to the moved cell, not to the old place.
         await cell(1, 0).click();
         await page.keyboard.press("Shift+F10");
         await openMenu.getByRole("menuitem", { name: /^Zeile nach unten/ }).click();
         await page.keyboard.press("Escape");
-        await page.waitForFunction(() => document.activeElement?.matches('.k2b-ste-cell[data-r="2"][data-c="0"]'));
+        await page.waitForFunction(() => document.activeElement?.matches('[data-active-r="2"][data-active-c="0"] > .k2b-ste-field'));
         expect(await cell(2, 0).textContent()).toBe("Bühne und Technik");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+    test.skipIf(name === "phone")("the key and the press right after Escape work before the browser announces the close", async () => {
+      const { context, page, errors, cell, openMenu, focused } = await polish();
+      try {
+        const escape = async (then: "key" | "press") =>
+          page.evaluate((then) => {
+            const menu = document.querySelector<HTMLElement>(".k2b-ste-table-menu:popover-open")!;
+            menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            // In the same task, so the toggle event is still on its way.
+            if (then === "key") {
+              const field = document.querySelector<HTMLElement>(".k2b-ste-field")!;
+              field.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }));
+              return;
+            }
+            const cell = document.querySelector<HTMLElement>('.k2b-ste-cell[data-r="1"][data-c="0"]')!;
+            const { x, y } = cell.getBoundingClientRect();
+            const at = { bubbles: true, cancelable: true, clientX: x + 4, clientY: y + 4, detail: 1 };
+            for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+              cell.dispatchEvent(new (type.startsWith("pointer") ? PointerEvent : MouseEvent)(type, at));
+          }, then);
+        await cell(2, 1).click();
+        await page.keyboard.press("Shift+F10");
+        await openMenu.locator('[role="menuitem"]:focus').waitFor();
+        await escape("key");
+        await openMenu.locator('[role="menuitem"]:focus').waitFor();
+        expect(await openMenu.count()).toBe(1);
+        await escape("press");
+        await page.waitForFunction(() => document.activeElement?.matches('[data-active-r="1"][data-active-c="0"] > .k2b-ste-field'));
+        expect(await openMenu.count()).toBe(0);
+        expect(await focused()).toBe("1,0");
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -512,10 +545,7 @@ for (const [name, options] of Object.entries(profiles))
         await cell(2, 3).click();
         expect(await openMenu.count()).toBe(0);
         // Focus returns to the cell the menu came from as the menu closes.
-        await page.waitForFunction(() => document.activeElement?.matches('.k2b-ste-cell[data-r="1"][data-c="0"]'));
-        expect(
-          await page.evaluate(() => document.getSelection()?.anchorNode?.parentElement?.closest(".k2b-ste-cell")?.getAttribute("data-r")),
-        ).not.toBe("2");
+        await page.waitForFunction(() => document.activeElement?.matches('[data-active-r="1"][data-active-c="0"] > .k2b-ste-field'));
         // A column grip marks its column only while its menu is open; the press beside it marks nothing new.
         await cell(1, 2).hover();
         await page.locator('.k2b-ste-columnMenu[data-c="2"]').click();
@@ -525,7 +555,7 @@ for (const [name, options] of Object.entries(profiles))
         // The open menu covers the text below the table; press the paragraph above it.
         await page.getByText("Wer kümmert sich um was", { exact: false }).click();
         expect(await openMenu.count()).toBe(0);
-        await page.waitForFunction(() => document.activeElement?.matches('.k2b-ste-cell[data-r="0"][data-c="2"]'));
+        await page.waitForFunction(() => document.activeElement?.matches('[data-active-r="0"][data-active-c="2"] > .k2b-ste-field'));
         expect(await page.locator("[data-marked], .k2b-ste-grip[data-open]").count()).toBe(0);
         // Only that press is swallowed: after a release elsewhere, the next key activation still clicks.
         await page.evaluate(() => {

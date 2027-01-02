@@ -157,9 +157,6 @@ export const chatMessages = i18n.define({
       channelSearchEmpty: ({ query }: { query: string }) => `No results for “${query}”.`,
       channelListFailed: "Channels could not be loaded.",
 
-      countingAudience: "Counting accounts…",
-      audienceCountFailed: "The accounts could not be counted.",
-
       leaveChannelDescription:
         "You leave the channel. If it is still discoverable for you, you can read its history and join again. Your messages stay in the channel.",
       removeChannelMemberDescription:
@@ -171,7 +168,6 @@ export const chatMessages = i18n.define({
       codeAuthority: "Anyone who edits the Code acts with this permission.",
 
       findGroup: "Find a directory group",
-      discoveryAudience: ({ count }: { count: number }) => `${count.toLocaleString("en")} accounts can find this channel.`,
       joiningPermission: "Permission after joining",
 
       discoveryHistory:
@@ -275,6 +271,7 @@ export const chatMessages = i18n.define({
       createContactConflict:
         "An earlier chat attempt is unresolved. Close this dialog and open “New chat” in Chat to retry or cancel it. Then contact this person again. The earlier chat may already exist.",
       requestFailed: "The chat request failed. Try again.",
+      signedOut: "Your session has expired. Your entries stay here.",
       today: "Today",
       yesterday: "Yesterday",
       noMessagesYet: "No messages yet",
@@ -693,9 +690,6 @@ export const chatMessages = i18n.define({
       channelSearchEmpty: ({ query }: { query: string }) => `Nichts gefunden für „${query}“.`,
       channelListFailed: "Die Kanäle konnten nicht geladen werden.",
 
-      countingAudience: "Konten werden gezählt…",
-      audienceCountFailed: "Die Konten konnten nicht gezählt werden.",
-
       leaveChannelDescription:
         "Du verlässt den Kanal. Solange er für dich auffindbar ist, kannst du seinen Verlauf lesen und wieder beitreten. Deine Nachrichten bleiben im Kanal.",
       removeChannelMemberDescription:
@@ -707,7 +701,6 @@ export const chatMessages = i18n.define({
       codeAuthority: "Wer den Code bearbeitet, handelt mit diesem Recht.",
 
       findGroup: "Verzeichnisgruppe suchen",
-      discoveryAudience: ({ count }: { count: number }) => `${count.toLocaleString("de")} Konten können diesen Kanal finden.`,
       joiningPermission: "Recht für Beitretende",
 
       discoveryHistory:
@@ -814,6 +807,7 @@ export const chatMessages = i18n.define({
       createContactConflict:
         "Ein früherer Chat-Versuch ist noch ungeklärt. Schließe diesen Dialog und öffne in Chat „Neuer Chat“, um ihn erneut zu versuchen oder abzubrechen. Kontaktiere danach diese Person erneut. Der frühere Chat kann bereits bestehen.",
       requestFailed: "Die Chat-Anfrage ist fehlgeschlagen. Versuche es erneut.",
+      signedOut: "Deine Anmeldung ist abgelaufen. Deine Angaben bleiben stehen.",
       today: "Heute",
       yesterday: "Gestern",
       noMessagesYet: "Noch keine Nachrichten",

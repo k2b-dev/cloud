@@ -26,6 +26,21 @@ test("in the shipped sheet, a place in a wrapper names the wrapper's tag and the
   expect(shippedV2Css(".a + .c{x:1}", none)).toContain(`.a+${W}>.c:where(:first-child)`);
 });
 
+test("in a selector with a :has(), the last place of an element above the subject is asked so that WebKit asks it again", () => {
+  const note = ":where(:nth-last-child(n))";
+  const last = ":nth-last-child(1 of :not(:where(solid-island:empty,solid-client:empty)))";
+  // the wrapper of a toolbar, which stands above it; the toolbar itself is the subject
+  expect(shippedV2Css(".a:has(> .x) > .b:last-child{x:1}", none)).toContain(
+    `.a:has(>.x,>${W}>.x)>.b${last}:where(:not(${W}>*),${W}${note}${last}>*)`,
+  );
+  // an element above the subject, also in a `:not()`
+  const among = ":nth-last-child(1 of :is(.b):not(:where(solid-island:empty,solid-client:empty)))";
+  expect(shippedV2Css(".b:not(:nth-last-child(1 of .b)):has(.x) > .c{x:1}", none)).toStartWith(`.b:not(${note}${among}:where(`);
+  // no `:has()`, no last place, or a place asked inside `:has()`: as the model writes it
+  for (const css of [".a > .b:last-child > .c{x:1}", ".a:has(> .x) > .b:first-child > .c{x:1}", ".a:has(.b:last-child) > .c{x:1}"])
+    expect(shippedV2Css(css, none)).not.toContain(note);
+});
+
 /** The weight of a selector as one number: ids, classes and tags. */
 const weight = (node: Node): number => {
   if (node.type === "id") return 1_000_000;

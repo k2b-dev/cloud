@@ -40,7 +40,8 @@ export const replyBoxDelivery = (messages: readonly Pick<MailWorkspaceMessage, "
 /**
  * The box's local text per conversation, in the signed-in person's Mail storage (cleared when they sign out):
  * `note` is unsaved note text (never in the draft), `pending` what was typed while another send held the reply place,
- * and `meanwhile` those texts after Undo brought the earlier reply back (a JSON list, newest first).
+ * and `meanwhile` those texts after Undo brought the earlier reply back, and the first words of a reply that a draft
+ * replaced (a JSON list, newest first). The first words themselves stand only in their open field.
  */
 export type MailReplyBoxPart = "note" | "pending" | "meanwhile";
 export const mailReplyBoxKey = (mailboxId: string, conversationId: string, part: MailReplyBoxPart): string =>

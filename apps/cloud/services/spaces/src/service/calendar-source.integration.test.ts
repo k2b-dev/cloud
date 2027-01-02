@@ -222,7 +222,6 @@ suite("Spaces Cloud calendar source", () => {
       if (!account.ok) throw new Error(account.error.message);
       accountId = account.data.id;
       await grant(own.id, { accountId });
-      await grant(foreign.id, { accountId });
       const boundToken = await serviceAccountCredentials.createApiToken({
         serviceAccountId: accountId,
         name: "Calendar bound test",
@@ -248,17 +247,20 @@ suite("Spaces Cloud calendar source", () => {
       expect(boundEvents.ok).toBe(true);
       if (!boundEvents.ok) throw new Error(boundEvents.error.message);
       expect(boundEvents.data.data.items.every((entry) => entry.calendarId === own.short_id)).toBe(true);
-      const refused = await spacesCapabilities.queries["calendar.events"].run(input, {
-        ...bound,
-        actor: {
-          ...bound.actor,
-          kind: "service_account",
-          serviceAccount: { ...account.data, appId: "other" },
-          delegatedUser: null,
-          scopes: ["read"],
-        },
-      });
+      const refused = await spacesCapabilities.queries["calendar.events"].run(
+        input,
+        withAuthority({
+          ...bound,
+          actor: { kind: "service_account", serviceAccount: account.data, delegatedUser: null, scopes: ["files:read"] },
+        }),
+      );
       expect(refused.ok).toBe(false);
+      // The account of a Space reads every calendar that is shared with it.
+      await grant(foreign.id, { accountId });
+      const listedShared = await spacesCapabilities.queries["calendar.list"].run({}, bound);
+      expect(listedShared.ok && listedShared.data.data.items.map((entry) => entry.id).toSorted()).toEqual(
+        [own.short_id, foreign.short_id].toSorted(),
+      );
       const loadedUser = await accounts.users.get({ id: reader!.id });
       if (!loadedUser) throw new Error("Missing reader");
       const userContext: CapabilityExecutionContext = withAuthority({

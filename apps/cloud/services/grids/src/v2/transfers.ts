@@ -1,21 +1,21 @@
 import { sql } from "@k2b/cloud";
 import {
   type AccessSubject,
+  canBecomeFirstManager,
   createAccess,
   getEffectivePermissions,
   hasPermission,
   lockAccessMutationAuthority,
   type Principal,
-  userFromActor,
 } from "@k2b/cloud/server";
-import { audit } from "@k2b/cloud/services";
+import { audit, serviceAccounts } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { app } from "../config";
 import { unwrap } from "../engine/rsql-store";
-import { type BaseCaller, basePrincipalCondition, boundToOneBase, requireBase, scopeCap, V2_BASE_RESOURCE } from "./access";
-import { actorIdOf } from "./people";
+import { type BaseCaller, basePrincipalCondition, requireBase, scopeCap } from "./access";
+import { actorIdOf, personIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS } from "./platform-store";
 import {
   exportFileName,
@@ -60,6 +60,7 @@ export type TransferRow = {
   updated_at: Date;
   expires_at: Date;
 };
+const cannotImport = () => fail(err.forbidden("This account cannot import a new base."));
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ownerOf = ({ accessSubject: subject }: BaseCaller) =>
   subject.type === "user" ? `account:${subject.userId}` : `service_account:${subject.serviceAccountId}`;
@@ -98,12 +99,15 @@ export async function expireTransfers(ids: string[], statuses: TransferRow["stat
     )})`;
 }
 
-/** Only the requesting principal sees a transfer, and exporting requires its current Read grant too. */
+/**
+ * Only the requesting principal sees a transfer, and exporting requires its current Read grant too. An import becomes a
+ * new base, so it exists only for somebody who may create one.
+ */
 export async function authorizedTransfer(id: string, caller: BaseCaller, db: SQL = sql): Promise<Result<TransferRow>> {
   if (!hasPermission(scopeCap(caller.actor), "read")) return fail(err.notFound("Transfer"));
   const row = await loadTransfer(id, db);
   if (!row || row.owner !== ownerOf(caller)) return fail(err.notFound("Transfer"));
-  if (row.kind === "import" && boundToOneBase(caller.actor)) return fail(err.notFound("Transfer"));
+  if (row.kind === "import" && !canBecomeFirstManager(caller.actor)) return fail(err.notFound("Transfer"));
   if (row.source_base_id) {
     const access = await requireBase(row.source_base_id, caller, "read", db);
     if (!access?.id) return fail(err.notFound("Transfer"));
@@ -120,25 +124,11 @@ export async function getTransfer(id: string, caller: BaseCaller): Promise<Resul
 /** One bounded page of the caller's own jobs; revoked source access also hides its export. */
 export async function listTransfers(caller: BaseCaller): Promise<Result<Transfer[]>> {
   if (!hasPermission(scopeCap(caller.actor), "read")) return ok([]);
-  if (caller.actor.kind === "service_account" && caller.actor.serviceAccount.kind === "resource_bound") {
-    const account = caller.actor.serviceAccount;
-    if (
-      account.appId !== V2_BASE_RESOURCE.appId ||
-      account.resourceType !== V2_BASE_RESOURCE.resourceType ||
-      !uuid.test(account.resourceId ?? "")
-    )
-      return ok([]);
-  }
-  const bound =
-    caller.actor.kind === "service_account" && caller.actor.serviceAccount.kind === "resource_bound"
-      ? caller.actor.serviceAccount.resourceId
-      : null;
-  const mayRead = hasPermission(scopeCap(caller.actor), "read");
   const rows = await sql<TransferRow[]>`SELECT * FROM grids.transfers
-    WHERE owner=${ownerOf(caller)} AND (source_base_id IS NULL AND ${bound}::uuid IS NULL OR (${mayRead} AND (${bound}::uuid IS NULL OR source_base_id=${bound}::uuid) AND EXISTS(
+    WHERE owner=${ownerOf(caller)} AND (source_base_id IS NULL AND ${canBecomeFirstManager(caller.actor)} OR EXISTS(
       SELECT 1 FROM grids.base_access ba JOIN grids.bases b ON b.id=ba.base_id AND b.deleted_at IS NULL JOIN auth.access a ON a.id=ba.access_id
       WHERE ba.base_id=source_base_id AND ${basePrincipalCondition(caller.accessSubject)} AND a.permission IN ('read','write','admin')
-    ))) ORDER BY created_at DESC,id DESC LIMIT 100`;
+    )) ORDER BY created_at DESC,id DESC LIMIT 100`;
   return ok(rows.map(transferView));
 }
 
@@ -149,7 +139,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
   input = parsed.data;
   if (!hasPermission(scopeCap(caller.actor), input.kind === "import" ? "write" : "read"))
     return fail(err.forbidden("The credential cannot start this transfer."));
-  if (input.kind === "import" && boundToOneBase(caller.actor)) return fail(err.forbidden("A resource-bound key cannot import a new base."));
+  if (input.kind === "import" && !canBecomeFirstManager(caller.actor)) return cannotImport();
   const bytes = Number(await app.settings.get("grids.base_bytes"));
   if (input.kind === "import" && input.bytes > bytes)
     return fail({ code: "TOO_LARGE", message: "The file exceeds the base storage budget.", status: 413 });
@@ -233,7 +223,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
     const name = input.kind === "import" ? input.name : source!.name;
     const [row] = await tx<TransferRow[]>`INSERT INTO grids.transfers
       (owner,subject,actor_id,actor_user_id,request_key,kind,source_base_id,target_base_id,name,file_name,max_bytes,expected_bytes,reserved_bytes,status,stage,expires_at)
-      VALUES(${ownerOf(caller)},${JSON.stringify(caller.accessSubject)}::text::jsonb,${actorIdOf(caller.actor)},${userFromActor(caller.actor)?.id ?? null}::uuid,
+      VALUES(${ownerOf(caller)},${JSON.stringify(caller.accessSubject)}::text::jsonb,${actorIdOf(caller.actor)},${personIdOf(caller) ?? null}::uuid,
         ${input.key}::uuid,${input.kind},${access?.id ?? null}::uuid,
         ${input.kind === "import" ? crypto.randomUUID() : null}::uuid,${name},${input.kind === "import" ? input.fileName : exportFileName(name, source!.created_at)},
         ${maxBytes},${input.kind === "import" ? input.bytes : null},${reservation},${input.kind === "import" ? "uploading" : "queued"},${input.kind === "import" ? "upload" : "snapshot"},
@@ -282,11 +272,16 @@ export async function uploadTransferChunk(id: string, part: number, body: Uint8A
   });
 }
 
+/**
+ * Whoever finishes the upload stands behind the import from here on: a person can finish what a program of theirs began,
+ * also after the account of the program is gone. The row keeps who began it.
+ */
 export async function finishTransferUpload(id: string, caller: BaseCaller): Promise<Result<Transfer>> {
   if (!hasPermission(scopeCap(caller.actor), "write")) return fail(err.forbidden("Import needs a credential that may write."));
   const authorized = await authorizedTransfer(id, caller);
   if (!authorized.ok) return authorized;
-  const [row] = await sql<TransferRow[]>`UPDATE grids.transfers SET status='queued',stage='validate',updated_at=now()
+  const [row] = await sql<TransferRow[]>`UPDATE grids.transfers SET status='queued',stage='validate',
+      subject=${JSON.stringify(caller.accessSubject)}::text::jsonb,updated_at=now()
     WHERE id=${id}::uuid AND status='uploading' AND kind='import' AND bytes=expected_bytes AND expires_at>now() RETURNING *`;
   if (row) return ok(transferView(row));
   const current = await authorizedTransfer(id, caller);
@@ -334,6 +329,7 @@ export async function retryTransfer(id: string, caller: BaseCaller): Promise<Res
       });
     const [row] = await tx<TransferRow[]>`UPDATE grids.transfers
       SET status=CASE WHEN kind='import' AND bytes<>expected_bytes THEN 'uploading' ELSE 'queued' END,
+        subject=${JSON.stringify(caller.accessSubject)}::text::jsonb,
         reserved_bytes=${reservation},attempt=attempt+1,recoveries=0,error=NULL,run_token=NULL,dispatched_at=NULL,queue_failed_at=NULL,checks='[]',updated_at=now()
       WHERE id=${id}::uuid AND status IN ('failed','cancelled') AND expires_at>now() RETURNING *`;
     return row ? ok(transferView(row)) : fail(err.conflict("This transfer cannot be retried. Start a new transfer if its file expired."));
@@ -405,6 +401,13 @@ export const transferReadPermission = async (row: TransferRow, db: SQL = sql) =>
     )
   )[0] ?? "none";
 
+/** The account behind a stored import may still create a base. A person always may. */
+const mayPublishImport = async (subject: AccessSubject, db: SQL) => {
+  if (subject.type === "user") return true;
+  const serviceAccount = await serviceAccounts.get({ id: subject.serviceAccountId }, db);
+  return serviceAccount !== null && canBecomeFirstManager({ kind: "service_account", serviceAccount });
+};
+
 /** Import promotion is one Postgres transaction: grant, directory row, audit and ready status appear together. */
 export async function publishImportedBase(row: TransferRow, token: string): Promise<void> {
   await sql.begin(async (tx) => {
@@ -412,7 +415,8 @@ export async function publishImportedBase(row: TransferRow, token: string): Prom
     // GC's grace also covers that statement, idle time before COMMIT, and COMMIT itself.
     await tx.unsafe(`SET LOCAL statement_timeout = '${IMPORT_PUBLISH_MS}ms'`);
     await tx.unsafe(`SET LOCAL idle_in_transaction_session_timeout = '${IMPORT_PUBLISH_MS}ms'`);
-    if (!(await lockAccessMutationAuthority({ subject: row.subject }, tx))) throw new Error("import_authority_revoked");
+    if (!(await lockAccessMutationAuthority({ subject: row.subject }, tx)) || !(await mayPublishImport(row.subject, tx)))
+      throw new Error("import_authority_revoked");
     const [current] = await tx<TransferRow[]>`SELECT * FROM grids.transfers WHERE id=${row.id}::uuid AND expires_at > now() FOR UPDATE`;
     if (!current || current.status !== "running" || current.run_token !== token) throw new Error("transfer_stopped");
     const principal: Principal =

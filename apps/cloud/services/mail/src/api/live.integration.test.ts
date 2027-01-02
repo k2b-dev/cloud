@@ -193,18 +193,23 @@ suite("Mail live channel", () => {
     expect(await mailLiveChannels.mailbox.keys({ mailbox: "Zz9999" }, reader)).toBeNull();
   });
 
-  test("API keys read on the socket what their binding and scopes let them read on the API", async () => {
+  test("API keys read on the socket what their grants and scopes let them read on the API", async () => {
     const own = await mailbox("Live bound");
     const other = await mailbox("Live other");
-    // A mailbox key reads its own mailbox and nothing else, even with a grant on another.
+    // Only grants decide, also for the account of a mailbox: it reads where it has one, and nowhere else.
     const bound = await keyFor(["read"], own.id);
     await grant(own.id, { service_account_id: bound.id });
-    await grant(other.id, { service_account_id: bound.id });
     expect((await api.request(`/mailboxes/${own.shortId}`, { headers: bound.headers })).status).toBe(200);
     expect((await api.request(`/mailboxes/${other.shortId}`, { headers: bound.headers })).status).not.toBe(200);
     expect(await firstAnswer(bound.headers, { mailbox: own.shortId })).toMatchObject({ t: "ready" });
     expect(await firstAnswer(bound.headers, { mailbox: other.shortId })).toEqual(notFound);
     expect(await firstAnswer(bound.headers, { mailbox: "Zz9999" })).toEqual(notFound);
+    const elsewhere = await keyFor(["read"], own.id);
+    await grant(other.id, { service_account_id: elsewhere.id });
+    expect((await api.request(`/mailboxes/${own.shortId}`, { headers: elsewhere.headers })).status).not.toBe(200);
+    expect((await api.request(`/mailboxes/${other.shortId}`, { headers: elsewhere.headers })).status).toBe(200);
+    expect(await firstAnswer(elsewhere.headers, { mailbox: own.shortId })).toEqual(notFound);
+    expect(await firstAnswer(elsewhere.headers, { mailbox: other.shortId })).toMatchObject({ t: "ready" });
 
     // A standalone account with a grant: only its key with the read scope may read.
     const reader = await keyFor(["read"]);

@@ -98,6 +98,8 @@ const spies = [
 const pages = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
 pages.use("*", async (c, next) => {
   c.set("actor", { kind: "user", user: member });
+  c.set("accessSubject", { type: "user", userId: member.id });
+  c.set("credentialKind", "session");
   c.set("user", member);
   c.set("runtime", { apps });
   await next();

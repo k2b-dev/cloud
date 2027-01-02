@@ -84,6 +84,16 @@ export const draftProviderFingerprint = (content: DraftProviderContent): string 
 
 export const draftProviderMessageId = (snapshotId: string): string => `<cloud-draft-${snapshotId}@cloud.invalid>`;
 
+/** The HTML part of a Markdown draft's copy. A body that cannot be read as Markdown goes with its text part alone. */
+const draftHtml = (content: DraftProviderContent): string | undefined => {
+  if (content.format !== "markdown") return undefined;
+  try {
+    return mailMarkdownHtml(content.body);
+  } catch {
+    return undefined;
+  }
+};
+
 export const buildDraftProviderMimeStream = (params: {
   snapshotId: string;
   draftId: string;
@@ -93,7 +103,6 @@ export const buildDraftProviderMimeStream = (params: {
   date: Date;
   openAttachment: (blobId: string) => Readable;
 }): Readable => {
-  const html = params.content.format === "markdown" ? mailMarkdownHtml(params.content.body) : undefined;
   const composer = new MailComposer({
     from: formatAddress(params.content.from),
     replyTo: params.content.replyTo ?? undefined,
@@ -105,7 +114,7 @@ export const buildDraftProviderMimeStream = (params: {
     // Adding it here keeps Cloud's own copy identical on the way back, also for a body that ends in a line
     // break; otherwise the sync took the copy for an outside edit and raised the revision under the composer.
     text: `${params.content.body}\n`,
-    html,
+    html: draftHtml(params.content),
     messageId: params.messageId,
     date: params.date,
     inReplyTo: params.content.inReplyTo ?? undefined,

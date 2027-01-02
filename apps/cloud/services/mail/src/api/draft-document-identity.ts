@@ -1,4 +1,4 @@
-import { getLocale, type RequestActor } from "@k2b/cloud/server";
+import { type AccessSubject, getLocale } from "@k2b/cloud/server";
 import { i18n } from "@k2b/stdlib";
 import type { Context, MiddlewareHandler } from "hono";
 import { DRAFT_DOCUMENT_EXPECTED_USER_QUERY } from "../draft-document-contracts";
@@ -12,14 +12,17 @@ const messages = i18n.define({
   },
 });
 
-/** Compare the request's authenticated actor, never a separate whoami or the access subject. */
+/**
+ * Compare the person of this very request, never a separate whoami: the one in the browser, or the one whose rights a program
+ * uses. An account with rights of its own is no person.
+ */
 export const draftDocumentAccountMatches = (
-  actor: RequestActor | undefined,
+  subject: AccessSubject | undefined,
   session: boolean,
   expected: readonly string[] | undefined,
 ): boolean => {
   if (!expected) return !session;
-  return expected.length === 1 && Boolean(expected[0]) && actor?.kind === "user" && actor.user.id === expected[0];
+  return expected.length === 1 && Boolean(expected[0]) && subject?.type === "user" && subject.userId === expected[0];
 };
 
 /** Also called by the socket handler when mounted independently. */
@@ -27,7 +30,11 @@ export const draftDocumentAccountRejection = (c: Context<MailApiContext>): Respo
   // A successful authorization from another cookie must never be reused from an HTTP cache.
   c.header("Cache-Control", "no-store");
   if (
-    !draftDocumentAccountMatches(c.get("actor"), c.get("credentialKind") === "session", c.req.queries(DRAFT_DOCUMENT_EXPECTED_USER_QUERY))
+    !draftDocumentAccountMatches(
+      c.get("accessSubject"),
+      c.get("credentialKind") === "session",
+      c.req.queries(DRAFT_DOCUMENT_EXPECTED_USER_QUERY),
+    )
   ) {
     return c.json({ code: "DRAFT_ACCOUNT_MISMATCH", message: messages.resolve([getLocale(c)]).t.mismatch }, 403);
   }

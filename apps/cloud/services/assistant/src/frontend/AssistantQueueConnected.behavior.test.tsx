@@ -168,6 +168,14 @@ test("Edit moves one's own entry back into the draft in one step, without a ques
   expect(calls).toEqual(["take back:chat01:q1", "reload"]);
 });
 
+test("Edit takes back what a program wrote when that program may not go on", async () => {
+  const { button, calls, setEntries } = mount();
+  setEntries([{ ...own, ...automation, id: own.id, state: "failed", error: "sender_key_ended" }]);
+  button("q1", "Bearbeiten").click();
+  await flush();
+  expect(calls).toEqual(["take back:chat01:q1", "reload"]);
+});
+
 test("Edit leaves the entry in the queue when the text in the field could not be saved first", async () => {
   const { button, calls, busy } = mount({ takeBack: async () => null });
   button("q1", "Bearbeiten").click();
@@ -176,14 +184,14 @@ test("Edit leaves the entry in the queue when the text in the field could not be
   expect(busy()).toBe(false);
 });
 
-test("Edit names the files that no longer exist", async () => {
+test("Edit names the files that were changed or deleted", async () => {
   const { button, calls } = mount({ takeBack: async () => ({ missingFiles: ["angebot.pdf", "foto.png"] }) });
   button("q1", "Bearbeiten").click();
   await flush();
   expect(calls).toEqual([
     "take back:chat01:q1",
     "reload",
-    "fail:Der Text steht wieder im Feld, aber ohne Dateien, die es nicht mehr gibt: angebot.pdf, foto.png",
+    "fail:Der Text steht wieder im Feld, aber ohne Dateien, die geändert oder gelöscht wurden: angebot.pdf, foto.png",
   ]);
 });
 

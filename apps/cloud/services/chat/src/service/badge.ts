@@ -1,13 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { z } from "zod";
-import {
-  type ChatContext,
-  conversationPermission,
-  discoveryAllowed,
-  discoveryGroupCondition,
-  principalCondition,
-  subjectPrincipal,
-} from "./access";
+import { type ChatContext, capPermission, discoveryAllowed, discoveryGroupCondition, principalCondition, subjectPrincipal } from "./access";
 import { FOR_YOU_COUNT_CAP } from "./contracts";
 import { forYouUnread } from "./for-you";
 import { effectiveNotificationLevelSql } from "./notification-levels";
@@ -55,7 +48,7 @@ export const badgeCount = async (context: ChatContext, db: typeof sql = sql, rea
       if (row.kind === "chat") all++;
       else {
         const resource = await readResource(context, { type: row.resource_type, id: row.resource_id });
-        if (conversationPermission(row.short_id, resource?.permission ?? "none", context.actor) === "none") continue;
+        if (capPermission(resource?.permission ?? "none", context.actor) === "none") continue;
         const visible = await visibleThreadIdPage(db, context, row.id);
         if ((await readProjection(db, context, row.id, visible.ids)).unread > 0) all++;
       }

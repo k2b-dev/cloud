@@ -8,7 +8,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { ok } from "@k2b/stdlib";
 import { v2Paths } from "../frontend/v2/paths";
-import { type BaseCaller, basePrincipalCondition, scopeCap, V2_BASE_RESOURCE } from "./access";
+import { type BaseCaller, basePrincipalCondition, scopeCap } from "./access";
 
 const REF_TYPE = "grids.base";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -16,20 +16,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * Readable bases whose name contains the query, most recently changed first: Cloud's global search finds bases
  * through it, and describes the bases a person searched for before (`refs`). Refs of other types, such as bases of
- * the old Grids, are left out like gone bases. A resource-bound key finds only its own base.
+ * the old Grids, are left out like gone bases.
  */
 export const searchBases = async (
   caller: Pick<BaseCaller, "actor" | "accessSubject">,
   input: UniversalSearchInput,
 ): Promise<CloudResourceView[]> => {
   if (scopeCap(caller.actor) === "none") return [];
-  let ids = input.refs ? input.refs.filter((ref) => ref.type === REF_TYPE && UUID.test(ref.id)).map((ref) => ref.id) : null;
-  const account = caller.actor.kind === "service_account" ? caller.actor.serviceAccount : null;
-  if (account?.kind === "resource_bound") {
-    const own =
-      account.appId === V2_BASE_RESOURCE.appId && account.resourceType === V2_BASE_RESOURCE.resourceType ? account.resourceId : null;
-    ids = own && (!ids || ids.includes(own)) ? [own] : [];
-  }
+  const ids = input.refs ? input.refs.filter((ref) => ref.type === REF_TYPE && UUID.test(ref.id)).map((ref) => ref.id) : null;
   if (ids?.length === 0) return [];
   const query = ids ? "" : input.query.trim();
   const rows = await sql<{ id: string; name: string; icon: string }[]>`

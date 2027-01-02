@@ -21,12 +21,13 @@ export const stopMailDraftConnections = async () => {
 export const upgradeMailDraftDocumentSocket = async (c: Context<MailApiContext>): Promise<Response> => {
   const rejection = draftDocumentAccountRejection(c);
   if (rejection) return rejection;
-  const actor = c.get("actor"),
+  const subject = c.get("accessSubject"),
     mailboxId = c.get("internalMailboxId"),
     draftId = c.get("internalDraftId"),
     publicId = c.req.param("draftId");
   const t = mailDraftDocumentMessages.resolve([getLocale(c)]).t;
-  if (actor?.kind !== "user" || c.get("credentialKind") !== "session") return c.json({ message: t.session }, 401);
+  // Programs send and read the changes over the document's other routes, with their own sign-in.
+  if (subject?.type !== "user" || c.get("credentialKind") !== "session") return c.json({ message: t.session }, 401);
   if (!mailboxId || !draftId || !publicId) return c.json({ message: t.missing }, 404);
   const credential = await auth.session.resolveToken(c);
   if (!credential) return c.json({ message: t.session }, 401);
@@ -39,7 +40,7 @@ export const upgradeMailDraftDocumentSocket = async (c: Context<MailApiContext>)
       mailboxId,
       draftId,
       publicId,
-      userId: actor.user.id,
+      userId: subject.userId,
       requestId: c.req.header("x-request-id") ?? null,
       signal: joinSignal,
       senders: new Set(),
@@ -135,7 +136,7 @@ export const upgradeMailDraftDocumentSocket = async (c: Context<MailApiContext>)
             () => {
               if (ctx) void mailDraftRoom.revalidate(ctx);
             },
-            { userId: actor.user.id, ...(proof?.kind === "session" ? { sid: proof.sid } : {}) },
+            { userId: subject.userId, ...(proof?.kind === "session" ? { sid: proof.sid } : {}) },
           );
           c.req.raw.signal.addEventListener("abort", onAbort, { once: true });
           if (c.req.raw.signal.aborted) onAbort();

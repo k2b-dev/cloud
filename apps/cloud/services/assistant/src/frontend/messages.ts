@@ -251,7 +251,7 @@ export const assistantMessages = i18n.define({
       codeVersionSuperseded: ({ version, latest }: { version: number; latest: number }) =>
         `Version ${version} was replaced by version ${latest}.`,
       codeVersionChecking: "Checking…",
-      codeVersionWaiting: "Waiting for the owner check. Cloud tries again shortly.",
+      codeVersionWaiting: "Switching on takes longer than usual. Cloud keeps trying by itself.",
       codeVersionApplying: "Switching on…",
       codeVersionUnknown: "No confirmation yet. It may still finish.",
       codeVersionCheckStatus: "Check status",
@@ -530,7 +530,7 @@ export const assistantMessages = i18n.define({
       codeVersionRuns: "Läufe",
       codeVersionSuperseded: ({ version, latest }) => `Version ${version} wurde von Version ${latest} abgelöst.`,
       codeVersionChecking: "Prüft …",
-      codeVersionWaiting: "Wartet auf die Prüfung des Besitzers. Cloud versucht es gleich noch einmal.",
+      codeVersionWaiting: "Das Einschalten dauert länger als sonst. Cloud versucht es von selbst weiter.",
       codeVersionApplying: "Schaltet ein …",
       codeVersionUnknown: "Noch keine Bestätigung. Es kann noch fertig werden.",
       codeVersionCheckStatus: "Status prüfen",

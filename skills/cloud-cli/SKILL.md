@@ -64,6 +64,9 @@ Use this skill for installed commands. Use `cloud-dev` to implement a module. Ea
 - Check whether `access` manages application admission or grants on a resource. Fixed application rules have no editable list.
 - Where the module exposes application access, use `access list` without a resource argument. Listing and changing grants require management rights. `access search-principals QUERY` uses the caller's directory access and returns only visible principals.
 - `access grant` and `access set` take `--permission use` or `--permission manage`. For revocation use `access revoke --access-id ID --yes` after checking the entry.
+- `--service-account NAME_OR_ID` on `access grant` and `access set` finds the caller's own service accounts too. Only the person who owns an account can add it, only where access was shared with them so that they manage it, and it never gets the right to manage. Everybody else gets one refusal that does not say whether the account exists. An account that acts with all rights of its person gets no entry.
+- `access list` shows the owner of such an account (`serviceAccountOwnerName` in JSON). `(paused)`, or `atRest: true` in JSON, means that the entry gives nothing now, because the owner no longer manages access there. If the owner manages it another way now, `access set --access-id ID` by the owner makes the entry count again; for somebody else it changes only the level.
+- `access list` leaves out service accounts that belong to an object or an app and says how many. They can have access too, also from another object. `--include-service-accounts` shows them; JSON always has all.
 
 ## 9. Installed modules
 

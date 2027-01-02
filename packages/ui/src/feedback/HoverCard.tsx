@@ -14,6 +14,7 @@ import {
 import { placeAtAnchor, SHEET_QUERY } from "../internal/anchor-placement";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { standAbovePopover } from "../internal/open-layers";
+import { hasPopovers, hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { createScrollFade } from "../layout/scroll-fade";
 import { AnchorContext } from "./Tooltip";
 
@@ -177,8 +178,8 @@ function useHoverCard(
     setSheet(asSheet);
     // Without the popover API, as in test DOMs, the card stays in the flow instead of the top layer.
     try {
-      if (typeof surface.showPopover === "function") {
-        surface.showPopover();
+      if (hasPopovers(surface)) {
+        showPopover(surface);
         standAbovePopover(surface);
       }
     } catch {
@@ -213,7 +214,7 @@ function useHoverCard(
     if (restore && interactive() && trigger?.isConnected && (!focusedNow || focusedNow === document.body || surface?.contains(focusedNow)))
       returnFocus(trigger, ring);
     try {
-      if (surface?.matches(":popover-open")) surface.hidePopover();
+      if (surface?.matches(POPOVER_OPEN)) hidePopover(surface);
     } catch {
       // The card may already be disconnected during cleanup.
     }

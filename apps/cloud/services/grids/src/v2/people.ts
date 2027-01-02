@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { codeAccountPresenter, type RequestActor } from "@k2b/cloud/server";
+import { type AccessSubject, codeAccountPresenter, type RequestActor, resolveHistoryActors } from "@k2b/cloud/server";
 import { serviceAccounts } from "@k2b/cloud/services";
 import type { SQL } from "bun";
 
@@ -22,9 +22,19 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const actorIdOf = (actor: RequestActor) =>
   actor.kind === "user" ? `account:${actor.user.id}` : `service_account:${actor.serviceAccount.id}`;
 
+/** The person whose rights apply, for an audit entry. The acting account is stored with it by the platform. */
+export const personIdOf = ({ accessSubject }: { accessSubject: AccessSubject }) =>
+  accessSubject.type === "user" ? accessSubject.userId : undefined;
+
 const storedActor = (actor: RequestActor) => {
   const [prefix = "", id = ""] = actorIdOf(actor).split(":");
   return { kind: prefix === "account" ? "user" : prefix, id };
+};
+
+/** The acting service account, as the audit entries of Grids name it. */
+export const accountInAudit = (actor: RequestActor) => {
+  const { kind, id } = storedActor(actor);
+  return kind === "service_account" ? { serviceAccountId: id } : {};
 };
 
 /** Every identity whose things this actor may treat as its own: a person and the programs with all their rights share them. */
@@ -91,6 +101,15 @@ export async function resolvePeople(ids: Iterable<string>, rows: PersonRow[]): P
       kind: row.kind === "user" || row.kind === "group" || row.kind === "code" ? row.kind : "service_account",
       ...(row.avatar_hash ? { avatarHash: row.avatar_hash } : {}),
     });
+  // A deleted service account keeps its name.
+  const gone = [...new Set(ids)].filter((id) => !found.has(id) && id.startsWith("service_account:") && UUID.test(id.slice(16)));
+  const kept = gone.length
+    ? await resolveHistoryActors(gone.map((id) => ({ account: { kind: "service_account" as const, id: id.slice(16) } })))
+    : [];
+  for (const [n, id] of gone.entries()) {
+    const name = kept[n]?.account?.name;
+    if (name) found.set(id, { id, name, kind: "service_account" });
+  }
   // Someone Cloud no longer knows keeps their id; the screens word them as deleted.
   for (const id of ids)
     if (!found.has(id))

@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import type { AiSkill } from "@k2b/cloud/ai";
+import type { AiSkill, AiSkillAccess } from "@k2b/cloud/ai";
 import { createRoot } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
@@ -120,6 +120,64 @@ test("a stored Skill's editor shows the server's read at once, with no read of i
   await Bun.sleep(50);
   expect(getSkill).not.toHaveBeenCalled();
   expect(h.text()).toContain("Manage access");
+});
+
+test("the list of who has access marks a paused entry instead of naming a level it does not give", () => {
+  const entry = (id: string, displayName: string) => ({
+    id,
+    shortId: id,
+    principal: { type: "service_account" as const, serviceAccountId: `00000000-0000-4000-8000-0000000000${id}` },
+    permission: "write" as const,
+    displayName,
+    createdAt: new Date(0).toISOString(),
+  });
+  const access = [entry("01", "Month end"), { ...entry("02", "Night run"), atRest: true as const }];
+  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access }, onSaved: () => {}, onDeleted: () => {} });
+  const list = h.root.querySelector('[role="list"][aria-label="Access"]')!;
+  const row = (name: string) =>
+    [...list.querySelectorAll('[data-k2-part="Row"]')].find((item) => item.textContent?.includes(name))?.textContent;
+  expect(row("Month end")).toContain("Can edit");
+  expect(row("Night run")).toContain("Paused: this entry gives no access now.");
+  expect(row("Night run")).not.toContain("Can edit");
+});
+
+test("who has access to a Skill is one row each with what it is and its level, and showing them reads nothing", async () => {
+  const entry = (id: string, principal: AiSkillAccess["principal"], permission: AiSkillAccess["permission"], displayName?: string) => ({
+    id,
+    shortId: id,
+    principal,
+    permission,
+    displayName,
+    createdAt: new Date(0).toISOString(),
+  });
+  const access: AiSkillAccess[] = [
+    entry("a1", { type: "user", userId: "u1" }, "admin", "Ella Bender"),
+    entry("a2", { type: "group", groupId: "g1" }, "write", "Workshop"),
+    { ...entry("a3", { type: "service_account", serviceAccountId: "s1" }, "write", "Offer agent"), serviceAccountKind: "agent" },
+    entry("a4", { type: "authenticated" }, "read"),
+  ];
+  const reads = [spyOn(assistantApi, "getSkill"), spyOn(assistantApi, "listSkillAccess")];
+  cleanups.push(() => {
+    for (const spy of reads) spy.mockRestore();
+  });
+  const h = mount({
+    skillId: "SkL123",
+    seed: { skill: stored(), access },
+    onSaved: () => {},
+    onDeleted: () => {},
+  });
+  const list = h.root.querySelector('[role="list"][aria-label="Access"]')!;
+  const rows = [...list.querySelectorAll('[data-k2-part="Row"]')].map((row) =>
+    [...row.querySelectorAll(".k2-row-title, .k2-row-l2, .k2-row-end")].map((part) => part.textContent?.trim()),
+  );
+  expect(rows).toEqual([
+    ["Ella Bender", "Person", "Can manage"],
+    ["Workshop", "Group", "Can edit"],
+    ["Offer agent", "Service account", "Can edit"],
+    ["All signed-in people", "Can view"],
+  ]);
+  await Bun.sleep(50);
+  for (const spy of reads) expect(spy).not.toHaveBeenCalled();
 });
 
 test("a Skill the person only reads shows its text and one switch that applies at once", async () => {

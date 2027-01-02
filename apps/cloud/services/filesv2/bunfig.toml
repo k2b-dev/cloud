@@ -1,0 +1,2 @@
+[test]
+preload = ["../../../../scripts/fixtures/test-infra.ts", "./test/solid-ssr-preload.ts"]

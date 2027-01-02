@@ -4,7 +4,6 @@ import {
   GrantAccessSchema,
   MessageResponseSchema,
   type PermissionLevel,
-  ServiceAccountCredentialSchema,
   UpdateAccessSchema,
 } from "@k2b/cloud/contracts";
 import {
@@ -23,7 +22,7 @@ import {
   respondMessage,
   v,
 } from "@k2b/cloud/server";
-import { coreSettings, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
+import { coreSettings } from "@k2b/cloud/services";
 import { ImageMetadataError } from "@k2b/cloud/services/image-metadata";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -66,7 +65,7 @@ import {
 import { venueMessages } from "../messages";
 import { resolveVenuePermissions } from "../permissions";
 import { venueService } from "../service";
-import { listVenueApiKeys, loadVenueSettingsContext } from "../service/settings-context";
+import { loadVenueSettingsContext } from "../service/settings-context";
 import { notifyShiftCancelled } from "../shift-notices";
 
 const MENU_IMAGE_DESCRIPTION = `A menu item's \`image\` is a WebP, PNG, JPEG, or GIF data URL of at most ${MAX_MENU_IMAGE_BYTES} bytes, which the save stores as a public file and replaces with the file's permanent address, or such an address of this venue. Anyone with that address can see the image. An item saved again unchanged keeps an image address it already had; an item the save adds or changes with any other web address, and any other image value, answers 422 with code \`${MENU_IMAGE_INVALID}\`. A new image without a configured object store answers 503 with code \`storage_not_configured\` and stores nothing.`;
@@ -75,7 +74,6 @@ const STORAGE_MISSING_DESCRIPTION =
 
 const VenueIdParamSchema = z.object({ id: VenueResourceIdSchema });
 const AccessParamSchema = z.object({ id: VenueResourceIdSchema, accessId: z.string().uuid() });
-const ApiKeyParamSchema = z.object({ id: VenueResourceIdSchema, credentialId: z.string().uuid() });
 const ResourceParamSchema = z.object({ id: VenueResourceIdSchema, resourceId: VenueResourceIdSchema });
 const TemplateParamSchema = z.object({ id: VenueResourceIdSchema, templateId: VenueResourceIdSchema });
 const AssignmentParamSchema = z.object({ id: VenueResourceIdSchema, assignmentId: VenueResourceIdSchema });
@@ -83,18 +81,6 @@ const PublicVenueParamSchema = z.object({ id: VenueResourceIdSchema });
 const TokenParamSchema = z.object({ token: z.string().min(16).max(128) });
 const VenueTemplateParamSchema = z.object({ templateId: z.string().min(1).max(80) });
 const TemplateWeeksInputSchema = TemplateSignupInputSchema.extend({ weeks: z.number().int().min(1).max(12).default(4) });
-const VenueApiKeySchema = ServiceAccountCredentialSchema.extend({
-  permission: z.enum(["none", "read", "write", "admin"]),
-});
-const CreateVenueApiKeySchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  expiresAt: z.string().datetime().nullable().optional(),
-  permission: z.enum(["read", "write", "admin"]).default("read"),
-});
-const CreateVenueApiKeyResponseSchema = z.object({
-  credential: VenueApiKeySchema,
-  token: z.string(),
-});
 const VenueSettingsContextSchema = VenueDashboardSchema.pick({
   venue: true,
   openingRules: true,
@@ -102,23 +88,12 @@ const VenueSettingsContextSchema = VenueDashboardSchema.pick({
   templates: true,
 }).extend({
   accessEntries: z.array(AccessEntrySchema),
-  apiKeys: z.array(VenueApiKeySchema),
 });
 
-type UserBackedActor = AuthContext["Variables"]["user"];
-
-const VENUE_APP_ID = "venue";
-const VENUE_RESOURCE_TYPE = "venue";
-
-const getUserBackedActor = (c: Context<AuthContext>): UserBackedActor | null => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
-};
-
-const requireUserBackedActor = (c: Context<AuthContext>) => {
-  const user = getUserBackedActor(c);
-  if (!user) return fail(err.forbidden("Venues require a user-backed actor for this action"));
-  return ok(user);
+/** Shifts, the own calendar and a new venue belong to a person. A service account with rights of its own has none. */
+const requirePerson = (c: Context<AuthContext>) => {
+  const { person } = auth.getCaller(c);
+  return person ? ok(person) : fail(err.forbidden("Venues require a user-backed actor for this action"));
 };
 
 const getVenueAccessSubject = (c: Context<AuthContext>) => venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
@@ -161,8 +136,8 @@ const CalendarLinkSchema = z.object({ href: z.string() });
 
 const calendarRoutes = new Hono<AuthContext>()
   .get("/my", auth.requireRole("authenticated"), async (c) => {
-    if (!hasCredentialScope(auth.getAuthority(c), VENUE_APP_ID, "write", "admin")) return respond(c, fail(err.forbidden("Access denied")));
-    const user = requireUserBackedActor(c);
+    if (!hasCredentialScope(auth.getAuthority(c), "venue", "write", "admin")) return respond(c, fail(err.forbidden("Access denied")));
+    const user = requirePerson(c);
     if (!user.ok) return respond(c, user);
     return respond(c, ok({ href: await venueService.ical.url(await venueService.ical.getOrCreateToken(user.data.id)) }));
   })
@@ -179,7 +154,7 @@ const calendarRoutes = new Hono<AuthContext>()
     }),
     auth.requireRole("authenticated"),
     async (c) => {
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       return respond(c, ok({ href: await venueService.ical.url(await venueService.ical.renewToken(user.data.id)) }));
     },
@@ -225,7 +200,7 @@ const venueTemplateRoutes = new Hono<AuthContext>()
     v("param", VenueTemplateParamSchema),
     v("json", VenueTemplateCreateInputSchema),
     async (c) => {
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       const created = await venueService.venueTemplates.instantiate(
         c.req.valid("param").templateId,
@@ -278,6 +253,17 @@ const publicRoutes = new Hono<AuthContext>()
     },
   );
 
+/** `cld venue api-keys list` of an older `cld` prints this. With a scope that only reads, create and revoke get `403` before it. */
+const keysHaveMoved = (c: Context<AuthContext>) =>
+  respond(
+    c,
+    fail({
+      code: "API_KEYS_MOVED",
+      status: 410 as const,
+      message: `API keys of a venue are service accounts now. Run "cld plugins install service-accounts" and then "cld service-accounts ls venue.venue ${c.req.param("id")}". If you choose a profile with --profile, add it to both commands.`,
+    }),
+  );
+
 const venueRoutes = new Hono<AuthContext>()
   .use("/", middleware.noTransform())
   .use("/:id/dashboard", middleware.noTransform())
@@ -321,7 +307,7 @@ const venueRoutes = new Hono<AuthContext>()
     }),
     v("json", VenueInputSchema),
     async (c) => {
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       const created = await venueService.venues.create(c.req.valid("json"), user.data);
       return respond(
@@ -338,7 +324,7 @@ const venueRoutes = new Hono<AuthContext>()
     if (!resolved.ok) return respond(c, resolved);
     const venue = await venueService.venues.read(resolved.data);
     if (!venue.ok) return respond(c, venue);
-    const dashboard = await venueService.dashboard(venue.data, resolved.data.permissions, getUserBackedActor(c), c.req.valid("query"));
+    const dashboard = await venueService.dashboard(venue.data, resolved.data.permissions, auth.getCaller(c).person, c.req.valid("query"));
     if (!dashboard.ok) return respond(c, dashboard);
     return respond(c, ok(await venueService.publicResources.projectDashboard(dashboard.data)));
   })
@@ -493,137 +479,8 @@ const venueRoutes = new Hono<AuthContext>()
       venueService.access.revoke(venue.data.venue.id, venue.data.permissions, param.accessId, venue.data.scope, getLocale(c)),
     );
   })
-  .get(
-    "/:id/api-keys",
-    describeRoute({
-      tags: ["Venues"],
-      summary: "List venue API keys",
-      responses: {
-        200: jsonResponse(z.object({ items: z.array(VenueApiKeySchema) }), "Venue API keys"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "Venue not found"),
-      },
-    }),
-    v("param", VenueIdParamSchema),
-    async (c) => {
-      const venue = await adminVenue(c, c.req.valid("param").id);
-      if (!venue.ok) return respond(c, venue);
-      return respond(
-        c,
-        await projectResult(await listVenueApiKeys(venue.data.venue.id, venue.data.permissions), async (items) => ({ items })),
-      );
-    },
-  )
-  .post(
-    "/:id/api-keys",
-    // A resource API key outlives the phone: the mobile app cannot create one.
-    auth.rejectAppSession,
-    describeRoute({
-      tags: ["Venues"],
-      summary: "Create venue API key",
-      description: "Create a resource-bound API key for this venue. The raw token is returned once. Requires admin permission.",
-      responses: {
-        201: jsonResponse(CreateVenueApiKeyResponseSchema, "Venue API key created"),
-        400: jsonResponse(ErrorResponseSchema, "Failed to create API key"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "Venue not found"),
-      },
-    }),
-    v("param", VenueIdParamSchema),
-    v("json", CreateVenueApiKeySchema),
-    async (c) => {
-      const user = requireUserBackedActor(c);
-      if (!user.ok) return respond(c, user);
-      const venue = await adminVenue(c, c.req.valid("param").id);
-      if (!venue.ok) return respond(c, venue);
-      const data = c.req.valid("json");
-
-      return respond(
-        c,
-        async () => {
-          const serviceAccount = await serviceAccounts.createResourceBound({
-            name: `${venue.data.venue.name} API key: ${data.name}`,
-            appId: VENUE_APP_ID,
-            resourceType: VENUE_RESOURCE_TYPE,
-            resourceId: venue.data.venue.id,
-            createdBy: user.data.id,
-          });
-          if (!serviceAccount.ok) return serviceAccount;
-
-          const cleanupServiceAccount = async () => {
-            await serviceAccounts.delete({ id: serviceAccount.data.id });
-          };
-
-          const access = await venueService.access
-            .grant(
-              venue.data.venue.id,
-              venue.data.permissions,
-              { type: "service_account", serviceAccountId: serviceAccount.data.id },
-              data.permission,
-              venue.data.scope,
-            )
-            .catch(async (error: unknown) => {
-              await cleanupServiceAccount();
-              throw error;
-            });
-          if (!access.ok) {
-            await cleanupServiceAccount();
-            return access;
-          }
-
-          const created = await serviceAccountCredentials.createResourceApiToken({
-            serviceAccountId: serviceAccount.data.id,
-            actor: user.data,
-            name: data.name,
-            expiresAt: data.expiresAt ?? null,
-            scopes: [data.permission],
-          });
-          if (!created.ok) {
-            await cleanupServiceAccount();
-            return created;
-          }
-
-          return ok({
-            credential: {
-              ...created.data.credential,
-              permission: access.data.permission,
-            },
-            token: created.data.token,
-          });
-        },
-        201,
-      );
-    },
-  )
-  .delete(
-    "/:id/api-keys/:credentialId",
-    describeRoute({
-      tags: ["Venues"],
-      summary: "Revoke venue API key",
-      responses: {
-        200: jsonResponse(MessageResponseSchema, "Venue API key revoked"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "API key not found"),
-      },
-    }),
-    v("param", ApiKeyParamSchema),
-    async (c) => {
-      const user = requireUserBackedActor(c);
-      if (!user.ok) return respond(c, user);
-      const param = c.req.valid("param");
-      const venue = await adminVenue(c, param.id);
-      if (!venue.ok) return respond(c, venue);
-
-      return respond(c, async () => {
-        const keys = await listVenueApiKeys(venue.data.venue.id, venue.data.permissions);
-        if (!keys.ok) return keys;
-        if (!keys.data.some((key) => key.id === param.credentialId)) return fail(err.notFound("API key"));
-        const revoked = await serviceAccountCredentials.revoke({ credentialId: param.credentialId, actor: user.data });
-        if (!revoked.ok) return revoked;
-        return ok({ message: "API key revoked." });
-      });
-    },
-  )
+  .all("/:id/api-keys", keysHaveMoved)
+  .all("/:id/api-keys/:credentialId", keysHaveMoved)
   .post("/:id/opening-rules", v("param", VenueIdParamSchema), v("json", OpeningRuleInputSchema), async (c) => {
     const venue = await adminVenue(c, c.req.valid("param").id);
     if (!venue.ok) return respond(c, venue);
@@ -753,7 +610,7 @@ const venueRoutes = new Hono<AuthContext>()
     return respond(c, () => venueService.templates.delete(venue.data.venue.id, venue.data.permissions, resource.data));
   })
   .post("/:id/templates/:templateId/signup", v("param", TemplateParamSchema), v("json", TemplateSignupInputSchema), async (c) => {
-    const user = requireUserBackedActor(c);
+    const user = requirePerson(c);
     if (!user.ok) return respond(c, user);
     const param = c.req.valid("param");
     const venue = await writeVenue(c, param.id);
@@ -775,7 +632,7 @@ const venueRoutes = new Hono<AuthContext>()
     );
   })
   .post("/:id/templates/:templateId/signup-weeks", v("param", TemplateParamSchema), v("json", TemplateWeeksInputSchema), async (c) => {
-    const user = requireUserBackedActor(c);
+    const user = requirePerson(c);
     if (!user.ok) return respond(c, user);
     const param = c.req.valid("param");
     const venue = await writeVenue(c, param.id);
@@ -795,7 +652,7 @@ const venueRoutes = new Hono<AuthContext>()
     return respond(c, await projectResult(created, (values) => venueService.publicResources.projectAssignments(values)), 201);
   })
   .post("/:id/free-signup", v("param", VenueIdParamSchema), v("json", FreeSignupInputSchema), async (c) => {
-    const user = requireUserBackedActor(c);
+    const user = requirePerson(c);
     if (!user.ok) return respond(c, user);
     const venue = await writeVenue(c, c.req.valid("param").id);
     if (!venue.ok) return respond(c, venue);
@@ -809,7 +666,7 @@ const venueRoutes = new Hono<AuthContext>()
     );
   })
   .delete("/:id/assignments/:assignmentId", v("param", AssignmentParamSchema), async (c) => {
-    const user = requireUserBackedActor(c);
+    const user = requirePerson(c);
     if (!user.ok) return respond(c, user);
     const param = c.req.valid("param");
     const venue = await readVenue(c, param.id);

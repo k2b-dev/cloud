@@ -19,10 +19,21 @@ const cuts = (element: HTMLElement) =>
   !element.closest(WORDLESS);
 
 /**
- * The tip of a cell with two texts: both in full, separated, while one of them is cut or has no room at all, else no words,
+ * What has words in its tip only while they are cut: two texts of a table's cell, the name of a group, the button that
+ * folds the group and says that name, a sum in its head.
+ */
+export const CUT = ".k2-cell-lines[data-pair], .k2-group-label, .k2-group-toggle, .k2-group-sum";
+
+/**
+ * The tip of such a text: in full, two texts separated, while one of them is cut or has no room at all, else no words,
  * which opens no tip. Measured when the pointer comes, so a long table pays nothing for it.
  */
-export function hintPair(cell: HTMLElement) {
+export function hintCut(cell: HTMLElement) {
+  if (!cell.matches(".k2-cell-lines")) {
+    const text = cell.matches(".k2-group-toggle") ? (cell.parentElement?.querySelector<HTMLElement>(".k2-group-label") ?? cell) : cell;
+    cell.dataset.k2Tip = cuts(text) ? wordsOf(text).replace(/\s+/g, " ").trim() : "";
+    return;
+  }
   const texts = [...cell.children].filter((text): text is HTMLElement => text instanceof HTMLElement);
   const [first, second] = texts;
   // without room for some of its letters the second text falls under the first, out of sight

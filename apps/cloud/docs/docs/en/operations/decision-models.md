@@ -5,7 +5,7 @@ section: Operations
 order: 1226
 description: Configure a System One decision model and coordinate upgrades with older AI readers.
 tags: [operations, ai, models, migration]
-updated: 2026-11-05
+updated: 2026-12-27
 ---
 
 # Configure decision models
@@ -33,7 +33,7 @@ no new setting or environment variable to enable the catalog extension.
 ## Add a cortecs decision model
 
 1. Under **Administration → AI → Models**, create or reuse an
-   **OpenAI-compatible** provider with base URL `https://api.cortecs.ai/v1`.
+   **OpenAI-compatible** provider with the address `https://api.cortecs.ai/v1`.
    Store its cortecs key using the existing provider credential field. Choose
    the data boundary according to your provider agreement.
 2. Choose **Add models**, then enter the provider model identifier manually.

@@ -2,11 +2,13 @@ import { afterEach, describe, expect, mock, setSystemTime, spyOn, test } from "b
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { bindAppAccessRequest } from "../_internal/app-access-request";
 import { bindResourceAppAccess, resourceAppAccess } from "../_internal/app-access-resources";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../_internal/process-identity";
+import * as registry from "../_internal/registry";
 import { appAccess, compileAppAccess } from "../contracts/app-access";
 import type { User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
-import { canUseApp, evaluateAppAccess, usableAppIds } from "./app-access";
+import { AppAccessUnavailableError, canUseApp, evaluateAppAccess, usableAppIds } from "./app-access";
 
 useUnitClients();
 
@@ -323,6 +325,36 @@ describe("resource-derived app access", () => {
       stop();
     }
   });
+});
+
+test("Core refuses nobody for an app that left the registry or changed its rule before it could be asked", async () => {
+  const rule = { kind: "resources" as const, adapters: ["workspace"] };
+  const app = {
+    id: "restarting",
+    name: "Restarting",
+    icon: "ti ti-box",
+    description: "Fixture",
+    routes: [],
+    baseUrl: "http://restarting.test",
+    access: rule,
+  };
+  const lookup = spyOn(registry, "getApp");
+  const request = spyOn(globalThis, "fetch");
+  bindProcessApplicationId("core");
+  try {
+    for (const now of [null, { ...app, access: appAccess.signedIn() }, { ...app, access: { ...rule, adapters: ["project"] } }]) {
+      lookup.mockResolvedValue(now);
+      await expect(canUseApp(person(), app)).rejects.toBeInstanceOf(AppAccessUnavailableError);
+      const failed: string[] = [];
+      expect(await usableAppIds(person(), [app], { onUnavailable: (id) => failed.push(id) })).toEqual(new Set());
+      expect(failed).toEqual([app.id]);
+    }
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    clearProcessApplicationId();
+    lookup.mockRestore();
+    request.mockRestore();
+  }
 });
 
 test("an aborted existence check releases the caller and starts no further scope", async () => {

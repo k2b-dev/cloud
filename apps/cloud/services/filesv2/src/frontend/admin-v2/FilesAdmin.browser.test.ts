@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { createComponent } from "solid-js";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { statePlaces } from "../../../test/state-place";
@@ -105,7 +106,7 @@ beforeAll(async () => {
   css = (await build.outputs[0]!.text()) + (await Bun.file(resolve(import.meta.dir, "../../styles/admin.port.css")).text());
   fonts =
     (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
-    (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://files.test/$1");
+    iconSheet("https://files.test/");
   browser = await launchBrowser();
 }, 60_000);
 afterAll(async () => {

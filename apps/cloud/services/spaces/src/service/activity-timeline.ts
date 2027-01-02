@@ -3,6 +3,7 @@ import { formatDeadline } from "../presentation/deadline";
 import type { SpaceActivityEvent, SpaceActivityIdentity } from "./activity";
 import { type ItemChanges, listDifference } from "./activity-metadata";
 import { activityOrigin, type SpaceActivityOriginView } from "./activity-origins";
+import { formerAccountMessages } from "./people";
 
 /** `value` is the new value a line words, `before` the one it replaced; `names` the tags, people or fields it is about. */
 type Words = { actor: string; self: boolean; kind: "task" | "event"; value: string; before?: string; names: readonly string[] };
@@ -36,8 +37,6 @@ export const activityTimelineMessages = i18n.define({
       deleted: ({ name }: { name: string }) => `${name} (deleted)`,
       createdBy: ({ actor, value }: Words) => (value ? `Created by ${actor} (${value})` : `Created by ${actor}`),
       system: "System",
-      formerUser: "Former user",
-      formerService: "Former service account",
       changed: ({ actor, kind, names }: Words) => `${actor} changed the ${names.length ? listed(names, "en") : kind}`,
       created: ({ actor, kind }: Words) => `${actor} created the ${kind}`,
       completed: ({ actor, kind }: Words) => `${actor} completed the ${kind}`,
@@ -97,8 +96,6 @@ export const activityTimelineMessages = i18n.define({
       deleted: ({ name }: { name: string }) => `${name} (gelöscht)`,
       createdBy: ({ actor, value }: Words) => (value ? `Angelegt von ${actor} (${value})` : `Angelegt von ${actor}`),
       system: "System",
-      formerUser: "Ehemaliger Benutzer",
-      formerService: "Ehemaliges Dienstkonto",
       changed: ({ actor, self, kind, names }: Words) =>
         `${actor} ${self ? "hast" : "hat"} ${names.length ? listed(names, "de") : kind === "task" ? "die Aufgabe" : "den Termin"} geändert`,
       created: ({ actor, self, kind }: Words) =>
@@ -431,15 +428,7 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
       (event.actor.kind === "user" ? t.workOf({ type: workKind, owner: event.actor.displayName.slice(0, 200) }) : workKind))
     : null;
   const workLabel = workName && (options.origin?.deleted ? t.deleted({ name: workName }) : workName);
-  const actor = workLabel
-    ? workLabel
-    : event.actor.kind === "system"
-      ? t.system
-      : event.actor.displayName === "Former user"
-        ? t.formerUser
-        : event.actor.displayName === "Former service account"
-          ? t.formerService
-          : event.actor.displayName.slice(0, 1000);
+  const actor = workLabel ? workLabel : event.actor.kind === "system" ? t.system : event.actor.displayName.slice(0, 1000);
   const words: Words = {
     actor: self && !workLabel ? t.you : actor,
     self: self && !workLabel,
@@ -475,7 +464,7 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
   };
   const assigneesChanged = assigneeList("added").length > 0 || assigneeList("removed").length > 0;
   const people = changes.assignees && listDifference(changes.assignees, (id) => id);
-  const nameOf = (id: string) => options.names?.get(id) ?? t.formerUser;
+  const nameOf = (id: string) => options.names?.get(id) ?? formerAccountMessages.resolve([options.locale]).t.user;
   const tags = changes.tags && listDifference(changes.tags, (tag) => tag.id);
   // One row can stand for several changes of an hour. When they are of different kinds, no single one of them may
   // speak for the row: it names the fields, and the detail gives each its values.

@@ -11,6 +11,11 @@ export const activityWords = (t: AccountMessages): Record<string, string> => ({
   "accounts.request.create": t.activityRequestSubmitted,
   "accounts.request.withdraw": t.activityRequestWithdrawn,
   "accounts.user.extend_account": t.activityAccountExtended,
+  "service_account.create": t.activityServiceAccountCreated,
+  "service_account.update": t.activityServiceAccountUpdated,
+  "service_account.avatar.update": t.activityServiceAccountPicture,
+  "service_account.avatar.clear": t.activityServiceAccountPicture,
+  "service_account.delete": t.activityServiceAccountDeleted,
   "service_account_credential.create": t.activityApiKeyCreated,
   "service_account_credential.replace": t.activityApiKeyReplaced,
   "service_account_credential.revoke": t.activityApiKeyRevoked,
@@ -53,17 +58,19 @@ const activityMark = (action: string) =>
     ? ACCOUNT_KINDS.passkey
     : action.startsWith("service_account_credential.")
       ? ACCOUNT_KINDS.apiKey
-      : action.startsWith("auth.pwa.device.")
-        ? ACCOUNT_KINDS.phone
-        : action === "accounts.user.change_own_password"
-          ? ACCOUNT_KINDS.password
-          : action === "auth.session.sign_out_others"
-            ? ACCOUNT_KINDS.session
-            : action === "accounts.user.remove_self"
-              ? ACCOUNT_KINDS.deletion
-              : action.startsWith("accounts.request.")
-                ? ACCOUNT_KINDS.freeIpa
-                : ACCOUNT_KINDS.profile;
+      : action.startsWith("service_account.")
+        ? ACCOUNT_KINDS.serviceAccount
+        : action.startsWith("auth.pwa.device.")
+          ? ACCOUNT_KINDS.phone
+          : action === "accounts.user.change_own_password"
+            ? ACCOUNT_KINDS.password
+            : action === "auth.session.sign_out_others"
+              ? ACCOUNT_KINDS.session
+              : action === "accounts.user.remove_self"
+                ? ACCOUNT_KINDS.deletion
+                : action.startsWith("accounts.request.")
+                  ? ACCOUNT_KINDS.freeIpa
+                  : ACCOUNT_KINDS.profile;
 
 /** The server formats the time and words once for both the security preview and the activity page. */
 export type ActivityRow = {

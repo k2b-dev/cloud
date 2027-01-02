@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Env, Hono } from "hono";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { recordResizeObservers } from "../../../../../../../packages/ui/test/resize-observers";
 import { type Crumb, renderCloudShell } from "../../../../../../../tests/fixtures/cloud-shell";
 
@@ -70,12 +71,11 @@ type Setup = {
   shell: Awaited<ReturnType<typeof renderCloudShell>>;
   css: string;
   harness: Awaited<ReturnType<typeof buildHarness>>;
-  icons: { css: string; font: string };
   plex: { css: string; dir: string };
   shots?: string;
 };
 let setup: Setup | undefined;
-let built: Pick<Setup, "css" | "harness" | "icons" | "plex"> | undefined;
+let built: Pick<Setup, "css" | "harness" | "plex"> | undefined;
 
 /**
  * How long the harness and the styles may take to build, in a hook of their own before the browser starts: measured
@@ -86,11 +86,6 @@ export const v2BuildMs = 120_000;
 /** Builds the harness and the styles: `beforeAll(buildV2Browser, v2BuildMs)` before `startV2Browser`. */
 export const buildV2Browser = async () => {
   const harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   const plex = { css: (await Bun.file(plexCss).text()).replaceAll("./fonts/", "/fonts/"), dir: join(plexCss, "..", "fonts") };
   // Cloud global.css already includes the shipped v2 sheet. Load it once, as in production.
@@ -99,19 +94,19 @@ export const buildV2Browser = async () => {
     await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css")),
     await buildCss(resolve(import.meta.dir, "../../styles/app.css")),
   ].join("\n");
-  built = { css, harness, icons, plex };
+  built = { css, harness, plex };
 };
 
 /** Starts the browser and the shell on what `buildV2Browser` built; a test passes `shots` to save pictures. */
 export const startV2Browser = async (shots?: string) => {
   if (!built) throw new Error("buildV2Browser first");
-  const { css, harness, icons, plex } = built;
+  const { css, harness, plex } = built;
   if (shots) mkdirSync(shots, { recursive: true });
   const [shell, browser] = await Promise.all([
     renderCloudShell({ id: "grids", name: "Grids", icon: "table", appearance: { accent: "#008f4c" } }),
     launchBrowser({ args: ["--lang=de-DE"] }),
   ]);
-  setup = { browser, shell, css, harness, icons, plex, shots };
+  setup = { browser, shell, css, harness, plex, shots };
 };
 
 export const stopV2Browser = async () => {
@@ -184,10 +179,10 @@ export const openV2 = async (
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: await pageFor(`${url.pathname}${url.search}`, shell, marks) });
     const script = current.harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: current.icons.css });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
     if (url.pathname === "/onest.css") return route.fulfill({ contentType: "text/css", body: current.plex.css });
     if (url.pathname.startsWith("/fonts/")) return route.fulfill({ path: join(current.plex.dir, url.pathname.slice("/fonts/".length)) });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: current.icons.font });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
   await configure?.(tab);

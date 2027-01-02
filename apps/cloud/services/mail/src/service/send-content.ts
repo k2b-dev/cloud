@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { DraftQuoteSource } from "../contracts";
 import { type ActorRef, draftEditableContentInputSchema } from "../contracts";
 import { getMailboxAccess } from "./access";
-import type { MailRequestContext } from "./auth";
+import { type MailRequestContext, personOfActor } from "./auth";
 import { sha256Json } from "./canonical";
 import { removeOrphanComposeSegmentMarks, renderComposeContent, withoutSignatureSegments } from "./compose-renderer";
 import { draftDocumentHistoryChecked } from "./draft-document-log-policy";
@@ -86,8 +86,7 @@ export const loadSendContent = async (params: {
   lock?: boolean;
   edits?: { subject?: string; body?: string };
 }): Promise<Result<{ snapshot: OutboundDraftSnapshot; contentHash: string; source: SendSource }>> => {
-  const actorUserId =
-    params.actor.kind === "user" ? params.actor.userId : params.actor.kind === "service_account" ? params.actor.delegatedUserId : null;
+  const actorUserId = personOfActor(params.actor);
   const accountId = params.actor.kind === "service_account" ? params.actor.serviceAccountId : null;
   const [draft] = await params.db<SendSource[]>`
     SELECT

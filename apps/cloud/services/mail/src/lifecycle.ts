@@ -7,6 +7,7 @@ import { commandRuntime, mailRuntime } from "./service";
 import { startAttachmentFileBackfill, stopAttachmentFileBackfill } from "./service/attachment-file-index";
 import { stopDraftDocumentPruning } from "./service/draft-document-log";
 import { stopDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
+import { prepareSendLock } from "./service/draft-document-send";
 import { draftDocumentSnapshots, stopDraftDocumentSnapshots } from "./service/draft-document-snapshots";
 import { stopDraftDocumentCancellation } from "./service/draft-document-socket-sql";
 import { prepareDraftLeaseLocks } from "./service/draft-leases";
@@ -40,7 +41,7 @@ export const createMailLifecycle = (mailNotifications: MailNotifications): AppLi
   return {
     start: async () => {
       try {
-        await prepareDraftLeaseLocks();
+        await Promise.all([prepareDraftLeaseLocks(), prepareSendLock()]);
         await requireIdentityAccessEvents();
         const retireMailRuleBroker = createMailRuleBrokerRetirement();
         retiredRuleCleanup = startRuntimeInterval({

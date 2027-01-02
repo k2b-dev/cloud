@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import type { RemoteContentAllowRule } from "../../service/remote-content";
 import type {} from "./MailMessageBody.browser-harness";
 import { context as mailboxContext } from "./mailbox-settings.test-fixture";
@@ -85,13 +86,6 @@ const harness = await buildHarness();
 const css =
   (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
-// The icon font the row's tile, chevron, and menu icons draw with.
-const iconsUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-const iconsSource = await Bun.file(fileURLToPath(iconsUrl)).text();
-const iconFontAsset = /url\((\.\/[^)"']+\.woff2)[^)]*\)/u.exec(iconsSource)?.[1];
-if (!iconFontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-const iconFont = await Bun.file(fileURLToPath(new URL(iconFontAsset, iconsUrl))).arrayBuffer();
-const iconsCss = iconsSource.replace(/url\(\.\/[^)"']+\.woff2[^)]*\)/u, "url(/tabler.woff2)");
 // Cloud's reading font, so text widths and truncation match the product.
 const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 const plexCss = (await Bun.file(plexPath).text()).replaceAll("./fonts/", "/fonts/");
@@ -110,8 +104,8 @@ const server = Bun.serve({
       return Response.json({ ...context, mailbox: { ...context.mailbox, id: "Box001" } });
     }
     if (pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
-    if (pathname === "/tabler.css") return new Response(iconsCss, { headers: { "Content-Type": "text/css; charset=utf-8" } });
-    if (pathname === "/tabler.woff2") return new Response(iconFont, { headers: { "Content-Type": "font/woff2" } });
+    if (pathname === "/tabler.css") return new Response(iconSheet(), { headers: { "Content-Type": "text/css; charset=utf-8" } });
+    if (pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(pathname)));
     if (pathname === "/onest.css") return new Response(plexCss, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     const font = /^\/fonts\/([\w.-]+\.woff2)$/u.exec(pathname)?.[1];
     if (font) return new Response(Bun.file(resolve(dirname(plexPath), "fonts", font)), { headers: { "Content-Type": "font/woff2" } });

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Readable, Writable } from "node:stream";
 import { createSql, sql } from "@k2b/cloud";
-import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { SharedTextBoundaryError } from "@k2b/cloud/shared-text";
@@ -13,7 +13,7 @@ import { z } from "zod";
 import { withAdminOAuth } from "../../../../../../scripts/fixtures/admin-oauth";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { capabilityHttp } from "../../../../../../scripts/fixtures/capability-http";
-import { personalApiKeys } from "../../../../../../scripts/fixtures/personal-api-keys";
+import { personalApiKeys, signedInLimit } from "../../../../../../scripts/fixtures/personal-api-keys";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { bindTransactionPoolGuard } from "../../../../../../scripts/fixtures/transaction-pool-guard";
@@ -143,6 +143,7 @@ const createProvider = (kind: ProviderKind) => {
   let duringNextSubmission: (() => Promise<void>) | null = null;
   let submissions = 0;
   let searches = 0;
+  let sentLookups = 0;
   // Recipients the SMTP server refuses at RCPT while it accepts the others.
   const refusedRecipients = new Set<string>();
   // Runs while the next append to the Drafts folder is in flight, before the server stores the message.
@@ -239,6 +240,7 @@ const createProvider = (kind: ProviderKind) => {
   };
   const find: typeof imapSmtpConnector.findMessageById = async (_config, path, messageId) => {
     searches += 1;
+    if (path === sentPath) sentLookups += 1;
     if (failingSearches > 0) {
       failingSearches -= 1;
       throw Object.assign(new Error("Connection failed"), { code: searchFailureCode });
@@ -394,6 +396,7 @@ const createProvider = (kind: ProviderKind) => {
     },
     submissions: () => submissions,
     searches: () => searches,
+    sentLookups: () => sentLookups,
     messagesWithId: (path: string, messageId: string) =>
       [...folder(path).entries.values()].filter((message) => message.messageId?.toLowerCase() === messageId.toLowerCase()),
     useRealSentTransport: () => {
@@ -2223,6 +2226,103 @@ suite("mail sent message projection", () => {
     }
   });
 
+  /** A program of the person, and a way to end its key. */
+  const program = async () => {
+    const account = await serviceAccounts.createUserDelegated({ name: "Newsletter", delegatedUserId: userIds[0]! });
+    if (!account.ok) throw new Error(account.error.message);
+    const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name: "Newsletter", scopes: null });
+    if (!key.ok) throw new Error(key.error.message);
+    const signedIn = await serviceAccountCredentials.authenticateApiToken(key.data.token);
+    if (!signedIn?.delegatedUser) throw new Error("Missing the key of the program");
+    const as: MailRequestContext = {
+      actor: {
+        kind: "service_account",
+        serviceAccount: signedIn.serviceAccount,
+        delegatedUser: signedIn.delegatedUser,
+        ...signedInLimit(signedIn.credential),
+        credentialId: signedIn.credential.id,
+        credentialExpiresAt: signedIn.credential.expiresAt,
+      },
+      accessSubject: { type: "user", userId: signedIn.delegatedUser.id },
+    };
+    const endKey = () =>
+      serviceAccountCredentials.revoke({
+        credentialId: signedIn.credential.id,
+        system: { service: "mail", reason: "Test of a send after an earlier attempt" },
+      });
+    return { as, endKey };
+  };
+  const sent = { state: "reconciled_accepted", last_error_code: null, command_state: "reconciled", draft_state: "sent" };
+
+  for (const [what, copy, searchFails, state] of [
+    ["is sent when its copy is in Sent", true, null, sent],
+    [
+      "goes back to the drafts when Sent has no copy",
+      false,
+      null,
+      { state: "failed", last_error_code: "SIGN_IN_ENDED", command_state: "failed", draft_state: "draft" },
+    ],
+    [
+      "stays unclear while Mail cannot look in Sent",
+      true,
+      "ECONNRESET",
+      { state: "unknown", last_error_code: "ECONNRESET", command_state: "ambiguous", draft_state: "sent" },
+    ],
+    [
+      "stays unclear while the provider limits the search",
+      true,
+      "ETHROTTLE",
+      { state: "unknown", last_error_code: "ETHROTTLE", command_state: "ambiguous", draft_state: "sent" },
+    ],
+  ] as const)
+    test(`a send whose key ended after an earlier attempt ${what}, and goes out at most once`, async () => {
+      const provider = createProvider("imap");
+      try {
+        const mailbox = await connect(provider);
+        const { as, endKey } = await program();
+        const draft = await newDraft(mailbox, `Earlier attempt ${what}`, as);
+        // The server took the message and then answered with a temporary rejection.
+        provider.setStoresSubmissions(copy);
+        provider.failNextSubmission("EMESSAGE", true, 451);
+        const key = `earlier-attempt-${copy}-${searchFails}`;
+        const outbox = await send(mailbox, draft.id, draft.revision, key, "scheduled", { as });
+        expect(provider.sentLookups()).toBe(0);
+        await endKey();
+        if (searchFails) provider.failNextSearches(1, searchFails);
+        expect(await whenProviderFree(() => sendRetryNow(outbox.id))).toBe(state.state);
+        expect(provider.sentLookups()).toBe(1);
+        expect(await delivery(outbox.id)).toEqual(state);
+        if (searchFails) {
+          // The next check can look, and settles it.
+          expect(await whenProviderFree(() => executeOutboxSubmission(outbox.id))).toBe("reconciled_accepted");
+          expect(await delivery(outbox.id)).toEqual(sent);
+        }
+        expect(provider.submissions()).toBe(1);
+        expect(provider.messagesWithId("Sent", outbox.stable_message_id)).toHaveLength(copy ? 1 : 0);
+      } finally {
+        provider.restore();
+      }
+    });
+
+  test("a send whose key ended goes back to the drafts at once when no attempt reached the mail server", async () => {
+    const provider = createProvider("imap");
+    try {
+      const mailbox = await connect(provider);
+      const { as, endKey } = await program();
+      const draft = await newDraft(mailbox, "Nothing reached SMTP", as);
+      const outbox = await schedule(mailbox, draft.id, draft.revision, "never-reached-smtp", as);
+      // An attempt before this one stopped before SMTP.
+      await sql`UPDATE mail.outbox_submissions SET attempt = 1 WHERE id = ${outbox.id}::uuid`;
+      await endKey();
+      provider.failNextSearches(1, "CONNECT_TIMEOUT");
+      expect(await whenProviderFree(() => sendRetryNow(outbox.id))).toBe("failed");
+      expect(await delivery(outbox.id)).toMatchObject({ last_error_code: "SIGN_IN_ENDED", draft_state: "draft" });
+      expect(provider.submissions()).toBe(0);
+    } finally {
+      provider.restore();
+    }
+  });
+
   test("an unproven Gmail send is checked again and proven by the copy the Sent folder sync finds", async () => {
     const provider = createProvider("gmail");
     try {
@@ -2402,15 +2502,15 @@ suite("mail sent message projection", () => {
   );
 
   /** Schedules a send for an hour from now; `sendRetryNow` makes it due. */
-  const schedule = async (mailbox: Connected, draftId: string, revision: number, key: string) => {
+  const schedule = async (mailbox: Connected, draftId: string, revision: number, key: string, as = context) => {
     const command = await createActorCommand({
-      context,
+      context: as,
       mailboxId: mailbox.mailboxId,
       input: {
         kind: "send",
         draftId,
         expectedDraftRevision: revision,
-        expectedContentHash: await reviewedDraftContentHash(context, mailbox.mailboxId, draftId, revision),
+        expectedContentHash: await reviewedDraftContentHash(as, mailbox.mailboxId, draftId, revision),
         senderIdentityId: mailbox.identityId,
         scheduledAt: new Date(Date.now() + 60 * 60_000).toISOString(),
         undoSeconds: 0,

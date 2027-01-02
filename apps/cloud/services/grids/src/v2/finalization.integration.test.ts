@@ -195,6 +195,31 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
       ).ref;
     });
 
+  /** A program that acts with all rights of the manager. */
+  const managersProgram = async () => {
+    if (manager.actor.kind !== "user") throw new Error("fixture is a person");
+    const delegatedId = crypto.randomUUID();
+    await sql`INSERT INTO auth.service_accounts (id, name, kind, delegated_user_id)
+      VALUES (${delegatedId}::uuid, 'Grids delegated writer', 'user_delegated', ${manager.actor.user.id}::uuid)`;
+    const account = ServiceAccountSchema.parse({
+      id: delegatedId,
+      name: "Grids delegated writer",
+      kind: "user_delegated",
+      status: "active",
+      delegatedUserId: manager.actor.user.id,
+      appId: null,
+      resourceType: null,
+      resourceId: null,
+      createdBy: null,
+      createdAt: "2026-12-03T12:00:00Z",
+    });
+    const caller: BaseCaller = testCaller({
+      actor: { kind: "service_account", serviceAccount: account, delegatedUser: manager.actor.user, scopes: ["grids:write"] },
+      accessSubject: manager.accessSubject,
+    });
+    return { delegatedId, caller };
+  };
+
   attachmentTest("fields, file and finalisation commit together; refusals consume neither a number nor an audit row", async () => {
     const id = await base();
     const draft = must(await createRecord(id, "entries", values, manager)).record;
@@ -558,26 +583,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
 
   attachmentTest("a request's actor names the audit even when a different subject supplies its grants", async () => {
     const id = await base();
-    if (manager.actor.kind !== "user") throw new Error("fixture is a person");
-    const delegatedId = crypto.randomUUID();
-    await sql`INSERT INTO auth.service_accounts (id, name, kind, delegated_user_id)
-      VALUES (${delegatedId}::uuid, 'Grids delegated writer', 'user_delegated', ${manager.actor.user.id}::uuid)`;
-    const account = ServiceAccountSchema.parse({
-      id: delegatedId,
-      name: "Grids delegated writer",
-      kind: "user_delegated",
-      status: "active",
-      delegatedUserId: manager.actor.user.id,
-      appId: null,
-      resourceType: null,
-      resourceId: null,
-      createdBy: null,
-      createdAt: "2026-12-03T12:00:00Z",
-    });
-    const caller: BaseCaller = testCaller({
-      actor: { kind: "service_account", serviceAccount: account, delegatedUser: manager.actor.user, scopes: ["grids:write"] },
-      accessSubject: manager.accessSubject,
-    });
+    const { delegatedId, caller } = await managersProgram();
     const row = must(await createRecord(id, "entries", values, caller)).record;
     const final = must(
       await updateRecord(
@@ -591,5 +597,21 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(final.finalised_by).toBe(`service_account:${delegatedId}`);
     const history = must(await recordHistory(id, "entries", idOf(row), {}, manager));
     expect(history.entries.map((entry) => entry.by.id)).toEqual([`service_account:${delegatedId}`, `service_account:${delegatedId}`]);
+  });
+
+  attachmentTest("a person and their program set a file that the other one uploaded, in a change and in a reversal", async () => {
+    const id = await base();
+    const { caller: program } = await managersProgram();
+    for (const [name, uploads, writes] of [
+      ["program", program, manager],
+      ["browser", manager, program],
+    ] as const) {
+      const record = idOf(must(await createRecord(id, "entries", values, manager)).record);
+      const document = await upload(id, `${name}.pdf`, uploads);
+      must(await updateRecord(id, "entries", record, { revision: 0, values: { document }, options: { finalize: true } }, writes));
+      const reversal = { title: "Storno", document: await upload(id, `${name}-reversal.pdf`, uploads) };
+      const reversed = must(await reverseRecord(id, "entries", record, { revision: 1, values: reversal }, writes)).record;
+      expect(reversed.document).toBe(reversal.document);
+    }
   });
 });

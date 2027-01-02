@@ -1,6 +1,7 @@
 import { createEffect, type JSX, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { selectionToolbarPosition } from "./selection-toolbar-position";
 import { Toolbar, ToolbarHintsContext } from "./Toolbar";
 
@@ -54,11 +55,11 @@ export function SelectionToolbar(props: SelectionToolbarProps): JSX.Element {
     createEffect(() => {
       const open = !!props.anchor();
       if (!open) {
-        if (root.matches(":popover-open")) root.hidePopover();
+        if (root.matches(POPOVER_OPEN)) hidePopover(root);
         return;
       }
-      if (!root.matches(":popover-open")) {
-        root.showPopover();
+      if (!root.matches(POPOVER_OPEN)) {
+        showPopover(root);
         // Selecting text leaves the focus in the text, where Escape is for what is below.
         standAbovePopover(root, () => !!props.onEscape && root.contains(document.activeElement));
       }
@@ -67,7 +68,7 @@ export function SelectionToolbar(props: SelectionToolbarProps): JSX.Element {
       const follow = () => {
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(() => {
-          if (!place() && root.matches(":popover-open")) root.hidePopover();
+          if (!place() && root.matches(POPOVER_OPEN)) hidePopover(root);
         });
       };
       window.addEventListener("scroll", follow, { capture: true, passive: true });

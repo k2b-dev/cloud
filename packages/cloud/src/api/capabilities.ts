@@ -132,6 +132,7 @@ import {
   dispatchCapabilityStream,
   inspectCodeStream,
   rebindCodeWriteStream,
+  rebindWriteStream,
   sealCapabilityStream,
 } from "./capability-streams";
 import { acceptLegacyPresentation, LEGACY_PRESENTATION_REMOVED_IN } from "./legacy-presentation";
@@ -960,6 +961,25 @@ const runCapabilityDispatch = async (
             return errorResponse(error.code, error.message, 400, { retrySafe: true });
           return errorResponse("STREAM_EXPIRED", "Upload reservation unavailable; inspect the provider receipt", 410);
         }
+      }
+      if (operation.stream?.direction === "write" && params.authority && !params.appCaller && !params.continuation) {
+        const body = z.object({ stream: CapabilityStreamSchema }).passthrough().safeParse(retained);
+        if (body.success)
+          try {
+            // The claim proves whose reservation this is. The reference in it counts only for the sign-in that made it.
+            body.data.stream = await rebindWriteStream(body.data.stream, {
+              appId: params.appId,
+              capabilityId: params.capabilityId,
+              schemaHash: operation.schemaHash,
+              authority: params.authority,
+              target: call.target,
+              refs: call.refs,
+            });
+            return { body: body.data, status: claim.status, replayed: true };
+          } catch (error) {
+            if (!(error instanceof CapabilityStreamReferenceLimitError)) throw error;
+            return errorResponse(error.code, error.message, 400, { retrySafe: true });
+          }
       }
       return { body: retained, status: claim.status, replayed: true };
     }

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../ui/test/icon-font";
 import type { CodeRunEntries } from "../../code/run-ledger";
 import { RUN_LEDGER_NOW, runLedgerFixture, runLedgerOutput } from "./run-ledger.fixture";
 
@@ -49,17 +50,11 @@ beforeAll(async () => {
   if (!entry) throw new Error("Missing run ledger harness");
   const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Run ledger styles build failed");
-  const iconPath = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));
-  let icons = await Bun.file(iconPath).text();
-  const iconFont = icons.match(/url\((\.\/[^)"']+\.woff2)[^)]*\)/)?.[1];
-  if (!iconFont) throw new Error("Missing icon font");
-  fonts.set("/__icons.woff2", await Bun.file(resolve(dirname(iconPath), iconFont)).arrayBuffer());
-  icons = icons.replace(/url\([^)]+\)/, 'url("/__icons.woff2")');
   const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   const plex = await Bun.file(plexPath).text();
   for (const file of new Set(plex.match(/\.\/fonts\/[^)"']+\.woff2/g) ?? []))
     fonts.set(file.slice(1), await Bun.file(resolve(dirname(plexPath), file)).arrayBuffer());
-  css = `${plex}\n${await styles.outputs[0]!.text()}\n${icons}`;
+  css = `${plex}\n${await styles.outputs[0]!.text()}\n${iconSheet()}`;
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -68,6 +63,7 @@ beforeAll(async () => {
       if (url.pathname === "/__ledger.css") return new Response(css, { headers: { "content-type": "text/css" } });
       const script = scripts.get(url.pathname);
       if (script !== undefined) return new Response(script, { headers: { "content-type": "text/javascript" } });
+      if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
       const font = fonts.get(url.pathname);
       if (font) return new Response(font, { headers: { "content-type": "font/woff2" } });
       const theme = url.searchParams.get("theme") === "dark" ? "dark" : "light";

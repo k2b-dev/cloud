@@ -16,6 +16,7 @@ import { sql } from "../../runtime/clients";
 import { createAppApprovalService } from "../app-approval";
 import { resolveInvocationAuthority } from "../identity/invocation-actor";
 import { mandates } from "../mandates";
+import { makeModelsOnlyKey } from "../models-only-key.test-fixture";
 import { resolveOAuthTokenActor } from "../oauth-tokens";
 import { pairingSecret } from "../pairing-secret";
 import { createPwaDeviceService } from "../pwa-devices";
@@ -146,7 +147,7 @@ suiteFor(
       if (!result.ok) expect(result).toMatchObject(unavailable);
     });
 
-  for (const access of ["full", "models"] as const)
+  for (const access of ["full", "only AI models"] as const)
     test.each(["local", "ipa"] as const)(
       `existing personal keys stay removable but follow live reserved policy (${access}, %s)`,
       async (provider) => {
@@ -155,9 +156,9 @@ suiteFor(
           user: owner.user,
           browserSignIn: owner.actor,
           name: "Legacy",
-          access,
         });
         if (!created.ok) throw new Error(created.error.message);
+        if (access !== "full") await makeModelsOnlyKey(created.data);
         await sql`UPDATE auth.users SET uid='admin' WHERE id=${owner.user.id}::uuid`;
         const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
         expect(authenticated !== null).toBe(provider === "ipa");

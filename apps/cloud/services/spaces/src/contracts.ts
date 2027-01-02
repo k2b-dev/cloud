@@ -124,10 +124,10 @@ export type SpaceAssignableUser = z.infer<typeof SpaceAssignableUserSchema>;
 
 export const SpaceItemClaimSchema = z.object({
   id: UuidSchema.describe("Claim ID; reuse it to release this exact claim"),
-  actor: WorkActorSchema.describe("Account currently working on the task"),
+  actor: WorkActorSchema.describe("Whom the claim belongs to: a person, also for a program with all their rights, or a service account"),
   serviceAccountKind: ServiceAccountKindSchema.optional(),
-  displayName: z.string().describe("Display name of the claiming account"),
-  avatarHash: z.string().nullable().describe("Avatar hash of the claiming user, null for service accounts"),
+  displayName: z.string().describe("Name of the account that took the task, with its person for a program with all their rights"),
+  avatarHash: z.string().nullable().describe("Avatar hash of the person, null for a service account with rights of its own"),
   claimedAt: z.string().describe("Claim timestamp (ISO)"),
 });
 export type SpaceItemClaim = z.infer<typeof SpaceItemClaimSchema>;
@@ -788,7 +788,12 @@ export const CreateItemSchema = z
       .optional()
       .describe("Checklist entries of the new task, created with it (tasks only)"),
     requestKey: ItemRequestKeySchema.optional().describe("Reuse the same key and body for a retry within 24 hours"),
-    assignCreator: z.boolean().optional().describe("Also assign the person who creates the item; ignored for service accounts"),
+    assignCreator: z
+      .boolean()
+      .optional()
+      .describe(
+        "Also assign the person who creates the item, also with a personal API key; ignored for a service account with rights of its own",
+      ),
   })
   .refine((data) => !data.startsAt || !data.endsAt || new Date(data.endsAt) > new Date(data.startsAt), {
     message: "End time must be after start time",
@@ -1004,6 +1009,10 @@ export type ItemGroupBy = z.infer<typeof ItemGroupBySchema>;
 
 export const AssignedToFilterSchema = z.enum(["all", "assigned", "me", "unassigned"]);
 export type AssignedToFilter = z.infer<typeof AssignedToFilterSchema>;
+/** The assignment filter of every list that programs read, so all of them say the same about `me`. */
+export const AssignedToInputSchema = AssignedToFilterSchema.default("all").describe(
+  "Assignment filter; me means the person, or the service account that has rights of its own.",
+);
 
 export const ItemFilterSchema = z.object({
   // Filter options
@@ -1016,7 +1025,7 @@ export const ItemFilterSchema = z.object({
   priority: z.array(PrioritySchema).max(4).optional().describe("Filter by priorities"),
   tagIds: z.array(ResourceShortIdSchema).max(100).optional().describe("Filter by tag IDs"),
   assigneeIds: z.array(UuidSchema).max(100).optional().describe("Filter by assignee IDs"),
-  assignedTo: AssignedToFilterSchema.default("all").describe("Filter by assignment: all, me, or unassigned"),
+  assignedTo: AssignedToInputSchema,
   columnIds: z.array(ResourceShortIdSchema).max(100).optional().describe("Filter by column IDs"),
   deadlineFilter: DeadlineFilterSchema.default("all").describe("Filter by deadline range"),
   deadlineBefore: z.string().datetime({ offset: true }).optional().describe("Only items with a deadline before this instant"),

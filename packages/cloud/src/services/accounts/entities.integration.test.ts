@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { createAccess, getEffectivePermissions } from "../../server/services/access";
+import { toPgUuidArray } from "../postgres";
 import { accountsAppService } from "./app";
 import type { AccountsActor } from "./authz";
 
@@ -302,6 +303,54 @@ suite("named machine principal directory lookups", () => {
     } finally {
       for (const id of ids) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
       await sql`DELETE FROM auth.groups WHERE id = ${groupId}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+    }
+  });
+});
+
+suite("the account with which an app signs in", () => {
+  test("is found only by an administrator who asks for these accounts, and other accounts of apps stay findable", async () => {
+    const suffix = crypto.randomUUID();
+    const app = `entity-app-${suffix.slice(0, 8)}`;
+    const userId = await insertUser(suffix, "sign-in", "user");
+    const ids: string[] = [];
+    const add = async (name: string, resourceType: string, resourceId: string) => {
+      const [account] = await sql<{ id: string }[]>`
+        INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+        VALUES (${`${name} ${suffix}`}, 'resource_bound', ${app}, ${resourceType}, ${resourceId})
+        RETURNING id
+      `;
+      ids.push(account!.id);
+      return account!.id;
+    };
+    try {
+      const signIn = await add("Sign-in", "cloud.app", app);
+      const others = [
+        await add("Worker", "cloud.app.job", app),
+        await add("Object", "note", "1"),
+        await add("Other", "cloud.app", `${app}-b`),
+      ];
+      const person: AccountsActor = { userId, uid: `sign-in-${suffix}`, roles: ["user"], provider: "local" };
+      const admin: AccountsActor = { ...person, roles: ["user", "admin"] };
+      const found = async (actor: AccountsActor, filter: Partial<Parameters<typeof accountsAppService.entity.list>[0]>) => {
+        const page = await accountsAppService.entity.list({ actor, kinds: ["service_account"], ...filter });
+        const items = page.items.flatMap((item) => (item.kind === "service_account" ? [item.serviceAccount.id] : []));
+        expect(page.total).toBe(items.length);
+        return items.sort();
+      };
+      const all = [signIn, ...others].sort();
+      others.sort();
+      for (const actor of [person, admin]) {
+        expect(await found(actor, { search: suffix })).toEqual(others);
+        expect(await found(actor, { serviceAccountIds: all })).toEqual(others);
+        expect(await found(actor, { serviceAccountIds: [signIn] })).toEqual([]);
+        expect(await found(actor, { search: suffix, serviceAccountKinds: ["resource_bound"] })).toEqual(others);
+      }
+      expect(await found(person, { search: suffix, signInAccountsOfApps: true })).toEqual(others);
+      expect(await found(admin, { search: suffix, signInAccountsOfApps: true })).toEqual(all);
+      expect(await found(admin, { serviceAccountIds: [signIn], signInAccountsOfApps: true })).toEqual([signIn]);
+    } finally {
+      await sql`DELETE FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });

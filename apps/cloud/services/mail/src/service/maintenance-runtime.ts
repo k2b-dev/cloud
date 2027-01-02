@@ -5,7 +5,7 @@ import type { JobContext, Worker } from "@k2b/sync";
 import { expBackoff } from "@k2b/sync/retry";
 import { z } from "zod";
 import { type CommandState, type MaintenanceCommandInput, maintenanceCommandInputSchema } from "../contracts";
-import { commandStillAuthorized, type StoredCommandAuthorization } from "./command-authorization";
+import { commandRefusal, commandRefusedError, type StoredCommandAuthorization } from "./command-authorization";
 import { keepLastKeptPlacements } from "./conversation-keep-rules";
 import { resolveMailExecution } from "./execution";
 import { withLeaseHeartbeat } from "./lease-heartbeat";
@@ -268,9 +268,8 @@ const executeMaintenanceWork = async (
   enqueueWork: boolean,
   signal?: AbortSignal,
 ): Promise<JsonRecord> => {
-  if (!(await commandStillAuthorized(command, "admin"))) {
-    throw Object.assign(new Error("Mailbox administration access was revoked before execution"), { code: "ACCESS_REVOKED" });
-  }
+  const refusal = await commandRefusal(command, "admin");
+  if (refusal) throw commandRefusedError(refusal, "admin");
   if (command.kind === "verify_sender_identity") return executeQueuedSenderVerification(command);
   const target = parseRecord(command.target);
   if (command.kind === "sync_mailbox" || command.kind === "sync_folder") {

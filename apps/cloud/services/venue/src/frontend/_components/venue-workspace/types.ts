@@ -1,4 +1,3 @@
-import type { ResourceApiKey } from "@k2b/cloud/access/ui";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import type { PublicStatus, VenueDashboard } from "../../../contracts";
 import type { VenueDashboardSource } from "../../dashboard-query";
@@ -14,7 +13,6 @@ export type VenueWorkspaceProps = {
   /** The viewer's personal iCal subscription URL; renewing it replaces the token. */
   calendarUrl: string;
   accessEntries: AccessEntry[];
-  apiKeys: ResourceApiKey[];
   initialView: VenueView;
   /** `?section=` in the Public page view: the section an old section link named. */
   initialSectionId?: string | null;

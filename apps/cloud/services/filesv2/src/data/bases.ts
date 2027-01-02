@@ -2,6 +2,7 @@ import { sql } from "@k2b/cloud";
 import type { RequestActor } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import type { Area, BaseKind } from "../contracts";
+import { actingPerson } from "../service/machine-access";
 export type Binding = {
   id: string;
   lifecycle: "active" | "provisioning" | "retired" | "archived" | "deleted";
@@ -48,7 +49,7 @@ export const bindings = {
         VALUES (${candidate.area},${candidate.kind},${candidate.identity_id},${candidate.identity_name},${candidate.root},${candidate.path},${candidate.uid_number},${candidate.gid_number})
         ON CONFLICT DO NOTHING RETURNING id`;
       if (created && context) {
-        const user = context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser;
+        const user = actingPerson(context.actor);
         await audit.record(
           {
             action: "filesv2.adopt",

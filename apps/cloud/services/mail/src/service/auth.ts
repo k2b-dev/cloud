@@ -1,5 +1,5 @@
 import { type AccessSubject, actorCredentialScopeCeiling, type PermissionLevel, type RequestActor } from "@k2b/cloud/server";
-import { MAIL_APP_ID, MAILBOX_RESOURCE_TYPE } from "../app-identity";
+import { MAIL_APP_ID } from "../app-identity";
 import type { ActorRef } from "../contracts";
 
 export type MailRequestContext = {
@@ -9,6 +9,9 @@ export type MailRequestContext = {
   locale?: string;
   signal?: AbortSignal;
 };
+
+/** For code that builds a request from the caller's: it has to say every field, so the language or a field added later is never dropped. */
+export type WholeMailRequest = { [Field in keyof Required<MailRequestContext>]: MailRequestContext[Field] };
 
 type DurableCredentialSnapshot = {
   scopes: string[];
@@ -41,26 +44,27 @@ export const onlyForPeople = (subject: "reminders" | "acknowledgement", message:
 export const userBackedActor = (context: MailRequestContext) =>
   context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser;
 
-/** Whose personal Mail state a request reads and changes: its person, or a service account acting without one. */
+/**
+ * Whose personal Mail state a request reads and changes: hidden and pinned mailboxes, saved views and "Mine". It belongs to
+ * whoever has the rights: the person, also for a program with all rights of this person, or an account with its own rights.
+ */
 export type PersonalPrincipal = { kind: "user" | "service_account"; id: string };
 
-export const personalPrincipal = (context: MailRequestContext): PersonalPrincipal => {
-  const user = userBackedActor(context);
-  if (user) return { kind: "user", id: user.id };
-  if (context.actor.kind === "service_account") return { kind: "service_account", id: context.actor.serviceAccount.id };
-  throw new Error("Mail request actor has no personal principal");
+export const personalPrincipal = ({ accessSubject }: Pick<MailRequestContext, "accessSubject">): PersonalPrincipal =>
+  accessSubject.type === "user"
+    ? { kind: "user", id: accessSubject.userId }
+    : { kind: "service_account", id: accessSubject.serviceAccountId };
+
+/** Who acts, as a history stores and shows it: the person in the browser, or the account of the program. It says nothing about rights. */
+export const actingAccount = (context: MailRequestContext): PersonalPrincipal & { displayName: string; avatarHash: string | null } => {
+  const { actor } = context;
+  const avatarHash = userBackedActor(context)?.avatarHash ?? null;
+  return actor.kind === "user"
+    ? { kind: "user", id: actor.user.id, displayName: actor.user.displayName, avatarHash }
+    : { kind: "service_account", id: actor.serviceAccount.id, displayName: actor.serviceAccount.name, avatarHash };
 };
 
 export const isPlatformAdmin = (context: MailRequestContext): boolean => userBackedActor(context)?.roles.includes("admin") ?? false;
-
-export const isResourceBoundToMailbox = (context: MailRequestContext, mailboxId: string): boolean => {
-  if (context.actor.kind !== "service_account" || context.actor.serviceAccount.kind !== "resource_bound") return true;
-  return (
-    context.actor.serviceAccount.appId === MAIL_APP_ID &&
-    context.actor.serviceAccount.resourceType === MAILBOX_RESOURCE_TYPE &&
-    context.actor.serviceAccount.resourceId === mailboxId
-  );
-};
 
 export const capByCredentialScopes = (context: MailRequestContext, permission: PermissionLevel): PermissionLevel => {
   return minPermission(permission, actorCredentialScopeCeiling(context.actor, MAIL_APP_ID));
@@ -84,13 +88,15 @@ export const durableCredentialSnapshot = (context: MailRequestContext): DurableC
 };
 
 export const actorRefFromRequest = (context: MailRequestContext): ActorRef => {
-  if (context.actor.kind === "user") return { kind: "user", userId: context.actor.user.id };
-  return {
-    kind: "service_account",
-    serviceAccountId: context.actor.serviceAccount.id,
-    delegatedUserId: context.actor.delegatedUser?.id ?? null,
-  };
+  const { kind, id } = actingAccount(context);
+  if (kind === "user") return { kind, userId: id };
+  const rights = personalPrincipal(context);
+  return { kind, serviceAccountId: id, delegatedUserId: rights.kind === "user" ? rights.id : null };
 };
+
+/** The person whose rights and name stand behind a stored actor: nobody for an account with rights of its own. */
+export const personOfActor = (actor: ActorRef): string | null =>
+  actor.kind === "user" ? actor.userId : actor.kind === "service_account" ? actor.delegatedUserId : null;
 
 export const auditActorFromRequest = (context: MailRequestContext) => {
   const user = userBackedActor(context);

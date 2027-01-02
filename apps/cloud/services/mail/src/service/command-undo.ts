@@ -2,22 +2,24 @@ import { sql } from "@k2b/cloud";
 import { audit, logger, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { MAIL_ACTION_OUTCOME_TTL_MS, MAX_CONVERSATION_ACTION_MESSAGES } from "../command-outcomes";
 import type { CommandState } from "../contracts";
-import { auditActorFromRequest, durableCredentialSnapshot, type MailRequestContext } from "./auth";
+import { actingAccount, auditActorFromRequest, durableCredentialSnapshot, type MailRequestContext, personalPrincipal } from "./auth";
 import { sha256Json } from "./canonical";
 import { commandStillAuthorized, type StoredCommandAuthorization } from "./command-authorization";
 import { checkCommandKeepProtection } from "./conversation-keep-rules";
 import { resolveMailExecution } from "./execution";
 
+/** The move, and who asks for it to be undone in the fields of `StoredCommandAuthorization`. */
 type UndoOriginal = StoredCommandAuthorization & {
-  requester_account_id: string | null;
+  mover_kind: string;
+  mover_id: string | null;
   state: CommandState;
-  delegated_user_id: string | null;
   correlation_id: string | null;
   message_id: string | null;
   source_folder_id: string;
   destination_folder_id: string;
   created_at: Date | string;
   expired: boolean;
+  asking_key_id: string | null;
   audit_actor: ReturnType<typeof auditActorFromRequest>;
   request_id: string | null;
   outcome: string | null;
@@ -58,15 +60,23 @@ const log = logger("mail:commands");
 export const recordUndoRequests = async (tx: typeof sql, commandIds: string[], context: MailRequestContext): Promise<void> => {
   if (commandIds.length === 0) return;
   const credential = durableCredentialSnapshot(context);
+  const actor = actingAccount(context);
+  const rights = personalPrincipal(context);
   await tx`
     INSERT INTO mail.command_undo_requests (
-      command_id, credential_scopes, credential_id, credential_expires_at, audit_actor, request_id
+      command_id, actor_kind, actor_id, access_subject_kind, access_subject_id,
+      credential_scopes, credential_id, credential_expires_at, audit_actor, request_id
     )
     SELECT unnest(${toPgUuidArray(commandIds)}::uuid[]),
+      ${actor.kind}, ${actor.id}::uuid, ${rights.kind}, ${rights.id}::uuid,
       ${credential ? toPgTextArray(credential.scopes) : null}::text[],
       ${credential?.credentialId ?? null}::uuid, ${credential?.credentialExpiresAt ?? null}::timestamptz,
       ${auditActorFromRequest(context)}::jsonb, ${context.requestId ?? null}
     ON CONFLICT (command_id) DO UPDATE SET
+      actor_kind = EXCLUDED.actor_kind,
+      actor_id = EXCLUDED.actor_id,
+      access_subject_kind = EXCLUDED.access_subject_kind,
+      access_subject_id = EXCLUDED.access_subject_id,
       credential_scopes = EXCLUDED.credential_scopes,
       credential_id = EXCLUDED.credential_id,
       credential_expires_at = EXCLUDED.credential_expires_at,
@@ -86,17 +96,20 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
     // the key that asked before.
     await tx`SELECT command_id FROM mail.command_undo_requests WHERE command_id = ${commandId}::uuid FOR UPDATE`;
     const [original] = await tx<UndoOriginal[]>`
-      SELECT c.id, c.mailbox_id, c.kind, c.state, c.target, c.actor_kind, c.actor_id, c.delegated_user_id,
-        c.initiator_actor_kind, c.initiator_actor_id, c.access_subject_kind, c.access_subject_id,
+      SELECT c.id, c.mailbox_id, c.kind, c.state, c.target, c.actor_kind AS mover_kind, c.actor_id AS mover_id,
+        asking.actor_kind, asking.actor_id, asking.actor_kind AS initiator_actor_kind, asking.actor_id AS initiator_actor_id,
+        COALESCE(request.access_subject_kind, c.access_subject_kind) AS access_subject_kind,
+        COALESCE(request.access_subject_id, c.access_subject_id) AS access_subject_id,
         request.credential_scopes, request.credential_id, request.credential_expires_at, c.correlation_id,
-        requester.service_account_id AS requester_account_id,
-        request.outcome, request.audit_actor, request.request_id, ref.message_id, c.created_at,
+        asking_key.id AS asking_key_id, request.outcome, request.audit_actor, request.request_id, ref.message_id, c.created_at,
         request.requested_at + make_interval(secs => ${MAIL_ACTION_OUTCOME_TTL_MS / 1_000}) < now() AS expired,
         c.target ->> 'sourceFolderId' AS source_folder_id,
         c.target ->> 'destinationFolderId' AS destination_folder_id
       FROM mail.command_undo_requests request
       JOIN mail.commands c ON c.id = request.command_id
-      LEFT JOIN auth.service_account_credentials requester ON requester.id = request.credential_id
+      LEFT JOIN auth.service_account_credentials asking_key ON asking_key.id = request.credential_id
+      CROSS JOIN LATERAL (SELECT COALESCE(request.actor_kind, c.actor_kind) AS actor_kind,
+        COALESCE(request.actor_id, asking_key.service_account_id, c.actor_id) AS actor_id) asking
       LEFT JOIN mail.remote_message_refs ref ON ref.id = (c.target ->> 'remoteMessageRefId')::uuid
       WHERE request.command_id = ${commandId}::uuid
     `;
@@ -121,8 +134,8 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
     }
     if (original.state !== "confirmed" && original.state !== "reconciled") return null;
 
-    // The move says to whom it belongs. The API keys of one person share it, and each key has an account of its own.
-    const owners = original.actor_id ? await serviceAccounts.ownActors({ kind: original.actor_kind, id: original.actor_id }, tx) : [];
+    // The move says to whom it belongs: a person and the programs with all their rights share it.
+    const owners = original.mover_id ? await serviceAccounts.ownActors({ kind: original.mover_kind, id: original.mover_id }, tx) : [];
     const idempotencyKey = `undo:${commandId}`;
     // Replays work even after a completed inverse removed its source placement.
     const replay = async (): Promise<boolean> => {
@@ -146,7 +159,6 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
       `;
       if (!inverse) return false;
       const matches =
-        inverse.actor_kind === original.actor_kind &&
         serviceAccounts.isOwnActor(owners, inverse.actor_kind, inverse.actor_id) &&
         inverse.kind === "move" &&
         original.message_id !== null &&
@@ -181,15 +193,12 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
       // Command preparation hashes the absent precondition too; JSON storage omits it.
       expectedRemoteState: undefined,
     };
-    // Without the account of the key nobody can be checked. That is no answer for the next request, so it is not stored.
-    if (original.credential_id && !original.requester_account_id) return pending();
-    // Who asks for Undo moves the message back, and is checked with the own account and the own key.
-    const actorId = original.requester_account_id ?? original.actor_id;
-    const requester = { ...original, actor_id: actorId, initiator_actor_id: actorId, kind: "move", target };
+    // Without the key that asked nobody can be checked. That is no answer for the next request, so it is not stored.
+    if (original.credential_id && !original.asking_key_id) return pending();
+    // Who asks for Undo moves the message back, and is checked with the own account and the own sign-in.
     if (
-      !actorId ||
-      !serviceAccounts.isOwnActor(owners, original.actor_kind, actorId) ||
-      !(await commandStillAuthorized(requester, "write", tx))
+      !serviceAccounts.isOwnActor(owners, original.actor_kind, original.actor_id) ||
+      !(await commandStillAuthorized({ ...original, kind: "move", target }, "write", tx))
     ) {
       await finish("unavailable");
       return null;
@@ -218,11 +227,12 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
         initiator_actor_kind, initiator_actor_id, access_subject_kind, access_subject_id,
         credential_scopes, credential_id, credential_expires_at
       ) VALUES (
-        ${mailboxId}::uuid, 'move', ${original.actor_kind}, ${actorId}::uuid, ${original.delegated_user_id}::uuid,
+        ${mailboxId}::uuid, 'move', ${original.actor_kind}, ${original.actor_id}::uuid,
+        ${original.actor_kind === "service_account" && original.access_subject_kind === "user" ? original.access_subject_id : null}::uuid,
         ${idempotencyKey}, ${sha256Json({ kind: "move", target, payload: {} })}, ${original.correlation_id},
         ${target}::jsonb, ${{}}::jsonb, ${execution.data.bindingId}::uuid, ${execution.data.secretRevision},
         ${execution.data.rightsSnapshot}::jsonb, ${{ sentDelivery: null }}::jsonb,
-        ${original.actor_kind}, ${actorId}::uuid,
+        ${original.initiator_actor_kind}, ${original.initiator_actor_id}::uuid,
         ${original.access_subject_kind}, ${original.access_subject_id}::uuid,
         ${original.credential_scopes === null ? null : toPgTextArray(original.credential_scopes)}::text[],
         ${original.credential_id}::uuid, ${original.credential_expires_at}::timestamptz
@@ -238,7 +248,7 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
       INSERT INTO mail.activity_events (
         mailbox_id, command_id, actor_kind, actor_id, action, outcome, target_type, target_id, metadata
       ) VALUES (
-        ${mailboxId}::uuid, ${inverse.id}::uuid, ${original.actor_kind}, ${actorId}::uuid,
+        ${mailboxId}::uuid, ${inverse.id}::uuid, ${original.actor_kind}, ${original.actor_id}::uuid,
         'command.move', 'requested', 'command', ${inverse.id}::uuid,
         ${{ selectedBindingId: execution.data.bindingId, correlationId: original.correlation_id, scheduledAt: null, undoSeconds: null, undoOf: commandId }}::jsonb
       )

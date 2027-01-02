@@ -6,7 +6,8 @@ import { type CellValue, Chip, type Column, Dot, Pane, Table, Text, Workspace } 
 /** `note` is the second text of every cell; `lead` says whether the row has its person. */
 export type Entry = { id: string; name: string; state: string; note?: string; lead: boolean };
 /** `first` says what the name of a row is made of: its words (when not set), one element, or an element and words. */
-export type Config = { virtual: boolean; count: number; personFirst?: boolean; first?: "element" | "parts" };
+/** `signs` gives every column without a mark or a person a sign before its words. */
+export type Config = { virtual: boolean; count: number; personFirst?: boolean; first?: "element" | "parts"; signs?: boolean };
 
 declare global {
   interface Window {
@@ -62,14 +63,15 @@ export const CellChanges = (props: Config) => {
     ) : (
       row.name
     );
+  const icon = props.signs ? () => "clock" : undefined;
   const columns: Column<Entry>[] = [
     {
       title: "Entry",
       width: { min: 160, default: 200 },
       cell: (row) => texts(name(row), row.note ?? remark()),
-      avatar: props.personFirst ? person : undefined,
+      ...(props.personFirst ? { avatar: person } : { icon }),
     },
-    { title: "State", width: { min: 120, default: 160 }, cell: (row) => texts(row.state, row.note) },
+    { title: "State", width: { min: 120, default: 160 }, cell: (row) => texts(row.state, row.note), icon },
     {
       title: "Place",
       width: { min: 120, default: 160 },
@@ -84,8 +86,8 @@ export const CellChanges = (props: Config) => {
       cell: (row) => texts(row.state, row.note),
       avatar: person,
     },
-    { title: "Label", width: { min: 120, default: 160 }, cell: (row) => texts(<Chip status="ok">{row.state}</Chip>, row.note) },
-    { title: "Link", width: { min: 120, default: 160 }, cell: (row) => texts(<a href="#elsewhere">{row.state}</a>, row.note) },
+    { title: "Label", width: { min: 120, default: 160 }, cell: (row) => texts(<Chip status="ok">{row.state}</Chip>, row.note), icon },
+    { title: "Link", width: { min: 120, default: 160 }, cell: (row) => texts(<a href="#elsewhere">{row.state}</a>, row.note), icon },
   ];
   return (
     <Workspace>

@@ -31,6 +31,7 @@ import {
   unmeasuredNotice,
   unmeasuredRank,
 } from "./run-tests";
+import { parseCutSuites } from "./test-weights";
 import { packageDir } from "./workspace";
 
 const workspaceRoot = join(import.meta.dir, "..");
@@ -63,7 +64,7 @@ test("Filesv2 integration shards cover each gated file once and leave ordinary s
     expect(suite.command).toEqual(["bun", "run", "test:integration", listed[index]!]);
   }
   const command = await filesIntegrationCommand();
-  expect(command.slice(0, 8)).toEqual([
+  expect(command.slice(0, 10)).toEqual([
     process.execPath,
     "--no-env-file",
     "test",
@@ -72,10 +73,12 @@ test("Filesv2 integration shards cover each gated file once and leave ordinary s
     preload,
     "--preload",
     join(cwd, "test/integration-preload.ts"),
+    "--preload",
+    join(cwd, "test/solid-ssr-preload.ts"),
   ]);
-  expect(command.slice(8).map((file) => relative(cwd, file))).toEqual(expected);
+  expect(command.slice(10).map((file) => relative(cwd, file))).toEqual(expected);
   const file = listed[0]!;
-  expect((await filesIntegrationCommand([file, file])).slice(8)).toEqual([resolve(cwd, file)]);
+  expect((await filesIntegrationCommand([file, file])).slice(10)).toEqual([resolve(cwd, file)]);
   await expect(filesIntegrationCommand(["src/frontend/Search.browser.test.ts"])).rejects.toThrow("not a Filesv2 integration file");
   await expect(filesIntegrationCommand(["../cloud/src/index.ts.test.ts"])).rejects.toThrow("not a Filesv2 integration file");
   await expect(filesIntegrationCommand(["src"])).rejects.toThrow("not a Filesv2 integration file");
@@ -83,7 +86,12 @@ test("Filesv2 integration shards cover each gated file once and leave ordinary s
   const manifest = z.object({ scripts: z.object({ test: z.string() }) }).parse(await Bun.file(join(cwd, "package.json")).json());
   // every ordinary file of test/ (render tests, teardown diagnostics) runs there; behavior and integration files run elsewhere
   expect(manifest.scripts.test).toBe(
-    "bun test --isolate ./src && bun test --isolate --preload ./test/solid-ssr-preload.ts --path-ignore-patterns=**/*.behavior.test.* --path-ignore-patterns=**/*.integration.test.* ./test",
+    "bun test --isolate ./src && bun test --isolate --path-ignore-patterns=**/*.behavior.test.* --path-ignore-patterns=**/*.integration.test.* ./test",
+  );
+  // The render tests of test/ hold JSX of their own, so the package preloads the compiler for every test it runs.
+  const bunfig = z.object({ test: z.object({ preload: z.array(z.string()) }) });
+  expect(bunfig.parse(Bun.TOML.parse(await Bun.file(join(cwd, "bunfig.toml")).text())).test.preload).toContain(
+    "./test/solid-ssr-preload.ts",
   );
   const ordinary = (await listTestFiles(cwd)).filter((file) => file.startsWith("src/") && !listed.includes(file));
   expect(ordinary.length).toBeGreaterThan(0);
@@ -1006,6 +1014,210 @@ test("an active command fails at its budget instead of waiting for the job timeo
   expect(stderr).toContain("::error title=Test shard over its time limit::");
   expect(stderr).toContain("test run exceeded its time budget");
   await expect(runTestCommand({ name: "late suite", cwd: workspaceRoot, command: [] }, process.env, 0)).rejects.toThrow("time budget");
+}, 30_000);
+
+/** Runs one made-up test file until its time is up and returns everything that it and the runner printed. */
+const runOutOfTime = async (
+  source: string,
+  budgetMs: number,
+  command = ["test", "./made-up.test.ts"],
+  interrupt?: (run: { kill: (signal: NodeJS.Signals) => void }, ready: Promise<void>) => Promise<void>,
+): Promise<{ code: number; output: string }> => {
+  const cwd = mkdtempSync(join(tmpdir(), "run-out-of-time-"));
+  try {
+    writeFileSync(join(cwd, "package.json"), JSON.stringify({ scripts: { inner: "bun --no-env-file test ./made-up.test.ts" } }));
+    writeFileSync(join(cwd, "made-up.test.ts"), `import { afterEach, expect, test } from "bun:test";\n${source}`);
+    const suite: TestSuite = { name: "made-up suite", cwd, command: [process.execPath, "--no-env-file", ...command] };
+    const run = Bun.spawn(
+      [
+        process.execPath,
+        "--no-env-file",
+        "-e",
+        `import { runTestCommand } from ${JSON.stringify(join(workspaceRoot, "scripts/run-tests.ts"))};
+     await runTestCommand(${JSON.stringify(suite)}, process.env, ${budgetMs});`,
+      ],
+      { cwd: workspaceRoot, env: process.env, stdout: "pipe", stderr: "pipe" },
+    );
+    const ready = Promise.withResolvers<void>();
+    const read = async () => {
+      const decoder = new TextDecoder();
+      let text = "";
+      for await (const chunk of run.stdout) {
+        text += decoder.decode(chunk, { stream: true });
+        if (text.includes("READY")) ready.resolve();
+      }
+      return text;
+    };
+    const [code, stdout, stderr] = await Promise.all([
+      run.exited,
+      read(),
+      new Response(run.stderr).text(),
+      interrupt?.(run, ready.promise),
+    ]);
+    return { code, output: stdout + stderr };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+};
+const outOfTime = "::error title=Test shard over its time limit::Time budget exhausted during made-up suite;";
+const stopped = "(stopped) made-up suite: the test that was running has no result.";
+
+describe("a suite whose time is up (#7412)", () => {
+  // Every case waits for the runner, not for the machine, so they share the time.
+  test.concurrent("the test that is running is stopped, not failed, although its browser would close under it", async () => {
+    // As Playwright does: the browser is a process of its own, a SIGTERM closes it, and the test process lives on.
+    const { code, output } = await runOutOfTime(
+      `test("only slow", async () => {
+         const browser = Bun.spawn(["sleep", "300"], { detached: true });
+         process.on("SIGTERM", () => browser.kill());
+         await browser.exited;
+         throw new Error("browser has been closed");
+       }, 300_000);`,
+      1_500,
+    );
+    expect(code).toBe(1);
+    expect(output).toContain(outOfTime);
+    expect(output).toContain(stopped);
+    expect(output).not.toContain("(fail)");
+    expect(output).not.toContain("has been closed");
+    const log = output.replace(/^/gm, "2026-12-30T03:00:00Z ").replace(outOfTime, `##[error]${outOfTime.split("::").at(-1)}`);
+    expect([...parseCutSuites(`2026-12-30T02:59:00Z === made-up suite ===\n${log}`)]).toEqual([["made-up suite", 60]]);
+  }, 60_000);
+
+  test.concurrent("a test that failed before stays failed beside the one that is stopped", async () => {
+    const { code, output } = await runOutOfTime(
+      `test("finds a fault", () => expect(1).toBe(2));
+       test("only slow", () => Bun.sleep(300_000), 300_000);`,
+      1_500,
+    );
+    expect(code).toBe(1);
+    expect(output).toContain("(fail) finds a fault");
+    expect(output).toContain(stopped);
+    expect(output).not.toContain("(fail) only slow");
+  }, 60_000);
+
+  test.concurrent("a test that reaches its own limit just before stays failed", async () => {
+    const { output } = await runOutOfTime(
+      `test("at its limit", () => Bun.sleep(300_000), 1_000);
+       test("only slow", () => Bun.sleep(300_000), 300_000);`,
+      1_600,
+    );
+    expect(output).toMatch(/\(fail\) at its limit.*\n\s+\^ this test timed out after 1000ms\./);
+    expect(output).toContain(stopped);
+  }, 60_000);
+
+  const late: [string, string][] = [
+    ["its cleanup", `test("fails late", async () => { try { expect(1).toBe(2); } finally { await Bun.sleep(3_000); } }, 60_000);`],
+    ["a hook after it", `afterEach(() => Bun.sleep(3_000), 60_000); test("fails late", () => expect(1).toBe(2));`],
+    ["a hook that fails", `afterEach(async () => { await Bun.sleep(3_000); expect(1).toBe(2); }, 60_000); test("fails late", () => {});`],
+  ];
+  for (const [reason, source] of late) {
+    test.concurrent(`a failure that is printed after the time was up, because of ${reason}, stays a failure`, async () => {
+      const { code, output } = await runOutOfTime(`${source}\ntest("only slow", () => Bun.sleep(300_000), 300_000);`, 1_500);
+      expect(code).toBe(1);
+      expect(output).toContain("(fail) fails late");
+      expect(output.indexOf(outOfTime)).toBeGreaterThan(-1);
+    }, 60_000);
+  }
+
+  // Where the kernel hands a core dump to a program, as on GitHub, the crashed process still exists when the runner kills it.
+  // Elsewhere it is gone by then. It counts as failed in both cases, also below the `bun run` of a package script.
+  const crashes: [string, string[] | undefined][] = [
+    ["the process of the suite", undefined],
+    ["a process below it", ["run", "inner"]],
+  ];
+  for (const [which, command] of crashes) {
+    test.concurrent(`${which} that crashes after the time was up is not stopped`, async () => {
+      const { code, output } = await runOutOfTime(
+        `test("crashes", async () => { await Bun.sleep(3_000); process.kill(process.pid, "SIGABRT"); await Bun.sleep(60_000); }, 60_000);`,
+        1_500,
+        command,
+      );
+      expect(code).toBe(1);
+      expect(output).toMatch(
+        /made-up suite (ended by itself with exit code \d+ after its time was up|was crashing when the runner stopped it); it counts as failed\./,
+      );
+      expect(output).not.toContain("(stopped)");
+    }, 60_000);
+  }
+});
+
+describe("a suite that ends by itself after its time was up (#7412)", () => {
+  const ends: [string, string, string][] = [
+    ["a test that ends the process", "process.exit(1);", "with exit code 1 after its time was up; it counts as failed."],
+    ["a suite that finishes", "", "with exit code 0 after its time was up; nothing was stopped."],
+  ];
+  for (const [which, end, notice] of ends) {
+    test.concurrent(`${which} keeps its own result, and the log names it`, async () => {
+      const { code, output } = await runOutOfTime(`test("only slow", async () => { await Bun.sleep(3_000); ${end} }, 60_000);`, 1_500);
+      expect(code).toBe(1);
+      expect(output).toContain(`made-up suite ended by itself ${notice}`);
+      expect(output).not.toContain("(stopped)");
+    }, 60_000);
+  }
+});
+
+describe("a process that a test starts after the time was up (#7412)", () => {
+  const start = (options: string) =>
+    `const helper = Bun.spawn(["sleep", "40"], { stdin: "ignore", ${options} }); helper.unref(); console.log("HELPER=" + helper.pid);`;
+  const inherited = start('stdout: "inherit", stderr: "inherit"');
+  const ownSession = start('stdout: "ignore", stderr: "ignore", detached: true');
+  const late = (body: string) => `test("starts it", async () => { await Bun.sleep(2_500); ${body} }, 60_000);`;
+  const cases: [string, string, string[]?][] = [
+    [
+      "with the output of a test process that is killed",
+      late(`${inherited} process.kill(process.pid, "SIGKILL"); await Bun.sleep(60_000);`),
+    ],
+    ["with the output of a suite that passes", late(inherited)],
+    ["in the next test", `test("first", () => Bun.sleep(2_500), 60_000); test("starts it", () => { ${inherited} });`],
+    ["in a session of its own, right before the suite leaves", late(`${ownSession} process.exit(1);`)],
+    ["in a session of its own, below bun run", late(`${ownSession} process.exit(1);`), ["run", "inner"]],
+    [
+      "in a session of its own, by a process that is gone",
+      late(
+        `const parent = Bun.spawn([process.execPath, "--no-env-file", "-e", ${JSON.stringify(ownSession)}], { stdout: "inherit", detached: true });
+         await parent.exited; process.exit(1);`,
+      ),
+    ],
+  ];
+  const running = (pid: number) => {
+    const { stdout } = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)], { stdout: "pipe" });
+    return stdout.toString().trim() !== "" && !stdout.toString().trim().startsWith("Z");
+  };
+  const expectEnded = (output: string) => {
+    const pid = Number(/HELPER=(\d+)/.exec(output)?.[1]);
+    expect(pid).toBeGreaterThan(0);
+    const left = running(pid);
+    if (left) process.kill(pid, "SIGKILL");
+    expect(left).toBeFalse();
+  };
+  for (const [which, source, command] of cases) {
+    test.concurrent(`does not outlive the suite: ${which}`, async () => {
+      // The output closes only when the last process that holds it has ended.
+      const started = performance.now();
+      const { code, output } = await runOutOfTime(source, 1_500, command);
+      expect(code).toBe(1);
+      expect(output).toContain("made-up suite ended by itself with exit code");
+      expect(output).toContain("test run exceeded its time budget");
+      expectEnded(output);
+      expect(performance.now() - started).toBeLessThan(35_000);
+    }, 60_000);
+  }
+
+  test.concurrent("does not outlive a run that is interrupted from outside", async () => {
+    const source = `test("waits", async () => {
+      process.on("SIGTERM", () => { ${ownSession} process.exit(1); });
+      console.log("READY");
+      await Bun.sleep(60_000);
+    }, 60_000);`;
+    const { code, output } = await runOutOfTime(source, 50_000, undefined, async (run, ready) => {
+      await ready;
+      run.kill("SIGTERM");
+    });
+    expect(code).toBe(1);
+    expect(output).toContain("test run interrupted by SIGTERM");
+    expectEnded(output);
+  }, 60_000);
 });
 
 test("deadline cleanup also stops descendants that start a separate session", async () => {
@@ -1064,7 +1276,7 @@ test("deadline cleanup also stops descendants that start a separate session", as
       }
     }
   }
-});
+}, 30_000);
 
 test("integration NATS housekeeping is stopped by the shard deadline", async () => {
   const sockets = new Set<Socket>();
@@ -1101,4 +1313,4 @@ test("integration NATS housekeeping is stopped by the shard deadline", async () 
     for (const socket of sockets) socket.destroy();
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   }
-});
+}, 30_000);

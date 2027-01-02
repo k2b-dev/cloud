@@ -6,6 +6,7 @@ import * as cloudServices from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { useUnitClients } from "../../../../../../../scripts/fixtures/unit-clients";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
+import { defaultCalloutLook } from "../../lib/callout-looks";
 import type { PresentationMode } from "../../lib/presentation-mode";
 import { notebooksService } from "../../service";
 
@@ -96,6 +97,7 @@ function fixtures(permission: PermissionLevel, defaultPresentationMode: Presenta
   track(spyOn(notebooksService.attachment, "count")).mockResolvedValue(0);
   track(spyOn(notebooksService.tag, "listForNotebook")).mockResolvedValue([{ tag: "team", count: 1 }]);
   track(spyOn(notebooksService.pageTemplate, "list")).mockResolvedValue({ ok: true, data: [] });
+  track(spyOn(notebooksService.calloutLook, "list")).mockResolvedValue({ ok: true, data: [] });
   track(spyOn(notebooksService.note.favorites, "listIds")).mockResolvedValue([]);
   const backlinks = track(spyOn(notebooksService.note.backlinks, "list")).mockResolvedValue({ items: [], total: 0 });
   const comments = track(spyOn(notebooksService.note.comments, "listPage")).mockResolvedValue({
@@ -173,6 +175,23 @@ describe("notebook page presentation authorization", () => {
       expect(data.ctx.tags).toEqual([{ tag: "team", count: 1 }]);
       const navigation = book ? data.bookNavigation : data.ctx.sidebarTree;
       expect(navigation.levels[0]?.items[0]?.id).toBe(note.shortId);
+    });
+  }
+
+  for (const [mode, drawn] of [
+    ["write", true],
+    ["readonly", true],
+    ["versions", true],
+    ["book", true],
+    ["graph&from=write", false],
+  ] as const) {
+    test(`${mode} ${drawn ? "brings" : "leaves out"} how the notebook's boxes look`, async () => {
+      fixtures("write");
+      const looks = [{ ...defaultCalloutLook("Recipe"), icon: "chef-hat" }];
+      const list = track(spyOn(notebooksService.calloutLook, "list")).mockResolvedValue({ ok: true, data: looks });
+      const data = await load(mode);
+      expect(data.ctx.calloutLooks).toEqual(drawn ? looks : undefined);
+      expect(list).toHaveBeenCalledTimes(drawn ? 1 : 0);
     });
   }
 

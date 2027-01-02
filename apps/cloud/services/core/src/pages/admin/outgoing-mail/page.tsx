@@ -67,9 +67,9 @@ export const logPage = ssr<AuthContext>(async (c) => {
   const address = parseLogAddress(query, new URL(c.req.url).searchParams);
   if (address.redirect) return c.redirect(address.redirect, 302);
   const [page, retention, message] = await Promise.all([
-    outgoingMailLog.list(logFilter(address.state), { perPage: SEND_LOG_PAGE_SIZE }),
+    outgoingMailLog.list(logFilter(address.state), { perPage: SEND_LOG_PAGE_SIZE }, locale),
     readMailRetentionSettings(),
-    address.message ? outgoingMailLog.get(address.message).catch(() => null) : Promise.resolve(null),
+    address.message ? outgoingMailLog.get(address.message, locale).catch(() => null) : Promise.resolve(null),
   ]);
   return () => (
     <AdminLayout c={c} ui="v2" title={outgoingMailText(locale).sendLog}>

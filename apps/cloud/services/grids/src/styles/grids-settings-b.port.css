@@ -14,7 +14,7 @@
 }
 .gs-content {
   min-width: 0;
-  padding: 4px 32px 88px;
+  padding: 4px 32px 24px;
 }
 .gs-tset :where(h2, p, ul) {
   margin: 0;
@@ -156,7 +156,7 @@
     padding-top: 0;
   }
   .gs-preview {
-    padding: 16px 16px 88px;
+    padding: 16px 16px 24px;
   }
   /* The preview has no tiles viewport: use this screen’s phone width, as in the mockup. */
   .gs-tile .gk-pic {

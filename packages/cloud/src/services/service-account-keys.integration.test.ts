@@ -11,6 +11,7 @@ import { getEffectivePermission } from "../server/services/access";
 import { accountsAppService } from "./accounts/app";
 import * as entities from "./accounts/entities";
 import { audit } from "./audit";
+import { makeModelsOnlyKey } from "./models-only-key.test-fixture";
 import { type NewServiceAccountOwner, type ServiceAccountKeyOwner, serviceAccountCredentials } from "./service-account-credentials";
 import { type ServiceAccount, serviceAccounts } from "./service-accounts";
 import { createTestBrowserSignIn } from "./session/session.test-fixture";
@@ -543,8 +544,7 @@ suiteFor(
     const emergency = { ...owner, browserSignIn: await createTestBrowserSignIn(user.id, "admin_token") };
     const before = await written();
     const refused = { ok: false, error: { code: "SIGN_IN_METHOD_UNAVAILABLE" } };
-    for (const access of ["full", "models"] as const)
-      expect(await createUserApiToken({ user, browserSignIn: emergency.browserSignIn, name: "New", access })).toMatchObject(refused);
+    expect(await createUserApiToken({ user, browserSignIn: emergency.browserSignIn, name: "New" })).toMatchObject(refused);
     expect(await createServiceAccountWithKey({ owner: emergency, name: "New" })).toMatchObject(refused);
     expect(await replaceApiKey({ credentialId: credential.id, owner: emergency })).toMatchObject(refused);
     expect(await createApiToken({ serviceAccountId: credential.serviceAccountId, name: "Direct", scopes: null })).toMatchObject(refused);
@@ -552,18 +552,42 @@ suiteFor(
     await sql`UPDATE auth.users SET uid = ${user.uid} WHERE id = ${user.id}::uuid`;
   });
 
+  // An application that was built before still sends the choice between everything and only AI models.
+  for (const access of ["full", "models"])
+    test(`createUserApiToken refuses access: "${access}" and creates no key`, async () => {
+      const user = await person();
+      const former = { user, browserSignIn: (await ofPerson(user)).browserSignIn, name: "Former", access };
+      const before = await written();
+      expect(await createUserApiToken(former)).toMatchObject({ ok: false, error: { code: "BAD_INPUT" } });
+      expect(await written()).toEqual(before);
+    });
+  for (const access of ["full", "models"])
+    test(`createStandaloneApiToken refuses access: "${access}" and creates no key`, async () => {
+      const actor = await person(true);
+      const { credential } = valueOf(await createServiceAccountWithKey({ owner: ofOrganization(actor), name: `Former ${access}` }));
+      const former = { serviceAccountId: credential.serviceAccountId, actor, name: "Former", access };
+      const before = await written();
+      expect(await serviceAccountCredentials.createStandaloneApiToken(former)).toMatchObject({ ok: false, error: { code: "BAD_INPUT" } });
+      expect(await written()).toEqual(before);
+    });
+
   test("a person with a key from before, two new ones and one only for AI models", async () => {
     const user = await person();
     const { browserSignIn } = await ofPerson(user);
     const shared = valueOf(await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: user.id }));
     const old = valueOf(await createApiToken({ serviceAccountId: shared.id, name: "Old", scopes: ["admin"] }));
     const older = valueOf(await createApiToken({ serviceAccountId: shared.id, name: "Older", scopes: ["admin"] }));
-    const create = async (name: string, access?: "models") => valueOf(await createUserApiToken({ user, browserSignIn, name, access }));
-    const [laptop, server, models] = [await create("Laptop"), await create("Server"), await create("Models", "models")];
+    const create = async (name: string) => valueOf(await createUserApiToken({ user, browserSignIn, name }));
+    const [laptop, server, models] = [await create("Laptop"), await create("Server"), await makeModelsOnlyKey(await create("Models"))];
 
     const accounts = [laptop, server, models].map((key) => key.credential.serviceAccountId);
     expect(new Set([shared.id, ...accounts]).size).toBe(4);
-    expect([laptop, server, models].map((key) => key.credential.scopes)).toEqual([null, null, [AI_INFERENCE_SCOPE]]);
+    expect([laptop, server].map((key) => key.credential.scopes)).toEqual([null, null]);
+    for (const scopes of [[AI_INFERENCE_SCOPE], ["read", AI_INFERENCE_SCOPE]])
+      expect(await createApiToken({ serviceAccountId: shared.id, name: "New", scopes })).toMatchObject({
+        ok: false,
+        error: { code: "BAD_INPUT" },
+      });
     const names = async () => (await serviceAccountCredentials.listForDelegatedUser({ userId: user.id })).map((key) => key.name).sort();
     expect(await names()).toEqual(["Laptop", "Models", "Old", "Older", "Server"]);
     // What one of them stored belongs to all of them, and to nobody else.

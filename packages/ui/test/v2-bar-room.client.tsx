@@ -4,11 +4,12 @@ import { ActionBar, Button, Canvas, List, Pane, Row, SelectionBar, UnsavedBar, W
 
 // A long list in a column with one floating bar at its bottom (src/v2/bar-room.browser.test.ts): what is chosen, unsaved
 // changes, the actions on one thing, or an app's own floating toolbar (`k2-floatbar`), in a pane, in a pane beside its
-// context column, and after a ported screen's canvas. Scrolled to the end, the last row stands above the bar.
+// context column, after a ported screen's canvas, and after one that fills the pane and scrolls by itself. Scrolled to
+// the end, the last row stands above the bar.
 
 export type BarRoomScene = {
   bar: "selection" | "unsaved" | "action" | "float";
-  place: "pane" | "split" | "canvas";
+  place: "pane" | "split" | "canvas" | "fill";
 };
 
 declare global {
@@ -65,6 +66,15 @@ const main = () =>
   scene.place === "canvas" ? (
     <Pane label="Einstellungen">
       <Canvas label="Einstellungen">{list()}</Canvas>
+      <Show when={shown()}>{bar()}</Show>
+    </Pane>
+  ) : scene.place === "fill" ? (
+    <Pane label="Einstellungen">
+      <Canvas label="Einstellungen" height="fill">
+        <div data-port="" style={{ "overflow-y": "auto" }}>
+          {list()}
+        </div>
+      </Canvas>
       <Show when={shown()}>{bar()}</Show>
     </Pane>
   ) : (

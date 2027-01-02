@@ -1,3 +1,5 @@
+import { isAccountOfObject } from "../access/service-account-facts";
+import type { CloudResourceRef } from "../contracts/capabilities";
 import type { User } from "../contracts/shared";
 import { originalSignIn } from "../services/identity/invocation-authority";
 import { serviceAccountAccess } from "../services/service-accounts";
@@ -106,4 +108,18 @@ export const requestCaller = (authority: RequestAuthority): RequestCaller => {
     mandate: relay?.mandateId && relay.mandateRevision ? { id: relay.mandateId, revision: relay.mandateRevision } : null,
     signInLimit: relay?.signInLimit ? { kind: relay.signInLimit.kind, scopes: [...relay.signInLimit.scopes] } : null,
   };
+};
+
+/**
+ * The object that the calling account belongs to and ends with, such as the mailbox of an API key. Null for a person and
+ * for every other account, also for that of a Code. It grants nothing, and it does not say whether the account may use other
+ * objects: the application decides that in the `binding` of its grant rule. To keep the account at its object, compare the
+ * two there.
+ */
+export const objectOfAccount = ({ actor }: RequestAuthority): CloudResourceRef | null => {
+  if (actor.kind === "user" || !isAccountOfObject(actor.serviceAccount)) return null;
+  const { owner } = actor.serviceAccount;
+  // Null would say that the account belongs to no object. Every account that Cloud loads names it.
+  if (owner?.kind !== "resource") throw new Error("The service account of an object does not name its object");
+  return owner.ref;
 };

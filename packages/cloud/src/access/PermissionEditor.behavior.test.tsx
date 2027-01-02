@@ -464,13 +464,14 @@ describe("PermissionEditor service accounts", () => {
   });
 
   for (const scenario of [
-    { name: "unrestricted defaults", props: {}, kinds: "user,group,service_account", accountKinds: null, status: null },
+    { name: "unrestricted defaults", props: {}, kinds: "user,group,service_account", accountKinds: null, status: null, owner: null },
     {
       name: "empty kinds stay unrestricted",
       props: { serviceAccountKinds: [] },
       kinds: "user,group,service_account",
       accountKinds: null,
       status: null,
+      owner: null,
     },
     {
       name: "optional eligibility",
@@ -478,20 +479,41 @@ describe("PermissionEditor service accounts", () => {
       kinds: "user,group,service_account",
       accountKinds: "standalone,agent",
       status: "active",
+      owner: null,
+    },
+    {
+      name: "only accounts of the organization",
+      props: { serviceAccountOwner: "organization" },
+      kinds: "user,group,service_account",
+      accountKinds: null,
+      status: null,
+      owner: "organization",
     },
     {
       name: "excluded machines omit eligibility",
-      props: { allowServiceAccounts: false, serviceAccountKinds: ["agent"], serviceAccountStatus: "active" },
+      props: {
+        allowServiceAccounts: false,
+        serviceAccountKinds: ["agent"],
+        serviceAccountStatus: "active",
+        serviceAccountOwner: "organization",
+      },
       kinds: "user,group",
       accountKinds: null,
       status: null,
+      owner: null,
     },
   ] satisfies {
     name: string;
-    props: { allowServiceAccounts?: boolean; serviceAccountKinds?: ServiceAccountKind[]; serviceAccountStatus?: ServiceAccountStatus };
+    props: {
+      allowServiceAccounts?: boolean;
+      serviceAccountKinds?: ServiceAccountKind[];
+      serviceAccountStatus?: ServiceAccountStatus;
+      serviceAccountOwner?: "organization";
+    };
     kinds: string;
     accountKinds: string | null;
     status: string | null;
+    owner: string | null;
   }[]) {
     test(`PrincipalPicker: ${scenario.name}`, async () => {
       const dom = createDomTestHarness();
@@ -526,6 +548,7 @@ describe("PermissionEditor service accounts", () => {
         expect(requests[0]!.searchParams.get("kinds")).toBe(scenario.kinds);
         expect(requests[0]!.searchParams.get("service_account_kinds")).toBe(scenario.accountKinds);
         expect(requests[0]!.searchParams.get("service_account_status")).toBe(scenario.status);
+        expect(requests[0]!.searchParams.get("service_account_owner")).toBe(scenario.owner);
       } finally {
         dispose();
         globalThis.fetch = originalFetch;

@@ -21,6 +21,7 @@ import {
 import * as accessService from "@k2b/cloud/server";
 import { accessRevision, type RequestAuthority } from "@k2b/cloud/server";
 import { accountsAppService, audit } from "@k2b/cloud/services";
+import { err } from "@k2b/stdlib";
 import { aiCapabilities } from "./capabilities";
 
 const user: User = {
@@ -166,6 +167,7 @@ describe("Core AI capabilities", () => {
     ];
     spyOn(aiSkills, "listAccess").mockResolvedValue(grants);
     const update = spyOn(aiSkills, "updateAccess").mockResolvedValue(true);
+    const refusal = spyOn(aiSkills, "grantRefusal").mockResolvedValue(null);
     spyOn(accessService, "resolveDisplayNames").mockImplementation(async (entries) =>
       entries.map((entry) => ({ ...entry, displayName: "Alice Example" })),
     );
@@ -198,9 +200,16 @@ describe("Core AI capabilities", () => {
     expect(await question({ ...newGrant, principal: { type: "group", groupId: user.id } })).toBe(
       "New access for group Alice Example: Edit.",
     );
-    expect(await question({ ...newGrant, principal: { type: "service_account", serviceAccountId: user.id } }, "de")).toBe(
-      "Neuer Zugriff für Dienstkonto Alice Example: Bearbeiten.",
-    );
+    const account = { type: "service_account" as const, serviceAccountId: user.id };
+    expect(await question({ ...newGrant, principal: account }, "de")).toBe("Neuer Zugriff für Dienstkonto Alice Example: Bearbeiten.");
+    // A new grant that the share itself would refuse is refused before anybody is asked. A change of a grant has no new recipient.
+    expect(refusal).toHaveBeenCalledTimes(3);
+    expect(refusal).toHaveBeenLastCalledWith(skill.id, { ...context, locale: "de" }, { principal: account, permission: "write" });
+    refusal.mockResolvedValueOnce({ ok: false, error: err.forbidden("This account cannot get access.") });
+    expect(await operation.review({ ...newGrant, principal: account }, context)).toMatchObject({
+      ok: false,
+      error: { message: "This account cannot get access." },
+    });
     expect(await operation.review({ ...input, expectedAccessRevision: "0".repeat(64) }, context)).toMatchObject({ ok: false });
     expect(update).not.toHaveBeenCalled();
     expect(await operation.run(input, context)).toMatchObject({ ok: true, data: { data: { changed: true } } });
@@ -759,6 +768,11 @@ test("every declared Type has a reader open-link case or an explicit reason", as
   );
   for (const [typeId, type] of Object.entries(aiCapabilities.types)) {
     if (typeId === "code.version" || typeId === "code") continue;
+    // a setting is a place on the account pages: nothing of it can be read, and only the search names it
+    if (typeId === "account.setting") {
+      expect("reader" in type).toBe(false);
+      continue;
+    }
     if (!("reader" in type)) {
       expect(typeId).toBe("user");
       expect(String(aiCapabilities.events["user.created"].subject)).toBe(typeId);
@@ -781,6 +795,7 @@ test("every declared Type has a reader open-link case or an explicit reason", as
 test("publishes Core AI capabilities and provider-backed geo queries", () => {
   const manifest = compileCapabilityManifest("core", aiCapabilities);
   const queries = [
+    "account.setting.search",
     "address.autocomplete",
     "address.geocode",
     "address.reverse",
@@ -876,6 +891,7 @@ test("publishes Core AI capabilities and provider-backed geo queries", () => {
     "code.version.submit",
   ];
   expect(manifest.types.map((type) => `core.${type.localId}`).sort()).toEqual([
+    "core.account.setting",
     "core.ai.chat",
     "core.ai.skill",
     "core.code",

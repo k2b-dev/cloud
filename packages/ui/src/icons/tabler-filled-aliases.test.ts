@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 // font (#4558), so its stylesheet gives such a name the glyph of its outline twin: the same codepoint as Tabler's
 // `ti-star`. A name without that twin, or a codepoint that drifts from Tabler's, fails here.
 const preset = readFileSync(resolve(import.meta.dir, "tabler.css"), "utf8");
-const tabler = readFileSync(fileURLToPath(import.meta.resolve("@tabler/icons-webfont/dist/tabler-icons.min.css")), "utf8");
+const tabler = readFileSync(fileURLToPath(import.meta.resolve("@tabler/icons-webfont/dist/tabler-icons-outline.min.css")), "utf8");
 
 const aliases = [...preset.matchAll(/\.ti-([a-z0-9-]+)-filled::before\s*\{\s*content:\s*"([^"]+)";\s*\}/g)].map(([, outline, content]) => ({
   outline: outline!,

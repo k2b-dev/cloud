@@ -1,4 +1,4 @@
-import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { workspaceAuthority } from "./permissions";
 export const withAuthority = <T extends CapabilityExecutionContext>(entry: T) => {
@@ -10,30 +10,28 @@ export const withAuthority = <T extends CapabilityExecutionContext>(entry: T) =>
   };
   return { ...entry, authority };
 };
+export const testUser = (id: string, { admin = false, displayName = "Test Reader" } = {}): User => ({
+  id,
+  uid: id,
+  roles: admin ? ["user", "admin"] : ["user"],
+  provider: "local",
+  profile: "user",
+  givenname: "Test",
+  sn: "Reader",
+  displayName,
+  mail: "test@example.test",
+  avatarHash: null,
+  ipa: null,
+  accountExpires: null,
+  lastLoginLocal: null,
+  memberofGroup: [],
+  memberofGroupIds: [],
+  manages: [],
+  managesGroupIds: [],
+});
 export const testPermissions = (id: string, admin = false) =>
   workspaceAuthority({
-    actor: {
-      kind: "user",
-      user: {
-        id,
-        uid: id,
-        roles: admin ? ["user", "admin"] : ["user"],
-        provider: "local",
-        profile: "user",
-        givenname: "Test",
-        sn: "Reader",
-        displayName: "Test Reader",
-        mail: "test@example.test",
-        avatarHash: null,
-        ipa: null,
-        accountExpires: null,
-        lastLoginLocal: null,
-        memberofGroup: [],
-        memberofGroupIds: [],
-        manages: [],
-        managesGroupIds: [],
-      },
-    },
+    actor: { kind: "user", user: testUser(id, { admin }) },
     accessSubject: { type: "user", userId: id },
     credentialKind: "session",
     scopes: [],

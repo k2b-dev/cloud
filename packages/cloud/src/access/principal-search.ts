@@ -34,6 +34,8 @@ export type PrincipalSearchOptions = {
   kinds?: readonly ("user" | "group")[];
   serviceAccountKinds?: ServiceAccountKind[];
   serviceAccountStatus?: ServiceAccountStatus;
+  /** Finds only service accounts of the organization. A Code account is still found by its exact handle at `target`. */
+  serviceAccountOwner?: "organization";
   serviceAccountFilter?: (account: PrincipalPickerServiceAccount) => boolean;
   signedIn?: { label: string; description: string };
   takenReason?: (principal: Principal) => string | undefined;
@@ -98,6 +100,9 @@ export async function searchPrincipals(
     }
     if (options.allowServiceAccounts !== false && options.serviceAccountStatus) {
       url.searchParams.set("service_account_status", options.serviceAccountStatus);
+    }
+    if (options.allowServiceAccounts !== false && options.serviceAccountOwner) {
+      url.searchParams.set("service_account_owner", options.serviceAccountOwner);
     }
     url.searchParams.set("per_page", "10");
     // With a reason for listed principals, the server must return them too, so they can show greyed.

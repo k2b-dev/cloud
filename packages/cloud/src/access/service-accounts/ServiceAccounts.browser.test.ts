@@ -6,6 +6,7 @@ import { describeV2Page, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page, Request, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../ui/test/icon-font";
 import type { Account } from "./api";
 
 // The section "Service accounts" in a real browser, against a small server of this file: every state of the list, a key
@@ -66,15 +67,9 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 /** The fonts that Cloud ships, so the pictures and the lines of a key have the widths that people see. */
 const fontsPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 beforeAll(async () => {
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const [script, styles, started] = await Promise.all([
     buildHarness(),
     Bun.build({ entrypoints: [resolve(cloud, "src/styles/global.css")], plugins: [tailwind] }),
@@ -126,9 +121,8 @@ const usual = (): Account[] => [
   }),
 ];
 
-const hasEnded = (expiresAt: string | null) => expiresAt !== null && Date.parse(expiresAt) <= NOW.getTime();
-const stateOf = ({ status, key: known }: Account) => {
-  if (hasEnded(known?.expiresAt ?? null)) return "expired";
+const stateOf = ({ status, key: known }: Account, now: Date) => {
+  if (known?.expiresAt && Date.parse(known.expiresAt) <= now.getTime()) return "expired";
   return status === "active" ? "active" : status === "disabled" ? "account_disabled" : "account_waiting";
 };
 
@@ -141,12 +135,14 @@ class Server {
   levels = ["read", "write", "admin"];
   requests: { method: string; path: string; body: unknown }[] = [];
   /** Answers the next matching requests instead of the routes. */
-  refuse: ((method: string, path: string) => Refusal | undefined) | undefined;
+  refuse: ((method: string, path: string, search: URLSearchParams) => Refusal | undefined) | undefined;
   /** Holds every answer back until it resolves. */
   hold: Promise<void> | undefined;
   /** Does what is asked, and then the answer gets lost on its way: the connection ends, or the gateway answers for the app. */
   loseAnswer: "connection" | "gateway" | undefined;
   private keys = 0;
+  /** What the clock of the server says. */
+  now = NOW;
   constructor(
     public accounts: Account[],
     readonly objectId = "harbour 1",
@@ -161,13 +157,13 @@ class Server {
     const body = request.postData() ? request.postDataJSON() : undefined;
     this.requests.push({ method, path: url.pathname, body });
     await this.hold;
-    const refusal = this.refuse?.(method, url.pathname);
+    const refusal = this.refuse?.(method, url.pathname, url.searchParams);
     if (refusal)
       return refusal.html
         ? route.fulfill({ status: refusal.status, contentType: "text/html", body: "<h1>Bad gateway</h1>" })
         : route.fulfill({ status: refusal.status, json: { code: refusal.code, message: "Refused" } });
     // The clock of the server decides whether a key works, whatever the device of the person says.
-    this.accounts = this.accounts.map((entry) => ({ ...entry, key: entry.key && { ...entry.key, state: stateOf(entry) } }));
+    this.accounts = this.accounts.map((entry) => ({ ...entry, key: entry.key && { ...entry.key, state: stateOf(entry, this.now) } }));
     const [status, json] = this.handle(method, url, body);
     if (this.loseAnswer === "connection" && method !== "GET") return route.abort("connectionreset");
     if (this.loseAnswer && method !== "GET")
@@ -175,7 +171,7 @@ class Server {
     return route.fulfill({ status, json });
   }
   private newKey(expiresAt: string | null) {
-    return { ...key(100 + ++this.keys, expiresAt), token: tokenOf(this.keys) };
+    return { ...key(100 + ++this.keys, expiresAt), createdAt: this.now.toISOString(), token: tokenOf(this.keys) };
   }
   private handle(method: string, url: URL, body: Record<string, unknown> = {}): [number, unknown] {
     if (url.pathname === this.offerPath) return [200, { path: this.path, levels: this.levels }];
@@ -214,7 +210,8 @@ class Server {
       if (known.key?.id !== keyId) return [409, { message: "The key changed" }];
       const keeps = keyId && !("expiresAt" in body);
       const expiresAt = keeps ? (known.key?.expiresAt ?? null) : (body.expiresAt as string | null);
-      if (hasEnded(expiresAt)) return [400, { code: "API_KEY_END_IN_PAST", message: "Expiry must be in the future" }];
+      if (expiresAt !== null && Date.parse(expiresAt) <= this.now.getTime())
+        return [400, { code: "API_KEY_END_IN_PAST", message: "Expiry must be in the future" }];
       const { token, ...made } = this.newKey(expiresAt);
       return [201, { account: change({ key: made }), key: { id: made.id, expiresAt, token } }];
     }
@@ -239,6 +236,8 @@ type Options = {
   clipboard?: "refuses";
   views?: true;
   second?: Server;
+  /** What the application says about the level "Edit". */
+  edit?: string;
   /** What the clock of the person's device says. */
   clock?: Date;
 };
@@ -246,7 +245,7 @@ type Options = {
 /** Opens the page, runs `run`, and fails for every error of the page. */
 const withPage = async (
   server: Server,
-  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard, views, second, clock = NOW }: Options,
+  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard, views, second, edit = "", clock = NOW }: Options,
   run: (tab: Page) => Promise<void>,
 ) => {
   const phoneView = view.width < 1024;
@@ -285,7 +284,7 @@ const withPage = async (
         return route.fulfill({
           contentType: "text/html; charset=utf-8",
           body:
-            `<!doctype html><html lang="${locale}" data-object="${server.objectId}" class="${dark ? "dark" : "light"}"><head><meta charset="utf-8"><title>Shelf</title>` +
+            `<!doctype html><html lang="${locale}" data-object="${server.objectId}" data-edit="${edit}" class="${dark ? "dark" : "light"}"><head><meta charset="utf-8"><title>Shelf</title>` +
             `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/tabler-icons.css">` +
             `<style>${css}</style><style>html,body{margin:0;height:100%}[data-object] .k2-ui:has(>.k2-ws){position:fixed;inset:0;display:flex}</style></head>` +
             `<body class="k2b-ui"><script src="/harness.js"></script></body></html>`,
@@ -293,8 +292,8 @@ const withPage = async (
       if (pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
       if (pathname === "/fonts.css") return route.fulfill({ path: fontsPath });
       if (pathname.startsWith("/fonts/")) return route.fulfill({ path: join(dirname(fontsPath), "fonts", basename(pathname)) });
-      if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-      if (pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+      if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+      if (pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(pathname) });
       if (pathname.startsWith("/api/accounts/users/"))
         return route.fulfill({ contentType: "image/svg+xml", body: robot(pathname.split("/")[4] ?? "") });
       const ofSecond = second && pathname.startsWith(`${second.path}/${encodeURIComponent(second.objectId)}`);
@@ -328,6 +327,32 @@ const line = async (tab: Page, name: string) =>
 const dialog = (tab: Page, name: string | RegExp) => tab.getByRole("dialog", { name });
 const DISABLED = "An administrator has disabled this service account. Only an administrator can enable it.";
 const question = (tab: Page) => tab.getByRole("alertdialog");
+/** What the dialog says about an account that the server no longer has for this person. */
+const DELETED = {
+  en: { title: "This service account is no longer available", close: "Close", name: "Name" },
+  de: { title: "Dieses Dienstkonto ist nicht mehr verfügbar", close: "Schließen", name: "Name" },
+};
+/** Nothing in the frame can be pressed but the ways out of it. */
+const onlyCloses = async (frame: Locator, close: string) => {
+  const names = await frame
+    .locator("button:not(:disabled)")
+    .evaluateAll((all) => all.map((one) => one.getAttribute("aria-label") ?? one.textContent));
+  expect(new Set(names)).toEqual(new Set([close]));
+};
+/** The person comes back to this tab from another one. */
+const comeBackTo = (tab: Page) => tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+/** Waits until the dialog has this name in its field. */
+const nameIs = async (frame: Locator, name: string) => {
+  const field = await frame.getByRole("textbox", { name: "Name" }).elementHandle();
+  await frame
+    .page()
+    .waitForFunction(([input, wanted]) => input instanceof HTMLInputElement && input.value === wanted, [field, name] as const);
+};
+/** Whether the focus stands on a control inside this part and has not fallen to the page. */
+const holdsFocus = (part: Locator) =>
+  part.evaluate((element) => element !== document.activeElement && element.contains(document.activeElement));
+/** Every way to try again that the page offers. */
+const retries = (tab: Page) => tab.getByRole("button", { name: /^(Try again|Retry)$/ });
 /** Nothing stands over the page. The title that went away says less: another step of the dialog can have taken its place. */
 const allClosed = async (tab: Page) => {
   for (const role of ["dialog", "alertdialog"] as const) await tab.getByRole(role).first().waitFor({ state: "detached" });
@@ -453,6 +478,28 @@ describe("the section", () => {
     });
   });
 
+  test.each(["en", "de"] as const)("%s: on a phone the line of an account wraps, and nothing of it is cut off", async (locale) => {
+    await withPage(new Server(usual()), { view: phone, locale }, async (tab) => {
+      await row(tab, "Website form").first().waitFor();
+      expect(await line(tab, "Website form")).toContain(
+        locale === "de"
+          ? "Darf bearbeiten · Schlüssel bis 30. Juni 2027 · zuletzt heute um 09:40"
+          : "Can edit · Key until Jun 30, 2027 · last used today at 09:40",
+      );
+      await settled(tab);
+      const cut = await section(tab)
+        .locator(".k2-row *")
+        .evaluateAll((parts) =>
+          parts
+            .filter(
+              (part) => part.clientWidth > 0 && (part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 4),
+            )
+            .map((part) => `${part.className}: ${part.textContent}`),
+        );
+      expect(cut).toEqual([]);
+    });
+  });
+
   test("a row says the level, the end of the key and the last use in the time zone of the person", async () => {
     await withPage(new Server(usual()), {}, async (tab) => {
       await row(tab, "Website form").waitFor();
@@ -472,7 +519,7 @@ describe("the section", () => {
       expect(await line(tab, "Weekly order")).toContain("Darf bearbeiten · Code · zuletzt heute um 04:02");
       // 08:40 in London is 21:40 of the same day in Auckland, where it is 23:00 now.
       expect(await line(tab, "Website form")).toContain("Darf bearbeiten · Schlüssel bis 30. Juni 2027 · zuletzt heute um 21:40");
-      expect(await line(tab, "Scale")).toContain("Läuft in 19 Tagen ab");
+      expect(await line(tab, "Scale")).toContain("Läuft in 20 Tagen ab");
     });
   });
 
@@ -495,6 +542,29 @@ describe("the section", () => {
     });
   });
 
+  test("a list that was empty and cannot be read again says so and can be tried again", async () => {
+    const server = new Server([]);
+    await withPage(server, {}, async (tab) => {
+      await tab.getByRole("button", { name: "New service account" }).click();
+      const create = dialog(tab, "New service account");
+      await create.getByRole("textbox", { name: "Name" }).fill("Scale");
+      server.refuse = (method) => (method === "GET" ? { status: 502, html: true } : undefined);
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Scale is ready");
+      await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      await section(tab).getByText("The list may be out of date").waitFor();
+      await clean(tab);
+      await picture(tab, "empty-stale-1440");
+      server.refuse = undefined;
+      await retries(tab).press("Enter");
+      await row(tab, "Scale").waitFor();
+      expect(await retries(tab).count()).toBe(0);
+      expect(await holdsFocus(tab.getByRole("region", { name: "Service accounts" }))).toBe(true);
+    });
+  });
+
   test("a failure says so and can be tried again; the list stays when only a refresh fails", async () => {
     const server = new Server(usual());
     server.refuse = () => ({ status: 502, html: true });
@@ -510,10 +580,16 @@ describe("the section", () => {
       await dialog(tab, "Service account").getByRole("button", { name: "Save" }).click();
       await tab.getByText("The list may be out of date").waitFor();
       expect(await row(tab, "Label printer").count()).toBe(1);
+      const refused = tab.waitForResponse((answer) => answer.status() === 500);
+      await retries(tab).press("Enter");
+      await refused;
+      await settled(tab);
+      expect(await retries(tab).evaluate((button) => button === document.activeElement)).toBe(true);
       server.refuse = undefined;
-      await section(tab).getByRole("button", { name: "Try again" }).click();
+      await section(tab).getByRole("button", { name: "Try again" }).press("Enter");
       await row(tab, "Big printer").waitFor();
       await tab.getByText("The list may be out of date").waitFor({ state: "detached" });
+      expect(await holdsFocus(tab.getByRole("region", { name: "Service accounts" }))).toBe(true);
     });
   });
 
@@ -559,6 +635,55 @@ describe("the section", () => {
     });
   });
 
+  test("where nobody can choose a level, the dialog says the sentence of the application too", async () => {
+    const edit = "Books boxes and reads the drafts.";
+    for (const [options, sentence] of [
+      [{}, "Access"],
+      [{ edit }, edit],
+    ] as const) {
+      const server = new Server(usual());
+      server.levels = ["write"];
+      await withPage(server, options, async (tab) => {
+        await tab.getByRole("button", { name: "New service account" }).click();
+        const create = dialog(tab, "New service account");
+        await create.getByText("Can edit").waitFor();
+        expect(await create.getByText(sentence, { exact: true }).count()).toBe(1);
+        await create.getByRole("button", { name: "Close" }).first().click();
+        // One that people manage, one of Code and one of the app.
+        for (const name of ["Website form", "Weekly order", "Restock reminder"]) {
+          await row(tab, name).click();
+          const opened = dialog(tab, "Service account");
+          await opened.getByText("Can edit").waitFor();
+          expect([name, await opened.getByText(sentence, { exact: true }).count()]).toEqual([name, 1]);
+          await opened.getByRole("button", { name: "Close" }).first().click();
+          await opened.waitFor({ state: "detached" });
+        }
+      });
+    }
+  });
+
+  test("the application can say what a program does with a level, and the other levels keep their sentence", async () => {
+    const edit = "Books boxes and reads the drafts.";
+    for (const [options, sentences] of [
+      [{}, ["Reads what is here.", "Reads and changes what is here.", "Also changes settings and access."]],
+      [{ edit }, ["Reads what is here.", edit, "Also changes settings and access."]],
+    ] as const)
+      await withPage(new Server([]), options, async (tab) => {
+        await tab.getByRole("button", { name: "New service account" }).click();
+        const create = dialog(tab, "New service account");
+        await create.getByText(sentences[0]).waitFor();
+        const said = await create
+          .getByRole("radio")
+          .evaluateAll((radios) =>
+            radios.map((radio) => [
+              radio.getAttribute("aria-label"),
+              document.getElementById(radio.getAttribute("aria-describedby")?.split(" ")[0] ?? "")?.textContent,
+            ]),
+          );
+        expect(said).toEqual(["View", "Edit", "Manage"].map((level, index) => [level, sentences[index]]));
+      });
+  });
+
   test("many accounts load as the list is scrolled, each once", async () => {
     const server = new Server(Array.from({ length: 120 }, (_, index) => account(index + 1, `Sensor ${index + 1}`)));
     await withPage(server, {}, async (tab) => {
@@ -571,6 +696,33 @@ describe("the section", () => {
       }
       expect(await section(tab).getByText("Sensor 120", { exact: true }).count()).toBe(1);
       expect(server.requests.filter(({ path }) => path.endsWith("/harbour%201"))).toHaveLength(3);
+    });
+  });
+
+  test("one failure of the list has one message and one way to try again", async () => {
+    const server = new Server(Array.from({ length: 120 }, (_, index) => account(index + 1, `Sensor ${index + 1}`)));
+    await withPage(server, {}, async (tab) => {
+      await row(tab, "Sensor 1").first().waitFor();
+      const [stale, more] = [tab.getByText("The list may be out of date"), tab.getByText("Couldn't load more entries")];
+      server.refuse = (method) => (method === "GET" ? { status: 502, html: true } : undefined);
+      for (let turn = 0; turn < 60 && (await more.count()) === 0; turn++) {
+        await tab.mouse.move(900, 600);
+        await tab.mouse.wheel(0, 900);
+        await settled(tab);
+      }
+      expect([await stale.count(), await more.count(), await retries(tab).count()]).toEqual([0, 1, 1]);
+
+      await row(tab, "Sensor 50").click();
+      await stale.waitFor();
+      await tab.keyboard.press("Escape");
+      await allClosed(tab);
+      expect([await stale.count(), await more.count(), await retries(tab).count()]).toEqual([1, 0, 1]);
+
+      server.refuse = undefined;
+      await retries(tab).click();
+      await stale.waitFor({ state: "detached" });
+      await settled(tab);
+      expect(await retries(tab).count()).toBe(0);
     });
   });
 
@@ -661,6 +813,8 @@ describe("a new account", () => {
       await create.getByRole("button", { name: "Create", exact: true }).click();
       const ready = dialog(tab, "Harbour scale is ready");
       await ready.waitFor();
+      // Somebody can share something else with it later, so the dialog does not say that it works only here.
+      await ready.getByText("It belongs here.").waitFor();
       const [created] = server.changes();
       expect(created?.body).toMatchObject({
         name: "Harbour scale",
@@ -737,6 +891,93 @@ describe("a new account", () => {
     });
   });
 
+  /** So many accounts that a new one stands on a page of the list that was not read. */
+  const fullPage = () => Array.from({ length: 50 }, (_, index) => account(index + 100, `Sensor ${index + 1}`));
+  const newScale = async (tab: Page, locale: "en" | "de", create: string) => {
+    await section(tab)
+      .getByRole("button", { name: locale === "de" ? "Neues Dienstkonto" : "New service account" })
+      .click();
+    const opened = tab.getByRole("dialog");
+    await opened.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+    await opened.getByRole("button", { name: create, exact: true }).click();
+    await opened.getByText(tokenOf(1)).waitFor();
+    await settled(tab);
+    return opened;
+  };
+  const changeScale = (server: Server, now: Partial<Account>) => {
+    server.accounts = server.accounts.map((entry) => (entry.name === "Harbour scale" ? { ...entry, ...now } : entry));
+  };
+
+  describe.each([
+    ["in the list", usual, 1],
+    ["on a page of the list that was not read", fullPage, 0],
+  ] as const)("a key in sight of an account %s", (_, accounts, rows) => {
+    test.each([
+      { ...desktop, locale: "en", words: ["Create", "Can start right away", "This key no longer works", "Done"] },
+      { ...phone, locale: "de", words: ["Erstellen", "Kann sofort loslegen", "Dieser Schlüssel gilt nicht mehr", "Fertig"] },
+    ] as const)("$name-$locale: that somebody deletes stays there with a notice", async (look) => {
+      const { locale, words, ...view } = look;
+      const [create, starts, over, done] = words;
+      const server = new Server(accounts());
+      await withPage(server, { view, locale }, async (tab) => {
+        const opened = await newScale(tab, locale, create);
+        expect(await opened.getByText(starts).count()).toBe(1);
+        if (rows) await row(tab, "Harbour scale").waitFor();
+        expect(await row(tab, "Harbour scale").count()).toBe(rows);
+        changeScale(server, { key: null });
+        await comeBackTo(tab);
+        await opened.getByText(over).waitFor();
+        expect(await opened.getByText(starts).count()).toBe(0);
+        expect(await opened.getByText(tokenOf(1)).count()).toBe(1);
+        if (rows) {
+          await clean(tab);
+          await picture(tab, `key-over-${view.name}-${locale}`);
+        }
+        await opened.getByRole("button", { name: done }).click();
+        await allClosed(tab);
+      });
+    });
+  });
+
+  test("a new key of an account on a page that was not read says when it is replaced, or its account disabled or deleted", async () => {
+    const server = new Server(fullPage());
+    await withPage(server, {}, async (tab) => {
+      const opened = await newScale(tab, "en", "Create");
+      changeScale(server, { key: key(77, null) });
+      await comeBackTo(tab);
+      await opened.getByText("This key no longer works").waitFor();
+      changeScale(server, { status: "disabled" });
+      await comeBackTo(tab);
+      await opened.getByText("An administrator has disabled this service account.", { exact: false }).waitFor();
+      server.accounts = server.accounts.filter(({ name }) => name !== "Harbour scale");
+      await comeBackTo(tab);
+      await opened.getByText(DELETED.en.title).waitFor();
+      expect(await opened.getByText("Can start right away").count()).toBe(0);
+      expect(await opened.getByText(tokenOf(1)).count()).toBe(1);
+    });
+  });
+
+  test.each([
+    ["on a page of the list that cannot be read", fullPage, "100"],
+    ["in a list that cannot be read", usual, "50"],
+  ] as const)("%s, the dialog says that it may be out of date and can be tried again", async (_, accounts, size) => {
+    const server = new Server(accounts());
+    await withPage(server, {}, async (tab) => {
+      const opened = await newScale(tab, "en", "Create");
+      server.refuse = (_, __, search) => (search.get("per_page") === size ? { status: 502, html: true } : undefined);
+      changeScale(server, { key: null });
+      await comeBackTo(tab);
+      await opened.getByText("This service account may be out of date").waitFor();
+      expect(await opened.getByText(tokenOf(1)).count()).toBe(1);
+      expect(await opened.getByText("Can start right away").count()).toBe(0);
+      server.refuse = undefined;
+      await opened.getByRole("button", { name: "Try again" }).press("Enter");
+      await opened.getByText("This key no longer works").waitFor();
+      expect(await opened.getByText("This service account may be out of date").count()).toBe(0);
+      expect(await holdsFocus(opened)).toBe(true);
+    });
+  });
+
   test("without a key it says that the program cannot sign in yet", async () => {
     const server = new Server(usual());
     await withPage(server, {}, async (tab) => {
@@ -747,10 +988,15 @@ describe("a new account", () => {
       const ready = dialog(tab, "Later is ready");
       await ready.getByText("Without an API key the program cannot sign in.").waitFor();
       expect(server.changes()[0]?.body).toMatchObject({ key: null });
-      await ready.getByRole("button", { name: "Done" }).click();
-      await allClosed(tab);
       await section(tab).getByText("Can view · No API key").waitFor();
       await row(tab, "Later").waitFor();
+      // Somebody else gives it a key meanwhile.
+      server.accounts = server.accounts.map((entry) => (entry.name === "Later" ? { ...entry, key: key(77, null) } : entry));
+      await comeBackTo(tab);
+      await ready.getByText("Can start right away").waitFor();
+      expect(await ready.getByText("Without an API key the program cannot sign in.", { exact: false }).count()).toBe(0);
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
     });
   });
 
@@ -1219,6 +1465,86 @@ describe("an account", () => {
     });
   });
 
+  test("says when the new key was used, right after it was shown and when somebody comes back to the page", async () => {
+    const server = new Server(usual());
+    /** The program signs in with the key that the account has now. */
+    const used = (lastUsedAt: string) => {
+      server.accounts = server.accounts.map((entry) =>
+        entry.name === "Website form" && entry.key ? { ...entry, key: { ...entry.key, lastUsedAt } } : entry,
+      );
+    };
+    await withPage(server, {}, async (tab) => {
+      await row(tab, "Website form").click();
+      const opened = dialog(tab, "Service account");
+      await opened.getByRole("button", { name: "Replace" }).click();
+      await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace key" }).click();
+      const fresh = dialog(tab, "New API key");
+      await fresh.getByRole("button", { name: "Copy" }).click();
+      used("2027-03-10T09:58:00Z");
+      await fresh.getByRole("button", { name: "Done" }).click();
+      await opened.getByText("Last used today at 10:58").waitFor();
+      await settled(tab);
+      const asked = server.requests.length;
+      used("2027-03-10T09:59:00Z");
+      await settled(tab);
+      // No request while nobody does anything.
+      expect(server.requests).toHaveLength(asked);
+      await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await opened.getByText("Last used today at 10:59").waitFor();
+    });
+  });
+
+  test.each([
+    ["can", false],
+    ["cannot", true],
+  ])("shows a use of the new key as soon as a slow list has answered, when the list %s be read after that", async (_, fails) => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const arrives = Promise.withResolvers<void>();
+      server.hold = arrives.promise;
+      const asked = tab.waitForRequest((request) => new URL(request.url()).pathname === `${server.path}/harbour%201`);
+      const opened = await openAccount(tab, "Website form");
+      await asked;
+      // Only the read that came with the dialog waits.
+      server.hold = undefined;
+      await opened.getByRole("button", { name: "Replace" }).click();
+      await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace key" }).click();
+      const fresh = dialog(tab, "New API key");
+      await fresh.getByRole("button", { name: "Copy" }).click();
+      server.accounts = server.accounts.map((entry) =>
+        entry.id === uuid(1) && entry.key ? { ...entry, key: { ...entry.key, lastUsedAt: "2027-03-10T09:59:00.000Z" } } : entry,
+      );
+      await fresh.getByRole("button", { name: "Done" }).click();
+      await opened.getByText("Never used").waitFor();
+      let reads = 0;
+      server.refuse = (method, path) =>
+        fails && method === "GET" && path === `${server.path}/harbour%201` && reads++ > 0 ? { status: 502, html: true } : undefined;
+      arrives.resolve();
+      if (fails) await tab.getByText("The list may be out of date").waitFor();
+      await opened.getByText("Last used today at 10:59").waitFor();
+      expect(await line(tab, "Website form")).toContain("last used today at 10:59");
+    });
+  });
+
+  test("that is disabled while a new key fails keeps the message, says why, and takes no other press", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const opened = await openAccount(tab, "Label printer");
+      await opened.getByRole("button", { name: "Create", exact: true }).click();
+      const create = dialog(tab, "Create an API key");
+      server.refuse = (method) => {
+        if (method !== "POST") return undefined;
+        server.accounts = server.accounts.map((entry) => (entry.id === uuid(5) ? { ...entry, status: "disabled" } : entry));
+        return { status: 503, html: true };
+      };
+      await create.getByRole("button", { name: "Create an API key" }).press("Enter");
+      await create.getByText(DISABLED).waitFor();
+      await create.getByRole("status").getByText("No answer arrived.", { exact: false }).waitFor();
+      expect(await create.getByRole("button", { name: "Create an API key" }).isEnabled()).toBe(false);
+      expect(await holdsFocus(create)).toBe(true);
+    });
+  });
+
   test("an answer that gets lost says that the old key may have stopped, and one more replacement gives a key", async () => {
     const server = new Server(usual());
     await withPage(server, {}, async (tab) => {
@@ -1328,7 +1654,7 @@ describe("an account", () => {
         await tab.getByRole("option", { name: "30 days" }).click();
         await step.getByRole("button", { name: "Create an API key" }).click();
         await step
-          .getByText("The key would have ended already. Choose another end. If that does not help, check the date of your device.")
+          .getByText("The key would have ended already. Choose another end. If that does not help, check the date and time of your device.")
           .waitFor();
         await clean(tab);
       });
@@ -1375,6 +1701,8 @@ describe("an account", () => {
 
           const again = dialog(tab, now ? "Replace the API key?" : "Create an API key");
           await again.waitFor();
+          // The refusal shows before the account has loaded again, and the title can be the same before and after.
+          await field(tab).filter({ hasText: shows }).waitFor();
           expect((await field(tab).innerText()).trim()).toBe(shows);
           await again.getByRole("button", { name: now ? "Replace key" : "Create an API key" }).click();
           await dialog(tab, "New API key").waitFor();
@@ -1383,7 +1711,7 @@ describe("an account", () => {
         });
       });
 
-    test.each([desktop, phone])("$name: an account that is gone gets no key, and the field still says what was asked for", async (view) => {
+    test.each([desktop, phone])("$name: an account that somebody deleted says so, and nothing can be changed any more", async (view) => {
       const server = new Server([account(1, "Harbour gate")]);
       await withPage(server, { view }, async (tab) => {
         const opened = await openAccount(tab, "Harbour gate");
@@ -1391,12 +1719,61 @@ describe("an account", () => {
         server.accounts = [];
         const step = dialog(tab, "Replace the API key?");
         await step.getByRole("button", { name: "Replace key" }).click();
-        await step.getByText("This no longer exists, or you no longer have access.").waitFor();
-        expect((await field(tab).innerText()).trim()).toBe("As before, until Jun 30, 2027");
+        await opened.getByText(DELETED.en.title).waitFor();
+        await onlyCloses(opened, "Close");
+        expect(await opened.getByText("This no longer exists, or you no longer have access.").count()).toBe(0);
+        await clean(tab);
         await tab.keyboard.press("Escape");
         await allClosed(tab);
         await section(tab).getByRole("button", { name: "New service account" }).waitFor();
       });
+    });
+  });
+
+  test.each([
+    { ...desktop, locale: "en" },
+    { ...phone, locale: "de" },
+  ] as const)(
+    "$name-$locale: that somebody deleted elsewhere, or whose object the person lost, says so when they come back to the page",
+    async ({ locale, ...view }) => {
+      const server = new Server(usual());
+      const gone = DELETED[locale];
+      await withPage(server, { view, locale }, async (tab) => {
+        await row(tab, "Website form").click();
+        const opened = tab.getByRole("dialog");
+        await opened.getByRole("textbox", { name: gone.name }).fill("Order form");
+        await settled(tab);
+        server.accounts = server.accounts.filter(({ id }) => id !== uuid(1));
+        await comeBackTo(tab);
+        await opened.getByText(gone.title).waitFor();
+        await onlyCloses(opened, gone.close);
+        await clean(tab);
+        await picture(tab, `deleted-elsewhere-${view.name}-${locale}`);
+        await opened.getByRole("button", { name: gone.close }).last().click();
+        await allClosed(tab);
+        expect(server.changes()).toEqual([]);
+      });
+    },
+  );
+
+  test("that moved to a page of the list that was not read is still there", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await settled(tab);
+      server.accounts = [...Array.from({ length: 60 }, (_, index) => account(index + 100, `Sensor ${index + 1}`)), ...server.accounts];
+      await comeBackTo(tab);
+      await row(tab, "Sensor 1").first().waitFor();
+      await settled(tab);
+      expect(await opened.getByText(DELETED.en.title).count()).toBe(0);
+      expect(await opened.getByRole("button", { name: "Replace" }).isEnabled()).toBe(true);
+      // The dialog goes on following it there, with everything that somebody else changes.
+      const level = () => opened.getByRole("radio", { name: /View/ }).isChecked();
+      expect(await level()).toBe(false);
+      server.accounts = server.accounts.map((entry) => (entry.id === uuid(1) ? { ...entry, name: "Order form", level: "read" } : entry));
+      await comeBackTo(tab);
+      await nameIs(opened, "Order form");
+      expect(await level()).toBe(true);
     });
   });
 
@@ -1442,6 +1819,80 @@ describe("an account", () => {
           await allClosed(tab);
         });
       });
+  });
+
+  test("keeps what its last change answered while the list cannot be read, also when somebody comes back to the page", async () => {
+    const server = new Server(usual());
+    const list = `${server.path}/harbour%201`;
+    await withPage(server, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await settled(tab);
+      server.refuse = (method, path) => (method === "GET" && path === list ? { status: 502, html: true } : undefined);
+      const comeBack = async () => {
+        await settled(tab);
+        const answered = tab.waitForResponse((answer) => new URL(answer.url()).pathname === list);
+        await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+        expect((await answered).status()).toBe(502);
+        await settled(tab);
+      };
+      const says = async (...facts: string[]) => {
+        for (const fact of facts) await opened.getByText(fact).waitFor();
+        await comeBack();
+        for (const fact of facts) expect(await opened.getByText(fact).count(), fact).toBe(1);
+      };
+      const deleteKey = async () => {
+        await opened.getByRole("button", { name: "Delete", exact: true }).click();
+        await question(tab).getByRole("button", { name: "Delete key" }).click();
+        await question(tab).waitFor({ state: "detached" });
+      };
+      const done = async () => {
+        const fresh = dialog(tab, "New API key");
+        await fresh.getByRole("button", { name: "Copy" }).click();
+        await fresh.getByRole("button", { name: "Done" }).click();
+      };
+
+      // The answer of the change also brings the name that somebody else gave the account.
+      server.accounts = server.accounts.map((entry) => (entry.id === uuid(1) ? { ...entry, name: "Order form" } : entry));
+      await deleteKey();
+      await says("No API key");
+      expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Order form");
+      expect(await opened.getByRole("button", { name: "Replace" }).count()).toBe(0);
+
+      await opened.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog(tab, "Create an API key").getByRole("button", { name: "Create an API key" }).click();
+      await done();
+      await says("Key until Jun 8, 2027", "Never used");
+
+      await opened.getByRole("button", { name: "Replace" }).click();
+      const replace = dialog(tab, "Replace the API key?");
+      await replace.getByRole("combobox", { name: "Valid for" }).click();
+      await tab.getByRole("option", { name: "1 year" }).click();
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await done();
+      await says("Key until Mar 9, 2028", "Never used");
+
+      await opened.getByRole("button", { name: "Change robot" }).click();
+      const robots = tab.getByRole("dialog").last();
+      await robots.getByRole("button", { name: "Random" }).click();
+      await robots.getByRole("button", { name: "Save", exact: true }).click();
+      const robot = opened.locator('img[src*="rev=new"]');
+      await robot.waitFor();
+      await comeBack();
+      expect(await robot.count()).toBe(1);
+
+      // And that an administrator disabled it.
+      server.accounts = server.accounts.map((entry) => (entry.id === uuid(1) ? { ...entry, status: "disabled" } : entry));
+      await deleteKey();
+      await says("No API key", DISABLED);
+      expect(await opened.getByRole("button", { name: "Create", exact: true }).count()).toBe(0);
+
+      // The page behind it says that its rows are from before, until the list answers again.
+      await tab.getByText("The list may be out of date").waitFor();
+      server.refuse = undefined;
+      await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await tab.getByText("The list may be out of date").waitFor({ state: "detached" });
+      await opened.getByText("No API key").waitFor();
+    });
   });
 
   test("deletes its key and itself only after a question", async () => {
@@ -1613,6 +2064,360 @@ describe("an account", () => {
       expect(await tab.evaluate(() => document.activeElement?.closest("[data-k2-part='Row']")?.textContent ?? "")).toContain(
         "Website form",
       );
+    });
+  });
+});
+
+describe("how long a key works", () => {
+  const openStep = async (tab: Page, name: string) => {
+    await row(tab, name).first().click();
+    const opened = dialog(tab, "Service account");
+    await opened.getByRole("button", { name: /^(Replace|Create)$/ }).click();
+  };
+  const startNew = async (tab: Page) => {
+    await section(tab).getByRole("button", { name: "New service account" }).click();
+    const create = dialog(tab, "New service account");
+    await create.waitFor();
+    await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+    return create;
+  };
+  const choose = async (tab: Page, frame: Locator, option: string) => {
+    await frame.getByRole("combobox", { name: "Valid for" }).click();
+    await tab.getByRole("option", { name: option, exact: true }).click();
+  };
+  const sent = (server: Server) => server.changes().map(({ body }) => body as { key?: { expiresAt: string }; expiresAt?: string });
+
+  test.each([desktop, phone])("$name: the choices of a new key, in their order, with 90 days chosen", async (view) => {
+    await withPage(new Server(usual()), { view }, async (tab) => {
+      const create = await startNew(tab);
+      const field = create.getByRole("combobox", { name: "Valid for" });
+      await field.getByText("90 days").waitFor();
+      await field.click();
+      await tab.getByRole("option", { name: "No end" }).waitFor();
+      expect((await tab.getByRole("option").allInnerTexts()).map((text) => text.trim())).toEqual([
+        "15 minutes",
+        "1 hour",
+        "30 days",
+        "90 days",
+        "1 year",
+        "Until a day",
+        "No end",
+      ]);
+      await picture(tab, `validity-choices-object-${view.name}`);
+    });
+  });
+
+  test.each([desktop, phone])("$name: a key for a quarter of an hour says its time wherever its end is named", async (view) => {
+    const server = new Server(usual());
+    await withPage(server, { view }, async (tab) => {
+      const create = await startNew(tab);
+      await choose(tab, create, "15 minutes");
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.getByText("Key until Mar 10, 2027, 11:15").waitFor();
+      expect(sent(server)[0]?.key).toEqual({ expiresAt: "2027-03-10T10:15:00.000Z" });
+      await clean(tab);
+      await picture(tab, `validity-short-key-object-${view.name}`);
+      await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      await row(tab, "Harbour scale").first().waitFor();
+      expect(await line(tab, "Harbour scale")).toContain("Key until Mar 10, 2027, 11:15");
+      expect(await line(tab, "Harbour scale")).toContain("Ends today");
+      await picture(tab, `validity-short-key-list-object-${view.name}`);
+
+      await openStep(tab, "Harbour scale");
+      const replace = dialog(tab, "Replace the API key?");
+      await replace.getByRole("combobox", { name: "Valid for" }).getByText("As before, until Mar 10, 2027, 11:15").waitFor();
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await dialog(tab, "New API key").getByText("Key until Mar 10, 2027, 11:15").waitFor();
+      expect(sent(server)[1]).toEqual({});
+    });
+  });
+
+  test("a key for a long time shows no line of its end with the key", async () => {
+    await withPage(new Server(usual()), {}, async (tab) => {
+      const create = await startNew(tab);
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.waitFor();
+      expect(await ready.getByText(/Key until/).count()).toBe(0);
+    });
+  });
+
+  test.each([desktop, phone])("$name: a missing or past day is refused at the field, and the rest stays", async (view) => {
+    const server = new Server(usual());
+    await withPage(server, { view, timeZone: "America/New_York" }, async (tab) => {
+      const create = await startNew(tab);
+      await create.getByRole("radio", { name: /Manage/ }).check();
+      await choose(tab, create, "Until a day");
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      await create.getByText("The key works until the end of the selected day (America/New_York).").waitFor();
+      const press = create.getByRole("button", { name: "Create", exact: true });
+      for (const typed of ["", "2027-03-09"]) {
+        await day.fill(typed);
+        await day.press("Tab");
+        await press.click();
+        await create.getByRole("alert").getByText("Choose today or a later day.").waitFor();
+        expect(await day.getAttribute("aria-invalid")).toBe("true");
+        const described = await day.getAttribute("aria-describedby");
+        expect(await tab.locator(`[id="${described}"]`).innerText()).toContain("Choose today or a later day.");
+        expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+      }
+      expect(server.changes()).toEqual([]);
+      expect(await create.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Harbour scale");
+      expect(await create.getByRole("radio", { name: /Manage/ }).isChecked()).toBe(true);
+      await create.getByRole("combobox", { name: "Valid for" }).getByText("Until a day").waitFor();
+      await clean(tab);
+      await picture(tab, `validity-day-error-object-${view.name}`);
+
+      // Without a key no day is asked for, and with it again the day field is back.
+      const withKey = create.getByRole("checkbox", { name: "Create an API key" });
+      await withKey.uncheck();
+      await day.waitFor({ state: "hidden" });
+      await withKey.check();
+      await day.waitFor();
+
+      await day.fill("2027-03-12");
+      await day.press("Tab");
+      await press.click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.waitFor();
+      expect(sent(server)[0]?.key).toEqual({ expiresAt: "2027-03-13T04:59:59.999Z" });
+      await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      await row(tab, "Harbour scale").first().waitFor();
+      expect(await line(tab, "Harbour scale")).toContain("Key until Mar 12, 2027");
+    });
+  });
+
+  test("a new key in place of another one asks for its day too", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      await openStep(tab, "Website form");
+      const replace = dialog(tab, "Replace the API key?");
+      await choose(tab, replace, "Until a day");
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await replace.getByRole("alert").getByText("Choose today or a later day.").waitFor();
+      expect(server.changes()).toEqual([]);
+      const day = replace.getByRole("textbox", { name: "Expires on" });
+      // Today works until its last moment in the zone of the person.
+      await day.fill("2027-03-10");
+      await day.press("Tab");
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await dialog(tab, "New API key").getByText("Key until Mar 10, 2027, 23:59").waitFor();
+      expect(sent(server)).toEqual([{ expiresAt: "2027-03-10T22:59:59.999Z" }]);
+    });
+  });
+
+  test("an old end that passes while the dialog is open is offered no more", async () => {
+    const server = new Server([account(1, "Harbour gate", { key: key(8, "2027-03-10T10:00:02Z") })]);
+    await withPage(server, {}, async (tab) => {
+      await openStep(tab, "Harbour gate");
+      const replace = dialog(tab, "Replace the API key?");
+      const field = replace.getByRole("combobox", { name: "Valid for" });
+      await field.getByText(/As before/).waitFor();
+      server.now = new Date("2027-03-10T10:00:03Z");
+      await field.getByText("90 days").waitFor();
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await dialog(tab, "New API key").waitFor();
+      expect(sent(server)).toEqual([{ expiresAt: "2027-06-08T10:00:00.000Z" }]);
+    });
+  });
+
+  /** Both clocks go on to `at`: the page's own, which stands still otherwise, and the server's. */
+  const goTo = async (tab: Page, server: Server, at: string) => {
+    server.now = new Date(at);
+    await tab.evaluate(pinPageClock, Date.parse(at));
+  };
+
+  test.each([
+    ["in ten minutes", "2027-03-10T10:10:00Z", "2027-03-10T10:10:00.000Z", "2027-06-08T10:10:00.000Z"],
+    ["after more than a day", "2027-03-11T10:01:00Z", "2027-03-11T11:00:00.000Z", "2027-06-09T11:00:00.000Z"],
+  ])("a press on As before when the old end has just passed, %s, leaves the end to the server", async (_, end, at, sent90) => {
+    const server = new Server([account(1, "Harbour gate", { key: key(8, end) })]);
+    await withPage(server, {}, async (tab) => {
+      await openStep(tab, "Harbour gate");
+      const replace = dialog(tab, "Replace the API key?");
+      const field = replace.getByRole("combobox", { name: "Valid for" });
+      await field.getByText(/As before/).waitFor();
+      // No timer has fired: the field still offers what the person sees, and the request says just that.
+      await goTo(tab, server, at);
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await field.getByText("90 days").waitFor({ timeout: 3000 });
+      await replace.getByText(/would have ended already/).waitFor();
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await dialog(tab, "New API key").waitFor();
+      expect(sent(server)).toEqual([{}, { expiresAt: sent90 }]);
+    });
+  });
+
+  test("an old end more than a day ahead that passes in an open dialog leaves the choice", async () => {
+    const server = new Server([account(1, "Harbour gate", { key: key(8, "2027-03-11T10:01:00Z") })]);
+    await withPage(server, {}, async (tab) => {
+      // The long timers of the page, so the test can let a day pass.
+      await tab.evaluate(() => {
+        const later: (() => void)[] = [];
+        const real = window.setTimeout.bind(window);
+        Object.assign(window, { later });
+        window.setTimeout = ((run: () => void, wait?: number) => {
+          if ((wait ?? 0) < 3_600_000) return real(run, wait);
+          later.push(run);
+          return 0;
+        }) as typeof window.setTimeout;
+      });
+      await openStep(tab, "Harbour gate");
+      const field = dialog(tab, "Replace the API key?").getByRole("combobox", { name: "Valid for" });
+      await field.getByText(/As before/).waitFor();
+      await goTo(tab, server, "2027-03-11T11:00:00Z");
+      await tab.evaluate(() => {
+        for (const run of Reflect.get(window, "later") as (() => void)[]) run();
+      });
+      await field.getByText("90 days").waitFor();
+      expect(server.changes()).toEqual([]);
+    });
+  });
+
+  test("a day that passes while the form is open is refused at the field", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const create = await startNew(tab);
+      await choose(tab, create, "Until a day");
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      const press = create.getByRole("button", { name: "Create", exact: true });
+      await press.click();
+      await create.getByRole("alert").waitFor();
+      await day.fill("2027-03-10");
+      await day.press("Tab");
+      await create.getByRole("alert").waitFor({ state: "detached" });
+      // Past midnight in Berlin.
+      await goTo(tab, server, "2027-03-10T23:30:00Z");
+      await press.click();
+      await create.getByRole("alert").getByText("Choose today or a later day.").waitFor({ timeout: 3000 });
+      expect(await day.getAttribute("aria-invalid")).toBe("true");
+      expect(server.changes()).toEqual([]);
+    });
+  });
+
+  test("a day in the past is refused before a key is requested", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const create = await startNew(tab);
+      await choose(tab, create, "Until a day");
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      for (const typed of ["12/31/0001", "0027-03-12"]) {
+        await day.fill(typed);
+        await day.press("Tab");
+        await create.getByRole("button", { name: "Create", exact: true }).click();
+        await create.getByRole("alert").getByText("Choose today or a later day.").waitFor({ timeout: 3000 });
+      }
+      expect(server.changes()).toEqual([]);
+    });
+  });
+
+  test("a chosen day that the server finds over is refused at the field", async () => {
+    const server = new Server([account(1, "Harbour gate", { key: key(8, null) })]);
+    await withPage(server, {}, async (tab) => {
+      await openStep(tab, "Harbour gate");
+      const replace = dialog(tab, "Replace the API key?");
+      await choose(tab, replace, "Until a day");
+      const day = replace.getByRole("textbox", { name: "Expires on" });
+      await day.fill("2027-03-10");
+      await day.press("Tab");
+      // Past midnight at the server, and not yet on the device.
+      server.now = new Date("2027-03-10T23:30:00Z");
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await replace.getByRole("alert").getByText("Choose today or a later day.").waitFor({ timeout: 3000 });
+      expect(await day.getAttribute("aria-invalid")).toBe("true");
+      expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+      expect(await replace.getByText(/would have ended already/).count()).toBe(0);
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      expect(sent(server)).toHaveLength(1);
+    });
+  });
+
+  test.each(["can", "cannot"])(
+    "an old end that the server finds over leaves the choice, also if the account %s be read again",
+    async (read) => {
+      const server = new Server([account(1, "Harbour gate", { key: key(8, "2027-03-10T10:10:00Z") })]);
+      await withPage(server, {}, async (tab) => {
+        await openStep(tab, "Harbour gate");
+        const replace = dialog(tab, "Replace the API key?");
+        const field = replace.getByRole("combobox", { name: "Valid for" });
+        await field.getByText(/As before/).waitFor();
+        // The clock of the device is behind the one of the server.
+        server.now = new Date("2027-03-10T10:11:00Z");
+        if (read === "cannot") server.refuse = (method) => (method === "GET" ? { status: 500 } : undefined);
+        await replace.getByRole("button", { name: "Replace key" }).click();
+        await field.getByText("90 days").waitFor({ timeout: 3000 });
+        // The notice stands once the failed reading has come back, so no later reading can stand in for it.
+        if (read === "cannot") await replace.getByText("This service account may be out of date").waitFor();
+        server.refuse = undefined;
+        await replace.getByRole("button", { name: "Replace key" }).click();
+        await dialog(tab, "New API key").waitFor();
+        expect(sent(server)).toEqual([{}, { expiresAt: "2027-06-08T10:00:00.000Z" }]);
+      });
+    },
+  );
+
+  test("a day too far ahead for an end is refused at the field", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const create = await startNew(tab);
+      await choose(tab, create, "Until a day");
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      await day.fill("9999-12-31");
+      await day.press("Tab");
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await create.getByRole("alert").getByText("Choose an earlier day.").waitFor({ timeout: 3000 });
+      expect(server.changes()).toEqual([]);
+    });
+  });
+
+  test("the day stays as it is while the request is on its way", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const create = await startNew(tab);
+      await choose(tab, create, "Until a day");
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      await day.fill("2027-03-12");
+      await day.press("Tab");
+      const calendar = create.getByRole("button", { name: /calendar/i });
+      expect(await day.isEnabled()).toBe(true);
+      const answer = Promise.withResolvers<void>();
+      server.hold = answer.promise;
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await create.locator("[data-k2-part='DateInput'][data-disabled]").waitFor({ timeout: 3000 });
+      expect([await day.isEnabled(), await calendar.isEnabled()]).toEqual([false, false]);
+      answer.resolve();
+      await dialog(tab, "Harbour scale is ready").waitFor();
+      expect(sent(server)[0]?.key).toEqual({ expiresAt: "2027-03-12T22:59:59.999Z" });
+    });
+  });
+
+  test.each([desktop, phone])("$name: the whole error of the day is in sight, in German", async (view) => {
+    await withPage(new Server(usual()), { view, locale: "de" }, async (tab) => {
+      await section(tab).getByRole("button", { name: "Neues Dienstkonto" }).click();
+      const create = dialog(tab, "Neues Dienstkonto");
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      await create.getByRole("combobox", { name: "Gültig" }).click();
+      await tab.getByRole("option", { name: "Bis zu einem bestimmten Tag" }).click();
+      const day = create.getByRole("textbox", { name: "Läuft ab am" });
+      await day.fill("09.03.2027");
+      await day.press("Tab");
+      await create.getByRole("button", { name: "Erstellen", exact: true }).click();
+      const error = create.getByRole("alert");
+      await error.waitFor();
+      await settled(tab);
+      await picture(tab, `validity-day-error-de-object-${view.name}`);
+      // How far the error reaches under the end of what scrolls in the dialog.
+      const cut = await error.evaluate((element) => {
+        let scroller = element.parentElement;
+        while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+        return scroller ? element.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom : Number.NaN;
+      });
+      expect(cut).toBeLessThanOrEqual(0.5);
     });
   });
 });

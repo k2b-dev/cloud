@@ -3,7 +3,7 @@ import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { Button, Placeholder, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { assistantApi } from "../api/client";
-import { calendarDaysBefore } from "../frontend/chat-sidebar-model";
+import { calendarDaysBefore } from "../frontend/calendar-days";
 import { pwaMessages } from "./messages";
 import { archiveHref } from "./paths";
 import { ChatRows, SkeletonRows } from "./rows";

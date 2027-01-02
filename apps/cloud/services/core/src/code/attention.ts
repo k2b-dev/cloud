@@ -3,7 +3,7 @@ import { withoutRequestSql } from "@k2b/cloud/services";
 import { z } from "zod";
 import { type CodeContext, CodeOwnerUnavailableError, codePerson } from "./access";
 import { codeChatMissing, codeChatMissingCondition, codeChatSchemaAvailable } from "./chat-binding";
-import { type Code, CodeIdSchema, CodeOwnerSchema, CodeSchema } from "./contracts";
+import { type Code, CodeIdSchema, CodeOwnerSchema, CodeSchema, CodeTimestampSchema } from "./contracts";
 import { type CodeProjectionCandidate, codeProjectionGrants, codeProjectionPermission } from "./projection-access";
 import { type CodeRow, codeRowOwner, listCodes, mapCode } from "./store";
 
@@ -55,7 +55,7 @@ export const codeAttentionContracts = {
               code: CodeSchema,
               reasons: z.array(z.union([CodeAttentionReasonSchema, z.literal("paused")])).min(1),
               /** When the newest finished run ended; null without one. */
-              lastRunAt: z.iso.datetime().nullable(),
+              lastRunAt: CodeTimestampSchema.nullable(),
             })
             .strict(),
         ),

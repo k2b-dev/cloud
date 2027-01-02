@@ -109,6 +109,7 @@ import {
 import { listCodeWaiting } from "./code/waiting";
 import { codeWorkloadReaderContract, readCodeWorkload } from "./code/workload-reader";
 import { runGeoQuery } from "./geo-capability-result";
+import { accountSettingQueries } from "./pages/me/account-search";
 
 type CodeOperation = "run" | "submit" | "pause" | "resume" | "redeliver" | "catchup" | "catchup_resume" | "catchup_cancel";
 
@@ -361,7 +362,7 @@ const ChatsResourcesDataSchema = z
   )
   .max(50);
 
-const SkillIdSchema = z.string().regex(AI_SHORT_ID_PATTERN).describe("Readable six-character Skill ID.");
+const SkillIdSchema = z.string().regex(AI_SHORT_ID_PATTERN).describe("Six-character Skill ID.");
 const SkillNameSchema = z
   .string()
   .trim()
@@ -504,6 +505,7 @@ const SkillAccessData = z.object({
       principal: PrincipalSchema,
       permission: z.enum(["read", "write", "admin"]),
       displayName: z.string().optional(),
+      atRest: z.literal(true).optional(),
     }),
   ),
 });
@@ -660,8 +662,14 @@ export const aiCapabilities = defineCapabilities({
       icon: "ti ti-sparkles",
       reader: "ai.skill.read",
     },
+    "account.setting": {
+      title: "Setting",
+      description: "A setting of the signed-in person's own account, by its place on the account pages.",
+      icon: "ti ti-user-circle",
+    },
   },
   queries: {
+    ...accountSettingQueries,
     ...generatedFileQueries,
     ...codeReadModelQueries,
     "code.event.catchup.read": {
@@ -1738,6 +1746,10 @@ export const aiCapabilities = defineCapabilities({
           if (input.accessId && !previous) return fail(err.notFound("Skill grant not found."));
           const principal = previous?.principal ?? input.principal;
           if (!principal) return fail(err.badInput("Recipient is required."));
+          if (input.principal && input.permission) {
+            const refusal = await aiSkills.grantRefusal(skill.id, context, { principal: input.principal, permission: input.permission });
+            if (refusal) return refusal;
+          }
           const [recipient] = await resolveDisplayNames([{ principal }]);
           const { t, locale } = coreCapabilityMessages(context.locale);
           const name = reviewLine(principalLabel(recipient!, locale));

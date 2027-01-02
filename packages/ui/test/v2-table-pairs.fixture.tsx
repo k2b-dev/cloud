@@ -37,7 +37,7 @@ export const bookings = (count: number): Booking[] =>
     price: `${(index + 1) * 12}.50`,
   }));
 
-const name: Column<Booking> = { title: "Booking", width: { min: 160, default: 240 }, cell: (row) => row.name };
+const name = { title: "Booking", width: { min: 160, default: 240 }, cell: (row: Booking) => row.name } satisfies Column<Booking>;
 const person: Column<Booking> = {
   title: "Person",
   width: { min: 140, default: 200 },

@@ -340,7 +340,7 @@ test("snapshot maps inaccessible chats to the service's 404 body", async () => {
   expect(await response.json()).toEqual({ code: "NOT_FOUND", message: "Chat not found." });
 });
 
-test("people admits only authenticated requests and rejects resource-bound credentials before directory reads", async () => {
+test("people admits only authenticated requests and lists nobody to an account of an object", async () => {
   expect((await chatApi.request("/people")).status).toBe(401);
   spyOn(platform.serviceAccountCredentials, "authenticateApiToken").mockResolvedValue({
     credential,
@@ -348,8 +348,8 @@ test("people admits only authenticated requests and rejects resource-bound crede
     delegatedUser: null,
   });
   const response = await chatApi.request("/people", { headers: { authorization: "Bearer test-key" } });
-  expect(response.status).toBe(403);
-  expect((await response.json()).code).toBe("FORBIDDEN");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ items: [], nextCursor: null });
 });
 
 test("people forwards trimmed search and a re-encoded strict cursor to the service", async () => {
@@ -365,13 +365,13 @@ test("people forwards trimmed search and a re-encoded strict cursor to the servi
   );
 });
 
-test("account preferences require a readable account-wide credential", async () => {
+test("account preferences require a credential that may read", async () => {
   for (const serviceAccount of [
     { ...account, kind: "resource_bound" as const, appId: "chat", resourceType: "conversation", resourceId: "abcdef" },
     account,
   ]) {
     spyOn(platform.serviceAccountCredentials, "authenticateApiToken").mockResolvedValue({
-      credential: { ...credential, scopes: serviceAccount.kind === "resource_bound" ? ["openid", "read"] : ["openid"] },
+      credential: { ...credential, scopes: ["openid"] },
       serviceAccount,
       delegatedUser: null,
     });

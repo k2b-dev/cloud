@@ -15,6 +15,18 @@ export const notebookServiceMessages = i18n.define({
       pageTemplateSaveFailed: "The template could not be saved.",
       pageTemplateNameTaken: ({ name }: { name: string }) => `A template named “${name}” already exists in this notebook.`,
       pageTemplateBuiltIn: "Built-in templates cannot be changed or deleted.",
+      calloutReadForbidden: "You need access to this notebook to see how its boxes look.",
+      calloutForbidden: "You need write access to this notebook to change how its boxes look.",
+      calloutKindInvalid:
+        "A kind of box is a word of up to 60 letters, digits, spaces, hyphens, and underscores. It starts with a letter or a digit.",
+      calloutIconUnknown: "This icon does not exist. Use the name of a Tabler icon, such as chef-hat.",
+      calloutColorInvalid: "The color must be one of the nine color names of Cloud, such as amber, or a code such as #b45309.",
+      calloutSecondColorInvalid: "The second color must be one of the nine color names of Cloud, such as amber, or a code such as #b45309.",
+      calloutAngleInvalid: "The direction must be a whole number from 0 to 359 degrees.",
+      calloutGradientIncomplete: "A gradient needs both a second color and a direction.",
+      calloutChangeEmpty: "Name at least one thing to change: icon, color, colorTo, angle, or showName.",
+      calloutLimit: ({ count }: { count: number }) =>
+        `A notebook can have looks for at most ${count} kinds of boxes. Reset one of them first.`,
       showNotesWithTag: ({ tag }: { tag: string }) => `Show notes with #${tag}`,
       noteNotFound: ({ id }: { id: string }) => `Note ${id} not found`,
       noteNotFoundPlain: "Note not found",
@@ -81,6 +93,20 @@ export const notebookServiceMessages = i18n.define({
       pageTemplateSaveFailed: "Die Vorlage konnte nicht gespeichert werden.",
       pageTemplateNameTaken: ({ name }) => `In diesem Notizbuch gibt es schon eine Vorlage „${name}“.`,
       pageTemplateBuiltIn: "Eingebaute Vorlagen lassen sich nicht ändern oder löschen.",
+      calloutReadForbidden: "Du brauchst Zugriff auf dieses Notizbuch, um das Aussehen seiner Kästen zu sehen.",
+      calloutForbidden: "Du brauchst Schreibzugriff auf dieses Notizbuch, um das Aussehen seiner Kästen zu ändern.",
+      calloutKindInvalid:
+        "Eine Art von Kasten ist ein Wort aus bis zu 60 Buchstaben, Ziffern, Leerzeichen, Binde- und Unterstrichen. Es beginnt mit einem Buchstaben oder einer Ziffer.",
+      calloutIconUnknown: "Dieses Symbol gibt es nicht. Nimm den Namen eines Tabler-Symbols, zum Beispiel chef-hat.",
+      calloutColorInvalid:
+        "Die Farbe muss einer der neun Farbnamen von Cloud sein, zum Beispiel amber, oder ein Farbcode, zum Beispiel #b45309.",
+      calloutSecondColorInvalid:
+        "Die zweite Farbe muss einer der neun Farbnamen von Cloud sein, zum Beispiel amber, oder ein Farbcode, zum Beispiel #b45309.",
+      calloutAngleInvalid: "Die Richtung muss eine ganze Zahl von 0 bis 359 Grad sein.",
+      calloutGradientIncomplete: "Ein Verlauf braucht eine zweite Farbe und eine Richtung.",
+      calloutChangeEmpty: "Nenne mindestens eine Änderung: icon, color, colorTo, angle oder showName.",
+      calloutLimit: ({ count }) =>
+        `Ein Notizbuch kann das Aussehen von höchstens ${count} Arten von Kästen speichern. Setze zuerst eine zurück.`,
       showNotesWithTag: ({ tag }) => `Notizen mit #${tag} anzeigen`,
       noteNotFound: ({ id }) => `Notiz ${id} nicht gefunden`,
       noteNotFoundPlain: "Notiz nicht gefunden",

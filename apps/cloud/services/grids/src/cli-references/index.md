@@ -40,7 +40,8 @@ cld grids access search-principals ada --kind user,group
 ```
 
 - These commands change the same direct grants as the base's access dialog, through the same API, and write the same
-  audit events. Read, write, and admin are Read, Write, and Manage; a base has no public grants.
+  audit events. Read, write, and admin are Read, Write, and Manage. A base can also have a public
+  grant, but only the API makes one; these commands do not offer it.
 - `list` needs access of your own to the base; `grant`, `set`, and `revoke` need Manage. The last Manage grant cannot
   be revoked or lowered.
 - Name a principal with exactly one of `--user`, `--group`, `--authenticated`, or `--service-account`; an exact

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { appHostCss } from "../../../../../../packages/ui/test/app-host-fixture";
 import { launchBrowser, missedByFinger, pageErrors, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../packages/ui/test/icon-font";
 import { readInside, statePdf, stateShows, watchedPages, watchPages } from "../../../../../../packages/ui/test/lightbox-states";
 import { pdfFixture } from "../../../../../../packages/ui/test/pdf-fixture";
 import { checkSmallViewer } from "../../../../../../scripts/fixtures/small-viewer";
@@ -104,11 +105,6 @@ let server: ReturnType<typeof Bun.serve>;
 beforeAll(async () => {
   const harness = await buildHarness(new URL("./tools-v2.browser-harness.tsx", import.meta.url));
   const styles = await appHostCss(resolve(import.meta.dir, "../styles/app.css"));
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // the page's fonts as Cloud serves them (fonts.css: Onest), the Latin faces inlined so the page needs no more files
   const plexUrl = import.meta.resolve("@k2b/ui/fonts/onest.css");
   let fontsCss = (await Bun.file(fileURLToPath(plexUrl)).text()).replace(/@font-face\{[^}]*\}/g, (face) =>
@@ -135,8 +131,8 @@ beforeAll(async () => {
         );
       if (url.pathname === "/styles.css") return new Response(styles, { headers: { "Content-Type": "text/css" } });
       if (url.pathname === "/fonts.css") return new Response(fontsCss, { headers: { "Content-Type": "text/css" } });
-      if (url.pathname === "/tabler-icons.css") return new Response(icons.css, { headers: { "Content-Type": "text/css" } });
-      if (url.pathname === "/tabler-icons.woff2") return new Response(Bun.file(icons.font));
+      if (url.pathname === "/tabler-icons.css") return new Response(iconSheet(), { headers: { "Content-Type": "text/css" } });
+      if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
       if (url.pathname.startsWith("/photos/") && !url.pathname.includes(".."))
         return new Response(Bun.file(resolve(photosDir, url.pathname.slice("/photos/".length))));
       if (url.pathname === "/entry.js")

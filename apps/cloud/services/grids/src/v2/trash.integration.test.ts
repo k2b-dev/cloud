@@ -192,12 +192,15 @@ describe("Grids v2 trash services", () => {
     const original = must(await createRecord(id, "entries", { title: "Needle" }, manager)).record;
     const record = String(original.id);
     if (manager.actor.kind !== "user") throw new Error("fixture");
+    const writerId = testUuid();
+    await sql`INSERT INTO auth.service_accounts(id,name,kind,delegated_user_id)
+      VALUES(${writerId}::uuid,'Draft writer','user_delegated',${manager.actor.user.id}::uuid)`;
     const delegated: BaseCaller = testIdentity({
       accessSubject: manager.accessSubject,
       actor: {
         kind: "service_account",
         serviceAccount: ServiceAccountSchema.parse({
-          id: testUuid(),
+          id: writerId,
           name: "Draft writer",
           kind: "user_delegated",
           status: "active",
@@ -345,6 +348,8 @@ describe("Grids v2 trash services", () => {
     expect(await title(sql, testUuid())).toBeNull();
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
       VALUES(${`code:grids.base:${id}`},'code','code-7k2q9m4xwt','Trash contract') RETURNING id`;
+    await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id)
+      VALUES('c_basetitle','resource','grids.base',${id},'Code',${account!.id}::uuid)`;
     const principal = { type: "service_account" as const, serviceAccountId: account!.id };
     const reports = () => sql`SELECT payload FROM events.outbox
       WHERE app_id='grids' AND kind='code_owner_deleted' AND payload->>'id'=${id}`;
@@ -384,7 +389,8 @@ describe("Grids v2 trash services", () => {
       expect(await reports()).toHaveLength(1);
     } finally {
       installPurgeGuard();
-      await sql`DELETE FROM auth.service_accounts WHERE id=${account!.id}::uuid`;
+      // Its account goes with the Code.
+      await sql`DELETE FROM code.codes WHERE id='c_basetitle'`;
     }
   });
 
@@ -1083,24 +1089,9 @@ describe("Grids v2 trash services", () => {
       }),
     );
     must(await deleteBase(id, manager));
-    expect(must(await getTrashedBase(id, bound)).permission).toBe("read");
-    expect(status(await listTrashedBases(bound))).toBe(403);
-    expect(
-      status(
-        await getTrashedBase(
-          id,
-          testCaller({
-            accessSubject: bound.accessSubject,
-            actor: {
-              kind: "service_account",
-              serviceAccount: { ...account, resourceId: testUuid() },
-              delegatedUser: null,
-              scopes: ["grids:read"],
-            },
-          }),
-        ),
-      ),
-    ).toBe(404);
+    // An account of the base cannot restore it, so nothing of it is there in the trash.
+    expect(status(await getTrashedBase(id, bound))).toBe(404);
+    expect(must(await listTrashedBases(bound)).entries).toEqual([]);
     const all = must(await listTrashedBases(manager));
     expect(all.entries.length).toBeGreaterThan(1);
     const first = must(await listTrashedBases(manager, { limit: 1 }));

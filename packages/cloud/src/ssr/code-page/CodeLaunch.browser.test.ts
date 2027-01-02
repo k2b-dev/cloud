@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../ui/test/icon-font";
 import { HEAD_RUN_ID, HEAD_STATES, type HeadState } from "./head-action.fixture";
 
 let browser: Browser;
@@ -20,7 +21,6 @@ const harnessErrors = new WeakMap<Page, string[]>();
  */
 let entryPath: string;
 let css: string;
-let icons: string;
 /** Onest, which Cloud ships, so the wrap is measured with the product's widths. */
 let plex: string;
 beforeAll(async () => {
@@ -60,19 +60,13 @@ beforeAll(async () => {
   const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Head stylesheet build failed");
   css = await styles.outputs[0]!.text();
-  const iconPath = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));
-  const source = await Bun.file(iconPath).text();
-  const font = source.match(/url\((\.\/[^)"']+\.woff2)[^)]*\)/)?.[1];
-  if (!font) throw new Error("Missing Tabler WOFF2 file");
-  fonts.set("/__icons.woff2", resolve(dirname(iconPath), font));
-  icons = source.replace(/url\([^)]+\)/, 'url("/__icons.woff2")');
   const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   plex = await Bun.file(plexPath).text();
   const plexFiles = [...new Set(plex.match(/\.\/fonts\/[^)"']+\.woff2/g) ?? [])];
   if (!plexFiles.length) throw new Error("Missing Onest WOFF2 files");
   for (const file of plexFiles) fonts.set(file.slice(1), resolve(dirname(plexPath), file));
   for (const [path, file] of fonts) fontBodies.set(path, await Bun.file(file).arrayBuffer());
-  const stylesheet = `${plex}\n${css}\n${icons}`;
+  const stylesheet = `${plex}\n${css}\n${iconSheet()}`;
   // Serve immutable assets once, like the neighboring browser fixtures. Repeated route.fulfill copies
   // of the full bundle and base64 fonts make navigation dominate the unchanged five-second test budget.
   const assets = { "cache-control": "public, max-age=3600" };
@@ -84,6 +78,7 @@ beforeAll(async () => {
       if (url.pathname === "/__head.css") return new Response(stylesheet, { headers: { ...assets, "content-type": "text/css" } });
       const script = scripts.get(url.pathname);
       if (script !== undefined) return new Response(script, { headers: { ...assets, "content-type": "text/javascript" } });
+      if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)), { headers: assets });
       const font = fontBodies.get(url.pathname);
       if (font) return new Response(font, { headers: { ...assets, "content-type": "font/woff2" } });
       if (request.headers.get("sec-fetch-dest") === "document")
@@ -108,7 +103,7 @@ afterAll(async () => {
 const fixedNow = new Date("2026-11-14T12:49:04.000Z").getTime();
 const fontPreloads = () =>
   [...fonts.keys()]
-    .filter((path) => path === "/__icons.woff2" || /latin-(400|500|600)-normal/.test(path))
+    .filter((path) => /latin-(400|500|600)-normal/.test(path))
     .map((path) => `<link rel="preload" as="font" type="font/woff2" href="${path}" crossorigin>`)
     .join("");
 const html = (locale: string, theme: string) =>

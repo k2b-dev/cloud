@@ -33,6 +33,23 @@ test("server catalog readers hide declared apps without usable authority and pre
   }
 });
 
+test("the catalog of one app tells an app that is not registered from one that the person may not use", async () => {
+  const app: AppRegistryEntry = { ...recentTestRegistryApp, access: { kind: "roles", roles: ["admin"] } };
+  const apps = spyOn(registry, "getApp").mockResolvedValue(app);
+  const capabilities = spyOn(registry, "getCapability").mockResolvedValue(recentTestApp);
+  try {
+    expect(await getCapabilityCatalogApp(app.id, "en", recentTestAuthority)).toEqual({ ok: true, data: null });
+    apps.mockResolvedValue(null);
+    expect(await getCapabilityCatalogApp(app.id, "en", recentTestAuthority)).toEqual({ ok: true, data: null, absent: true });
+    apps.mockResolvedValue(app);
+    capabilities.mockResolvedValue(null);
+    expect(await getCapabilityCatalogApp(app.id, "en", recentTestAuthority)).toEqual({ ok: true, data: null, absent: true });
+  } finally {
+    apps.mockRestore();
+    capabilities.mockRestore();
+  }
+});
+
 test("single-app person catalog hides app-only queries while preserving localized reader presentation", async () => {
   const reader = recentTestApp.manifest.queries[0]!;
   const app = { ...recentTestRegistryApp, access: undefined };

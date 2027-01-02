@@ -106,7 +106,7 @@ const expected = String.raw`SERVICE ACCOUNTS AND API KEYS OF THIS CLOUD
 
 This output contains names of people. Only administrators may see it. Nothing was changed.
 All times are UTC. Names stand in quotes, and unusual characters in them are written as \u{...}.
-The groups add up: each of the 28 service accounts and 41 keys is in exactly one group.
+The groups add up: each of the 29 service accounts and 42 keys is in exactly one group.
 
 1. PEOPLE AND SERVICE ACCOUNTS
 
@@ -114,7 +114,7 @@ The groups add up: each of the 28 service accounts and 41 keys is in exactly one
   People                                                          6        3          3                  2             4
   Personal (user_delegated)                                       5        4          1                  2             3
   At an object (resource_bound): "spaces\u{a}9. FAKE" / space     1        1          0                  0             1
-  At an object (resource_bound): gateway-ops / metrics            1        1          0                  1             0
+  At an object (resource_bound): gateway-ops / metrics            2        2          0                  2             0
   At an object (resource_bound): grids / base                     1        1          0                  1             0
   At an object (resource_bound): notebooks / notebook             1        0          1                  0             1
   At an object (resource_bound): spaces / space                   2        2          0                  1             1
@@ -123,7 +123,7 @@ The groups add up: each of the 28 service accounts and 41 keys is in exactly one
   Of the organization (agent)                                     2        1          1                  1             1
   Of Code (code)                                                  3        2          1                  1             2
   Unknown                                                         3        2          1                  2             1
-  All service accounts                                           28       22          6                 16            12
+  All service accounts                                           29       23          6                 17            12
     of these, unknown with the kind resource_bound: 1
     of these, unknown with the kind robot: 1
     of these, unknown with the kind standalone: 1
@@ -161,6 +161,7 @@ The groups add up: each of the 28 service accounts and 41 keys is in exactly one
   Keys at objects, by app, type, and highest level
                                                            all   valid
   gateway-ops / metrics, no level (scopes: metrics:read)     1       1
+  gateway-ops / metrics, read                                1       1
   grids / base, admin                                        1       1
   notebooks / notebook, admin                                2       0
   spaces / space, admin                                      1       0
@@ -182,7 +183,7 @@ The groups add up: each of the 28 service accounts and 41 keys is in exactly one
 
   Total
              all   valid
-  All keys    41      27
+  All keys    42      28
   Unknown      6       5
     of these, unknown with the kind api_token at an account of the kind code: 1
     of these, unknown with the kind api_token at an account of the kind resource_bound: 1
@@ -191,9 +192,15 @@ The groups add up: each of the 28 service accounts and 41 keys is in exactly one
     of these, unknown with the kind app_key at an account of the kind standalone: 1
     of these, unknown with the kind ssh_key at an account of the kind standalone: 1
 
-3. KEYS THAT END WITH THE CHANGEOVER: 6
+3. KEYS THAT END WITH THE CHANGEOVER: 7
 
-  Valid keys of people and of the organization, the last used first.
+  Valid keys of people, of the organization, and of the metrics, the last used first.
+  Keys of objects that are gone or in the trash end later. The update notes have a query for them.
+
+  "Old dashboard"
+    of the metrics, account "Metrics"
+    created 2020-07-13 10:00, last used 2026-05-07 08:00, expires never
+    ends because it cannot read the metrics, its scopes: read
 
   "Writer"
     of the organization, account "Helper"
@@ -416,6 +423,11 @@ databaseSuite()("count-service-accounts", () => {
       { kind: "standalone", name: "Directory reader" },
       { name: "Admin and write", scopes: ["admin", "write"] },
       { scopes: ["admin"], expires: PAST },
+    );
+    // A metrics token that could not read the metrics. The one above goes on.
+    await addAccount(
+      { kind: "resource_bound", name: "Metrics", object: ["gateway-ops", "metrics", "global"] },
+      { name: "Old dashboard", scopes: ["read"], used: "2026-05-07T08:00:00Z" },
     );
     await sql`INSERT INTO auth.directory_shares(recipient_id, user_id)
       VALUES (${directoryReader.account}::uuid, ${user(1)}::uuid), (${directoryReader.account}::uuid, ${user(2)}::uuid)`;

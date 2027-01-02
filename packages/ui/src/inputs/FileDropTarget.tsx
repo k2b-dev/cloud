@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, type JSX, onCleanup, onMount } from "solid-js";
+import { hasPopovers, hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { useLocale } from "../intl/locale";
 import { FILE_DROP_DEFAULT_REGION, type FileDropOptions, type FileDropTargetEntry, fileDropEngine, liveDocument } from "./file-drop";
 import { useFileDropMessages } from "./file-drop-messages";
@@ -92,13 +93,13 @@ export function FileDropTarget(props: FileDropTargetProps): JSX.Element {
   });
 
   createEffect(() => {
-    if (!overlay?.showPopover) return;
-    const open = overlay.matches(":popover-open");
-    if (shown() && !open) overlay.showPopover();
-    else if (!shown() && open) overlay.hidePopover();
+    if (!overlay || !hasPopovers(overlay)) return;
+    const open = overlay.matches(POPOVER_OPEN);
+    if (shown() && !open) showPopover(overlay);
+    else if (!shown() && open) hidePopover(overlay);
   });
   onCleanup(() => {
-    if (overlay?.matches?.(":popover-open")) overlay.hidePopover();
+    if (overlay?.matches?.(POPOVER_OPEN)) hidePopover(overlay);
   });
 
   return (

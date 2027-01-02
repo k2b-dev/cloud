@@ -6,9 +6,13 @@ export const formGroups = [
   {
     id: "values",
     title: "Values and media",
-    names: ["Slider", "Rating", "ColorInput", "IconInput", "ImageInput", "SignatureInput", "QrScanner"],
+    names: ["Slider", "Rating", "ColorInput", "IconInput", "IconPicker", "ImageInput", "SignatureInput", "QrScanner"],
   },
-  { id: "layout", title: "Form layout and actions", names: ["Field", "Presets", "Setting", "RowBox", "UnsavedBar", "DangerZone"] },
+  {
+    id: "layout",
+    title: "Form layout and actions",
+    names: ["Field", "Presets", "SettingsCategory", "Setting", "RowBox", "UnsavedBar", "DangerZone"],
+  },
 ] as const;
 
 export type FormName = (typeof formGroups)[number]["names"][number];

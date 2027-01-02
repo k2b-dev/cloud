@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { cp, readdir } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import { plugin } from "../src/site/config";
 
@@ -19,6 +20,8 @@ if (Bun.argv.includes("--help")) {
       outdir: resolve(outdir, "assets"),
       naming: "site-[hash].[ext]",
       plugins: [tailwind],
+      // Bun writes small files into the stylesheet, which would make the page wait for the whole icon font.
+      external: ["./tabler-icons-*.woff2"],
     },
   ];
   for (const options of builds) {
@@ -27,6 +30,9 @@ if (Bun.argv.includes("--help")) {
     if (options.entrypoints[0]?.endsWith("styles.css")) {
       const stylesheet = result.outputs.find((output) => output.path.endsWith(".css"));
       if (!stylesheet) throw new Error("Missing speedtest stylesheet");
+      const icons = dirname(Bun.resolveSync("@k2b/ui/icons/tabler.css", root));
+      for (const file of await readdir(icons))
+        if (/^tabler-icons-.*\.woff2$/.test(file)) await cp(resolve(icons, file), resolve(outdir, "assets", file));
       await Bun.write(resolve(outdir, "assets.json"), JSON.stringify({ stylesheet: stylesheet.path.split("/").at(-1) }));
     }
   }

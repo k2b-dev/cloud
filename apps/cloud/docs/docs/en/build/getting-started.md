@@ -35,7 +35,9 @@ of Hono and SolidJS, which Cloud does not support.
 
 Pin `@k2b/cloud` to the version used by the target Cloud deployment
 before committing the lockfile. An application and its platform must agree on
-their public runtime contracts.
+their public runtime contracts. For which package versions your installation
+allows, and what to update first, see
+[Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release).
 
 Create `tsconfig.json`:
 

@@ -164,7 +164,7 @@ jobs:
           done
           # Unit, WebKit, and integration test what the selection names. Only a pull request selects partially:
           # the merge queue and every other event test the full set.
-          selection=$(printf '%s\n' "$changed" | bun scripts/affected-workspaces.ts --event "$EVENT") || selection=$(bun scripts/affected-workspaces.ts --all)
+          selection=$(bun scripts/affected-workspaces.ts --event "$EVENT" --compare "$BASE" "$TARGET") || selection=$(bun scripts/affected-workspaces.ts --all)
           printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
           # WebKit runs when the selection holds browser tests; every full selection does.
           webkit=$(grep -qx 'browsertests=true' <<<"$selection" && echo true || echo false)
@@ -352,6 +352,9 @@ jobs:
           set -euo pipefail
           sudo mkdir /mnt/test-tmp
           sudo mount -t tmpfs -o size=2g,mode=1777 tmpfs /mnt/test-tmp
+      # contributing/testing-ci.md, "When a job may be started again": no test may run on a machine that is far too slow.
+      - name: Stop when this machine is far too slow
+        run: bun --no-env-file scripts/runner-speed.ts
       - run: bun run test --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
         env:
           # Unit tests of encrypted settings and grants derive keys from the application secret.
@@ -412,6 +415,8 @@ jobs:
         with:
           name: ui-dist
           path: packages/ui/dist
+      - name: Stop when this machine is far too slow
+        run: bun --no-env-file scripts/runner-speed.ts
       - run: bun run test --browser --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
       - if: always()
         timeout-minutes: 1
@@ -651,6 +656,8 @@ jobs:
           echo "Stalwart JMAP session did not return 200 within 90 s (last HTTP status: $status)" >&2
           docker logs --tail 200 ci-stalwart || true
           exit 1
+      - name: Stop when this machine is far too slow
+        run: bun --no-env-file scripts/runner-speed.ts
       - run: bun run test --integration --exclude grids --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
       - name: Print Gotenberg container state on failure
         if: failure()
@@ -777,6 +784,8 @@ jobs:
       # Certification runs every Grids test file, including the table layout test that launches Chromium.
       - name: Install the Playwright browser used by the Grids browser tests
         run: ./apps/cloud/services/grids/node_modules/.bin/playwright install chromium
+      - name: Stop when this machine is far too slow
+        run: bun --no-env-file scripts/runner-speed.ts
       - run: bun run --cwd apps/cloud/services/grids test:all --shard ${{ matrix.shard }}/3
         env:
           GRIDS_VERIFY_REPORTS_DIR: ${{ runner.temp }}/grids-certification
@@ -913,8 +922,6 @@ jobs:
             CLOUD_VERSION=0.0.0-ci
             CLOUD_RELEASE=sha-${{ github.sha }}
             CLOUD_DOCS_SITE_URL=http://localhost:3000
-          cache-from: type=gha,scope=ci-website
-          cache-to: type=gha,mode=max,scope=ci-website,ignore-error=true
 
   # Release PRs resolve already published sibling pins from npm, as app authors do.
   # Normal PRs use workspace tarballs because their changes get version bumps in the release PR.
@@ -1022,6 +1029,9 @@ jobs:
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.images == 'true' || needs.changes.outputs.cloud == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 27
+    # These images are built without a build cache. No run on main would write one, so a first
+    # commit and the merge queue find none, and the uploads cost more than the builds they save.
+    # Twice one upload hung for 17 minutes and took the job past its limit (#6799).
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1045,8 +1055,6 @@ jobs:
             APP_ID=core
             CLOUD_VERSION=0.0.0-ci
             CLOUD_RELEASE=sha-${{ github.sha }}
-          cache-from: type=gha,scope=ci-core
-          cache-to: type=gha,mode=max,scope=ci-core,ignore-error=true
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -1059,8 +1067,6 @@ jobs:
             APP_ID=gateway
             CLOUD_VERSION=0.0.0-ci
             CLOUD_RELEASE=sha-${{ github.sha }}
-          cache-from: type=gha,scope=ci-gateway
-          cache-to: type=gha,mode=max,scope=ci-gateway,ignore-error=true
       # The Cloud Login image runs its typecheck and tests inside the build; a
       # missing file in its narrow COPY set only shows up here, not in bun run test.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -1072,8 +1078,6 @@ jobs:
             INSTALL_LIMIT_SECONDS=120
             CLOUD_VERSION=0.0.0-ci
             CLOUD_RELEASE=sha-${{ github.sha }}
-          cache-from: type=gha,scope=ci-pwa-auth
-          cache-to: type=gha,mode=max,scope=ci-pwa-auth,ignore-error=true
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -1083,8 +1087,6 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: cloud-notes:ci
-          cache-from: type=gha,scope=ci-notes
-          cache-to: type=gha,mode=max,scope=ci-notes,ignore-error=true
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -1095,8 +1097,6 @@ jobs:
           load: true
           target: test
           tags: cloud-runner:ci
-          cache-from: type=gha,scope=ci-runner
-          cache-to: type=gha,mode=max,scope=ci-runner,ignore-error=true
       - name: Exercise the compiled runner under its container restrictions
         run: |
           sudo apparmor_parser -r apps/cloud/deploy/apparmor.profile
@@ -1133,8 +1133,6 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: cloud-speedtest:ci
-          cache-from: type=gha,scope=ci-speedtest
-          cache-to: type=gha,mode=max,scope=ci-speedtest,ignore-error=true
       - name: Boot standalone speedtest without Cloud infrastructure
         run: |
           set -euo pipefail
@@ -1305,7 +1303,6 @@ jobs:
           target: test
           load: true
           tags: cloud-runner:attacks
-          cache-from: type=gha,scope=ci-runner
       - name: Attack the workerd shell and native process boundary
         run: |
           set -euo pipefail

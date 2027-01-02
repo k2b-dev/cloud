@@ -6,6 +6,8 @@ export const CODE_READ_MODEL_RECENT_LIMIT = 6;
 export const CODE_READ_MODEL_TIMELINE_LIMIT = 200;
 const count = z.number().int().nonnegative();
 const text = z.string();
+// The date-time pattern is long and repeats; the registry manifest of Core carries it once per Query.
+const at = z.iso.datetime().meta({ id: "CodeReadModelTimestamp" });
 const list = <T extends z.ZodType>(item: T) =>
   z.strictObject({ items: z.array(item).max(CODE_READ_MODEL_LIST_LIMIT), more: count, moreText: text.nullable() });
 export const CodeReadModelRowSchema = z.strictObject({
@@ -17,15 +19,15 @@ export const CodeReadModelRowSchema = z.strictObject({
   state: z.enum(["succeeded", "replayed", "refused", "unknown"]).optional(),
 });
 // Introduction, removal and approval decisions share this fact once in the registry manifest.
-const rightVersion = z
-  .strictObject({ id: z.uuid(), number: z.number().int().positive(), at: z.iso.datetime() })
-  .meta({ id: "CodeRightVersion" });
-const rightDecision = z.strictObject({
-  version: rightVersion,
-  at: z.iso.datetime(),
-  /** Directory visibility applies to the deciding person too. Null also covers a deleted account. */
-  by: z.strictObject({ name: text }).nullable(),
-});
+const rightVersion = z.strictObject({ id: z.uuid(), number: z.number().int().positive(), at }).meta({ id: "CodeRightVersion" });
+const rightDecision = z
+  .strictObject({
+    version: rightVersion,
+    at,
+    /** Directory visibility applies to the deciding person too. Null also covers a deleted account. */
+    by: z.strictObject({ name: text }).nullable(),
+  })
+  .meta({ id: "CodeRightDecision" });
 export const CodeReadModelRightSchema = z.strictObject({
   operation: text,
   title: text,
@@ -70,7 +72,7 @@ export const CodeReadModelExampleSchema = z.strictObject({
 export const CodeVersionReadModelSchema = z.strictObject({
   versionId: z.uuid(),
   number: z.number().int().positive(),
-  submittedAt: z.iso.datetime(),
+  submittedAt: at,
   locale: text,
   description: z.strictObject({ state: z.enum(["visible", "missing", "restricted"]), text: text.nullable(), modelLabel: text }),
   assurance: text,
@@ -113,19 +115,19 @@ export const CodeRunReadModelSchema = z.strictObject({
   title: text,
   state: z.enum(["queued", "running", "succeeded", "failed", "skipped"]),
   status: text,
-  at: z.iso.datetime(),
+  at,
   reason: text.nullable(),
   untilThen: list(CodeReadModelRowSchema),
   complete: z.boolean(),
 });
 export type CodeRunReadModel = z.infer<typeof CodeRunReadModelSchema>;
 export const CodeActivityReadModelSchema = z.strictObject({
-  week: z.iso.datetime(),
+  week: at,
   counters: list(z.strictObject({ key: text, automationKey: text, text, count })),
   recent: z
     .array(
       CodeReadModelRowSchema.extend({
-        at: z.iso.datetime(),
+        at,
         runId: z.uuid(),
         /** Resolve through a separate canonical reader as the person; never display ref identifiers. */
         target: z.strictObject({ ref: z.strictObject({ type: text, id: text }), text }).optional(),
@@ -133,12 +135,12 @@ export const CodeActivityReadModelSchema = z.strictObject({
     )
     .max(CODE_READ_MODEL_RECENT_LIMIT),
   timeline: z.strictObject({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: at,
+    to: at,
     marks: z
       .array(
         z.strictObject({
-          at: z.iso.datetime(),
+          at,
           state: z.enum(["queued", "running", "succeeded", "failed", "skipped", "planned", "group"]),
           count,
           runId: z.uuid().optional(),

@@ -117,6 +117,7 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
   mock.module("@k2b/cloud", () => ({ lazySync: () => () => ({}), sql: fixtureSql }));
   mock.module("@k2b/cloud/server", () => ({
     REQUEST_IDLE_TIMEOUT_MAX_SECONDS: 240,
+    resolveHistoryActors: async () => [],
     authorizedId() {
       throw new Error("Unexpected permission check during restore");
     },
@@ -131,7 +132,7 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
     toPgUuidArray: (value: unknown) => value,
     trace: {},
   }));
-  mock.module("./access", () => ({ buildNotebookVisibleAccessCondition() {}, mayReadAcrossNotebooks() {} }));
+  mock.module("./access", () => ({ buildNotebookVisibleAccessCondition() {} }));
   mock.module("./activity", () => ({ record: async () => {} }));
   mock.module("./note-refs", () => ({ reindexNoteRefsSafe: async () => {} }));
   mock.module("./workspace-events", () => ({

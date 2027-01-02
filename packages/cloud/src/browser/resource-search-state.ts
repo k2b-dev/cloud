@@ -159,6 +159,7 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
   );
   const [searchUrl, setSearchUrl] = createSignal(desiredUrl());
   // One streamed run per search URL. Apps answer in any order; their rows are appended and never reordered.
+  // Rows that ask to stand last are appended once no app is searching any more.
   const [run, setRun] = createSignal<SearchRun>(emptySearchRun());
   const [runUrl, setRunUrl] = createSignal<string>();
   const [catalogApps, setCatalogApps] = createSignal<SearchApp[]>();
@@ -249,8 +250,13 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
   const pendingApps = () => (current() ? searchingApps(run()) : []);
   const failedApps = () => (current() ? failedSearchApps(run()) : []);
   const appName = (appId: string) => run().apps.find((app) => app.id === appId)?.name ?? appId;
-  /** Apps that found more than they listed, once they have answered. */
-  const moreApps = () => (current() ? run().providers.filter((appId) => run().more[appId] && run().status[appId] === "ok") : []);
+  /** Apps that found more than they listed, once they have answered and all their rows are on screen. */
+  const moreApps = () =>
+    current()
+      ? run().providers.filter(
+          (appId) => run().more[appId] && run().status[appId] === "ok" && !run().waiting.some((block) => block.appId === appId),
+        )
+      : [];
   const failureText = (failure: ReturnType<typeof failedSearchApps>[number]) =>
     failure.status === "timeout" ? t().appTimedOut({ app: appName(failure.appId) }) : t().appUnavailable({ app: appName(failure.appId) });
   // Only a search the user narrowed with the app chip or a tag names its one app when nothing matched.

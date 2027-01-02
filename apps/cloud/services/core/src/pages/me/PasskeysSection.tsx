@@ -91,12 +91,15 @@ export const usePasskeys = (props: {
     const cause = registration.error();
     if (cause instanceof SignInNeededError && cause.code === "REAUTHENTICATE") {
       setOpen(false);
-      return confirmIdentity(
+      const outcome = await confirmIdentity(
         t().passkeyReauthenticate,
         ADD_INTENT,
         { title: t().confirmIdentity, confirm: t().confirmIdentity },
         { name: trimmed },
       );
+      if (outcome === "no-room") setError(t().noRoomForDraft);
+      setOpen(outcome !== "left");
+      return;
     }
     setError(cause instanceof SignInNeededError ? t().browserSignInRequired : (cause?.message ?? t().passkeyAddFailed));
   };
@@ -186,7 +189,7 @@ export const usePasskeys = (props: {
     ].join(" · ");
 
   const section = () => (
-    <Section title={t().passkeys} summary={words().passkeyIntro}>
+    <Section id="passkeys" title={t().passkeys} summary={words().passkeyIntro}>
       <Show when={deleteError()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
 
       <Show

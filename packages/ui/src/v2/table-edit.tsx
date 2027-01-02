@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { noteTouch } from "../internal/last-touch";
+import { showPopover } from "../internal/top-layer";
 import { useLocale } from "../intl/locale";
 import { Button } from "./button";
 import type { Column } from "./content";
@@ -181,7 +182,7 @@ export function createTableEditing<T>(options: Editing<T>) {
     };
     onMount(() => {
       opener = document.activeElement;
-      box.showPopover();
+      showPopover(box);
       const escape = (event: KeyboardEvent) => {
         if (event.key !== "Escape") return;
         event.preventDefault();

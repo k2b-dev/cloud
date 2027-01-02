@@ -6,9 +6,8 @@ export const mailEnvelope = (profile: { fromAddress: string; fromName: string | 
   from: { address: profile.fromAddress, name: fromName ?? profile.fromName ?? appName },
   envelope: { from: profile.fromAddress },
 });
+/** Who sent a mail, as the log stores it: the kind and the ID, never a name. */
 export const mailActorSnapshot = (actor?: RequestActor) => {
   if (!actor) return undefined;
-  return actor.kind === "user"
-    ? { type: actor.kind, id: actor.user.id, name: actor.user.displayName || actor.user.uid }
-    : { type: actor.kind, id: actor.serviceAccount.id, name: actor.serviceAccount.name };
+  return { type: actor.kind, id: actor.kind === "user" ? actor.user.id : actor.serviceAccount.id };
 };

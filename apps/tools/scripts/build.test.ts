@@ -80,6 +80,11 @@ test("every page loads only files that the folder has, and only the code of its 
     for (const address of addresses) expect(await Bun.file(join(site, address)).exists(), address).toBe(true);
     expect([...text.matchAll(/<solid-island/g)].length, file).toBe(/^(?:de|en)\//.test(file) ? 1 : 0);
   }
+  const styles = await page(files().find((file) => /^assets\/styles-.*\.css$/.test(file))!);
+  const icons = [...styles.matchAll(/url\(\.\/(tabler-icons-[^)]+\.woff2)\)/g)].map((match) => match[1]!);
+  // Each part of the icon font is a file that loads with the first icon it draws, not text in the stylesheet.
+  expect(icons.length).toBeGreaterThan(40);
+  for (const file of icons) expect(await Bun.file(join(site, "assets", file)).exists(), file).toBe(true);
   const island = async (file: string) => /data-id="([^"]+)"/.exec(await page(file))?.[1];
   expect(await island("de/qr/index.html")).toBe(await island("en/qr/index.html"));
   expect(await island("de/qr/index.html")).not.toBe(await island("de/color/index.html"));
@@ -91,6 +96,16 @@ test("the folder has every file that its code loads by name, such as a font", as
     const named = [...(await page(file)).matchAll(/["'`]\.\/([\w.-]+-[a-z0-9]{8}\.\w+)["'`]/g)].map((match) => match[1]!);
     for (const name of named) expect(files(), `${file} loads ${name}`).toContain(join(dirname(file), name));
   }
+});
+
+test("the README names every file that keeps its address when its content changes", async () => {
+  // A server may let browsers keep `_ssr/` and `assets/` for a year, so any other name there needs the exception.
+  // The icon font has its own longer hash: "complete" would pass for one of Bun's, which have eight characters.
+  const hashed = /^_ssr\/[a-z0-9]{8,}\/|\/tabler-icons-.*-[0-9a-f]{16}\.woff2$|\/(?!tabler-icons-)[^/]*-[a-z0-9]{8}\.\w+$/;
+  const fixed = files().filter((file) => /^(?:_ssr|assets)\//.test(file) && !hashed.test(file));
+  expect(fixed).toEqual(["assets/tabler-icons-complete.woff2"]);
+  const readme = await Bun.file(join(import.meta.dir, "../README.md")).text();
+  for (const file of fixed) expect(readme).toContain(`\`${file}\` keeps its address`);
 });
 
 test("only a tool with a decoder may compile WebAssembly and start a worker, and no page may send anything", async () => {

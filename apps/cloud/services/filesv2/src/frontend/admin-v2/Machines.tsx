@@ -147,6 +147,8 @@ export const createMachines = (props: {
             value={who()}
             onChange={setWho}
             target={{ type: "filesv2.storage", id: storageId }}
+            // the API refuses every other account; that of a Code is found by its exact handle
+            serviceAccountOwner="organization"
             allowPublic={false}
             allowAuthenticated={false}
             allowServiceAccounts={true}
@@ -183,12 +185,7 @@ export const createMachines = (props: {
     const creation = mutation.create({
       mutation: async (_: void, { abortSignal }) => {
         const picked = owner()[0];
-        if (
-          !picked ||
-          picked.principal.type !== "service_account" ||
-          !["agent", "standalone"].includes(picked.display.serviceAccountKind ?? "")
-        )
-          throw new Error(t().wrongOwner);
+        if (picked?.principal.type !== "service_account") throw new Error(t().wrongOwner);
         const ownerId = picked.principal.serviceAccountId;
         await read(await endpoint.$post({ json: { ownerId, area: "cloud" } }, { init: { signal: abortSignal } }), t().failed);
         saved = true;
@@ -228,7 +225,7 @@ export const createMachines = (props: {
             value={owner()}
             onChange={setOwner}
             // only a service account of the organization can own a machine storage (the API refuses every other owner)
-            serviceAccountKinds={["standalone", "agent"]}
+            serviceAccountOwner="organization"
             allowPublic={false}
             allowAuthenticated={false}
             allowServiceAccounts={true}

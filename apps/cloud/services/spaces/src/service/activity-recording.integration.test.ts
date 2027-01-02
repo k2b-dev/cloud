@@ -60,7 +60,7 @@ suite("Spaces mutations record presentation facts in their transaction", () => {
     expect((await recorded(id, "item.assignees.updated")).metadata).toMatchObject({ added: [], removed: [userId] });
   });
   const history = async (id: string) =>
-    (await activity.list({ subject: { type: "user", userId }, spaceId, itemId: id, changes: true })).items;
+    (await activity.list({ subject: { type: "user", userId }, spaceId, itemId: id, changes: true, locale: "en" })).items;
   test("a change keeps the value before and after, tags included, and a save without a change leaves no entry", async () => {
     const id = await task();
     const tag = async (name: string) => {
@@ -93,7 +93,7 @@ suite("Spaces mutations record presentation facts in their transaction", () => {
       estimate: { from: null, to: 30 },
       assignees: { from: [], to: [userId] },
     });
-    expect((await activity.assigneeNames([entry!])).get(userId)).toBe("Mara");
+    expect((await activity.assigneeNames([entry!], "en")).get(userId)).toBe("Mara");
 
     // There and back within the hour is no change.
     await update({ priority: null, estimatedDurationMinutes: null, assigneeIds: [], tagIds: [] });
@@ -101,7 +101,7 @@ suite("Spaces mutations record presentation facts in their transaction", () => {
 
     // The values stay with who asks for an item's history.
     await update({ columnId: columns[1]!, title: "Renamed" });
-    const [plain] = (await activity.list({ subject: { type: "user", userId }, spaceId, itemId: id })).items;
+    const [plain] = (await activity.list({ subject: { type: "user", userId }, spaceId, itemId: id, locale: "en" })).items;
     expect(plain).not.toHaveProperty("changes");
     expect(plain?.metadata).toMatchObject({ changed: ["columnId", "title"], columnId: columns[1], columnName: "In review" });
     expect((await history(id))[0]?.changes).toMatchObject({

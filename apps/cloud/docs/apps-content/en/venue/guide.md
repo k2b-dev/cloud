@@ -5,7 +5,7 @@ section: Everyday
 order: 201
 description: Find gaps in the schedule, subscribe to your shifts, and check opening hours before visitors see them.
 tags: [venues, guide, shifts, calendar, feedback, public-pages]
-updated: 2026-12-27
+updated: 2026-12-31
 ---
 
 # Plan and take shifts in Venues
@@ -94,6 +94,46 @@ Only admins see **Venue settings** and the **Public page** editor. Other
 members can open **Public page** for its address. **For guests** is a page to
 read and scroll. **For a monitor** fills the screen, is dark, and does not
 scroll. **Keeps itself up to date** reloads the content every 15 seconds.
+
+### Connect a screen or a program
+
+A screen, a till, or a website that reads a venue gets a service account with an API key of
+its own. As an admin, open **Venue settings → Access → Service accounts** and create one.
+Choose the lowest level that works:
+
+| Level | What the program can do |
+| --- | --- |
+| **View** | Read the schedule, the opening status, and public content |
+| **Edit** | Also read feedback and drafts |
+| **Manage** | Also change schedules, access, public content, and settings, and delete the venue |
+
+Cloud shows the key once, so store it at once. Such an account takes no shifts: that needs
+a person, or an API key that acts for one. Deleting the venue deletes its service accounts, and
+their keys stop working.
+
+You can also share a venue with a service account of your own. The search under **Edit
+access** does not find these accounts yet, so use the
+[command line](/en/docs/operations/cli-administration). Sign in with the `admin` scope, and share
+the venue with the account by its name or ID:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+cld account service-accounts list
+cld venue access grant "Cafe Counter" --service-account "Wall screen" --permission read
+```
+
+Only you can add your account. Other admins see it in the list with your name, and can lower or
+remove its entry. An account that acts with all your rights needs no share, because it reaches
+what you reach.
+
+This share gives the account at most `write`. It rests on the entry that makes you an admin: your own,
+that of a group, or the one for all signed-in people. If that entry no longer does, the entry of the
+account says **Paused** and gives it nothing. The account can then still read what is public: the
+venue if its access list has the entry **Public**, and the opening status if the public page is on.
+Admins can change or remove a paused entry under **Edit access**. If somebody removes the entry that
+made you an admin, the one of your account goes with it. A paused entry counts again if the same
+entry makes you an admin again. If you are an admin through another entry, share the venue with your
+account once more.
 
 ## Manage the public page and feedback
 

@@ -330,8 +330,30 @@ A manager can grant View/Edit to a person, group, or service account under
 **Space settings → Access → Edit access**. Manage access and an `admin`
 credential scope are both required to change sharing. A read/write scope cannot
 manage it. Grant another manager before removing the last one (`LAST_MANAGER`,
-409). A Space resource API key remains bound to that Space, and creating it
-requires a user-backed identity.
+409). Creating an API key of a Space requires a person or a personal API key.
+
+The access of a Space decides for every service account, also for the API key of
+another Space. A sign-in with scopes never gets more than they allow. With Edit,
+a service account claims tasks, comments, and reacts under its own name. Only
+people and their personal API keys create Spaces.
+
+If a Space is public, every service account can read it. An account of the
+organization gets the level of the public entry, so it can also change a Space
+that is shared publicly with Edit. The API key of a Space, a service account of a
+person with rights of its own, and Code only read, and need Edit of their own to
+change something.
+
+Only you can add your own service account to a Space, and you need Manage there.
+While the account has no entry that counts, everybody else who manages the Space gets
+the same answer as for an account that does not exist: `403` with the code
+`ACCOUNT_NOT_AVAILABLE`. If it has one, adding it again answers `409` for everybody.
+Others who manage the Space see the account in the access list with your name, and can
+lower or remove its entry. An account that acts with all your rights needs no share.
+
+A share with a service account of a person with rights of its own rests on the entry
+through which this person manages the Space. While that entry does not give Manage,
+the share is paused. If that entry is deleted, the share is deleted too, and the
+person shares again.
 
 ### Code access to a Space
 
@@ -359,7 +381,8 @@ cld --profile work spaces done Item01 --claim-id "$claim_id" --from result.md --
 
 Replace the example IDs and commit hash. Prepare `handoff.md` and `result.md` with your notes. Retain that claim ID for retries,
 progress, completion, and release. Claims do not expire and are not locks on
-ordinary edits. A competing claim conflicts even under the same account.
+ordinary edits. A competing claim conflicts even under the same account. You and
+your personal API keys share a claim, so either of you can go on with its ID.
 When stopping, use `cld --profile work spaces release Item01 --claim-id "$claim_id"`.
 An ended claim returns 409. Read the current work before acting.
 

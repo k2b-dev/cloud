@@ -26,6 +26,9 @@ export const useTestAppRegistry = (appIds: readonly string[]): void => {
   });
 };
 
+/** Supply the capabilities of one app inside a test, which restores the spy itself. */
+export const spyOnRegisteredCapability = (entry: CapabilityRegistryEntry) => spyOn(registry, "getCapability").mockResolvedValue(entry);
+
 /** Supply the live apps of an installation together with the capabilities they declare, without NATS. */
 export const useTestCapabilityRegistry = (entries: readonly CapabilityRegistryEntry[]): void => {
   const apps: AppRegistryEntry[] = entries.map((entry) => ({

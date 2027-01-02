@@ -87,7 +87,7 @@ const open = async (width: number, query: string) => {
       return route.fulfill({ contentType: "text/css", body: readFileSync(join(dist, "tabler.css")) });
     if (url.pathname.startsWith("/public/fonts/"))
       return route.fulfill({ contentType: "font/woff2", body: readFileSync(join(dist, "fonts", url.pathname.slice(14))) });
-    if (/^\/public\/tabler-icons-[\w]+\.woff2$/.test(url.pathname))
+    if (url.pathname.startsWith("/public/tabler-icons-"))
       return route.fulfill({ contentType: "font/woff2", body: readFileSync(join(dist, url.pathname.slice(8))) });
     return route.fulfill({ status: 204 });
   });

@@ -1,3 +1,4 @@
+import { parseStorageBucketId, storage } from "@k2b/cloud";
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { auth, expectUserBackedActor, getLocale, jsonResponse, requiresAuth, v } from "@k2b/cloud/server";
 import { settingsService } from "@k2b/cloud/services";
@@ -11,10 +12,24 @@ import {
   mailContactDirectoryUpdateSchema,
   requestContactDirectoryConfig,
 } from "../contact-directory-settings";
+import { mailErrorMessages } from "../mail-error-messages";
 import { contactDirectory } from "../service";
 import type { MailApiContext } from "./public-resource-boundary";
 
-const WORKFLOW_AI_BODY_MAX_CHARS_KEY = "mail.workflow_ai_body_max_chars";
+const STORAGE_BUCKET_KEY = "mail.storage_bucket";
+/** Settings without an owning service of their own: the shared setting update stores them. */
+const PLAIN_SETTING_KEYS = ["mail.workflow_ai_body_max_chars", STORAGE_BUCKET_KEY];
+
+/** The shared update only checks the form of a bucket ID. Mail also needs the bucket to exist and be connected. */
+const storageBucketProblem = async (value: unknown, locale: string): Promise<string | null> => {
+  const messages = mailErrorMessages.resolve([locale]).t;
+  if (typeof value !== "string") return messages.storageBucketNotText;
+  if (!value.trim()) return messages.storageBucketEmpty;
+  const id = parseStorageBucketId(value);
+  const bucket = id && (await storage.buckets()).find((entry) => entry.id === id);
+  if (!bucket) return messages.storageBucketUnknown;
+  return bucket.connected ? null : messages.storageBucketDisconnected;
+};
 
 const requestContext = (c: Context<MailApiContext>) => {
   const authority = auth.getAuthority(c);
@@ -62,7 +77,8 @@ export default new Hono<MailApiContext>()
     describeRoute({
       tags: ["Mail:Admin"],
       summary: "Set one Mail setting through its owning validator",
-      description: "Validates contact-directory changes against the complete current mapping before storing them.",
+      description:
+        "Validates contact-directory changes against the complete current mapping before storing them. The storage bucket must be `default` or the ID of a connected bucket; storing it moves no file and does not activate the bucket.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(z.object({ saved: z.literal(true) }), "Setting saved"),
@@ -77,7 +93,7 @@ export default new Hono<MailApiContext>()
     }),
     v("json", z.object({ value: z.unknown(), replaceUnreadable: z.boolean().optional() })),
     async (c) => {
-      const key = c.req.param("key");
+      const key = c.req.param("key") ?? "";
       const body = c.req.valid("json");
       const mapping = Object.entries(MAIL_CONTACT_DIRECTORY_SETTING_KEYS).find(([, settingKey]) => settingKey === key);
       if (mapping) {
@@ -103,7 +119,11 @@ export default new Hono<MailApiContext>()
           );
         return c.json({ message: result.message }, result.status);
       }
-      if (key !== WORKFLOW_AI_BODY_MAX_CHARS_KEY) return c.json({ message: "Unknown application setting" }, 400);
+      if (!PLAIN_SETTING_KEYS.includes(key)) return c.json({ message: "Unknown application setting" }, 400);
+      if (key === STORAGE_BUCKET_KEY) {
+        const problem = await storageBucketProblem(body.value, getLocale(c));
+        if (problem) return c.json({ message: problem }, 400);
+      }
       const result = await settingsService.entry.update({
         key,
         value: body.value,

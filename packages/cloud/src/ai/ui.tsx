@@ -1,15 +1,7 @@
 export { AiTurnBlockView } from "./chat/blocks";
 export { AiModelCard, type AiModelCardStop, aiModelClassLabel, aiModelClassSubtitle } from "./model-card";
-export {
-  AiModelChooser,
-  type AiModelChooserState,
-  AiModelField,
-  AiModelNote,
-  aiModelBlocksSending,
-  aiModelRequestFor,
-  aiModelUnavailableText,
-  resolveAiModelChoice,
-} from "./model-chooser";
+export { type AiModelChooserState, aiModelBlocksSending, resolveAiModelChoice } from "./model-choice";
+export { AiModelChooser, AiModelField, AiModelNote, aiModelRequestFor, aiModelUnavailableText } from "./model-chooser";
 export { aiModelChooserMessages } from "./model-chooser-messages";
 export { AiModelIcon, aiModelDisplayIcon } from "./model-icon";
 
@@ -25,7 +17,6 @@ export {
   aiChatModelOptions,
   aiComposerAttachmentRecords,
   aiComposerChooseMaxBytes,
-  aiComposerDraft,
   aiComposerFileAccept,
   aiComposerImageBytes,
   aiComposerSendInput,
@@ -35,6 +26,7 @@ export {
   readAiComposerFiles,
   shouldAttachAiPastedText,
 } from "./chat/composer-adapter";
+export { aiComposerDraft } from "./chat/composer-draft";
 export type {
   AiChatActions,
   AiChatMessageDialogs,

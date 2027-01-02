@@ -2,6 +2,7 @@ import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Canvas, Pane, Workspace } from "@k2b/ui/v2";
 import { bookPager } from "../../../../lib/book-pager";
+import type { CalloutLook } from "../../../../lib/callout-looks";
 import type { NoteHeadData } from "../../../../service/note-head";
 import type { BookNavigatorProps } from "./BookNavigatorBody";
 import BookReader from "./BookReader";
@@ -18,6 +19,7 @@ export type BookPageProps = BookNavigatorProps & {
   historyIncomplete: boolean;
   cursor: string | null;
   openComments?: number;
+  calloutLooks?: CalloutLook[];
   /** What stands under the note's title, with its panels. */
   head: NoteHeadData | null;
   /** The server's time and the reader's time zone, for the line under the title. */
@@ -46,6 +48,7 @@ export default function BookPage(props: BookPageProps) {
     historyIncomplete: props.historyIncomplete,
     cursor: props.cursor,
     openComments: props.openComments,
+    calloutLooks: props.calloutLooks,
     head: props.head,
   };
   const navigator: BookNavigatorProps = {

@@ -129,6 +129,10 @@ const catalog = compileCapabilityManifest("example", {
     "item.send": { ...action, destructive: false, idempotency: "required", policy: { ask: "sends" } },
   },
 });
+const ssrRoot = mkdtempSync(join(tmpdir(), "code-revoked-page-"));
+registerSsrTestPlugin({ dev: true, rootDir: ssrRoot });
+process.once("exit", () => rmSync(ssrRoot, { recursive: true, force: true }));
+
 const fixed = new Date("2026-10-31T12:00:00.000Z");
 const authorId = "11111111-1111-4111-8111-111111111111";
 const reviewerId = "22222222-2222-4222-8222-222222222222";
@@ -1653,16 +1657,10 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
     await sql`UPDATE code.codes SET state='active' WHERE id=${code.id}`;
     await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
-    const renderRoot = mkdtempSync(join(tmpdir(), "code-revoked-page-"));
-    try {
-      registerSsrTestPlugin({ dev: true, rootDir: renderRoot });
-      const { createCodeHostingRoutes } = await import("./hosting");
-      const page = await createCodeHostingRoutes().request(`/code/${code.id}/`);
-      expect(page.status).toBe(404);
-      expect(await page.json()).toEqual({ code: "code_route_not_found" });
-    } finally {
-      rmSync(renderRoot, { recursive: true, force: true });
-    }
+    const { createCodeHostingRoutes } = await import("./hosting");
+    const page = await createCodeHostingRoutes().request(`/code/${code.id}/`);
+    expect(page.status).toBe(404);
+    expect(await page.json()).toEqual({ code: "code_route_not_found" });
     await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.id}`;
     await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
     // Relaxing policy cannot restore a revoked immutable version's authority.
@@ -2772,6 +2770,28 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     await expect((async () => setCodePaused(code.id, false, createCodeResourceContext(author)))()).rejects.toMatchObject({
       code: "code_approval_revoked",
     });
+  });
+  test("a changed password of the approver ends the approval, and the same content needs a new version with a new one", async () => {
+    const code = await newCode(),
+      ctx = createCodeResourceContext(author),
+      first = await submitCodeVersion(input(code, "approved"), ctx);
+    await decideCodeVersion(first.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
+    await activate(code, first);
+    await setCodePaused(code.id, true, ctx);
+    await auth.session.endOtherSignIns(reviewerId, { reason: "password_change" });
+    await expect((async () => setCodePaused(code.id, false, ctx))()).rejects.toMatchObject({ code: "code_approval_revoked" });
+    // The old version keeps the one decision it has. Approving it again answers with that decision and changes nothing.
+    const repeated = await decideCodeVersion(first.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
+    expect(repeated.approvalId).toBe(first.approvalId);
+    await expect((async () => setCodePaused(code.id, false, ctx))()).rejects.toMatchObject({ code: "code_approval_revoked" });
+    const again = await submitCodeVersion(input(code, "approved", first.version.id), ctx);
+    expect(again.version.id).not.toBe(first.version.id);
+    expect(again.binding.sourceHash).toBe(first.binding.sourceHash);
+    expect(again.status).toBe("pending");
+    await decideCodeVersion(again.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
+    await activate(code, again);
+    await setCodePaused(code.id, true, ctx);
+    expect(await setCodePaused(code.id, false, ctx)).toEqual({ state: "active" });
   });
   test("Cloud Login device revocation invalidates a Code approval before resume", async () => {
     const code = await newCode(),

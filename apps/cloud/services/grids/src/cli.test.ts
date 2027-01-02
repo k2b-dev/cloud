@@ -210,10 +210,11 @@ describe("grids access CLI", () => {
   test("changes a grant to Manage and revokes one only with --yes", async () => {
     const set = createContext(["access", "set", baseId], { "access-id": accessId, permission: "admin" }, [
       jsonResponse(base),
+      jsonResponse([entry]),
       jsonResponse(null),
     ]);
     await gridsCli.run(set.ctx);
-    expect([set.calls[1]?.path, set.calls[1]?.init?.method, JSON.parse(String(set.calls[1]?.init?.body))]).toEqual([
+    expect([set.calls[2]?.path, set.calls[2]?.init?.method, JSON.parse(String(set.calls[2]?.init?.body))]).toEqual([
       `${access}/${accessId}`,
       "PATCH",
       { permission: "admin" },

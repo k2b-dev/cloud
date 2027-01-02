@@ -44,9 +44,15 @@ const user = {
   managesGroupIds: [],
 } satisfies User;
 
+/** A context as Cloud builds it: the sign-in is the same one in every field. */
+const signedIn = (sign: Pick<NonNullable<CapabilityExecutionContext["authority"]>, "actor" | "accessSubject" | "credentialKind">) => ({
+  actor: sign.actor,
+  accessSubject: sign.accessSubject,
+  authority: { ...sign, scopes: ["read", "write"] },
+});
+
 const userContext = {
-  actor: { kind: "user", user },
-  accessSubject: { type: "user", userId },
+  ...signedIn({ actor: { kind: "user", user }, accessSubject: { type: "user", userId }, credentialKind: "session" }),
   user,
   locale: "en",
   requestId: "req-test",
@@ -56,27 +62,30 @@ const userContext = {
 } satisfies CapabilityExecutionContext;
 
 const serviceAccountContext = {
-  actor: {
-    kind: "service_account",
-    serviceAccount: {
-      id: "33333333-3333-4333-8333-333333333333",
-      name: "Weather resource account",
-      kind: "resource_bound",
-      status: "active",
-      delegatedUserId: null,
-      appId: "weather",
-      resourceType: "location",
-      resourceId: legacyLocationUuid,
-      createdBy: null,
-      createdAt: "2026-08-01T00:00:00.000Z",
+  ...signedIn({
+    actor: {
+      kind: "service_account",
+      serviceAccount: {
+        id: "33333333-3333-4333-8333-333333333333",
+        name: "Weather resource account",
+        kind: "resource_bound",
+        status: "active",
+        delegatedUserId: null,
+        appId: "weather",
+        resourceType: "location",
+        resourceId: legacyLocationUuid,
+        createdBy: null,
+        createdAt: "2026-08-01T00:00:00.000Z",
+      },
+      delegatedUser: null,
+      scopes: ["read"],
     },
-    delegatedUser: null,
-    scopes: ["read"],
-  },
-  accessSubject: {
-    type: "service_account",
-    serviceAccountId: "33333333-3333-4333-8333-333333333333",
-  },
+    accessSubject: {
+      type: "service_account",
+      serviceAccountId: "33333333-3333-4333-8333-333333333333",
+    },
+    credentialKind: "api_key",
+  }),
   user: null,
   locale: "en",
   requestId: "req-test",
@@ -242,7 +251,19 @@ describe("weather capabilities", () => {
     const result = await weatherCapabilities.queries["location.read"].run({ id: locationId }, serviceAccountContext);
 
     expect(get).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ ok: false, error: { code: "FORBIDDEN", status: 403 } });
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        code: "ONLY_FOR_PEOPLE",
+        status: 400,
+        message: "Saved places belong to a person. Sign in as a person, or use an API key with all rights of a person.",
+      },
+    });
+    const german = await weatherCapabilities.queries["location.list"].run({ limit: 5 }, { ...serviceAccountContext, locale: "de" });
+    expect(german).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining("Gespeicherte Orte gehören einer Person.") },
+    });
   });
 
   test("does not distinguish a missing location from another user's location", async () => {
@@ -363,7 +384,7 @@ describe("weather capabilities", () => {
       data: { name: location.name, state: location.state, lat: location.lat, lon: location.lon },
     });
     expect(created).toMatchObject({ ok: true, data: { data: location, summary: "Saved Ulm for weather forecasts." } });
-    expect(denied).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+    expect(denied).toMatchObject({ ok: false, error: { code: "ONLY_FOR_PEOPLE" } });
     expect(deleted).toMatchObject({
       ok: true,
       data: { data: { locationId, deleted: true }, summary: "Deleted Ulm from your saved weather locations." },
@@ -383,12 +404,17 @@ describe("weather capabilities", () => {
     expect(recordAllowed).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "weather.capability.location.create",
+        actor: { userId, uid: user.uid, provider: "local", roles: ["user"], account: { kind: "person", id: userId } },
         requestId: userContext.requestId,
         metadata: { capability: "weather.location.create", origin: userContext.origin },
       }),
     );
     expect(recordDenied).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "weather.capability.location.delete", requestId: serviceAccountContext.requestId }),
+      expect.objectContaining({
+        action: "weather.capability.location.delete",
+        actor: expect.objectContaining({ account: { kind: "service_account", id: "33333333-3333-4333-8333-333333333333" } }),
+        requestId: serviceAccountContext.requestId,
+      }),
     );
   });
 

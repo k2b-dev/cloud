@@ -3,6 +3,8 @@ import { sql } from "@k2b/cloud";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "./lib/short-id";
 import { backfillClaimAssignees, migrateAssigneePrincipals } from "./migrate";
+import { setAssignees, update } from "./service/items";
+import { read } from "./service/task-work";
 
 const suite = databaseSuite();
 const CLAIMED_AT = "2026-10-01T09:00:00.000Z";
@@ -112,40 +114,113 @@ suite("Spaces assignee migration", () => {
     }
   });
 
-  test("backfill assigns existing agents once and skips delegated, deleted and malformed account holders", async () => {
+  /** A Space with `count` open tasks, and everything that the test needs around them. */
+  const board = async (count: number) => {
     const spaceId = crypto.randomUUID();
-    const userId = crypto.randomUUID();
-    const agentId = crypto.randomUUID();
-    const delegatedId = crypto.randomUUID();
-    try {
-      await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
-        VALUES (${userId}::uuid, ${`assignee-backfill-${userId}`}, 'local', 'user', 'Delegating person')`;
-      await sql`INSERT INTO auth.service_accounts (id, name, kind) VALUES (${agentId}::uuid, 'Backfill agent', 'agent')`;
-      await sql`INSERT INTO auth.service_accounts (id, name, kind, delegated_user_id)
-        VALUES (${delegatedId}::uuid, 'Personal automation', 'user_delegated', ${userId}::uuid)`;
-      await sql`INSERT INTO spaces.spaces (id, short_id, name) VALUES (${spaceId}::uuid, ${newShortId()}, 'Assignee backfill')`;
-      const [column] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name)
-        VALUES (${newShortId()}, ${spaceId}::uuid, 'Open') RETURNING id`;
-      const itemIds: string[] = [];
-      for (const accountId of [agentId, delegatedId, crypto.randomUUID(), "not-a-uuid"]) {
-        const [item] = await sql<{ id: string }[]>`INSERT INTO spaces.items (short_id, space_id, column_id, title)
-          VALUES (${newShortId()}, ${spaceId}::uuid, ${column!.id}::uuid, 'Legacy claim') RETURNING id`;
-        itemIds.push(item!.id);
+    const personId = crypto.randomUUID();
+    await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
+      VALUES (${personId}::uuid, ${`assignee-backfill-${personId}`}, 'local', 'user', 'Person with programs')`;
+    await sql`INSERT INTO spaces.spaces (id, short_id, name) VALUES (${spaceId}::uuid, ${newShortId()}, 'Assignee backfill')`;
+    const [column] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name)
+      VALUES (${newShortId()}, ${spaceId}::uuid, 'Open') RETURNING id`;
+    const items = await sql<{ id: string }[]>`INSERT INTO spaces.items (short_id, space_id, column_id, title)
+      SELECT short_id, ${spaceId}::uuid, ${column!.id}::uuid, 'Claimed before'
+      FROM jsonb_array_elements_text(${Array.from({ length: count }, newShortId)}::jsonb) AS listed(short_id) RETURNING id`;
+    const accounts: string[] = [];
+    return {
+      spaceId,
+      personId,
+      items: items.map((item) => item.id),
+      account: async (values: { status?: "active" | "disabled"; agent?: true; ownerId?: string } = {}) => {
+        const id = crypto.randomUUID();
+        accounts.push(id);
+        await sql`INSERT INTO auth.service_accounts (id, name, kind, status, delegated_user_id)
+          VALUES (${id}::uuid, ${`Backfill ${id}`}, ${values.agent ? "agent" : "user_delegated"}, ${values.status ?? "active"},
+            ${values.agent ? null : (values.ownerId ?? personId)}::uuid)`;
+        return id;
+      },
+      claim: async (itemId: string, accountId: string) => {
         const claim = { id: crypto.randomUUID(), actor: { kind: "service_account", id: accountId }, claimedAt: CLAIMED_AT };
-        await sql`INSERT INTO spaces.task_work (item_id, claim) VALUES (${item!.id}::uuid, ${claim}::jsonb)`;
-      }
-      expect(await backfillClaimAssignees()).toBeGreaterThanOrEqual(1);
-      const assignees = () => sql<{ item_id: string; user_id: string | null; service_account_id: string | null }[]>`
-        SELECT ia.item_id, ia.user_id, ia.service_account_id FROM spaces.item_assignees ia
-        JOIN spaces.items i ON i.id = ia.item_id WHERE i.space_id = ${spaceId}::uuid ORDER BY ia.item_id
-      `;
-      expect(await assignees()).toEqual([{ item_id: itemIds[0]!, user_id: null, service_account_id: agentId }]);
-      await backfillClaimAssignees();
-      expect(await assignees()).toEqual([{ item_id: itemIds[0]!, user_id: null, service_account_id: agentId }]);
+        await sql`INSERT INTO spaces.task_work (item_id, claim) VALUES (${itemId}::uuid, ${claim}::jsonb)`;
+        return claim.id;
+      },
+      /** For each task, in order, who is assigned: `person`, or the ID of the account. */
+      assigned: async () => {
+        const rows = await sql<{ item_id: string; user_id: string | null; service_account_id: string | null }[]>`
+          SELECT ia.item_id, ia.user_id, ia.service_account_id FROM spaces.item_assignees ia
+          JOIN spaces.items i ON i.id = ia.item_id WHERE i.space_id = ${spaceId}::uuid`;
+        return items.map(({ id }) =>
+          rows
+            .filter((row) => row.item_id === id)
+            .map((row) => (row.user_id === personId ? "person" : (row.service_account_id ?? row.user_id))),
+        );
+      },
+      drop: async () => {
+        await sql`DELETE FROM events.outbox WHERE app_id = 'spaces' AND ordering_key = ${spaceId}`;
+        await sql`DELETE FROM spaces.spaces WHERE id = ${spaceId}::uuid`;
+        for (const id of accounts) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+        await sql`DELETE FROM auth.users WHERE id = ${personId}::uuid`;
+      },
+    };
+  };
+
+  test("a start assigns whoever holds a claim: an account for itself, and the person for a program with all their rights", async () => {
+    const f = await board(8);
+    try {
+      const agent = await f.account({ agent: true });
+      const program = await f.account();
+      const disabled = await f.account({ status: "disabled" });
+      const deleted = await f.account();
+      const [ofAgent, ofProgram, ofDisabled, ofDeleted, ofNobody, malformed, completed, assigned] = f.items as [string, ...string[]];
+      await f.claim(ofAgent, agent);
+      await f.claim(ofProgram!, program);
+      await f.claim(ofDisabled!, disabled);
+      await f.claim(ofDeleted!, deleted);
+      await f.claim(ofNobody!, crypto.randomUUID());
+      await f.claim(malformed!, "not-a-uuid");
+      await f.claim(completed!, program);
+      await f.claim(assigned!, program);
+      await sql`DELETE FROM auth.service_accounts WHERE id = ${deleted}::uuid`;
+      await sql`UPDATE spaces.items SET completed_at = ${CLAIMED_AT}::timestamptz WHERE id = ${completed!}::uuid`;
+      await sql`INSERT INTO spaces.item_assignees (item_id, user_id) VALUES (${assigned!}::uuid, ${f.personId}::uuid)`;
+      const effects = async () => {
+        const [row] = await sql<{ events: number; entries: number }[]>`SELECT
+          (SELECT count(*)::int FROM events.outbox WHERE app_id = 'spaces' AND ordering_key = ${f.spaceId}) AS events,
+          (SELECT count(*)::int FROM spaces.activity_events WHERE space_id = ${f.spaceId}::uuid) AS entries`;
+        return row;
+      };
+      const before = await effects();
+      // Two starts at once add one row, and a later start adds nothing.
+      await Promise.all([backfillClaimAssignees(), backfillClaimAssignees()]);
+      const expected = [[agent], ["person"], ["person"], [], [], [], [], ["person"]];
+      expect(await f.assigned()).toEqual(expected);
+      expect(await backfillClaimAssignees()).toBe(0);
+      expect(await f.assigned()).toEqual(expected);
+      expect(await effects()).toEqual(before);
     } finally {
-      await sql`DELETE FROM spaces.spaces WHERE id = ${spaceId}::uuid`;
-      for (const id of [agentId, delegatedId]) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
-      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+      await f.drop();
+    }
+  });
+
+  test("whoever takes the person off a task that their program holds ends the claim, and no start brings them back", async () => {
+    const f = await board(2);
+    try {
+      const program = await f.account();
+      const actor = { kind: "user" as const, id: crypto.randomUUID() };
+      const claims = [await f.claim(f.items[0]!, program), await f.claim(f.items[1]!, program)];
+      await backfillClaimAssignees();
+      expect(await f.assigned()).toEqual([["person"], ["person"]]);
+      // Without the claim it saw, a change of the assignees does not end the claim of somebody else.
+      expect(await setAssignees({ id: f.items[0]!, userIds: [], actor })).toMatchObject({ ok: false, status: 409 });
+      expect(await setAssignees({ id: f.items[0]!, userIds: [], actor, claimId: claims[0]!, force: true })).toMatchObject({ ok: true });
+      expect(
+        await update({ id: f.items[1]!, data: { removeAssigneeIds: [f.personId], claimId: claims[1]!, force: true }, actor }),
+      ).toMatchObject({ ok: true });
+      for (const itemId of f.items) expect((await read(itemId)).claim).toBeNull();
+      await backfillClaimAssignees();
+      expect(await f.assigned()).toEqual([[], []]);
+    } finally {
+      await f.drop();
     }
   });
 });

@@ -47,7 +47,7 @@ const bindAdmin = async (venueId: string, kind: "user" | "key"): Promise<{ acces
           RETURNING id`
       : await sql<{ id: string }[]>`
           INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-          VALUES ('Venue key', 'resource_bound', 'venue', 'venue', ${venueId}) RETURNING id`;
+          SELECT 'Venue key', 'resource_bound', 'venue', 'venue', short_id FROM venue.venues WHERE id = ${venueId}::uuid RETURNING id`;
   (kind === "user" ? created.users : created.serviceAccounts).push(principal!.id);
   const [access] =
     kind === "user"

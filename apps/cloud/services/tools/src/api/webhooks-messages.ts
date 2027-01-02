@@ -6,7 +6,7 @@ export const webhookApiMessages = i18n.define({
   messages: {
     en: {
       bodyTooLarge: "Request body is too large",
-      userBackedActorRequired: "Tools webhooks require a user-backed actor",
+      needsPerson: "Webhooks belong to a person. Sign in as a person, or use an API key with all rights of a person.",
       endpointNotFound: "Webhook endpoint not found",
       endpointNotFoundShort: "Endpoint not found",
       defaultEndpointName: "Webhook endpoint",
@@ -18,7 +18,8 @@ export const webhookApiMessages = i18n.define({
     },
     de: {
       bodyTooLarge: "Der Anfrageinhalt ist zu groß",
-      userBackedActorRequired: "Für Tools-Webhooks ist ein Benutzerkonto erforderlich",
+      needsPerson:
+        "Webhooks gehören einer Person. Melde dich als Person an oder benutze einen API-Schlüssel mit allen Rechten einer Person.",
       endpointNotFound: "Webhook-Endpunkt wurde nicht gefunden",
       endpointNotFoundShort: "Endpunkt wurde nicht gefunden",
       defaultEndpointName: "Webhook-Endpunkt",

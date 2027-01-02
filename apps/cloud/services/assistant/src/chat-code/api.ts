@@ -21,7 +21,7 @@ import { ClientCall, ClientCallResult, clientCalls } from "./client-calls";
 import { LIMITS } from "./contracts";
 import { HttpPrepare, HttpScope, SecretSave } from "./http-contracts";
 import { HttpError, httpService } from "./http-service";
-import { ArtifactError } from "./identity";
+import { ArtifactError, user } from "./identity";
 import { artifactMessages } from "./messages";
 import { decodePdfRequest } from "./pdf-contracts";
 import { chatPdf } from "./pdf-service";
@@ -115,9 +115,8 @@ export const createChatCodeServiceRoutes = (caller: (c: Context<AuthContext>) =>
         })
         .parse(await c.req.json());
       const viewer = identity(c);
-      if (viewer.actor.kind !== "user") throw new ArtifactError("ACCESS_DENIED");
       const chat = await requireToolChat(input.conversationId, viewer, "code_run");
-      return c.json(await createAiConversationView({ ...input, conversationId: chat.id, ownerUserId: viewer.actor.user.id }));
+      return c.json(await createAiConversationView({ ...input, conversationId: chat.id, ownerUserId: user(viewer).id }));
     })
     .post("/runtime/ai", async (c) => {
       const input = z.strictObject({ scope: HttpScope, request: AiTaskRequestSchema }).parse(await c.req.json());

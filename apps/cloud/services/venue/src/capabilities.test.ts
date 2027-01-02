@@ -553,7 +553,7 @@ describe("Venue capabilities", () => {
     30_000,
   );
 
-  postgresTest("confines resource-bound service accounts to their Venue", async () => {
+  postgresTest("gives the service account of a Venue what was shared with it, and no more than its sign-in allows", async () => {
     const suffix = crypto.randomUUID();
     const boundVenueId = crypto.randomUUID();
     const otherVenueId = crypto.randomUUID();
@@ -562,7 +562,7 @@ describe("Venue capabilities", () => {
     const accessIds: string[] = [];
     const [serviceAccount] = await sql<{ id: string; createdAt: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-      VALUES ('Venue capability bound test', 'resource_bound', 'venue', 'venue', ${boundVenueId})
+      VALUES ('Venue capability bound test', 'resource_bound', 'venue', 'venue', ${boundVenueShortId})
       RETURNING id::text AS id, created_at::text AS "createdAt"
     `;
     if (!serviceAccount) throw new Error("Failed to create resource-bound Venue fixture");
@@ -596,7 +596,7 @@ describe("Venue capabilities", () => {
             delegatedUserId: null,
             appId: "venue",
             resourceType: "venue",
-            resourceId: boundVenueId,
+            resourceId: boundVenueShortId,
             createdBy: null,
             createdAt: serviceAccount.createdAt,
           },
@@ -612,11 +612,14 @@ describe("Venue capabilities", () => {
       };
 
       const listed = await invokeQuery("venue.list", { limit: 25 }, context);
-      expect(listed.ok && listed.data.data).toEqual([expect.objectContaining({ id: boundVenueShortId, permission: "read" })]);
+      const both = [boundVenueShortId, otherVenueShortId];
+      expect(listed.ok && listed.data.data).toHaveLength(2);
+      for (const id of both) expect(listed.ok && listed.data.data).toContainEqual(expect.objectContaining({ id, permission: "read" }));
       const searched = await invokeQuery("venue.search", { query: "Agent Venue", tags: [], limit: 25 }, context);
-      expect(searched.ok && searched.data.data).toEqual([expect.objectContaining({ ref: { type: "venue.venue", id: boundVenueShortId } })]);
-      const crossVenue = await invokeQuery("venue.read", { id: otherVenueShortId }, context);
-      expect(crossVenue).toMatchObject({ ok: false, error: { code: "FORBIDDEN", status: 403 } });
+      expect(searched.ok && searched.data.data).toHaveLength(2);
+      for (const id of both)
+        expect(searched.ok && searched.data.data).toContainEqual(expect.objectContaining({ ref: { type: "venue.venue", id } }));
+      expect((await invokeQuery("venue.read", { id: otherVenueShortId }, context)).ok).toBe(true);
       const userOnlyAction = await invokeAction(
         "assignment.signup_free",
         { startsAt: new Date(Date.now() + 86_400_000).toISOString(), endsAt: new Date(Date.now() + 90_000_000).toISOString() },

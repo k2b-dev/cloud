@@ -12,6 +12,7 @@ import {
   type UniversalSearchInput,
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
+import { requestCaller } from "@k2b/cloud/server";
 import { type AuditActor, audit, logger, weatherService } from "@k2b/cloud/services";
 import { err, fail, ok, type Paginated, type Result } from "@k2b/stdlib";
 import { z } from "zod";
@@ -136,10 +137,13 @@ export const decodeWeatherCapabilityCursor = (cursor: string | undefined, limit:
   }
 };
 
-const requireUserId = (context: CapabilityExecutionContext): Result<string> =>
-  context.accessSubject.type === "user"
-    ? ok(context.accessSubject.userId)
-    : fail(err.forbidden(resolveWeatherMessages(context.locale).t.capabilityNeedsUser));
+/** Saved places belong to a person: the browser and every program with all rights of that person use the same ones. */
+const requireUserId = (context: CapabilityExecutionContext): Result<string> => {
+  const person = context.authority && requestCaller(context.authority).person;
+  return person
+    ? ok(person.id)
+    : fail({ code: "ONLY_FOR_PEOPLE", message: resolveWeatherMessages(context.locale).t.savedPlacesNeedPerson, status: 400 });
+};
 
 const locationHref = (locationId: string): string => `/app/weather/${locationId}`;
 
@@ -418,24 +422,23 @@ const runSavedPlacesWeather = async (_input: z.infer<typeof SavedPlacesWeatherIn
   }
 };
 
-const capabilityAuditActor = (context: CapabilityExecutionContext): AuditActor =>
-  context.actor.kind === "user"
-    ? {
-        userId: context.actor.user.id,
-        uid: context.actor.user.uid,
-        provider: context.actor.user.provider,
-        roles: context.actor.user.roles,
-      }
-    : {
-        uid: `service-account:${context.actor.serviceAccount.id}`,
-        provider: "service_account",
-        roles: context.actor.scopes,
-      };
+/** Who acts, for the audit log: the account that acts, and the person whose rights apply. */
+const auditActorOf = ({ authority }: CapabilityExecutionContext): AuditActor | null => {
+  if (!authority) return null;
+  const { account, person } = requestCaller(authority);
+  return {
+    userId: person?.id,
+    uid: person?.uid ?? account.id,
+    provider: person?.provider,
+    roles: person?.roles,
+    account: { kind: account.kind, id: account.id },
+  };
+};
 
 const audited = async <T>(
   params: {
     action: string;
-    actor: AuditActor;
+    actor: AuditActor | null;
     target: { type: string; id?: string; label?: string };
     requestId: string;
     metadata: { capability: string; origin: string };
@@ -450,7 +453,7 @@ const runLocationCreate = async (input: z.infer<typeof LocationCreateInputSchema
   audited(
     {
       action: "weather.capability.location.create",
-      actor: capabilityAuditActor(context),
+      actor: auditActorOf(context),
       target: { type: "weather_location", label: input.name },
       requestId: context.requestId,
       metadata: { capability: "weather.location.create", origin: context.origin },
@@ -479,7 +482,7 @@ const runLocationDelete = async (_input: z.infer<typeof LocationTargetInputSchem
   audited(
     {
       action: "weather.capability.location.delete",
-      actor: capabilityAuditActor(context),
+      actor: auditActorOf(context),
       target: { type: "weather_location", id: locationTargetId(context) },
       requestId: context.requestId,
       metadata: { capability: "weather.location.delete", origin: context.origin },

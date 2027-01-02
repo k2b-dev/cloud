@@ -39,7 +39,7 @@ suite("notebook figures and the editors of the notes list", () => {
     for (const id of users) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
 
-  test("each note of the list names who changed it lately, from its last changes, inside the page statement", async () => {
+  test("each note of the list names who changed it lately, from its last changes, and one statement names them all", async () => {
     const [first, second] = noteIds as [string, string];
     const change = (noteId: string, user: string, at: Date, action: "note.edited" | "note.created" | "comment.created" = "note.edited") =>
       record({ notebookId, noteId, actor: { kind: "user", id: user }, action, occurredAt: at });
@@ -53,7 +53,7 @@ suite("notebook figures and the editors of the notes list", () => {
     await record({ notebookId: other, actor: { kind: "user", id: users[0]! }, action: "notebook.created", occurredAt: hoursAgo(1) });
 
     // each note's editors: distinct people from its last changes, the last one first; comments name no editor. They
-    // come inside the page statement. Both notes fit on the first page, so there is no separate count.
+    // come inside the page statement, and a second one names them. Both notes fit on the first page, so there is no separate count.
     let page!: Awaited<ReturnType<typeof listPages>>;
     const listMeter = await meterSql();
     try {
@@ -69,7 +69,7 @@ suite("notebook figures and the editors of the notes list", () => {
           limit: 10,
         });
       });
-      expect(statements).toHaveLength(1);
+      expect(statements).toHaveLength(2);
     } finally {
       await listMeter.close();
     }

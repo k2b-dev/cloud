@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, CDPSession, Locator, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { Part } from "../../test/v2-second-press.client";
 
@@ -11,15 +12,12 @@ import type { Part } from "../../test/v2-second-press.client";
 // cross was pressed, and nobody else. A press on another row counts at once.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
-const fonts = ["onest.css", "tabler.css"]
-  .map((name) =>
-    readFileSync(resolve(import.meta.dir, "../../dist", name), "utf8").replace(
-      /url\((["']?)(\.\/[^"')]+)\1\)/g,
-      (_, _quote: string, file: string) =>
-        `url(data:font/woff2;base64,${readFileSync(resolve(import.meta.dir, "../../dist", file)).toString("base64")})`,
-    ),
-  )
-  .join("\n");
+const onest = readFileSync(resolve(import.meta.dir, "../../dist/onest.css"), "utf8").replace(
+  /url\((["']?)(\.\/[^"')]+)\1\)/g,
+  (_, _quote: string, file: string) =>
+    `url(data:font/woff2;base64,${readFileSync(resolve(import.meta.dir, "../../dist", file)).toString("base64")})`,
+);
+const fonts = `${onest}\n${inlineIconSheet()}`;
 const shots = process.env.UI_FEATURE_SHOTS;
 let browser: Browser;
 let client: string;

@@ -5,7 +5,7 @@ section: Operations
 order: 1164
 description: Check the target bucket, move Mail files, verify every copy and rehearse a restore before reclaiming disk space.
 tags: [mail, operations, storage, database]
-updated: 2026-12-29
+updated: 2027-01-01
 ---
 
 # Move Mail files to object storage
@@ -51,8 +51,18 @@ Moving message files does not shrink that relation.
 ## Prepare a bucket
 
 1. Configure the private bucket and its backup. Set `mail.storage_bucket`
-   to `default` or the bucket ID. Check the effective destination and retain
-   access to it across configuration changes. Do not repoint the bucket.
+   to `default` or the ID of a connected bucket. Administration > Storage
+   shows the ID of each bucket. The value is JSON, so keep the double quotes:
+
+   ```sh
+   cld --profile "$PROFILE" admin settings set mail.storage_bucket --app mail --value '"default"' --yes
+   ```
+
+   This stores the setting and nothing else. It moves no file and does not
+   activate the bucket. After [activation](#activate-new-writes), Mail keeps
+   writing to the active bucket, also when you choose another one here.
+   Check the effective destination and retain access to it across
+   configuration changes. Do not repoint the bucket.
 2. Compare `maxBytes` with `requiredBytes`. Mail needs the larger of the
    biggest existing file and the 512 MiB import limit. The installation-wide
    `storage.max_object_bytes` default of 32 MiB can even be smaller than a
@@ -118,11 +128,20 @@ to continue. A paused or interrupted worker can leave a lease in place
 for up to 15 minutes. A late response cannot publish into a resumed run.
 For a failed run, inspect `copyErrors`, `integrityErrors` and the storage
 service. Mail blocks reads and reuse of a known damaged object until it
-passes verification. Restore the object from a trusted copy and resume
-the failed verification or start a new `verify` run. Do not mark the file
-as verified by hand. The hourly cleanup worker retries abandoned writes
+passes verification. When the next message or draft brings the same file,
+Mail stores that copy, reads it back and uses it for the older messages too.
+`integrityErrors` then goes down without your help, and only the failed run
+still needs `--operation resume`. Otherwise restore the object from a trusted
+copy and resume the failed verification or start a new `verify` run. Do not
+mark the file as verified by hand. The hourly cleanup worker retries abandoned writes
 and due deletions. `cleanupPending` also includes future deadlines.
 Investigate persistent `cleanupFailed` counts.
+
+While the bucket is full or the storage does not answer, mailboxes wait. No
+message counts a failed attempt, and loading goes on by itself once the
+storage takes files again. If the storage refuses only one file, for example
+because it is larger than `storage.max_object_bytes`, only that message counts
+a failed attempt and the others load.
 
 ## Verify and restore
 

@@ -515,6 +515,8 @@ afterEach(() => {
   for (const path of [...held.keys()]) release(path);
 });
 beforeAll(async () => {
+  // The browser assets are built with Bun.build; the server fragment below needs no discovered islands.
+  registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../../../.."), componentRoots: [] });
   const [built, styles] = await Promise.all([
     buildHarness(),
     Bun.build({ entrypoints: [resolve(import.meta.dir, "../../styles/global.css")], plugins: [tailwind] }),
@@ -523,8 +525,6 @@ beforeAll(async () => {
   const css = await styles.outputs[0]!.text();
   const harness = built.assets;
   chartModulePath = `/${built.chartEntry}`;
-  // The browser assets are built above; this server fragment needs no discovered islands.
-  registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../../../.."), componentRoots: [] });
   const { ChartHistory } = await import("./view-block-history.browser-harness");
   const { createComponent } = await import("solid-js");
   const { renderToString } = await import("solid-js/web");

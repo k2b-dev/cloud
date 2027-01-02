@@ -5,7 +5,7 @@ section: Platform services
 order: 585
 description: Ship app-owned Assistant Skills as Markdown files that Cloud installs, updates, and shows only to people who may open the app.
 tags: [ai, assistant, skills, markdown, agents]
-updated: 2026-12-28
+updated: 2027-01-01
 ---
 
 # Ship Assistant Skills
@@ -188,8 +188,11 @@ grace. An older replica taking over republishes its catalog before advertising
 it. Publication clears pending deletion in the same transaction. This removes
 catalog sources only. Installed Skills, administrator changes, and deletion
 markers remain intact. Unavailable apps are excluded from Skill discovery.
+A message that selected a Skill of such an app is tried again, because the app
+can come back; see
+[Failed turns](/en/docs/ai/chat-turns-and-recovery#failed-turns).
 See [upgrade behavior and automatic legacy renewals](/en/docs/operations/scaling-and-shutdown#upgrade-skill-publication)
-when an application upgrades before Core.
+for a Core that does not yet have the retention column.
 
 To rename a Skill, ship it under the new name. The old one becomes unavailable
 and an administrator can delete it.
@@ -206,12 +209,23 @@ An app Skill is offered to a person who may open the app, according to its acces
 - Without either declaration, everyone who is signed in can use them.
 
 Cloud installs each new app Skill with `read` access for all signed-in
-accounts, within this audience. An administrator can still give a specific
-person, group, or service account access; such a grant does not depend on the
-app's audience. Like every Skill, an app Skill can be turned off personally.
+accounts, within this audience. The exception is an account of a person that has
+rights of its own. It reads an app Skill only after somebody shares that Skill with it.
 
-A Skill does not need a user. A service account without a user
-with kind `standalone` or `agent` counts as signed in but has no roles: it can
+An administrator can still give a specific person, group, or service account
+access. Such a grant does not depend on the app's audience. Cloud refuses it
+with `403` for two sorts of accounts:
+
+- **An account of a person that has rights of its own**, unless its owner manages the
+  Skill through a grant. Being an administrator is not enough. See
+  [Share a Skill with a service account of a person](/en/docs/ai/files-skills-and-personalization#share-a-skill-with-a-service-account-of-a-person).
+- **The [account with which an app itself signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in).**
+  It uses only the Skills that apps bring along.
+
+Like every Skill, an app Skill can be turned off personally.
+
+A Skill does not need a user. A service account of the organization
+counts as signed in but has no roles: it can
 use the Skills of apps without either declaration, and other app Skills only through a direct grant. Its
 credential must allow at least `read`; write and administration also require
 the corresponding scope and grant. App-prefixed scopes also permit app Skill
@@ -220,7 +234,9 @@ Skills of every app they may enter, not only of the app that owns the object. Wi
 an app-prefixed scope, such as `spaces:read`, a key enters only that app. Each read
 requires app access and a Skill grant: one with the account of the key, or the
 audience of an app that is open to every signed-in caller. Broker access allows
-reads only and does not extend to user-owned Skills. Skill HTTP
+reads only and does not extend to Skills of people. The key of an
+object uses a Skill of a person when it is shared with its account, with `write` at
+most. The account with which an app itself signs in never does. Skill HTTP
 management requires a user-backed actor and Core app access; see
 [Skill access](/en/docs/ai/files-skills-and-personalization#reuse-shared-skills).
 

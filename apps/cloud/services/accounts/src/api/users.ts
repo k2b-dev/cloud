@@ -28,7 +28,7 @@ import {
 } from "@/contracts";
 import { directoryQueryOf, legacyUsersParams, parseUsersAddress, usersQuery } from "@/frontend/users/query";
 import { createAccountsNotificationSender } from "@/notifications";
-import { expectUserBackedActor, toAccountsActor } from "@/shared/actor";
+import { expectPerson, toAccountsActor } from "@/shared/actor";
 import { accountsApiMessages } from "./messages";
 
 const log = logger("accounts:admin:users");
@@ -102,8 +102,7 @@ const NotifyUserSchema = z.object({
   rawHtml: z.string().min(1).max(100_000).describe("HTML content of the notification"),
 });
 
-type UserBackedActor = ReturnType<typeof expectUserBackedActor>;
-const deviceAdministrator = (actor: UserBackedActor) => ({ userId: actor.id, admin: actor.roles.includes("admin") });
+const deviceAdministrator = (actor: ReturnType<typeof expectPerson>) => ({ userId: actor.id, admin: actor.roles.includes("admin") });
 
 /** Runs a device operation for an existing account and maps device-service refusals to the Accounts error contract. */
 const userDeviceResult = async <T>(
@@ -260,7 +259,7 @@ const app = new Hono<AuthContext>()
 
       const { kinds: _kinds, ...query } = directoryQueryOf(address.state, getTimeZone(c));
       const result = await accountsService.user.directory({
-        actor: toAccountsActor(expectUserBackedActor(c)),
+        actor: toAccountsActor(expectPerson(c)),
         ...query,
         pagination: { page: pagination.page, perPage: pagination.perPage },
       });
@@ -318,7 +317,7 @@ const app = new Hono<AuthContext>()
     v("json", CreateUserSchema),
     async (c) => {
       const data = c.req.valid("json");
-      const adminUser = expectUserBackedActor(c);
+      const adminUser = expectPerson(c);
 
       return respond(
         c,
@@ -371,7 +370,7 @@ const app = new Hono<AuthContext>()
       const data = c.req.valid("json");
 
       return respond(c, async () => {
-        const result = await accountsService.user.update({ actor: toAccountsActor(expectUserBackedActor(c)), id, data });
+        const result = await accountsService.user.update({ actor: toAccountsActor(expectPerson(c)), id, data });
         if (!result.ok) return result;
         return ok({ message: accountsApiMessages(getLocale(c)).userUpdated });
       });
@@ -399,7 +398,7 @@ const app = new Hono<AuthContext>()
       const data = c.req.valid("json");
       return respond(c, async () => {
         const result = await accountsService.user.setAvatar({
-          actor: toAccountsActor(expectUserBackedActor(c)),
+          actor: toAccountsActor(expectPerson(c)),
           id,
           dataUrl: data.dataUrl,
         });
@@ -426,7 +425,7 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const { id } = c.req.valid("param");
       return respond(c, async () => {
-        const result = await accountsService.user.clearAvatar({ actor: toAccountsActor(expectUserBackedActor(c)), id });
+        const result = await accountsService.user.clearAvatar({ actor: toAccountsActor(expectPerson(c)), id });
         if (!result.ok) return result;
         return ok({ message: accountsApiMessages(getLocale(c)).avatarDeleted });
       });
@@ -450,7 +449,7 @@ const app = new Hono<AuthContext>()
     v("param", UserIdParamSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      const actor = expectUserBackedActor(c);
+      const actor = expectPerson(c);
 
       return respond(c, async () => {
         const targetUser = await accountsService.user.getMinimal({ id });
@@ -491,7 +490,7 @@ const app = new Hono<AuthContext>()
     v("param", UserIdParamSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      const actor = expectUserBackedActor(c);
+      const actor = expectPerson(c);
       return respond(c, async () => {
         const targetUser = await accountsService.user.getMinimal({ id });
         if (!targetUser) return fail(err.notFound("User not found"));
@@ -528,7 +527,7 @@ const app = new Hono<AuthContext>()
     v("json", SetAdminSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      const actor = expectUserBackedActor(c);
+      const actor = expectPerson(c);
       return respond(c, async () => {
         const targetUser = await accountsService.user.getMinimal({ id });
         if (!targetUser) return fail(err.notFound("User not found"));
@@ -566,7 +565,7 @@ const app = new Hono<AuthContext>()
       const { provider } = c.req.valid("json");
 
       return respond(c, async () => {
-        const actor = expectUserBackedActor(c);
+        const actor = expectPerson(c);
         const targetUser = await accountsService.user.getMinimal({ id });
         if (!targetUser) return fail(err.notFound("User not found"));
         const result = await accountsService.user.switchProvider({
@@ -611,7 +610,7 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const { id } = c.req.valid("param");
       const { expiryDate } = c.req.valid("json");
-      const actor = expectUserBackedActor(c);
+      const actor = expectPerson(c);
 
       return respond(c, async () => {
         const result = await accountsService.user.setExpiry({
@@ -646,7 +645,7 @@ const app = new Hono<AuthContext>()
       const { id } = c.req.valid("param");
       const { profile } = c.req.valid("json");
       return respond(c, async () => {
-        const actor = expectUserBackedActor(c);
+        const actor = expectPerson(c);
         const targetUser = await accountsService.user.getMinimal({ id });
         if (!targetUser) return fail(err.notFound("User not found"));
         const result = await accountsService.user.setProfile({
@@ -686,7 +685,7 @@ const app = new Hono<AuthContext>()
     v("json", NotifyUserSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      const actor = expectUserBackedActor(c);
+      const actor = expectPerson(c);
       const { subject, rawHtml } = c.req.valid("json");
       return respond(c, async () => {
         const result = await notificationSender.sendAdministrativeMessage({
@@ -722,7 +721,7 @@ const app = new Hono<AuthContext>()
     v("param", UserIdParamSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      const actor = deviceAdministrator(expectUserBackedActor(c));
+      const actor = deviceAdministrator(expectPerson(c));
       return respond(
         c,
         userDeviceResult(id, async () => ({ devices: await appApproval.listUserDevices(actor, id) })),
@@ -749,7 +748,7 @@ const app = new Hono<AuthContext>()
     v("param", UserDeviceParamSchema),
     async (c) => {
       const { id, deviceId } = c.req.valid("param");
-      const actor = expectUserBackedActor(c);
+      const actor = expectPerson(c);
       return respond(
         c,
         userDeviceResult(id, async () => {
@@ -782,7 +781,7 @@ const app = new Hono<AuthContext>()
     v("param", UserIdParamSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      const actor = deviceAdministrator(expectUserBackedActor(c));
+      const actor = deviceAdministrator(expectPerson(c));
       return respond(
         c,
         userDeviceResult(id, async () => ({ devices: await pwaDevices.listUserDevices(actor, id) })),
@@ -807,7 +806,7 @@ const app = new Hono<AuthContext>()
     v("param", UserDeviceParamSchema),
     async (c) => {
       const { id, deviceId } = c.req.valid("param");
-      const actor = deviceAdministrator(expectUserBackedActor(c));
+      const actor = deviceAdministrator(expectPerson(c));
       return respond(
         c,
         userDeviceResult(id, () => pwaDevices.revokeUserDevice(actor, id, deviceId)),
@@ -836,7 +835,7 @@ const app = new Hono<AuthContext>()
       const { id } = c.req.valid("param");
       return respond(c, async () => {
         const result = await accountsService.user.sendLoginLink({
-          actor: toAccountsActor(expectUserBackedActor(c)),
+          actor: toAccountsActor(expectPerson(c)),
           id,
           notificationSender,
           locale: getLocale(c),
@@ -866,7 +865,7 @@ const app = new Hono<AuthContext>()
     v("param", UserIdParamSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      const actor = expectUserBackedActor(c);
+      const actor = expectPerson(c);
 
       return respond(c, async () => {
         const result = await accountsService.user.remove({
@@ -897,7 +896,7 @@ const app = new Hono<AuthContext>()
     v("param", UserIdParamSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      const actor = expectUserBackedActor(c);
+      const actor = expectPerson(c);
 
       return respond(c, async () => {
         const result = await accountsService.user.demoteToGuest({

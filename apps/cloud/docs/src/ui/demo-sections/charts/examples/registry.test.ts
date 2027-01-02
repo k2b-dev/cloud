@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { exampleFiles, isExampleList } from "./files";
 import { writeExampleRegistry } from "./generate";
 
+registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
 // Like every Fibel start and build: lanes add example files on main without touching the generated list.
 writeExampleRegistry();
 const { showcaseDashboards } = await import("../dashboards");

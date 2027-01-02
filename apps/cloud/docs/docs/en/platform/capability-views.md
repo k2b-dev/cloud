@@ -201,8 +201,8 @@ Level 1 is every release before the level existed; level 2 adds `Timeline`,
   `Text` with the words a terminal reads, in the same place; `data`, summary and
   older blocks stay. A form with one field of a newer level becomes text as a
   whole, with its title, labels and first values, never a form with a field
-  missing; a form without such a field stays a form. An older Core sends no header and counts as level 1, so an
-  app may move to a newer `@k2b/cloud` before its Core does. When the words do
+  missing; a form without such a field stays a form. An older Core sends no
+  header and counts as level 1. When the words do
   not fit the result limit, the view is left out and `data` stays.
 - **A retained Action result** is adapted to whoever retries: a caller of a lower
   level gets the words, with the same key and without a second call. Words stay
@@ -211,8 +211,8 @@ Level 1 is every release before the level existed; level 2 adds `Timeline`,
   to an older release that has the level; `data` always stays, so the retry
   learns that its call succeeded.
 - **Minimum host:** to see the drawings instead of their words, Core needs the
-  release that brought the level. Update Core first when that matters; nothing
-  fails in the other order.
+  release that brought the level. Update Core first, as for every release
+  ([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)).
 
 An app built with an older `@k2b/cloud` that returns a kind it does not know
 still fails its own validation.

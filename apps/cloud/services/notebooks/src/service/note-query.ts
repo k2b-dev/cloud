@@ -11,7 +11,7 @@ import {
   type QueryFilter,
   type QueryScalar,
 } from "../lib/query-blocks";
-import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
+import { buildNotebookVisibleAccessCondition } from "./access";
 
 export type NoteQueryDiagnostic = {
   code: "invalid-query" | "unavailable";
@@ -361,9 +361,7 @@ const selectedValue = (row: DbQueryNote, field: QueryField): NamedDataValue | nu
 };
 
 /**
- * Resolve one normalized query inside a notebook. API and capability callers
- * remain responsible for deriving service-account binding from the credential;
- * the resolver independently rechecks the resulting notebook ACL in SQL.
+ * Resolve one normalized query inside a notebook. The access of the reader is checked again in SQL.
  */
 export const resolveNoteQuery = async (params: {
   notebookId: string;
@@ -371,7 +369,6 @@ export const resolveNoteQuery = async (params: {
   query: unknown;
   userId: string | null;
   serviceAccountId?: string | null;
-  boundNotebookId?: string | null;
   /** Only trusted server callers may supply the platform-admin override. */
   bypassAccess?: boolean;
   /** One page of the matches instead of the first `limit`; a page past the end shows the last one. */
@@ -380,8 +377,6 @@ export const resolveNoteQuery = async (params: {
   const validation = validateNoteQuery(params.query);
   if (!validation.query) return invalidResult(validation.diagnostics);
   const query = validation.query;
-  if (!(await mayReadAcrossNotebooks(params))) return emptyResult(query, { code: "unavailable" });
-  if (params.boundNotebookId && params.boundNotebookId !== params.notebookId) return emptyResult(query, { code: "unavailable" });
   const principalMatch = buildNotebookVisibleAccessCondition({ userId: params.userId, serviceAccountId: params.serviceAccountId });
   const visible = sql`(${params.bypassAccess === true} OR EXISTS (
         SELECT 1 FROM notebooks.notebook_access na JOIN auth.access a ON a.id = na.access_id
@@ -394,14 +389,12 @@ export const resolveNoteQuery = async (params: {
     ) AS exists
   `;
   if (!context?.exists) return emptyResult(query, { code: "unavailable" });
-  const boundNotebookId = params.boundNotebookId ?? null;
   const scope = scopeCondition({ notebookId: params.notebookId, noteId: params.noteId, scope: query.scope });
   const predicates = combineConditions(query.where, query.match);
   const visibleMatches = sql`
     FROM notebooks.notes n
     JOIN notebooks.notebooks nb ON nb.id = n.notebook_id
     WHERE n.notebook_id = ${params.notebookId}::uuid
-      AND (${boundNotebookId}::uuid IS NULL OR n.notebook_id = ${boundNotebookId}::uuid)
       AND ${visible}
       AND ${scope}
       AND (${predicates})

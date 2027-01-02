@@ -13,7 +13,7 @@ import {
   MailStatusSchema,
 } from "../contracts/outgoing-mail";
 import { sql } from "../runtime/clients";
-import { type AuthContext, auth, jsonResponse, requiresAdmin } from "../server";
+import { type AuthContext, auth, getLocale, jsonResponse, requiresAdmin } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
 import { audit } from "../services/audit";
 import { outgoingMailLog } from "../services/outgoing-mail/admin";
@@ -179,7 +179,7 @@ export const createAdminOutgoingMailRoutes = (authenticate: MiddlewareHandler<Au
       validate("query", logQuery, "bad_input"),
       async (c) => {
         const { cursor, limit, ...filter } = c.req.valid("query");
-        return c.json(await outgoingMailLog.list(filter, { cursor, perPage: limit }));
+        return c.json(await outgoingMailLog.list(filter, { cursor, perPage: limit }, getLocale(c)));
       },
     )
     .get(
@@ -191,7 +191,7 @@ export const createAdminOutgoingMailRoutes = (authenticate: MiddlewareHandler<Au
         responses: { 200: jsonResponse(AdminMailRecordSchema, "Message metadata") },
       }),
       validate("param", idParam, "bad_input"),
-      async (c) => c.json(await outgoingMailLog.get(c.req.valid("param").id)),
+      async (c) => c.json(await outgoingMailLog.get(c.req.valid("param").id, getLocale(c))),
     )
     .get(
       "/messages/:id/content",
@@ -219,7 +219,7 @@ export const createAdminOutgoingMailRoutes = (authenticate: MiddlewareHandler<Au
         },
       }),
       validate("param", idParam, "bad_input"),
-      async (c) => c.json(await outgoingMailLog.cancel(c.req.valid("param").id, context(c))),
+      async (c) => c.json(await outgoingMailLog.cancel(c.req.valid("param").id, context(c), getLocale(c))),
     )
     .get("/profiles", async (c) => c.json({ items: await outgoingMailStore.list() }))
     .post(

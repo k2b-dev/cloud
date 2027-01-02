@@ -577,7 +577,7 @@ for (const [name, [query, selector, done]] of Object.entries(OWN_BUTTONS))
     }, 30_000);
 
 /** What looks like a button in a note's text, and only takes the caret there when it is pressed. */
-const CARET_ONLY = ".cm-notice-card-widget, .k2b-ste-cell";
+const CARET_ONLY = ".cm-notice-card-widget, .k2b-ste-cell, .k2b-ste-field";
 for (const query of ["kinds&page&comments", "press&page&comments", "kinds&page&mode=source", "press&page&mode=source"])
   test(`whatever looks as if it could be pressed is known to the early view: ${query}`, async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });

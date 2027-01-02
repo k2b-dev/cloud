@@ -9,7 +9,7 @@ import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { connections } from "../runtime/connections";
 import { requestCaller } from "../server/caller";
-import { actorCredentialScopeCeiling } from "../server/credential-scope";
+import { actorCredentialScopeCeiling, hasCredentialScope } from "../server/credential-scope";
 import { clearServiceAccountAvatarIn, getServiceAccountAvatarState, updateServiceAccountAvatarIn } from "./accounts/avatar";
 import { audit } from "./audit";
 import type { ManagedObject, ObjectServiceAccountCaller, ObjectServiceAccountType } from "./object-service-account-grants";
@@ -61,22 +61,32 @@ const keyCannotChangeKeys = (): ServiceError => ({
   status: 403,
   message: "An API key cannot create, replace or delete an API key, and it cannot delete a service account. Sign in as a person.",
 });
+/** Says only what the sign-in lacks. Everybody with such a sign-in reads it, whatever they may do at the object. */
+const signInTooWeak = (): ServiceError => ({
+  code: "ADMIN_SCOPE_REQUIRED",
+  status: 403,
+  message: "This sign-in cannot manage service accounts. Sign in with the OAuth scope admin.",
+});
 export const levelNotOffered = () => err.badInput("This level is not available for service accounts of this object.");
+
+/** What a call does. The answers for a sign-in depend on it. */
+type Purpose = "read" | "change" | "change keys";
 
 /**
  * Only a person who signs in directly, with a sign-in that may manage. A service account never gets this far, whatever it
- * may do at the object, and the answer says nothing about the object.
+ * may do at the object. This comes before every question about the object, so no answer here says anything about it.
+ * The routes leave the scope of a change to this function.
  */
-const personWhoAsks = (
-  { appId }: ObjectServiceAccountType,
-  { authority }: ObjectServiceAccountCaller,
-  changesKeys = false,
-): Result<User> => {
+const personWhoAsks = ({ appId }: ObjectServiceAccountType, { authority }: ObjectServiceAccountCaller, purpose: Purpose): Result<User> => {
   const { person, credential, relayedBy } = requestCaller(authority);
   if (!person || !credential || relayedBy || authority.accessSubject.type !== "user" || authority.accessSubject.userId !== person.id)
     return fail(mustManage());
-  if (actorCredentialScopeCeiling(authority, appId) !== "admin") return fail(mustManage());
-  if (changesKeys && credential.kind === "api_key") return fail(keyCannotChangeKeys());
+  // As for every route that changes something, a scope of one application is not enough for a change.
+  const mayManage =
+    actorCredentialScopeCeiling(authority, appId) === "admin" &&
+    (purpose === "read" || hasCredentialScope(authority, appId, "write", "admin"));
+  if (!mayManage) return fail(credential.kind === "oauth" ? signInTooWeak() : mustManage());
+  if (purpose === "change keys" && credential.kind === "api_key") return fail(keyCannotChangeKeys());
   return ok(person);
 };
 
@@ -223,7 +233,7 @@ const readWithObject = async <T>(
   caller: ObjectServiceAccountCaller,
   read: (tx: TransactionSQL) => Promise<T>,
 ): Promise<Result<T>> => {
-  const person = personWhoAsks(type, caller);
+  const person = personWhoAsks(type, caller, "read");
   if (!person.ok) return person;
   return readAgain(async (tx) => {
     const allowed = await authorizeObject(tx, type, object, caller);
@@ -242,9 +252,6 @@ const list = (type: ObjectServiceAccountType, objectId: string, caller: ObjectSe
 
 type NewKey = { account: ObjectServiceAccount; key: { id: string; expiresAt: string | null; token: string } };
 const newKey = (credential: ServiceAccountCredential, token: string) => ({ id: credential.id, expiresAt: credential.expiresAt, token });
-
-const accountNow = (type: ObjectServiceAccountType, object: ServiceAccountObject, id: string) =>
-  readAgain(async (tx) => (await readAccounts(tx, type, object, { id }))[0]);
 
 type PictureChange = SaveServiceAccountAvatar | "clear";
 /** Ends the transaction of the caller when the picture cannot be saved. */
@@ -267,18 +274,22 @@ const create = async (
     picture?: SaveServiceAccountAvatar;
   },
 ): Promise<Result<Omit<NewKey, "key"> & { key: NewKey["key"] | null }>> => {
-  const person = personWhoAsks(type, caller, input.key !== null);
+  const person = personWhoAsks(type, caller, input.key ? "change keys" : "change");
   if (!person.ok) return person;
   if (!type.levels.includes(input.level)) return fail(levelNotOffered());
   const object = objectOf(type, objectId);
   const { name, picture } = input;
   const manager = ownerFor(type, object, caller, person.data);
+  let account: ObjectServiceAccount | undefined;
   const owner = {
     ...manager,
-    // In the transaction that creates the account: a picture that cannot be saved leaves no account and no key behind.
-    grant: async (tx: TransactionSQL, account: { id: string }) => {
-      if (picture) await savePicture(tx, account.id, picture);
-      return manager.managed().setLevel(account.id, input.level);
+    // Runs last in the transaction that creates the account. If a step fails, also reading what the answer shows, no
+    // account and no key stays behind.
+    grant: async (tx: TransactionSQL, { id }: { id: string }) => {
+      if (picture) await savePicture(tx, id, picture);
+      const granted = await manager.managed().setLevel(id, input.level);
+      if (granted.ok) account = await readAccount(tx, type, object, id);
+      return granted;
     },
   };
   const { requestId } = caller;
@@ -286,11 +297,8 @@ const create = async (
     ? await createServiceAccountWithKey({ owner, name, expiresAt: input.key.expiresAt, requestId })
     : await createServiceAccountWithoutKey({ owner, name, requestId });
   if (!created.ok) return created;
-  const withKey = "token" in created.data ? created.data : null;
-  const id = "token" in created.data ? created.data.credential.serviceAccountId : created.data.id;
-  const account = await accountNow(type, object, id);
-  // The object can end right after the commit. The new account is gone with it then.
-  return account ? ok({ account, key: withKey && newKey(withKey.credential, withKey.token) }) : fail(objectNotFound());
+  if (!account) throw new Error("The new account was not read");
+  return ok({ account, key: "token" in created.data ? newKey(created.data.credential, created.data.token) : null });
 };
 
 /** One change of an account made by hand, with one entry in the audit log. */
@@ -299,13 +307,13 @@ const change = async <T>(
   objectId: string,
   accountId: string,
   caller: ObjectServiceAccountCaller,
-  options: { action: string; changesKeys?: boolean },
+  options: { action: string; changesKeys?: boolean; deletes?: boolean },
   run: (
     tx: TransactionSQL,
     at: { account: ObjectServiceAccount; object: ServiceAccountObject; person: User; managed: ManagedObject },
   ) => Promise<{ data: T; metadata?: Record<string, unknown> }>,
 ): Promise<Result<T>> => {
-  const person = personWhoAsks(type, caller, options.changesKeys);
+  const person = personWhoAsks(type, caller, options.changesKeys ? "change keys" : "change");
   if (!person.ok) return person;
   const object = objectOf(type, objectId);
   const changed = await inAuditedTransaction(
@@ -318,7 +326,7 @@ const change = async <T>(
     },
     async (tx) => {
       const owner = ownerFor(type, object, caller, person.data);
-      await authorizeKeyOwner(tx, owner, accountId);
+      await authorizeKeyOwner(tx, owner, accountId, options);
       const account = await readAccount(tx, type, object, accountId);
       if (account.managedBy) return refuse(managedElsewhere());
       const done = await run(tx, { account, object, person: person.data, managed: owner.managed() });
@@ -358,7 +366,7 @@ const remove = (type: ObjectServiceAccountType, objectId: string, accountId: str
     objectId,
     accountId,
     caller,
-    { action: "service_account.delete", changesKeys: true },
+    { action: "service_account.delete", changesKeys: true, deletes: true },
     async (tx, { account, managed }) => {
       orRefuse(await managed.removeLevel(accountId));
       await tx`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
@@ -418,20 +426,31 @@ const addKey = async (
   caller: ObjectServiceAccountCaller,
   input: { expiresAt: string | null; replaces?: string; keepExpiry?: boolean },
 ): Promise<Result<NewKey>> => {
-  const person = personWhoAsks(type, caller, true);
+  const person = personWhoAsks(type, caller, "change keys");
   if (!person.ok) return person;
   const object = objectOf(type, objectId);
   const known = await beforeKey(type, object, accountId, caller);
   if (!known.ok) return known;
   if (input.replaces && known.data.key?.id !== input.replaces) return fail(err.conflict("This API key was already replaced or revoked"));
-  const owner = ownerFor(type, object, caller, person.data);
+  let account: ObjectServiceAccount | undefined;
+  const owner = {
+    ...ownerFor(type, object, caller, person.data),
+    // In the transaction that makes the key. A read after it could fail and lose the key.
+    authorize: async (tx: TransactionSQL) => {
+      const allowed = await authorizeObject(tx, type, object, caller);
+      if (allowed.ok) account = await readAccount(tx, type, object, accountId);
+      return allowed;
+    },
+  };
   const { requestId } = caller;
   const added = input.replaces
     ? await replaceApiKey({ credentialId: input.replaces, owner, expiresAt: input.keepExpiry ? undefined : input.expiresAt, requestId })
     : await createApiKey({ serviceAccountId: accountId, owner, expiresAt: input.expiresAt, requestId });
   if (!added.ok) return added;
-  const account = await accountNow(type, object, accountId);
-  return account ? ok({ account, key: newKey(added.data.credential, added.data.token) }) : fail(objectNotFound());
+  if (!account) throw new Error("The account of the new key was not read");
+  const { credential, token } = added.data;
+  const { id, state, createdAt, expiresAt, lastUsedAt } = credential;
+  return ok({ account: { ...account, key: { id, state, createdAt, expiresAt, lastUsedAt } }, key: newKey(credential, token) });
 };
 
 /** The account keeps its name and its grants everywhere. It only cannot sign in until it gets a new key. */

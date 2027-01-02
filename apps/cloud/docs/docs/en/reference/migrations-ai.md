@@ -118,7 +118,8 @@ each message and never touches the text of the person.
 | --- | --- |
 | `draft` of `AiConversation`, in every answer and export | `GET /api/ai/conversations/:id/draft`, for a person who acts themselves. When you open a chat over the API or its stream, or create or copy one, the answer still has a `draft` for clients from before the update. A person who acts themselves gets their own one. Everybody else gets an empty one with revision `0`, for every chat. Do not read it. A page that sends the header `x-cloud-ai-draft: separate`, as `createAiChatController()` does, gets no `draft` there. |
 | `GET /api/ai/conversations/:id/submission/:draftRevision` and `aiConversations.getDraftSubmission` | `GET /api/ai/conversations/:id/sends/:key` with the key of the message |
-| `POST /api/ai/conversations/:id/turns` with `draftRevision` alone or with `queueId` | Always send a `key`. A program sends `content` instead of `draftRevision`, and `queue: true` instead of `queueId`. The answer in the queue is `{ queued: true, id }`; the server chooses `id`. |
+| `POST /api/ai/conversations/:id/turns` with `draftRevision` alone or with `queueId` | Always send a `key`. A program sends `content` instead of `draftRevision`. A client in which the person signs in, such as `cld`, sends `queue: true` instead of `queueId`. The answer in the queue is `{ queued: true, id }`; the server chooses `id`. |
+| `queueId` from a program with an API key | Nothing: such a program cannot join the queue any more. With `queue: true` it gets `409` with the code `queue_person_only`. Send without `queue`. If the chat is busy, the answer is `409` with one of the codes `turn_running`, `queue_waiting`, and `queue_held`. Send the same message with the same `key` again later. Messages of such programs that already wait during the update are still sent. |
 | `PUT /api/ai/conversations/:id/draft` from a program | Remove the call and send `content`. It answers `409` with the code `client_outdated`. |
 | `POST /api/ai/conversations/:id/dictations/:dictationId/apply` from a program | Make the text with [`runAiTranscription()`](#a-recording-belongs-to-the-person-who-spoke) and send it with `content` |
 | `draft` in `POST /api/ai/conversations` from a program | Create the chat, then send its first message with `content` |
@@ -789,14 +790,15 @@ turn, which `runStatus` and `runError` describe.
 
 Applications that host the chat timeline add
 `AiChatActions.onContinueTurn(message)` and send `message` through their
-normal send path to offer **Continue**; without it, the notice shows the
-reason only. See [Failed turns](/en/docs/ai/chat-interface#failed-turns).
+normal send path to offer **Continue**. See [Failed turns](/en/docs/ai/chat-interface#failed-turns).
 
 Turns that failed before the upgrade keep "Worked 4 min · interrupted" and
 show no notice. A chat whose earlier turn left a call without a result, such
 as a stop while an approval waited, no longer fails its next turn at providers
-that reject such a history. No setting changes. Core and Assistant can update
-in either order; Assistant shows **Continue** once both run this release.
+that reject such a history. No setting changes. Update Core first, then
+Assistant
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)).
+Assistant shows **Continue** once both run this release.
 
 ## Assistant offers Skills for recurring work
 
@@ -917,9 +919,10 @@ The server records two facts it did not record before:
   waiting instead of work, as approvals and survey answers do.
 
 The live turn snapshot carries `actionWaitMs` and `waitingSince`, so a client
-that reconnects shows the same work time. Both fields are optional: Core and
-Assistant can update in either order, and open Assistant tabs show the new view
-after a reload.
+that reconnects shows the same work time. Both fields are optional. Update Core
+first, then Assistant
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release));
+open Assistant tabs show the new view after a reload.
 
 ## Conversation streams announce provider retries
 

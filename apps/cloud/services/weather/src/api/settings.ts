@@ -9,16 +9,23 @@
  */
 
 import { sql } from "@k2b/cloud";
-import { type AuthContext, auth, expectUserBackedActor, getLocale, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, v } from "@k2b/cloud/server";
 import { audit, SettingUnreadableError } from "@k2b/cloud/services";
 import { invalidateSettingsCache, remove, set } from "@k2b/cloud/services/settings";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { app } from "../config";
 import { weatherMessages } from "../messages";
 
 const WEATHER_KEYS = new Set(["weather.default_lat", "weather.default_lon", "weather.cache_minutes"]);
 const isWeatherKey = (key: string): key is Parameters<typeof app.settings.read>[0] => WEATHER_KEYS.has(key);
+
+/** Behind the role `admin`, which only a person has. The audit log adds the account that acts. */
+const administratorOf = (c: Context<AuthContext>) => {
+  const { person } = auth.getCaller(c);
+  if (!person) throw new Error("Only a person has the role that opens this route");
+  return person.id;
+};
 
 const BulkUpdateSchema = z.union([
   z.object({ updates: z.record(z.string(), z.unknown()), replaceUnreadable: z.array(z.string()) }).strict(),
@@ -63,7 +70,7 @@ export const weatherSettingsRouter = new Hono<AuthContext>()
           {
             action: "settings.update",
             outcome: "allowed",
-            actor: { userId: expectUserBackedActor(c).id },
+            actor: { userId: administratorOf(c) },
             target: { type: "settings", id: "weather" },
             metadata: { keys },
           },
@@ -92,7 +99,7 @@ export const weatherSettingsRouter = new Hono<AuthContext>()
           {
             action: "settings.reset",
             outcome: "allowed",
-            actor: { userId: expectUserBackedActor(c).id },
+            actor: { userId: administratorOf(c) },
             target: { type: "setting", id: key },
           },
           tx,

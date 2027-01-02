@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { z } from "zod";
 import { conversationPermissions } from "../../../apps/cloud/services/chat/src/service/access";
 import { mentions } from "../../../apps/cloud/services/chat/src/service/mentions";
-import { listEligibleAssignees } from "../../../apps/cloud/services/mail/src/service/collaborators";
+import { listOfferedAssignees } from "../../../apps/cloud/services/mail/src/service/collaborators";
 import { listServiceAccountsWithAccess } from "../../../apps/cloud/services/spaces/src/service/items";
 import { deletePersonalAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
@@ -247,7 +247,7 @@ suiteFor(
 
     const lists = {
       spaces: await listServiceAccountsWithAccess({ spaceId: space, search: "Agent" }),
-      mail: await listEligibleAssignees({ mailboxId: mailbox, search: "Agent" }),
+      mail: await listOfferedAssignees({ mailboxId: mailbox, viewer: { kind: "user", id: anna }, search: "Agent" }),
       chat: await mentions.candidates({ ...context, permissions: conversationPermissions(context), query: { q: "Agent" } }),
     };
     for (const [name, list] of Object.entries(lists)) {
@@ -335,8 +335,19 @@ suiteFor(
         }),
       );
     }
-    const shared = await createAccess({ principal: { type: "service_account", serviceAccountId: accounts.gustav }, permission: "read" });
-    expect(shared).toMatchObject({ error: { status: 400, message: expect.stringContaining("share with the person instead") } });
+    // The person of the agent hears that it needs no share. Everybody else gets the answer for an account that does not exist.
+    for (const [userId, code] of [
+      [anna, "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON"],
+      [administrator, "ACCOUNT_NOT_AVAILABLE"],
+    ] as const)
+      expect(
+        await createAccess({
+          principal: { type: "service_account", serviceAccountId: accounts.gustav },
+          permission: "read",
+          resourceAccess: { own: [], inherited: null },
+          requestedBy: { type: "user", userId },
+        }),
+      ).toMatchObject({ ok: false, error: { code, status: 403 } });
     await sql`DELETE FROM auth.groups WHERE id = ${group!.id}::uuid`;
   });
 });

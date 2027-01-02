@@ -3,8 +3,9 @@ import { audit, escapeLikePattern } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import type { KeptConversationExport } from "../kept-conversation-export";
-import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext, userBackedActor } from "./auth";
+import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext } from "./auth";
 import { type ConversationKeep, canReadKeptConversations, recordConversationKeepAudit } from "./conversation-keeps";
+import { nameHistoryAccounts } from "./history-names";
 import { areAttachmentsStored, messageAttachmentsState } from "./message-text-state";
 import { countingTimeZone, type DayCount, fillDays, windowStart } from "./per-day";
 
@@ -76,6 +77,14 @@ const summary = (row: SummaryRow): KeptConversationSummary => ({
   keptAt: iso(row.kept_at),
   keptBy: { kind: row.kept_by_kind, id: row.kept_by_id, displayName: row.display_name },
 });
+/** An administrator of Cloud need not manage these mailboxes, so Code shows only whose it is. */
+const withKeeperNames = async (context: MailRequestContext, rows: readonly SummaryRow[]): Promise<SummaryRow[]> => {
+  const keepers = await nameHistoryAccounts(
+    rows.map((row) => ({ kind: row.kept_by_kind, id: row.kept_by_id, displayName: row.display_name })),
+    { locale: context.locale },
+  );
+  return rows.map((row, index) => ({ ...row, display_name: keepers[index]?.displayName ?? row.display_name }));
+};
 const forbidden = () => fail(err.forbidden("Cloud administration access is required"));
 const CursorSchema = z.object({ at: z.string().refine((v) => Number.isFinite(Date.parse(v))), id: z.uuid() });
 
@@ -108,7 +117,7 @@ export const listKeptConversations = async (
   const [count] = await sql<{ total: number }[]>`SELECT count(*)::int AS total FROM mail.conversation_keeps keep
     JOIN mail.mailboxes mailbox ON mailbox.id = keep.mailbox_id
     JOIN mail.conversations conversation ON conversation.id = keep.conversation_id WHERE ${filter}`;
-  const page = rows.slice(0, limit);
+  const page = await withKeeperNames(context, rows.slice(0, limit));
   const last = page.at(-1);
   // The list shows subjects and senders of mail the admin may hold no grant for, so every page is logged too.
   await audit.record({
@@ -151,15 +160,54 @@ export const countKeptPerDay = async (
   return ok(fillDays(rows, now, timeZone));
 };
 
-const loadKept = async (ref: KeptConversationRef): Promise<SummaryRow | null> => {
+const loadKept = async (context: MailRequestContext, ref: KeptConversationRef): Promise<SummaryRow | null> => {
   const [row] = await sql<SummaryRow[]>`${summarySelect()}
     WHERE keep.mailbox_id = ${ref.mailboxId}::uuid AND keep.conversation_id = ${ref.conversationId}::uuid`;
-  return row ?? null;
+  const [named] = await withKeeperNames(context, row ? [row] : []);
+  return named ?? null;
 };
-const exporterLabel = (context: MailRequestContext): string =>
-  context.actor.kind === "service_account"
-    ? context.actor.serviceAccount.name
-    : userBackedActor(context)?.displayName || userBackedActor(context)?.uid || "User";
+const exporterLabel = async (context: MailRequestContext): Promise<string> => {
+  const { actor } = context;
+  if (actor.kind === "user") return actor.user.displayName || actor.user.uid || "User";
+  const { id, name } = actor.serviceAccount;
+  const [exporter] = await nameHistoryAccounts([{ kind: "service_account", id, displayName: name }], { locale: context.locale });
+  return exporter?.displayName ?? name;
+};
+/** Everything that people and accounts did with this keep, the newest first, with the same names as the keeper. */
+const loadKeepHistory = async (context: MailRequestContext, conversationId: string): Promise<KeepHistoryEntry[]> => {
+  type Row = Omit<KeepHistoryEntry, "actor"> & {
+    account_id: string | null;
+    person_id: string | null;
+    sign_in_name: string | null;
+    label: string;
+  };
+  const rows = await sql<Row[]>`SELECT event.action, event.outcome,
+    to_char(event.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at, event.metadata->>'reason' AS reason,
+    event.metadata->'principal'->>'serviceAccountId' AS account_id, event.actor_user_id AS person_id, event.actor_uid AS sign_in_name,
+    COALESCE(NULLIF(person.display_name, ''), event.actor_uid, 'System') AS label
+    FROM audit.events event
+    LEFT JOIN auth.users person ON person.id = event.actor_user_id
+    WHERE event.target_type = 'conversation' AND event.target_id = ${conversationId}
+      AND event.action LIKE 'mail.conversation.keep%'
+    ORDER BY event.created_at DESC, event.id DESC LIMIT 50`;
+  const actors = await nameHistoryAccounts(
+    rows.map((row) => ({
+      kind: row.account_id ? "service_account" : "user",
+      id: row.account_id,
+      displayName: row.label,
+      personId: row.person_id,
+      signInName: row.sign_in_name,
+    })),
+    { locale: context.locale },
+  );
+  return rows.map(({ action, outcome, at, reason, label }, index) => ({
+    action,
+    outcome,
+    at,
+    actor: { label: actors[index]?.displayName ?? label },
+    reason,
+  }));
+};
 type ExportConversation = KeptConversationExport["conversations"][number];
 type ExportMessage = ExportConversation["messages"][number];
 const exportHeader = (row: SummaryRow): Omit<ExportConversation, "messages"> => ({
@@ -233,28 +281,18 @@ export const getKeptConversation = async (
     await recordConversationKeepAudit({ context, ...ref }, "mail.conversation.keep.view", "denied");
     return forbidden();
   }
-  const row = await loadKept(ref);
+  const row = await loadKept(context, ref);
   if (!row) return fail(err.notFound("Kept conversation"));
   await recordConversationKeepAudit({ context, ...ref }, "mail.conversation.keep.view", "allowed");
   const messages: ExportMessage[] = [];
   for await (const message of exportMessages(row, true)) messages.push(message);
   messages.reverse();
-  const history = await sql<KeepHistoryEntry[]>`SELECT event.action, event.outcome,
-    to_char(event.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
-    jsonb_build_object('label', COALESCE(service.name, NULLIF(actor.display_name, ''), event.actor_uid,
-      CASE WHEN event.metadata->'principal'->>'kind' = 'service_account' THEN 'Former service account' ELSE 'System' END)) AS actor,
-    event.metadata->>'reason' AS reason
-    FROM audit.events event
-    LEFT JOIN auth.users actor ON actor.id = event.actor_user_id
-    LEFT JOIN auth.service_accounts service ON service.id::text = event.metadata->'principal'->>'serviceAccountId'
-    WHERE event.target_type = 'conversation' AND event.target_id = ${ref.conversationId}
-      AND event.action LIKE 'mail.conversation.keep%'
-    ORDER BY event.created_at DESC, event.id DESC LIMIT 50`;
+  const history = await loadKeepHistory(context, ref.conversationId);
   return ok({
     document: {
       schema: "cloud.mail.kept-conversations/v1",
       exportedAt: new Date().toISOString(),
-      exportedBy: { label: exporterLabel(context) },
+      exportedBy: { label: await exporterLabel(context) },
       conversations: [{ ...exportHeader(row), messages }],
     },
     history,
@@ -278,19 +316,17 @@ export const exportKeptConversations = async (
   const unique = [...new Map(refs.map((ref) => [`${ref.mailboxId}/${ref.conversationId}`, ref])).values()];
   const rows: SummaryRow[] = [];
   for (const ref of unique) {
-    const row = await loadKept(ref);
+    const row = await loadKept(context, ref);
     if (!row) return fail(err.notFound("Kept conversation"));
     rows.push(row);
   }
   for (const ref of unique) await recordConversationKeepAudit({ context, ...ref }, "mail.conversation.keep.export", "allowed");
   const exportedAt = new Date().toISOString();
+  const exportedBy = { label: await exporterLabel(context) };
   async function* chunks(): AsyncGenerator<Uint8Array> {
     const encoder = new TextEncoder();
     yield encoder.encode(
-      `${JSON.stringify({ schema: "cloud.mail.kept-conversations/v1", exportedAt, exportedBy: { label: exporterLabel(context) } }).slice(
-        0,
-        -1,
-      )},"conversations":[`,
+      `${JSON.stringify({ schema: "cloud.mail.kept-conversations/v1", exportedAt, exportedBy }).slice(0, -1)},"conversations":[`,
     );
     for (const [index, row] of rows.entries()) {
       yield encoder.encode(`${index ? "," : ""}${JSON.stringify(exportHeader(row)).slice(0, -1)},"messages":[`);

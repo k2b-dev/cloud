@@ -101,14 +101,19 @@ describe("overview", () => {
     }
   }, 60_000);
 
-  test("every page preloads the icon font its styles ask for", async () => {
+  test("every page preloads the first part of the icon font, and its styles name each part as a file", async () => {
     for (const path of ["/", "/en/apps", "/en/docs/build/define-app", "/en/ui", "/en/ui/v2/forms-and-input/code-input"]) {
       const html = await (await fetch(origin + path)).text();
-      const href = html.match(/<link rel="preload" href="([^"]*\/tabler-icons-[^"]*)"/)?.[1];
+      const [href, ...more] = [...html.matchAll(/<link rel="preload" href="([^"]*\/tabler-icons-[^"]*)"/g)].map((match) => match[1]!);
       expect(href, path).toBeDefined();
+      expect(more, path).toEqual([]);
       expect((await fetch(origin + href)).status).toBe(200);
       const sheet = html.match(/href="([^"]*\/generated\/(?:tabler|cloud-ui)\.css)"/)?.[1];
-      expect(await (await fetch(origin + sheet)).text()).toContain(href!.split("/").pop()!);
+      const styles = await (await fetch(origin + sheet)).text();
+      const parts = [...styles.matchAll(/url\("?\.\/(tabler-icons-[^)"]+)"?\)/g)].map((match) => match[1]!);
+      expect(parts[0]).toBe(href!.split("/").pop()!);
+      expect(parts.length).toBeGreaterThan(40);
+      expect((await fetch(new URL(parts.at(-1)!, new URL(sheet!, origin)))).status).toBe(200);
     }
   });
 

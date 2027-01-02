@@ -2,6 +2,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { type Range, type RangeSet, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import type { DictationTarget } from "../inputs/dictation/types";
+import { chosenText } from "./table";
 
 type DictationState = {
   /** Where the next words land; `null` while no dictation is open. */
@@ -87,9 +88,21 @@ export const dictationExtension = () => dictationField;
 export function codeMirrorDictationTarget(editorView: () => EditorView | undefined): DictationTarget {
   /** The first words of each session get one space from earlier text, never two. */
   let sessionStart = false;
+  /** What the first words took the place of in a chosen cell of a table; Discard brings it back. */
+  let replaced = "";
   const view = () => {
     const current = editorView();
     return current?.state.field(dictationField, false) ? current : undefined;
+  };
+  const put = (current: EditorView, from: number, chunk: string, gap: string, to = from) => {
+    current.dispatch({
+      changes: { from, to, insert: chunk + gap },
+      effects: inserted.of({ from, to: from + chunk.length + gap.length, mark: from + chunk.length }),
+      annotations: [Transaction.userEvent.of("input.dictate"), Transaction.addToHistory.of(true)],
+    });
+    // Each chunk keeps its tint for the same time, also while speech goes on.
+    const at = Date.now();
+    setTimeout(() => view()?.dispatch({ effects: settle.of(at) }), freshMs);
   };
   return {
     begin: () => {
@@ -98,6 +111,7 @@ export function codeMirrorDictationTarget(editorView: () => EditorView | undefin
       sessionStart = true;
       // A new session of the same dictation writes on at its mark.
       if (current.state.field(dictationField).mark !== null) return;
+      replaced = "";
       current.dispatch({ effects: open.of(current.state.selection.main.head), annotations: isolateHistory.of("before") });
     },
     insert: (text) => {
@@ -106,6 +120,13 @@ export function codeMirrorDictationTarget(editorView: () => EditorView | undefin
       // A view that turned read-only takes no more words; the host ends the dictation.
       if (!current || mark === null || mark === undefined || current.state.readOnly) return;
       let chunk = text;
+      const chosen = sessionStart ? chosenText(current) : null;
+      if (chosen?.to === mark && chosen.to > chosen.from && chunk.trim()) {
+        sessionStart = false;
+        chunk = chunk.trimStart();
+        replaced = current.state.sliceDoc(chosen.from, mark);
+        return put(current, chosen.from, chunk, "", mark);
+      }
       if (sessionStart) {
         const before = current.state.doc.sliceString(Math.max(0, mark - 1), mark);
         if (!before || space.test(before)) chunk = chunk.replace(/^[^\S\n]+/, "");
@@ -116,14 +137,7 @@ export function codeMirrorDictationTarget(editorView: () => EditorView | undefin
       const after = current.state.doc.sliceString(mark, mark + 1);
       const gap = sessionStart && after && !space.test(after) && !space.test(chunk[chunk.length - 1]!) ? " " : "";
       sessionStart = false;
-      current.dispatch({
-        changes: { from: mark, insert: chunk + gap },
-        effects: inserted.of({ from: mark, to: mark + chunk.length + gap.length, mark: mark + chunk.length }),
-        annotations: [Transaction.userEvent.of("input.dictate"), Transaction.addToHistory.of(true)],
-      });
-      // Each chunk keeps its tint for the same time, also while speech goes on.
-      const at = Date.now();
-      setTimeout(() => view()?.dispatch({ effects: settle.of(at) }), freshMs);
+      put(current, mark, chunk, gap);
     },
     discard: () => {
       const current = view();
@@ -132,7 +146,9 @@ export function codeMirrorDictationTarget(editorView: () => EditorView | undefin
       const cursor = current.state.field(dictationField).dictated.iter();
       for (; cursor.value; cursor.next()) ranges.push(cursor.value.range(cursor.from, cursor.to));
       current.dispatch({
-        changes: ranges.filter((range) => range.to > range.from).map((range) => ({ from: range.from, to: range.to })),
+        changes: ranges
+          .filter((range) => range.to > range.from)
+          .map((range, index) => ({ from: range.from, to: range.to, insert: index ? "" : replaced })),
         effects: close.of(null),
         annotations: [Transaction.userEvent.of("delete.dictate"), isolateHistory.of("full")],
       });

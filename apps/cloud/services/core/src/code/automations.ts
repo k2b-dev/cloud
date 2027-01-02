@@ -2,7 +2,7 @@ import { sql } from "@k2b/cloud";
 import { CodeAutomationTitleSchema, CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
 import { coreSettings } from "@k2b/cloud/services";
 import { z } from "zod";
-import { CodeIdSchema, codeQueryContracts } from "./contracts";
+import { CodeIdSchema, CodeTimestampSchema, codeQueryContracts } from "./contracts";
 import type { CodeResourceContext } from "./permissions";
 import { codeReadModelMessages } from "./read-model/messages";
 import { describeRunFailure } from "./read-model/run";
@@ -29,7 +29,7 @@ export const CodeAutomationSchema = z
     at: z.iso.datetime({ offset: true }).optional(),
     timeZone: z.string().optional(),
     /** When the installation's scheduler runs it next; null when it does not or the scheduler cannot say. */
-    nextRunAt: z.iso.datetime().nullable(),
+    nextRunAt: CodeTimestampSchema.nullable(),
     /** Null nextRunAt is not proof that no run is planned when the scheduler could not answer. */
     nextRunState: z.enum(["planned", "none", "unavailable"]).optional(),
     /**
@@ -40,8 +40,8 @@ export const CodeAutomationSchema = z
       .object({
         id: z.uuid(),
         state: z.enum(["queued", "running", "succeeded", "failed"]),
-        createdAt: z.iso.datetime(),
-        endedAt: z.iso.datetime().nullable(),
+        createdAt: CodeTimestampSchema,
+        endedAt: CodeTimestampSchema.nullable(),
         reason: z.string().nullable(),
       })
       .strict()

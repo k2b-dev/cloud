@@ -7,7 +7,8 @@ const make = (from: number, to: number) => {
   const out: Item[] = [];
   for (let n = from; n < to; n++) {
     if (n % 1000 === 0) out.push({ id: `g${n / 1000}`, n, group: `Thousand ${n / 1000}` });
-    out.push({ id: `r${n}`, n });
+    // one key holds what an attribute has to escape
+    out.push({ id: n === 7 ? 'r7 "&<$&' : `r${n}`, n });
   }
   return out;
 };

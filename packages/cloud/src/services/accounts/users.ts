@@ -4,7 +4,16 @@ import { setAccountAdmin } from "./admins";
 export { setAccountLocked as setLocked } from "./admins";
 
 import type { SQL } from "bun";
-import type { BaseUser, MutationResult, PaginationResponse, Role, User, UserProfile, UserProvider } from "../../contracts/shared";
+import type {
+  BaseGroup,
+  BaseUser,
+  MutationResult,
+  PaginationResponse,
+  Role,
+  User,
+  UserProfile,
+  UserProvider,
+} from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { createAuthLoginUrl } from "../../shared/redirect";
@@ -341,6 +350,23 @@ export const getGroups = async (params: { id: string; recursive?: boolean }): Pr
     ORDER BY g.name
   `;
   return rows.map((row) => row.name as string);
+};
+
+/** Every group of the person, direct or through another group, with what names it; personal Linux groups left out. */
+export const getNamedGroups = async (params: { id: string }): Promise<Pick<BaseGroup, "id" | "name" | "label">[]> => {
+  const rows = await sql<DbRow[]>`${recursiveUserGroupsSubquery({
+    userId: params.id,
+    select: sql`
+      SELECT g.id, g.name, g.label FROM auth.groups g
+      WHERE g.id IN (SELECT group_id FROM user_all_groups)
+        AND NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = g.id)
+    `,
+  })}`;
+  return rows.map((row) => ({
+    id: row.id as string,
+    name: row.name as string,
+    ...(typeof row.label === "string" ? { label: row.label } : {}),
+  }));
 };
 
 export const getGroupIds = async (params: { id: string; recursive?: boolean }): Promise<string[]> => {

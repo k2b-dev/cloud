@@ -3,6 +3,7 @@ import * as server from "@k2b/cloud/server";
 import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { noteHeadOf } from "../frontend/[id]/_components/head/note-head.fixture";
 import { testPermissions } from "../permissions.test-fixture";
+import * as calloutLooks from "./callout-looks";
 import * as noteHead from "./note-head";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
@@ -75,6 +76,7 @@ function fixture() {
   const tree = track(spyOn(treeLevels, "countNotes")).mockResolvedValue(1);
   const content = track(spyOn(notes, "getWithContentByShortId")).mockResolvedValue(note);
   const tagList = track(spyOn(tags, "listForNotebook")).mockResolvedValue([{ tag: "team", count: 101 }]);
+  track(spyOn(calloutLooks, "list")).mockResolvedValue({ ok: true, data: [] });
   const head = track(spyOn(noteHead, "loadNoteHead")).mockImplementation(async ({ note }) => noteHeadOf(note.contentMd ?? ""));
   return { permission, cursor, get, tree, content, tagList, head };
 }

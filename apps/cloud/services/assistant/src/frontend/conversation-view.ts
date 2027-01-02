@@ -1,6 +1,6 @@
 import type { AiConversation } from "@k2b/cloud/ai";
 import type { AssistantSidebarChat } from "../sidebar";
-import { calendarDaysBefore } from "./chat-sidebar-model";
+import { calendarDaysBefore } from "./calendar-days";
 import { assistantMessages } from "./messages";
 
 export type ConversationStatusTone = "progress" | "attention" | "danger" | "accent" | "muted";

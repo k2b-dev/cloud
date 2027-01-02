@@ -21,6 +21,7 @@ import { chatMemoryOwner, giveAgentForMemory } from "../../../packages/cloud/src
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { migrateRecordings } from "../../../packages/cloud/src/ai/dictations-migrate";
+import { migrateAiGateways } from "../../../packages/cloud/src/ai/gateway-migrate";
 import { beginAiCall, finishAiCall } from "../../../packages/cloud/src/ai/inference-calls";
 import { aiMemories } from "../../../packages/cloud/src/ai/memories";
 import { createCloudAiMemoryTool } from "../../../packages/cloud/src/ai/memory-tool";
@@ -29,6 +30,7 @@ import { migrateMessageDraftFiles } from "../../../packages/cloud/src/ai/message
 import { migrateMessageDrafts } from "../../../packages/cloud/src/ai/message-drafts-migrate";
 import { aiSettingsFixture } from "../../../packages/cloud/src/ai/model-fixture";
 import { countAiOpenQuestions } from "../../../packages/cloud/src/ai/open-questions";
+import { migrateAiQuotas } from "../../../packages/cloud/src/ai/quotas-migrate";
 import { createAiShortId } from "../../../packages/cloud/src/ai/short-id";
 import { aiConversations } from "../../../packages/cloud/src/ai/store";
 import { type AiUsageAttribution, recordAiStructuredRun } from "../../../packages/cloud/src/ai/structured-runs";
@@ -42,7 +44,8 @@ import { setRequestAccount, withRequestSql } from "../../../packages/cloud/src/r
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
 import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
 import { deletePerson } from "../../../packages/cloud/src/services/account-lifecycle/delete-person";
-import { takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
+import { endMissingAccounts } from "../../../packages/cloud/src/services/service-account-end";
+import { accountsWithoutObject, takeOverServiceAccounts, takeovers } from "../../../packages/cloud/src/services/service-account-takeover";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { historyActorLabel } from "../../../packages/cloud/src/shared";
 import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
@@ -54,11 +57,13 @@ const AGENT_TABLES = ["ai.agent_access", "ai.agent_changeover", "ai.agent_jobs",
 const MESSAGE_TABLES = ["ai.message_drafts", "ai.message_sends"];
 /** What learning cost each person in a month. Learning runs in Core. */
 const LEARNING_TABLE = "ai.memory_learning_bookings";
+/** Which accounts of a person may use their AI models. Core serves the models to programs, and the list of the accounts. */
+const GATEWAY_TABLES = ["ai.gateway_access", "ai.gateways"];
 /**
  * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
  * toReleaseSchema() fails as long as a new table counts as one of the release.
  */
-const ONLY_CORE = [...AGENT_TABLES.filter((name) => name !== "ai.agent_access"), ...MESSAGE_TABLES, LEARNING_TABLE];
+const ONLY_CORE = [...AGENT_TABLES.filter((name) => name !== "ai.agent_access"), ...MESSAGE_TABLES, LEARNING_TABLE, ...GATEWAY_TABLES];
 /** Functions that run with the rights of Core and that every role may call, with the reason. Every other one is for Core alone. */
 const OPEN_TO_EVERY_ROLE = {
   "ai.entry_manages_agent(uuid)": "The condition of a trigger runs with the rights of whoever writes",
@@ -187,6 +192,8 @@ databaseSuite()("an application with a database role of its own", () => {
     await migrateMessageDrafts(sql);
     await migrateMessageDraftFiles(sql);
     await migrateRecordings(sql);
+    await migrateAiGateways();
+    await migrateAiQuotas();
     await migrateCloudAgents();
     await changeOver();
     await changeOverToAgents();
@@ -371,7 +378,11 @@ databaseSuite()("an application with a database role of its own", () => {
     const own = connectionState.connections();
     const spy = spyOn(connectionState, "connections").mockReturnValue({ ...own, appId: LIBRARY });
     try {
-      const takeOver = () => takeOverServiceAccounts(library, "shelf", shelvesBefore);
+      const takeOver = () => {
+        // Each one is a start of its own.
+        takeovers.length = 0;
+        return takeOverServiceAccounts(library, "shelf", shelvesBefore);
+      };
       // Nothing else that such an application does needs these tables.
       await sql
         .unsafe(`REVOKE ALL ON ALL TABLES IN SCHEMA oauth FROM ${role}; REVOKE ALL ON SCHEMA oauth FROM ${role};
@@ -388,7 +399,24 @@ databaseSuite()("an application with a database role of its own", () => {
         });
         await sql.unsafe(grant).simple();
       }
+      // It has them from the release before.
+      for (const [table, rights] of [
+        ["auth.service_accounts", ["SELECT", "INSERT", "UPDATE"]],
+        ["auth.service_account_credentials", ["SELECT", "UPDATE"]],
+        ["auth.access", ["SELECT", "INSERT", "UPDATE", "DELETE"]],
+      ] as const)
+        for (const right of rights) {
+          await sql.unsafe(`REVOKE ${right} ON ${table} FROM ${role}`).simple();
+          expect({ right, error: await refused(takeOver) }).toMatchObject({
+            right,
+            error: { message: expect.stringContaining(`permission denied for table ${table.replace("auth.", "")}`) },
+          });
+          await sql.unsafe(`GRANT ${right} ON ${table} TO ${role}`).simple();
+        }
+      // Only the deletion after the start needs these.
+      await sql.unsafe(`REVOKE DELETE ON auth.service_accounts, auth.service_account_groups FROM ${role}`).simple();
       expect(await refused(takeOver)).toBeNull();
+      await sql.unsafe(`GRANT DELETE ON auth.service_accounts, auth.service_account_groups TO ${role}`).simple();
     } finally {
       spy.mockRestore();
     }
@@ -403,13 +431,64 @@ databaseSuite()("an application with a database role of its own", () => {
     expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toMatchObject({ status: "waiting" });
   });
 
+  test("without a grant the accounts of missing objects stay and the log names the table, and with it they end", async () => {
+    const [named] = grants.filter((grant) => grant.includes("auth.service_account_groups"));
+    let left = accountsWithoutObject();
+    const pass = async () => {
+      left = await endMissingAccounts(left, () => false);
+    };
+    expect(left.map((task) => task.accounts.map(({ id }) => id))).toEqual([[libraryAccounts.gone]]);
+    for (const [table, missing, grant] of [
+      ["auth.service_accounts", "DELETE", `GRANT DELETE ON auth.service_accounts TO ${role}`],
+      ["auth.service_account_groups", "ALL", named!],
+    ] as const) {
+      await sql.unsafe(`REVOKE ${missing} ON ${table} FROM ${role}`).simple();
+      const warned: unknown[][] = [];
+      const warn = spyOn(console, "warn").mockImplementation((...line: unknown[]) => void warned.push(line));
+      try {
+        // It does not throw: whoever runs it goes on.
+        await asApplication(pass);
+      } finally {
+        warn.mockRestore();
+      }
+      expect(warned.map((line) => line.slice(1))).toEqual([
+        [
+          expect.stringContaining(`could be ended: permission denied for table ${table.replace("auth.", "")} (42501)`),
+          { type: "library.shelf", left: 1 },
+        ],
+      ]);
+      expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toMatchObject({ status: "waiting" });
+      await sql.unsafe(grant).simple();
+    }
+    // The job only locks this table, so every right to change it is enough.
+    const lock = () => sql.begin((tx) => tx`LOCK TABLE auth.service_account_groups IN ROW EXCLUSIVE MODE NOWAIT`);
+    for (const [right, answer] of [
+      ["SELECT", "42501"],
+      ["INSERT", null],
+      ["UPDATE", null],
+      ["DELETE", null],
+    ] as const) {
+      await sql
+        .unsafe(`REVOKE ALL ON auth.service_account_groups FROM ${role}; GRANT ${right} ON auth.service_account_groups TO ${role}`)
+        .simple();
+      expect({ right, answer: await refused(lock) }).toEqual({ right, answer });
+    }
+    await asApplication(pass);
+    // The other rights that the role had on them, for the tests below.
+    await sql.unsafe(`GRANT ALL ON auth.service_account_groups TO ${role}`).simple();
+    expect(left).toEqual([]);
+    expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toBeNull();
+    const [actor] = await resolveHistoryActors([{ account: { kind: "service_account", id: libraryAccounts.gone } }], { locale: "en" });
+    expect(historyActorLabel(actor!, "en")).toBe("Import");
+  });
+
   test("it adds an account of a person with rights of its own to an object, reads its level and removes it again", async () => {
     await asApplication(async () => {
       const { id } = valueOf(await serviceAccounts.createOwnOfPerson({ name: "Backup", userId: person, createdBy: person }));
       const manages = valueOf(await createAccess({ principal: { type: "user", userId: person }, permission: "admin" }));
-      const resourceAccess = { own: [manages.id], inherited: null };
+      const asked = { resourceAccess: { own: [manages.id], inherited: null }, requestedBy: { type: "user" as const, userId: person } };
       const added = valueOf(
-        await createAccess({ principal: { type: "service_account", serviceAccountId: id }, permission: "write", resourceAccess }),
+        await createAccess({ principal: { type: "service_account", serviceAccountId: id }, permission: "write", ...asked }),
       );
       const level = () =>
         getEffectivePermission({
@@ -463,6 +542,35 @@ databaseSuite()("an application with a database role of its own", () => {
       ).toBe("23514");
     } finally {
       await agents.cleanUp();
+    }
+  });
+
+  test("it sees no AI gateway, and the entry there goes with the grant, the account and the person that it deletes", async () => {
+    const people = prepareAgents();
+    try {
+      const userId = await people.addPerson();
+      await sql`INSERT INTO ai.gateways (user_id) VALUES (${userId}::uuid)`;
+      const add = async (name: string) => {
+        const serviceAccountId = valueOf(await serviceAccounts.createStandalone({ name })).id;
+        const { id } = valueOf(await createAccess({ principal: { type: "service_account", serviceAccountId }, permission: "read" }));
+        await sql`INSERT INTO ai.gateway_access (access_id, user_id) VALUES (${id}::uuid, ${userId}::uuid)`;
+        return { id, serviceAccountId };
+      };
+      const [grant, account, last] = [await add("Reports"), await add("Invoices"), await add("Archive")];
+      const left = async () => (await sql<{ id: string }[]>`SELECT access_id AS id FROM ai.gateway_access`).map(({ id }) => id).sort();
+      for (const name of GATEWAY_TABLES)
+        for (const statement of [`SELECT 1 FROM ${name}`, `DELETE FROM ${name}`])
+          expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
+      expect(await left()).toEqual([grant.id, account.id, last.id].sort());
+      await asApplication(async () => valueOf(await deleteAccess({ id: grant.id })));
+      expect(await left()).toEqual([account.id, last.id].sort());
+      await asApplication(async () => valueOf(await serviceAccounts.delete({ id: account.serviceAccountId })));
+      expect(await left()).toEqual([last.id]);
+      expect(await refused(() => sql.begin((tx) => deletePerson(tx, userId)))).toBeNull();
+      expect(await left()).toEqual([]);
+      expect(await sql`SELECT 1 FROM ai.gateways`).toHaveLength(0);
+    } finally {
+      await people.cleanUp();
     }
   });
 

@@ -89,3 +89,24 @@ test("column IDs are unique and nonempty, and old preferences cannot leave a bla
   expect(layout.visible(state, 1000)).toBe(false);
   expect(layout.visible(name)).toBe(false);
 });
+
+test("a column below a width gives way to the ones from it, and some column shows at every width", () => {
+  const shownAt = (width: number, hidden: string[] = []) => {
+    const layout = createTableLayout({
+      columns: [
+        { id: "name", title: "Name", cell, below: 900 },
+        { id: "owner", title: "Owner", cell, from: 900 },
+        { id: "state", title: "State", cell, from: 1200, below: 1100 },
+      ],
+      initial: { hidden },
+    });
+    return layout.columns().flatMap((column) => (layout.visible(column, width) ? [column.id] : []));
+  };
+  expect(shownAt(899.5)).toEqual(["name"]);
+  expect(shownAt(900)).toEqual(["owner"]);
+  expect(shownAt(1200)).toEqual(["owner"]);
+  // without the one from 900 px, the column below it stays at every width
+  expect(shownAt(1600, ["owner"])).toEqual(["name"]);
+  // and without the one below it, the one from 900 px starts at the start
+  expect(shownAt(500, ["name"])).toEqual(["owner"]);
+});

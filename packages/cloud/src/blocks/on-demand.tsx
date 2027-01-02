@@ -1,11 +1,22 @@
-import { createSignal, type JSX, onMount, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
 import { chartHandoff } from "../ai/chat/chart-handoff";
 import { importOnDemand } from "../browser/reload";
+import type { takeOverDrawing } from "./view-handover";
 
-/** The server's drawing of a part whose code the browser loads on demand. `name` finds it again, see `drawingKey`. */
-export const ServerDrawing = (props: { name: string; children: JSX.Element }) => (
-  <cloud-chart-drawing class="contents" data-cloud-chart-server={isServer ? "" : undefined} data-cloud-chart-key={props.name}>
+/**
+ * The server's drawing of a part whose code the browser loads on demand. `name` finds it again, see `drawingKey`.
+ * `script` belongs to a view that takes its drawing over (`drawingScript` of `view-handover.ts`): the drawing remembers
+ * what a person sets from the first picture on.
+ */
+export const ServerDrawing = (props: { name: string; script?: string; children: JSX.Element }) => (
+  <cloud-chart-drawing
+    class="contents"
+    data-cloud-chart-server={isServer ? "" : undefined}
+    data-cloud-chart-key={props.name}
+    data-cloud-view={props.script ? "" : undefined}
+  >
+    <Show when={isServer && props.script}>{(script) => <script innerHTML={script()} />}</Show>
     {props.children}
   </cloud-chart-drawing>
 );
@@ -31,8 +42,13 @@ const repeatChange = (field: Field, next: Field | undefined) => {
  * The server draws it at once (`ServerDrawing`). An island removes that drawing as it mounts; `View` puts it back until
  * the code is there, so nothing moves. Without a drawing, `pending` keeps the place; it also says that code failed to
  * load, beside the reload that `importOnDemand` offers.
+ *
+ * With `takeOver` (`takeOverDrawing` of `view-handover.ts`) the part is a whole view, such as a page of an application, that
+ * stands on the page once. Its drawing stays as it is and usable: what the person types and sets in it goes to the view when
+ * the code arrives, and a press after a failed load tries again. What registers with its surroundings, such as a `Pane`,
+ * stays outside.
  */
-export function onDemandView<Module>(load: () => Promise<Module>) {
+export function onDemandView<Module>(load: () => Promise<Module>, takeOver?: typeof takeOverDrawing) {
   // Register before an island removes its server children. Each document owns its registry.
   chartHandoff();
   const [module, setModule] = createSignal<Module | null>();
@@ -48,16 +64,52 @@ export function onDemandView<Module>(load: () => Promise<Module>) {
   const preload = async (): Promise<void> => {
     if (module()) return;
     const loaded = await start().catch(() => undefined);
-    if (loaded) setModule(() => loaded);
+    if (!loaded) return;
+    dismissNotice?.();
+    setModule(() => loaded);
   };
+  let dismissNotice: (() => void) | undefined;
   /** Loads the code for a part on the page, which says when that fails. */
   const need = async () => {
     if (module()) return;
-    const loaded = await importOnDemand(start);
+    const loaded = await importOnDemand(start, (dismiss) => {
+      dismissNotice = dismiss;
+    });
+    if (loaded) dismissNotice?.();
     setModule(() => loaded ?? null);
   };
 
-  function View(props: { name: string; pending: (failed: () => boolean) => JSX.Element; children: (module: Module) => JSX.Element }) {
+  type ViewProps = {
+    name: string;
+    /** Keeps the place without a drawing. `retry` loads the code again after a failure. */
+    pending: (failed: () => boolean, retry: () => void) => JSX.Element;
+    children: (module: Module) => JSX.Element;
+  };
+  const retry = () => void need();
+
+  function WholeView(props: ViewProps) {
+    onMount(retry);
+    const drawing = untrack(module) ? undefined : chartHandoff()(props.name);
+    const [shown, setShown] = createSignal(untrack(module));
+    if (drawing && takeOver) {
+      const { swap } = takeOver(drawing, retry);
+      let disposed = false;
+      onCleanup(() => {
+        disposed = true;
+      });
+      createEffect(() => {
+        const loaded = module();
+        if (loaded) swap(() => !disposed && setShown(() => loaded));
+      });
+    }
+    return (
+      <Show when={drawing ? shown() : module()} fallback={drawing ?? props.pending(() => module() === null, retry)}>
+        {(loaded) => props.children(loaded())}
+      </Show>
+    );
+  }
+
+  function View(props: ViewProps) {
     onMount(() => void need());
     const drawing = module() ? undefined : chartHandoff()(props.name);
     if (drawing) {
@@ -81,10 +133,10 @@ export function onDemandView<Module>(load: () => Promise<Module>) {
       );
     }
     return (
-      <Show when={module()} fallback={drawing ?? props.pending(() => module() === null)}>
+      <Show when={module()} fallback={drawing ?? props.pending(() => module() === null, retry)}>
         {(loaded) => <Loaded module={loaded()} />}
       </Show>
     );
   }
-  return { View, preload, failed: () => module() === null };
+  return { View: takeOver ? WholeView : View, preload, failed: () => module() === null };
 }

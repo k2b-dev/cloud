@@ -45,10 +45,6 @@ suite("code service-account boundaries", () => {
           "standalone API token",
           () => serviceAccountCredentials.createStandaloneApiToken({ serviceAccountId: id, actor, name: "blocked" }),
         ],
-        [
-          "models-only token",
-          () => serviceAccountCredentials.createStandaloneApiToken({ serviceAccountId: id, actor, name: "blocked", access: "models" }),
-        ],
         ["resource API token", () => serviceAccountCredentials.createResourceApiToken({ serviceAccountId: id, actor, name: "blocked" })],
         ["normal admin share", () => createAccess({ principal, permission: "admin" })],
         ["directory recipient", () => directoryShares.grant({ actor, recipientId: id, principal: { type: "user", userId: creatorId } })],

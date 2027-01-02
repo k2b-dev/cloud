@@ -4,8 +4,17 @@ import { showcase } from "../showcase";
 
 export default showcase(DateInput, {
   lead: "A date to type or to pick from a calendar.",
-  start: { open: false, label: "Due date", value: "2026-12-15", weekday: false, hint: false, error: false, required: false },
-  options: ["label", "weekday", "hint", "error", "required"],
+  start: {
+    open: false,
+    label: "Due date",
+    value: "2026-12-15",
+    weekday: false,
+    hint: false,
+    error: false,
+    required: false,
+    disabled: false,
+  },
+  options: ["label", "weekday", "hint", "error", "required", "disabled"],
   variants: {
     "Calendar open": { open: true },
     Date: {},
@@ -13,6 +22,7 @@ export default showcase(DateInput, {
     "With weekday": { weekday: true },
     "With hint": { hint: true },
     Error: { error: true },
+    Disabled: { disabled: true },
   },
   opens: "Calendar open",
   place: "field",
@@ -26,7 +36,7 @@ export default showcase(DateInput, {
         hint={p.hint ? "We remind the customer three days before." : undefined}
         error={p.error ? "Choose a day after the invoice date." : undefined}
       >
-        <DateInput value={due()} onInput={setDue} weekday={p.weekday} placeholder="DD/MM/YYYY" />
+        <DateInput value={due()} onInput={setDue} weekday={p.weekday} placeholder="DD/MM/YYYY" disabled={p.disabled} />
       </Field>
     );
   },

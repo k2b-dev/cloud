@@ -142,7 +142,7 @@ const v2RetentionApi = new Hono<AuthContext>()
   )
   .post(
     "/jobs/:jobId/retry",
-    info("Retry the exact unfinished selection as its confirming identity (Manage)", DestructionSchema),
+    info("Retry the exact unfinished selection as whoever confirmed it (Manage)", DestructionSchema),
     v("param", Id.extend({ jobId: z.uuid() })),
     async (c) => {
       const { id, jobId } = c.req.valid("param");

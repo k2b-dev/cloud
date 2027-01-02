@@ -131,17 +131,11 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
       ? { ...refused, words: words().locked }
       : refused;
   });
-  const counted = createMemo((): Refusal => {
-    if (pending() || !channel.previewError()) return {};
-    const refused = refusalOf(channel.previewFailure(), "channel", words());
-    if (refused.audience) return refused;
-    return { audience: words().notCounted, ...(refused.signedOut ? { words: refused.words, signedOut: true } : {}) };
-  });
   const optionsFailed = () => !pending() && !!channel.options.error;
   const optionsReady = () => !channel.options.loading && !channel.options.error;
   const allowEveryone = () => optionsReady() && !!channel.options()?.allowAuthenticated;
   /** Everyone was chosen before the setting forbade it. */
-  const everyoneOff = () => optionsReady() && channel.disabledAudience();
+  const everyoneOff = channel.disabledAudience;
   const noAudience = () => channel.entries().length === 0;
   /** A guest cannot search the directory for groups, so without everyone there is nobody to offer a channel to. */
   const guestAlone = () => props.guest && !pending() && optionsReady() && !allowEveryone() && noAudience();
@@ -154,9 +148,7 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
     if (noAudience()) return words().chooseAudience;
     if (everyoneOff()) return words().chooseGroups;
     if (lacks(channel.name())) return words().giveName;
-    if (lacks(channel.purpose())) return words().sayAbout;
-    if (channel.previewError()) return words().countFirst;
-    return channel.canSave() ? undefined : words().waitForCount;
+    return lacks(channel.purpose()) ? words().sayAbout : undefined;
   };
 
   const choose = (value: string) => {
@@ -186,16 +178,23 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
     if (element instanceof HTMLElement) element.focus();
   };
   const holdsFocus = (element: Element | null) => !!element?.isConnected && element !== document.body && !element.matches(":disabled");
+  /** The field of a channel that the last request was refused for. */
+  const refusedField = () => {
+    if (kind() !== "channel") return;
+    return refusal().audience ? firstField() : controls().find((element) => element.getAttribute("aria-invalid") === "true");
+  };
   /**
-   * Sends the request. The fields are off meanwhile, so the one that had the focus gets it back after a refusal. Where
-   * it is gone or stays off, the dialog itself takes the focus: a second Enter then presses nothing, no button and no
-   * chat of the list.
+   * Sends the request. A refused field gets the focus. The fields are off meanwhile, so without one the element that had
+   * the focus gets it back. Where that is gone or stays off, the dialog itself takes the focus: a second Enter then
+   * presses nothing, no button and no chat of the list.
    */
   const send = async (request: () => Promise<void>) => {
     const from = document.activeElement;
     await request();
-    if (refusal().stale) void channel.refetch();
-    if (!props.open || holdsFocus(document.activeElement)) return;
+    if (!props.open) return;
+    const wrong = refusedField();
+    if (wrong) return focus(wrong);
+    if (holdsFocus(document.activeElement)) return;
     focus((holdsFocus(from) ? from : form?.closest('[data-k2-part="Dialog"]')) ?? undefined);
   };
   const submit = () => {
@@ -236,23 +235,15 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
   };
   const audienceError = () =>
     refusal().audience ??
-    counted().audience ??
     (optionsFailed()
       ? words().notLoaded
       : guestAlone()
         ? words().audienceGuest
-        : !pending() && everyoneOff()
+        : everyoneOff()
           ? words().everyoneOff
           : tried() && !pending() && noAudience()
             ? words().audienceMissing
             : undefined);
-  const audienceHint = () => {
-    if (noAudience()) return words().audienceMissing;
-    const count = channel.count();
-    if (count !== undefined) return words().readers({ count });
-    // after an attempt without an answer nothing is counted
-    return pending() ? undefined : words().counting;
-  };
   /**
    * Which right the request gives to whom, where it is not one for all. This dialog never makes such a channel, but an
    * attempt without an answer can come from a form with a right for each group, and it is sent again as it was.
@@ -301,7 +292,13 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
     </Show>
   );
   const Audience = () => (
-    <Field label={words().audience} hint={audienceHint()} error={kind() === "channel" ? audienceError() : undefined} required>
+    <Field
+      label={words().audience}
+      // a space keeps the line of an error, so a refusal moves nothing
+      hint={noAudience() ? words().audienceMissing : "\u00a0"}
+      error={kind() === "channel" ? audienceError() : undefined}
+      required
+    >
       <Show
         when={props.guest}
         fallback={
@@ -376,14 +373,8 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
             <Failed again={{ label: words().loadAgain, onClick: () => void channel.refetch() }}>{words().optionsFailed}</Failed>
           </Match>
           <Match when={kind() === "channel" && guestAlone()}>{words().askFullAccount}</Match>
-          <Match when={kind() === "channel" && !pending() && everyoneOff()}>
+          <Match when={kind() === "channel" && everyoneOff()}>
             <Failed>{words().chooseGroups}</Failed>
-          </Match>
-          <Match when={kind() === "channel" && counted().words}>
-            {(said) => <Failed signedOut={counted().signedOut}>{said()}</Failed>}
-          </Match>
-          <Match when={kind() === "channel" && counted().audience}>
-            <Failed again={{ label: words().countAgain, onClick: () => void channel.preview() }}>{words().countFailed}</Failed>
           </Match>
         </Switch>
       }
