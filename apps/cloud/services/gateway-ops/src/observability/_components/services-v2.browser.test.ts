@@ -408,7 +408,8 @@ test("the form of an open alert stays where it is while a person types, at every
   try {
     const name = tab.getByRole("textbox", { name: /^Name/ });
     const top = () => name.evaluate((field) => Math.round(field.getBoundingClientRect().top * 10) / 10);
-    const widths = [...Array.from({ length: 49 }, (_, index) => 1984 - index * 20), 1632, 1600, 1280, 768, 390];
+    // where the facts went into the white row, where that row got a second line, and around both
+    const widths = [1984, 1680, 1632, 1616, 1600, 1560, 1440, 1320, 1280, 1240, 1100, 1040, 1024, 768, 390];
     const moved: { width: number; saved: number; typed: number; back: number }[] = [];
     for (const width of widths) {
       await tab.setViewportSize({ width, height: 900 });

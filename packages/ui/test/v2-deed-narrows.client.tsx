@@ -65,7 +65,8 @@ if (window.__narrowScene === "article") {
           label="Artikel"
           head={
             <RecordHead
-              name={"Tisch ".repeat(20)}
+              // leaves the facts no room beside it at any width, so the record scrolls in one piece with its white row
+              name={"Tisch ".repeat(60)}
               facts={[
                 { label: "Beobachter", value: 23 },
                 { label: "Preis", value: "120 €", lead: true },

@@ -17152,11 +17152,11 @@
    stand over the head from `--k2-facts-x` on, each value over its quiet label, and stay in view with it. The rest of the
    white row stays where it is, and without a rest there is no row. */
 @media (min-width: 64rem) {
-  .k2-ui .k2-ohead[data-k2-beside] + .k2-ohead-more,
-  .k2-ui .k2-ohead[data-k2-beside] + .k2-ohead-more > .k2-ohead-line {
+  .k2-ui .k2-ohead-more[data-k2-beside],
+  .k2-ui .k2-ohead-more[data-k2-beside] > .k2-ohead-line {
     display: contents;
   }
-  .k2-ui .k2-ohead[data-k2-beside] + .k2-ohead-more > .k2-ohead-line > .k2-ohead-facts {
+  .k2-ui .k2-ohead-more[data-k2-beside] > .k2-ohead-line > .k2-ohead-facts {
     position: sticky;
     top: 0;
     left: 0;
@@ -17172,7 +17172,7 @@
     padding-left: var(--k2-facts-x, var(--k2-edge));
     pointer-events: none;
   }
-  .k2-ui .k2-ohead[data-k2-beside] + .k2-ohead-more .k2-ohead-fact {
+  .k2-ui .k2-ohead-more[data-k2-beside] .k2-ohead-fact {
     display: grid;
     grid-template-columns: auto auto;
     grid-template-rows: 24px 20px;
@@ -17182,30 +17182,30 @@
     white-space: nowrap;
     pointer-events: auto;
   }
-  .k2-ui .k2-ohead[data-k2-beside] + .k2-ohead-more .k2-ohead-fact > dt {
+  .k2-ui .k2-ohead-more[data-k2-beside] .k2-ohead-fact > dt {
     grid-area: 2 / 1;
     padding-block: 0;
   }
-  .k2-ui .k2-ohead[data-k2-beside] + .k2-ohead-more .k2-ohead-fact > dd {
+  .k2-ui .k2-ohead-more[data-k2-beside] .k2-ohead-fact > dd {
     grid-area: 1 / 1 / 2 / 3;
   }
-  .k2-ui .k2-ohead[data-k2-beside] + .k2-ohead-more .k2-ohead-fact > .k2-ohead-hint {
+  .k2-ui .k2-ohead-more[data-k2-beside] .k2-ohead-fact > .k2-ohead-hint {
     grid-area: 2 / 2;
     min-height: 0;
     padding-block: 0;
     margin: 0;
   }
-  .k2-ui .k2-ohead[data-k2-beside] + .k2-ohead-more .k2-ohead-fact > dd > .k2-text[href] {
+  .k2-ui .k2-ohead-more[data-k2-beside] .k2-ohead-fact > dd > .k2-text[href] {
     min-height: 0;
   }
-  .k2-ui .k2-ohead[data-k2-beside] + .k2-ohead-more > .k2-ohead-line > .k2-ohead-deeds {
+  .k2-ui .k2-ohead-more[data-k2-beside] > .k2-ohead-line > .k2-ohead-deeds {
     position: sticky;
     left: 0;
     flex: none;
     padding: 11px var(--k2-edge);
     border-bottom: var(--k2-hairline);
   }
-  .k2-ui .k2-ohead[data-k2-beside] + .k2-ohead-more > .k2-ohead-rest {
+  .k2-ui .k2-ohead-more[data-k2-beside] > .k2-ohead-rest {
     position: sticky;
     left: 0;
     flex: none;
@@ -17213,7 +17213,7 @@
     border-bottom: var(--k2-hairline);
   }
   /* deeds and the rest are one row: one line under both */
-  .k2-ui .k2-ohead[data-k2-beside] + .k2-ohead-more > .k2-ohead-line:not(:last-child) > .k2-ohead-deeds {
+  .k2-ui .k2-ohead-more[data-k2-beside] > .k2-ohead-line:not(:last-child) > .k2-ohead-deeds {
     padding-bottom: 1px;
     border-bottom: 0;
   }
@@ -17307,10 +17307,10 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .k2-ui .k2-ohead:is([data-k2-cut], [data-k2-long]) + .k2-ohead-more {
+  .k2-ui .k2-ohead-more[data-k2-whole] {
     display: flex;
   }
-  .k2-ui .k2-ohead:is([data-k2-cut], [data-k2-long]) + .k2-ohead-more > .k2-ohead-whole {
+  .k2-ui .k2-ohead-more[data-k2-whole] > .k2-ohead-whole {
     display: block;
   }
   .k2-ui .k2-ohead-more {
@@ -17318,7 +17318,7 @@
     padding-block: 10px;
   }
   /* facts for a wide screen only leave no empty row */
-  .k2-ui .k2-ohead:not([data-k2-cut], [data-k2-long]) + .k2-ohead-more[data-facts="wide"]:not([data-holds]) {
+  .k2-ui .k2-ohead-more[data-facts="wide"]:not([data-holds], [data-k2-whole]) {
     display: none;
   }
   .k2-ui .k2-ohead-fact[data-wide-only] {

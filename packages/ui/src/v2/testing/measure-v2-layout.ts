@@ -979,7 +979,7 @@ function measureInPage(options: InPage): DomResult {
       const scroll = covering.size && element.closest(".k2-pane > .k2-scroll[data-head]");
       const head = scroll && covering.get(scroll);
       // the facts beside the name stand over the head
-      const inHead = head && (head.head.contains(element) || element.closest(".k2-ohead[data-k2-beside] + .k2-ohead-more .k2-ohead-facts"));
+      const inHead = head && (head.head.contains(element) || element.closest(".k2-ohead-more[data-k2-beside] .k2-ohead-facts"));
       return {
         left: Math.max(r.left, clip.left),
         right: Math.min(r.right, clip.right),

@@ -157,7 +157,7 @@ const record = (props: Place): RecordHeadProps => ({
 const [said, say] = createSignal("Active");
 const [line, quietLine] = createSignal("Erika Brandl");
 /** Parts of an app that change without a new prop of the head. */
-const Said = () => <b>{said()}</b>;
+const Said = () => <span>{said()}</span>;
 const Line = () => <span>{line()}</span>;
 
 /** Made once: a spread of a call would make the parts again at every read, and the page could not hydrate them. */

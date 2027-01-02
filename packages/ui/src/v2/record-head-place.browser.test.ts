@@ -289,7 +289,7 @@ test("the facts stand all beside the name or all in the white row, in the order 
           const row = (head.querySelector(".k2-ohead-top") ?? head).getBoundingClientRect();
           const facts = [...document.querySelectorAll(".k2-ohead-fact")].map((fact) => fact.getBoundingClientRect());
           return {
-            marked: head.hasAttribute("data-k2-beside"),
+            marked: document.querySelector(".k2-ohead-more")!.hasAttribute("data-k2-beside"),
             inHead: facts.map((fact) => fact.top >= row.top && fact.bottom <= row.bottom),
             inOrder: facts.every((fact, index) => index === 0 || fact.top > facts[index - 1]!.top || fact.left > facts[index - 1]!.left),
             inside: facts.every((fact) => fact.left >= 0 && fact.right <= innerWidth),
@@ -334,7 +334,7 @@ const stands = (page: Page) =>
       .map(box);
     const meta = document.querySelector<HTMLElement>(".k2-ohead-meta")!;
     return {
-      beside: document.querySelector(".k2-ohead")!.hasAttribute("data-k2-beside"),
+      beside: document.querySelector(".k2-ohead-more")!.hasAttribute("data-k2-beside"),
       over: facts.some((fact) =>
         others.some((other) => fact.left < other.right && fact.right > other.left && fact.top < other.bottom && fact.bottom > other.top),
       ),
@@ -628,7 +628,7 @@ test("through every width the head keeps its height, and the facts never lie ove
       const found = await page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
         const facts = [...document.querySelectorAll(".k2-ohead-fact")].map((fact) => fact.getBoundingClientRect());
-        const beside = document.querySelector(".k2-ohead")!.hasAttribute("data-k2-beside");
+        const beside = document.querySelector(".k2-ohead-more")!.hasAttribute("data-k2-beside");
         return {
           height: box(".k2-ohead").height,
           clear: !beside || (facts[0]!.left >= box(".k2-ohead-name").right + 19 && facts.at(-1)!.right <= box(".k2-ohead-end").left - 31),
@@ -695,7 +695,7 @@ test("the words of every head keep 4.5:1 on the ground of the app, also where th
             return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
           };
           const words = document.querySelectorAll(
-            ".k2-record-title, .k2-ohead-meta, .k2-ohead[data-k2-beside] + .k2-ohead-more .k2-ohead-fact > *, .k2-ohead-tabs .k2-tab, [data-slot='head'] > .k2-bar .k2-tab, [data-slot='head'] > .k2-bar .k2-t-lead",
+            ".k2-record-title, .k2-ohead-meta, .k2-ohead-more[data-k2-beside] .k2-ohead-fact > *, .k2-ohead-tabs .k2-tab, [data-slot='head'] > .k2-bar .k2-tab, [data-slot='head'] > .k2-bar .k2-t-lead",
           );
           return [...words].flatMap((part) => {
             if (!part.checkVisibility() || part.getBoundingClientRect().width <= 1) return [];

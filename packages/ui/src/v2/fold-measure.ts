@@ -453,11 +453,14 @@ export function measureSteps(list: HTMLElement): boolean {
  * Where a record's head (`RecordHead` as a pane's head) has room for what it holds, read from the widths of its words, so
  * the answer is the same whichever form stands now and nothing is moved to measure it. It writes attributes, one length
  * and the words the phone cut, and never makes or moves an element:
- * - `data-k2-beside`: every fact has room beside the whole name. v2.css then draws the facts of the white row there,
- *   from `--k2-facts-x` on.
- * - `data-k2-long`, on the phone: the quiet line has no room under the name, so it stands whole in the white row. With a
- *   link in it (`"link"`) it stays under the name too, cut, where the link can be pressed.
- * - `data-k2-cut`, on the phone: the name is cut and stands whole at the start of the white row.
+ * - `data-k2-beside` on the white row: every fact has room beside the whole name. v2.css then draws the facts of the
+ *   white row there, from `--k2-facts-x` on.
+ * - `data-k2-long` on the head, on the phone: the quiet line has no room under the name, so it stands whole in the
+ *   white row. With a link in it (`"link"`) it stays under the name too, cut, where the link can be pressed.
+ * - `data-k2-whole` on the white row, on the phone: it begins with the words the head cut, the name or the quiet line.
+ *
+ * The row carries its own marks: v2.css asks no row for the head before it, which WebKit forgets to ask again when
+ * something comes between them (island-css-match.browser.test.ts).
  *
  * `keep`: only words or a control changed, not the width, the name or which facts there are. The facts then stay where
  * they stand, so nothing moves under a person who types: in the white row also where they now had room in the head, and
@@ -504,9 +507,9 @@ export function measureRecordHead(head: HTMLElement, keep = false): void {
   );
   const from = start + beside + Math.max(words(name), quiet) + 20;
   const last = keep ? (deeds ? end - width(deeds) : width(row)) - 8 : end - (deeds ? width(deeds) + 32 : 0);
-  const fits = wide && facts.length > 0 && from + all <= last && (!keep || head.hasAttribute("data-k2-beside"));
+  const fits = wide && facts.length > 0 && from + all <= last && (!keep || more.hasAttribute("data-k2-beside"));
   if (fits) more.style.setProperty("--k2-facts-x", `${from}px`);
-  head.toggleAttribute("data-k2-beside", fits);
+  more.toggleAttribute("data-k2-beside", fits);
   // a split that is all the column holds beside the facts: its panes scroll on their own while no white row stands over
   // them (`splitOnly`, layout.tsx)
   const column = head.closest('[data-slot="head"]')?.parentElement;
@@ -520,7 +523,7 @@ export function measureRecordHead(head: HTMLElement, keep = false): void {
   if (meta && (long || meta.title)) meta.title = meta.textContent ?? "";
   // read after the quiet line went: without it the name has two lines
   const cut = !wide && (name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 8);
-  head.toggleAttribute("data-k2-cut", cut);
+  more.toggleAttribute("data-k2-whole", cut || (long && !wide));
   const write = (selector: string, text: string) => {
     const place = more.querySelector(`:scope > .k2-ohead-whole > ${selector}`);
     if (place && place.textContent !== text) place.textContent = text;
