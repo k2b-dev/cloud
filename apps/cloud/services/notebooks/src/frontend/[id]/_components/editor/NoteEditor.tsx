@@ -1069,6 +1069,16 @@ function EditorInstance(
     const view = editorView();
     if (view) setFormat(caretFormat(view.state));
   });
+  // An editor starts with its caret at 0, which are the hidden lines of the properties; nobody put it there.
+  createEffect(() => {
+    const view = editorView();
+    if (!view || !richMode()) return;
+    const start = propertiesEnd(view.state.doc);
+    if (view.state.selection.main.from >= start) return;
+    const placed = caretPlaced;
+    view.dispatch({ selection: { anchor: start } });
+    caretPlaced = placed;
+  });
 
   addExtension(() => {
     if (richMode()) return isDark() ? editor.customDarkInit() : editor.customLightInit();

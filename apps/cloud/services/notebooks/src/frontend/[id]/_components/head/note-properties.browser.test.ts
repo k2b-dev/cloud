@@ -136,8 +136,12 @@ for (const width of [1440, 390])
           ];
         });
       const before = await boxes();
+      // The bar names the line of the caret, which starts in the title; a phone shows it only while someone writes.
+      const style = tab.locator(".nb-pill .k2-btn-label[data-reserve] > span:not([aria-hidden], .k2-hidden-text)").first();
+      if (width === 1440) expect(await style.innerText()).toBe("Heading 1");
       release();
       await ready();
+      if (width === 1440) expect(await style.innerText()).toBe("Heading 1");
       const after = await boxes();
       expect(before.map(({ text }) => text)).toEqual(expect.arrayContaining(["Harbour festival", "Six stands"]));
       expect(after.map(({ text }) => text)).toEqual(before.map(({ text }) => text));
@@ -487,6 +491,25 @@ test("the caret and the keys never reach the block; the Markdown view shows it a
     expect(await source.tab.locator(".cm-content").innerText()).toContain("status: open");
   } finally {
     await source.close();
+  }
+});
+
+test("whoever comes to the text by keyboard from elsewhere on the page types into the title", async () => {
+  const { tab, release, ready, close } = await open(1440, festival, { held: true });
+  try {
+    // A focus that is somewhere already stays there, so the editor sets no caret by itself.
+    const elsewhere = tab.locator(".nb-book-link").first();
+    await elsewhere.focus();
+    release();
+    await ready();
+    await tab.locator(".cm-content").focus();
+    await tab.keyboard.type("x");
+    await until(() => site.text() !== FULL + BODY);
+    expect(site.text().slice(0, FULL.length)).toBe(FULL);
+    expect(site.text().slice(FULL.length).replace("x", "")).toBe(BODY);
+  } finally {
+    release();
+    await close();
   }
 });
 
