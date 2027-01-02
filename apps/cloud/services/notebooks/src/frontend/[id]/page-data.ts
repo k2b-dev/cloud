@@ -260,6 +260,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
         notebookId: notebook.shortId,
         locale,
         editable: !readonlyMode,
+        template: !!template,
         head: selected.head && noteHeadHtml(headState(selected.head), { now, timeZone: ctx.dateConfig.timeZone ?? "UTC", locale }),
         annotations: initialAnnotations,
         me: user.id,

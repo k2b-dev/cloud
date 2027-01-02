@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { builtInPageTemplates } from "../templates/pages";
+import { fillPlaceholders } from "./fill-placeholders";
 import { deriveNoteTitle } from "./note-title";
 import {
   isBlankPage,
@@ -7,35 +8,9 @@ import {
   normalizePageTemplateName,
   PAGE_TEMPLATE_NAME_MAX_LENGTH,
   pageTemplateBody,
-  renderedPageTemplateLength,
-  renderPageTemplate,
 } from "./page-templates";
 
-const values = { date: "2026-11-04", author: "Ada Lovelace" };
-
-describe("renderPageTemplate", () => {
-  test("fills in date and author, with or without spaces inside the braces", () => {
-    expect(renderPageTemplate("# Meeting {{date}}\n\nBy {{ author }} on {{date}}", values)).toBe(
-      "# Meeting 2026-11-04\n\nBy Ada Lovelace on 2026-11-04",
-    );
-  });
-
-  test("keeps every other placeholder as typed, so code samples survive", () => {
-    const content = "```handlebars\n{{title}} {{#each items}}\n```\n{date} {{ dates }}";
-    expect(renderPageTemplate(content, values)).toBe(content);
-  });
-
-  test("an unknown author leaves the field empty instead of a placeholder", () => {
-    expect(renderPageTemplate("- **By:** {{author}}", { ...values, author: "" })).toBe("- **By:** ");
-  });
-});
-
-describe("renderedPageTemplateLength", () => {
-  test("counts the filled-in length without building it", () => {
-    const content = "# {{date}} by {{ author }} and {{author}}";
-    expect(renderedPageTemplateLength(content, values)).toBe(renderPageTemplate(content, values).length);
-  });
-});
+const values = { now: new Date("2026-11-04T12:00:00Z"), timeZone: "UTC", locale: "en", author: "Ada Lovelace" };
 
 describe("isBlankPage", () => {
   test("a note with no text or only its title is blank", () => {
@@ -89,7 +64,7 @@ describe("built-in page templates", () => {
   test("each language gives a titled page with sections, a table and a task list, and only known placeholders", () => {
     for (const template of builtInPageTemplates) {
       for (const localized of [template.en, template.de]) {
-        const rendered = renderPageTemplate(localized.content, values);
+        const rendered = fillPlaceholders(localized.content, values) ?? "";
         expect(deriveNoteTitle(rendered)).not.toBe("Untitled");
         expect(localized.content.startsWith("# ")).toBe(true);
         expect(rendered).toMatch(/^## /m);

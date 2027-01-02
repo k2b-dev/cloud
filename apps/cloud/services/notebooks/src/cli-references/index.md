@@ -347,7 +347,21 @@ cld notebooks page-templates rename Docs "Weekly" "Weekly sync"
 cld notebooks page-templates delete Docs "Weekly" --yes
 ```
 
-A page template is Markdown a new note starts from. Every notebook offers built-in templates (`meeting-notes`, `project-page`, `decision-record`, named in your language) and up to 100 own templates. Own templates belong to their notebook: everyone who can read it lists them, everyone who can write it uses, saves, renames, and deletes them. Built-in ones cannot be changed. `save` copies the note's text, symbol, cover, and files into the template; `--replace` does the same to an existing one and keeps its name. A new note gets its own copies of the files. It goes below the note named under `NEW NOTES GO BELOW` in `list` (`target` with `--json`), which is at first the note the saved one stands below; `--parent` names another place. A template saved this way is a note marked as a template: `read` and the other note commands find it by its ID if you can write in the notebook, but no list, search, query, or export shows it. `{{date}}` becomes today as `YYYY-MM-DD` in your time zone and `{{author}}` your name; other `{{…}}` stay as typed. A note made from a template keeps no link to it.
+A page template is Markdown a new note starts from. Every notebook offers built-in templates (`meeting-notes`, `project-page`, `decision-record`, named in your language) and up to 100 own templates. Own templates belong to their notebook: everyone who can read it lists them, everyone who can write it uses, saves, renames, and deletes them. Built-in ones cannot be changed. `save` copies the note's text, symbol, cover, and files into the template; `--replace` does the same to an existing one and keeps its name. A new note gets its own copies of the files. It goes below the note named under `NEW NOTES GO BELOW` in `list` (`target` with `--json`), which is at first the note the saved one stands below; `--parent` names another place. A template saved this way is a note marked as a template: `read` and the other note commands find it by its ID if you can write in the notebook, but no list, search, query, or export shows it. A note made from a template keeps no link to it.
+
+A template's title, text, and tables may hold placeholders, which are filled in when a note is made, in your language and time zone:
+
+| Placeholder | Example | |
+| --- | --- | --- |
+| `{{date}}` | `Dec 26, 2026` | the day the note is made; `2026-12-26` in `:::data` blocks and addresses |
+| `{{date+14}}`, `{{date-7}}` | `Jan 9, 2027` | that many days later or earlier, up to 9999 |
+| `{{time}}` | `10:05` | |
+| `{{week}}` | `Week 52` | ISO 8601 |
+| `{{month}}` | `December` | |
+| `{{year}}` | `2026` | |
+| `{{author}}` | `Ada Lovelace` | who makes the note |
+
+Any other `{{…}}`, and a placeholder in code, stays as typed.
 
 New notes without content get their H1 from the notebook's default note title template (default `New Document`, or `Neue Notiz` for a person who uses German). Change it with `cld notebooks update <notebook> --default-note-title-template '<liquid>'`. The template receives `notebook.id`, `notebook.name`, `note.id`, `note.depth`, `parent.exists`, `parent.id`, `parent.title`, `parent.path`, `date`, `time`, `datetime`, and `timezone`.
 

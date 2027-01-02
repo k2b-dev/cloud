@@ -40,6 +40,8 @@ type Input = {
   locale: string;
   /** The person may write: tables and tags keep the room of their buttons. */
   editable: boolean;
+  /** The note is a template: its placeholders show as labels. */
+  template?: boolean;
   /** What stands under the title (`noteHeadHtml`). */
   head: string | null;
   annotations: AnnotationProjection | null;
@@ -77,7 +79,7 @@ const openMarks = (projection: AnnotationProjection | null, text: string, me: st
 
 /** The extensions that draw the formatted text of a page, in the editor's order. */
 export const earlyViewExtensions = (
-  input: Pick<Input, "notebookId" | "locale" | "editable" | "head" | "imageSize"> & { blocks?: BlockPreviewResult },
+  input: Pick<Input, "notebookId" | "locale" | "editable" | "template" | "head" | "imageSize"> & { blocks?: BlockPreviewResult },
 ): Extension => {
   const locale = () => input.locale;
   return [
@@ -90,6 +92,7 @@ export const earlyViewExtensions = (
       tables: createNotebookTablePresentation({ ...notebookTableOptions(input.notebookId), locale }),
       imageSize: input.imageSize,
       editable: input.editable,
+      template: input.template,
       result: input.blocks,
     }),
   ];

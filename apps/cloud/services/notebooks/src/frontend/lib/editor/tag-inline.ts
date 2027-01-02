@@ -178,7 +178,7 @@ export const tagBody = (notebookId: string, locale: () => string): DecorateBody 
   connect: (body) => connectTags(notebookId, body),
 });
 
-type CellPresentation = {
+export type CellPresentation = {
   cellHtml: (raw: string, table: Table, row: number, column: number) => string;
   connectCell: (element: HTMLElement) => void;
 };

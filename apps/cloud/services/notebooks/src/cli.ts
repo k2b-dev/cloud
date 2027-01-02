@@ -2670,8 +2670,8 @@ function notebooksCommands(locale?: string) {
       command("page-templates use", {
         summary: t({ en: "Create a note from a page template", de: "Eine Notiz aus einer Seitenvorlage anlegen" }),
         description: t({
-          en: "{{date}} becomes today as YYYY-MM-DD in your time zone and {{author}} your name. Needs write access to the notebook.",
-          de: "{{date}} wird zum heutigen Datum als JJJJ-MM-TT in deiner Zeitzone und {{author}} zu deinem Namen. Braucht Schreibzugriff auf das Notizbuch.",
+          en: "{{date}}, {{date+14}}, {{date-7}}, {{time}}, {{week}}, {{month}}, {{year}} and {{author}} are filled in, in your language and time zone. Needs write access to the notebook.",
+          de: "{{date}}, {{date+14}}, {{date-7}}, {{time}}, {{week}}, {{month}}, {{year}} und {{author}} werden ausgefüllt, in deiner Sprache und Zeitzone. Braucht Schreibzugriff auf das Notizbuch.",
         }),
         args: {
           ...notebookArg,
@@ -2716,8 +2716,8 @@ function notebooksCommands(locale?: string) {
           de: "Eine Kopie einer Notiz als Vorlage ihres Notizbuchs speichern",
         }),
         description: t({
-          en: "Copies the text, symbol, cover and files. New notes from the template go below the note this one stands below. Write {{date}} or {{author}} in the note where new notes should get the date or the name. Names are unique per notebook, ignoring case.",
-          de: "Kopiert Text, Symbol, Titelbild und Dateien. Neue Notizen aus der Vorlage kommen unter die Notiz, unter der diese steht. Schreibe {{date}} oder {{author}} in die Notiz, wo neue Notizen das Datum oder den Namen bekommen sollen. Namen sind je Notizbuch eindeutig, ohne Groß- und Kleinschreibung.",
+          en: "Copies the text, symbol, cover and files. New notes from the template go below the note this one stands below. Write a placeholder such as {{date}}, {{date+14}} or {{author}} where new notes should get the date or the name. Names are unique per notebook, ignoring case.",
+          de: "Kopiert Text, Symbol, Titelbild und Dateien. Neue Notizen aus der Vorlage kommen unter die Notiz, unter der diese steht. Schreibe einen Platzhalter wie {{date}}, {{date+14}} oder {{author}} dorthin, wo neue Notizen das Datum oder den Namen bekommen sollen. Namen sind je Notizbuch eindeutig, ohne Groß- und Kleinschreibung.",
         }),
         args: { ...noteArg, name: arg.required({ valueLabel: "name", description: t({ en: "Template name", de: "Name der Vorlage" }) }) },
         flags: {

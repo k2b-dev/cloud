@@ -5,6 +5,8 @@
  * editor logic) can import constants without crossing island boundaries via
  * JSX.
  */
+import type { Placeholder } from "../../../../lib/placeholders";
+
 export const DETAIL_PANEL_TOGGLE_EVENT = "notebooks.detail-panel.toggle";
 /** Panel → toolbar: current open/closed state after every flip (and on mount). */
 export const DETAIL_PANEL_STATE_EVENT = "notebooks.detail-panel.stateChanged";
@@ -119,6 +121,12 @@ export const noteIsSent = async (): Promise<boolean> => {
   );
   return (await Promise.all(waits)).every(Boolean);
 };
+/** Strip of a template → editor: put a placeholder where the caret stood last. The editor takes it with `preventDefault`. */
+export const INSERT_PLACEHOLDER_EVENT = "notebooks.editor.insertPlaceholder";
+export type InsertPlaceholderEventDetail = Placeholder;
+/** Whether an editor took the placeholder. */
+export const insertsPlaceholder = (placeholder: Placeholder): boolean =>
+  !window.dispatchEvent(new CustomEvent<InsertPlaceholderEventDetail>(INSERT_PLACEHOLDER_EVENT, { detail: placeholder, cancelable: true }));
 /** Panel → note tree: duplicate this note with the same dialog as the tree's menu. */
 export const DUPLICATE_NOTE_EVENT = "notebooks.note.duplicate";
 export type DuplicateNoteEventDetail = { noteId: string };

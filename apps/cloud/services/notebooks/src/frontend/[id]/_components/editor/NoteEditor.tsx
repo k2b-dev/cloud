@@ -49,14 +49,17 @@ import { notebookTableOptions } from "../../../../lib/table-options";
 import type { NoteHeadData } from "../../../../service/note-head";
 import { editor } from "../../../lib/editor";
 import { cloudLinkPasteExtension } from "../../../lib/editor/cloud-link-paste";
-import { editorNoteBlocks } from "../../../lib/editor/note-blocks";
+import { editorNoteBlocks, noteCells } from "../../../lib/editor/note-blocks";
 import { noteLinkPreview } from "../../../lib/editor/note-link-autocomplete";
 import { notebookListOptions, notebookUrlOptions } from "../../../lib/editor/notebook-options";
+import { placeholderCompletionSource } from "../../../lib/editor/placeholders/completion";
+import { insertPlaceholder } from "../../../lib/editor/placeholders/insert";
+import { browserContext } from "../../../lib/editor/placeholders/PlaceholderList";
+import { PlaceholderPanel } from "../../../lib/editor/placeholders/PlaceholderPanel";
 import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { type BlockPreviewResult, createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { openSectionsAt } from "../../../lib/editor/section-folding";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
-import { taggedCells } from "../../../lib/editor/tag-inline";
 import {
   consumeInitialTitleSelection,
   handleSoftNoteNavigationRequests,
@@ -85,6 +88,8 @@ import {
   EDITOR_INSERT_ATTACHMENT_EVENT,
   EDITOR_PDF_EVENT,
   type EditorPdfEventDetail,
+  INSERT_PLACEHOLDER_EVENT,
+  type InsertPlaceholderEventDetail,
   JUMP_TO_PARTICIPANT_EVENT,
   type JumpToParticipantEventDetail,
   NAMED_BLOCK_SCROLL_EVENT,
@@ -1022,6 +1027,9 @@ function EditorInstance(
           notebookName: props.notebookName,
           locale: locale(),
           openTablePicker: () => openTablePicker(),
+          placeholders: props.template
+            ? placeholderCompletionSource(locale(), () => browserContext(locale(), props.displayName))
+            : undefined,
         }),
   );
   addExtension(editor.markdownExtension());
@@ -1102,6 +1110,7 @@ function EditorInstance(
             loadedImage: takePicture,
             previews: blockPreviews.extension,
             settling,
+            template: props.template,
           }),
           noteLinkPreview(props.notebookId, locale()),
           editor.initialMarkdownDecorationRefreshExtension(),
@@ -1653,6 +1662,12 @@ function EditorInstance(
     if (!view || !detail || !deviceReady() || props.readOnly || syncEnded.ended()) return;
     insertAttachment(view, detail);
   };
+  const onInsertPlaceholder = (event: Event) => {
+    const view = editorView();
+    if (!view || !deviceReady() || props.readOnly || syncEnded.ended()) return;
+    event.preventDefault();
+    insertPlaceholder(view, (event as CustomEvent<InsertPlaceholderEventDetail>).detail, caretPlaced);
+  };
   const onAddTag = () => {
     const view = editorView();
     if (view && deviceReady() && !props.readOnly && !syncEnded.ended()) startTagAtEnd(view);
@@ -1867,6 +1882,8 @@ function EditorInstance(
     window.addEventListener(EDITOR_PDF_EVENT, onPdf);
     window.addEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
     window.addEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
+    window.addEventListener(INSERT_PLACEHOLDER_EVENT, onInsertPlaceholder);
+    onCleanup(() => window.removeEventListener(INSERT_PLACEHOLDER_EVENT, onInsertPlaceholder));
     window.addEventListener(TASK_TOGGLE_EVENT, onToggleTask);
     window.addEventListener(SHOW_FILE_EVENT, onShowFile);
 
@@ -2006,7 +2023,7 @@ function EditorInstance(
               withoutUndo: (change) => (undoManager ? withoutUndoStep(undoManager, change) : change()),
               structure: tableStructure,
               tabMovesFocus: () => !tabKeys.indents(),
-              renderCell: taggedCells(props.notebookId, locale, tablePresentation).renderCell,
+              renderCell: noteCells(props.notebookId, locale, tablePresentation, props.template).renderCell,
               settling,
               formulas: tablePresentation.formulas,
               onCellSelection: publishCellSelection,
@@ -2036,6 +2053,9 @@ function EditorInstance(
               inert={!deviceReady()}
               layout={layoutTick}
             />
+          </Show>
+          <Show when={props.template && richMode() && !props.readOnly}>
+            <PlaceholderPanel view={editorView} author={props.displayName} />
           </Show>
           {comments.margin(
             () => commentsHost,

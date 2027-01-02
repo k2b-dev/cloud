@@ -65,6 +65,7 @@ import { notebooksCapabilityPresentation } from "./capability-presentation";
 import { NoteComposeInputSchema } from "./commands";
 import { noteSignClass } from "./lib/note-appearance";
 import { noteContentHash, summarizeNoteEditBlocks } from "./lib/note-edit";
+import type { PlaceholderContext } from "./lib/placeholders";
 import { noteReaderView } from "./note-reader-view";
 import { capabilityPermissions, type NotebookMinimum, type NotebookPermissions } from "./permissions";
 import { RECENT_NOTES_LIMIT, recentNotesView } from "./recent-notes-view";
@@ -996,9 +997,14 @@ const noteMutationResult = async (result: MutationResult<Note>, notebook: Notebo
   });
 };
 
-/** `{{date}}` in the installation's zone, as notes made through capabilities title themselves, and the caller's name. */
-const pageTemplatePlaceholders = async (context: CapabilityExecutionContext) => ({
-  date: dates.formatDateKey(new Date(), await noteStore.defaultDateConfig()),
+/**
+ * What fills in a template for the caller: now, in their language, and their name. A capability is not told a person's
+ * time zone, so the installation's decides the day, as in the titles of notes made here.
+ */
+const placeholderContext = async (context: CapabilityExecutionContext): Promise<PlaceholderContext> => ({
+  now: new Date(),
+  timeZone: (await noteStore.defaultDateConfig()).timeZone ?? "UTC",
+  locale: context.locale,
   author:
     context.actor.kind === "user"
       ? context.actor.user.displayName || context.actor.user.uid
@@ -1011,7 +1017,7 @@ const usePageTemplate = async (
   templateId: string,
   permissions: NotebookPermissions,
   context: CapabilityExecutionContext,
-) => ({ notebookId, templateId, permissions, placeholders: await pageTemplatePlaceholders(context), locale: context.locale });
+) => ({ notebookId, templateId, permissions, placeholders: await placeholderContext(context), locale: context.locale });
 
 const pageTemplateResult = <T>(result: Result<T>, context: CapabilityExecutionContext): Result<T> =>
   result.ok || result.error.status !== 404 ? result : capabilityNotFound(capabilityMessages(context).pageTemplateNotFound);

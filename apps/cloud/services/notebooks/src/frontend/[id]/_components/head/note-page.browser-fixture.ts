@@ -9,6 +9,8 @@ import * as Y from "yjs";
 import { fontPreloadLinks } from "../../../../../../../../../scripts/fixtures/cloud-font-head";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
+import { fillPlaceholders } from "../../../../lib/fill-placeholders";
+import type { PageTemplateSummary } from "../../../../lib/page-templates";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type { Backlink } from "../../../../service/links";
 import type { NoteHeadData } from "../../../../service/note-head";
@@ -23,6 +25,8 @@ const { default: NotePageView } = await import("./NotePage.browser-fixture");
 const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
 
 export const NOW = "2026-11-20T12:00:00.000Z";
+/** Whom the server fills in a template for: 26 December 2026, 10:05 in Berlin. */
+export const FILL = { now: new Date("2026-12-26T09:05:00Z"), timeZone: "Europe/Berlin", locale: "en", author: "Mira Solberg" };
 export type NotePage = {
   text: string;
   head?: Partial<NoteHeadData>;
@@ -35,6 +39,8 @@ export type NotePage = {
   notes?: Backlink[];
   /** The files of the notebook; without them, those of `head`. */
   files?: NoteHeadData["attachments"];
+  /** The note is a template: where its new notes go. */
+  template?: { target: PageTemplateSummary["target"] };
 };
 
 /**
@@ -89,6 +95,27 @@ export const startNotePage = async () => {
   /** The answer with the next note waits for this. */
   let held: Promise<void> | null = null;
   const calls: string[] = [];
+  /** What the page asked to change, as it sent it. */
+  const sent: { call: string; body: unknown }[] = [];
+  const templateOf = (noteId: string): PageTemplateSummary | null =>
+    notes[noteId]?.template
+      ? {
+          id: noteId,
+          name: titleOf(noteId),
+          description: null,
+          icon: "ti ti-template",
+          builtIn: false,
+          updatedAt: NOW,
+          isNote: true,
+          target: notes[noteId].template.target,
+        }
+      : null;
+  const add = (noteId: string, page: NotePage) => {
+    const doc = new Y.Doc();
+    doc.getText("codemirror").insert(0, page.text);
+    notes[noteId] = page;
+    docs.set(noteId, doc);
+  };
   const open = new Set<Bun.ServerWebSocket<{ peer: string }>>();
   const state = (noteId: string) => Buffer.from(Y.encodeStateAsUpdate(docs.get(noteId)!)).toString("base64");
   const text = (noteId = "note01") => docs.get(noteId)!.getText("codemirror").toString();
@@ -141,7 +168,9 @@ export const startNotePage = async () => {
     const readOnly = as !== undefined;
     const canWrite = as !== "reader";
     const ctx = { ...notesContext(sampleNotes(), canWrite ? "write" : "read"), selectedNoteId: noteId };
+    const template = templateOf(noteId);
     ctx.notebook = { ...ctx.notebook, id: "book01" };
+    if (template) ctx.pageTemplates = [template];
     const head = headOf(noteId);
     const note: NoteView = {
       text: content,
@@ -149,6 +178,7 @@ export const startNotePage = async () => {
         locale,
         mode,
         editable: !readOnly,
+        template: !!template,
         head: noteHeadHtml(headState(head), { now: NOW, timeZone: ctx.dateConfig.timeZone ?? "UTC", locale }),
       }),
       head,
@@ -156,6 +186,7 @@ export const startNotePage = async () => {
       look: { icon: null, cover: null },
       images: [],
       details: null,
+      template,
       editor: {
         noteId,
         noteTitle: titleOf(noteId),
@@ -218,6 +249,7 @@ export const startNotePage = async () => {
         server.timeout(request, 0);
         await held;
         if (!notes[noteId]) return Response.json({ kind: "fallback", reason: "not-found" });
+        if (notes[noteId].template) return Response.json({ kind: "fallback", reason: "not-found" });
         if (notes[noteId].as) return Response.json({ kind: "fallback", reason: "readonly" });
         const contentMd = text(noteId);
         const detail = { ...detailOf(noteId), contentMd, head: headOf(noteId), look: { icon: null, cover: null } };
@@ -267,6 +299,28 @@ export const startNotePage = async () => {
             headers: { "content-type": "image/svg+xml" },
           },
         );
+      const write =
+        request.method === "GET" ? null : { call: `${request.method} ${url.pathname}`, body: await request.json().catch(() => null) };
+      if (write) sent.push(write);
+      if (write?.call === "POST /api/notebooks/book01/notes") {
+        const { templateId } = write.body as { templateId: string };
+        await held;
+        add("new001", { text: fillPlaceholders(text(templateId), FILL) ?? "" });
+        return Response.json({ id: "new001" });
+      }
+      const changed = /\/page-templates\/(\w+)$/.exec(url.pathname)?.[1];
+      if (changed && write && notes[changed]?.template) {
+        const { targetId } = write.body as { targetId: string | null };
+        notes[changed].template = { target: targetId ? { id: targetId, title: titleOf(targetId) } : null };
+        return Response.json(templateOf(changed));
+      }
+      if (url.pathname === "/api/notebooks/book01/titles") {
+        const wanted = (url.searchParams.get("q") ?? "").toLowerCase();
+        const data = Object.keys(notes)
+          .filter((id) => !notes[id]!.template && titleOf(id).toLowerCase().includes(wanted))
+          .map((id) => ({ id, title: titleOf(id) }));
+        return Response.json({ data, hasMore: false });
+      }
       if (url.pathname.startsWith("/api/")) return Response.json({ message: "Not found" }, { status: 404 });
       if (url.pathname !== `/app/notebooks/book01/notes/${noteId}` || !notes[noteId]) return new Response("Not found", { status: 404 });
       return new Response(markup(noteId), { headers: { "content-type": "text/html; charset=utf-8" } });
@@ -296,14 +350,10 @@ export const startNotePage = async () => {
   return {
     /** The next page load shows this note; returns its address. `others` are more notes of the notebook, by id. */
     serve: (page: NotePage, others: Record<string, NotePage> = {}): string => {
-      notes = { ...others, note01: page };
-      docs = new Map(
-        Object.entries(notes).map(([noteId, { text }]) => {
-          const doc = new Y.Doc();
-          doc.getText("codemirror").insert(0, text);
-          return [noteId, doc];
-        }),
-      );
+      notes = {};
+      docs = new Map();
+      for (const [noteId, note] of Object.entries({ ...others, note01: page })) add(noteId, note);
+      sent.length = 0;
       held = null;
       calls.length = 0;
       return `http://127.0.0.1:${server.port}/app/notebooks/book01/notes/note01`;
@@ -323,6 +373,7 @@ export const startNotePage = async () => {
     text,
     write,
     calls,
+    sent,
     stop: () => server.stop(true),
   };
 };

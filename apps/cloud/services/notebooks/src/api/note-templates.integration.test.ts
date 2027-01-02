@@ -247,7 +247,7 @@ suite("templates that are notes", () => {
       notebookId: notebook.id,
       templateId: template.id,
       permissions: testPermissions(users.writer),
-      placeholders: { date: "2026-12-26", author: "A" },
+      placeholders: { now: new Date("2026-12-26T09:05:00Z"), timeZone: "UTC", locale: "en", author: "A" },
       creatorId: users.writer,
     });
     if (!prepared.ok) throw new Error(prepared.error.message);

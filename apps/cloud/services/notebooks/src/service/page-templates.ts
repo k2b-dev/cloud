@@ -4,6 +4,7 @@ import { isUniqueViolation, toPgTextArray } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import { publishNoteCreated } from "../app-events";
+import { fillPlaceholders } from "../lib/fill-placeholders";
 import { coverOf, type NoteLook, parseNoteIcon } from "../lib/note-appearance";
 import { deriveNoteTitle, withNoteTitle } from "../lib/note-title";
 import {
@@ -11,11 +12,9 @@ import {
   normalizePageTemplateName,
   PAGE_TEMPLATE_LIMIT,
   PAGE_TEMPLATE_MAX_LENGTH,
-  type PageTemplatePlaceholders,
   type PageTemplateSummary,
-  renderedPageTemplateLength,
-  renderPageTemplate,
 } from "../lib/page-templates";
+import type { PlaceholderContext } from "../lib/placeholders";
 import type { NotebookPermissions } from "../permissions";
 import { builtInPageTemplates, findBuiltInPageTemplate, localizedBuiltInPageTemplate } from "../templates/pages";
 import * as activity from "./activity";
@@ -199,7 +198,7 @@ type UseTemplate = {
   notebookId: string;
   templateId: string;
   permissions: NotebookPermissions;
-  placeholders: PageTemplatePlaceholders;
+  placeholders: PlaceholderContext;
   locale?: string;
 };
 
@@ -209,9 +208,9 @@ const fill = async (params: UseTemplate): Promise<Result<Source & { notebookId: 
   const source = await readSource(allowed.data, params.templateId, params.locale);
   if (!source) return notFound(params.locale);
   // Filled-in placeholders may grow the text; the page it becomes keeps the page limit.
-  if (renderedPageTemplateLength(source.contentMd, params.placeholders) > PAGE_TEMPLATE_MAX_LENGTH)
-    return fail(err.badInput(messages(params.locale).pageTemplateTooLarge));
-  return ok({ ...source, notebookId: allowed.data, contentMd: renderPageTemplate(source.contentMd, params.placeholders) });
+  const contentMd = fillPlaceholders(source.contentMd, params.placeholders, PAGE_TEMPLATE_MAX_LENGTH);
+  if (contentMd === null) return fail(err.badInput(messages(params.locale).pageTemplateTooLarge));
+  return ok({ ...source, notebookId: allowed.data, contentMd });
 };
 
 /**

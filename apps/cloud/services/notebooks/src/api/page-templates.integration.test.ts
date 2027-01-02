@@ -125,10 +125,10 @@ suite("Notebooks page templates", () => {
       expect(created.status).toBe(200);
       const note = (await created.json()) as { id: string; title: string };
       const content = (await notebooksService.note.getWithContentByShortId({ shortId: note.id }))?.contentMd ?? "";
-      expect(content).toMatch(/^# Weekly \d{4}-\d{2}-\d{2}\n/);
+      expect(content).toMatch(/^# Weekly [A-Z][a-z]{2} \d{1,2}, \d{4}\n/);
       expect(content).toContain("- **By:** Wanda Writer\n");
       expect(content).toContain("- {{ unknown }}\n");
-      expect(note.title).toMatch(/^Weekly \d{4}-\d{2}-\d{2}$/);
+      expect(note.title).toMatch(/^Weekly [A-Z][a-z]{2} \d{1,2}, \d{4}$/);
       expect(
         (await asWriter(`/${notebook.shortId}/notes`, { method: "POST", body: { templateId: own.id, contentMd: "# Both" } })).status,
       ).toBe(400);
@@ -194,7 +194,11 @@ suite("Notebooks page templates", () => {
       expect(await notebooksService.note.getByShortId({ shortId: note.id })).not.toBeNull();
 
       // The service enforces the rule for every caller, not only these routes.
-      const direct = { notebookId: notebook.id, templateId: "meeting-notes", placeholders: { date: "2026-01-02", author: "A" } };
+      const direct = {
+        notebookId: notebook.id,
+        templateId: "meeting-notes",
+        placeholders: { now: new Date("2026-12-26T09:05:00Z"), timeZone: "UTC", locale: "en", author: "A" },
+      };
       expect(await notebooksService.pageTemplate.draft({ ...direct, permissions: testPermissions(reader) })).toMatchObject({
         ok: false,
         error: { code: "FORBIDDEN" },

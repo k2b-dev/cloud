@@ -48,7 +48,7 @@ import {
 } from "@k2b/cloud/services/pdf";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { toBase64 } from "@k2b/cloud/shared-text";
-import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
+import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { isIconName } from "@k2b/ui/icon-names";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -64,6 +64,7 @@ import { NOTE_PATH_MAX_LENGTH, NOTE_PATH_MAX_SEGMENTS } from "@/lib/note-path";
 import { NOTES_PAGE_MAX, NOTES_PER_PAGE, NOTES_SEARCH_MAX } from "@/lib/notes-list";
 import { PAGE_TEMPLATE_LIMIT, PAGE_TEMPLATE_NAME_MAX_LENGTH } from "@/lib/page-templates";
 import { encodeNotePdfOmissions, NOTE_PDF_OMISSIONS_HEADER, NOTE_PDF_OMISSIONS_HEADER_MAX_BYTES } from "@/lib/pdf-omissions";
+import type { PlaceholderContext } from "@/lib/placeholders";
 import { PRESENTATION_MODES } from "@/lib/presentation-mode";
 import { QUERY_MAX_BLOCKS } from "@/lib/query-blocks";
 import { SIDEBAR_MAX_LEVELS, SIDEBAR_MAX_WINDOW, SIDEBAR_PAGE_SIZE, type SidebarNote } from "@/lib/sidebar-tree";
@@ -429,7 +430,7 @@ const UpdatePageTemplateSchema = z
 
 const PageTemplateDraftSchema = z.object({
   name: z.string(),
-  contentMd: z.string().describe("The template's Markdown with {{date}} and {{author}} filled in for the caller"),
+  contentMd: z.string().describe("The template's Markdown with its placeholders filled in for the caller"),
   look: z.object(NOTE_LOOK_FIELDS).describe("The template's symbol and cover, for a blank note that becomes its text"),
   target: PageTemplateSchema.shape.target,
 });
@@ -996,12 +997,14 @@ const getNotebookActivityActor = (c: Context<AuthContext>) => {
     : ({ kind: "service_account", id: actor.serviceAccount.id } as const);
 };
 
-/** `{{date}}` and `{{author}}` for the caller: their day in their time zone, and their name. */
-const pageTemplatePlaceholders = (c: Context<AuthContext>) => {
+/** What fills in a template for the caller: now, in their time zone and language, and their name. */
+const placeholderContext = (c: Context<AuthContext>): PlaceholderContext => {
   const actor = c.get("actor");
   const person = getUserBackedActor(c);
   return {
-    date: dates.formatDateKey(new Date(), getDateConfig(c)),
+    now: new Date(),
+    timeZone: getTimeZone(c),
+    locale: getLocale(c),
     author: person ? person.displayName || person.uid : actor.kind === "service_account" ? actor.serviceAccount.name : "",
   };
 };
@@ -2444,7 +2447,7 @@ const app = new Hono<AuthContext>()
       tags: ["Notebooks:Page templates"],
       summary: "Fill in a page template",
       description:
-        "The template's Markdown with {{date}} (YYYY-MM-DD in the caller's time zone) and {{author}} filled in, as a new page from it would start. Needs write access.",
+        "The template's Markdown with its placeholders ({{date}}, {{date+14}}, {{date-7}}, {{time}}, {{week}}, {{month}}, {{year}} and {{author}}) filled in, in the caller's language and time zone, as a new page from it would start. Needs write access.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(PageTemplateDraftSchema, "Filled-in template"),
@@ -2462,7 +2465,7 @@ const app = new Hono<AuthContext>()
           notebookId: notebook!.id,
           templateId: c.req.valid("param").templateId,
           permissions: c.get("notebookPermissions"),
-          placeholders: pageTemplatePlaceholders(c),
+          placeholders: placeholderContext(c),
           locale: getLocale(c),
         }),
       );
@@ -2500,7 +2503,7 @@ const app = new Hono<AuthContext>()
           notebookId,
           templateId: data.templateId,
           permissions: c.get("notebookPermissions"),
-          placeholders: pageTemplatePlaceholders(c),
+          placeholders: placeholderContext(c),
           creatorId: user?.id ?? null,
           locale: getLocale(c),
         });

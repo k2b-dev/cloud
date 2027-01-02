@@ -74,7 +74,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     pressable:
       "a[href], button, summary, input[type=checkbox], [role=button], .k2b-reference, .cm-link-icon, .cm-link-label[title], .cm-image-widget",
     passages: ".cm-annotation",
-    writes: "input[type=checkbox], .cm-tag-remove, .cm-tag-add, .k2b-ste-table-add button",
+    writes: "input[type=checkbox], .cm-tag-remove, .cm-tag-add, .nb-placeholder, .k2b-ste-table-add button",
     pressOf: (row, place, element) => {
       const kind = [...input.pressable.split(", "), input.passages].find((kind) => element.matches(kind)) ?? "";
       const name = nameOf(element);
@@ -645,7 +645,7 @@ export const followEarlyPresses = (options: {
         alone: !!inside && equals.length === 1,
         nth: equals.indexOf(element),
         order: [...row.querySelectorAll("*")].indexOf(element),
-        opens: element.matches(".cm-tag-add"),
+        opens: element.matches(".cm-tag-add, .nb-placeholder"),
         addsRow: element.matches(".k2b-ste-addRow"),
       });
     });

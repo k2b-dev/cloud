@@ -25,7 +25,8 @@ const decodeEntity = (entity: string): string => {
 /** One line of Markdown without its marks. */
 export const toPlainText = (value: string): string => {
   let text = value.trim();
-  text = text.replace(/^\s{0,3}(?:>\s*|[-+*]\s+|\d+[.)]\s+)/, "");
+  // Markdown lets only a space or tab follow a list's mark; behind any other blank "26." is the day of a date.
+  text = text.replace(/^\s{0,3}(?:>\s*|[-+*]\s+|\d+[.)][ \t]+)/, "");
   text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
   text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
   text = text.replace(/<[^>]+>/g, "");

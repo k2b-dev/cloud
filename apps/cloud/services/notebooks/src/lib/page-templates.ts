@@ -29,29 +29,6 @@ export type PageTemplateSummary = {
   target: { id: string; title: string } | null;
 };
 
-export type PageTemplatePlaceholders = {
-  /** The day the page is made, as `YYYY-MM-DD` in the person's time zone, like `{{date}}` in a notebook's title template. */
-  date: string;
-  /** Who makes the page; empty when nobody is known. */
-  author: string;
-};
-
-/** The placeholders a template may hold; any other `{{…}}` stays as typed. */
-export const PAGE_TEMPLATE_PLACEHOLDERS = ["date", "author"] as const;
-
-const PLACEHOLDER = /\{\{\s*(date|author)\s*\}\}/g;
-
-/** How long the filled-in template gets, counted without building it, so a size check costs no memory. */
-export const renderedPageTemplateLength = (content: string, values: PageTemplatePlaceholders): number => {
-  let length = content.length;
-  for (const match of content.matchAll(PLACEHOLDER)) length += values[match[1] as keyof PageTemplatePlaceholders].length - match[0].length;
-  return length;
-};
-
-/** The template's Markdown with `{{date}}` and `{{author}}` filled in. */
-export const renderPageTemplate = (content: string, values: PageTemplatePlaceholders): string =>
-  content.replace(PLACEHOLDER, (_, key: keyof PageTemplatePlaceholders) => values[key]);
-
 /** A level-1 ATX heading, also an empty one: at most three spaces before `#`; four make it indented code. */
 const TITLE_LINE = /^ {0,3}#(?:[ \t]|$)/;
 

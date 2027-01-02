@@ -106,8 +106,28 @@ normal note or deletes it for good, with its files.
 Templates do not appear in the tree, lists, search, queries, the graph, or Book.
 Everyone with Edit access can open, use, rename, and delete them, also under
 **Settings → Notebook → Templates**. Others only see their names. A notebook has
-up to 100 own templates, alongside built-in ones. `{{date}}` and `{{author}}`
-fill in when the new note is made.
+up to 100 own templates, alongside built-in ones.
+
+#### Let a template fill in the date or a name
+
+A template can hold placeholders in its title, text, and tables. They are filled
+in when a note is made, in your language and time zone. Choose **Placeholders**
+in the strip, or type `{{` where you write and pick one:
+
+| Placeholder | In the new note |
+| --- | --- |
+| **Date**, `{{date}}` | Dec 26, 2026 |
+| **Date + 14 days**, `{{date+14}}` or `{{date-7}}` | Jan 9, 2027 |
+| **Time**, `{{time}}` | 10:05 |
+| **Week**, `{{week}}` | Week 52 |
+| **Month**, `{{month}}` | December |
+| **Year**, `{{year}}` | 2026 |
+| **Author**, `{{author}}` | your name |
+
+In the template a placeholder shows as a label. Click it to choose another, to
+change the number of days, or to remove it. A placeholder in code stays as it is
+typed, and so does a name that is not in the list. In a data block the date
+reads 2026-12-26.
 
 ## Choose a reading or writing view
 

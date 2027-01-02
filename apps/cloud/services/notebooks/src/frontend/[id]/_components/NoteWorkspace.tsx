@@ -7,6 +7,7 @@ import { isServer } from "solid-js/web";
 import type { NoteLook } from "../../../lib/note-appearance";
 import type { PageTemplateSummary } from "../../../lib/page-templates";
 import type { NoteHeadData } from "../../../service/note-head";
+import { PlaceholderButton } from "../../lib/editor/placeholders/PlaceholderButton";
 import { notebookWorkspaceMessages } from "../messages";
 import { ACTIVE_HEADING_EVENT, type ActiveHeadingEventDetail, DETAIL_PANEL_STATE_EVENT, NOTE_SOFT_NAVIGATED_EVENT } from "./detail/events";
 import NoteDetails, { type NoteDetailsProps } from "./detail/NoteDetails";
@@ -233,7 +234,9 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                             notebookId={props.ctx.notebook.id}
                             template={sidebar.pageTemplates().find((known) => known.id === template().id) ?? template()}
                             onDeleted={() => swapPage(`/app/notebooks/${props.ctx.notebook.id}`)}
-                          />
+                          >
+                            <PlaceholderButton author={view().editor.displayName} />
+                          </TemplateStrip>
                         )}
                       </Show>
                       <Show when={!isServer && Editor()}>

@@ -39,6 +39,7 @@ const slashActions = (ctx: SlashCommandContext): SlashAction[] => {
  *   4. table formulas     — `=NAME` in a cell; table columns inside a formula call's parentheses
  *   5. attachments        — `![[`, before note links, whose `[[` it contains
  *   6. note links, tags   — `[[` and `#<word>` (notebook-wide, async)
+ *   7. placeholders       — `{{`, in a template only
  */
 export const slashCommandsExtension = (ctx: SlashCommandContext): Extension => [
   slashMenu({
@@ -51,6 +52,7 @@ export const slashCommandsExtension = (ctx: SlashCommandContext): Extension => [
       { name: "attachment", source: buildAttachmentCompletionSource(ctx.notebookId) },
       { name: "note-link", source: buildNoteLinkCompletionSource(ctx.notebookId, ctx.locale) },
       { name: "tag", source: buildTagCompletionSource(ctx.notebookId) },
+      ...(ctx.placeholders ? [{ name: "placeholder", source: ctx.placeholders }] : []),
     ],
   }),
   noteLinkSuggestionsAfterDelete,
