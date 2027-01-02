@@ -754,7 +754,12 @@ for (const width of [1440, 390]) {
       await comments.waitFor({ state: "visible" });
       expect(await comments.locator(".ti-message-circle").count()).toBe(1);
       expect((await comments.textContent())?.trim()).toBe("2");
-      expect(await comments.getAttribute("title")).toBe("2 offene Kommentare");
+      // a screen reader hears the words, and a pointer reads them in the page's tip (a touch opens none)
+      expect(await comments.getAttribute("aria-label")).toBe("2 offene Kommentare");
+      if (width === 1440) {
+        await comments.hover();
+        await page.locator(".k2-tip", { hasText: "2 offene Kommentare" }).waitFor();
+      }
       expect(await comments.getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=readonly&annotation=first");
     } finally {
       await close(page);
