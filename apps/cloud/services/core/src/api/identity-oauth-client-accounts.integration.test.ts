@@ -63,8 +63,11 @@ const ACCOUNTS: { name: string; add: () => Promise<string>; token: ({ service_ac
   {
     name: "of an object, taken over by its app",
     add: async () => {
-      const id = await older("resource_bound", MAILBOX);
-      await sql`UPDATE auth.service_accounts SET taken_over_at = now() WHERE id = ${id}::uuid`;
+      // The app names its object with another type and ID than before.
+      const id = await older("resource_bound", { ...MAILBOX, resource_type: "old_mailbox", resource_id: crypto.randomUUID() });
+      await sql`UPDATE auth.service_accounts SET resource_type = ${MAILBOX.resource_type}, resource_id = ${MAILBOX.resource_id},
+          owned_by_type = ${`${MAILBOX.app_id}.${MAILBOX.resource_type}`}, owned_by_id = ${MAILBOX.resource_id}, taken_over_at = now()
+        WHERE id = ${id}::uuid`;
       return id;
     },
     token: { service_account_kind: "resource_bound", ...MAILBOX },

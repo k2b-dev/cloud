@@ -195,7 +195,8 @@ removal from Core's perspective.
 
 Core's administrator-only `DELETE /api/admin/apps/:appId/listing` keeps keys,
 tokens, grants, and subscriptions. A program with all rights of an administrator can use
-it if its sign-in may write; an account with rights of its own gets HTTP 403. It rejects a live app or a rejected registry
+it. An OAuth sign-in needs `read` and `write`, or `admin`; an API key with scopes needs `write` or
+`admin`. An account with rights of its own gets HTTP 403. The route rejects a live app or a rejected registry
 entry at `apps/<appId>` with HTTP 409 and `app_running`. Rejected entries for
 other apps do not block removal. It hides the listing only after every reporting provider
 succeeds. An unavailable provider or failed forget returns HTTP 503 with
