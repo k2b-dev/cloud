@@ -274,10 +274,10 @@ for (const [who, page, state, expected] of [
     "a writer",
     note,
     null,
-    ["Add favorite", "Copy link", "Edit with AI", ...KEEPS.slice(2), "Duplicate", "Save as template…", "Formatted", "Markdown", "Delete"],
+    ["Add favorite", "Copy link", "Edit with AI", ...KEEPS.slice(2), "Duplicate", "Save as template", "Formatted", "Markdown", "Delete"],
   ],
-  ["a writer of a note that is only shown", { ...note, as: "viewer" }, null, [...KEEPS, "Duplicate", "Save as template…", "Delete"]],
-  ["a writer of a locked note", { ...note, lockedAt: NOW }, "Locked", [...KEEPS, "Duplicate", "Save as template…", "Delete"]],
+  ["a writer of a note that is only shown", { ...note, as: "viewer" }, null, [...KEEPS, "Duplicate", "Save as template", "Delete"]],
+  ["a writer of a locked note", { ...note, lockedAt: NOW }, "Locked", [...KEEPS, "Duplicate", "Save as template", "Delete"]],
   ["a reader", { ...note, as: "reader" }, "Read only", READS],
 ] satisfies [string, NotePage, string | null, string[]][])
   test(`"⋯" for ${who} holds what this person can do with the note`, async () => {
