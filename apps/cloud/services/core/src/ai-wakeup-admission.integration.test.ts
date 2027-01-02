@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import * as publicAi from "@k2b/cloud/ai";
-import { aiConversations, aiWakeups } from "@k2b/cloud/ai";
+import { aiConversations, aiWakeups, createAiProvider } from "@k2b/cloud/ai";
 import { type AiChatTurnAdmission, enqueueAutomationChatMessage, type QueuedChatSubmission } from "@k2b/cloud/ai/runtime";
 import { accounts, coreSettings } from "@k2b/cloud/services";
 import { giveChatTo } from "../../../../../scripts/fixtures/agents";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
-import { aiModelFixture, aiSettingsFixture } from "../../../../../scripts/fixtures/code-platform";
+import { AiTurnExecutor, aiModelFixture, aiSettingsFixture } from "../../../../../scripts/fixtures/code-platform";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { admitCodeChatTurn } from "./ai-chat-budget";
 import { validateQueuedChatStart } from "./ai-chat-queue";
@@ -163,6 +163,87 @@ suiteFor(
       await sql`UPDATE auth.users SET status='active',account_expires=NULL WHERE id=${owner}::uuid`;
     }
   });
+
+  // The worker asks at many places whether a person may use the chat. For an alarm, Core has to be the first one: it keeps the
+  // alarm, so its owner can catch it up once they have the chat again.
+  test.each(["keeps the chat", "lost the chat", "is locked", "is expired"] as const)(
+    "the worker asks Core first for an alarm whose owner %s",
+    async (state) => {
+      const f = await fixture();
+      // From here on the worker runs as in production, with the real clock and the real settings.
+      setSystemTime();
+      globalSettings.mockRestore();
+      let requests = 0;
+      const model = Bun.serve({
+        port: 0,
+        fetch: () => {
+          requests++;
+          const chunks = [
+            { choices: [{ delta: { role: "assistant", content: "Good morning." } }] },
+            { choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 } },
+          ];
+          return new Response([...chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`), "data: [DONE]\n\n"].join(""), {
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        },
+      });
+      try {
+        await sql`INSERT INTO ai.model_access_resources (model_id) VALUES (${profile.modelId}) ON CONFLICT DO NOTHING`;
+        await sql`WITH entry AS (INSERT INTO auth.access (authenticated_only, permission) VALUES (true, 'read') RETURNING id)
+          INSERT INTO ai.model_access (model_id, access_id) SELECT ${profile.modelId}, id FROM entry`;
+        await sql`UPDATE ai.turns SET status='queued',lease_owner=NULL,lease_expires_at=NULL WHERE id=${f.worker.turnId}::uuid`;
+        if (state === "lost the chat") await giveChatTo(f.chat.id, other);
+        if (state === "is locked") await sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`;
+        if (state === "is expired") await sql`UPDATE auth.users SET account_expires='2020-01-01T00:00:00Z' WHERE id=${owner}::uuid`;
+        const target = { conversationId: f.chat.id, turnId: f.worker.turnId };
+        const claim = await aiConversations.claimTurn({
+          ...target,
+          leaseOwner,
+          leaseMs: 30_000,
+          from: "queue",
+          maxAttempts: 5,
+          runBudgetMs: 60_000,
+        });
+        if (!claim) throw new Error("The alarm has no turn to run");
+        const answering = { ...profile, provider: "openai-compatible" as const, baseURL: `http://127.0.0.1:${model.port}/v1` };
+        await new AiTurnExecutor({
+          leaseOwner,
+          heartbeatMs: 5_000,
+          enqueueContinuation: async () => {},
+          beforeChatTurn: admitCodeChatTurn,
+          validateTurn: async () => ({
+            settings: aiSettingsFixture({ profiles: [answering] }),
+            resolved: { model: { id: profile.id }, profile: answering, provider: createAiProvider(answering, "test") },
+          }),
+        }).run({ ...target, claim, signal: new AbortController().signal });
+        const [alarm] = await sql<{ status: string; missed_reason: string | null }[]>`
+          SELECT status, missed_reason FROM ai.wakeups WHERE id = ${f.alarm.id}::uuid`;
+        const reasons = await sql<{ code: string }[]>`
+          SELECT meta#>>'{turnError,code}' AS code FROM ai.messages WHERE conversation_id = ${f.chat.id}::uuid AND meta ? 'turnError'`;
+        const missed = await sql`
+          SELECT 1 FROM ai.messages WHERE conversation_id = ${f.chat.id}::uuid AND meta#>>'{wakeupEvent,kind}' = 'missed'`;
+        const keeps = state === "keeps the chat";
+        expect({
+          turn: (await aiConversations.getTurn(target))?.status,
+          reasons: reasons.map(({ code }) => code),
+          asksTheModel: requests > 0,
+          alarm,
+          missed: missed.length,
+        }).toEqual({
+          turn: keeps ? "completed" : "failed",
+          reasons: keeps ? [] : ["not_allowed"],
+          asksTheModel: keeps,
+          alarm: keeps ? { status: "done", missed_reason: null } : { status: "missed", missed_reason: "access" },
+          missed: keeps ? 0 : 1,
+        });
+      } finally {
+        model.stop(true);
+        await sql`UPDATE auth.users SET status='active',account_expires=NULL WHERE id=${owner}::uuid`;
+        await sql`DELETE FROM ai.conversations WHERE id=${f.chat.id}::uuid`;
+        await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM ai.model_access WHERE model_id=${profile.modelId})`;
+      }
+    },
+  );
 
   test("a worker budget refusal marks the occurrence missed and exposes host_budget_limit", async () => {
     const f = await fixture();

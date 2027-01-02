@@ -2288,6 +2288,7 @@ describe("Send now tool-start races", () => {
         toolName: "code_test",
         signal: controller.signal,
         interruption,
+        assertMayGoOn: async () => {},
       });
       interruption.request();
       const run = startLoop(tool);
@@ -2327,52 +2328,67 @@ describe("Send now tool-start races", () => {
       }
     },
   );
-  test("withdrawal during the audit wait resumes the same call without execution_failed", async () => {
-    const controller = new AbortController();
-    const interruption = new AiTurnInterruption(() => controller.abort());
-    const entered = Promise.withResolvers<void>();
-    const audited = Promise.withResolvers<boolean>();
-    const held = Promise.withResolvers<void>();
-    let executions = 0;
-    const audit = spyOn(aiToolAudit, "noteToolStarted").mockImplementation(() => {
-      entered.resolve();
-      return audited.promise;
-    });
-    const waitForDecision = interruption.waitForDecision.bind(interruption);
-    const wait = spyOn(interruption, "waitForDecision").mockImplementation((signal) => {
-      if (interruption.draining) held.resolve();
-      return waitForDecision(signal);
-    });
-    const tool = __aiExecutorTest.guardToolStart(
-      defineTool({ name: "effect", description: "Effect", inputSchema: z.object({}), timeoutMs: false }).server(async () => {
-        executions++;
-        return { done: true };
-      }),
-      { conversationId: "chat", turnId: "turn", toolName: "effect", signal: controller.signal, interruption },
-    );
-    const run = startLoop(tool);
-    try {
-      await entered.promise;
-      interruption.request();
-      // The database has already withdrawn the request: its audit succeeds.
-      // Local withdrawal arrives only after the audit has returned.
-      audited.resolve(true);
-      await Promise.race([held.promise, run.finished]);
-      interruption.withdraw();
-      const results = await run.finished;
-      expect(results).toHaveLength(1);
-      expect(results[0]).toMatchObject({ result: { done: true } });
-      expect(results[0]?.isError).not.toBe(true);
-      expect(executions).toBe(1);
-      expect(audit).toHaveBeenCalledTimes(1);
-    } finally {
-      interruption.withdraw();
-      audited.resolve(true);
-      await run.finished;
-      wait.mockRestore();
-      audit.mockRestore();
-    }
-  });
+  test.each(["question for access", "audit"] as const)(
+    "withdrawal while the %s waits resumes the same call without execution_failed",
+    async (waits) => {
+      const controller = new AbortController();
+      const interruption = new AiTurnInterruption(() => controller.abort());
+      const entered = Promise.withResolvers<void>();
+      const answered = Promise.withResolvers<void>();
+      const pause = async (at: typeof waits) => {
+        if (at !== waits) return;
+        entered.resolve();
+        await answered.promise;
+      };
+      const held = Promise.withResolvers<void>();
+      let executions = 0;
+      const audit = spyOn(aiToolAudit, "noteToolStarted").mockImplementation(async () => {
+        await pause("audit");
+        return true;
+      });
+      const waitForDecision = interruption.waitForDecision.bind(interruption);
+      const wait = spyOn(interruption, "waitForDecision").mockImplementation((signal) => {
+        if (interruption.draining) held.resolve();
+        return waitForDecision(signal);
+      });
+      const tool = __aiExecutorTest.guardToolStart(
+        defineTool({ name: "effect", description: "Effect", inputSchema: z.object({}), timeoutMs: false }).server(async () => {
+          executions++;
+          return { done: true };
+        }),
+        {
+          conversationId: "chat",
+          turnId: "turn",
+          toolName: "effect",
+          signal: controller.signal,
+          interruption,
+          assertMayGoOn: () => pause("question for access"),
+        },
+      );
+      const run = startLoop(tool);
+      try {
+        await entered.promise;
+        interruption.request();
+        // The database has already withdrawn the request: its audit succeeds.
+        // Local withdrawal arrives only after the audit has returned.
+        answered.resolve();
+        await Promise.race([held.promise, run.finished]);
+        interruption.withdraw();
+        const results = await run.finished;
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({ result: { done: true } });
+        expect(results[0]?.isError).not.toBe(true);
+        expect(executions).toBe(1);
+        expect(audit).toHaveBeenCalledTimes(1);
+      } finally {
+        interruption.withdraw();
+        answered.resolve();
+        await run.finished;
+        wait.mockRestore();
+        audit.mockRestore();
+      }
+    },
+  );
 
   test.each(["initial barrier", "audit retry", "audit wait", "final barrier"] as const)(
     "a tool timeout at %s cannot start the body after withdrawal",
@@ -2397,7 +2413,14 @@ describe("Send now tool-start races", () => {
           executions++;
           return { done: true };
         }),
-        { conversationId: "chat", turnId: "turn", toolName: "effect", signal: controller.signal, interruption },
+        {
+          conversationId: "chat",
+          turnId: "turn",
+          toolName: "effect",
+          signal: controller.signal,
+          interruption,
+          assertMayGoOn: async () => {},
+        },
       );
       const run = startLoop({
         ...guarded,

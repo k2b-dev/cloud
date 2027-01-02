@@ -33,6 +33,13 @@ export const chatsOfAskerSql = (
     ? storedPersonChatAccessSql(asker.storedPersonId, { atLeast, alias })
     : chatAccessSql(asker, { atLeast, alias }).condition;
 
+/** Whether the asker may read this chat now. For work that asks again and again and needs nothing else of the chat. */
+export const mayReadChat = async ({ conversationId, asker }: AiChatAskerInput & { conversationId: string }): Promise<boolean> => {
+  const [chat] = await sql`SELECT 1 FROM ai.conversations chat WHERE chat.id = ${conversationId}::uuid
+    AND ${chatsOfAskerSql(asker, { atLeast: "read", alias: "chat" })}`;
+  return chat !== undefined;
+};
+
 /**
  * What the lists of the Assistant show until it has pages for every agent: the threads of the person's default agent. Its
  * main chat is not among them, and neither is a chat of a team. Who may read a chat still decides the one rule.

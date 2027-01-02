@@ -11,6 +11,7 @@ import { prepareAgents } from "./agents/agents.test-fixture";
 import { addChat, inBrowser } from "./agents/chat-access.test-fixture";
 import { aiChatMessages } from "./chat/messages";
 import { aiTurnErrorText } from "./chat/turn-error";
+import * as chatAsker from "./chat-asker";
 import { AiTurnExecutor } from "./executor";
 import { drainQueuedMessages } from "./message-queue";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
@@ -329,25 +330,93 @@ suiteFor(
         await send(chat, "How wide is the stand?");
         answers = [calls("load", "load_tools", { names: ["measure_stand"] }), calls("measure", "measure_stand", {})];
         const ended = await answer(chat, "queue", [measure]);
+        // A tool that runs already is finished. One that the model only asked for does not start.
+        const starts = !loses || moment === "the tool runs";
         expect({ loses, ended, measured, requests }).toEqual({
           loses,
           ended: loses ? refused("a new message") : { status: "completed", error: null },
-          measured: 1,
+          measured: starts ? 1 : 0,
           requests: loses ? 2 : 3,
         });
         // What was written until then stays for everybody else.
         const messages = JSON.stringify(await aiConversations.listMessages({ conversationId: chat.id }));
         expect(messages).toContain("How wide is the stand?");
-        expect(messages).toContain("Five metres");
+        expect(messages.includes("Five metres")).toBe(starts);
+        expect(messages.includes("This answer may not go on.")).toBe(!starts);
         expect(messages.includes("With pleasure.")).toBe(!loses);
       }
     });
 
-  test("the chat goes on for the others: the next answer is theirs", async () => {
+  test("a tool of an answer that may not go on opens no card", async () => {
+    for (const loses of [false, true]) {
+      const chat = await openChat("team");
+      requests = 0;
+      const book = defineAiTool({
+        name: "book_stand",
+        description: "Books the stand",
+        inputSchema: z.strictObject({}),
+        outputSchema: z.strictObject({ booked: z.boolean() }),
+        approval: "never",
+      }).server(async (_, context) => ({ booked: await context.requestApproval("Book the stand?") }));
+      meanwhile = async () => {
+        if (loses && requests === 2) await annaLoses(chat);
+      };
+      await send(chat, "Book the stand.");
+      answers = [calls("load", "load_tools", { names: ["book_stand"] }), calls("book", "book_stand", {})];
+      const ended = await answer(chat, "queue", [book]);
+      const cards = await sql`SELECT action.id FROM ai.pending_actions action JOIN ai.turns turn ON turn.id = action.turn_id
+        WHERE turn.conversation_id = ${chat.id}::uuid`;
+      expect({ loses, ended, cards: cards.length, requests }).toEqual({
+        loses,
+        ended: loses ? refused("a new message") : { status: "waiting_for_action", error: null },
+        cards: loses ? 0 : 1,
+        requests: 2,
+      });
+    }
+  });
+
+  test("an answer fails, and is not refused, when Cloud cannot find out whether its person has the chat", async () => {
+    // The question when the answer begins, the one before the model works, and the one before its tool.
+    for (const unanswered of [1, 2, 3]) {
+      const chat = await openChat("team");
+      await send(chat, "Where is the stand?");
+      answers = [calls("load", "load_tools", { names: ["survey"] })];
+      const mayRead = chatAsker.mayReadChat;
+      let questions = 0;
+      const question = spyOn(chatAsker, "mayReadChat").mockImplementation(async (input) => {
+        if (++questions >= unanswered) throw new Error("Connection closed");
+        return mayRead(input);
+      });
+      try {
+        const ended = await answer(chat);
+        expect({ unanswered, ended, asked: questions >= unanswered }).toEqual({
+          unanswered,
+          ended: { status: "failed", error: aiTurnErrorText({ code: "failed" }, "en") },
+          asked: true,
+        });
+      } finally {
+        question.mockRestore();
+      }
+    }
+  });
+
+  test("another answer runs for the person who asks for it, also to a message of somebody who lost the chat", async () => {
+    const chat = await openChat("team");
+    await talked(chat);
+    await annaLoses(chat);
+    const [first] = await aiConversations.listMessages({ conversationId: chat.id });
+    await request(as("ben"), chat, "POST", `/messages/${first!.shortId}/retry`, {});
+    expect(await answer(chat)).toEqual({ status: "completed", error: null });
+  });
+
+  test("the chat goes on for the others: a message that waits and the next one get their answers", async () => {
     const chat = await openChat("team");
     await send(chat, "Where is the stand?");
+    await send(chat, "Who is there today?", { by: as("ben"), queue: true });
     await annaLoses(chat);
     expect(await answer(chat)).toEqual(refused("a new message"));
+    await startWaiting(chat);
+    expect(await answer(chat)).toEqual({ status: "completed", error: null });
     await send(chat, "And how wide is it?", { by: as("ben") });
     expect(await answer(chat)).toEqual({ status: "completed", error: null });
   });

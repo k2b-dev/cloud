@@ -48,6 +48,7 @@ import { aiChatMessages } from "./chat/messages";
 import { isFailedTool } from "./chat/tool-groups";
 import { aiTurnErrorText } from "./chat/turn-error";
 import { layoutAiTurn, showsNothing } from "./chat/turn-layout";
+import { mayReadChat } from "./chat-asker";
 import { createChoiceCapabilityOrigin, projectAiChoices, viewChoice } from "./choices";
 import {
   AUTOMATION_TURN_BUDGET,
@@ -352,21 +353,19 @@ const accessSubjectForActor = (actor: RequestActor | undefined): AccessSubject |
 };
 
 /**
- * The chat of a run, as long as its person still has it. Asked each time an answer begins or goes on, and before each further
- * step of the model: since the person was asked, the message can have waited, a card can have been open for hours, Core can
- * have started again, and an answer can take half an hour.
+ * An answer begins and goes on only while the person for whom it runs still has the chat. Asked each time it begins or goes on,
+ * before each further step of the model, and before each tool: since the person was asked, the message can have waited, a card
+ * can have been open for hours, Core can have started again, and an answer can take half an hour.
  *
  * To read is enough here: whether the person may write was asked with their request, and without one nobody has more in a
  * private chat. A program writes for its person, so the same counts for it. A run that names no person is work of Cloud itself.
+ *
+ * Everybody in the chat can read the text when a tool did not run, so it says nothing about the person.
  */
-const chatOfRun = async (conversationId: string, config: AiTurnRunConfig) => {
+const assertRunHasChat = async (conversationId: string, config: AiTurnRunConfig): Promise<void> => {
   const subject = (config.kind === "chat" ? config.accessSubject : undefined) ?? accessSubjectForActor(config.actor);
-  const conversation =
-    subject?.type === "user"
-      ? await aiConversations.getConversation({ conversationId, asker: { storedPersonId: subject.userId } })
-      : await aiConversations.getConversationUnchecked({ conversationId });
-  if (!conversation) throw new AiTurnFailure("not_allowed", "The person of this turn has no such chat.");
-  return conversation;
+  if (subject?.type !== "user" || (await mayReadChat({ conversationId, asker: { storedPersonId: subject.userId } }))) return;
+  throw new AiTurnFailure("not_allowed", "This answer may not go on.");
 };
 
 const resourceContextForActor = (actor: RequestActor | undefined): AiResourceContext | null => {
@@ -899,7 +898,15 @@ type AttemptOutcome =
 
 const guardToolStart = (
   tool: Extract<Tool, { kind: "server" }>,
-  input: { conversationId: string; turnId: string; toolName: string; signal: AbortSignal; interruption: AiTurnInterruption },
+  input: {
+    conversationId: string;
+    turnId: string;
+    toolName: string;
+    signal: AbortSignal;
+    interruption: AiTurnInterruption;
+    /** Throws when the answer may not go on. Then the tool does not run, and no card of it opens. */
+    assertMayGoOn: () => Promise<void>;
+  },
 ): Extract<Tool, { kind: "server" }> => {
   const { conversationId, turnId } = input;
   return {
@@ -910,6 +917,8 @@ const guardToolStart = (
       await input.interruption.waitForDecision(signal);
       signal.throwIfAborted();
       input.interruption.assertCanStart();
+      await input.assertMayGoOn();
+      signal.throwIfAborted();
       let started = await aiToolAudit.noteToolStarted({
         conversationId,
         turnId,
@@ -1081,8 +1090,11 @@ export class AiTurnExecutor {
       assertInteractiveChatTurn(config);
       const [nextMaterial, conversation] = await Promise.all([
         materializeChatConfig(config, abortController.signal, turnId),
-        chatOfRun(conversationId, config),
+        aiConversations.getConversationUnchecked({ conversationId }),
+        // The host asks for an alarm when it admits it below, and keeps the alarm for its owner if they may not use the chat.
+        config.wakeup ? undefined : assertRunHasChat(conversationId, config),
       ]);
+      if (!conversation) throw new AiTurnFailure("not_allowed", "The chat of this turn is gone.");
       material = nextMaterial;
       if ((config.toolSource?.kind === "default" || config.codeReview) && this.config.tools?.length) {
         material.tools = [...new Map([...material.tools, ...this.config.tools].map((tool) => [tool.def.name, tool])).values()];
@@ -1905,7 +1917,7 @@ export class AiTurnExecutor {
       // The loop asks for them before every step of the model, once the calls of the step before are done.
       tools: async () => {
         try {
-          await chatOfRun(conversationId, config);
+          await assertRunHasChat(conversationId, config);
           const current = authoringBudget.tools(await turnPolicy.tools()).filter((tool) => aiCodeReviewToolAllowed(config, tool.def.name));
           return current.map(
             (tool): Tool =>
@@ -1917,6 +1929,7 @@ export class AiTurnExecutor {
                     toolName: prepared.canonicalNames.get(tool.def.name) ?? tool.def.name,
                     signal: abortController.signal,
                     interruption,
+                    assertMayGoOn: () => assertRunHasChat(conversationId, config),
                   }),
           );
         } catch (error) {
@@ -2703,7 +2716,7 @@ export class AiTurnExecutor {
 
     let validated: ValidatedTurn;
     try {
-      await chatOfRun(conversationId, config);
+      await assertRunHasChat(conversationId, config);
       validated = await (this.config.validateTurn ?? validateAiTurnRequest)({
         input: "",
         modelPolicy: config.modelPolicy,

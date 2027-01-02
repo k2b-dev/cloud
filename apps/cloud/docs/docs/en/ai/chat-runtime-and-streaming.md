@@ -96,11 +96,12 @@ one person, also in a shared chat:
   [the person who writes](#the-draft-belongs-to-the-person-who-writes-it).
 - **A running answer** takes more text only from the person who started it. Others send a message of
   their own, and it waits until the answer is there. Everybody can stop the answer.
-- **An answer begins and goes on** only while the person who wrote the message may use the agent. Cloud
-  asks again when the answer begins, before each further step of the model, and when it goes on after a
-  card or a restart, also when a program wrote for them. If they may not, the answer ends with the
-  reason `not_allowed`. A step that has begun is finished first, with the tools that it calls, and what
-  is in the chat stays.
+- **An answer begins and goes on** only while the person for whom it runs may use the agent. This is the
+  person who wrote the message, or who asked for another answer or a summary. Cloud asks again when the
+  answer begins, before each further step of the model, before each tool that Cloud runs, and when the
+  answer goes on after a card or a restart, also when a program wrote for the person. If they may not,
+  the answer ends with the reason `not_allowed`. A tool that already runs is finished, and no further
+  one starts. What is in the chat stays.
 - **A waiting message** is changed, sent now, or tried again only by its author. Everybody can remove
   it.
 - **An approval** is given only by the person whom it asks. They get the notice, unless they have the
