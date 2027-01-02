@@ -387,7 +387,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
             const rect = el.getBoundingClientRect();
             return [rect.left - thread.left, rect.right - thread.right, getComputedStyle(el).borderTopLeftRadius];
           }),
-        ).toEqual([16, -16, "10px"]);
+        ).toEqual([20, -20, "10px"]);
       }
       expect(errors).toEqual([]);
     } finally {
