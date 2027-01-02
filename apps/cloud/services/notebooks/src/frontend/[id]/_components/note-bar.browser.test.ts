@@ -54,7 +54,7 @@ const text = [
 ].join("\n");
 const note: NotePage = { text };
 
-const open = async (width: number, page: NotePage = note, options: { held?: boolean; script?: boolean } = {}) => {
+const open = async (width: number, page: NotePage = note, options: { held?: boolean; script?: boolean; clock?: boolean } = {}) => {
   const context = await browser.newContext({
     viewport: { width, height: width < 600 ? 844 : 900 },
     isMobile: width < 600,
@@ -66,6 +66,21 @@ const open = async (width: number, page: NotePage = note, options: { held?: bool
   // shorter than a test's own limit, so a step that hangs is named
   tab.setDefaultTimeout(20_000);
   const errors = pageErrors(tab);
+  if (options.clock) {
+    // The test can stop the page's timers, and it sees every connection the page opens.
+    await tab.clock.install();
+    await tab.addInitScript(() => {
+      const sockets: WebSocket[] = [];
+      const Native = WebSocket;
+      window.WebSocket = class extends Native {
+        constructor(...args: ConstructorParameters<typeof Native>) {
+          super(...args);
+          sockets.push(this);
+        }
+      };
+      Object.assign(window, { sockets });
+    });
+  }
   let release = () => {};
   if (options.held) {
     const gate = new Promise<void>((done) => {
@@ -360,7 +375,7 @@ test("an interrupted connection says that nobody is known now, shows who was see
 
 for (const width of [1440, 390, 320])
   test(`${width}: without a connection the bar says since when nothing is saved, and Reconnect sends what was written`, async () => {
-    const { tab, close } = await open(width);
+    const { tab, close } = await open(width, note, { clock: true });
     try {
       const saved = lastSaved(tab);
       await tab.locator(".cm-line", { hasText: "The stage stands" }).click();
@@ -382,6 +397,11 @@ for (const width of [1440, 390, 320])
         await tab.keyboard.press("Escape");
       }
       expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      // The page tries again by itself after a while. From here its timers stand still, so it starts no try of its own,
+      // and a try that is under way ends while the server still refuses it. Only the press can bring the words there.
+      await tab.clock.pauseAt(Date.now() + 60_000);
+      await tab.waitForFunction(() => (window as unknown as { sockets: WebSocket[] }).sockets.every((one) => one.readyState === 3));
+      expect(site.text()).not.toContain("More.");
       site.connect(true);
       await status.getByRole("button", { name: "Reconnect" }).click();
       await status.getByRole("button").waitFor({ state: "detached" });
@@ -401,6 +421,8 @@ for (const [width, code] of [
   test(`${width}, ${code}: when the server takes no more, the bar says since when nothing is saved`, async () => {
     const { tab, close } = await open(width, { ...note, locale: "de" });
     try {
+      // one instant for every save: the first and the last one the page hears of cannot fall into two minutes
+      await tab.clock.setFixedTime(NOW);
       const saved = lastSaved(tab);
       await tab.locator(".cm-line", { hasText: "The stage stands" }).click();
       await tab.keyboard.press("End");
