@@ -177,8 +177,8 @@
 .k2b-ui .k2b-ste-table-add { display: contents; }
 .k2b-ui .k2b-ste-table-add .k2b-ste-addRow { grid-column: 1; grid-row: 2; position: sticky; left: 0; justify-self: start; display: inline-flex; align-items: center; gap: 8px; height: var(--k2b-ste-row); padding: 0 10px; font-size: 14px; }
 /* Columns that go on beside the table pass below this strip. */
-.k2b-ui .k2b-ste-table-add .k2b-ste-addColumn { grid-column: 1 / -1; grid-row: 1; position: sticky; right: 0; z-index: 3; justify-self: end; display: flex; align-items: center; justify-content: center; width: var(--k2b-ste-add); padding: 0; background: var(--k2b-surface); }
-.k2b-ui .k2b-ste-table[data-more] .k2b-ste-table-add .k2b-ste-addColumn { border-radius: 0; }
+.k2b-ui .k2b-ste-table-add .k2b-ste-addColumn { grid-column: 1 / -1; grid-row: 1; position: sticky; right: 0; z-index: 3; justify-self: end; display: flex; align-items: center; justify-content: center; width: var(--k2b-ste-add); padding: 0; }
+.k2b-ui .k2b-ste-table[data-more] .k2b-ste-table-add .k2b-ste-addColumn { border-radius: 0; background-color: var(--k2b-surface); }
 /* Also while it waits for its turn: an application can dim every button that is off, and the columns would shine through. */
 .k2b-ui .k2b-ste-table-add .k2b-ste-addColumn:disabled { opacity: 1; }
 .k2b-ui .k2b-ste-table[data-more] .k2b-ste-addColumn::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 16px; background: linear-gradient(to left, var(--k2b-surface), transparent); pointer-events: none; }
