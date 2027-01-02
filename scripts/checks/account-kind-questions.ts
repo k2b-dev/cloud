@@ -20,7 +20,7 @@
  *   `"delegatedUser" in actor` that tells the two sorts of actor apart. A request actor is found by its type: it has
  *   `kind: "user"` with a `user`, or `kind: "service_account"` with a `serviceAccount` and a `delegatedUser`. What
  *   `c.get("actor")` returns counts as one also where the context has no type. It is free where it only leads to the facts
- *   of the account: `actor.kind === "service_account" && isCodeAccount(actor.serviceAccount)`;
+ *   of the account: `actor.kind === "service_account" && isCodeAccount(actor.serviceAccount)`, or to its `status`;
  * - reading `delegatedUser`.
  *
  * What does not count, because it stays: `principal.type` of a share's recipient, stored columns of old entries
@@ -332,8 +332,8 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
   };
 
   /**
-   * `actor.kind === "service_account" && isCodeAccount(actor.serviceAccount)`: the facts of an account can only be asked
-   * of an account, so the first half is no question of its own.
+   * `actor.kind === "service_account" && isCodeAccount(actor.serviceAccount)`: the facts of an account and its status can
+   * only be asked of an account, so the first half is no question of its own.
    */
   const leadsToFacts = (node: ts.PropertyAccessExpression | ts.ElementAccessExpression): boolean => {
     const equality = node.parent;
@@ -348,6 +348,7 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
         ts.isIdentifier(inner.expression) &&
         FACT_FUNCTIONS.has(inner.expression.text) &&
         inner.arguments[0]?.getText(sourceFile) === account) ||
+      (ts.isPropertyAccessExpression(inner) && inner.name.text === "status" && inner.expression.getText(sourceFile) === account) ||
       (ts.forEachChild(inner, asksFacts) ?? false);
     return asksFacts(both.right);
   };

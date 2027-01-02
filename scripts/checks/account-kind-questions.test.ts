@@ -8,7 +8,7 @@ import { collectAccountKindFindings, rule } from "./account-kind-questions";
 /** A platform of its own, in the shapes the rule finds by type: the request actor and the service account. */
 const platform = `
 export type ServiceAccountKind = "user_delegated" | "resource_bound" | "standalone" | "agent" | "code";
-export type ServiceAccount = { id: string; kind: ServiceAccountKind; delegatedUserId: string | null };
+export type ServiceAccount = { id: string; status: "active" | "disabled"; kind: ServiceAccountKind; delegatedUserId: string | null };
 export type User = { id: string };
 export type RequestActor =
   | { kind: "user"; user: User }
@@ -130,7 +130,8 @@ if (item.kind !== "group") {
   "the new facts": `declare const caller: { account: { kind: "person" | "service_account"; id: string } };
 call(caller.account.kind === "person");`,
   "a sort of actor that only leads to the facts of its account": `call(actor.kind === "service_account" && isCodeAccount(actor.serviceAccount));
-call(context.actor.kind === "service_account" && (word === "x" || isCodeAccount(context.actor.serviceAccount)));`,
+call(context.actor.kind === "service_account" && (word === "x" || isCodeAccount(context.actor.serviceAccount)));
+call(context.actor.kind === "service_account" && context.actor.serviceAccount.status !== "active");`,
   "the owner of a verified token": `declare const token: { kind: "user"; payload: object; user: User } | { kind: "service_account"; payload: object; serviceAccount: ServiceAccount; delegatedUser: User | null };
 call(token.kind === "user");`,
   "a person that an app stores itself": `declare const link: { delegatedUserId: string; delegated_user_id: string };

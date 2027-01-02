@@ -14,7 +14,8 @@ export const CodeOwnerAccountSchema = z.strictObject({
   status: ServiceAccountStatusSchema,
   display: z.strictObject({
     displayName: z.string(),
-    serviceAccountKind: z.literal("code"),
+    /** Core still sends it, because an app of the version before refuses an answer without it. Nobody else needs it. */
+    serviceAccountKind: z.literal("code").optional(),
     /** `readCodeOwnerAccount()` adds it. Core does not send it: an app from before reads this strict object and would refuse it. */
     serviceAccountOwner: z.literal("code").optional(),
     serviceAccountDescription: z.string(),

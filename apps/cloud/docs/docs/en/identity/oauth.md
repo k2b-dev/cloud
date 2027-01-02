@@ -406,7 +406,8 @@ which an app itself signs in.
 The token acts as the service account of the client. `app_id`, `resource_type`, and
 `resource_id` name the object, and are `null` for an account of the organization.
 `service_account_kind` is `resource_bound` for an account of an object or an app, and
-`standalone` or `agent` for one of the organization.
+`standalone` or `agent` for one of the organization. Cloud does not read this older claim: it
+stays for programs that do. In new programs, ask whether `resource_id` is `null` instead.
 See [Service accounts](/en/docs/identity/service-accounts).
 
 For a resource-bound account the application must still verify:

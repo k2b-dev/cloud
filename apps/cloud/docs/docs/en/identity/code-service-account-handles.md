@@ -171,8 +171,9 @@ The result is `CodeOwnerAccount`, exported from `@k2b/cloud/server` and
 `@k2b/cloud/contracts`: `{ principal, status, display }`. `principal` is a
 service-account subject; `display` includes `displayName`,
 `serviceAccountOwner: "code"`, `serviceAccountDescription`, and an optional
-handle and Code link. The older `serviceAccountKind: "code"` goes with the next major
-version. The backing Core Query is `code.owner.account`, with
+handle and Code link. The older `serviceAccountKind: "code"` is optional in the contract and
+goes with the next major version; Core still sends it, because an application of the version
+before refuses an answer without it. The backing Core Query is `code.owner.account`, with
 `{ owner }` input and `{ account }` output. That answer has only the older field;
 `readCodeOwnerAccount()` adds `serviceAccountOwner`. `codeOwnerAccount` and
 `CodeOwnerAccountSchema` are exported from the contracts barrel.
