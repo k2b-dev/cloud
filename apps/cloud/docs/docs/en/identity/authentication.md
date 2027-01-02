@@ -179,7 +179,8 @@ An account of the organization has no user and no resource binding. Read
 ## Ask who calls
 
 `actor` mixes three questions. `auth.getCaller(c)` answers them one by one,
-without another database query.
+without another database query. It throws an error if nobody is signed in, so on a page
+that is open to everyone check `c.get("actor")` first.
 
 ```ts
 const { account, person, credential } = auth.getCaller(c);

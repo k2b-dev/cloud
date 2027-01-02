@@ -24,24 +24,31 @@ updated: 2027-01-02
 | `account.kind === "code"` | `isCodeAccount(account)` from `@k2b/cloud/services` |
 | `account.kind === null` | `isOwnAccountOfPerson(account)` from `@k2b/cloud/services` |
 | `account.delegatedUserId` | `actsForPersonId(account)` from `@k2b/cloud/services` |
-| `userFromActor(actor)` from `@k2b/cloud/server` | `requestCaller(authority).person` from `@k2b/cloud/server` |
+| `userFromActor(actor)` from `@k2b/cloud/server` | `requestCaller(authority).person` from `@k2b/cloud/server`. In a page or a route, `auth.getCaller(c).person` |
 | `getUserBackedActor(c)` from `@k2b/cloud/server` | `auth.getCaller(c).person` from `@k2b/cloud/server` |
-| `expectUserBackedActor(c)` from `@k2b/cloud/server` | `auth.getCaller(c).person`, and your own answer if it is null |
+| `expectUserBackedActor(c)` from `@k2b/cloud/server` | `auth.getCaller(c).person` from `@k2b/cloud/server`, and your own answer if it is null |
 | `serviceAccountUsesOwnGrants(kind)` from `@k2b/cloud/services` | `isOrganizationAccount(account) \|\| isCodeAccount(account)` from `@k2b/cloud/services` |
-| `serviceAccountMayHoldCredentials(kind)` from `@k2b/cloud/services` | `!isCodeAccount(account)` from `@k2b/cloud/services`. For an OAuth client, `!isOwnAccountOfPerson(account)` too |
+| `serviceAccountMayHoldCredentials(kind)` from `@k2b/cloud/services` | Nothing for an API key: the functions that create one refuse an account that cannot have one. For an OAuth client, `isAccountOfObject(account) \|\| isOrganizationAccount(account)` from `@k2b/cloud/services`. See [Choose the credential](/en/docs/identity/service-accounts#choose-the-credential) |
 | `serviceAccountAccess(account)` from `@k2b/cloud/services/service-accounts` | `account.access` |
 | `isAgentServiceAccountKind(kind)` from `@k2b/cloud/contracts` and `@k2b/cloud/contracts/service-account-kinds` | `isOrganizationAccount(account)` on the server. In the browser, `serviceAccountOwner === "organization"` of the entry |
 | `STANDALONE_SERVICE_ACCOUNT_KINDS` and the type `StandaloneServiceAccountKind` from `@k2b/cloud/services` | `isOrganizationAccount(account)` from `@k2b/cloud/services` |
 | The type `ServiceAccountKind` from `@k2b/cloud/services` | The type `ServiceAccountOwnerWord` from `@k2b/cloud/contracts` for what a list shows |
 | `kind` in `serviceAccounts.createStandalone()` | Leave it out |
-| The filter `serviceAccountKind` of `serviceAccountCredentials.listOverview()` | The filter `owner` with `person`, `object`, or `organization` |
+| The filter `serviceAccountKind` of `serviceAccountCredentials.listOverview()` | The filter `owner` with `person`, `object`, or `organization`. It takes one value instead of a list, and `organization` finds the accounts of both former kinds `agent` and `standalone` |
 | `serviceAccount.kind` and `serviceAccount.delegatedUserId` in the answers of `listOverview()` and `getOverview()` | `serviceAccount.owner` and `serviceAccount.access` |
 
-`person` is the same user that the three older functions gave. See
-[Ask who calls](/en/docs/identity/authentication#ask-who-calls).
+`person` is the same user that the three older functions gave. `auth.getCaller(c)` throws an
+error if nobody is signed in. On a page or a route that is open to everyone, ask for the actor first:
+
+```ts
+const person = c.get("actor") ? auth.getCaller(c).person : null;
+```
+
+See [Ask who calls](/en/docs/identity/authentication#ask-who-calls).
 
 If your tests build a `ServiceAccount` themselves, give it `owner`, `access`, and `managedBy`.
-An answer or a token that still names the kind stays valid. `ServiceAccountSchema` drops the field.
+`ServiceAccountSchema` drops `kind` from an older answer, but it refuses an answer without one of
+these three. A token that still names the kind stays valid.
 
 Nobody gets more or less access. The database keeps its column `kind` and Core still fills it,
 so an application with an older version goes on working during the update.

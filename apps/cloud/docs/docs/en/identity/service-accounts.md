@@ -297,7 +297,7 @@ unlock. A mandate does not need a key, so it goes on when the
 
 [Who may do what](/en/docs/identity/access-model#give-a-program-less-than-you-have)
 explains what such an account is for. In an application it is a service account
-with `owner.kind === "person"`, `access === "own"`, and `kind === null`.
+with `owner.kind === "person"` and `access === "own"`.
 `delegatedUser` is `null` and `accessSubject` is the account itself. So code that
 loads something personal finds no person and must refuse, as for an account of the organization.
 `auth.requireUser()` does that for you. The name of the owner is in
@@ -895,6 +895,18 @@ an object. The answer names the `owner` and says with `waitsForApp` whether the 
 [waits for its application](#accounts-that-wait-for-their-application).
 
 ## Choose the credential
+
+Whose account it is decides which credentials it can have:
+
+| Account | API key | OAuth client |
+| --- | --- | --- |
+| Of the organization | Yes | Yes |
+| Of an object | Yes, unless an application manages the account | Yes |
+| With which an application signs in, `cloud.app/<appId>` | Yes | Yes |
+| Of a person | Yes | No |
+| Of Code | No | No |
+
+The functions and routes that create a credential refuse everything else.
 
 An account of the organization can hold both credential forms at once.
 `cld admin service-accounts create` creates an OAuth client; administrators can also
