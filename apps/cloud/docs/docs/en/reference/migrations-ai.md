@@ -250,10 +250,18 @@ application says who asks, and no longer who owns the chat.
 | `aiConversations.getConversation`, `getConversationByShortId`, and the functions that change one chat, without an owner | They need an `asker`. `getConversationUnchecked` returns a chat that your own work already holds. |
 | `countAiOpenQuestions(userId)` | `countAiOpenQuestions(asker)` |
 | `authorizeCodeExecution(conversationId, turnId, userId)` | `authorizeCodeExecution(conversationId, turnId, asker)` |
+| `findConversation(userId, conversation)` in the options of `createAiApprovalPreferenceRoutes` | `findConversation(asker, conversation)`. The first argument is now the `RequestAuthority` of the caller. |
 | A comparison with `createdByUserId` to find out who may use a chat | `getConversation()` before you read, and `getConversationToUse()` before you write |
 | A query of your own with `created_by_user_id` | `chatsOfAskerSql(asker, { atLeast, alias })` |
 | `choice` or `form` in the input of `submitChatTurn` without a person | Pass `asker` too. Without it, the answer is refused. |
 | `AiConversationOwner` and `AiConversationOwnerInput` | `AiChatAsker` and `AiChatAskerInput` |
+| `createdByUserId` and `createdByServiceAccountId` of `AiConversation` | Nothing. A chat names its agent and not who started it. |
+| `aiConversations.createConversation` and `createPlaceConversation` for a service account | Nothing. A service account has no chats, and both throw an `AiConversationCreationError`. |
+| `createCompactionTurn`, `submitAiCompaction`, and `sendQueuedAiChatMessageNow` without somebody who asks | Pass `asker`. They throw `AiChatGone` when this person may not use the chat any more. |
+| `aiConversations.archiveConversation` for every chat | It throws for the main chat of an agent, which cannot be archived. |
+| `watchAiConversation(conversationId, onUnwatched)` | `watchAiConversation(conversationId, personId, onUnwatched)`. Only the person whom an approval asks can hold its notice back with an open chat. |
+| `abortAiTurn` without somebody who asks | Pass `asker`, or `asker: null` for work of your own that no request started |
+| `conversationTitle` in the feedback of `aiUsage` and in `recentRuns` of `getEnrichmentOverview` | It can be `null`. The administration of AI gets no title and no error text from a private chat. |
 
 Nobody can open more chats than before. Two things are different for a person:
 
@@ -308,13 +316,13 @@ plain SQL:
 - It gets no API key.
 - No other agent gets the ID of a deleted personal agent.
 
-The table of chats, `ai.conversations`, gets two columns. Both are empty in every chat
-until a later release:
+The table of chats, `ai.conversations`, gets three columns:
 
 | Column | What it holds |
 | --- | --- |
-| `agent_id` | The agent of the chat. The chat ends with the agent |
+| `agent_id` | The agent of the chat. Every chat has one and ends with it |
 | `private_to` | The person of a private chat with a shared agent. The chat ends with the person |
+| `is_main` | Whether it is the main chat. An agent has one, and with private chats one for each person |
 
 A chat that has an agent keeps it. The database refuses another agent or none, and another id
 for this chat.
