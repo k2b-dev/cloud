@@ -1,7 +1,6 @@
 import type { DoneReason, InboundEvent, LoopAggregate, Message, SessionStore, StoreEntry } from "@k2b/nessi";
 import type { Usage } from "@k2b/nessi/ai";
 import type { SQL, SQLQuery } from "bun";
-import { capabilityRequestHash } from "../capabilities/claims";
 import { presentReview } from "../capabilities/legacy-review-view";
 import { restoreReviewSnapshot, serializeReviewSnapshot } from "../capabilities/review-storage";
 import { type CapabilityActionReviewPresentation, CapabilityActionReviewPresentationSchema } from "../contracts/capabilities";
@@ -1474,8 +1473,8 @@ export const aiConversations: AiConversationService = {
     };
     // The replay identity is what the caller asked for; a default title follows the request's locale and may differ.
     // Requests hashed before Projects went away carry `projectId: null`: a repeated key must still find its chat.
-    const hash = capabilityRequestHash({ ...normalized, projectId: null, title: input.title?.trim() || "New chat" });
-    const id = await createChat({ ...input, hash }, async (tx, agent, existing) => {
+    const content = { ...normalized, projectId: null, title: input.title?.trim() || "New chat" };
+    const id = await createChat({ ...input, content }, async (tx, agent, existing) => {
       if (existing) {
         await requireNewChat(tx, input, existing);
         // A text that stands there already stays, and the caller hears about it.
@@ -1516,7 +1515,7 @@ export const aiConversations: AiConversationService = {
 
   createPlaceConversation: async (input) => {
     const { place } = input;
-    const id = await createChat({ ...input, hash: capabilityRequestHash({ ref: place.ref }) }, async (tx, agent) => {
+    const id = await createChat({ ...input, content: { ref: place.ref } }, async (tx, agent) => {
       const [row] = await withAiShortIdForDb(
         tx,
         "idx_ai_conversations_short_id",

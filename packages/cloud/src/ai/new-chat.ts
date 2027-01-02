@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { capabilityRequestHash } from "../capabilities/claims";
 import { sql } from "../runtime/clients";
 import { ensureDefaultAgent } from "./agents/personal-agents";
 import { chatsOfAskerSql, identityOfAsker } from "./chat-asker";
@@ -7,7 +8,7 @@ import type { AiChatAsker, AiChatAskerInput } from "./types";
 /**
  * Why a chat was not created:
  *
- * - `conflict`: the same request came before with other input. `unavailable`: its chat was deleted, and it gets no second one.
+ * - `conflict`: the same request came before with other input or for another agent. `unavailable`: its chat was deleted, and it gets no second one.
  * - `no_person`: a service account asks for itself. Chats belong to agents, and only people talk to them.
  * - `no_agent`: the agent does not exist for the asker. `only_in_person`: a program asks for the private chat of its person.
  * - `no_threads`: an agent with private chats has one chat for each person, and no copy of it.
@@ -35,22 +36,29 @@ export type NewChatAgent = { id: string; privateTo: string | null };
 type NewChatRequest = AiChatAskerInput & {
   /** The public ID of an agent. Without it, the chat belongs to the default agent of the person for whom the request runs. */
   agentShortId?: string;
-  /** The identity of one logical creation. The same request never creates a second chat. */
+  /** The identity of one logical creation. The same request of a person never creates a second chat, whatever agent it names. */
   requestId?: string;
-  /** What the request asks for. A repeated request with other input is refused. */
-  hash: string;
+  /** What the request asks for beside its agent. */
+  content: object;
 };
 
-const agentOfNewChat = async (userId: string, { agentShortId, requestId }: NewChatRequest): Promise<NewChatAgent> => {
-  // A request that comes again finds its chat, also when its person has another default agent by now.
-  const known = agentShortId
-    ? sql`agent.short_id = ${agentShortId}`
-    : sql`agent.id IN (SELECT agent_id FROM ai.conversation_creations
-        WHERE owner_user_id = ${userId}::uuid AND request_id = ${requestId ?? null}::uuid)`;
-  const [agent] = await sql<NewChatAgent[]>`SELECT agent.id, CASE WHEN agent.private_chats THEN ${userId}::uuid END AS "privateTo"
-    FROM ai.agents agent WHERE ${known}`;
-  if (agent) return { ...agent };
-  if (agentShortId) throw new AiConversationCreationError("no_agent");
+/** The chat that this request of the person has created before, or null for a new one. */
+const chatOfRequest = async (userId: string, requestId: string, hash: string): Promise<string | null> => {
+  const [before] = await sql<{ input_hash: string; conversation_id: string | null }[]>`
+    SELECT input_hash, conversation_id FROM ai.conversation_creations WHERE owner_user_id = ${userId}::uuid AND request_id = ${requestId}::uuid`;
+  if (!before) return null;
+  if (before.input_hash !== hash) throw new AiConversationCreationError("conflict");
+  if (!before.conversation_id) throw new AiConversationCreationError("unavailable");
+  return before.conversation_id;
+};
+
+const agentOfNewChat = async (userId: string, agentShortId: string | undefined): Promise<NewChatAgent> => {
+  if (agentShortId) {
+    const [agent] = await sql<NewChatAgent[]>`SELECT id, CASE WHEN private_chats THEN ${userId}::uuid END AS "privateTo"
+      FROM ai.agents WHERE short_id = ${agentShortId}`;
+    if (!agent) throw new AiConversationCreationError("no_agent");
+    return { ...agent };
+  }
   // The page may not have given this person an agent yet, such as when somebody only writes with `cld`.
   const created = await ensureDefaultAgent({ userId });
   if (!created.ok) throw new Error(created.error.message);
@@ -77,33 +85,34 @@ export const createChat = async (
 ): Promise<string> => {
   const { userId } = identityOfAsker(request.asker);
   if (!userId) throw new AiConversationCreationError("no_person");
-  const agent = await agentOfNewChat(userId, request);
-  const { requestId = null, hash } = request;
-  const create = async (tx: SQL) => {
+  const { requestId, agentShortId, content } = request;
+  // The agent counts as the request names it, or names none. So it stays one request when the default agent changes.
+  const hash = capabilityRequestHash(agentShortId ? { ...content, agentShortId } : content);
+  const create = async (tx: SQL, agent: NewChatAgent) => {
     const [existing] = agent.privateTo
       ? await tx<{ id: string }[]>`SELECT id FROM ai.conversations
           WHERE agent_id = ${agent.id}::uuid AND private_to = ${agent.privateTo}::uuid AND is_main FOR SHARE`
       : [];
-    const thisRequest = sql`owner_user_id = ${userId}::uuid AND request_id = ${requestId}::uuid AND agent_id = ${agent.id}::uuid`;
     if (requestId) {
-      const first = await tx`INSERT INTO ai.conversation_creations (owner_user_id, request_id, agent_id, input_hash)
-        VALUES (${userId}::uuid, ${requestId}::uuid, ${agent.id}::uuid, ${hash}) ON CONFLICT DO NOTHING RETURNING request_id`;
-      if (!first.length) {
-        const [before] = await tx<{ input_hash: string; conversation_id: string | null }[]>`
-          SELECT input_hash, conversation_id FROM ai.conversation_creations WHERE ${thisRequest}`;
-        if (before?.input_hash !== hash) throw new AiConversationCreationError("conflict");
-        if (!before.conversation_id) throw new AiConversationCreationError("unavailable");
-        return before.conversation_id;
-      }
+      // Waits while the same request creates its chat.
+      const first = await tx`INSERT INTO ai.conversation_creations (owner_user_id, request_id, input_hash)
+        VALUES (${userId}::uuid, ${requestId}::uuid, ${hash}) ON CONFLICT DO NOTHING RETURNING request_id`;
+      if (!first.length) throw new StartAgain();
     }
     const id = await insert(tx, agent, existing?.id ?? null);
     if (!id) throw new StartAgain();
-    if (requestId) await tx`UPDATE ai.conversation_creations SET conversation_id = ${id}::uuid WHERE ${thisRequest}`;
+    if (requestId)
+      await tx`UPDATE ai.conversation_creations SET conversation_id = ${id}::uuid
+        WHERE owner_user_id = ${userId}::uuid AND request_id = ${requestId}::uuid`;
     return id;
   };
   for (let attempt = 1; ; attempt++) {
+    // Before the agent, which can be gone by now.
+    const known = requestId ? await chatOfRequest(userId, requestId, hash) : null;
+    if (known) return known;
+    const agent = await agentOfNewChat(userId, agentShortId);
     try {
-      return await sql.begin(create);
+      return await sql.begin((tx) => create(tx, agent));
     } catch (error) {
       // The agent or its person was deleted at this moment.
       if (isForeignKeyViolation(error)) throw new AiConversationCreationError("no_agent");

@@ -401,8 +401,8 @@ databaseSuite()("a shared agent", () => {
   const ties: Record<string, (agent: Agent, ben: string) => Promise<unknown>> = {
     "began a chat": async (agent, ben) => {
       const chatId = await jobs.addChat(agent.id);
-      await sql`INSERT INTO ai.conversation_creations (owner_user_id, request_id, agent_id, input_hash, conversation_id)
-        VALUES (${ben}::uuid, ${crypto.randomUUID()}::uuid, ${agent.id}::uuid, 'example', ${chatId}::uuid)`;
+      await sql`INSERT INTO ai.conversation_creations (owner_user_id, request_id, input_hash, conversation_id)
+        VALUES (${ben}::uuid, ${crypto.randomUUID()}::uuid, 'example', ${chatId}::uuid)`;
     },
     "has Use": async (agent, ben) => grantTo(agent, { type: "user", userId: ben }, "read"),
     "is in a group with Manage": async (agent, ben) => {

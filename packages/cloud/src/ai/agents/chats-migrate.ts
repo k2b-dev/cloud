@@ -117,8 +117,8 @@ const TRIGGERS: [name: string, definition: string][] = [
  * - `is_main` marks the main chat of an agent. Every other chat of it is a thread.
  * - A chat has a person of its own exactly when its agent has private chats. Each of these is the main chat of its person.
  * - A chat that has an agent keeps it, its person, its mark and its id.
- * - A request that creates a chat leaves a row in `ai.conversation_creations`, also after the chat was deleted. So the same
- *   request never creates a second one.
+ * - A request that creates a chat leaves a row in `ai.conversation_creations`, also after the chat or its agent was deleted.
+ *   So the same request of a person never creates a second one.
  *
  * `switchOnChatRules()` adds the rest.
  */
@@ -128,11 +128,9 @@ export const migrateChats = async (db: SQL): Promise<void> => {
     private_to: "UUID REFERENCES auth.users(id) ON DELETE CASCADE",
     is_main: "BOOLEAN NOT NULL DEFAULT false",
   });
-  await addColumns(db, "ai.conversation_creations", { agent_id: "UUID REFERENCES ai.agents(id) ON DELETE CASCADE" });
-  // Both serve the deletion of a chat or an agent.
+  // Serves the deletion of a chat.
   await createIndexes(db, "ai.conversation_creations", [
     { name: "idx_ai_conversation_creations_chat", definition: "(conversation_id) WHERE conversation_id IS NOT NULL" },
-    { name: "idx_ai_conversation_creations_agent", definition: "(agent_id)" },
   ]);
   await createFunctions(db);
   for (const [name, definition] of TRIGGERS) await replaceTrigger(db, "ai.conversations", name, `CREATE TRIGGER ${name} ${definition}`);
@@ -160,11 +158,11 @@ const INDEXES: readonly MigrationIndex[] = [
 
 /**
  * Switches on what holds for every chat as soon as none is left from before agents: each one has its agent, an agent or a
- * person at an agent with private chats has at most one main chat, and a main chat is never archived. A request counts for its
- * person and its agent.
+ * person at an agent with private chats has at most one main chat, and a main chat is never archived. Only people have
+ * requests for chats.
  *
  * A new database gets this when Core starts for the first time. An older one gets it in the one transaction of the
- * changeover, which first gives every chat and every row of `ai.conversation_creations` its agent. Without that it fails.
+ * changeover, which first gives every chat its agent and deletes the requests of service accounts. Without that it fails.
  * The changeover holds the chats alone, so the indexes are built at once and not beside live writes: a build in the
  * background and the changeover would wait for each other.
  */
@@ -177,21 +175,16 @@ export const switchOnChatRules = async (db: SQL): Promise<void> => {
   if (!(await isOn(db))) {
     await withTableLock(db, ["ai.conversations", "ai.conversation_creations"], async (tx) => {
       if (await isOn(tx)) return;
-      await tx`DO $$ DECLARE former text; BEGIN
+      await tx`DO $$ BEGIN
         ALTER TABLE ai.conversations ALTER COLUMN agent_id SET NOT NULL,
           ADD CONSTRAINT ai_conversations_main_check CHECK (NOT is_main OR archived_at IS NULL);
-        SELECT conname INTO former FROM pg_constraint WHERE conrelid = 'ai.conversation_creations'::regclass AND contype = 'p';
-        IF former IS NOT NULL THEN
-          EXECUTE format('ALTER TABLE ai.conversation_creations DROP CONSTRAINT %I', former);
-        END IF;
-        -- A release had it for service accounts. Its index and its check go with it.
+        -- A release had it for service accounts, and so no key of people alone. Its index and its check go with it.
         IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'ai.conversation_creations'::regclass
           AND attname = 'owner_service_account_id' AND NOT attisdropped) THEN
-          ALTER TABLE ai.conversation_creations DROP COLUMN owner_service_account_id;
+          DROP INDEX IF EXISTS ai.idx_ai_conversation_creations_user;
+          ALTER TABLE ai.conversation_creations DROP COLUMN owner_service_account_id,
+            DROP CONSTRAINT IF EXISTS conversation_creations_pkey, ADD PRIMARY KEY (owner_user_id, request_id);
         END IF;
-        DROP INDEX IF EXISTS ai.idx_ai_conversation_creations_user;
-        ALTER TABLE ai.conversation_creations ALTER COLUMN owner_user_id SET NOT NULL, ALTER COLUMN agent_id SET NOT NULL,
-          ADD CONSTRAINT ai_conversation_creations_key PRIMARY KEY (owner_user_id, request_id, agent_id);
       END $$`.simple();
     });
   }

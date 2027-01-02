@@ -566,8 +566,9 @@ inside Assistant.
 Conversation creation accepts an optional UUID `requestId`. Keep it and the
 same creation input until `POST /api/ai/conversations` returns the conversation.
 Concurrent requests or retries after a lost response return that same conversation
-for the authenticated owner. Changed input returns a conflict. A deleted or
-archived conversation is unavailable; the request never creates a replacement.
+for the authenticated person. Changed input returns a conflict, and so does another
+agent, or an agent in only one of the two requests. A deleted or archived conversation
+is unavailable, also when it went with its agent; the request never creates a replacement.
 Use a new UUID only for a new, deliberate creation. Without `requestId`, each request creates a conversation.
 
 The structured composer draft contains text, [files](#the-files-of-a-draft),
@@ -1309,7 +1310,7 @@ explanations through the same contract.
 
 Core's `ai.chat.create` Action and `POST /api/ai/conversations` share
 `aiConversations.createConversation`. A stable `requestId` claims one durable
-`ai.conversation_creations` receipt per person and agent, with normalized input hash.
+`ai.conversation_creations` receipt per person, with normalized input hash.
 Concurrent retries return the same active chat. Conflicting input fails;
 archiving or deleting the original never creates a replacement.
 `AiConversationCreationError` from `@k2b/cloud/ai/runtime` distinguishes
