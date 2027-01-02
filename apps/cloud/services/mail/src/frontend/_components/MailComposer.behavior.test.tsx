@@ -1080,6 +1080,8 @@ describe("MailComposer robustness", () => {
                             modeMenu: () => <button type="button" data-test-mode-menu />,
                             suspended: options.box.suspended ?? (() => false),
                             holdCreate: options.box.hold ?? (() => false),
+                            occupiedBy: () => null,
+                            changing: () => false,
                             autofocus: false,
                             materialized: (draft: MailDraft) => materialized.push(draft.id),
                             closing: () => undefined,
@@ -1300,6 +1302,21 @@ describe("MailComposer robustness", () => {
     } finally {
       close.mockRestore();
     }
+  });
+
+  test.each([
+    { name: "nobody changed goes away", typed: "", discards: 1, outcome: "discarded" },
+    { name: "holds half an address stays, as one with typed text", typed: "buchhalt", discards: 0, outcome: "closed" },
+  ])("collapsing a fresh draft that $name", async ({ typed, discards, outcome }) => {
+    await mount({ host: true, fresh: true });
+    const field = dom.root.querySelector<HTMLInputElement>("[data-mail-draft-fields] input")!;
+    field.value = typed;
+    field.dispatchEvent(new dom.window.Event("input", { bubbles: true }) as unknown as Event);
+    await hostControls!.collapse();
+    expect({ leaves, discards: requests.filter((request) => request.endsWith("/discard")).length }).toEqual({
+      leaves: [outcome],
+      discards,
+    });
   });
 
   test("saving an unchanged fresh draft before a mode switch preserves it", async () => {
