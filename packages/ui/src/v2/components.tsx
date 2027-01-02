@@ -34,6 +34,7 @@ import { type FoldParts, measureRecordHead, measureSteps, measureTabs, settleTab
 import { holdsContent } from "./holds-content";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
+import { linkAlone } from "./link-alone";
 import { ListGroup } from "./list-group";
 import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
@@ -1935,6 +1936,7 @@ export const Steps = (props: StepsProps) => {
           <li
             class="k2-step"
             data-state={step.state}
+            data-link-alone={step.href === undefined ? undefined : ""}
             aria-current={index() === current() ? "step" : undefined}
             style={custom({ "--k2-step-share": stepShare(step) })}
           >
@@ -2139,7 +2141,10 @@ export type RecordHeadProps = {
  */
 export const RecordHead = (props: RecordHeadProps) => {
   // Resolve the slot once: both forms ask whether it is there before they draw it.
-  const meta = resolveChildren(() => props.meta);
+  // `null` where it holds nothing (an empty `Inline`): after the spread, `undefined` lets `props.meta` itself through. That
+  // is a function in the browser and "" on the server, so the browser would look for a line the server never sent.
+  const slot = resolveChildren(() => props.meta);
+  const meta = () => slot() ?? null;
   return useContext(InBarStart) ? <RecordLine {...props} meta={meta()} /> : <RecordBlock {...props} meta={meta()} />;
 };
 
@@ -2209,7 +2214,11 @@ const RecordBlock = (props: RecordHeadProps) => {
             </h1>
             <Show when={props.meta}>
               {(meta) => (
-                <span class="k2-ohead-meta" title={typeof meta() === "string" ? String(meta()) : undefined}>
+                <span
+                  class="k2-ohead-meta"
+                  title={typeof meta() === "string" ? String(meta()) : undefined}
+                  data-link-alone={linkAlone(meta())}
+                >
                   {meta()}
                 </span>
               )}
@@ -2251,16 +2260,19 @@ const RecordBlock = (props: RecordHeadProps) => {
             <Show when={facts().length > 0}>
               <dl class="k2-ohead-facts">
                 <For each={facts()}>
-                  {(fact) => (
-                    <div class="k2-ohead-fact" data-lead={fact.lead ? "" : undefined} data-wide-only={fact.wideOnly ? "" : undefined}>
-                      <dt>{fact.label}</dt>
-                      <dd>
-                        <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
-                        {fact.value}
-                      </dd>
-                      <Show when={fact.hint}>{(hint) => <dd class="k2-ohead-hint">{hint()}</dd>}</Show>
-                    </div>
-                  )}
+                  {(fact) => {
+                    const value = resolveChildren(() => fact.value);
+                    return (
+                      <div class="k2-ohead-fact" data-lead={fact.lead ? "" : undefined} data-wide-only={fact.wideOnly ? "" : undefined}>
+                        <dt>{fact.label}</dt>
+                        <dd data-link-alone={linkAlone(value())}>
+                          <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
+                          {value()}
+                        </dd>
+                        <Show when={fact.hint}>{(hint) => <dd class="k2-ohead-hint">{hint()}</dd>}</Show>
+                      </div>
+                    );
+                  }}
                 </For>
               </dl>
             </Show>
@@ -2408,7 +2420,9 @@ const RecordLine = (props: RecordHeadProps) => {
             >
               {props.name}
             </h1>
-            <span class="k2-record-meta">{meta()}</span>
+            <span class="k2-record-meta" data-link-alone={linkAlone(meta())}>
+              {meta()}
+            </span>
           </div>
         )}
       </Show>
@@ -2430,12 +2444,17 @@ const RecordLine = (props: RecordHeadProps) => {
       <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
       <For each={props.ids}>
         {(id) => (
-          <span class="k2-record-id">
+          <span class="k2-record-id" data-link-alone={id.href === undefined ? undefined : ""}>
             <Show when={id.icon && !id.label}>
               <Icon name={id.icon!} />
             </Show>
             {/* the words in a part of their own, so a short place cuts them with "…" (a flex box alone cuts without) */}
-            <Dynamic component={linkOr(id.href, "span")} class="k2-record-id-text" href={id.href} onNavigate={id.onNavigate}>
+            <Dynamic
+              component={linkOr(id.href, "span")}
+              class={id.href === undefined ? "k2-record-id-text" : "k2-record-id-text k2-link"}
+              href={id.href}
+              onNavigate={id.onNavigate}
+            >
               <Show when={id.label}>{id.label} </Show>
               <Show when={id.label} fallback={id.value}>
                 <b>{id.value}</b>

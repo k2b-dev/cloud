@@ -9,6 +9,16 @@ import { assistantResponseInfo } from "./message-info-data";
 import { displayToolName, formatWorkedDuration, userContentWithEditedVisibleText, userVisibleTextFromMessage } from "./message-utils";
 import { aiChatMessages } from "./messages";
 
+/** The control that has the focus, and where it stands among its row's actions. */
+const focused = () => {
+  const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  const row = opener?.parentElement;
+  return { opener, row, action: opener?.getAttribute("aria-label"), place: row ? [...row.children].indexOf(opener!) : -1 };
+};
+
+/** What opened the dialog that made way for a question: the dialog that comes back gives the focus back there. */
+let leftFrom: ReturnType<typeof focused> | undefined;
+
 /**
  * One v2 dialog of a message's actions, opened from code: in a v2 scope of its own where the focused control stands (as
  * `Dialog.confirm`), for as long as it is open. `Dialog` takes the focus and gives it back to what opened it. A message
@@ -16,11 +26,8 @@ import { aiChatMessages } from "./messages";
  * focus then goes to the control that took the opener's place in its row. A message sent again replaces the one that
  * opened the dialog: the focus goes to the same action of the newest message, else to the chat's field.
  */
-const show = (locale: string, body: (close: () => void) => JSX.Element) => {
-  const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-  const row = opener?.parentElement;
-  const action = opener?.getAttribute("aria-label");
-  const place = row ? [...row.children].indexOf(opener!) : -1;
+const show = (locale: string, body: (close: () => void, leave: () => void, host: HTMLElement) => JSX.Element, from = focused()) => {
+  const { opener, row, action, place } = from;
   const host = document.createElement("div");
   host.className = "k2-ui";
   host.style.display = "contents";
@@ -31,14 +38,21 @@ const show = (locale: string, body: (close: () => void) => JSX.Element) => {
     host.remove();
     requestAnimationFrame(() => {
       if (!opener || opener.isConnected) return;
-      if (document.activeElement && document.activeElement !== document.body) return;
+      // The dialog's own return may have picked another control of the new message; only a dialog keeps the focus.
+      if (document.activeElement?.closest("[role='dialog'], [role='alertdialog']")) return;
       const takers = action ? [...document.querySelectorAll<HTMLElement>(`[aria-label="${CSS.escape(action)}"]:not(:disabled)`)] : [];
       const next = row?.isConnected ? row.children[place] : takers.at(-1);
       const field = document.querySelector<HTMLElement>(".k2b-chat-composer textarea:not([aria-hidden='true'])");
       (next instanceof HTMLElement ? next : field)?.focus();
     });
   };
-  stop = render(() => <LocaleProvider locale={locale}>{body(close)}</LocaleProvider>, host);
+  // Closed to make way for a question: the opener has the focus at once, so the question gives it back there.
+  const leave = () => {
+    leftFrom = from;
+    close();
+    if (opener?.isConnected) opener.focus();
+  };
+  stop = render(() => <LocaleProvider locale={locale}>{body(close, leave, host)}</LocaleProvider>, host);
 };
 
 /**
@@ -208,36 +222,49 @@ export const messageDialogsV2: AiChatMessageDialogs = {
       );
     }),
 
-  editAndRetry: ({ locale, entry, send }) =>
-    show(locale, (close) => {
-      const t = aiChatMessages(locale);
-      // The edited words go without the message's quotes, which the server keeps as it checked them.
-      const [draft, setDraft] = createSignal(userVisibleTextFromMessage(entry.message, entry.meta?.quotes));
-      const content = () => userContentWithEditedVisibleText(entry.message, draft());
-      const step = sending(() => send({ content: content() }), close);
-      return (
-        <Dialog
-          title={t.retryTitle}
-          open
-          onOpenChange={(open) => !open && close()}
-          foot={
-            <>
-              <Button onClick={close}>{t.cancel}</Button>
-              <Button variant="primary" icon="refresh" busy={step.busy()} disabled={content().length === 0} onClick={() => void step.run()}>
-                {t.retrySend}
-              </Button>
-            </>
-          }
-        >
-          <Field name="message" label={t.retryPrompt} hint={entry.meta?.quotes?.length ? t.retryPromptHintQuotes : t.retryPromptHint}>
-            <Input multiline rows={8} value={draft()} onInput={setDraft} />
-          </Field>
-          <Show when={step.failed()}>
-            <Notice tone="bad">{t.retryFailed}</Notice>
-          </Show>
-        </Dialog>
-      );
-    }),
+  editAndRetry: ({ locale, entry, draft: resumed, send }) =>
+    show(
+      locale,
+      (close, leave, host) => {
+        const t = aiChatMessages(locale);
+        // The edited words go without the message's quotes, which the server keeps as it checked them.
+        const [draft, setDraft] = createSignal(resumed?.text ?? userVisibleTextFromMessage(entry.message, entry.meta?.quotes));
+        const content = () => userContentWithEditedVisibleText(entry.message, draft());
+        const step = sending(() => send({ content: content() }, { text: draft(), leave }), close);
+        if (resumed?.send) queueMicrotask(() => void step.run());
+        // Back from the question the cursor is in the words again, also on a phone, where a dialog opens without it.
+        else if (resumed) requestAnimationFrame(() => host.querySelector("textarea")?.focus());
+        return (
+          <Dialog
+            title={t.retryTitle}
+            open
+            onOpenChange={(open) => !open && close()}
+            foot={
+              <>
+                <Button onClick={close}>{t.cancel}</Button>
+                <Button
+                  variant="primary"
+                  icon="refresh"
+                  busy={step.busy()}
+                  disabled={content().length === 0}
+                  onClick={() => void step.run()}
+                >
+                  {t.retrySend}
+                </Button>
+              </>
+            }
+          >
+            <Field name="message" label={t.retryPrompt} hint={entry.meta?.quotes?.length ? t.retryPromptHintQuotes : t.retryPromptHint}>
+              <Input multiline rows={8} value={draft()} onInput={setDraft} />
+            </Field>
+            <Show when={step.failed()}>
+              <Notice tone="bad">{t.retryFailed}</Notice>
+            </Show>
+          </Dialog>
+        );
+      },
+      resumed ? leftFrom : undefined,
+    ),
 
   fork: ({ locale, title, create }) =>
     show(locale, (close) => {
