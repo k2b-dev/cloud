@@ -115,7 +115,9 @@ one person, also in a shared chat:
   private chat it goes to the person of the chat, whoever wrote, also when they may not use the agent
   any more. It holds a fixed text and a link, and nothing from the chat.
 - **The rating of an answer** is given, changed, and removed only by the person who wrote the message.
-  In the chat of a personal agent and in a private chat it is the person of the chat.
+  In the chat of a personal agent and in a private chat it is the person of the chat. Everybody in the
+  chat sees the thumb. The reasons and the comment go only to this person and to the
+  [administration of AI](/en/docs/ai/usage-and-feedback).
 - **Limits and costs** count for the person who wrote the message.
 - **What an agent learns** never comes from a chat that several people read, and never goes into one.
 

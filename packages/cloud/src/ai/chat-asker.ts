@@ -77,6 +77,16 @@ export const personOfRunSql = (runConfig: SQLQuery): SQLQuery =>
   sql`(CASE WHEN ${runConfig} ? 'accessSubject' THEN ${runConfig}#>>'{accessSubject,userId}'
     ELSE COALESCE(${runConfig}#>>'{actor,user,id}', ${runConfig}#>>'{actor,delegatedUser,id}') END)::uuid`;
 
+/**
+ * The person for whom a stored answer ran, as an SQL value, or `NULL`. Only they rate it, and only they read the words of the
+ * rating. The answers in a copy still name the turn of the first chat.
+ */
+export const personOfAnswerSql = ({ message, chat }: { message: string; chat: string }): SQLQuery => {
+  const loopId = sql.unsafe(`${message}.loop_id`);
+  return sql`COALESCE(${chatCountsForPersonSql(chat)}, (SELECT ${personOfRunSql(sql`turn.run_config`)} FROM ai.turns turn
+    WHERE turn.id = CASE WHEN ${loopId} ~ '^[0-9a-f-]{36}$' THEN ${loopId}::uuid END))`;
+};
+
 /** Runs a query that locks and asks who may use the chat, and then asks it again without the lock. See `chatsOfAskerSql()`. */
 export const askUnderLock = async <Row>(find: (lock: boolean) => Promise<Row[]>): Promise<Row | undefined> =>
   (await find(true)).length > 0 ? (await find(false))[0] : undefined;

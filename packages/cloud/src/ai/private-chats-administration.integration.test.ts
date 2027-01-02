@@ -126,6 +126,10 @@ databaseSuite()("the administration of AI and private chats", () => {
     });
     expect((await exportChatTasks(actor, { all: true })).items[0]?.targetChat.title).toBe("");
 
+    // Nothing of the rating leads to the chat.
+    const [{ short_id }] = await sql<[{ short_id: string }]>`SELECT short_id FROM ai.conversations WHERE id = ${secret}::uuid`;
+    for (const link of [short_id, "/app/assistant"]) expect(answers.feedback).not.toContain(link);
+
     // Every other chat is shown as before.
     expect(items.find((item) => item.conversationId === ordinary)).toMatchObject({ conversationTitle: "Title ORDINARY" });
     expect(JSON.parse(answers["the failed run of the other chat"]!)).toMatchObject({ error: "Not valid: ORDINARY" });
