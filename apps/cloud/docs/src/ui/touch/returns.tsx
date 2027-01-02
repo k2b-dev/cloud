@@ -167,7 +167,7 @@ export default function Returns() {
             </Show>
           </>
         }
-        filters={
+        status={
           <FilterBar
             query={query}
             state={state()}

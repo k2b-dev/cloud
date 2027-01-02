@@ -383,59 +383,59 @@ export default function LogsScreen(props: LogsScreenProps) {
           label={t().logs}
           scrollKey="gateway-ops-logs"
           status={
-            <StatusRow
-              lead={!failedSource() && data() ? t().entriesOf({ count: number(rows().length), total: number(total()) }) : t().unavailable}
-              loading={refreshing()}
-              facts={[
-                ...(failedSource() || !data()
-                  ? []
-                  : [
-                      { value: number(data()?.levels.error ?? 0), after: t().errors },
-                      { value: number(data()?.levels.warn ?? 0), after: t().warnings },
-                    ]),
-                ...(older() && endsNow(state()) && !liveOff() ? [{ after: `${t().live} – ${t().livePaused}` }] : []),
-                // The switch says live is on; a sentence only when live cannot refresh (it retries on its own).
-                ...(live() && !online() ? [{ after: t().liveOffline }] : live() && liveFailed() ? [{ after: t().liveRetrying }] : []),
-              ]}
-              filters={
-                <>
-                  <Show
-                    when={older() && !error()}
-                    fallback={
-                      <Check switch label={liveLabel()} checked={live()} disabled={!endsNow(state()) || older()} onChange={setLive} />
-                    }
-                  >
+            <>
+              <StatusRow
+                lead={!failedSource() && data() ? t().entriesOf({ count: number(rows().length), total: number(total()) }) : t().unavailable}
+                loading={refreshing()}
+                facts={[
+                  ...(failedSource() || !data()
+                    ? []
+                    : [
+                        { value: number(data()?.levels.error ?? 0), after: t().errors },
+                        { value: number(data()?.levels.warn ?? 0), after: t().warnings },
+                      ]),
+                  ...(older() && endsNow(state()) && !liveOff() ? [{ after: `${t().live} – ${t().livePaused}` }] : []),
+                  // The switch says live is on; a sentence only when live cannot refresh (it retries on its own).
+                  ...(live() && !online() ? [{ after: t().liveOffline }] : live() && liveFailed() ? [{ after: t().liveRetrying }] : []),
+                ]}
+                filters={
+                  <>
                     <Show
-                      when={page() > 1}
+                      when={older() && !error()}
                       fallback={
-                        <Button icon="chevrons-up" variant="ghost" disabled={refreshing()} onClick={newest}>
-                          {t().newest}
-                        </Button>
+                        <Check switch label={liveLabel()} checked={live()} disabled={!endsNow(state()) || older()} onChange={setLive} />
                       }
                     >
-                      <Button icon="chevrons-up" variant="ghost" href={href({ page: 1 })} disabled={refreshing()}>
-                        {t().newest}
-                      </Button>
+                      <Show
+                        when={page() > 1}
+                        fallback={
+                          <Button icon="chevrons-up" variant="ghost" disabled={refreshing()} onClick={newest}>
+                            {t().newest}
+                          </Button>
+                        }
+                      >
+                        <Button icon="chevrons-up" variant="ghost" href={href({ page: 1 })} disabled={refreshing()}>
+                          {t().newest}
+                        </Button>
+                      </Show>
                     </Show>
-                  </Show>
-                  <ListOrder history="manual" query={query()} state={state()} onChange={change} />
-                </>
-              }
-            />
-          }
-          filters={
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={<ListSearch label={t().search} placeholder={t().searchShort} href={href({ page: 1 })} onSearch={search} />}
-              query={query()}
-              state={state()}
-              onChange={change}
-              base={base()}
-              icons={{ time: "clock", level: "alert-triangle", source: "server", request: "id" }}
-              names={{ source: (state().filters.source ?? []).map((source) => ({ value: source, label: source })) }}
-              sheetResults={!refreshing() && !failedSource() && data() ? t().entries({ count: number(total()) }) : undefined}
-            />
+                    <ListOrder history="manual" query={query()} state={state()} onChange={change} />
+                  </>
+                }
+              />
+              <FilterBar
+                history="manual"
+                statements="below"
+                search={<ListSearch label={t().search} placeholder={t().searchShort} href={href({ page: 1 })} onSearch={search} />}
+                query={query()}
+                state={state()}
+                onChange={change}
+                base={base()}
+                icons={{ time: "clock", level: "alert-triangle", source: "server", request: "id" }}
+                names={{ source: (state().filters.source ?? []).map((source) => ({ value: source, label: source })) }}
+                sheetResults={!refreshing() && !failedSource() && data() ? t().entries({ count: number(total()) }) : undefined}
+              />
+            </>
           }
           above={
             <>

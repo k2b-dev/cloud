@@ -132,68 +132,68 @@ export default function AuditScreen(props: AuditScreenProps) {
           </Show>
         }
         status={
-          <StatusRow
-            lead={results()}
-            filters={
-              <>
-                {/* what needs a look narrows the log in one press; automatic app entries say that they are hidden */}
-                <Show when={narrowed("outcome", "failed")}>
-                  {(failed) => (
-                    <Chip status="bad" href={failed()} pressed={state().filters.outcome === "failed"}>
-                      {words().failedOnes}
-                    </Chip>
-                  )}
-                </Show>
-                <Show when={!props.automatic.shown && props.automatic.hidden > 0}>
-                  <Popover tip={words().automaticHiddenHint({ count: counted(props.automatic.hidden) })}>
-                    <Chip icon="robot" href={props.automatic.href}>
-                      {words().automaticHidden({ count: countedShort(props.automatic.hidden) })}
-                    </Chip>
-                  </Popover>
-                </Show>
-              </>
-            }
-          />
-        }
-        filters={
-          <FilterBar
-            history="manual"
-            statements="below"
-            search={
-              <Input
-                type="search"
-                icon="search"
-                name="q"
-                label={t().searchAudit}
-                placeholder={t().searchAudit}
-                value={state().search ?? ""}
-                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                send={{
-                  action: AUDIT_PAGE_PATH,
-                  params: withKind("audit", query().serialize({ ...state(), search: undefined })),
-                  onSearch: search,
-                  clearOnEscape: true,
-                }}
-              />
-            }
-            resultsState={props.rows ? undefined : "error"}
-            query={query()}
-            state={state()}
-            onChange={change}
-            icons={{
-              days: "calendar",
-              outcome: "circle-check",
-              action: "bolt",
-              actor: "user-search",
-              target: "target",
-              serviceAccountId: "user-key",
-              actionGroup: "category",
-              provider: "building",
-              automatic: "robot",
-            }}
-            names={props.names}
-            sheetResults={results()}
-          />
+          <>
+            <StatusRow
+              lead={results()}
+              filters={
+                <>
+                  {/* what needs a look narrows the log in one press; automatic app entries say that they are hidden */}
+                  <Show when={narrowed("outcome", "failed")}>
+                    {(failed) => (
+                      <Chip status="bad" href={failed()} pressed={state().filters.outcome === "failed"}>
+                        {words().failedOnes}
+                      </Chip>
+                    )}
+                  </Show>
+                  <Show when={!props.automatic.shown && props.automatic.hidden > 0}>
+                    <Popover tip={words().automaticHiddenHint({ count: counted(props.automatic.hidden) })}>
+                      <Chip icon="robot" href={props.automatic.href}>
+                        {words().automaticHidden({ count: countedShort(props.automatic.hidden) })}
+                      </Chip>
+                    </Popover>
+                  </Show>
+                </>
+              }
+            />
+            <FilterBar
+              history="manual"
+              statements="below"
+              search={
+                <Input
+                  type="search"
+                  icon="search"
+                  name="q"
+                  label={t().searchAudit}
+                  placeholder={t().searchAudit}
+                  value={state().search ?? ""}
+                  // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                  send={{
+                    action: AUDIT_PAGE_PATH,
+                    params: withKind("audit", query().serialize({ ...state(), search: undefined })),
+                    onSearch: search,
+                    clearOnEscape: true,
+                  }}
+                />
+              }
+              resultsState={props.rows ? undefined : "error"}
+              query={query()}
+              state={state()}
+              onChange={change}
+              icons={{
+                days: "calendar",
+                outcome: "circle-check",
+                action: "bolt",
+                actor: "user-search",
+                target: "target",
+                serviceAccountId: "user-key",
+                actionGroup: "category",
+                provider: "building",
+                automatic: "robot",
+              }}
+              names={props.names}
+              sheetResults={results()}
+            />
+          </>
         }
       >
         <Canvas label={t().auditLog}>

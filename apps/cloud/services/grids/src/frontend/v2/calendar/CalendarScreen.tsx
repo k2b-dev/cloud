@@ -96,7 +96,7 @@ export default function CalendarScreen(props: CalendarScreenProps) {
           )}
         </Show>
       }
-      filters={props.filters}
+      status={props.filters}
     >
       <Canvas label={props.table.name} height="fill">
         <div class="gc">

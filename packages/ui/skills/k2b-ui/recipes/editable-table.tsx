@@ -364,7 +364,7 @@ export default function EditableTable(props: { scene?: Scene }) {
     <Workspace>
       <Pane
         label="Orders"
-        filters={
+        status={
           <FilterBar
             statements="below"
             query={query}

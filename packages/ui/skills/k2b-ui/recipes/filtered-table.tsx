@@ -359,7 +359,7 @@ export default function FilteredOrders(props: Props) {
             />
           }
           above={<Pending label="Upcoming work" items={props.pending ? pending() : []} />}
-          filters={
+          status={
             <FilterBar
               statements="below"
               query={orderQuery}

@@ -16,12 +16,10 @@ export type AreaFrameProps = {
   documentationHref?: string;
   /** More deeds of the section, after its purpose, such as "Test renderer". */
   actions?: JSX.Element;
-  /** What stays under the head while the column scrolls, such as a list's status row. */
+  /** What stays under the head while the column scrolls, such as a list's status row, and the filters of the list. */
   status?: PaneProps["status"];
-  /** For a section with a list: what stands above its filters, such as the settings that belong to it. */
+  /** For a section with a list, which the `children` begin with: what stands above its filters, such as its settings. */
   above?: PaneProps["above"];
-  /** The search and the filters of the section's list; the `children` are then the list. */
-  filters?: PaneProps["filters"];
   /** A column beside the settings with what belongs to them, such as the latest changes; only when it has some. */
   side?: { label: string; content: JSX.Element };
   children: JSX.Element;
@@ -69,7 +67,6 @@ export default function AreaFrame(props: AreaFrameProps) {
           {props.above}
         </>
       }
-      filters={props.filters}
     >
       {props.children}
     </Pane>

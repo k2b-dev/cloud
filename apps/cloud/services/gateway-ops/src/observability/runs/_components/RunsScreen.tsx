@@ -692,7 +692,7 @@ export default function RunsScreen(props: RunsScreenProps) {
           {firstLink()}
         </>
       }
-      filters={
+      status={
         <FilterBar
           history="manual"
           statements="below"
@@ -835,18 +835,46 @@ export default function RunsScreen(props: RunsScreenProps) {
         label={t().minutesTab}
         scrollKey="gateway-ops-run-minutes"
         status={
-          <StatusRow
-            lead={!failedSource() ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 }) : t().minutesUnavailable}
-            loading={loading()}
-            facts={
-              !failedSource() && data()?.p95DurationMs != null
-                ? [
-                    { before: "P95", value: ms(data()?.p95DurationMs ?? null) },
-                    { before: t().longest, value: ms(data()?.maxDurationMs ?? null) },
-                  ]
-                : []
-            }
-          />
+          <>
+            <StatusRow
+              lead={
+                !failedSource() ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 }) : t().minutesUnavailable
+              }
+              loading={loading()}
+              facts={
+                !failedSource() && data()?.p95DurationMs != null
+                  ? [
+                      { before: "P95", value: ms(data()?.p95DurationMs ?? null) },
+                      { before: t().longest, value: ms(data()?.maxDurationMs ?? null) },
+                    ]
+                  : []
+              }
+            />
+            <FilterBar
+              history="manual"
+              statements="below"
+              search={searchField()}
+              sheetResults={
+                !replacing() && !failedSource() && data()
+                  ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 })
+                  : undefined
+              }
+              query={query()}
+              state={state()}
+              onChange={change}
+              base={base()}
+              icons={{
+                kind: "list",
+                status: "circle-dashed",
+                app: "apps",
+                time: "clock",
+                category: "tag",
+                duration: "hourglass",
+                source: "code",
+              }}
+              names={props.names}
+            />
+          </>
         }
         above={
           <>
@@ -858,32 +886,6 @@ export default function RunsScreen(props: RunsScreenProps) {
             </Show>
             {firstLink()}
           </>
-        }
-        filters={
-          <FilterBar
-            history="manual"
-            statements="below"
-            search={searchField()}
-            sheetResults={
-              !replacing() && !failedSource() && data()
-                ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 })
-                : undefined
-            }
-            query={query()}
-            state={state()}
-            onChange={change}
-            base={base()}
-            icons={{
-              kind: "list",
-              status: "circle-dashed",
-              app: "apps",
-              time: "clock",
-              category: "tag",
-              duration: "hourglass",
-              source: "code",
-            }}
-            names={props.names}
-          />
         }
       >
         <Show

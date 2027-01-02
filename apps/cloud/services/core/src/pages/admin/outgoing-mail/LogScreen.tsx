@@ -265,7 +265,10 @@ export default function LogScreen(props: LogScreenProps) {
           // k2b-ui gap: the hero band comes with DP; until then the log's size is the statement, the retention is
           // the Retention dialog's to tell
           status={
-            <StatusRow lead={currentSource() ? t().mailCount({ count: page().total ?? page().items.length }) : "—"} loading={loading()} />
+            <>
+              <StatusRow lead={currentSource() ? t().mailCount({ count: page().total ?? page().items.length }) : "—"} loading={loading()} />
+              <FilterBar history="manual" query={querySpec()} state={state()} onChange={change} />
+            </>
           }
           above={
             <Show when={currentSource() && failed()}>
@@ -276,7 +279,6 @@ export default function LogScreen(props: LogScreenProps) {
               )}
             </Show>
           }
-          filters={<FilterBar history="manual" query={querySpec()} state={state()} onChange={change} />}
         >
           <Show
             when={!sourceFailed()}

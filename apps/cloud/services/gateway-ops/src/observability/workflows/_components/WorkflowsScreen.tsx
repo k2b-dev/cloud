@@ -202,7 +202,31 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
         <Pane
           label={t().workflows}
           scrollKey="gateway-ops-workflows"
-          status={<StatusRow lead={`${count()} · ${title()}`} />}
+          status={
+            <>
+              <StatusRow lead={`${count()} · ${title()}`} />
+              <Show
+                when={view === "runs"}
+                fallback={
+                  <FilterBar
+                    history="manual"
+                    query={findings()}
+                    state={props.findingsState}
+                    onChange={goFindings}
+                    icons={{ app: "apps" }}
+                  />
+                }
+              >
+                <FilterBar
+                  history="manual"
+                  query={runs()}
+                  state={props.runsState}
+                  onChange={goRuns}
+                  icons={{ window: "clock", app: "apps", state: "activity", mode: "arrows-shuffle" }}
+                />
+              </Show>
+            </>
+          }
           above={
             <>
               <Show when={props.ignored}>
@@ -259,22 +283,6 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
                 actions={view === "runs" ? [{ label: t().allWorkflowRuns, href: workflowRunsHref({ app, state, window }) }] : undefined}
               />
             </>
-          }
-          filters={
-            <Show
-              when={view === "runs"}
-              fallback={
-                <FilterBar history="manual" query={findings()} state={props.findingsState} onChange={goFindings} icons={{ app: "apps" }} />
-              }
-            >
-              <FilterBar
-                history="manual"
-                query={runs()}
-                state={props.runsState}
-                onChange={goRuns}
-                icons={{ window: "clock", app: "apps", state: "activity", mode: "arrows-shuffle" }}
-              />
-            </Show>
           }
         >
           <Show when={view === "runs"}>

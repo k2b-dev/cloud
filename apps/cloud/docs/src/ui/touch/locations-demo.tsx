@@ -63,7 +63,7 @@ export default function LocationSamples() {
             actions={[{ label: "Try 6 locations", onClick: () => setView({ ...view(), filters: { place: sample } }) }]}
           />
         }
-        filters={
+        status={
           <FilterBar
             query={query}
             state={view()}

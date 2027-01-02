@@ -150,7 +150,7 @@ export default function MailScreen(props: Props) {
         <Pane
           label="Messages"
           width={{ min: 320, default: 432 }}
-          filters={
+          status={
             <FilterBar
               query={query}
               state={state()}

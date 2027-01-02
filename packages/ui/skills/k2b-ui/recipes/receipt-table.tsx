@@ -325,7 +325,7 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
         <Pane
           label="All receipts"
           scrollKey={scrollKey}
-          filters={
+          status={
             <FilterBar
               query={receipts}
               statements="below"

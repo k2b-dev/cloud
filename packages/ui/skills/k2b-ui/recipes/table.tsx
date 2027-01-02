@@ -66,7 +66,7 @@ export default function OpenInvoices(props: Props) {
     <Workspace>
       <Pane
         label="Open invoices"
-        filters={
+        status={
           <FilterBar
             query={query}
             state={state()}

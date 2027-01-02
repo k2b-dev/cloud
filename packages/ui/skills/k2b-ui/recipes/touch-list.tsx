@@ -72,7 +72,7 @@ export default function TeamList(props: { address?: string } = {}) {
       <Pane.Split>
         <Pane
           label="Team"
-          filters={
+          status={
             <FilterBar
               query={query}
               state={state()}

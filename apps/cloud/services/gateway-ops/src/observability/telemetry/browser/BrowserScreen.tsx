@@ -63,7 +63,18 @@ export default function BrowserScreen(props: BrowserScreenProps) {
       <Pane
         label={t().title}
         scrollKey="gateway-ops-telemetry-browser"
-        status={<Show when={props.data}>{(data) => <StatusRow lead={t().p75Summary({ count: data().total })} />}</Show>}
+        status={
+          <>
+            <Show when={props.data}>{(data) => <StatusRow lead={t().p75Summary({ count: data().total })} />}</Show>
+            <FilterBar
+              history="manual"
+              query={query()}
+              state={props.state}
+              onChange={change}
+              icons={{ range: "clock", app: "apps", route: "route" }}
+            />
+          </>
+        }
         above={
           <>
             <CollectionSwitch enabled={props.enabled} />
@@ -106,15 +117,6 @@ export default function BrowserScreen(props: BrowserScreenProps) {
               )}
             </Show>
           </>
-        }
-        filters={
-          <FilterBar
-            history="manual"
-            query={query()}
-            state={props.state}
-            onChange={change}
-            icons={{ range: "clock", app: "apps", route: "route" }}
-          />
         }
       >
         <Show when={props.data} fallback={<Failed text={t().error} onRetry={() => void refreshCurrentPath()} />}>

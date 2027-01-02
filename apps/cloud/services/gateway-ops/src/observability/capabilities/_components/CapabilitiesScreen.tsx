@@ -197,7 +197,28 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
     <Pane
       label={t().title}
       scrollKey={`gateway-ops-capabilities-${props.tab}`}
-      status={<StatusRow lead={props.lead} />}
+      status={
+        <>
+          <StatusRow lead={props.lead} />
+          <FilterBar
+            history="manual"
+            query={query()}
+            state={props.state}
+            onChange={(next) => void swapPage(href(next), { replace: true })}
+            base={query().reset()}
+            names={props.names}
+            icons={{
+              window: "clock",
+              app: "apps",
+              capability: "plug",
+              origin: "arrow-big-right",
+              status: "circle-dashed",
+              destructive: "alert-triangle",
+              user: "user",
+            }}
+          />
+        </>
+      }
       above={
         <>
           <Show when={props.ignored}>{(text) => <Notice tone="warn">{text()}</Notice>}</Show>
@@ -228,25 +249,6 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
           </Show>
           <KeyCells cells={props.cells} />
         </>
-      }
-      filters={
-        <FilterBar
-          history="manual"
-          query={query()}
-          state={props.state}
-          onChange={(next) => void swapPage(href(next), { replace: true })}
-          base={query().reset()}
-          names={props.names}
-          icons={{
-            window: "clock",
-            app: "apps",
-            capability: "plug",
-            origin: "arrow-big-right",
-            status: "circle-dashed",
-            destructive: "alert-triangle",
-            user: "user",
-          }}
-        />
       }
     >
       <Show when={props.tab === "executions"}>

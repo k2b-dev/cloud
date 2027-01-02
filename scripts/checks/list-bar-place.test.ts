@@ -52,14 +52,14 @@ test("the wrong page is named with its line and the right place, the right page 
       ");",
     ].join("\n"),
   });
-  expect(wrong.findings).toEqual(["Wrong.tsx:5 `Pane status`"]);
-  expect(wrong.messages[0]).toContain("hand it to `Pane filters`");
+  expect(wrong.findings).toEqual(["Wrong.tsx:12 `Cells`"]);
+  expect(wrong.messages[0]).toContain("`Cells` stands between the search and its list: put it into `Pane above`");
 
   const right = await check({
     "Right.tsx": [
       UI,
       "export const Right = () => (",
-      '  <Pane label="Runs" status={<StatusRow lead="12 runs" />} above={<Cells />} filters={<FilterBar query={query} />}>',
+      '  <Pane label="Runs" status={<><StatusRow lead="12 runs" /><FilterBar query={query} /></>} above={<Cells />}>',
       '    <Show when={!failed()} fallback={<Empty text="Nothing" />}>',
       '      <Table label="Runs" rows={rows()} />',
       "    </Show>",
@@ -71,7 +71,7 @@ test("the wrong page is named with its line and the right place, the right page 
   expect(right).toEqual({ findings: [], messages: [], counted: "" });
 });
 
-test("nothing stands between the bar and the list, also not in a component, a function, a wrapper or the bar's own place", async () => {
+test("nothing stands between the bar and the list, also not in a component, a function or a wrapper", async () => {
   const { findings } = await check({
     "Between.tsx": [
       UI,
@@ -79,36 +79,30 @@ test("nothing stands between the bar and the list, also not in a component, a fu
       "const count = () => <Text>12 runs</Text>;",
       "const bar = () => <FilterBar query={query} />;",
       "export const Notices = () => (",
-      '  <Pane label="A" filters={bar()}>',
+      '  <Pane label="A" status={bar()}>',
       "    <Show when={late()}>",
       "      <Notice>Late</Notice>",
       "    </Show>",
       '    <Table label="A" />',
       "  </Pane>",
       ");",
-      'export const Called = () => <Pane label="B" filters={bar()}>{count()}<Table label="B" /></Pane>;',
-      'export const Own = () => <Pane label="C" filters={bar()}><Note /><Table label="C" /></Pane>;',
-      'export const Drawn = () => <Pane label="D" filters={bar()}><Canvas label="D"><div><b>{total()}</b> runs</div><table /></Canvas></Pane>;',
-      'export const Heading = () => <Pane label="E" filters={bar()}><Section title="Runs"><Table label="E" /></Section></Pane>;',
-      "export const Beside = () => (",
-      '  <Pane label="F" filters={<>',
-      "    {bar()}",
-      '    <StatusRow lead="12 runs" />',
-      "    <FilterBar query={query} />",
-      "  </>}>",
-      '    <Table label="F" />',
-      "  </Pane>",
-      ");",
+      'export const Called = () => <Pane label="B" status={bar()}>{count()}<Table label="B" /></Pane>;',
+      'export const Own = () => <Pane label="C" status={bar()}><Note /><Table label="C" /></Pane>;',
+      'export const Drawn = () => <Pane label="D" status={bar()}><Canvas label="D"><div><b>{total()}</b> runs</div><table /></Canvas></Pane>;',
+      'export const Heading = () => <Pane label="E" status={bar()}><Section title="Runs"><Table label="E" /></Section></Pane>;',
+      'export const Wrapped = () => <Pane label="F" status={<div>{bar()}<Text>12 runs</Text></div>}><Table label="F" /></Pane>;',
+      'export const InHead = () => <Pane label="G" head={bar()}><Table label="G" /></Pane>;',
     ].join("\n"),
     "Note.tsx": "export default function Note() {\n  return <p>12 runs</p>;\n}\n",
   });
   expect(findings.sort()).toEqual([
+    "Between.tsx:14 `<Note>`",
     "Between.tsx:15 `<div>`",
     "Between.tsx:16 `Section`",
-    "Between.tsx:20 `<StatusRow>`",
+    "Between.tsx:17 `<div>`",
+    "Between.tsx:18 `Pane head`",
     "Between.tsx:3 `Text`",
     "Between.tsx:8 `Notice`",
-    "Note.tsx:2 `<p>`",
   ]);
 });
 
@@ -116,18 +110,18 @@ test("the bar is followed through the frames and the parts of an application", a
   const frame = [
     UI,
     "export default function Frame(props) {",
-    "  return <Pane label={props.title} status={props.status} filters={props.filters}>{props.children}</Pane>;",
+    "  return <Pane label={props.title} status={props.status} above={props.above}>{props.children}</Pane>;",
     "}",
   ].join("\n");
   const { findings } = await check({
     "Frame.tsx": frame,
     "Filters.tsx": `${UI}\nexport const Filters = () => <FilterBar query={query} />;\n`,
-    "Good.tsx": `${UI}\nimport Frame from "./Frame";\nimport { Filters } from "./Filters";\nexport const Good = () => <Frame title="A" filters={<Filters />}><Table label="A" /></Frame>;\n`,
+    "Good.tsx": `${UI}\nimport Frame from "./Frame";\nimport { Filters } from "./Filters";\nexport const Good = () => <Frame title="A" status={<Filters />}><Table label="A" /></Frame>;\n`,
     "Bad.tsx": [
       UI,
       'import Frame from "./Frame";',
       'import { Filters } from "./Filters";',
-      'export const Late = () => <Frame title="B" filters={<Filters />}>',
+      'export const Late = () => <Frame title="B" status={<Filters />}>',
       "  <Notice>Late</Notice>",
       '  <Table label="B" />',
       "</Frame>;",
@@ -138,28 +132,28 @@ test("the bar is followed through the frames and the parts of an application", a
 });
 
 test("a view with several lists or none says so at its place, and is counted", async () => {
-  const page = (comment: string, place = "status") =>
+  const page = (comment: string, ...between: string[]) =>
     [
       UI,
       "export const View = () => (",
       "  <Pane",
       '    label="Sync"',
       `    ${comment}`,
-      `    ${place}={<FilterBar query={query} />}`,
+      "    status={<FilterBar query={query} />}",
       "  >",
+      ...between,
       '    <Table label="One" />',
       '    <Table label="Two" />',
       "  </Pane>",
       ");",
     ].join("\n");
-  const said = await check({ "View.tsx": page("// list-bar: several lists – the applications and the schedules") });
+  const figures = "    <Cells />";
+  const said = await check({ "View.tsx": page("// list-bar: several lists – the applications and the schedules", figures) });
   expect(said.findings).toEqual([]);
   expect(said.counted).toContain("1 view(s) keep the bar above all");
   expect(said.counted).toContain("View.tsx:6 list-bar: several lists – the applications and the schedules");
 
-  // without the reason, or where the bar stands right anyway, the comment does not hold
-  expect((await check({ "View.tsx": page("// list-bar: several lists") })).findings).toEqual(["View.tsx:6 `Pane status`"]);
-  expect((await check({ "View.tsx": page("// list-bar: no list – only charts", "filters") })).findings).toEqual([
-    "View.tsx:6 `Pane filters`",
-  ]);
+  // without the reason, or where the list follows the bar anyway, the comment does not hold
+  expect((await check({ "View.tsx": page("// list-bar: several lists", figures) })).findings).toEqual(["View.tsx:8 `Cells`"]);
+  expect((await check({ "View.tsx": page("// list-bar: no list – only charts") })).findings).toEqual(["View.tsx:6 `list-bar: …`"]);
 });

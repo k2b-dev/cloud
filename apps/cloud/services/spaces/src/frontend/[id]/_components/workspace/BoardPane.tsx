@@ -87,7 +87,7 @@ export default function BoardPane(props: Props) {
     <Pane
       head={props.head(() => (view.busy() || view.error() ? undefined : open()))}
       label={t.kanban}
-      filters={
+      status={
         <FilterBar
           statements="below"
           history="manual"

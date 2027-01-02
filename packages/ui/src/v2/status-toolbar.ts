@@ -1,11 +1,11 @@
 import { type Accessor, createContext, type JSX, onCleanup, useContext } from "solid-js";
 
-/** The bar stands in `Pane filters`, right above its list, also without a search. */
-export const ListFiltersContext = createContext(false);
+/** The pane has parts above its list (`Pane above`): a FilterBar in its status stands below them, also without a search. */
+export const BarOverListContext = createContext(false);
 
 /**
- * A FilterBar with its own search line, or any in `Pane filters`, as it tells its pane: the pane stands it in the column, right above the table or
- * the list, where it scrolls away while nothing is set.
+ * A FilterBar with its own search line, or any below `Pane above`, as it tells its pane: the pane stands it in the
+ * column, right above the table or the list, where it scrolls away while nothing is set.
  */
 export type StatusSearch = {
   /** What the bar renders: the pane finds it among the parts of its status by this, the same on the server. */
@@ -26,8 +26,6 @@ export type StatusToolbar = {
   quiet: () => boolean;
   filter?: boolean;
   ownRow?: () => boolean;
-  /** It holds a search field: the StatusRow of its pane keeps a row of its own under the head. */
-  field?: () => boolean;
   search?: () => StatusSearch | undefined;
 };
 

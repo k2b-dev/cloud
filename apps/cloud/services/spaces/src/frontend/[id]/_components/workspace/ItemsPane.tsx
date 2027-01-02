@@ -67,7 +67,7 @@ export default function ItemsPane(props: Props) {
       label={props.currentView === "table" ? t.table : t.list}
       scrollKey={scrollKey()}
       above={content().above()}
-      filters={content().filters()}
+      status={content().filters()}
     >
       {content().body((list) => (
         <Canvas label={t.list}>

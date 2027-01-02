@@ -149,35 +149,37 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
         <Pane
           label={t().deletedAccounts}
           scrollKey="accounts-deleted"
-          status={<StatusRow lead={historyList.rows() ? t().deletedAccountCount({ count: historyList.total() }) : d().loadFailed} />}
-          filters={
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={
-                <Input
-                  type="search"
-                  icon="search"
-                  name="q"
-                  label={d().searchLabel}
-                  placeholder={d().searchLabel}
-                  value={state().search ?? ""}
-                  // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                  send={{
-                    action: DELETED_PATH,
-                    params: withKind("deleted", query().serialize({ ...state(), search: undefined })),
-                    onSearch: search,
-                    clearOnEscape: true,
-                  }}
-                />
-              }
-              resultsState={historyList.rows() ? undefined : "error"}
-              query={query()}
-              state={state()}
-              onChange={change}
-              icons={{ reason: "filter" }}
-              sheetResults={t().deletedAccountCount({ count: historyList.total() })}
-            />
+          status={
+            <>
+              <StatusRow lead={historyList.rows() ? t().deletedAccountCount({ count: historyList.total() }) : d().loadFailed} />
+              <FilterBar
+                history="manual"
+                statements="below"
+                search={
+                  <Input
+                    type="search"
+                    icon="search"
+                    name="q"
+                    label={d().searchLabel}
+                    placeholder={d().searchLabel}
+                    value={state().search ?? ""}
+                    // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                    send={{
+                      action: DELETED_PATH,
+                      params: withKind("deleted", query().serialize({ ...state(), search: undefined })),
+                      onSearch: search,
+                      clearOnEscape: true,
+                    }}
+                  />
+                }
+                resultsState={historyList.rows() ? undefined : "error"}
+                query={query()}
+                state={state()}
+                onChange={change}
+                icons={{ reason: "filter" }}
+                sheetResults={t().deletedAccountCount({ count: historyList.total() })}
+              />
+            </>
           }
           above={
             <>

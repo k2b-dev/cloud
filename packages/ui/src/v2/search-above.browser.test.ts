@@ -646,18 +646,21 @@ for (const width of [1440, 390]) {
     });
   }, 30_000);
 
-  test(`${width}: what an application puts before the list is drawn above the bar, the same in the server's picture`, async () => {
-    /** The parts of the column from the top, each with its place. */
+  test(`${width}: what an application puts beside the bar stands above it, the same in the server's picture`, async () => {
+    /** The parts of the pane from the top, each with its place. */
     const order = (page: Page) =>
-      page.evaluate(() => {
-        const column = document.querySelector(".k2-pane > .k2-scroll")!;
-        const top = column.getBoundingClientRect().top;
-        return [...column.querySelectorAll(".k2-notice, .k2-figures, .k2-bar, .k2-text, .k2-fbar, .k2-table-scroll, .k2-table-phone")]
-          .filter((part) => part.getClientRects().length > 0 && !part.parentElement!.closest(".k2-notice, .k2-figures, .k2-bar, .k2-fbar"))
-          .map((part) => ({ part: part.classList[0], top: Math.round(part.getBoundingClientRect().top - top) }));
-      });
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            ".k2-pane > * .k2-pending, .k2-pane .k2-bar, .k2-pane .k2-fbar, .k2-pane .k2-table-scroll, .k2-pane .k2-table-phone",
+          ),
+        ]
+          .filter((part) => part.getClientRects().length > 0 && !part.parentElement!.closest(".k2-bar, .k2-fbar, .k2-pending"))
+          .map((part) => ({ part: part.classList[0], top: Math.round(part.getBoundingClientRect().top) }))
+          .sort((a, b) => a.top - b.top),
+      );
     for (const noSearch of [false, true]) {
-      const scene = { address: "/orders", between: true, noSearch };
+      const scene = { address: "/orders", tiles: 2, beside: true, noSearch };
       const page = await browser.newPage({ viewport: { width, height: 800 } });
       let server: Awaited<ReturnType<typeof order>>;
       try {
@@ -669,19 +672,10 @@ for (const width of [1440, 390]) {
       }
       await withPage(scene, width, async (live) => {
         const seen = await order(live);
-        expect(seen.map(({ part }) => part)).toEqual([
-          "k2-notice",
-          "k2-figures",
-          "k2-bar",
-          "k2-text",
-          "k2-fbar",
-          wide ? "k2-table-scroll" : "k2-table-phone",
-        ]);
+        expect(seen.slice(-3).map(({ part }) => part)).toEqual(["k2-pending", "k2-fbar", wide ? "k2-table-scroll" : "k2-table-phone"]);
         expect(seen).toEqual(server);
-        // a notice that comes later takes its place above the bar too
-        await live.evaluate(() => window.__searchAbove.problem(true));
-        await settled(live);
-        expect((await order(live)).map(({ part }) => part)).toEqual(["k2-notice", ...seen.map(({ part }) => part)]);
+        const words = live.getByText("Sorted by number");
+        expect((await words.boundingBox())!.y).toBeLessThan(seen.at(-2)!.top);
       });
     }
   }, 30_000);
@@ -786,20 +780,8 @@ for (const width of [1440, 390]) {
   }, 60_000);
 }
 
-test("a bar that an application hands to `Pane status`, as before, keeps its place above the list", async () => {
-  await withPage({ address: "/orders", tiles: 3, place: "status" }, 1440, async (page) => {
-    const top = await look(page);
-    expect(top.bar.top).toBeGreaterThanOrEqual(top.tiles!.bottom);
-    expect(top.heads!.top).toBeGreaterThanOrEqual(top.bar.bottom);
-    await wheel(page, 6000);
-    const before = await look(page);
-    await set(page, "owner", "mira");
-    const on = await look(page);
-    expect(on).toMatchObject({ held: true, searchInView: true, bar: { top: 0 } });
-    expectSameRows(before, on);
-  });
-  // without a search it ends the head's row, as before
-  await withPage({ address: "/orders", place: "status", noSearch: true }, 1440, async (page) => {
+test("a bar without a search in a pane without anything above its list stays in the row of the head", async () => {
+  await withPage({ address: "/orders", noAbove: true, noSearch: true }, 1440, async (page) => {
     expect(await page.locator('[data-slot="head"] .k2-fbar').count()).toBe(1);
     expect(await page.locator(".k2-filters").count()).toBe(0);
   });

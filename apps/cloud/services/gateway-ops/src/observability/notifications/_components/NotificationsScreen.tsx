@@ -304,17 +304,15 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
           label={props.view === "registry" ? t().registeredNotificationKinds : t().legacyEmailEntries}
           scrollKey={`gateway-ops-notifications-${props.view}`}
           status={
-            <StatusRow
-              lead={
-                props.registry
-                  ? t().definitionsCount({ count: number(rows().registry.length), total: number(rows().total) })
-                  : t().entriesCount({ count: number(rows().legacy.length), total: number(rows().total) })
-              }
-              facts={(props.legacy?.searchFacts ?? []).map((fact) => ({ after: fact }))}
-            />
-          }
-          filters={
             <>
+              <StatusRow
+                lead={
+                  props.registry
+                    ? t().definitionsCount({ count: number(rows().registry.length), total: number(rows().total) })
+                    : t().entriesCount({ count: number(rows().legacy.length), total: number(rows().total) })
+                }
+                facts={(props.legacy?.searchFacts ?? []).map((fact) => ({ after: fact }))}
+              />
               <Show when={props.registry}>
                 {(registry) => (
                   <FilterBar

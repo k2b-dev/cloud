@@ -64,7 +64,7 @@ A head stands above the columns only when it adds something: the views of a list
 - The main action and the app's search stand at the top of the sidebar, as symbols at the end of the app's name: `Nav primary` and `Nav actions`. The search opens Cloud's search with the app as its scope (`requestGlobalSearch({ scope })` from `@k2b/cloud`), never a field of its own.
 - On the phone the sidebar leaves: `Workspace primary` floats, and the shell's search stands for the app's. Pass the main action to both.
 - A head row never carries only actions. The workspace's `head` and the list pane's title row are different places: a `Bar` without `start` in the workspace's `head` takes a row of its own for a "+" and leaves the top left empty. Where the action belongs to one list and cannot be `Nav primary` (a sidebar shared by many lists, such as the admin's), put it in that list pane's `head`, beside its `status`: it then ends the title row ("Synced 09:42 … +"), and its twin of `Workspace primary` carries `floats`. A pane without a status gives its head a `start` that names what is open.
-- The filters of a list are no head: a `FilterBar` stands in `filters` of the list's pane, [directly above the list](/en/ui/v2/filter-sort-group#the-search-above-its-table).
+- "+ Filter" follows the same rule in a pane without `above`: a `FilterBar` with nothing set beside the list's `StatusRow` ends that row, before the pane head's action ("Synced 09:42 … + Filter Retention"); set filters take a row under it.
 - `measureV2Layout` reports a head row of actions alone, a head row with nothing in sight (its one action floats away on the phone), and "+ Filter" in a row of its own above the status row.
 
 ## Tabs or path?
@@ -138,7 +138,7 @@ Without `sidebarCookie`, listen with `onSidebarCollapsedChange` of `attachWorksp
 A pane is one column of the page. It scrolls on its own and adds no padding: lists, tables and sections bring their own.
 
 - `head` holds a [Bar](/en/ui/v2/frame/bar) or [Tabs](/en/ui/v2/frame/tabs), `status` a [StatusRow](/en/ui/v2/frame/status-row). Both stay in view while the content scrolls.
-- `filters` holds the [FilterBar](/en/ui/v2/filter-sort-group/filter-bar) of a list. The pane draws it directly above the list.
+- `status` also holds the [FilterBar](/en/ui/v2/filter-sort-group/filter-bar) of a list. The pane draws it directly above the list.
 - `above` holds what stands above the filters: [Pending](/en/ui/v2/lists-and-tables/pending), a notice, figures or a chart. [The search above its table](/en/ui/v2/filter-sort-group#the-search-above-its-table) says in which order they stand and what stays in view.
 - `foot` holds the buttons that end a form, the main one last.
 - Several columns stand in a [Pane.Split](/en/ui/v2/lists-and-tables/pane-split). Only there does `width` have an effect.

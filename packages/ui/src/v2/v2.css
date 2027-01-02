@@ -26455,8 +26455,8 @@
   -webkit-mask-image: none;
   mask-image: none;
 }
-/* Without a search the bar stands at the same place (`Pane filters`), with its edge above it and no line of its own: the
-   list after it draws the first line. */
+/* Without a search the bar stands at the same place (below `Pane above`), with its edge above it and no line of its own:
+   the list after it draws the first line. */
 .k2-ui .k2-filters > .k2-fbar:not([data-search]) {
   padding-block: var(--k2-edge) 12px;
   border-bottom: 0;

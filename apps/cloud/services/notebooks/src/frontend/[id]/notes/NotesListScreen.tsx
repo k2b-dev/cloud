@@ -249,7 +249,7 @@ export default function NotesListScreen(
           }
         />
       }
-      filters={
+      status={
         <FilterBar
           statements="below"
           history="manual"
