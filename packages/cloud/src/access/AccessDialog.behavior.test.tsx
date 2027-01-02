@@ -189,6 +189,73 @@ describe("AccessDialog", () => {
     }
   });
 
+  test("the account of a shared agent is called Agent and is never offered Manage, before and after it is added", async () => {
+    const reception: AccessEntry = {
+      ...bot,
+      id: "00000000-0000-4000-8000-000000000005",
+      principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000005" },
+      displayName: "Empfang",
+      serviceAccountDescription: "Agent",
+      serviceAccountManagedByApp: true,
+    };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async () =>
+        Response.json({
+          items: [
+            {
+              kind: "service_account",
+              serviceAccount: {
+                id: "20000000-0000-4000-8000-000000000004",
+                name: "Versand",
+                kind: "agent",
+                description: "Agent",
+                managedByApp: true,
+                appId: null,
+                resourceType: null,
+                resourceId: null,
+              },
+            },
+          ],
+        }),
+      { preconnect: originalFetch.preconnect },
+    );
+    const ui = await setup({ entries: [mia, bot, reception] });
+    installPopoverApi(ui.dom.window as unknown as Window);
+    /** Opens the menu of a row, so it is asked once for each row; a menu that did not open would offer nothing at all. */
+    const offersManage = (name: string) => {
+      ui.row(name).querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
+      const levels = Array.from(ui.row(name).querySelectorAll('[role="radio"]')).map((option) => option.textContent ?? "");
+      expect(levels.some((level) => level.includes("View"))).toBe(true);
+      return levels.some((level) => level.includes("Manage"));
+    };
+    try {
+      expect(ui.row("Empfang").textContent).toContain("Agent");
+      expect(ui.row("Empfang").textContent).not.toContain("Service account");
+      expect(ui.row("Lagerbot").textContent).toContain("Service account");
+      // A service account of the organization may still manage.
+      expect(offersManage("Lagerbot")).toBe(true);
+      expect(offersManage("Empfang")).toBe(false);
+
+      const input = ui.dom.root.querySelector<HTMLInputElement>("input[role=combobox]")!;
+      input.value = "Vers";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const option = () =>
+        ui.dom.document
+          .getElementById(input.getAttribute("aria-controls") ?? "")
+          ?.querySelector<HTMLButtonElement>('button[role="option"]');
+      await waitFor(() => option()?.textContent?.includes("Versand") === true, "the agent in the results");
+      expect(option()!.querySelector("small")?.textContent).toBe("Agent");
+      option()!.click();
+      await waitFor(() => !!ui.row("Versand"), "the added agent");
+      expect(ui.row("Versand").textContent).toContain("Agent");
+      expect(offersManage("Versand")).toBe(false);
+    } finally {
+      ui.cleanup();
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test("the only manager keeps Manage: no removal, no lower level", async () => {
     const ui = await setup();
     try {

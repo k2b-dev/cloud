@@ -49,6 +49,25 @@ describe("accessMemberEntries", () => {
     expect(entries.map((entry) => entry.detail)).toEqual(["Service account", "Personal", "API key", "Service account"]);
   });
 
+  test("takes the word of the server for an account that an app looks after", () => {
+    const entries = accessMemberEntries(
+      [
+        {
+          principal: { type: "service_account", serviceAccountId: agent },
+          permission: "read",
+          displayName: "Empfang",
+          serviceAccountKind: "agent",
+          serviceAccountDescription: "Agent",
+          serviceAccountManagedByApp: true,
+        },
+      ],
+      { locale: "de" },
+    );
+    expect(entries.map((entry) => [entry.name, entry.kind, entry.detail, entry.role])).toEqual([
+      ["Empfang", "service", "Agent", "Ansehen"],
+    ]);
+  });
+
   test("speaks the request locale", () => {
     const entries = accessMemberEntries(members, { currentUserId: null, locale: "de" });
     expect(entries.map((entry) => entry.role)).toEqual(["Verwalten", "Bearbeiten", "Ansehen", "Ansehen", "Ansehen"]);
