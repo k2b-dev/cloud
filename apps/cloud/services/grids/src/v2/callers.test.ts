@@ -147,9 +147,6 @@ const callers: [string, RequestAuthority, { stored: string; backups: boolean }][
 
 for (const [who, authority, expected] of callers)
   test(`${who} is stored as the account that acts, and ${expected.backups ? "reads" : "does not read"} the storage of a base`, async () => {
-    // A call under a mandate says so and names no key, like a real one.
-    if (authority.actor.delegation?.credentialKind === "mandate")
-      expect(requestCaller(authority)).toMatchObject({ mandate: { id: MANDATE, revision: 1 }, credential: null });
     const caller = baseCaller(authority);
     expect(actorIdOf(caller)).toBe(expected.stored);
     // An audit entry names a service account beside the person whose rights apply.
@@ -157,6 +154,14 @@ for (const [who, authority, expected] of callers)
     // Whoever may ask hears that there is no such base.
     expect(await getBaseBackupUsage("no base", caller)).toMatchObject({ ok: false, error: { status: expected.backups ? 404 : 403 } });
   });
+
+test("Code is called here as Cloud really calls it: under a mandate, without a key, and with a level only at the actor", () => {
+  const { actor, scopes } = codeUnderMandate;
+  expect(scopes).toEqual([]);
+  expect(actor).toMatchObject({ kind: "service_account", scopes: ["read", "write"], credentialId: null });
+  expect(actor.delegation).toMatchObject({ credentialKind: "mandate", mandateId: MANDATE, mandateRevision: 1 });
+  expect(requestCaller(codeUnderMandate)).toMatchObject({ mandate: { id: MANDATE, revision: 1 }, credential: null });
+});
 
 test("a stored removal acts as the account that started it, and reads no storage", async () => {
   const { actor, accessSubject } = person("session");
