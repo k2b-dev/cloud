@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
 import { listedClasses } from "../../test/listed-classes";
+import { rowQuestions } from "../../test/row-questions";
 import { splitTopLevel } from "../styles/css-contract-test-helpers";
 import { bottomBars } from "./selection-pin";
 import { heights, radii, textEdge, typeRoles } from "./tokens";
@@ -161,6 +162,46 @@ test("a :has() on an ancestor never targets every row lead, avatar or icon", () 
     }
   });
   expect(problems).toEqual([]);
+});
+
+// The other way round: a list, a section or a row finds out something about its rows and hands the answer down. A rule
+// that asks and then names a row or its part restyled every row of a list whenever one came or went (#7758).
+test("no list and no row asks with :has() and then names its rows or their parts", () => {
+  // a split on the phone asks for a fixed foot and then counts the rows that stand alone in a pane (left over from #7758)
+  const known = rowQuestions(root).filter(
+    (question) => question.includes(".k2-split > .k2-pane") && question.includes("[data-foot-fixed]"),
+  );
+  expect(rowQuestions(root).filter((question) => !known.includes(question))).toEqual([]);
+  expect(known.length).toBeLessThanOrEqual(1);
+});
+
+test("the guard for questions about rows finds each form and leaves what the list hands down", () => {
+  const found = (selector: string) => rowQuestions(postcss.parse(`${selector} {}`));
+  for (const selector of [
+    ".k2-ui .k2-list:has(> .k2-row[data-selected]) > .k2-row[data-select]",
+    ".k2-ui .k2-row:not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row)",
+    ".k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar]",
+    ".k2-ui .k2-list:where(:not(:has(.k2-tick))) .k2-btn",
+    ".k2-ui :where(.k2-group:has(.k2-row)) :is(.k2-x, .k2-row-title)",
+    ".k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 a) > .k2-row-l2",
+    ".k2-ui .k2-row:not(:hover, :has([aria-expanded])) > .k2-row-end",
+    ".k2-ui .k2-pane:has(.k2-tick) .k2-row",
+    ".k2-ui [data-x]:has(a) > .k2-row-end::after",
+    ".k2-ui .k2-x:has(> .k2-row) + .k2-row",
+    ".k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) > .k2-scroll",
+    "@media print { .k2-ui .k2-list:has(a) > * {} } .k2-y",
+  ])
+    expect(found(selector)).toHaveLength(1);
+  expect(found(".k2-list:has(a) > .k2-row")[0]).toContain("set a custom property there");
+  for (const selector of [
+    ".k2-ui .k2-list:has(> .k2-row[data-lead])",
+    ".k2-ui .k2-pane > .k2-list:not(:has(> .k2-row))::after",
+    ".k2-ui .k2-list > .k2-row:has(> .k2-row-marks > .k2-chip)",
+    ".k2-ui .k2-sec:has(> .k2-row[data-lead]) > .k2-sec-link",
+    ".k2-ui .k2-virtual-item:has(> .k2-row[data-yours]) + .k2-virtual-item > .k2-row",
+    ".k2-ui .k2-pane > .k2-scroll:has(> .k2-selbar)",
+  ])
+    expect(found(selector)).toEqual([]);
 });
 
 // A row that is counted among the others (`:nth-last-child()`) makes Chromium work out the styles of all of them again
