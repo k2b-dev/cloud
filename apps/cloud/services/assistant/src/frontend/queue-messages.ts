@@ -42,7 +42,7 @@ export const queueMessages = i18n.define({
       edit: "Edit",
       stillQueued: "Cloud could not take the message out. It is still queued.",
       alreadySent: "This message has already been sent.",
-      filesGone: ({ files }: { files: string }) => `The text is back in the field without files that no longer exist: ${files}`,
+      filesGone: ({ files }: { files: string }) => `The text is back in the field without files that were changed or deleted: ${files}`,
       removalUnknown: "Cloud did not answer. The message may still be queued.",
       restoredUnknown: "Cloud did not answer. The message is either still queued or back in your draft. Reload the page to see where.",
     },
@@ -76,7 +76,7 @@ export const queueMessages = i18n.define({
       edit: "Bearbeiten",
       stillQueued: "Cloud konnte die Nachricht nicht herausnehmen. Sie ist noch vorgemerkt.",
       alreadySent: "Diese Nachricht wurde schon gesendet.",
-      filesGone: ({ files }) => `Der Text steht wieder im Feld, aber ohne Dateien, die es nicht mehr gibt: ${files}`,
+      filesGone: ({ files }) => `Der Text steht wieder im Feld, aber ohne Dateien, die geändert oder gelöscht wurden: ${files}`,
       removalUnknown: "Cloud hat nicht geantwortet. Die Nachricht ist vielleicht noch vorgemerkt.",
       restoredUnknown:
         "Cloud hat nicht geantwortet. Die Nachricht ist noch vorgemerkt oder steht wieder in deinem Entwurf. Lade die Seite neu, um sie zu sehen.",

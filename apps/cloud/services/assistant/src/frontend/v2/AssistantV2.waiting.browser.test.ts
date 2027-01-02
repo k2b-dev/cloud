@@ -11,7 +11,7 @@ const TEXTS = {
     editAgain: "Bearbeiten und neu senden",
     sendEdited: "Neu senden",
     queueWaiting: "In diesem Chat warten noch andere Nachrichten. Sende oder entferne sie zuerst.",
-    fileGone: "Der Text steht wieder im Feld, aber ohne Dateien, die es nicht mehr gibt: beleg.pdf",
+    fileGone: "Der Text steht wieder im Feld, aber ohne Dateien, die geändert oder gelöscht wurden: beleg.pdf",
     unknown: "Cloud hat nicht geantwortet. Die Nachricht ist noch vorgemerkt oder steht wieder in deinem Entwurf.",
     queue: "Vorgemerkte Nachrichten",
     keyEnded:
@@ -30,7 +30,7 @@ const TEXTS = {
     editAgain: "Edit and try again",
     sendEdited: "Send again",
     queueWaiting: "Other messages are waiting in this chat. Send or remove them first.",
-    fileGone: "The text is back in the field without files that no longer exist: beleg.pdf",
+    fileGone: "The text is back in the field without files that were changed or deleted: beleg.pdf",
     unknown: "Cloud did not answer. The message is either still queued or back in your draft.",
     queue: "Queued messages",
     keyEnded: "Not sent: the API key it was sent with has ended. Edit it to send it yourself.",
