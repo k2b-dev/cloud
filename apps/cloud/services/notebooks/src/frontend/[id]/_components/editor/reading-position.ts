@@ -67,8 +67,10 @@ export const keepReadingPosition = (
   // on a round trip in WebKit. Scale only the part below that first line.
   const above = portTop - before.top + restOf(view, scroller);
   const first = Math.min(before.height, view.defaultLineHeight);
-  const within = above > first && before.height > first ? (above - first) / (before.height - first) : 0;
-  const offset = Math.min(above, first);
+  const inText = Math.min(above, before.height);
+  const within = inText > first ? (inText - first) / (before.height - first) : 0;
+  // A row is higher than its text: an edge in the space below the text stays as far below it.
+  const offset = Math.min(above, first) + above - inText;
   return (moved = (from) => from) => {
     // The editor takes in the new width now instead of a frame late. A
     // focused one, also one that just got focus from the navigation, scrolls

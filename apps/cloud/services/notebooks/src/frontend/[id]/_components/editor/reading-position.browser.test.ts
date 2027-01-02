@@ -76,35 +76,55 @@ window.run = async ({ focus, keep, focusOnHide, unnoticedScroll }) => {
   return result;
 };
 
-/** Writes short lines above the text at the top, one after the other, and says how far the text ever stood from its place. */
+const row = () => lines().find((line) => line.textContent.startsWith("Paragraph 40:"));
+const place = () => row().getBoundingClientRect().top - portTop();
+/** Scrolls paragraph 40, which is line \`number\` by now, to \`wanted\` pixels below the port's top edge. */
+const bringTo = async (number, wanted) => {
+  // The editor draws only what is near the port, so until the paragraph is drawn its height map says where to scroll.
+  const line = view.state.doc.line(number);
+  let away;
+  for (let i = 0; i < 20 && away !== 0; i++) {
+    const top = row() ? place() : view.documentTop + view.lineBlockAt(line.from).top - portTop();
+    port.scrollTop += Math.round(top - wanted);
+    for (let j = 0; j < 3; j++) await frame();
+    away = row() ? Math.round(place() - wanted) : undefined;
+  }
+  if (away !== 0) throw new Error("Paragraph 40 does not come to its place: " + away);
+};
+/** Writes four short lines at the start of this line, one after the other, and says how far the text stood from its place. */
+const writeAt = async (number) => {
+  const far = [];
+  const before = place();
+  for (let i = 0; i < 4; i++) {
+    const at = view.state.doc.line(number).from;
+    const restore = keepReadingPosition(view, port);
+    view.dispatch({ changes: { from: at, insert: "x\\n" } });
+    restore((from) => (from >= at ? from + 2 : from));
+    await frame();
+    far.push(Math.abs(place() - before));
+  }
+  return far;
+};
+
 window.writeAbove = async () => {
-  const row = () => lines().find((line) => line.textContent.startsWith("Paragraph 40:"));
-  const place = () => row().getBoundingClientRect().top - portTop();
   const far = [];
   // The height of a line is no whole number of pixels, so each start stands at another fraction of one.
   for (let start = 0; start < 5; start++) {
-    // The editor draws only what is near the port, so until the paragraph is drawn its height map says where to scroll.
-    const line = view.state.doc.line(79 + start * 4);
-    const wanted = -40 - 4 * start;
-    let away;
-    for (let i = 0; i < 20 && away !== 0; i++) {
-      const top = row() ? place() : view.documentTop + view.lineBlockAt(line.from).top - portTop();
-      port.scrollTop += Math.round(top - wanted);
-      for (let j = 0; j < 3; j++) await frame();
-      away = row() ? Math.round(place() - wanted) : undefined;
-    }
-    if (away !== 0) throw new Error("Paragraph 40 does not come to its place: " + away);
-    const before = place();
-    for (let i = 0; i < 4; i++) {
-      const at = view.state.doc.line(75 + start * 4).from;
-      const restore = keepReadingPosition(view, port);
-      view.dispatch({ changes: { from: at, insert: "x\\n" } });
-      restore((from) => (from >= at ? from + 2 : from));
-      await frame();
-      far.push(Math.abs(place() - before));
-    }
+    await bringTo(79 + start * 4, -40 - 4 * start);
+    far.push(...(await writeAt(75 + start * 4)));
   }
   return { far, line: view.defaultLineHeight };
+};
+
+/** The same while the port's top edge falls into the space below the text of a line with a single row. */
+window.writeAboveShortLine = async () => {
+  view.contentDOM.style.lineHeight = "2";
+  view.dispatch({ changes: { from: paragraph.from, insert: "A short line.\\n" } });
+  await bringTo(80, 3);
+  const text = document.createRange();
+  text.selectNodeContents(lines().find((line) => line.textContent === "A short line."));
+  const space = portTop() - text.getBoundingClientRect().bottom;
+  return { far: await writeAt(75), space };
 };
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
@@ -151,6 +171,19 @@ test("changes above the text leave it within half a pixel of its place, also sev
     const { far, line } = (await page.evaluate("window.writeAbove()")) as { far: number[]; line: number };
     expect(Math.abs(line - Math.round(line))).toBeGreaterThan(0.2);
     expect(far).toHaveLength(20);
+    expect(Math.max(...far)).toBeLessThan(0.6);
+  } finally {
+    await page.close();
+  }
+});
+
+// The text of a row is lower than the row. A place below it counted as its lower edge, and every change moved the text.
+test("changes above the text leave it in place while the edge falls below the text of a short line", async () => {
+  const page = await openFixture();
+  try {
+    const { far, space } = (await page.evaluate("window.writeAboveShortLine()")) as { far: number[]; space: number };
+    expect(space).toBeGreaterThan(1.5);
+    expect(far).toHaveLength(4);
     expect(Math.max(...far)).toBeLessThan(0.6);
   } finally {
     await page.close();
