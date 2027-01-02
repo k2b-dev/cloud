@@ -131,7 +131,8 @@ export const sharedAgentsOf = async (subject: AccessSubject): Promise<string[]> 
 
 /** Which of the subjects may use one shared agent, in their order, with one query for all of them. */
 export const mayUseSharedAgent = async (agentId: string, subjects: readonly AccessSubject[]): Promise<boolean[]> => {
-  const { public: everybody } = buildAccessPrincipalTierConditions({ subject: null, columns: grantColumns() });
+  // This only leaves out the public entries. `getEffectivePermissions()` reads the levels, so the columns name none here.
+  const { public: everybody } = buildAccessPrincipalTierConditions({ subject: null, columns: { ...grantColumns(), permission: null } });
   const shared = SHARED_KINDS.map(isOfKind).reduce((all, kind) => sql`${all} OR ${kind}`, sql`FALSE`);
   const levels = await getEffectivePermissions({
     accessIds: sql`SELECT a.id FROM ai.agents agent
