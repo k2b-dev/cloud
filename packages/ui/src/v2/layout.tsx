@@ -1092,13 +1092,16 @@ const PaneColumn = (incoming: PaneProps) => {
   const inColumn = () => Boolean(head()) && record() !== undefined && !props.wideOnly && !sheet() && !props.center;
   // A split that is all the column holds (no white row of a record's head, no foot): from 1024 px it takes the column's
   // height and each of its panes scrolls on its own (v2.css `data-split-only`). The split's box is the same object on
-  // the server and in the browser, so both draw the same.
+  // the server and in the browser, so both draw the same. `"facts"`: only the facts of the record's head can need the
+  // white row. Where they stand is measured, so the measuring marks the column (`measureRecordHead`).
   const splitOnly = () => {
     const split = hosted();
-    if (!split || (inColumn() && record()?.row()) || foot()) return false;
+    const row = inColumn() ? record()?.row() : undefined;
+    if (!split || row === "always" || foot()) return undefined;
     const items = content.toArray().filter(rendered);
     // (a bar of unsaved changes floats over the column)
-    return items.length === (split.styled() ? 2 : 1) + (float.unsaved() ? 1 : 0) && items.some((item) => item === split.box);
+    const alone = items.length === (split.styled() ? 2 : 1) + (float.unsaved() ? 1 : 0) && items.some((item) => item === split.box);
+    return alone ? (row ?? "always") : undefined;
   };
   const above = resolveChildren(() => <PaneFloatContext.Provider value={float}>{props.above}</PaneFloatContext.Provider>);
   // A FilterBar with a search leaves the head and stands in the column, above its table (`k2-filters`, v2.css): the
@@ -1278,7 +1281,9 @@ const PaneColumn = (incoming: PaneProps) => {
       <div
         class="k2-scroll"
         data-scroll-preserve={props.scrollKey}
-        data-split-only={splitOnly() ? "" : undefined}
+        // `undefined` leaves the mark to the measuring; `null` takes it away, also one the measuring set
+        data-split-only={{ always: "", facts: undefined, none: null }[splitOnly() ?? "none"]}
+        data-split-facts={splitOnly() === "facts" ? "" : undefined}
         // a record's head stands first in this column; what sticks in it stands below the head (v2.css)
         data-head={inColumn() ? "" : undefined}
         // the search of the list stands in this column: it scrolls away (`""`) or stays in view (`"held"`)

@@ -31,9 +31,10 @@ export const InnerContext = createContext<(need: Accessor<number>) => (split: Ho
 
 /**
  * What a record's own head (`RecordHead`) tells its pane, on the server as in the browser: it stands first in the column,
- * and the heads beside it take the height of its tabs. `row`: whether it has content for the white row under it.
+ * and the heads beside it take the height of its tabs. `row`: whether it has content for the white row under it, always
+ * or only its facts, which stand there where they have no room beside the name.
  */
-export type PaneHead = { tabs: Accessor<boolean>; row: Accessor<boolean> };
+export type PaneHead = { tabs: Accessor<boolean>; row: Accessor<"always" | "facts" | undefined> };
 export const PaneHeadContext = createContext<(head: PaneHead) => void>();
 
 /**

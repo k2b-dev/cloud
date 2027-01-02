@@ -33,6 +33,8 @@ export type BarFound = {
   host: HTMLElement | undefined;
   /** The "…" that takes the folded buttons has left the head (`Menu hosted`): the host's "…" opens it. */
   away?: boolean;
+  /** The tabs beside the name of a pane's head have no room there: they take a row of 40 px under it (v2.css). */
+  below?: boolean;
   least?: number;
   /** False where the fold read no least for a toolbar in the bar's row: the bar keeps its cut (`data-k2-fitted`). */
   fitted?: boolean;
@@ -194,6 +196,29 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
           endBox.right
         : endBox.left - row.getBoundingClientRect().left - row.clientLeft - (Number.parseFloat(style.paddingLeft) || 0);
   let used = rings + beside + startBox + widths.reduce((sum, width) => sum + width, 0) + gaps.reduce((sum, width) => sum + width, 0);
+  // Tabs beside the name of a pane's head: where both and the whole end do not fit, the tabs take a row of their own
+  // before a word of the name is cut or a button folds. On the phone they have one already (out of the flow, v2.css).
+  // A list in a `Pane.Split` gets narrower once an entry opens beside it, and nobody knows yet by how much: its tabs
+  // stand beside the name only where both fit in 320 px, with the end as small as a narrow head draws it. So opening
+  // an entry beside a list of 320 px or more moves neither.
+  const pane = bar && row.matches('.k2-pane > [data-slot="head"] > .k2-bar') ? row.parentElement?.parentElement : null;
+  const views = pane ? start?.querySelector<HTMLElement>(":scope > :is(.k2-t-lead, .k2-strong) ~ .k2-tabs-nav") : null;
+  const viewsStyle = views ? getComputedStyle(views) : undefined;
+  const viewsRoom =
+    start && views && viewsStyle && viewsStyle.position !== "absolute"
+      ? views.getBoundingClientRect().width +
+        (Number.parseFloat(viewsStyle.marginLeft) || 0) +
+        (Number.parseFloat(viewsStyle.marginRight) || 0) +
+        (Number.parseFloat(getComputedStyle(start).columnGap) || 0)
+      : 0;
+  const list = pane?.matches(".k2-split > .k2-pane:not([data-detail])") === true;
+  const saving = controls.reduce(
+    (sum, part, index) =>
+      sum + (part.matches(".k2-btn") && part.querySelector(":scope > .k2-icon") ? Math.max(0, widths[index]! - control) : 0),
+    0,
+  );
+  const below = viewsRoom > 0 && (used > room || (list && used - saving > 320 - (row.getBoundingClientRect().width - room)));
+  if (below) used -= viewsRoom;
   const folded: HTMLElement[] = [];
   // A trend gives way before a word of the start is cut: it goes, the last first, while the start's whole words (not
   // its least, which a status row measures at 40 %) do not fit beside the end. A status row's lead so wins over its spark.
@@ -253,7 +278,7 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
       if (!start) return 0;
       const nav = start.querySelector<HTMLElement>(".k2-tabs-nav");
       const open = nav?.querySelector<HTMLElement>(':scope > .k2-tabs > .k2-tab[aria-current="page"]');
-      if (!nav || !open) return start.getBoundingClientRect().width;
+      if (!nav || !open || below) return start.getBoundingClientRect().width;
       const width = open.getBoundingClientRect().width;
       return width + (Number.parseFloat(getComputedStyle(nav).columnGap) || 0) + (more || Math.max(width, 2 * control));
     };
@@ -308,7 +333,7 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   const steppedDown = quiet !== undefined && (keep !== steps.count || (quickChip !== undefined && folded.includes(quickChip)));
-  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : held };
+  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, below, least: quiet ? steps.count : held };
   // in the end's order, as the keyboard reads it
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
@@ -318,6 +343,7 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
     listed,
     host: listed ? host : undefined,
     away: listed && host !== undefined && host === away,
+    below,
     least: quiet ? keep : held,
   };
 }
@@ -432,8 +458,12 @@ export function measureSteps(list: HTMLElement): boolean {
  * - `data-k2-long`, on the phone: the quiet line has no room under the name, so it stands whole in the white row. With a
  *   link in it (`"link"`) it stays under the name too, cut, where the link can be pressed.
  * - `data-k2-cut`, on the phone: the name is cut and stands whole at the start of the white row.
+ *
+ * `keep`: only words or a control changed, not the width, the name or which facts there are. The facts then stay where
+ * they stand, so nothing moves under a person who types: in the white row also where they now had room in the head, and
+ * beside the name until they would come closer than 8 px to the deeds or the head's end.
  */
-export function measureRecordHead(head: HTMLElement): void {
+export function measureRecordHead(head: HTMLElement, keep = false): void {
   const row = head.querySelector<HTMLElement>(":scope > .k2-ohead-top");
   const box = row?.querySelector<HTMLElement>(":scope > .k2-ohead-name");
   const name = box?.querySelector<HTMLElement>(":scope > .k2-record-title");
@@ -473,15 +503,21 @@ export function measureRecordHead(head: HTMLElement): void {
     32 * Math.max(0, facts.length - 1),
   );
   const from = start + beside + Math.max(words(name), quiet) + 20;
-  const fits = wide && facts.length > 0 && from + all <= end - (deeds ? width(deeds) + 32 : 0);
+  const last = keep ? (deeds ? end - width(deeds) : width(row)) - 8 : end - (deeds ? width(deeds) + 32 : 0);
+  const fits = wide && facts.length > 0 && from + all <= last && (!keep || head.hasAttribute("data-k2-beside"));
   if (fits) more.style.setProperty("--k2-facts-x", `${from}px`);
   head.toggleAttribute("data-k2-beside", fits);
+  // a split that is all the column holds beside the facts: its panes scroll on their own while no white row stands over
+  // them (`splitOnly`, layout.tsx)
+  const column = head.closest('[data-slot="head"]')?.parentElement;
+  if (column?.hasAttribute("data-split-facts")) column.toggleAttribute("data-split-only", fits);
 
   const room = end - start - beside - (deeds ? width(deeds) + gap : 0);
   const long = meta !== null && quiet > room + 1;
   if (long && !wide) head.setAttribute("data-k2-long", meta.querySelector("a, button") ? "link" : "");
   else head.removeAttribute("data-k2-long");
-  if (long && !meta.title) meta.title = meta.textContent ?? "";
+  // a tooltip once written follows the words, also where they have room again
+  if (meta && (long || meta.title)) meta.title = meta.textContent ?? "";
   // read after the quiet line went: without it the name has two lines
   const cut = !wide && (name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 8);
   head.toggleAttribute("data-k2-cut", cut);

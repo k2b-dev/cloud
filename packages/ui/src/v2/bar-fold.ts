@@ -85,6 +85,10 @@ const entryOf = (control: HTMLElement): MenuItem => {
   return href !== null ? { ...entry, href, page, onNavigate: () => control.click() } : { ...entry, onClick: () => control.click() };
 };
 
+/** The pane whose head this bar is: it says that the tabs of its head have a row of their own (`data-k2-tabs-below`). */
+const headPane = (bar: HTMLElement) =>
+  bar.matches('.k2-pane > [data-slot="head"] > .k2-bar') ? bar.parentElement?.parentElement : undefined;
+
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
 const fold = (bars: Iterable<Watched>) => {
   const all = [...bars].filter((entry) => entry.bar.isConnected);
@@ -105,7 +109,8 @@ const fold = (bars: Iterable<Watched>) => {
   const found = list.map((entry, index) => measureBar(entry.bar, entry.parts, entry.parts === barParts, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
   list.forEach((entry, index) => {
-    const { folded: next, host, away = false, least: quietLeast, fitted = true } = found[index]!;
+    const { folded: next, host, away = false, below = false, least: quietLeast, fitted = true } = found[index]!;
+    headPane(entry.bar)?.toggleAttribute("data-k2-tabs-below", below);
     // the quiet toolbar's least for its column (v2.css); without one the column keeps the symbol's room
     if (quietLeast === undefined) entry.bar.style.removeProperty("--k2-quiet-least");
     else entry.bar.style.setProperty("--k2-quiet-least", `${Math.ceil(quietLeast)}px`);
@@ -328,6 +333,7 @@ export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts, se
       watched.delete(entry);
       due.delete(entry);
       for (const control of entry.folded) control.removeAttribute("data-k2-folded");
+      headPane(bar)?.removeAttribute("data-k2-tabs-below");
     },
     offer: (trigger) => {
       entry.hosts.add(trigger);

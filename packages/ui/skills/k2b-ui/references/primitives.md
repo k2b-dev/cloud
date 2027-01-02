@@ -256,12 +256,20 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   40 px for views that do not fit beside the name. In a `Pane.Split` the heads
   of all panes share one lower line, also when only one of them has that row.
   An app sets no height, no padding and no line of its own there.
+  The tabs of a list in a `Pane.Split` stand beside its name only where both
+  and the end fit in 320 px. So they stay where they are when an entry opens.
 - A `RecordHead` as `head` stands first in the pane's column and stays in
   view while the column scrolls. Its white row (facts without room,
   `deeds`, `steps`, `problem`, `note`) belongs to the content and scrolls
-  away. On the phone only its `tabs` and the way back stay. Nothing
-  changes a height, so nothing jumps, and what takes the focus never
-  stands behind the head.
+  away. On the phone only its `tabs` and the way back stay. What takes the
+  focus never stands behind the head.
+- Give a fact whose words change while the page is open all of them in
+  `reserve`, such as "Saved" and "Not saved yet". It keeps the room of the
+  longest, so nothing moves under a person who types. Without `reserve` the
+  facts also keep their place while a value changes, until they would reach
+  the actions. Then all of them move into the white row.
+- A `Pane.Split` that is all the content of a record: each pane scrolls on
+  its own. With a white row above it, the record scrolls in one piece.
   A `Table sticky` or `Table virtual` under a `RecordHead` scrolls with the
   column and needs no prop: its headings and the row of the current group
   stay below the head (on the phone below the views). Content that comes,

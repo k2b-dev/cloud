@@ -403,6 +403,34 @@ test("the workflow queue loads earlier effects at a deep link and clears run det
   }
 }, 60_000);
 
+test("the form of an open alert stays where it is while a person types, at every width", async () => {
+  const { context, tab, errors } = await open(desktop, "alerts", "/admin/observability/settings?webhook=hw_bereitschaft");
+  try {
+    const name = tab.getByRole("textbox", { name: /^Name/ });
+    const top = () => name.evaluate((field) => Math.round(field.getBoundingClientRect().top * 10) / 10);
+    const widths = [...Array.from({ length: 49 }, (_, index) => 1984 - index * 20), 1632, 1600, 1280, 768, 390];
+    const moved: { width: number; saved: number; typed: number; back: number }[] = [];
+    for (const width of widths) {
+      await tab.setViewportSize({ width, height: 900 });
+      await settled(tab);
+      const saved = await top();
+      await name.press("End");
+      await name.press("s");
+      await settled(tab);
+      const typed = await top();
+      await tab.getByText("Noch nicht gespeichert", { exact: true }).waitFor();
+      await name.press("Backspace");
+      await settled(tab);
+      const back = await top();
+      if (typed !== saved || back !== saved) moved.push({ width, saved, typed, back });
+    }
+    expect(moved).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 90_000);
+
 for (const view of [desktop, phone]) {
   test(`browser telemetry at ${view.width}px retries the same route page and combines metrics by route`, async () => {
     const calls: URL[] = [];

@@ -390,6 +390,10 @@ the head stays in view while the content scrolls. Otherwise all facts stand in a
 white row below the head, which scrolls away with the content. On a phone they
 always stand in that row.
 
+If the words of a fact change while the page is open, list all of them in
+`reserve`, such as `["Saved", "Not saved yet"]`. The fact keeps room for the
+longest one, so a form below does not move while a person types.
+
 `headScrolls` of `Pane`, and `condense`, `brief` and `compact` of `RecordHead`
 are deprecated and have no effect.
 

@@ -179,7 +179,8 @@ for (const width of [1440, 1024])
           await page.evaluate(() => window.__place!.open(true));
           await settled(page);
           const all = await heads(page);
-          const height = tabs ? 96 : 56;
+          // a name with its tabs has no room in a narrow list: the tabs have a row, also before an entry opens
+          const height = tabs || list === "title-tabs" ? 96 : 56;
           const expected =
             list === "search"
               ? [{ kind: "record", height }]
@@ -191,6 +192,63 @@ for (const width of [1440, 1024])
           expect({ list, tabs, names: await names() }).toEqual({ list, tabs, names: before });
         });
   }, 90_000);
+
+for (const width of [1440, 1024])
+  test(`${width} px: beside an opened record the name of a list stays whole and its tabs stay, in a row of their own where they need it`, async () => {
+    for (const [listName, listTabs, height] of [
+      ["Shared links", 4, 96],
+      ["Service requests", 3, 96],
+      ["Inbox", 2, 56],
+    ] as const)
+      for (const listWidth of [340, 432])
+        await withPage({ ...plain, tabs: 0, list: "title-tabs", listName, listTabs, listWidth, closed: true }, { width }, async (page) => {
+          const read = () =>
+            page.evaluate(() => {
+              const name = document.querySelector<HTMLElement>(".k2-bar-start > .k2-t-lead")!;
+              const tab = document.querySelector(".k2-bar-start .k2-tab")!.getBoundingClientRect();
+              const box = name.getBoundingClientRect();
+              const row = document.querySelector(".k2-bar-start .k2-tabs-nav")!.getBoundingClientRect();
+              return {
+                name: [box.left, box.top].map(Math.round),
+                whole: name.scrollWidth <= name.clientWidth,
+                tab: [tab.left, tab.top].map(Math.round),
+                under: row.top >= box.bottom,
+                row: Math.round(row.height),
+                shown: [...document.querySelectorAll(".k2-bar-start .k2-tabs > .k2-tab:not([data-overflow])")].length,
+              };
+            });
+          const before = await read();
+          expect({ listName, ...before }).toMatchObject({ listName, whole: true, under: height === 96, shown: listTabs });
+          if (height === 96) expect(before.row).toBe(41);
+          await page.evaluate(() => window.__place!.open(true));
+          await settled(page);
+          const { shown, ...after } = await read();
+          const { shown: all, ...closed } = before;
+          expect({ listName, listWidth, ...after }).toEqual({ listName, listWidth, ...closed });
+          expect({ listName, listWidth, left: all - shown <= 1 }).toEqual({ listName, listWidth, left: true });
+          expect(await heads(page)).toEqual([
+            { kind: "list", height },
+            { kind: "record", height },
+          ]);
+        });
+  }, 90_000);
+
+test("the tabs of a list that stands alone are beside its name while both fit, and under it where they do not", async () => {
+  await withPage({ list: "title-tabs", alone: true, listTabs: 6 }, { width: 1440 }, async (page) => {
+    for (const [width, height] of [
+      [1440, 56],
+      [1024, 56],
+      [700, 96],
+      [620, 96],
+      [1440, 56],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      const whole = await page.locator(".k2-bar-start > .k2-t-lead").evaluate((name) => name.scrollWidth <= name.clientWidth);
+      expect({ width, heads: await heads(page), whole }).toEqual({ width, heads: [{ kind: "list", height }], whole: true });
+    }
+  });
+}, 60_000);
 
 test("390 px: every head is 56 px, or 96 px with tabs; only a name of two lines over tabs makes it higher", async () => {
   const at = async (props: Place) => {
@@ -258,6 +316,124 @@ test("the facts stand all beside the name or all in the white row, in the order 
       expect({ width, gone }).toEqual({ width, gone: true });
       // beside the name they stay with the head
       if (beside) expect(await read()).toEqual(start);
+    });
+}, 60_000);
+
+/** What stands over each other in a record's head, and where its content begins. */
+const stands = (page: Page) =>
+  page.evaluate(() => {
+    const box = (element: Element) => element.getBoundingClientRect();
+    const words = (element: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect();
+    };
+    const facts = [...document.querySelectorAll(".k2-ohead-fact > dd, .k2-ohead-fact > dt")].map(words);
+    const others = [...document.querySelectorAll(".k2-ohead-end > *, .k2-ohead-name > *")]
+      .filter((part) => part.getClientRects().length > 0)
+      .map(box);
+    const meta = document.querySelector<HTMLElement>(".k2-ohead-meta")!;
+    return {
+      beside: document.querySelector(".k2-ohead")!.hasAttribute("data-k2-beside"),
+      over: facts.some((fact) =>
+        others.some((other) => fact.left < other.right && fact.right > other.left && fact.top < other.bottom && fact.bottom > other.top),
+      ),
+      content: Math.round(box(document.querySelector(".k2-row")!).top),
+      title: meta.title,
+      whole: document.querySelector(".k2-ohead-whole > span")!.textContent,
+    };
+  });
+
+test("a fact or a quiet line whose part changes on its own never lies over anything, and its tooltip is its text", async () => {
+  const wordy = "Waiting for the answer of the team at the north gate, which reads the request on Monday";
+  const line = `${wordy}, and then hands it over to the warehouse in hall 4 and to everyone who reads along there`;
+  for (const width of [1440, 1100])
+    await withPage({ ...plain, tabs: 0, facts: 3, live: true }, { width }, async (page) => {
+      expect(await stands(page)).toMatchObject({ beside: true, over: false });
+      await page.evaluate((words) => window.__place!.say(`${words} ${words}`), wordy);
+      await settled(page);
+      expect({ width, ...(await stands(page)) }).toMatchObject({ width, beside: false, over: false });
+    });
+  for (const width of [1440, 1100, 390])
+    await withPage({ ...plain, tabs: 0, facts: 3, live: true }, { width }, async (page) => {
+      for (const words of [`${line} ${line}`, `Second: ${line} ${line}`]) {
+        await page.evaluate((words) => window.__place!.quiet(words), words);
+        await settled(page);
+        expect({ width, ...(await stands(page)) }).toMatchObject({ width, over: false, title: words, whole: width === 390 ? words : "" });
+      }
+    });
+}, 60_000);
+
+test("a value that changes keeps the facts where they stand, and words it declares move nothing at any width", async () => {
+  await withPage({ ...plain, tabs: 0, facts: 3, live: true }, { width: 1440 }, async (page) => {
+    const say = async (words: string) => {
+      await page.evaluate((words) => window.__place!.say(words), words);
+      await settled(page);
+      return stands(page);
+    };
+    // the narrowest page on which the facts stand beside the name
+    let width = 1440;
+    for (; width > 1024; width -= 4) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      if (!(await stands(page)).beside) break;
+    }
+    await page.setViewportSize({ width: width + 4, height: 900 });
+    await settled(page);
+    const start = await stands(page);
+    expect({ width, ...start }).toMatchObject({ width, beside: true, over: false });
+    expect(await say("Active 1")).toEqual(start);
+    // longer than the room: all of them go to the row, and shorter words do not bring them back under the reader
+    const row = await say("Active and waiting for the warehouse");
+    expect(row).toMatchObject({ beside: false, over: false });
+    expect(await say("Active")).toEqual(row);
+    // a new width decides anew
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settled(page);
+    expect(await stands(page)).toMatchObject({ beside: true, over: false });
+  });
+  const reserve = ["Active", "Waiting for the answer", "Not saved yet"];
+  await withPage({ ...plain, tabs: 0, facts: 4, live: true, reserve }, { width: 1440 }, async (page) => {
+    for (let width = 1984; width >= 400; width -= width > 1024 ? 48 : 104) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      const start = await stands(page);
+      for (const words of [...reserve.slice(1), "Active"]) {
+        await page.evaluate((words) => window.__place!.say(words), words);
+        await settled(page);
+        expect({ width, words, ...(await stands(page)) }).toEqual({ width, words, ...start });
+      }
+    }
+  });
+}, 90_000);
+
+test("the panes of a split under a record scroll on their own while no white row stands over them, else the record scrolls", async () => {
+  for (const [facts, deeds, own] of [
+    [0, false, true],
+    [3, false, true],
+    [12, false, false],
+    [3, true, false],
+  ] as const)
+    await withPage({ ...plain, tabs: 0, facts, deeds, content: "split" }, { width: 1440, live: false }, async (page, hydrate) => {
+      const scrolls = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll(".k2-scroll")].map((column) => {
+            column.scrollTop = 100;
+            const moved = column.scrollTop > 0;
+            column.scrollTop = 0;
+            return moved;
+          }),
+        );
+      const expected = own ? [false, true, true] : [true, false, false];
+      expect({ facts, deeds, server: await scrolls() }).toEqual({ facts, deeds, server: expected });
+      await hydrate();
+      expect({ facts, deeds, live: await scrolls() }).toEqual({ facts, deeds, live: expected });
+      if (facts !== 3 || deeds) return;
+      // a window without room for the facts gives them their row, and the record scrolls in one piece
+      await page.setViewportSize({ width: 1024, height: 900 });
+      await page.evaluate(() => document.querySelector(".k2-ohead-end")!.append("x".repeat(60)));
+      await settled(page);
+      expect(await scrolls()).toEqual([true, false, false]);
     });
 }, 60_000);
 
@@ -329,7 +505,7 @@ test("nothing of a long head is gone: each word stands whole somewhere, a cut na
 }, 90_000);
 
 test("tabs stand 24 px apart and from the name, move closer together down to 16 px, and only then go into the menu", async () => {
-  await withPage({ list: "title-tabs", closed: true }, { width: 1440 }, async (page) => {
+  await withPage({ list: "title-tabs", listName: "Inbox", listTabs: 2, closed: true }, { width: 1440 }, async (page) => {
     const gap = await page.evaluate(() => {
       const name = document.querySelector(".k2-bar-start > .k2-t-lead")!.getBoundingClientRect();
       const [first, second] = [...document.querySelectorAll(".k2-tab:not([data-k2-more])")].map((tab) => tab.getBoundingClientRect());

@@ -8,6 +8,8 @@ Every head of a list and of an opened entry has one height: 56 px, or 96 px when
 
 - The head of an entry stays while its content scrolls. On the phone its tabs and the way back stay.
 - The facts of a `RecordHead` all stand beside the name. Where they do not all fit, they all stand in a white row below the head, together with `deeds`, `steps`, `problem` and `note`. This row scrolls away with the content.
+- The facts keep their place while only their values change. `reserve` of a fact names all words it can show and keeps room for the longest one.
+- A record whose content is only a `Pane.Split` scrolls in one piece when the white row stands above it. Without this row each pane scrolls on its own, as before.
 - A name that is cut is complete in its tooltip and, on the phone, at the start of the white row.
 - On the phone the actions of a `RecordHead` stand in its own head, no longer beside the way back.
 - A large table below a `RecordHead` scrolls with its pane, and its headings stay below the head.

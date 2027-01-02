@@ -34,6 +34,16 @@ export type Place = {
   problem?: boolean;
   /** The list beside the record, by what its head is; without one the record stands alone. */
   list?: "title" | "tabs" | "title-tabs" | "filter" | "filter-set" | "status" | "status-row" | "search";
+  /** The name of the list, how many tabs it has, and its width beside the record, for a list with both. */
+  listName?: string;
+  listTabs?: number;
+  listWidth?: number;
+  /** The list stands alone on the page, not in a split a record can open in. */
+  alone?: boolean;
+  /** The first fact and the quiet line hold parts that change on their own: `window.__place.say` and `.quiet`. */
+  live?: boolean;
+  /** The first fact keeps the room of these words. */
+  reserve?: string[];
   /** The record is not open at first; `window.__place.open` opens it. */
   closed?: boolean;
   content?: "rows" | "table" | "split" | "fields";
@@ -42,7 +52,7 @@ export type Place = {
 
 declare global {
   interface Window {
-    __place?: { open: (open: boolean) => void };
+    __place?: { open: (open: boolean) => void; say: (words: string) => void; quiet: (words: string) => void };
     __placeProps?: Place;
     __placeLive?: boolean;
   }
@@ -101,12 +111,19 @@ const tabs = (count: number, label = "Sections") => (
 const record = (props: Place): RecordHeadProps => ({
   name: props.name ?? "Service request 38",
   avatar: props.sign === false ? undefined : { name: props.name ?? "Service request" },
-  meta: props.meta === "link" ? <Text href="#customer">Erika Brandl · IT team in the building at the north gate</Text> : props.meta,
+  meta: props.live ? (
+    <Line />
+  ) : props.meta === "link" ? (
+    <Text href="#customer">Erika Brandl · IT team in the building at the north gate</Text>
+  ) : (
+    props.meta
+  ),
   kinds: props.kinds ? ["Local", "Guest"].slice(0, props.kinds) : undefined,
   facts: props.facts
     ? words.slice(0, props.facts).map((label, index) => ({
         label,
-        value: values[index],
+        value: index === 0 && props.live ? <Said /> : values[index],
+        reserve: index === 0 ? props.reserve : undefined,
         hint: index === 1 ? "2 months ago" : undefined,
         status: index === 0 ? "ok" : undefined,
         lead: props.lead && index === 4 ? true : undefined,
@@ -137,13 +154,20 @@ const record = (props: Place): RecordHeadProps => ({
   tabs: props.tabs ? tabs(props.tabs) : undefined,
 });
 
+const [said, say] = createSignal("Active");
+const [line, quietLine] = createSignal("Erika Brandl");
+/** Parts of an app that change without a new prop of the head. */
+const Said = () => <b>{said()}</b>;
+const Line = () => <span>{line()}</span>;
+
 /** Made once: a spread of a call would make the parts again at every read, and the page could not hydrate them. */
 const Head = (props: Place) => {
   const shown = record(props);
   return <RecordHead {...shown} />;
 };
 
-const listHead = (kind: Place["list"]): JSX.Element => {
+const listHead = (props: Place): JSX.Element => {
+  const kind = props.list;
   // made only where a head shows it: the browser looks for every part that is made in what the server sent
   const end = () => (
     <Button variant="primary" icon="plus">
@@ -158,8 +182,8 @@ const listHead = (kind: Place["list"]): JSX.Element => {
       <Bar
         start={
           <>
-            <Text type="lead">Service requests</Text>
-            {tabs(3, "Views")}
+            <Text type="lead">{props.listName ?? "Service requests"}</Text>
+            {tabs(props.listTabs ?? 3, "Views")}
           </>
         }
         end={end()}
@@ -187,7 +211,7 @@ const listStatus = (kind: Place["list"]): JSX.Element => {
 
 export const Fixture = (props: Place) => {
   const [open, setOpen] = createSignal(!props.closed);
-  if (typeof window !== "undefined") window.__place = { open: setOpen };
+  if (typeof window !== "undefined") window.__place = { open: setOpen, say, quiet: quietLine };
   const content = () =>
     props.content === "table" ? (
       <Table
@@ -220,14 +244,22 @@ export const Fixture = (props: Place) => {
       {content()}
     </Pane>
   );
+  if (props.alone)
+    return (
+      <Workspace>
+        <Pane label="List" head={listHead(props)}>
+          {rows(50, "Request")}
+        </Pane>
+      </Workspace>
+    );
   return (
     <Workspace>
       <Show when={props.list} fallback={pane(false)}>
         <Pane.Split>
           <Pane
             label="List"
-            width={open() ? { min: 420, default: 520 } : undefined}
-            head={listHead(props.list)}
+            width={open() ? { min: Math.min(props.listWidth ?? 420, 420), default: props.listWidth ?? 520 } : undefined}
+            head={listHead(props)}
             status={listStatus(props.list)}
           >
             {rows(50, "Request")}

@@ -167,6 +167,8 @@ export function prepaint(
     bar.removeAttribute("data-k2-measuring");
     if (found.least === undefined) bar.style.removeProperty("--k2-quiet-least");
     else bar.style.setProperty("--k2-quiet-least", `${Math.ceil(found.least)}px`);
+    if (bar.matches('.k2-pane > [data-slot="head"] > .k2-bar'))
+      bar.parentElement?.parentElement?.toggleAttribute("data-k2-tabs-below", found.below === true);
     // marked `pre`: as the page comes alive, `Bar` takes back the script's marks only, never a live fold's
     for (const part of found.folded) part.setAttribute("data-k2-folded", "pre");
     // the bar's own "…" shows where it lists a part and no menu of the end takes them; an end the server sent hidden (a

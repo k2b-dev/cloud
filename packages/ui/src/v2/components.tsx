@@ -2004,6 +2004,11 @@ export type RecordFact = {
   label: string;
   /** The value, 13/500, such as a date, a count, a state's word or faces. */
   value: JSX.Element;
+  /**
+   * The words the value can show while the page is open, such as "Saved" and "Not saved yet" of a form's draft: the fact
+   * keeps the room of the longest, with its dot, from the first paint, so new words move nothing. As `Button reserve`.
+   */
+  reserve?: readonly string[];
   /** The value is a state: its dot in the state's colour stands before it. */
   status?: Status;
   /** A quiet word that belongs to the value, such as "vor 8 Tagen" to a date. */
@@ -2044,7 +2049,8 @@ export type RecordHeadProps = {
    * name they stand there, each value over its label. Otherwise all of them stand in the white row under the head, in
    * your order; the row belongs to the content and scrolls away with it. On the phone they always stand in the row.
    * Every fact given shows. What can change while the page is open belongs there too: give it a quiet "–" while it has
-   * no value, so nothing moves.
+   * no value, and `reserve` where its words change. The facts keep their place while only their values change; a value
+   * that grows until the facts reach the deeds takes all of them into the row.
    */
   facts?: readonly RecordFact[];
   /**
@@ -2167,7 +2173,7 @@ const RecordBlock = (props: RecordHeadProps) => {
   // the pane stands a record's head in its column and gives it the height of its tabs
   useContext(PaneHeadContext)?.({
     tabs: () => Boolean(tabs()),
-    row: () => facts().length > 0 || Boolean(deeds()) || rest(),
+    row: () => (deeds() || rest() ? "always" : facts().length > 0 ? "facts" : undefined),
   });
   const head = useHeadFold(
     { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)", end: ":scope > .k2-ohead-end" },
@@ -2177,29 +2183,61 @@ const RecordBlock = (props: RecordHeadProps) => {
   let block: HTMLElement | undefined;
   onMount(() => {
     const element = block;
-    if (!element) return;
+    const more = element?.nextElementSibling;
+    if (!element || !more) return;
+    // What decides where the facts stand: the head's width, its name and which facts there are. A value or a control
+    // that changes keeps them where they stand as long as they have room (`measureRecordHead`).
+    const decides = () =>
+      [element.getBoundingClientRect().width, props.name, ...facts().map((fact) => `${fact.label} ${fact.wideOnly === true}`)].join("\n");
+    let decided: string | undefined;
+    const measure = () => {
+      const now = decides();
+      measureRecordHead(element, now === decided);
+      decided = now;
+    };
     // after the fold of its deeds (mounted before this), in the same task
-    measureRecordHead(element);
+    measure();
     let frame = 0;
     // in the next frame, as the fold does: a change inside an observer's delivery can leave others undelivered
     const later = () => {
       frame ||= requestAnimationFrame(() => {
         frame = 0;
-        measureRecordHead(element);
+        measure();
       });
     };
-    createEffect(
-      on([facts, () => props.name, () => props.meta, () => props.kinds, actions, () => props.pager], () => queueMicrotask(later), {
-        defer: true,
-      }),
-    );
+    // Every size the measuring reads, and every word: a part of an app inside a fact or the quiet line changes on its
+    // own, without a new prop, and a cut line that gets other words keeps its size.
     const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(later) : undefined;
-    for (const part of element.querySelectorAll(":scope > .k2-ohead-top, :scope > .k2-ohead-top > .k2-ohead-end")) sizes?.observe(part);
-    document.fonts?.addEventListener("loadingdone", later);
+    const sized = new WeakSet<Element>();
+    const watch = () => {
+      const parts = [element, more].flatMap((part) => [
+        ...part.querySelectorAll(
+          ":scope > .k2-ohead-top, :scope > .k2-ohead-top > :is(.k2-ohead-end, .k2-chip), :scope .k2-ohead-meta, :scope > .k2-ohead-line .k2-ohead-fact > *",
+        ),
+      ]);
+      for (const part of parts) {
+        if (sized.has(part)) continue;
+        sized.add(part);
+        sizes?.observe(part);
+      }
+    };
+    watch();
+    const words = new MutationObserver(() => {
+      watch();
+      later();
+    });
+    for (const part of [element, more]) words.observe(part, { childList: true, characterData: true, subtree: true });
+    // a font that arrives late decides anew
+    const fonts = () => {
+      decided = undefined;
+      later();
+    };
+    document.fonts?.addEventListener("loadingdone", fonts);
     onCleanup(() => {
       cancelAnimationFrame(frame);
       sizes?.disconnect();
-      document.fonts?.removeEventListener("loadingdone", later);
+      words.disconnect();
+      document.fonts?.removeEventListener("loadingdone", fonts);
     });
   });
   return (
@@ -2267,7 +2305,14 @@ const RecordBlock = (props: RecordHeadProps) => {
                         <dt>{fact.label}</dt>
                         <dd data-link-alone={linkAlone(value())}>
                           <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
-                          {value()}
+                          <Show when={fact.reserve} fallback={value()}>
+                            {(words) => (
+                              // drawn by the stylesheet, a line each, so a reader or a test reads the shown words alone
+                              <span class="k2-ohead-words" data-words={words().join("\n")}>
+                                {value()}
+                              </span>
+                            )}
+                          </Show>
                         </dd>
                         <Show when={fact.hint}>{(hint) => <dd class="k2-ohead-hint">{hint()}</dd>}</Show>
                       </div>
