@@ -59,8 +59,9 @@ bookings, use a [Code page](/en/docs/platform/code-files-and-pages).
 
 Everyone with access of their own can read this list. If a service account
 belongs to a person, the list shows that person's name. Only managers change
-access. Grant another manager before removing the last one. Base-owned Code gets
-no access automatically; see
+access. When a manager selects the add field, their own service accounts stand
+there before they type. Grant another manager before removing the last one.
+Base-owned Code gets no access automatically; see
 [Code account access](/en/apps/grids/automation#automate-a-base-with-code).
 
 ## Work with tables and records

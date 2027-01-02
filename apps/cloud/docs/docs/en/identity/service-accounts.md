@@ -463,8 +463,11 @@ Only the owner finds the account in a search, by name or by ID. Everyone else ge
 nothing, administrators too, and the number of hits does not tell either. An
 access list that contains the account shows its name and the name of the owner to everyone
 who may see the list. `resolveDisplayNames()` adds the owner as `serviceAccountOwnerName`;
-`toAccessMember()` leaves it out. Only the administration shows the account and its key to
-administrators, so that they can [stop it](#disable-and-enable).
+`toAccessMember()` leaves it out, and says only with `atRest` that an entry gives no access
+now. To let the owner choose the account in the access dialog, see
+[Offer a person's own service accounts](/en/docs/identity/authorization#offer-a-persons-own-service-accounts).
+Only the administration shows the account and its key to administrators, so that they can
+[stop it](#disable-and-enable).
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 

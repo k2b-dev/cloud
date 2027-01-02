@@ -82,6 +82,7 @@ export function PermissionsSection(props: { settings: Settings; notebook: Notebo
       settings={props.settings}
       target={{ type: "notebooks.notebook", id }}
       resourceName={props.notebook.name}
+      ownAccounts
       loadEntries={async (signal) => {
         const response = await apiClient[":id"].access.$get({ param: { id } }, { init: { signal } });
         if (!response.ok) throw new Error(await readErrorMessage(response, t().permissionsLoadFailed));

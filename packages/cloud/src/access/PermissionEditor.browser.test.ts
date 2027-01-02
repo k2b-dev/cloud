@@ -135,7 +135,7 @@ describe("PermissionEditor rows in a browser", () => {
     // A short label stays whole next to a long name.
     expect(rows[2]!.parts).toEqual([
       { text: longName, whole: false },
-      { text: "(API Key)", whole: true },
+      { text: "(Dienstkonto)", whole: true },
     ]);
     // A label that needs more than its share is cut like the name, and the row keeps its height.
     expect(rows[1]!.parts.map((part) => part.text)).toEqual([longName, "(Dienstkonto)"]);

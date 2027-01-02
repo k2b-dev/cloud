@@ -7,6 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
 import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
+import { watchWindows } from "../../../ui/test/windows";
 
 // The access dialog on v2: a person adds someone, changes a level, removes and undoes, switches General, saves in
 // order after confirming a removal, and leaves with staged changes only after confirming. Invented people only.
@@ -816,4 +817,446 @@ describe("the access dialog on v2", () => {
         await context.close();
       }
     });
+});
+
+describe("own service accounts in the access dialog", () => {
+  const offer = (dialog: Locator, name = "Your service accounts") => dialog.getByRole("region", { name });
+  /** The names of the rows that can be chosen, in their order. */
+  const choices = (dialog: Locator) =>
+    offer(dialog)
+      .locator('[data-k2-slot="open"]')
+      .evaluateAll((rows) => rows.map((row) => document.getElementById(row.getAttribute("aria-labelledby") ?? "")?.textContent));
+  const levelsOf = async (tab: Page, dialog: Locator, name: string) => {
+    await levelButton(dialog, name).click();
+    const levels = await tab.getByRole("menuitemradio").allInnerTexts();
+    await tab.keyboard.press("Escape");
+    return levels.map((level) => level.split("\n")[0]);
+  };
+
+  test("they stand under the empty field while it has the focus, get at most Edit, and only Save gives access", async () => {
+    const { context, tab, dialog, errors } = await open(views[0]!, "?own=3");
+    try {
+      const field = dialog.getByRole("searchbox");
+      const foot = () => tab.locator('[data-k2-part="Dialog"] [data-slot="foot"]').boundingBox();
+      // without the focus the dialog looks as it did
+      await row(dialog, "Jonas Weber").waitFor();
+      expect(await offer(dialog).count()).toBe(0);
+      await settled(tab);
+      const before = await foot();
+      await field.click();
+      await offer(dialog).getByText("Gießplan").waitFor();
+      expect(await choices(dialog)).toEqual(["Gießplan", "Mähroboter", "Wetterdienst", "New service account"]);
+      expect(await row(dialog, "Jonas Weber").count()).toBe(0);
+      await settled(tab);
+      expect(await foot()).toEqual(before);
+      // Manage beside the field: the row says before the choice that the account gets Edit
+      await dialog.getByRole("button", { name: /^as View/ }).click();
+      await tab.getByRole("menuitemradio", { name: /^Manage/ }).click();
+      await offer(dialog).getByText("+ as Edit").first().waitFor();
+      await offer(dialog)
+        .getByRole("button", { name: /Gießplan/ })
+        .click();
+      const added = row(dialog.getByRole("region", { name: /^Service accounts/ }), "Gießplan");
+      await added.getByText("New").waitFor();
+      await added.getByText("Belongs to Mia Hoffmann", { exact: false }).waitFor();
+      await added.getByText("You", { exact: true }).waitFor();
+      expect(await levelsOf(tab, dialog, "Gießplan")).toEqual(["View", "Edit"]);
+      // the account counts as listed, so it is not offered again; Escape brings the list back and keeps the dialog
+      await field.click();
+      await offer(dialog).getByText("Mähroboter").waitFor();
+      expect(await offer(dialog).getByText("Gießplan").count()).toBe(0);
+      await tab.keyboard.press("Escape");
+      await added.waitFor();
+      expect(await calls(tab)).toEqual([]);
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await tab.waitForFunction(() => (window as unknown as { result?: boolean }).result === true);
+      expect(await calls(tab)).toMatchObject([{ grant: { type: "service_account" }, permission: "write" }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("the keyboard alone reaches the field, an account and its choice", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?own=3");
+    try {
+      // a row is opened by a button that its title names
+      const focused = () =>
+        tab.evaluate(() => {
+          const title = document.getElementById(document.activeElement?.getAttribute("aria-labelledby") ?? "");
+          return title?.textContent || document.activeElement?.getAttribute("type");
+        });
+      const tabTo = async (pattern: RegExp) => {
+        for (let step = 0; step < 30; step += 1) {
+          if (pattern.test((await focused()) ?? "")) return;
+          await tab.keyboard.press("Tab");
+        }
+        throw new Error(`The keyboard never reaches ${pattern}`);
+      };
+      await tabTo(/^search$/);
+      await offer(dialog).getByText("Mähroboter").waitFor();
+      await tabTo(/Mähroboter/);
+      await tab.keyboard.press("Enter");
+      await row(dialog, "Mähroboter").getByText("New").waitFor();
+      await tab.keyboard.press("Tab");
+      expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("on a phone the same choice fits the sheet", async () => {
+    const { context, tab, dialog } = await open(views[2]!, "?own=3&de");
+    try {
+      await dialog.getByRole("searchbox").tap();
+      await offer(dialog, "Deine Dienstkonten").getByText("Gießplan").waitFor();
+      await clean(tab);
+      await offer(dialog, "Deine Dienstkonten")
+        .getByRole("button", { name: /Gießplan/ })
+        .tap();
+      await row(dialog, "Gießplan").getByText("Gehört Mia Hoffmann", { exact: false }).waitFor();
+      await clean(tab);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("without an account the field says so, and accounts that do not fit are found by name", async () => {
+    const none = await open(views[0]!, "?own=0");
+    try {
+      await none.dialog.getByRole("searchbox").click();
+      await none.dialog.getByText("You have no service account that you could add here.").waitFor();
+    } finally {
+      await none.context.close();
+    }
+    const many = await open(views[0]!, "?own=12");
+    try {
+      await many.dialog.getByRole("searchbox").click();
+      await offer(many.dialog).getByText("4 more: type a name.").waitFor();
+      expect(await choices(many.dialog)).toHaveLength(9);
+      await many.dialog.getByRole("searchbox").fill("Automat 9");
+      const hit = row(many.dialog, "Automat 9");
+      await hit.getByText("Your service account").waitFor();
+      await hit.getByRole("button").click();
+      await row(many.dialog.getByRole("region", { name: /^Service accounts/ }), "Automat 9")
+        .getByText("New")
+        .waitFor();
+    } finally {
+      await many.context.close();
+    }
+  });
+
+  test("a slow directory shows that it loads, and one that fails can be asked again", async () => {
+    const slow = await open(views[0]!, "?own=3&ownWaits");
+    try {
+      await slow.dialog.getByRole("searchbox").click();
+      await offer(slow.dialog).waitFor();
+      expect(await offer(slow.dialog).getByText("Gießplan").count()).toBe(0);
+      await slow.tab.evaluate(() => (window as unknown as { answer: () => void }).answer());
+      await offer(slow.dialog).getByText("Gießplan").waitFor();
+    } finally {
+      await slow.context.close();
+    }
+    const failing = await open(views[0]!, "?own=3&ownFails");
+    try {
+      await failing.dialog.getByRole("searchbox").click();
+      await failing.dialog.getByText("Your service accounts could not be loaded.").waitFor();
+      await failing.dialog.getByRole("button", { name: "Try again" }).click();
+      await offer(failing.dialog).getByText("Gießplan").waitFor();
+    } finally {
+      await failing.context.close();
+    }
+  });
+
+  test("a paused entry is added again, and a refused change stands at its row while the others are saved", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?own=2&resting&refused");
+    try {
+      const mine = row(dialog, "Gießplan");
+      await mine.getByText("Belongs to Mia Hoffmann · Paused: this entry gives no access now.", { exact: false }).waitFor();
+      // only the owner can add an account again; everybody else who manages can lower or remove it
+      const other = row(dialog, "Nachtwache");
+      await other.getByText("Belongs to Jonas Weber · Paused:", { exact: false }).waitFor();
+      await mine.getByRole("button", { name: "Add again" }).waitFor();
+      expect(await other.getByRole("button", { name: "Add again" }).count()).toBe(0);
+      expect(await levelsOf(tab, dialog, "Nachtwache")).toEqual(["View", "Edit"]);
+      // the account is offered under the field too, because its entry gives no access
+      await dialog.getByRole("searchbox").click();
+      await offer(dialog).getByText("Gießplan").waitFor();
+      await offer(dialog)
+        .getByRole("button", { name: /Mähroboter/ })
+        .click();
+      await mine.getByRole("button", { name: "Add again" }).click();
+      await mine.getByText("Added again").waitFor();
+      await levelButton(dialog, "Lea Schmitt").click();
+      await tab.getByRole("menuitemradio", { name: /^Edit/ }).click();
+      await dialog.getByRole("button", { name: "Save" }).click();
+
+      const refused = row(dialog.getByRole("region", { name: /^Service accounts/ }), "Mähroboter");
+      await refused.getByText("This service account is no longer available.").waitFor();
+      expect(await mine.getByText("Paused", { exact: false }).count()).toBe(0);
+      expect((await calls(tab)).length).toBe(2);
+      expect(await result(tab)).toBeUndefined();
+      await dialog.getByRole("button", { name: "Try again" }).click();
+      await tab.waitForFunction(() => (window as unknown as { result?: boolean }).result === true);
+      expect((await calls(tab)).length).toBe(3);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("the search finds an account of the organization that has no kind, beside the person's own ones", async () => {
+    const { context, dialog } = await open(views[0]!, "?own=3");
+    try {
+      await dialog.getByRole("searchbox").fill("nord");
+      await row(dialog, "Nordtor").getByText("Service account", { exact: true }).waitFor();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("accounts of objects stand with the others, all of them reachable, and only one that manages keeps Manage", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?objects");
+    try {
+      const accounts = dialog.getByRole("region", { name: /^Service accounts/ });
+      expect(await row(accounts, "Formular 10").count()).toBe(0);
+      await accounts.getByRole("button", { name: /Show all/ }).click();
+      await row(accounts, "Formular 10").getByText("Service account", { exact: true }).waitFor();
+      expect(await accounts.locator('[data-k2-part="Row"]').count()).toBe(11);
+      expect(await levelsOf(tab, dialog, "Formular 2")).toEqual(["View", "Edit"]);
+      const manages = accounts.locator('[data-k2-part="Row"]').filter({ has: tab.getByText("Formular 1", { exact: true }) });
+      await manages.getByRole("button", { name: /^Manage/ }).click();
+      await tab.getByRole("menuitemradio", { name: /^Edit/ }).click();
+      // a slip can be taken back until Save
+      await manages.getByRole("button", { name: /^Edit/ }).click();
+      await tab.getByRole("menuitemradio", { name: /^Manage/ }).click();
+      expect(await dialog.getByRole("region", { name: "Unsaved changes" }).count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("the editor in a settings dialog offers them too", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?embedded&own=3");
+    try {
+      await dialog.getByRole("tab", { name: "Access" }).click();
+      await dialog.getByRole("searchbox").click();
+      await offer(dialog)
+        .getByRole("button", { name: /Gießplan/ })
+        .click();
+      await row(dialog, "Gießplan").getByText("New").waitFor();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await dialog.getByRole("button", { name: "Close", exact: true }).last().waitFor();
+      expect(await calls(tab)).toMatchObject([{ permission: "read" }]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("an editor for nothing but the person's own accounts offers no people, no groups, no General and no level", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?embedded&own=3&ownOnly");
+    try {
+      await dialog.getByRole("tab", { name: "Access" }).click();
+      await dialog.getByText("No service account yet.").waitFor();
+      expect(await dialog.getByRole("region", { name: "General" }).count()).toBe(0);
+      expect(await dialog.getByRole("button", { name: /^as / }).count()).toBe(0);
+      const field = dialog.getByRole("searchbox", { name: "Add one of your service accounts" });
+      await field.fill("nord");
+      await dialog.getByText("You have no service account called “nord”.").waitFor();
+      await field.fill("jonas");
+      await dialog.getByText("You have no service account called “jonas”.").waitFor();
+      await field.fill("wetter");
+      await row(dialog, "Wetterdienst").getByRole("button").click();
+      await row(dialog, "Wetterdienst").getByText("New").waitFor();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await dialog.getByRole("button", { name: "Close", exact: true }).last().waitFor();
+      expect(await calls(tab)).toMatchObject([{ grant: { type: "service_account" }, permission: "read" }]);
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+describe("a new service account from the access dialog", () => {
+  const title = "New service account";
+  const question = (tab: Page) => tab.getByRole("alertdialog");
+  const change = async (tab: Page, dialog: Locator) => {
+    await levelButton(dialog, "Lea Schmitt").click();
+    await tab.getByRole("menuitemradio", { name: /^Edit/ }).click();
+  };
+  /** Opens the form in the window of the editor. */
+  const start = async (tab: Page, dialog: Locator, name = title) => {
+    await dialog.getByRole("searchbox").click();
+    await dialog.getByRole("button", { name }).click();
+    await tab.getByRole("textbox", { name: "Name", exact: true }).waitFor();
+  };
+  const name = (tab: Page) => tab.getByRole("textbox", { name: "Name", exact: true });
+  const create = (tab: Page) => tab.getByRole("button", { name: "Create", exact: true });
+  const accounts = (tab: Page) => tab.getByRole("region", { name: /^Service accounts/ });
+  const askedToDiscard = async (tab: Page, answer: string) => {
+    await question(tab).getByRole("button", { name: answer }).click();
+    await question(tab).waitFor({ state: "detached" });
+  };
+
+  test("with a chosen robot and a key: one window, the key stays until it is copied, and only Save gives access", async () => {
+    const { context, tab, dialog, errors } = await open(views[0]!, "?own=1");
+    try {
+      const most = await watchWindows(tab);
+      await change(tab, dialog);
+      await start(tab, dialog);
+      expect(await tab.getByRole("radio").filter({ visible: true }).count()).toBe(0);
+      await name(tab).fill("Lagerwaage");
+
+      // the robot: Escape leads back to the form, Save takes the choice along
+      await tab.getByRole("button", { name: "Change robot" }).click();
+      await tab.getByRole("dialog", { name: "Change profile picture" }).getByRole("button", { name: "Random" }).click();
+      await tab.keyboard.press("Escape");
+      await askedToDiscard(tab, "Keep editing");
+      await tab.getByRole("button", { name: "Save", exact: true }).click();
+      await create(tab).waitFor();
+      expect(await name(tab).inputValue()).toBe("Lagerwaage");
+      // Escape and Close ask before they drop what somebody entered
+      await tab.keyboard.press("Escape");
+      await askedToDiscard(tab, "Back");
+      await tab.getByRole("button", { name: "Close", exact: true }).click();
+      await askedToDiscard(tab, "Back");
+
+      await create(tab).click();
+      await tab.getByText("cld_invented-key-for-the-test").waitFor();
+      await tab.getByText("The list has it with “View”. Only “Save” gives it access.").waitFor();
+      for (const leave of [() => tab.keyboard.press("Escape"), () => tab.getByRole("button", { name: "Done" }).click()]) {
+        await leave();
+        await askedToDiscard(tab, "Back to the key");
+      }
+      await tab.evaluate(() =>
+        Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.resolve() }, configurable: true }),
+      );
+      await tab.getByRole("button", { name: "Copy" }).click();
+      await tab.getByRole("button", { name: "Done" }).click();
+
+      // back in the list, with the change from before and no access yet
+      await row(accounts(tab), "Lagerwaage").getByText("New").waitFor();
+      expect(await levelButton(dialog, "Lea Schmitt").innerText()).toContain("Edit");
+      expect(await calls(tab)).toEqual([{ create: "Lagerwaage", access: "own", withKey: true, picture: "robot" }]);
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await tab.waitForFunction(() => (window as unknown as { result?: boolean }).result === true);
+      expect((await calls(tab)).slice(1)).toContainEqual(
+        expect.objectContaining({
+          grant: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000800" },
+          permission: "read",
+        }),
+      );
+      expect(await most()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("on a phone and without a key; whoever leaves without Save reads that the account has no access", async () => {
+    const { context, tab, dialog } = await open(views[2]!, "?own=0");
+    try {
+      const most = await watchWindows(tab);
+      await start(tab, dialog);
+      await tab.getByRole("button", { name: "Change robot" }).click();
+      await tab.getByRole("button", { name: "Random" }).waitFor();
+      await settled(tab);
+      await clean(tab);
+      await tab.getByRole("button", { name: "Cancel", exact: true }).click();
+      await name(tab).fill("Lagerwaage");
+      await tab.getByRole("checkbox", { name: /Create an API key/ }).click();
+      await clean(tab);
+      await create(tab).click();
+      await tab.getByText("Without an API key the program cannot sign in.", { exact: false }).waitFor();
+      await tab.getByRole("button", { name: "Done" }).click();
+      await row(accounts(tab), "Lagerwaage").waitFor();
+
+      // taken out of the list again: the dialog says what is left
+      await levelButton(dialog, "Lagerwaage").click();
+      await tab.getByRole("menuitem", { name: /^Remove/ }).click();
+      await dialog.getByText("“Lagerwaage” is one of your service accounts now, but it has no access here.", { exact: false }).waitFor();
+      await dialog.getByRole("searchbox").click();
+      await dialog
+        .getByRole("region", { name: "Your service accounts" })
+        .getByRole("button", { name: /Lagerwaage/ })
+        .click();
+      await tab.keyboard.press("Escape");
+      await question(tab)
+        .getByText("“Lagerwaage” is one of your service accounts now, but it has no access here.", { exact: false })
+        .waitFor();
+      await question(tab)
+        .getByRole("button", { name: /^Discard/ })
+        .click();
+      await tab.waitForFunction(() => (window as unknown as { result?: boolean }).result === false);
+      expect(await calls(tab)).toEqual([{ create: "Lagerwaage", access: "own", withKey: false, picture: "robot" }]);
+      expect(await most()).toBe(1);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a sign-in that is too old opens beside the page, and everything that waits stays", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?own=1&signIn");
+    try {
+      await change(tab, dialog);
+      await start(tab, dialog);
+      await name(tab).fill("Lagerwaage");
+      await tab.evaluate(() => {
+        const opened: string[] = [];
+        Reflect.set(window, "opened", opened);
+        window.open = (url) => {
+          opened.push(String(url));
+          return window;
+        };
+      });
+      await create(tab).click();
+      await question(tab).getByText("It opens in a new tab.", { exact: false }).waitFor();
+      await question(tab).getByRole("button", { name: "Sign in again" }).click();
+      await tab.getByText("Then come back and press “Create” again.", { exact: false }).waitFor();
+      expect(await tab.evaluate(() => Reflect.get(window, "opened"))).toEqual([
+        expect.stringMatching(/^\/auth\/login\?redirectTo=.*reauthenticate%3D1/),
+      ]);
+      await tab.evaluate(() => Reflect.get(window, "signedIn")());
+      await create(tab).click();
+      await tab.getByText("cld_invented-key-for-the-test").waitFor();
+      await tab.keyboard.press("Escape");
+      await question(tab).getByRole("button", { name: "Close without the key" }).click();
+      await row(accounts(tab), "Lagerwaage").getByText("New").waitFor();
+      expect(await dialog.getByRole("region", { name: "Unsaved changes" }).innerText()).toContain("2");
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("in a settings dialog the form is a page of the same window, and a discard says what is left", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?embedded&own=1");
+    try {
+      const most = await watchWindows(tab);
+      await dialog.getByRole("tab", { name: "Access" }).click();
+      await change(tab, dialog);
+      await start(tab, dialog);
+      await name(tab).fill("Lagerwaage");
+      await tab.getByRole("button", { name: "Change robot" }).click();
+      await tab.getByRole("button", { name: "Random" }).waitFor();
+      await tab.keyboard.press("Escape");
+      expect(await name(tab).inputValue()).toBe("Lagerwaage");
+      // Escape asks, and a second one only takes the question back
+      await tab.keyboard.press("Escape");
+      await question(tab).waitFor();
+      await tab.keyboard.press("Escape");
+      await question(tab).waitFor({ state: "detached" });
+      expect(await name(tab).inputValue()).toBe("Lagerwaage");
+      await tab.getByRole("checkbox", { name: /Create an API key/ }).click();
+      await create(tab).click();
+      await tab.getByText("Without an API key the program cannot sign in.", { exact: false }).waitFor();
+      await tab.getByRole("button", { name: "Done" }).click();
+      await row(accounts(tab), "Lagerwaage").getByText("New").waitFor();
+      expect(await levelButton(dialog, "Lea Schmitt").innerText()).toContain("Edit");
+      await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+      await dialog.getByText("“Lagerwaage” is one of your service accounts now, but it has no access here.", { exact: false }).waitFor();
+      expect(await calls(tab)).toEqual([{ create: "Lagerwaage", access: "own", withKey: false, picture: "robot" }]);
+      expect(await most()).toBe(1);
+    } finally {
+      await context.close();
+    }
+  });
 });

@@ -24,6 +24,7 @@ export const editBaseAccess = async (input: {
     pendingEntries: input.pending,
     allowedLevels: ["read", "write", "admin"],
     allowPublic: false,
+    ownAccounts: true,
     grantAccess: async (principal: Principal, permission) => {
       const entry = await basesApi.grant(id, principal, level(permission), input.words);
       wrote = true;

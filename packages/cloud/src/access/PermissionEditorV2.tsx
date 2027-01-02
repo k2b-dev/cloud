@@ -10,7 +10,7 @@ import { PrincipalPickerV2 } from "./PrincipalPickerV2";
 import { createPermissionEditorState } from "./permission-editor-state";
 import { levelKey, type ResolvedLevel } from "./permission-levels";
 import { principalFace } from "./principal-face";
-import { serviceAccountKindDisplay } from "./service-account-kind";
+import { ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
 
 /** Who receives access through a group, behind its "Members" button, so opening it moves nothing on the page. */
 function GroupMembers(props: { coverage: GroupCoverage; groupName: string; disabled: boolean }) {
@@ -164,9 +164,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
         ? feedback()!.message
         : state.canEdit() && lastManager()
           ? t().lastManager({ level: manage() })
-          : entry().atRest
-            ? t().atRest
-            : kindLine(entry(), allowed());
+          : ownerAndPauseLine(entry(), t()) || kindLine(entry(), allowed());
     // Track the button itself: a DOM wrapper would interrupt the row-end spacing rules.
     const Remove = () => {
       const button = children(() => (

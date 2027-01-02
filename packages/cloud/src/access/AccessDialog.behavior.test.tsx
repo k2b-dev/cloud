@@ -691,8 +691,8 @@ describe("AccessDialog", () => {
       }
     });
 
-    test("the account behind an object's API keys is an API key, never a service account", async () => {
-      const apiKey: AccessEntry = {
+    test("the account of an object is a service account with its robot, apart from Code", async () => {
+      const ofObject: AccessEntry = {
         id: "00000000-0000-4000-8000-000000000011",
         principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000011" },
         permission: "read",
@@ -700,17 +700,16 @@ describe("AccessDialog", () => {
         displayName: "Shop-Import",
         serviceAccountKind: "resource_bound",
       };
-      const ui = await setup({ entries: [mia, codeAccount, apiKey], findServiceAccount: async () => null });
+      const ui = await setup({ entries: [mia, codeAccount, ofObject], findServiceAccount: async () => null });
       try {
         const section = (title: string) =>
           Array.from(ui.dom.root.querySelectorAll("section")).find((item) => item.querySelector("h3")?.textContent?.startsWith(title));
         expect(section("Code accounts")?.textContent).toContain("Code von einkauf@beispiel.de");
         expect(section("Code accounts")?.textContent).not.toContain("Shop-Import");
-        expect(section("API keys")?.textContent).toContain("Shop-Import");
         const row = ui.row("Shop-Import");
-        expect(row.textContent).toContain("API key");
-        expect(row.textContent).not.toContain("Service account");
-        expect(row.querySelector('[data-shape="square"] .ti-key')).not.toBeNull();
+        expect(row.textContent).toContain("Service account");
+        expect(row.querySelector('[data-shape="square"]')).not.toBeNull();
+        expect(ui.dom.root.textContent).not.toContain("API key");
       } finally {
         ui.cleanup();
       }

@@ -286,6 +286,7 @@ export default function MailboxSettings(
       }}
       initialEntries={admin().accessEntries}
       allowAuthenticated={false}
+      ownAccounts
       allowedLevels={mailboxAccessLevels(locale())}
       grantAccess={async (principal, permission, _display, scope) => {
         const response = await apiClient.mailboxes[":mailboxId"].access.$post(

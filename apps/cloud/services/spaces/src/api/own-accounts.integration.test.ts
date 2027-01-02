@@ -134,23 +134,37 @@ suiteFor(
     const added = await entryOf(ben, space, account);
     expect(added).toMatchObject({ displayName: "Night script", permission: "read", serviceAccountOwnerName: "Anna Example" });
     // Who only reads the Space sees the members without the owner of the account.
-    const members = await call(rita, "GET", `/${space.shortId}/access/members`);
+    const readMembers = () => call(rita, "GET", `/${space.shortId}/access/members`);
+    const members = await readMembers();
     expect(members).toMatchObject({
       status: 200,
       body: expect.arrayContaining([expect.objectContaining({ displayName: "Night script" })]),
     });
     expect(JSON.stringify(members.body)).not.toContain("serviceAccountOwnerName");
+    expect(JSON.stringify(members.body)).not.toContain("atRest");
 
     // While Anna does not manage the Space, the entry is paused, and Ben cannot make it count again.
     expect((await change(ben, space, (await entryOf(ben, space, anna.id))?.id, "write")).status).toBe(200);
     expect(await add(ben, space, account)).toEqual(unknown);
     expect(await entryOf(ben, space, account)).toMatchObject({ id: added?.id, atRest: true });
+    // Rita reads that it is paused, and neither why nor since when.
+    const pausedMember = z
+      .array(z.looseObject({ displayName: z.string().nullish() }))
+      .parse((await readMembers()).body)
+      .find(({ displayName }) => displayName === "Night script");
+    expect(pausedMember).toEqual({
+      principal: { type: "service_account", serviceAccountId: account },
+      displayName: "Night script",
+      permission: "read",
+      atRest: true,
+    });
 
     // Anna manages it through a group now. She adds the account again, and the same entry goes on.
     await manageThroughGroup(space, anna);
     expect(await add(ben, space, account, "write")).toEqual(unknown);
     expect(await add(anna, space, account, "write")).toMatchObject({ status: 200, body: { id: added?.id, permission: "write" } });
     expect(await entryOf(ben, space, account)).not.toHaveProperty("atRest");
+    expect(JSON.stringify((await readMembers()).body)).not.toContain("atRest");
 
     // Ben can still lower and remove the entry. Then he cannot add it back.
     expect((await change(ben, space, added?.id, "read")).status).toBe(200);

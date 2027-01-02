@@ -39,6 +39,7 @@ export function createSpaceAccess(props: { spaceId: string; spaceName: string; a
     {
       target: { type: "spaces.space", id: props.spaceId },
       resourceName: props.spaceName,
+      ownAccounts: true,
       get initialEntries() {
         return visibleEntries(props.accessEntries);
       },

@@ -253,7 +253,7 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
             <em>{props.entries.length.toLocaleString(locale())}</em>
           </>,
           props.manages ? t().accessLead : t().onlyManagers,
-          <AccessList entries={props.entries} label={t().whoHasAccess} />,
+          <AccessList entries={props.entries} label={t().whoHasAccess} objectAccounts />,
           {
             end: (
               <Show when={props.manages}>

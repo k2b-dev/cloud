@@ -36,20 +36,20 @@ const labels = {
   en: {
     agent: "Service account",
     standalone: "Service account",
-    resource_bound: "API key",
+    resource_bound: "Service account",
     user_delegated: "Personal",
   },
   de: {
     agent: "Dienstkonto",
     standalone: "Dienstkonto",
-    resource_bound: "API Key",
+    resource_bound: "Dienstkonto",
     user_delegated: "Persönlich",
   },
 } as const;
 const icons: Record<Exclude<ServiceAccountKind, "code">, string> = {
   agent: "ti-robot",
   standalone: "ti-robot",
-  resource_bound: "ti-key",
+  resource_bound: "ti-robot",
   user_delegated: "ti-user-key",
 };
 const kinds = Object.keys(icons) as Exclude<ServiceAccountKind, "code">[];
@@ -322,10 +322,8 @@ describe("PermissionEditor service accounts", () => {
         try {
           for (const kind of kinds) {
             const row = rowOf(`Granted ${kind}`)!;
-            // Every service account row shows its picture in a square, never a bare icon; an API key without one its key.
-            if (kind === "resource_bound") expect(row.querySelector('[data-shape="square"] .ti-key')).not.toBeNull();
-            else
-              expect(row.querySelector(`img[src="/api/accounts/users/granted-${kind}/avatar"]`)?.getAttribute("data-shape")).toBe("square");
+            // Every service account row shows its picture in a square, never a bare icon.
+            expect(row.querySelector(`img[src="/api/accounts/users/granted-${kind}/avatar"]`)?.getAttribute("data-shape")).toBe("square");
             expect(row.textContent).toContain(`(${labels[locale][kind]})`);
           }
           // An entry whose consumer did not resolve the kind makes no claim about it.

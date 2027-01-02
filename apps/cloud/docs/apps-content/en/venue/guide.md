@@ -111,10 +111,12 @@ Cloud shows the key once, so store it at once. Such an account takes no shifts: 
 a person, or an API key that acts for one. Deleting the venue deletes its service accounts, and
 their keys stop working.
 
-You can also share a venue with a service account of your own. The search under **Edit
-access** does not find these accounts yet, so use the
-[command line](/en/docs/operations/cli-administration). Sign in with the `admin` scope, and share
-the venue with the account by its name or ID:
+You can also share a venue with a service account of your own. Open **Venue settings → Access →
+Edit access** and select the add field. Your accounts stand there before you type. Choose one, or
+choose **New service account** to create it. The account gets access when you choose **Save**.
+
+On the [command line](/en/docs/operations/cli-administration), sign in with the `admin` scope, and
+share the venue with the account by its name or ID:
 
 ```bash
 cld login <profile> --scope 'openid profile email offline_access read write admin'
@@ -132,8 +134,8 @@ account says **Paused** and gives it nothing. The account can then still read wh
 venue if its access list has the entry **Public**, and the opening status if the public page is on.
 Admins can change or remove a paused entry under **Edit access**. If somebody removes the entry that
 made you an admin, the one of your account goes with it. A paused entry counts again if the same
-entry makes you an admin again. If you are an admin through another entry, share the venue with your
-account once more.
+entry makes you an admin again. If you are an admin through another entry, choose **Add again** in the
+row of your account and save.
 
 ## Manage the public page and feedback
 
