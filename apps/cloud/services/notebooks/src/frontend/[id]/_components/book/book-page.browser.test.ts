@@ -245,6 +245,8 @@ const SAMPLES: Record<string, Sample> = {
     noteTitle: "Woche",
     currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=days",
   },
+  // the page says the address it was asked for, as the server does: on the way back Book compares the two
+  history: { currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=history&reader=1" },
   // a notebook without notes
   empty: {
     notebookName: "Leer",
@@ -1471,7 +1473,7 @@ test("of headings with nearly the same words, every list in Book leads to the ri
 
 for (const width of [1440, 390])
   test(`${width}: a reader opens the history over Book at the line being read, and Back closes it`, async () => {
-    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&reader=1");
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=history&reader=1");
     try {
       const row = { versionId: null, people: [LENA], changes: null, first: false };
       const view: HistoryView = {
@@ -1511,10 +1513,16 @@ for (const width of [1440, 390])
       expect(await history.locator("footer").count()).toBe(0);
       await history.locator(".nb-history-list button").nth(1).click();
       await history.getByText("So war es.").waitFor();
+      // Book's text stands below the whole time, so Back loads neither the page nor the note again
+      const loads: string[] = [];
+      page.on("request", (request) => {
+        if (request.isNavigationRequest() || new URL(request.url()).pathname.endsWith("/book01/book")) loads.push(request.url());
+      });
       await page.goBack();
       await history.waitFor({ state: "detached" });
       await settled(page);
       expect(await firstLine(main)).toEqual(line);
+      expect(loads).toEqual([]);
       expect(await page.evaluate(() => (window as BookWindow).bookPageMarker)).toBe("first load");
     } finally {
       await close(page);
