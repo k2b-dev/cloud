@@ -26,7 +26,7 @@ import { encoding } from "@k2b/stdlib";
 import { AppWorkspace, Button, installAppWorkspaceController, LocaleProvider, NoticeCard, ScrollArea } from "@k2b/ui";
 import { type MenuAction, TextEditor, type TextEditorControls, tablesIn } from "@k2b/ui/text-editor";
 import * as T from "@k2b/ui/text-editor/model";
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, onMount, Show, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import { yCollab } from "y-codemirror.next";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
@@ -53,6 +53,7 @@ import {
 } from "./editor-work.browser-harness";
 import { keepReadingPosition } from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
+import type { SlashCommandContext } from "./slash-commands/types";
 import { createNotebookTableStructure, NOTE_EDITOR_MAX_LENGTH, type UnknownTableAction } from "./table-structure";
 
 type ServerMode = "apply" | "reject" | "unknown" | "accepted-failure";
@@ -367,9 +368,15 @@ function Harness() {
   extensions.use(() => remoteCursors(ytext, awareness));
   extensions.use(tableCellPresence(ytext, awareness));
   extensions.use(editor.basicExtensions());
-  extensions.use(
-    slashCommandsExtension({ notebookId: "Book01", notebookName: "Budget", locale, openTablePicker: () => openTablePicker() }),
-  );
+  const insertContext: SlashCommandContext = {
+    notebookId: "Book01",
+    notebookName: "Budget",
+    locale,
+    openTablePicker: () => openTablePicker(),
+    inCell: () => untrack(controls)?.tableActive() ?? false,
+    linkInCell: () => untrack(controls)?.formatCell("link") ?? false,
+  };
+  extensions.use(slashCommandsExtension(insertContext));
   extensions.use(() => formattingKeymap({ notebookId: "Book01" }));
   extensions.use(editor.markdownExtension());
   extensions.use(editor.searchTheme());
@@ -484,6 +491,7 @@ function Harness() {
       undo: async () => {
         await actions.undo();
       },
+      pause: () => undoManager.stopCapturing(),
       redo: async () => {
         await actions.redo();
       },
@@ -717,6 +725,7 @@ function Harness() {
           onTablePickerReady={(open) => {
             openTablePicker = open;
           }}
+          insert={insertContext}
           table={controls()}
         />
       </div>
@@ -742,6 +751,8 @@ export type NoteHarness = {
   mounts: () => number;
   uploads: () => string[];
   undo: () => Promise<void>;
+  /** What is typed from here on is an undo step of its own, as after a pause. */
+  pause: () => void;
   redo: () => Promise<void>;
   /** What this person writes from here to the next call is one step to undo. Otherwise the time between two edits decides. */
   undoStep: () => void;

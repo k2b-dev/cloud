@@ -208,6 +208,7 @@ export default function NotebookSidebarBody(props: {
                 homepageId={notebook().homepageNoteId}
                 onMove={orderable() ? (move) => actions.handlePlace(move.id, placementForMove(withoutPagingRows(move))) : undefined}
                 noteMenu={noteMenu}
+                onAddSubnote={canWrite ? (parentId) => void actions.handleCreateNote(parentId) : undefined}
               />
             }
           >

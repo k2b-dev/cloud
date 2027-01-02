@@ -599,7 +599,8 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
     redo: () => move("redo"),
     /**
      * Opens an undo step; the returned function closes it as one, also when a pause or another person's change came in
-     * between. A table action in between keeps the steps apart.
+     * between. A table action in between keeps the steps apart. Steps that left nothing behind, such as letters that the
+     * person took out again, are no step at all.
      */
     groupUndo() {
       history.stopCapturing();
@@ -611,15 +612,19 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
         const frames = undo.slice(start).filter((frame) => frame.kind === "text");
         const steps = frames.flatMap(({ native }) => native ?? []);
         const first = steps[0];
-        if (disposed || pending || (before && start === 0) || !first || steps.length < 2 || start + steps.length !== undo.length) return;
+        if (disposed || pending || (before && start === 0) || !first || start + steps.length !== undo.length) return;
         first.item.insertions = Y.mergeDeleteSets(steps.map((step) => step.item.insertions));
         first.item.deletions = Y.mergeDeleteSets(steps.map((step) => step.item.deletions));
         first.liveInsertions = Y.mergeDeleteSets(steps.map((step) => step.liveInsertions));
         first.boundaries = steps.flatMap((step) => step.boundaries);
         const together = frames.map((frame) => frame.written).reduce(join);
+        const leaves =
+          hasUncovered(first.item.deletions, first.item.insertions) ||
+          hasUncovered(first.liveInsertions, Y.createDeleteSetFromStructStore(doc.store));
+        if (leaves && steps.length === 1) return;
         undo.length = start;
-        push(undo, { kind: "text", native: first, written: together });
-        history.undoStack.length -= steps.length - 1;
+        if (leaves) push(undo, { kind: "text", native: first, written: together });
+        history.undoStack.length -= steps.length - (leaves ? 1 : 0);
         notify();
       };
     },
