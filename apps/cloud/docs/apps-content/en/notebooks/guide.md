@@ -423,9 +423,10 @@ for good. Deleting a whole notebook does not use the trash and cannot be undone.
 ## Reserve deleting and locking notes for admins
 
 Permanently locking a note cannot be undone. A deleted note can be restored for
-30 days. By default, Edit access permits both. A manager can choose **Admins only** for **Who can delete
-and lock notes** under **Settings → Sharing → Access**. It saves immediately.
-Others keep editing, but their Delete and Lock actions are disabled with a reason.
+30 days. By default, Edit access permits both. A manager can choose
+**Admins only** for **Who can delete and lock notes** under
+**Settings → Sharing → Access**. It saves immediately. Others keep editing, but
+their Delete and Lock actions are disabled with a reason.
 A locked note's saved versions remain readable but cannot be restored into it.
 
 The same rule decides who restores a note from the trash or deletes it there
