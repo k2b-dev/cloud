@@ -92,20 +92,20 @@ suiteFor(
     const text = await response.text();
     return { status: response.status, body: (text ? JSON.parse(text) : null) as unknown };
   };
-  const content = (body: string) => ({
+  const content = (body: string, subject = "Offer") => ({
     senderIdentityId: sender,
     to: [{ address: "customer@example.test" }],
     cc: [],
     bcc: [],
-    subject: "Offer",
+    subject,
     body,
     format: "plain" as const,
     priority: "normal" as const,
     requestDeliveryReceipt: false,
     requestReadReceipt: false,
   });
-  const newDraft = async (by: SignIn, body = "Begun") => {
-    const { status, body: draft } = await call(by, "POST", "/drafts", content(body));
+  const newDraft = async (by: SignIn, body = "Begun", subject?: string) => {
+    const { status, body: draft } = await call(by, "POST", "/drafts", content(body, subject));
     expect({ status, draft }).toMatchObject({ status: 200 });
     return Draft.parse(draft);
   };
@@ -395,6 +395,11 @@ suiteFor(
     const key = crypto.randomUUID();
     const input = await sendInput(draft, key);
     expect((await call(annas["first program"], "POST", "/commands", input)).status).toBe(200);
+    for (const by of Object.values(annas))
+      expect(await call(by, "POST", "/commands", { ...input, body: "Another text" })).toMatchObject({
+        status: 409,
+        body: { code: "IDEMPOTENCY_CONFLICT" },
+      });
     const other = await newDraft(annas.browser, "Another text");
     for (const by of Object.values(annas)) expect((await call(by, "POST", "/commands", await sendInput(other, key))).status).toBe(409);
     // Nobody else gets the mail of Anna as an answer.
@@ -532,7 +537,14 @@ suiteFor(
   for (const [why, [sort, code, ends]] of Object.entries(ENDS))
     test(`a stored command fails with a reason when ${why}, and the mail goes back to the drafts once`, async () => {
       const who = await disposable(sort);
-      const draft = await newDraft(who.key.signIn, "With an attachment");
+      const subject = `Offer ${crypto.randomUUID()}`;
+      const copies = async () =>
+        (
+          await sql<{ total: number; editable: number }[]>`
+            SELECT count(*)::int AS total, count(*) FILTER (WHERE state = 'draft')::int AS editable
+            FROM mail.drafts WHERE mailbox_id = ${mailboxId}::uuid AND subject = ${subject}`
+        )[0];
+      const draft = await newDraft(who.key.signIn, "With an attachment", subject);
       const upload = z.looseObject({ id: z.string() }).parse(
         (
           await call(who.key.signIn, "POST", `/drafts/${draft.id}/attachment-uploads`, {
@@ -549,7 +561,9 @@ suiteFor(
       const moved = await move(who.key.signIn);
       await ends(who);
 
+      expect(await copies()).toEqual({ total: 1, editable: 0 });
       expect(await due(mail.id)).toBe("failed");
+      expect(await copies()).toEqual({ total: 1, editable: 1 });
       expect(await commandRow(mail.id)).toMatchObject({
         state: "failed",
         last_error_code: code,
@@ -558,11 +572,10 @@ suiteFor(
       });
       // A second run changes nothing.
       await due(mail.id);
+      expect(await copies()).toEqual({ total: 1, editable: 1 });
       expect((await executeMutationCommand(moved.commandId)) ?? "failed").toBe("failed");
       expect(await commandRow(moved.commandId)).toMatchObject({ state: "failed", last_error_code: code, provider_effect_started_at: null });
 
-      const drafts = await sql<{ state: string }[]>`SELECT state FROM mail.drafts WHERE id = ${await internalId(draft)}::uuid`;
-      expect(drafts).toEqual([{ state: "draft" }]);
       const back = await read(annas.browser, draft);
       expect(back).toMatchObject({ body: "With an attachment", attachments: [{ filename: "offer.txt" }] });
       // Anna goes on with it.
