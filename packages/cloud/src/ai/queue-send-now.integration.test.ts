@@ -107,10 +107,11 @@ integration("the personal queue limit retains legacy entries above the limit", a
   try {
     for (let i = 0; i < AI_MESSAGE_QUEUE_LIMIT; i++) await f.add(`Entry ${i}`);
     await expect(f.add("Overflow")).rejects.toThrow(`full (${AI_MESSAGE_QUEUE_LIMIT} messages)`);
+    // An earlier release had no limit. Core names the writer of its entries when it starts, see `former-chats`.
     const legacy = crypto.randomUUID();
     await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,origin,author_user_id)
-      VALUES (${legacy}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy"))}::text::jsonb,'[]'::jsonb,NULL,NULL)`;
-    await migrateAiMessageQueue();
+      VALUES (${legacy}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy"))}::text::jsonb,'[]'::jsonb,
+        ${JSON.stringify({ kind: "person", id: f.userId })}::text::jsonb,${f.userId}::uuid)`;
     expect(await listQueuedMessages(f.chat.id)).toHaveLength(AI_MESSAGE_QUEUE_LIMIT + 1);
     await expect(f.add("Still full")).rejects.toThrow("full");
     expect((await listQueuedMessages(f.chat.id, { userId: f.userId })).at(-1)).toMatchObject({ id: legacy, authorIsViewer: true });
@@ -119,13 +120,14 @@ integration("the personal queue limit retains legacy entries above the limit", a
   }
 });
 
-integration("legacy queue backfill keeps non-person authorship and its separate capacity", async () => {
+integration("an entry from before automations had a capacity of their own counts for its automation and never for a person", async () => {
   const f = await fixture();
   try {
     const id = crypto.randomUUID();
     const origin = { kind: "automation" as const, id: "legacy-code", runId: "legacy-run" };
     await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,origin,author_user_id)
-      VALUES (${id}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy Code", origin))}::text::jsonb,'[]'::jsonb,NULL,NULL)`;
+      VALUES (${id}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy Code", origin))}::text::jsonb,'[]'::jsonb,
+        ${JSON.stringify(origin)}::text::jsonb,NULL)`;
     await migrateAiMessageQueue();
     await migrateAiMessageQueue();
     const [stored] = await sql<{ origin: AiStoredMessageOrigin; author_user_id: string | null; automation_source: string }[]>`

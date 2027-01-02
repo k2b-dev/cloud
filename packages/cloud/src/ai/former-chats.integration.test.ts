@@ -61,13 +61,20 @@ databaseSuite()("the start of Core with chats from before agents", () => {
         nobody: await message({}, null),
         "the run names Ben": await message({ runConfig: { actor: { kind: "user", user: { id: ben } } } }, null),
         "an automation": await message({}, automation),
+        "the run names an automation": await message(
+          { runConfig: { writerOrigin: automation, actor: { kind: "user", user: { id: ben } } } },
+          null,
+        ),
       };
       await migrateCloudAi();
       const stored = async (id: string) =>
-        (await sql`SELECT origin, author_user_id FROM ai.queued_messages WHERE id = ${id}::uuid`.values())[0];
-      expect(await stored(ids.nobody)).toEqual(former ? [person(anna), anna] : [null, null]);
-      expect(await stored(ids["the run names Ben"])).toEqual(former ? [person(ben), ben] : [null, null]);
-      expect(await stored(ids["an automation"])).toEqual([automation, null]);
+        (await sql`SELECT origin, author_user_id, automation_source FROM ai.queued_messages WHERE id = ${id}::uuid`.values())[0];
+      const unknown = [null, null, null];
+      const automated = [automation, null, `automation:${automation.id}`];
+      expect(await stored(ids.nobody)).toEqual(former ? [person(anna), anna, null] : unknown);
+      expect(await stored(ids["the run names Ben"])).toEqual(former ? [person(ben), ben, null] : unknown);
+      expect(await stored(ids["an automation"])).toEqual(automated);
+      expect(await stored(ids["the run names an automation"])).toEqual(former ? automated : unknown);
     });
 
     test("nothing from before learning was on by default is learned afterward", async () => {
