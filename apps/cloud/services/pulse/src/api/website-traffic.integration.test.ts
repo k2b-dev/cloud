@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { sendWebsiteDelivery, WebsiteDeliverySchema } from "../../examples/website-tracking";
 import { userScope, withAuthority } from "../service/access.test-fixture";
 
@@ -11,7 +12,6 @@ let pulseService: typeof import("../service")["pulseService"];
 let createBaseLifecycle: typeof import("../service/base-lifecycle")["createBaseLifecycle"];
 let ingestQuota: typeof import("../service/ingest-quota")["ingestQuota"];
 let createIngestWriter: typeof import("../service/ingest-writer")["createIngestWriter"];
-let createSourceApiKey: typeof import("../service/source-management")["createSourceApiKey"];
 let sqlAdmission: typeof import("../service/sql-admission")["sqlAdmission"];
 let personIdentity: typeof import("../service/access.test-fixture")["personIdentity"];
 let baseStore: typeof import("../store/base-store")["baseStore"];
@@ -32,6 +32,7 @@ let pulseApi: typeof import(".")["default"];
 const database =
   testInfra.database && testInfra.clickhouse && testInfra.valkey && testInfra.nats ? await useMigratedDatabase("pulse_website") : undefined;
 if (database) {
+  await initializeTestPlatform("pulse");
   await import("../../../../../../scripts/fixtures/test-clickhouse");
   await import("../../../../../../scripts/fixtures/authorization-preload");
 }
@@ -51,7 +52,6 @@ suiteFor(
     ({ createBaseLifecycle } = await import("../service/base-lifecycle"));
     ({ ingestQuota } = await import("../service/ingest-quota"));
     ({ createIngestWriter } = await import("../service/ingest-writer"));
-    ({ createSourceApiKey } = await import("../service/source-management"));
     ({ sqlAdmission } = await import("../service/sql-admission"));
     ({ personIdentity } = await import("../service/access.test-fixture"));
     ({ baseStore } = await import("../store/base-store"));
@@ -107,12 +107,17 @@ suiteFor(
       const source = await pulseCapabilities.actions["source.create"].run({ kind: "http_ingest", name: "Willow website" }, context);
       if (!source.ok) throw new Error(source.error.message);
       const [internalSource] = await sql<{ id: string }[]>`SELECT id FROM pulse.sources WHERE short_id=${source.data.data.id}`;
-      const token = await createSourceApiKey({
-        baseId: base.id,
-        sourceId: internalSource!.id,
-        user: userScope(identity.actor.user.id),
-        name: "website backend",
-        permission: "write",
+      const account = await serviceAccounts.createResourceBound({
+        name: "Website backend",
+        appId: "pulse",
+        resourceType: "source",
+        resourceId: source.data.data.id,
+      });
+      if (!account.ok) throw new Error(account.error.message);
+      const token = await serviceAccountCredentials.createApiToken({
+        serviceAccountId: account.data.id,
+        name: "Website backend",
+        scopes: null,
       });
       if (!token.ok) throw new Error(token.error.message);
       const app = new Hono().route("/api/pulse", pulseApi);
@@ -351,7 +356,6 @@ suiteFor(
       await ingestServer?.stop(true);
       credentials.mockRestore();
       baseStore.prefix = originalPrefix;
-      await sql`DELETE FROM auth.service_accounts WHERE app_id='pulse' AND created_by=${user!.id}::uuid`;
       await cleanupFixtureBase(base);
       await sql`DELETE FROM auth.users WHERE id=${user!.id}::uuid`;
       await sql`DELETE FROM auth.service_accounts WHERE id='b2333333-3333-4333-8333-333333333333'::uuid`;

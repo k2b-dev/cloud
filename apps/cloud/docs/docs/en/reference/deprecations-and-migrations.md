@@ -10,6 +10,85 @@ updated: 2027-01-02
 
 # Deprecations and migrations
 
+## Service accounts of a Pulse base and its sources
+
+**Breaking:** The API keys of an HTTP source in Pulse are service accounts now, each with at most
+one key. The details of a source show them under **Service accounts**. The routes under
+`/api/pulse/bases/<base-id>/sources/<source-id>/api-keys` are gone. They answer `410` with the code
+`API_KEYS_MOVED` and a message that names the commands to use. A sign-in that may only read can
+get `403` for `POST` and `DELETE` instead. The commands `cld pulse source-tokens` are gone too.
+
+| Before | Now |
+| --- | --- |
+| `cld pulse source-tokens list <base> <source>` or `GET …/api-keys` | `cld service-accounts ls pulse.source <source-id>` or `GET /api/pulse/_cloud/service-accounts/source/<source-id>` |
+| `cld pulse source-tokens create <base> <source> --name <name> --output-file <file>` or `POST …/api-keys` | `cld service-accounts add pulse.source <source-id> --name <name> --level write --expires never --out <file>` or `POST /api/pulse/_cloud/service-accounts/source/<source-id>` |
+| `cld pulse source-tokens revoke <base> <source> <token> --yes` or `DELETE …/api-keys/<key-id>` | `cld service-accounts rm pulse.source <source-id> <account-id> --yes` deletes the whole account. `DELETE /api/pulse/_cloud/service-accounts/source/<source-id>/<account-id>/key/<key-id>` ends only the key |
+
+The page about the service accounts of an object describes
+[the routes](/en/docs/identity/resource-api-keys#the-routes).
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version. If you choose a
+profile with `--profile`, add it to both commands. `cld plugins update pulse` updates the commands of
+Pulse itself. The new commands need the ID of the source from
+`cld pulse sources list <base> --json`, not its name.
+
+Only a person who manages the base can use them, and only while the base is active. Sign in as
+this person with the `admin` scope, which a plain `cld login` does not ask for:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+A service account gets `403`, also with **Manage**. A
+[personal API key](/en/docs/identity/resource-api-keys#the-routes) of the person can list the
+accounts, change their name, and create one with `--no-key`. It cannot create, replace or
+delete a key, and it cannot delete an account.
+
+If a script uses the routes or reads the output of `cld`, change these things:
+
+- **`level` takes the place of `permission`,** in the request and in the list. At a source, the only
+  level is `write`. The old content `{name, permission, expiresAt}` gets `400`. `{name, level}`
+  creates an account without a key. For a key, add `"key": {"expiresAt": null}`, or a date as its
+  end.
+- **A new key stands in `key.token`.** The old route had it in `token`. In a script, `add … --out
+  <file>` is better: it writes the key to a new file that only you can read, and shows it nowhere
+  else.
+- **The list comes in pages.** The old route returned up to 500 keys at once. Now the command
+  returns 50 accounts and the route 20. `--per-page` and `per_page` raise this to at most 100. As long as
+  `pagination.has_next` is `true`, the script has to ask for the next page, with `--page` or
+  `page`.
+
+What else changes:
+
+- **The key of `cld service-accounts add` ends after 90 days** if you leave out `--expires`.
+  Before, a key without `--expires-at` never ended. With `--expires never` this stays so, and a
+  date such as `--expires 2027-06-30` sets another end. `replace-key` without `--expires` keeps
+  the end of the old key, also if it never ends. After a key that has ended, and for the first key
+  of an account, it is 90 days too.
+- **`cld service-accounts rm --yes` deletes the whole account,** with its key and all its access.
+  To end only the key and keep the account, use the route in the last row of the table.
+  `cld service-accounts ls pulse.source <source-id> --json` shows both IDs for it: in each entry of
+  `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
+- **The valid keys that can send work on.** Pulse
+  [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
+  when it starts. A key that could not send ends then, and so does a key whose source was removed.
+- **Until Pulse has taken a key over, it gets `401`.** Send the batch again afterwards, with the
+  same `Idempotency-Key`. It then counts once, also if an earlier attempt got through.
+- **A key can have a new account.** If an OAuth client uses the old account, the client keeps it
+  with its ID, and every valid key gets a new account. Without a client, one valid key keeps it,
+  usually the one that was used last, and the others get new accounts. To find the account of a
+  key, search the same list for the entry with the ID of the key in `key.id`, and read its `id`.
+- **Stored access can end.** After the takeover, an account has access only at its own object, and
+  it can still enter its own application. Every other grant is removed. An account of a source only
+  sends to this source. It reads nothing in the base, also if somebody shares the base with it.
+- **A base has service accounts of its own.** A program that reads the base or works in it gets one
+  under **Members** in the settings of the base, or with
+  `cld service-accounts add pulse.base <base-id>`. See
+  [Let a program create and write telemetry](/en/apps/pulse/automation#let-a-program-create-and-write-telemetry).
+- **Deleting a source** also deletes its service accounts. Deleting a base deletes its own and
+  those of all its sources.
+
 ## Service accounts of an address book
 
 **Breaking:** The API keys of an address book in Contacts are service accounts now, each with at

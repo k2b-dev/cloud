@@ -1,14 +1,14 @@
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { toPgUuidArray } from "@k2b/cloud/services";
-import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
+import { databaseSuite, initializeTestPlatform } from "../../../../../../scripts/fixtures/test-infra";
 import { machineScope, userScope } from "./access.test-fixture";
 import { seedActiveBaseStore } from "./base-store.test-fixture";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import { authorizeBase, baseLevel, listBaseIdsVisibleTo, type ResourceScope } from "./access-control";
 import { grantBaseAccess, listBaseAccess } from "./base-management";
-import { createSourceApiKey, listSourceApiKeys, removeSource, removeSourceApiKey, resolveIngestSource } from "./source-management";
+import { removeSource, resolveIngestSource } from "./source-management";
 
 const suite = databaseSuite();
 
@@ -48,6 +48,8 @@ const insertServiceAccount = async (params: { suffix: string; resourceType: stri
 const resourceScope = (params: { serviceAccountId: string; resourceType: string; resourceId: string; scopes: string[] }): ResourceScope =>
   machineScope(params.serviceAccountId, "resource_bound", params.scopes, params);
 suite("Pulse base access", () => {
+  // Only Pulse itself can end the accounts of its objects.
+  beforeAll(() => initializeTestPlatform("pulse"));
   test("uses effective groups and rejects unsupported resource service-account scopes", async () => {
     const suffix = crypto.randomUUID();
     const baseId = crypto.randomUUID();
@@ -59,7 +61,7 @@ suite("Pulse base access", () => {
     const user = userScope(userId);
     const parentGroupId = await insertGroup(suffix, "parent");
     const childGroupId = await insertGroup(suffix, "child");
-    const baseServiceAccountId = await insertServiceAccount({ suffix, resourceType: "pulse_base", resourceId: baseShortId });
+    const baseServiceAccountId = await insertServiceAccount({ suffix, resourceType: "base", resourceId: baseShortId });
     const sourceServiceAccountId = crypto.randomUUID();
     const accessIds: string[] = [];
 
@@ -111,7 +113,7 @@ suite("Pulse base access", () => {
 
       // Every request reads the access again, and one scope stands for one request.
       const nextRequest = () =>
-        resourceScope({ serviceAccountId: baseServiceAccountId, resourceType: "pulse_base", resourceId: baseShortId, scopes: ["read"] });
+        resourceScope({ serviceAccountId: baseServiceAccountId, resourceType: "base", resourceId: baseShortId, scopes: ["read"] });
       const readableBaseAccount = nextRequest();
       expect(await baseLevel(baseId, readableBaseAccount)).toBe("read");
       expect((await authorizeBase(baseId, readableBaseAccount, "write")).ok).toBe(false);
@@ -124,11 +126,11 @@ suite("Pulse base access", () => {
 
       const sourceAccount = (resourceType: string, resourceId: string) =>
         resourceScope({ serviceAccountId: sourceServiceAccountId, resourceType, resourceId, scopes: ["admin"] });
-      const ofSource = sourceAccount("pulse_source", sourceShortId);
+      const ofSource = sourceAccount("source", sourceShortId);
       expect((await authorizeBase(baseId, ofSource, "read")).ok).toBe(false);
       expect(await listBaseIdsVisibleTo(ofSource)).toEqual([]);
       expect(await resolveIngestSource(ofSource.authority)).toEqual({ ok: true, data: { id: sourceId, baseId } });
-      expect((await resolveIngestSource(sourceAccount("pulse_source", sourceId).authority)).ok).toBe(false);
+      expect((await resolveIngestSource(sourceAccount("source", sourceId).authority)).ok).toBe(false);
       for (const other of [sourceAccount("base", sourceShortId), machineScope(sourceServiceAccountId, "standalone", ["admin"]), user])
         expect(await resolveIngestSource(other.authority)).toMatchObject({ ok: false, error: { status: 403, code: "FORBIDDEN" } });
 
@@ -163,63 +165,11 @@ suite("Pulse base access", () => {
         ).toBe(true);
       }
 
-      const createdKey = await createSourceApiKey({
-        baseId,
-        sourceId,
-        user,
-        name: "Pulse short ID test key",
-        permission: "write",
-      });
-      expect(createdKey.ok).toBe(true);
-      if (!createdKey.ok) throw new Error(createdKey.error.message);
-      const [boundSourceAccount] = await sql<{ id: string; resource_id: string }[]>`
-        SELECT id, resource_id
-        FROM auth.service_accounts
-        WHERE kind = 'resource_bound'
-          AND app_id = 'pulse'
-          AND resource_type = 'pulse_source'
-          AND resource_id = ${sourceShortId}
-      `;
-      expect(boundSourceAccount?.resource_id).toBe(sourceShortId);
-
-      const keys = await listSourceApiKeys({ baseId, sourceId, user });
-      expect(keys.ok).toBe(true);
-      if (keys.ok) expect(keys.data.map((key) => key.id)).toContain(createdKey.data.credential.id);
-
-      // a disabled account stops the token, and the list says so
-      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${boundSourceAccount!.id}::uuid`;
-      const stopped = await listSourceApiKeys({ baseId, sourceId, user });
-      expect(stopped.ok && stopped.data.map((key) => key.state)).toEqual(["account_disabled"]);
-      await sql`UPDATE auth.service_accounts SET status = 'active' WHERE id = ${boundSourceAccount!.id}::uuid`;
-
-      const removedKey = await removeSourceApiKey({
-        baseId,
-        sourceId,
-        credentialId: createdKey.data.credential.id,
-        user,
-      });
-      expect(removedKey.ok).toBe(true);
-
-      const replacementKey = await createSourceApiKey({
-        baseId,
-        sourceId,
-        user,
-        name: "Pulse source cleanup test key",
-        permission: "write",
-      });
-      expect(replacementKey.ok).toBe(true);
-
+      // The account of a source ends with it.
+      const boundAccount = await insertServiceAccount({ suffix, resourceType: "source", resourceId: sourceShortId });
       const removedSource = await removeSource({ baseId, sourceId, user });
       if (!removedSource.ok) throw new Error(removedSource.error.message);
-      const [remainingSourceAccount] = await sql<{ count: number }[]>`
-        SELECT count(*)::int AS count
-        FROM auth.service_accounts
-        WHERE kind = 'resource_bound'
-          AND app_id = 'pulse'
-          AND resource_type = 'pulse_source'
-          AND resource_id = ${sourceShortId}
-      `;
-      expect(remainingSourceAccount?.count).toBe(0);
+      expect(await sql`SELECT 1 FROM auth.service_accounts WHERE id = ${boundAccount}::uuid`).toHaveLength(0);
     } finally {
       await sql`DELETE FROM pulse.bases WHERE id IN (${baseId}::uuid, ${noneBaseId}::uuid)`;
       await sql`DELETE FROM auth.access WHERE id = ANY(${toPgUuidArray(accessIds)}::uuid[])`;

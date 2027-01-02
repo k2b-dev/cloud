@@ -631,8 +631,8 @@ have a list of their own.
 
 If one of your keys has ended, create a new one. A key of an object that is refused can
 be replaced the same way: create a new key at the object and enter it where the old one
-was used. For the programs that send data to Pulse, see
-[Replace the source keys of Pulse](/en/docs/operations/deployment-upgrades#replace-the-source-keys-of-pulse).
+was used. See
+[Replace a key that still waits](/en/docs/operations/deployment-upgrades#replace-a-key-that-still-waits).
 For a program with an OAuth client, an administrator can
 [link the client to another account](/en/docs/operations/deployment-upgrades#link-oauth-clients-of-objects-to-another-account).
 
@@ -1101,7 +1101,7 @@ personal API keys included. API keys at a resource
 cannot create bases. In Venue it lists the venues it was granted, reads their
 dashboards, and with an `admin` grant changes them.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
-person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, managing Pulse source tokens, personal
+person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, personal
 views such as favorites, writing, editing, and deleting in the page discussion of a note in Notebooks,
 writing contact notes, and
 signing up for or cancelling Venue shifts. Managing access in Spaces, Notebooks, and Contacts follows the admin grant

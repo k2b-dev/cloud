@@ -32,7 +32,7 @@ suiteFor(
       expect(
         await ingestByApiKey({
           authority: machineScope(f.sourceId, "resource_bound", ["pulse:ingest"], {
-            resourceType: "pulse_source",
+            resourceType: "source",
             resourceId: f.sourceId.replaceAll("-", "").slice(0, 6),
           }).authority,
           batch: { events: [{ kind: "blocked" }] },

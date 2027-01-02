@@ -7,7 +7,6 @@ import { resolveBaseFromCommand, resolveSource } from "./cli/context";
 import { baseFlag, JSON_INPUT } from "./cli/flags";
 import { schemaCommand } from "./cli/schema";
 import { jsonRequest, printJsonOrTable, readApi, readJsonInput } from "./cli/shared";
-import { sourceTokenCommands } from "./cli/source-tokens";
 import { createSourceCommands } from "./cli/sources";
 import { sqlCommand } from "./cli/sql";
 import type { PulseIngestBatch } from "./contracts";
@@ -26,7 +25,6 @@ const pulseCommands = (locale?: string) =>
       "admin orphans": "List and delete ClickHouse databases that belong to no base",
       "admin targets": "Release and revoke internal scrape targets per base",
       access: "Manage direct access to Pulse bases",
-      "source-tokens": "Manage HTTP ingest tokens for Pulse sources",
       sources: "Create, inspect, and manage Pulse sources",
       alerts: localizeCloudCliText(locale, {
         en: "List, read, save, and delete SQL alert rules",
@@ -41,7 +39,6 @@ const pulseCommands = (locale?: string) =>
       ...baseCommands,
       ...pulseAccessCommands,
       ...createSourceCommands(locale),
-      ...sourceTokenCommands,
       command("ingest", {
         summary: "Ingest a Pulse JSON batch through the authenticated API",
         flags: { ...baseFlag, source: flag.string({ required: true, description: "Ingest source ID or exact name" }), batch: JSON_INPUT },

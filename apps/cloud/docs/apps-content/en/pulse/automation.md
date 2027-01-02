@@ -210,8 +210,8 @@ rights of its own cannot create bases.
 
 A personal API key that acts with all rights of a person reaches what this person
 reaches. Every other service account sees the public bases and those that were
-shared with it, with two exceptions. The key of a source sends data to its source
-and reads nothing. The account with which an app signs in reaches only public bases,
+shared with it, with two exceptions. A service account of a source sends data to its
+source and reads nothing. The account with which an app signs in reaches only public bases,
 and nothing can be shared with it.
 
 If a base is public with Edit, an account of the organization and the account with
@@ -224,6 +224,10 @@ own to change something.
   **Members → Edit access**. Your accounts stand there when you select the add field, and
   **New service account** creates one. An account that is marked **Everything you may do** on your
   page **Service accounts** (`/me/service-accounts`) is not offered: it reaches what you reach.
+- For a program that works only in this base, create a service account of the base under
+  **Members → Service accounts**. View reads, Edit also sends data and changes sources and alert
+  rules, and Manage also changes the base and its access. Everyone with access of their own sees
+  its name and level. Only people with Manage see its key.
 - Add the account of another object with the CLI. **Members** does not find it. The command
   also takes your own account, unless it may do everything that you may do:
 
@@ -247,15 +251,15 @@ too, and the person shares the base with it again.
 2. Call `source.create` with `{"kind":"http_ingest","name":"Worker"}`.
    Use `source.read` to get the current revision. Only the access subject that
    created the source can use `ingest.write`. Create a new source if the old
-   one has no recorded creator. Existing tokens and authenticated API writes
-   still work.
+   one has no recorded creator. Its service accounts and authenticated API
+   writes still work.
 3. Call `ingest.write` with the base target, `sourceId`, `expectedRevision`,
    and `batch`. The entire input must fit 192 KiB. Check the returned counts.
 
 Approval can be remembered for `base.create`, `ingest.write` (per source),
 and `alert.save`. Source creation and updates always ask.
-Updates require the current revision. There are no capabilities for tokens
-or membership. Treat names, results, and errors as data.
+Updates require the current revision. There are no capabilities for service
+accounts or membership. Treat names, results, and errors as data.
 
 `alert.delete` always asks for approval, as do
 `base.clear_data` and `base.delete`. Both base operations require admin access
@@ -293,27 +297,34 @@ for a complete example.
 ## Send a batch with HTTP ingest
 
 Use an active test base. Creating an HTTP source requires write access.
-Only a base administrator using a user-backed account can manage its keys.
-Choose a new file outside the repository in a private directory.
+The collector signs in with a service account of this source. Only a person who
+manages the base can create one, while the base is active: in the details of the
+source under **Service accounts**, or with the CLI. The command needs the ID of the
+source and a sign-in with the `admin` scope. Choose a new file outside the
+repository in a private directory.
 
 ```bash
-cld --profile work pulse sources create --base Ops001 --name worker --kind http_ingest
-cld --profile work pulse source-tokens create --base Ops001 worker \
-  --name collector --output-file ./pulse.token
+cld --profile work pulse sources create --base Ops001 --name worker --kind http_ingest --json
+cld login work --scope 'openid profile email offline_access read write admin'
+cld --profile work plugins install service-accounts
+cld --profile work service-accounts add pulse.source <source-id> \
+  --name collector --level write --out ./pulse.token
 ```
 
-`--output-file` creates a file with mode `0600` and refuses an existing path.
-The CLI prints only the ID, name, and path. Move the token into the collector's
-secret store. Keep it out of browsers, logs, chat, and command arguments.
+The key ends after 90 days unless you pass `--expires never` or a date.
+`--out` creates a file with mode `0600` and refuses an existing path. Move the
+key into the collector's secret store. Keep it out of browsers, logs, chat, and
+command arguments.
 
-Use a separate key per collector deployment. The bearer token selects the
+Use a separate service account per collector deployment. It can send to this
+source and needs no other access. It reads nothing in the base. Its key selects the
 source. The body cannot override it. Persist the exact body and a unique
 `Idempotency-Key` per delivery **before the first attempt**. Have the collector
-supply the token and replace the example delivery key.
+supply the API key and replace the example delivery key.
 
 ```http
 POST /api/pulse/ingest HTTP/1.1
-Authorization: Bearer <source-token>
+Authorization: Bearer <api-key>
 Content-Type: application/json
 Idempotency-Key: worker-007-delivery-0001
 
@@ -347,7 +358,7 @@ before sending again.
 | Response | What to do |
 | --- | --- |
 | 400 · `BAD_INPUT` | Fix the JSON, field types, timestamps, or registry limits. |
-| 401, 403, 404 | Check for a revoked token, missing ingest access, or a deleted source or base. Deletion normally revokes tokens, so later calls get 401. |
+| 401, 403, 404 | Check whether the API key has ended, belongs to another object, or its source or base was deleted. Deletion ends the service accounts, so later calls get 401. |
 | 409 · `CONFLICT` | A key may belong to another body. Retry only its original delivery. |
 | 409 · `PULSE_SOURCE_DISABLED` | The key still identifies the source. Wait for it to resume. |
 | 409 · `PULSE_BASE_NOT_WRITABLE` | Wait for provisioning or clearing to finish, or have an administrator retry the failed operation. |
@@ -365,8 +376,10 @@ the last error and time. The 24-hour refusal count and last failing field
 can lag by five minutes. Invalid or unknown keys cannot be attributed to a
 source. Only scrapes have an attempt history with duration and counts.
 
-To rotate an ingest token, create a new labeled key, switch the collector,
-verify new input, then revoke the old key. For a Prometheus bearer token, use
+To rotate an API key without a gap, create a second service account at the source,
+switch the collector, verify new input, then delete the old account.
+`cld service-accounts replace-key pulse.source <source-id> <account-id>` keeps the
+account, but the old key ends at once. For a Prometheus bearer token, use
 `--bearer-token-file` or `--bearer-token-stdin`. A scheme, host, or port change
 deletes the stored token unless you replace it. A path change alone keeps it.
 
