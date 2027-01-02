@@ -92,7 +92,8 @@ suiteFor(
 
   test("a manager reads, gives, changes and takes access, and each answer names the state that the next change starts from", async () => {
     const start = await read(team);
-    expect(start.access.map(({ displayName, permission }) => `${displayName} ${permission}`)).toEqual([
+    // Both came in the same moment, so their order says nothing.
+    expect(start.access.map(({ displayName, permission }) => `${displayName} ${permission}`).sort()).toEqual([
       "Anna Berger admin",
       "Ben Muster read",
     ]);

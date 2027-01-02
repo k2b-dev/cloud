@@ -8,6 +8,7 @@ import { sql } from "../../../packages/cloud/src/runtime/clients";
 import type { RequestAuthority } from "../../../packages/cloud/src/server";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { prepareAgents } from "../../../scripts/fixtures/agents";
+import { useTestAppRegistry } from "../../../scripts/fixtures/app-registry";
 import { acceptanceProvider } from "../../../scripts/fixtures/code-acceptance-provider";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
@@ -27,6 +28,7 @@ suiteFor(
   "valkey",
   "nats",
 )("the type core.agent", () => {
+  useTestAppRegistry(["core"]);
   const agents = prepareAgents();
   const provider = acceptanceProvider("core", aiCapabilities);
   const shown = {} as Record<Kind, { id: string; shortId: string; name: string; accountId: string }>;

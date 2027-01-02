@@ -2,7 +2,7 @@
 // moment and is there themselves. Every kind of caller meets every way that the search has, with the sign-in that they really
 // use where a test can have one.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import type { MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { asAccount, inBrowser, inEveryWay } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
@@ -10,6 +10,7 @@ import { deleteSharedAgent } from "../../../packages/cloud/src/ai/agents/shared-
 import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
 import type { Principal } from "../../../packages/cloud/src/contracts";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
+import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import type { AuthContext, RequestAuthority } from "../../../packages/cloud/src/server";
 import { accountsAppService } from "../../../packages/cloud/src/services";
 import { directoryShares } from "../../../packages/cloud/src/services/accounts/directory-shares";
@@ -341,8 +342,13 @@ suiteFor(
     expect((await byName("a manager in the browser")).sort()).toEqual([shown.team.accountId, second.accountId].sort());
     // Whoever manages one of them finds only this one.
     expect(await byName("a guest who manages")).toEqual([shown.team.accountId]);
-    const deleted = await deleteSharedAgent({ shortId: second.shortId }, { authority: await inBrowser(people.manager!) });
-    expect(deleted.ok).toBe(true);
+    // Only Core ends an agent.
+    const core = spyOn(connectionState, "connections").mockReturnValue({ ...connectionState.connections(), appId: "core" });
+    try {
+      expect((await deleteSharedAgent({ shortId: second.shortId }, { authority: await inBrowser(people.manager!) })).ok).toBe(true);
+    } finally {
+      core.mockRestore();
+    }
     expect(await byName("a manager in the browser")).toEqual([shown.team.accountId]);
   });
 

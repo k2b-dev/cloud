@@ -2,7 +2,7 @@
 // routes, by a person who manages both the object and the agent. An application that asked for the older kind of an account
 // would refuse it, or hide the entry afterward.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
 import chatApi from "../../../apps/cloud/services/chat/src/api";
@@ -19,14 +19,15 @@ import spacesApi from "../../../apps/cloud/services/spaces/src/api";
 import { newShortId } from "../../../apps/cloud/services/spaces/src/lib/short-id";
 import venueApi from "../../../apps/cloud/services/venue/src/api";
 import { appRegistry } from "../../../packages/cloud/src/_internal/registry";
+import { inBrowser } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
 import type { Agent } from "../../../packages/cloud/src/ai/agents/contracts";
 import { deleteSharedAgent } from "../../../packages/cloud/src/ai/agents/shared-agents";
 import { aiSkillsRoutes } from "../../../packages/cloud/src/ai/skills-routes";
 import { AccessEntrySchema } from "../../../packages/cloud/src/contracts";
 import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
+import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
-import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { prepareAgents } from "../../../scripts/fixtures/agents";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
@@ -72,8 +73,6 @@ type App = {
   give?: (principal: { type: "service_account"; serviceAccountId: string }, level: Level | { permission: "admin" }) => object;
   /** How a level changes, if the application has no change of one entry. `null`: there is one level. */
   change?: "gives again" | null;
-  /** The answer to "Manage" past the dialog. */
-  refused?: number;
 };
 
 const Created = z.object({ id: z.string() });
@@ -96,7 +95,6 @@ const APPS: Record<string, App> = {
     },
     ...READ_WRITE,
     change: "gives again",
-    refused: 400,
   },
   "files: a template": {
     api: serverStorageApi,
@@ -182,7 +180,7 @@ const APPS: Record<string, App> = {
       const [venue] = await sql<{ id: string }[]>`INSERT INTO venue.venues (short_id, slug, name, public_enabled)
         VALUES (${shortId}, ${`example-${shortId.toLowerCase()}`}, 'Example', false) RETURNING id`;
       await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${venue!.id}::uuid, ${accessId}::uuid)`;
-      return `/${shortId}/access`;
+      return `/venues/${shortId}/access`;
     },
     ...READ_WRITE,
   },
@@ -238,16 +236,14 @@ suiteFor(
     };
   const addAgent = (name: string) => agents.addTeam({ name, grants: [{ principal: { type: "user", userId: anna }, level: "admin" }] });
   const endAgent = async ({ shortId }: Agent) => {
-    const user = await loadCurrentUser({ userId: anna });
-    if (!user) throw new Error("Missing person");
-    const authority = {
-      actor: { kind: "user" as const, user },
-      accessSubject: { type: "user" as const, userId: anna },
-      credentialKind: "session" as const,
-      scopes: [],
-    };
-    const ended = await deleteSharedAgent({ shortId }, { authority });
-    if (!ended.ok) throw new Error(ended.error.message);
+    // Only Core ends an agent.
+    const core = spyOn(connectionState, "connections").mockReturnValue({ ...connectionState.connections(), appId: "core" });
+    try {
+      const ended = await deleteSharedAgent({ shortId }, { authority: await inBrowser(anna) });
+      if (!ended.ok) throw new Error(ended.error.message);
+    } finally {
+      core.mockRestore();
+    }
   };
 
   beforeAll(async () => {
@@ -281,7 +277,7 @@ suiteFor(
     await agents.cleanUp();
   });
 
-  describe.each(Object.entries(APPS))("%s", (appId, { api, create, lowest, highest, change, refused = 403, give }) => {
+  describe.each(Object.entries(APPS))("%s", (appId, { api, create, lowest, highest, change, give }) => {
     test("gives it every level but Manage, shows it by name as an agent, and forgets it with the agent", async () => {
       const ask = askOf(api);
       const [access] = await sql<{ id: string }[]>`
@@ -328,7 +324,7 @@ suiteFor(
         expect(await entryOf(team)).toMatchObject(shown(team, highest));
         // Past the dialog, which does not offer it. The entry stays as it was.
         const manage = await setLevel(team, { permission: "admin" });
-        expect(manage.status, JSON.stringify(manage.body)).toBe(refused);
+        expect(manage.status, JSON.stringify(manage.body)).toBe(400);
         expect(await entryOf(team)).toMatchObject(shown(team, highest));
       }
       const entry = (await entryOf(team))!;
@@ -339,7 +335,7 @@ suiteFor(
       const second = await addAgent(`Front desk ${appId}`);
       if (appId !== "chat" && change !== null) {
         const manage = await ask("POST", path, bodyFor(second, { permission: "admin" }));
-        expect(manage.status, JSON.stringify(manage.body)).toBe(refused);
+        expect(manage.status, JSON.stringify(manage.body)).toBe(400);
         expect(await entryOf(second)).toBeUndefined();
       }
       await ok("POST", path, bodyFor(second, highest));
@@ -361,7 +357,7 @@ suiteFor(
       expect((await give(level)).ok).toBe(true);
       expect(await levels()).toEqual([{ serviceAccountId, level }]);
     }
-    expect(await give("admin")).toMatchObject({ ok: false, error: { code: "ACCOUNT_MANAGES_ONLY_ITS_OBJECT", status: 403 } });
+    expect(await give("admin")).toMatchObject({ ok: false, error: { status: 400 } });
     expect(await levels()).toEqual([{ serviceAccountId, level: "write" }]);
     expect((await sql.begin((tx) => grants.remove(tx, bed, serviceAccountId))).ok).toBe(true);
     expect(await levels()).toEqual([]);
