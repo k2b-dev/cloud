@@ -1,9 +1,10 @@
 import { authorizeCodeExecution, createAiConversationArtifact, listAiConversationFiles, readAiConversationFile } from "@k2b/cloud/ai";
-import type { AuthContext } from "@k2b/cloud/server";
+import { type AuthContext, LOCALE_HEADER } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Session } from "./agent-host";
 import { createChatCodeServiceRoutes } from "./api";
+import { chatOfCall } from "./chat-access";
 import type { CodeToolContext } from "./context";
 import { asker } from "./identity";
 
@@ -35,6 +36,8 @@ export async function hostFetch(context: CodeToolContext, session: Session, path
     if (!(file instanceof File)) throw new Error("Missing exported file");
     const producerCallKey = [...session.busy][0];
     if (!producerCallKey || session.busy.size !== 1) throw new Error("Export requires one active code call");
+    // The store asks again while it holds the chat, but it gives no reason. This question does, in the language of the person.
+    await chatOfCall(context.conversationId, context, "use");
     const hash = new Bun.CryptoHasher("sha256").update(producerCallKey).digest("hex");
     const stored = await createAiConversationArtifact({
       conversationId: context.conversationId,
@@ -67,5 +70,8 @@ export async function hostFetch(context: CodeToolContext, session: Session, path
         signal: init?.signal ?? undefined,
       })),
     );
-  return router.fetch(new Request(url, init));
+  const request = new Request(url, init);
+  // No browser sends this request, so the language of the call comes from here.
+  request.headers.set(LOCALE_HEADER, context.locale);
+  return router.fetch(request);
 }

@@ -38,6 +38,11 @@ const READS: Kind[] = ["own", "personal", "team", "private"];
 const USES: Kind[] = ["own", "personal", "team"];
 /** The lists show the chats of her default agent only. */
 const LISTED: Kind[] = ["own"];
+/** What a program of the person hears that wants to write in their private chat. */
+const ONLY_IN_PERSON = {
+  en: "Only you can write in this chat. Open it in the browser.",
+  de: "Nur du kannst in diesem Chat schreiben. Öffne ihn im Browser.",
+};
 
 /** What came back, and whether the chat was open to the one who asks. */
 type Answer = { open: boolean; said?: unknown };
@@ -355,35 +360,44 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
           await agentHost.close();
         }
       });
-  /** What Code that runs in a chat reaches there. */
+  /** What Code that runs in a chat asks its host for. */
+  const askHost = (authority: RequestAuthority, chat: Chat, path: string, init?: RequestInit, locale = "en"): Promise<Response> =>
+    inTurn(authority, chat, async (turnId) => {
+      const { signal } = new AbortController();
+      const context = { ...callOf(authority), authority, conversationId: chat.id, locale, timeZone: "UTC", signal };
+      const session: Parameters<typeof hostFetch>[1] = {
+        phase: "running",
+        id: crypto.randomUUID(),
+        key: chat.id,
+        conversationId: chat.id,
+        turnId,
+        context,
+        lastUsed: 0,
+        busy: new Set(["call"]),
+        decisions: new Map(),
+        capabilityTransport: async () => new Response(null, { status: 500 }),
+        host: Promise.resolve({ execute: async () => null, health: async () => {}, close: async () => {} }),
+      };
+      return hostFetch(context, session, path, init);
+    });
+  const askHostForFiles = (authority: RequestAuthority, chat: Chat, path: string, init?: RequestInit, locale?: string) =>
+    askHost(authority, chat, `/api/ai/conversations/${chat.id}/files${path}`, init, locale);
+  const handOver = (): RequestInit => {
+    const body = new FormData();
+    body.append("file", new File([bytes], `example-${++ordinal}.txt`, { type: "text/plain" }));
+    return { method: "POST", body };
+  };
   const fromHost =
     (path: string, init?: () => RequestInit): Row["ask"] =>
-    (authority, chat) =>
-      inTurn(authority, chat, async (turnId) => {
-        const { signal } = new AbortController();
-        const context = { ...callOf(authority), authority, conversationId: chat.id, locale: "en", timeZone: "UTC", signal };
-        const session: Parameters<typeof hostFetch>[1] = {
-          phase: "running",
-          id: crypto.randomUUID(),
-          key: chat.id,
-          conversationId: chat.id,
-          turnId,
-          context,
-          lastUsed: 0,
-          busy: new Set(["call"]),
-          decisions: new Map(),
-          capabilityTransport: async () => new Response(null, { status: 500 }),
-          host: Promise.resolve({ execute: async () => null, health: async () => {}, close: async () => {} }),
-        };
-        try {
-          return await answerOf(await hostFetch(context, session, `/api/ai/conversations/${chat.id}${path}`, init?.()));
-        } catch (error) {
-          const said = error instanceof Error ? error.message : "";
-          if (["User required", "Code execution is no longer authorized", "Conversation access denied"].includes(said))
-            return { open: false, said };
-          throw error;
-        }
-      });
+    async (authority, chat) => {
+      try {
+        return await answerOf(await askHostForFiles(authority, chat, path, init?.()));
+      } catch (error) {
+        const said = error instanceof Error ? error.message : "";
+        if (["User required", "Code execution is no longer authorized", ONLY_IN_PERSON.en].includes(said)) return { open: false, said };
+        throw error;
+      }
+    };
 
   const ROUTES: Record<string, Row> = {
     "GET /workspace/sidebar": {
@@ -654,16 +668,12 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
         return { open };
       },
     },
-    "the list of files for running Code": { needs: "read", noAccounts: true, ask: fromHost("/files") },
-    "the bytes of a file for running Code": { needs: "read", noAccounts: true, ask: fromHost("/files/content?path=/example.txt") },
+    "the list of files for running Code": { needs: "read", noAccounts: true, ask: fromHost("") },
+    "the bytes of a file for running Code": { needs: "read", noAccounts: true, ask: fromHost("/content?path=/example.txt") },
     "a file that running Code hands over": {
       needs: "use",
       noAccounts: true,
-      ask: fromHost("/files", () => {
-        const body = new FormData();
-        body.append("file", new File([bytes], `example-${++ordinal}.txt`, { type: "text/plain" }));
-        return { method: "POST", body };
-      }),
+      ask: fromHost("", handOver),
     },
   };
 
@@ -738,10 +748,20 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
       const input = { source: { ...fileIn(from), version: "unknown" }, destination: fileIn(to, "/refused.txt"), expectedVersion: null };
       return (await send(authority, "POST", "/tools/code_file_copy", { conversationId: from.shortId, input, review }, locale)).json();
     };
-    for (const [locale, message] of [
-      ["en", "Only you can write in this chat. Open it in the browser."],
-      ["de", "Nur du kannst in diesem Chat schreiben. Öffne ihn im Browser."],
-    ] as const) {
+    // Code names only the type of what it sends. The host knows in which language the person reads the answer.
+    const storeView = (authority: RequestAuthority, chat: Chat, locale: string) =>
+      askHost(
+        authority,
+        chat,
+        "/api/assistant/chat-code/runtime/views",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ conversationId: chat.id, turnId: "turn", runId: "run", index: 0, view: {} }),
+        },
+        locale,
+      );
+    for (const [locale, message] of Object.entries(ONLY_IN_PERSON)) {
       const [saved, listed] = [await send(program, "PUT", tabs, empty, locale), await list(program, locale)];
       expect([saved.status, await saved.json()]).toMatchObject([403, { code: "FORBIDDEN", message }]);
       expect([listed.status, await listed.json()]).toEqual([403, { code: "ONLY_IN_PERSON", message }]);
@@ -751,6 +771,13 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
           ok: false,
           error: { code: "ONLY_IN_PERSON", message, status: 403 },
         });
+      await expect(askHostForFiles(program, chats.private, "", handOver(), locale)).rejects.toThrow(message);
+      const view = await storeView(program, chats.private, locale);
+      expect([view.status, await view.json()]).toEqual([403, { code: "ONLY_IN_PERSON", message }]);
+    }
+    for (const chat of [chats.private, missing]) {
+      await expect(askHostForFiles(stranger, chat, "", handOver())).rejects.toThrow("Code execution is no longer authorized");
+      await expect(storeView(stranger, chat, "en")).rejects.toThrow("Code execution is no longer authorized");
     }
     expect(await copyInto(stranger, chats.foreign, chats.private, false, "en")).toEqual(
       await copyInto(stranger, chats.foreign, missing, false, "en"),
