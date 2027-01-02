@@ -19223,13 +19223,13 @@
   white-space: nowrap;
   clip-path: inset(50%);
 }
-/* the fact an application puts first: its value large, its label below, no icon */
+/* the fact an application puts first: its value semibold, its label below, no icon */
 .k2-ui .k2-lightbox-facts > [data-heading] {
   grid-template-columns: minmax(0, 1fr);
 }
 .k2-ui .k2-lightbox-facts > [data-heading] > dd {
   grid-area: 1 / 1;
-  font: 600 24px/30px var(--k2-font);
+  font-weight: 600;
 }
 .k2-ui .k2-lightbox-facts > [data-heading] > dt {
   grid-area: 2 / 1;

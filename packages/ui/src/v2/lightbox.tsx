@@ -34,7 +34,7 @@ export type LightboxFact = {
   /** A Tabler icon class before the value, such as `ti ti-pencil`. */
   icon?: string;
   /**
-   * Where the fact stands. `heading`: first, large and without its icon, the label below. `foot`: at the lower edge of
+   * Where the fact stands. `heading`: first, without its icon, the value semibold and the label below. `foot`: at the lower edge of
    * the panel, below a line, outside what scrolls. One fact of a file for each; a second one stays a row. Without it
    * the fact is a row.
    */
