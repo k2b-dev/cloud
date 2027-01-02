@@ -257,8 +257,10 @@ application says who asks, and no longer who owns the chat.
 
 Nobody can open more chats than before. Two things are different for a person:
 
-- While an account is locked or expired, a message of its person waits in the queue. It starts
-  when the account can be used again. Before, it started and its answer failed.
+- A waiting message fails when it is its turn and its person lost the chat, or their account is
+  locked or expired. Its text and its files stay, and the person sees that it was not sent. It
+  starts only when they send it again, never by itself. The queue names the reason as
+  `chat_unavailable` or `source_restricted`.
 - If somebody loses a chat in the moment in which they send, they get the answer for a chat that
   does not exist. The message, the draft, and its files stay as they were.
 

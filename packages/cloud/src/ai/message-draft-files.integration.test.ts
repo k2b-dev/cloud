@@ -940,7 +940,7 @@ suiteFor(
   });
 
   for (const state of ["locked", "expired"] as const)
-    test(`a waiting message stays while the account of its person is ${state}, and starts when they are back`, async () => {
+    test(`a waiting message fails while the account of its person is ${state}, and starts only when they send it again`, async () => {
       const clara = await agents.addPerson("Clara Example");
       sessions.set(clara, await createTestSession(clara));
       const chat = await newChat(clara);
@@ -968,10 +968,13 @@ suiteFor(
         },
         [() => next(chat).then((turnId) => expect(turnId).toBeNull())],
       );
-      expect(await next(chat)).toBeNull();
-      expect(await waiting()).toEqual({ status: "pending", error: null, submitted_turn_id: null });
+      const failed = { status: "failed", error: "source_restricted", submitted_turn_id: null };
+      expect(await waiting()).toEqual(failed);
 
       await sql`UPDATE auth.users SET status = 'active', account_expires = NULL WHERE id = ${clara}::uuid`;
+      expect(await next(chat)).toBeNull();
+      expect(await waiting()).toEqual(failed);
+      expect((await ask("POST", `/${chat.shortId}/queue/${queued.json().id}/retry`, undefined, clara)).status).toBe(200);
       const turnId = await next(chat);
       expect(turnId).toBeString();
       expect(await waiting()).toEqual({ status: "submitted", error: null, submitted_turn_id: turnId });

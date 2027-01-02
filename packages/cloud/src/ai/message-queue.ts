@@ -6,7 +6,7 @@ import { logger } from "../services/logging";
 import { toPgTextArray } from "../services/postgres";
 import { coreSettings } from "../services/settings/api";
 import { isUnknownActionOutcome } from "./action-review";
-import { chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
+import { chatCountsForPersonSql, personCounts, storedPersonChatAccessSql } from "./agents/chat-access";
 import { aiChatAccessSubject } from "./assistant-models";
 import { AiChatGone, chatsOfAskerSql, identityOfAsker } from "./chat-asker";
 import { appendAiQueuedChatDone } from "./chat-done";
@@ -29,7 +29,7 @@ import { type AiOriginViewer, projectAiMessageOrigins } from "./message-origin";
 import { assertNewMessageSend, recordMessageSend } from "./message-sends";
 import { AiMessageQueueConflict } from "./queue-conflict";
 import type { AiQueuedMessage, AiSendQueuedMessageResult } from "./queue-contracts";
-import { AI_MESSAGE_QUEUE_LIMIT, AI_QUEUE_NOT_ALLOWED, AI_QUEUE_PROJECT_FILE_GONE, type AiStoredMessageOrigin } from "./queue-contracts";
+import { AI_MESSAGE_QUEUE_LIMIT, AI_QUEUE_PROJECT_FILE_GONE, type AiStoredMessageOrigin } from "./queue-contracts";
 import { aiQueueInterruptionContext, type InterruptedStep } from "./queue-interruption-context";
 import { AI_QUEUE_RETRYABLE_ERRORS, AI_QUEUE_SWEEP_INTERVAL_MS, AI_QUEUED_START_TIMEOUT_MS, isAiQueueRetryableError } from "./queue-waits";
 import { AiQuotaError, aiQuotas } from "./quotas";
@@ -568,15 +568,6 @@ export const readQueuedTurnInterruption = async (conversationId: string, turnId:
   return queuedClientInterruptionState({ expectedCount: entry.expected_count, expired: entry.expired, actions: entry.actions });
 };
 
-/**
- * Whether the message of a person may start now. They were asked with their request when they wrote it, so here it is enough
- * that they still have the chat: in a private chat nobody writes without a request, and the message would wait for ever.
- */
-const authorMaySql = (message: string, chat: string) =>
-  storedPersonChatAccessSql(sql.unsafe(`${message}.author_user_id`), { atLeast: "read", alias: chat });
-/** Several people write in the chat, so one of them who may not any more would hold up the messages of the others. */
-const isSharedSql = (chat: string) => sql`${chatCountsForPersonSql(chat)} IS NULL`;
-
 /** Read the current payload and revision under the chat lock; Send now only changes its priority. */
 export const drainQueuedMessages = async (
   enqueue: (job: { conversationId: string; turnId: string }) => Promise<unknown>,
@@ -594,10 +585,8 @@ export const drainQueuedMessages = async (
     : undefined;
   if (interruptions) await reconcileQueuedInterruptionRows(interruptions);
   else await reconcileQueuedInterruptions(conversationId);
-  // The rule is asked only for the messages that could start: as a part of the join it makes PostgreSQL read every chat.
   const chats = await sql<{ conversation_id: string; person: boolean }[]>`
-    WITH ready AS MATERIALIZED (
-      SELECT q.conversation_id,q.automation_source,q.author_user_id,q.send_requested_at,q.quota_checked_at,q.position
+      SELECT q.conversation_id,q.automation_source IS NULL AS person
       FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
       WHERE (q.status='pending' OR (q.status='failed' AND q.automation_source IS NULL AND q.error IN ${sql([...AI_QUEUE_RETRYABLE_ERRORS])}))
         AND (q.error IS DISTINCT FROM 'dispatch_failed' OR q.quota_checked_at IS NULL
@@ -613,10 +602,6 @@ export const drainQueuedMessages = async (
         AND (${conversationId ?? null}::uuid IS NULL OR q.conversation_id=${conversationId ?? null}::uuid)
         AND NOT EXISTS (SELECT 1 FROM ai.turns t WHERE t.conversation_id=q.conversation_id
           AND NOT COALESCE(t.run_config ? 'background',false) AND t.status IN ('queued','running','waiting_for_action'))
-    )
-    SELECT q.conversation_id,q.automation_source IS NULL AS person FROM ready q
-    WHERE q.automation_source IS NOT NULL
-      OR (SELECT ${authorMaySql("q", "c")} OR ${isSharedSql("c")} FROM ai.conversations c WHERE c.id=q.conversation_id)
     ORDER BY q.send_requested_at NULLS LAST,q.quota_checked_at NULLS FIRST,q.position LIMIT ${AI_QUEUE_SWEEP_CHAT_LIMIT}`;
   for (const chat of chats) {
     // Composer settings use their normal cache; load the catalog snapshot before holding the chat lock.
@@ -659,20 +644,15 @@ export const drainQueuedMessages = async (
           if (!row || (row.status === "failed" && !isAiQueueRetryableError(row.error))) return null;
           if (row.submission.runConfig?.wakeup && (!conversation || conversation.archived_at)) return null;
           if (conversation?.queue_held_at && !row.send_requested_at) return null;
-          if (!row.automation_source) {
-            if (!conversation || conversation.archived_at) return null;
-            const [author] = await tx<
-              { may: boolean; shared: boolean }[]
-            >`SELECT ${authorMaySql("q", "c")} AS may, ${isSharedSql("c")} AS shared
+          if (!row.automation_source && (!conversation || conversation.archived_at)) return null;
+          // The author was asked for `use` with their request, so here it is enough that they still have the chat: in a private
+          // chat nobody writes without a request, and the message would never start.
+          const [author] = row.automation_source
+            ? []
+            : await tx<{ may: boolean; counts: boolean }[]>`
+              SELECT ${storedPersonChatAccessSql(tx`q.author_user_id`, { atLeast: "read", alias: "c" })} AS may,
+                ${personCounts(tx`q.author_user_id`)} AS counts
               FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id WHERE q.id=${row.id}::uuid`;
-            if (!author?.may) {
-              // In the chat of one person it stays in the queue: somebody whose account is locked or expired now can come back.
-              if (author?.shared)
-                await tx`UPDATE ai.queued_messages SET status='failed',error=${AI_QUEUE_NOT_ALLOWED},send_requested_at=NULL,
-                  revision=revision+1 WHERE id=${row.id}::uuid`;
-              return null;
-            }
-          }
           // Recheck the retry deadline after locking: another dispatcher may just have failed this head.
           let dispatchExpired = false;
           if (row.error === "dispatch_failed" && row.quota_checked_at) {
@@ -691,6 +671,9 @@ export const drainQueuedMessages = async (
           try {
             // Reuse the queued-turn deadline; composer entries otherwise have no expiry.
             if (dispatchExpired) throw new AiQueuedChatStartError("dispatch_failed");
+            // Who lost the chat, or whose account does not count any more, sees why, and only "try again" starts it.
+            if (!row.automation_source && !author?.may)
+              throw new AiQueuedChatStartError(author?.counts ? "chat_unavailable" : "source_restricted");
             // Its file is gone with the Project. The entry stays with its text until the person changes or removes it.
             if (hasFormerProjectFile(row.content)) throw new AiQueuedChatStartError(AI_QUEUE_PROJECT_FILE_GONE);
             // Savepoint prevents a failed submission from committing partial turn/message writes.

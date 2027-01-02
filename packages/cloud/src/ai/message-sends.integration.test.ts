@@ -685,14 +685,19 @@ suiteFor(
   test("whoever loses a private chat while their message waits sees it fail, and only they start it again", async () => {
     const { agentId } = await openChat("their private chat", people.anna.id);
     await busy();
-    await send({ content: text("Private words"), queue: true });
+    const sent = await send({ content: text("Private words"), queue: true });
     await finishTurn();
     const grants = () => sql`SELECT access_id FROM ai.agent_access WHERE agent_id = ${agentId!}::uuid`;
     const [grant] = await grants();
     await sql`UPDATE auth.access SET user_id = ${people.ben.id}::uuid WHERE id = ${grant!.access_id}::uuid`;
     await drain();
-    expect([await started("Private words"), await waiting()]).toEqual([0, [{ status: "pending", error: null }]]);
+    const failed = [{ status: "failed", error: "chat_unavailable" }];
+    expect([await started("Private words"), await waiting()]).toEqual([0, failed]);
     await sql`UPDATE auth.access SET user_id = ${people.anna.id}::uuid WHERE id = ${grant!.access_id}::uuid`;
+    // Having the chat again does not start it by itself.
+    await drain();
+    expect([await started("Private words"), await waiting()]).toEqual([0, failed]);
+    expect((await anna("POST", `/queue/${sent.body.id}/retry`)).status).toBe(200);
     await drain();
     expect([await started("Private words"), await waiting()]).toEqual([1, []]);
   });
@@ -711,7 +716,7 @@ suiteFor(
     await finishTurn();
     await drain();
     expect(await waiting()).toEqual([
-      { status: "failed", error: "not_allowed" },
+      { status: "failed", error: "chat_unavailable" },
       { status: "pending", error: null },
     ]);
     // Nothing starts it again by itself, and Anna gets the answer for a chat that does not exist.
