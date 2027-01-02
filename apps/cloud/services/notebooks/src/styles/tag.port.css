@@ -1,6 +1,8 @@
 /* A tag, the same wherever it stands (lib/tag-label.ts): as high and round as a choice in a table, its "#" paler, its
    colour from its name. The note's PDF has the same look with fixed colours (service/note-pdf.ts). */
-:is(.nb-tag, .nb-tag-row :is(.k2b-dropdown__copy > span:first-child, .cm-completionLabel)) {
+.k2-ui.nb-tag,
+.k2-ui.nb-tag-row .k2b-dropdown__copy > span:first-child,
+.k2-ui.nb-tag-row .cm-completionLabel {
   --nb-tag-ink: var(--k2-ok);
   display: inline-block;
   box-sizing: border-box;
@@ -18,16 +20,21 @@
   text-align: start;
   text-decoration: none;
   text-overflow: ellipsis;
-  vertical-align: -5px;
   white-space: nowrap;
 }
-:is(.nb-tag[data-tone="1"], .nb-tag-tone-1 :is(.k2b-dropdown__copy > span:first-child, .cm-completionLabel)) {
+.nb-tag[data-tone="1"].k2-ui,
+.nb-tag-tone-1.nb-tag-row .k2b-dropdown__copy > span:first-child,
+.nb-tag-tone-1.nb-tag-row .cm-completionLabel {
   --nb-tag-ink: var(--k2-blue-ink);
 }
-:is(.nb-tag[data-tone="2"], .nb-tag-tone-2 :is(.k2b-dropdown__copy > span:first-child, .cm-completionLabel)) {
+.nb-tag[data-tone="2"].k2-ui,
+.nb-tag-tone-2.nb-tag-row .k2b-dropdown__copy > span:first-child,
+.nb-tag-tone-2.nb-tag-row .cm-completionLabel {
   --nb-tag-ink: var(--k2-ai);
 }
-:is(.nb-tag[data-tone="3"], .nb-tag-tone-3 :is(.k2b-dropdown__copy > span:first-child, .cm-completionLabel)) {
+.nb-tag[data-tone="3"].k2-ui,
+.nb-tag-tone-3.nb-tag-row .k2b-dropdown__copy > span:first-child,
+.nb-tag-tone-3.nb-tag-row .cm-completionLabel {
   --nb-tag-ink: var(--k2-warn);
 }
 .nb-tag-row .k2b-dropdown__copy {
@@ -44,6 +51,10 @@
 }
 .cm-tooltip.cm-tooltip-autocomplete > ul > li.nb-tag-row[aria-selected] {
   background: var(--ui-hover) !important;
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul > li.nb-tag-row .cm-completion-detail {
+  color: var(--k2-subtle);
+  text-align: end;
 }
 .nb-tag > i {
   margin-inline-end: 1px;
@@ -68,6 +79,12 @@
   margin-inline: 1px;
   font-size: 14px;
   line-height: 23px;
+}
+/* A button stands on its letters. Any other element that cuts off its end stands on its lower edge. */
+.k2-ui.nb-tag:not(button) {
+  vertical-align: -5px;
+}
+:is(.notebook-note-preview, .notebook-book-content, .cm-editor) .k2-ui.nb-tag:not(button, table *, .cm-tooltip *) {
   vertical-align: -6px;
 }
 /* One more tag, behind a run of them: it shows with the run. */

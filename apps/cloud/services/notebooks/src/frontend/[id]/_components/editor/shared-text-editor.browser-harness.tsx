@@ -305,6 +305,8 @@ function Harness() {
     slashCommandsExtension({ notebookId: "Book01", notebookName: "Budget", locale, openTablePicker: () => openTablePicker() }),
   );
   extensions.use(() => formattingKeymap({ notebookId: "Book01" }));
+  // As for a person who lets Tab indent (tab-key-preference.ts).
+  extensions.use(() => (params.has("tab") ? editor.tabIndentExtension() : []));
   extensions.use(editor.markdownExtension());
   extensions.use(editor.searchTheme());
   extensions.use(() =>

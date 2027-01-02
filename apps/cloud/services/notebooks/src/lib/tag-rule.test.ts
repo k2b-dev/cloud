@@ -21,8 +21,8 @@ const RULE = ["packages/editor/src/markdown/lib/tags.ts"];
 /** They read a "#" that starts no tag: the address of a heading. */
 const OTHER_HASHES = ["packages/editor/src/markdown/lib/heading-anchors.ts"];
 
-/** A pattern for "#" and a name: in a regular expression, in `new RegExp` and in SQL. */
-const PATTERN = /#\)?(?:\((?:\?:|\?<\w+>)?)*(?:\[(?!0-9a-f\]|\da-f\])[^\]]*\]|\\{1,2}p\{|\\{1,2}[wS])/i;
+/** A pattern for "#" and a name: in a regular expression, in `new RegExp` and in SQL. Colours, character codes and headings are none. */
+const PATTERN = /#\)?(?:\((?:\?:|\?<\w+>)?)*(?:\[(?!(?:(?:0-9|\\d)?a-f(?:A-F)?(?:0-9)?|Xx|(?:\\t| )+)\])[^\]]*\]|\\{1,2}p\{|\\{1,2}[wS])/;
 
 const secondRules = (source: string) =>
   source
@@ -41,7 +41,14 @@ test("a second rule for tags is found", () => {
     "sql`SELECT regexp_matches(content_md, '#([[:alpha:]]+)')`",
   ])
     expect(secondRules(line), line).toHaveLength(1);
-  for (const line of ["/^#[0-9a-f]{6}$/i", "// like /#\\w+/", "href.startsWith(`#${id}`)", "/^#{1,6}\\s/"])
+  for (const line of [
+    "/^#[0-9a-f]{6}$/i",
+    "// like /#\\w+/",
+    "href.startsWith(`#${id}`)",
+    "/^#{1,6}\\s/",
+    "/^#(?:[\\t ]+|$)/",
+    "/&#[Xx][a-f0-9]+;/",
+  ])
     expect(secondRules(line), line).toEqual([]);
 });
 

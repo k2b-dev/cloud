@@ -38,6 +38,7 @@ const open = async (doc: string, { locale = "en", tags, notes, device }: Options
   const url = new URL(server.url.href);
   url.searchParams.set("doc", doc);
   url.searchParams.set("locale", locale);
+  url.searchParams.set("tab", "");
   await page.goto(url.href);
   await page.waitForFunction(() => window.noteHarness?.ready());
   return {
@@ -262,7 +263,22 @@ test("after random writing around tags the editor shows the text of the note, an
     const { page } = opened;
     const next = numbers(seed);
     await caretBehind(page, "today");
-    const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Backspace", "Delete", " ", "a", "#", "g", "Enter", "Escape", "Home", "End"];
+    const keys = [
+      "ArrowLeft",
+      "ArrowRight",
+      "ArrowUp",
+      "ArrowDown",
+      "Backspace",
+      "Delete",
+      " ",
+      "a",
+      "#",
+      "g",
+      "Enter",
+      "Escape",
+      "Home",
+      "End",
+    ];
     const pressed: string[] = [];
     for (let step = 0; step < 60; step++) {
       const key = keys[Math.floor(next() * keys.length)]!;

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import "../../../../../../scripts/fixtures/authorization-preload";
+import { migrate } from "../migrate";
 import { reindexTags } from "../service/tags";
 import notebooksApi from ".";
 
@@ -27,6 +28,7 @@ databaseSuite()("the notes with a tag", () => {
     notebooksApi.request(`/${notebook.shortId}/tree/list?${new URLSearchParams({ view: "tag", tag })}`, signedIn ? { headers } : {});
 
   beforeAll(async () => {
+    await migrate();
     const [reader] = await sql<{ id: string }[]>`
       INSERT INTO auth.users (uid, provider, profile, display_name) VALUES (${`tag-reader-${suffix}`}, 'local', 'user', 'Tag reader') RETURNING id
     `;
