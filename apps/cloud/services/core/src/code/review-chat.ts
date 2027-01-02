@@ -124,31 +124,36 @@ export async function deliverCodeReviewChatFacts(effects: readonly ReviewChatEff
     }
   await sql.begin(async (tx) => {
     await tx`SELECT id FROM code.codes WHERE id=ANY(${sql.array([...new Set(rows.map((row) => row.code_id))], "text")}) ORDER BY id FOR UPDATE`;
+    const chats = await tx<{ id: string }[]>`SELECT id FROM ai.conversations WHERE id=ANY(${sql.array(
+      [...new Set(rows.map((row) => row.conversation_id))],
+      "uuid",
+    )}) ORDER BY id FOR UPDATE`;
+    // Every question comes after the last lock, in a statement of its own: one that waits still decides on the rights from before.
     const allowed = await currentChatManagers(rows, AbortSignal.timeout(25_000), tx, external);
-    // Cloud writes the fact and not the person, so the person who submitted the version only has to read the chat.
-    const readsChat = storedPersonChatAccessSql(sql`work.user_id`, { atLeast: "read", alias: "chat" });
-    const chats = await tx<
-      { id: string; versionId: string; readable: boolean }[]
-    >`SELECT chat.id,work.version_id AS "versionId",${readsChat} AS readable
-      FROM code.review_chat_work work JOIN ai.conversations chat ON chat.id=work.conversation_id
-      WHERE work.version_id=ANY(${sql.array(
-        rows.map((row) => row.version_id),
-        "uuid",
-      )}) ORDER BY chat.id FOR UPDATE OF chat`;
     const busy = await tx<{ conversation_id: string }[]>`SELECT DISTINCT conversation_id FROM ai.turns
       WHERE conversation_id=ANY(${sql.array(
         chats.map((chat) => chat.id),
         "uuid",
       )}) AND NOT COALESCE(run_config ? 'background',false)
         AND status IN ('queued','running','waiting_for_action')`;
+    // Cloud writes the fact and not the person, so the person who submitted the version only has to read the chat.
+    const readsChat = storedPersonChatAccessSql(sql`work.user_id`, { atLeast: "read", alias: "chat" });
     const existing = await tx<
-      { version_id: string; decision_message_id: string | null; activation_message_id: string | null; decision_suppressed: boolean }[]
+      {
+        version_id: string;
+        decision_message_id: string | null;
+        activation_message_id: string | null;
+        decision_suppressed: boolean;
+        readable: boolean;
+      }[]
     >`
-      SELECT version_id,decision_message_id,activation_message_id,decision_suppressed FROM code.review_chat_work WHERE version_id=ANY(${sql.array(ids, "uuid")})`;
+      SELECT work.version_id,work.decision_message_id,work.activation_message_id,work.decision_suppressed,${readsChat} AS readable
+      FROM code.review_chat_work work JOIN ai.conversations chat ON chat.id=work.conversation_id
+      WHERE work.version_id=ANY(${sql.array(ids, "uuid")})`;
     const suppressed: { versionId: string; reason: "access_lost" | "conversation_gone" }[] = [];
     const deliver = rows.filter((row) => {
-      const chat = chats.find((chat) => chat.versionId === row.version_id);
-      if (!chat) {
+      const receipt = existing.find((receipt) => receipt.version_id === row.version_id);
+      if (!receipt) {
         suppressed.push({ versionId: row.version_id, reason: "conversation_gone" });
         return false;
       }
@@ -160,14 +165,13 @@ export async function deliverCodeReviewChatFacts(effects: readonly ReviewChatEff
         suppressed.push({ versionId: row.version_id, reason: "access_lost" });
         return false;
       }
-      if (!chat.readable) {
+      if (!receipt.readable) {
         suppressed.push({ versionId: row.version_id, reason: "conversation_gone" });
         return false;
       }
-      const receipt = existing.find((receipt) => receipt.version_id === row.version_id);
-      if (activation ? receipt?.activation_message_id : receipt?.decision_message_id) return false;
-      if (!activation && receipt?.decision_suppressed) return false;
-      if (activation && row.outcome && !receipt?.decision_message_id && !receipt?.decision_suppressed) {
+      if (activation ? receipt.activation_message_id : receipt.decision_message_id) return false;
+      if (!activation && receipt.decision_suppressed) return false;
+      if (activation && row.outcome && !receipt.decision_message_id && !receipt.decision_suppressed) {
         deferred.push(...effects.filter((effect) => effect.version_id === row.version_id).map((effect) => effect.id));
         return false;
       }
@@ -336,8 +340,10 @@ export async function startCodeReviewRevision(versionId: string) {
         await tx`UPDATE code.review_chat_work SET state='skipped',reason=${current.withdrawn ? "withdrawn" : "superseded"},updated_at=now() WHERE version_id=${versionId}::uuid`;
         return null;
       }
+      await tx`SELECT id FROM ai.conversations WHERE id=${work.conversation_id}::uuid FOR UPDATE`;
+      // A statement of its own after the lock: one that waits still decides on the rights from before.
       const [chat] =
-        await tx`SELECT chat.id FROM ai.conversations chat WHERE chat.id=${work.conversation_id}::uuid AND ${startsTurn(work.user_id)} FOR UPDATE`;
+        await tx`SELECT chat.id FROM ai.conversations chat WHERE chat.id=${work.conversation_id}::uuid AND ${startsTurn(work.user_id)}`;
       if (!chat) {
         await tx`UPDATE code.review_chat_work SET state='skipped',reason='conversation_gone',updated_at=now() WHERE version_id=${versionId}::uuid`;
         return null;

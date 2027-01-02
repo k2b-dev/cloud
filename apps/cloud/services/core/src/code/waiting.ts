@@ -1,9 +1,11 @@
 import { sql } from "@k2b/cloud";
 import {
+  type AiChatAsker,
   type AiOpenQuestion,
   type AiOpenQuestions,
   type AiOpenQuestionsCursor,
   aiOpenQuestionsPage,
+  chatsOfAskerSql,
   compareAiOpenQuestions,
   storedPersonChatAccessSql,
 } from "@k2b/cloud/ai";
@@ -19,6 +21,9 @@ import { findCode } from "./store";
 /** One domain source for the shared waiting list. The same read supplies badges, page and notification targets. */
 export async function listCodeWaiting(
   input: {
+    /** Who gets the list: it names a chat only to somebody who may open it now. */
+    asker: AiChatAsker;
+    /** The person whose Code waits. */
     ownerUserId: string;
     locale: string;
     timeZone: string;
@@ -32,7 +37,7 @@ export async function listCodeWaiting(
   if (input.kind === "approval") return { count: 0, items: [] };
   if (input.kind === "code_attention") return input.versionId ? { count: 0, items: [] } : listCodeAttentionWaiting(input, signal);
   // The list only shows what waits in the chat. The answer asks again where it arrives.
-  const readsChat = storedPersonChatAccessSql(input.ownerUserId, { atLeast: "read", alias: "chat" });
+  const readsChat = chatsOfAskerSql(input.asker, { atLeast: "read", alias: "chat" });
   const items: AiOpenQuestion[] = [];
   let count = 0,
     after = "00000000-0000-0000-0000-000000000000";
@@ -117,7 +122,7 @@ export async function listCodeWaiting(
 
 /** Operational problems are actionable on the Code page, including Code created outside a chat. */
 async function listCodeAttentionWaiting(
-  input: { ownerUserId: string; locale: string; cursor?: AiOpenQuestionsCursor },
+  input: { asker: AiChatAsker; ownerUserId: string; locale: string; cursor?: AiOpenQuestionsCursor },
   signal: AbortSignal,
 ): Promise<AiOpenQuestions> {
   const items: AiOpenQuestion[] = [];
@@ -125,11 +130,13 @@ async function listCodeAttentionWaiting(
     after = "";
   const chatSchema = await codeChatSchemaAvailable();
   const missingChat = codeChatMissingCondition(chatSchema);
-  // The owner's archived chat, which "Waiting for you" offers to restore; without the chat schema there is none.
+  // The owner's archived chat, which "Waiting for you" offers to restore; without the chat schema there is none. To restore it
+  // helps only if Code may write there afterwards, and whoever gets the list has to be able to do it.
   const archivedChat = chatSchema
     ? sql`LEFT JOIN LATERAL (SELECT chat.short_id AS archived_chat_id,chat.title AS archived_chat_title FROM ai.conversations chat
         WHERE chat.id=c.chat_conversation_id AND c.owner_user_id=${input.ownerUserId}::uuid AND chat.archived_at IS NOT NULL
-          AND ${storedPersonChatAccessSql(input.ownerUserId, { atLeast: "use", alias: "chat" })}) ac ON true`
+          AND ${storedPersonChatAccessSql(input.ownerUserId, { atLeast: "use", alias: "chat" })}
+          AND ${chatsOfAskerSql(input.asker, { atLeast: "use", alias: "chat" })}) ac ON true`
     : sql`LEFT JOIN LATERAL (SELECT NULL::text AS archived_chat_id,NULL::text AS archived_chat_title) ac ON true`;
   const principal = buildAccessPrincipalCondition({
     subject: { type: "user", userId: input.ownerUserId },

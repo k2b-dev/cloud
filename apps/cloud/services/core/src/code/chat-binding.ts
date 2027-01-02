@@ -1,7 +1,8 @@
 import { sql } from "@k2b/cloud";
-import { storedPersonChatAccessSql } from "@k2b/cloud/ai";
+import { chatsOfAskerSql, storedPersonChatAccessSql } from "@k2b/cloud/ai";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import type { RequestAuthority } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
@@ -99,21 +100,24 @@ export async function codeChatMissing(codeId: string, db: SQL = sql): Promise<bo
   return row?.missing === true;
 }
 type BindingChat = { short_id: string; title: string; archived_at: Date | null };
+/** With `shownTo` it is for somebody who sees the chat in the answer, so they have to read it as well. */
 async function readBindingChat(
   row: Pick<BindingRow, "chat_conversation_id" | "owner_user_id">,
   chatSchemaAvailable: boolean,
   db: SQL,
+  shownTo?: RequestAuthority,
 ): Promise<BindingChat | null> {
   if (!row.chat_conversation_id || !chatSchemaAvailable) return null;
   const [chat] = await db<BindingChat[]>`SELECT chat.short_id,chat.title,chat.archived_at FROM ai.conversations chat
-    WHERE chat.id=${row.chat_conversation_id}::uuid AND ${ownerUsesChat(row.owner_user_id)}`;
+    WHERE chat.id=${row.chat_conversation_id}::uuid AND ${ownerUsesChat(row.owner_user_id)}
+      AND ${shownTo ? chatsOfAskerSql(shownTo, { atLeast: "read", alias: "chat" }) : sql`TRUE`}`;
   return chat ?? null;
 }
 /** Internal data only. Callers must authorize Code access before exposing this projection. */
-export async function readCodeChatBinding(codeId: string, db: SQL) {
+export async function readCodeChatBinding(codeId: string, db: SQL, shownTo?: RequestAuthority) {
   const [code] = await db<BindingRow[]>`SELECT * FROM code.codes WHERE id=${codeId}`;
   return code
-    ? { code, chat: code.chat_conversation_id ? await readBindingChat(code, await codeChatSchemaAvailable(db), db) : null }
+    ? { code, chat: code.chat_conversation_id ? await readBindingChat(code, await codeChatSchemaAvailable(db), db, shownTo) : null }
     : null;
 }
 /**
@@ -176,7 +180,7 @@ async function presentBinding(row: BindingRow, context: CodeContext, db: SQL, lo
   if (!row.chat_conversation_id) return { ...base, chat: null };
   if (!canChange) return { ...base, chat: { state: "hidden" } };
   // Mutating callers already verified schema availability in this transaction; reads supply loadedChat.
-  const chat = loadedChat === undefined ? await readBindingChat(row, true, db) : loadedChat;
+  const chat = loadedChat === undefined ? await readBindingChat(row, true, db, context.authority) : loadedChat;
   if (!chat) return { ...base, chat: { state: "unavailable", reason: "deleted" } };
   if (chat.archived_at) return { ...base, chat: { state: "unavailable", reason: "archived", id: chat.short_id, title: chat.title } };
   return {
@@ -191,9 +195,15 @@ async function presentBinding(row: BindingRow, context: CodeContext, db: SQL, lo
 }
 export async function getCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.read.input>, context: CodeResourceContext) {
   await requireCodeView(input.codeId, context);
-  const binding = await readCodeChatBinding(input.codeId, sql);
+  const binding = await readCodeChatBinding(input.codeId, sql, context.authority);
   if (!binding) throw new CodeDataError("NOT_FOUND", "Code not found.");
   return presentBinding(binding.code, context, sql, binding.chat);
+}
+/** The chat that somebody chooses. Code writes there later, when nobody sits there, so the stored person must be enough too. */
+async function chosenChat(chatId: string, userId: string, context: CodeContext, db: SQL) {
+  const chat = await ownedActiveChat({ storedPersonId: userId }, chatId, db, { lock: true });
+  if (!chat || !(await ownedActiveChat(context.authority, chatId, db))) throw new CodeDataError("NOT_FOUND", "Chat not found.");
+  return chat;
 }
 /** The Action transport retains idempotent responses; the revision serializes distinct requests and reviews. */
 export async function reviewCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.set.input>, context: CodeResourceContext) {
@@ -203,10 +213,7 @@ export async function reviewCodeChatBinding(input: z.infer<typeof codeChatBindin
     const user = requireCodeChatOwner(row, context);
     if (row.chat_binding_revision !== input.revision) throw new CodeDataError("CONFLICT", "Chat binding changed. Read it again.");
     if (!(await codeChatSchemaAvailable(db))) throw new CodeDataError("NOT_FOUND", "Chat not found.");
-    // Code writes there later, when nobody sits there, so the stored person must be enough.
-    const chat = await ownedActiveChat({ storedPersonId: user.id }, input.chatId, db, { lock: true });
-    if (!chat) throw new CodeDataError("NOT_FOUND", "Chat not found.");
-    return { row, chat, user };
+    return { row, chat: await chosenChat(input.chatId, user.id, context, db), user };
   });
 }
 export async function setCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.set.input>, context: CodeResourceContext) {
@@ -216,9 +223,7 @@ export async function setCodeChatBinding(input: z.infer<typeof codeChatBindingCo
     const user = requireCodeChatOwner(row, context);
     if (row.chat_binding_revision !== input.revision) throw new CodeDataError("CONFLICT", "Chat binding changed. Read it again.");
     if (!(await codeChatSchemaAvailable(db))) throw new CodeDataError("NOT_FOUND", "Chat not found.");
-    // Code writes there later, when nobody sits there, so the stored person must be enough.
-    const chat = await ownedActiveChat({ storedPersonId: user.id }, input.chatId, db, { lock: true });
-    if (!chat) throw new CodeDataError("NOT_FOUND", "Chat not found.");
+    const chat = await chosenChat(input.chatId, user.id, context, db);
     const [updated] = await db<BindingRow[]>`UPDATE code.codes SET chat_conversation_id=${chat.id}::uuid,
       chat_binding_revision=chat_binding_revision+1 WHERE id=${input.codeId} RETURNING *`;
     if (!updated) throw new CodeDataError("NOT_FOUND", "Code not found.");

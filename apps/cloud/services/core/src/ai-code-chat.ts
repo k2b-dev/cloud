@@ -23,13 +23,19 @@ export const personalCodeRun = (context: CapabilityExecutionContext) => {
 };
 /** A chat's own turn never writes into the same chat; it answers there directly. */
 export const sendsToItself = (origin: AiChatOrigin, chatShortId: string) => origin.kind === "chat" && origin.id === chatShortId;
-/** Whoever writes into the chat, or lets Code write there later, needs `use`. */
+/** Whoever writes into the chat, or lets Code write there later, needs `use`. With `lock` the answer holds under the lock. */
 export const ownedActiveChat = async (asker: AiChatAsker, chatId: string, db: SQL, options: { lock?: boolean } = {}) => {
-  const [chat] = await db<{ id: string; short_id: string; title: string }[]>`
-    SELECT chat.id,chat.short_id,chat.title FROM ai.conversations chat
-    WHERE chat.short_id=${chatId} AND ${chatsOfAskerSql(asker, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL
-    ${options.lock ? db`FOR UPDATE` : db``}`;
-  return chat ?? null;
+  const find = async (lock: boolean) => {
+    const [chat] = await db<{ id: string; short_id: string; title: string }[]>`
+      SELECT chat.id,chat.short_id,chat.title FROM ai.conversations chat
+      WHERE chat.short_id=${chatId} AND ${chatsOfAskerSql(asker, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL
+      ${lock ? db`FOR UPDATE` : db``}`;
+    return chat ?? null;
+  };
+  // A statement that waits for the lock still decides on the rights from before. So another one asks after it. Both ask,
+  // because nobody may wait for a chat that is not theirs.
+  if (options.lock && !(await find(true))) return null;
+  return find(false);
 };
 
 /** Verified source coordinates, never an input, key, or caller-claimed chat ID. Shared with create. */
