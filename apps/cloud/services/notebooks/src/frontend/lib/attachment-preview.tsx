@@ -1,9 +1,8 @@
 /**
- * One way to open a notebook attachment from every place that shows one: the attachments overview, the details
- * panel, a file pill or image in the editor, and a link or image in Book. Every preview opens in the shared Lightbox:
- * images, PDFs, Markdown, text, JSON and tables. A list opens with all its attachments, so the arrow keys step through
- * them; a file without a preview shows its facts and Download there. Clicked on its own, such a file keeps the
- * confirmed download.
+ * One way to open a notebook attachment from every place that shows one: the attachments overview, a file pill or
+ * image in the editor, and a link or image in Book. Every preview opens in the shared Lightbox: images, PDFs, Markdown,
+ * text, JSON and tables. A list opens with all its attachments, so the arrow keys step through them; a file without a
+ * preview shows its facts and Download there. Clicked on its own, such a file keeps the confirmed download.
  */
 import { SAVE_FILES_ICON, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import { encoding } from "@k2b/stdlib";

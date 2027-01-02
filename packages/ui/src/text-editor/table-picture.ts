@@ -8,7 +8,7 @@ import type { EditorView, ViewUpdate } from "@codemirror/view";
 import type { MenuAction, TableActionRefusal, TableTools, Waiting } from "./table";
 import { type Change, gridLine, type Line, rowCount, type Table, width } from "./table-lines";
 import { followCell, hunkOf, keepLast, sendCells } from "./table-moves";
-import { actionAllowed, applyChanges, stepOf } from "./table-ops";
+import { actionAllowed, applyChanges, stepOf, writeCell } from "./table-ops";
 import { cellAfter, planAction } from "./table-plan";
 
 /** A row or a column keeps its number wherever it goes, and a new one has one before the note has it. */
@@ -106,7 +106,7 @@ const fit = (names: Id[], length: number) => Array.from({ length }, (_, at) => n
 
 /** What a step makes of a table. It plans with the same functions as the server. */
 const run = (view: EditorView, tools: TableTools, shape: Shape, step: Action | Typed): Shape => {
-  const { cellOf, findTables, setCellText, tableHost } = tools;
+  const { cellChanges, cellDisplayMap, cellOf, findTables, tableHost } = tools;
   let [table] = findTables(shape.source);
   if (!table) return shape;
   if (step.kind === "action") {
@@ -138,7 +138,7 @@ const run = (view: EditorView, tools: TableTools, shape: Shape, step: Action | T
     else missing.push([r, c, insert]);
   }
   write(changes);
-  for (const [r, c, text] of missing) write(setCellText(table!, r, c, text));
+  for (const [r, c, text] of missing) write(writeCell(cellChanges, table!, r, c, cellDisplayMap(text).text));
   return { ...shape, source };
 };
 
@@ -414,7 +414,7 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 /** Writes words into the note as it is now. What has no cell there any more comes back to the person. */
 const writeWords = (view: EditorView, tools: TableTools, queue: Queue, { cells, grid }: Typed) => {
-  const { cellDisplayMap, cellOf, recover, setCellText } = tools;
+  const { cellChanges, cellDisplayMap, cellOf, recover } = tools;
   const bare = withoutPicture(view, tools);
   const table = () => bare.tablesIn(view.state)[grid.index];
   const giveBack = ({ text }: Words) => recover(view, cellDisplayMap(text).text, "cellRemoved");
@@ -449,7 +449,7 @@ const writeWords = (view: EditorView, tools: TableTools, queue: Queue, { cells, 
   );
   for (const words of missing) {
     const { r, c } = spotOf(grid, words)!;
-    send([words], setCellText(table()!, r, c, merge(tools, words, "")));
+    send([words], writeCell(cellChanges, table()!, r, c, cellDisplayMap(merge(tools, words, "")).text));
   }
   close?.();
   queue.bare = false;

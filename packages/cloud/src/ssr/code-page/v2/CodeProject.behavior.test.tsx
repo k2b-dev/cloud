@@ -252,6 +252,8 @@ test.skipIf(isServer)("a run that fails while the page is open raises Failures, 
     await tick();
     expect(fact()?.querySelector("dd")?.textContent).toMatch(/^1 · last today /);
     expect(fact()?.querySelector("a")?.getAttribute("href")).toBe(`${data.href}?tab=runs&run=r-live-1`);
+    // the link is the whole fact, so the shared rule hides its line at rest (look.md, "Content links")
+    expect(fact()?.querySelector("dd[data-link-alone] > a")?.classList.contains("k2-link")).toBe(true);
     // The same failure again does not count twice.
     onRun({ runId: "r-live-1", state: "failed", at: "2026-11-14T11:00:00.000Z" });
     await tick();

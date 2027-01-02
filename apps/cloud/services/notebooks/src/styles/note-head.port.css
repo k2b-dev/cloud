@@ -114,10 +114,82 @@
   color: #fff;
 }
 
-/* ── the contents; the note's properties will stand left of them ── */
+/* ── the note's tags, and the contents right of them ── */
 .nb-head-row {
   display: flex;
   gap: 36px;
+}
+.nb-props {
+  flex: 1;
+  min-width: 0;
+  margin: 0 0 22px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.nb-prop {
+  display: flex;
+  align-items: flex-start;
+  min-height: 34px;
+}
+.nb-prop-name {
+  display: flex;
+  flex: 0 0 184px;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  color: var(--k2-subtle);
+}
+.nb-prop-name i {
+  font-size: 16px;
+}
+.nb-prop-value {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  padding: 7px 0;
+}
+.nb-prop-value > span {
+  display: flex;
+  min-width: 0;
+}
+/* A tag looks as it does in the text (note.port.css, `.nb-inline-tag`). */
+.nb-head .nb-tag {
+  --tag-ink: var(--k2-ok);
+  position: relative;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 9%, var(--k2-surface));
+  color: var(--tag-ink);
+  font: 500 12px/20px var(--k2-font);
+  text-decoration: none;
+}
+.nb-head .nb-tag[data-tone="1"] { --tag-ink: var(--k2-blue-ink); }
+.nb-head .nb-tag[data-tone="2"] { --tag-ink: var(--k2-ai); }
+.nb-head .nb-tag[data-tone="3"] { --tag-ink: var(--k2-warn); }
+.nb-head a.nb-tag:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 17%, var(--k2-surface));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.nb-head .nb-tag-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 3px 6px;
+  background: none;
+  color: var(--k2-subtle);
+}
+.nb-head .nb-tag-add:is(:hover, :focus-visible) {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+.nb-props + .nb-contents {
+  flex: 0 0 236px;
 }
 .nb-contents {
   flex: 0 1 420px;
@@ -225,6 +297,9 @@
   .nb-contents {
     display: none;
   }
+  .nb-prop-name {
+    flex-basis: 132px;
+  }
   .nb-bar-contents {
     display: contents;
   }
@@ -237,6 +312,14 @@
   .nb-title-meta .nb-part::after {
     position: absolute;
     inset: -8px 0;
+    content: "";
+  }
+  .nb-prop-value {
+    row-gap: 12px;
+  }
+  .nb-head .nb-tag::after {
+    position: absolute;
+    inset: -6px -3px;
     content: "";
   }
 }
@@ -525,4 +608,34 @@
   .nb-strokes .nb-strokes-lines > span:is([data-current], [data-marked]) {
     --nb-stroke: Highlight;
   }
+}
+
+/* ── who is here, from the faces in the bar ── */
+.nb-panel-people > p {
+  padding: 2px 8px 10px;
+}
+.nb-panel-people > .nb-retry {
+  margin: 0 8px 10px;
+}
+.nb-panel-people .nb-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+.nb-panel-people button.nb-person:hover {
+  background: var(--k2-n100);
+}
+.nb-panel-people .nb-who {
+  display: grid;
+  min-width: 0;
+}
+.nb-panel-people small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

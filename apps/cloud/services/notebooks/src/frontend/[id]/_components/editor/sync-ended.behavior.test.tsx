@@ -15,7 +15,6 @@ import {
   JUMP_TO_PARTICIPANT_EVENT,
   PRESENCE_LOCATIONS_EVENT,
   type PresenceLocationsEventDetail,
-  RECONNECT_EVENT,
   SIDEBAR_FILTER_CHANGED_EVENT,
   SYNC_STATE_EVENT,
   SYNC_STATE_REQUEST_EVENT,
@@ -92,9 +91,7 @@ const detail = (id: string) => ({
   lockedAt: null,
   historyIncomplete: false,
   isLocked: false,
-  tags: [],
   head: loaded!.noteHeadOf("", { noteId: id }),
-  namedBlocks: [],
 });
 /** The saved text the route state answers for each note; tests set it to model a save by someone else. */
 const savedTexts = new Map<string, string>();
@@ -127,7 +124,15 @@ const waitFor = async (condition: () => boolean, timeoutMs: number) => {
   for (const deadline = performance.now() + timeoutMs; !condition() && performance.now() < deadline; ) await nextTask();
 };
 
-const mount = ({ pending: initialPending = true, locale = "en" } = {}) => {
+const mount = ({
+  pending: initialPending = true,
+  locale = "en",
+  lastSavedAt = null,
+}: {
+  pending?: boolean;
+  locale?: string;
+  lastSavedAt?: string | null;
+} = {}) => {
   let pending = initialPending;
   const dom = createDomTestHarness();
   delegateEvents(["click"], dom.document);
@@ -162,6 +167,8 @@ const mount = ({ pending: initialPending = true, locale = "en" } = {}) => {
               ended={ended()}
               markdown={() => mirror.editorView()!.state.doc.toString()}
               noteHref={() => notePath}
+              lastSavedAt={lastSavedAt}
+              dateConfig={{ locale, timeZone: "UTC" }}
             />
           )}
         </Show>
@@ -356,6 +363,7 @@ const mountNoteEditor = async ({
           appUrl="http://localhost"
           userId="User01"
           displayName="Reader"
+          dateConfig={{ locale: "en", timeZone: "UTC" }}
           initialContent={initialContent}
           initialRichMode={initialRichMode}
           initialHref={editorHref.split("#")[0]!}
@@ -990,7 +998,13 @@ describe("sync ended editor recovery", () => {
       } finally {
         scroll.mockRestore();
       }
-      window.dispatchEvent(new Event(RECONNECT_EVENT));
+      // the bar tells of the connection once the note is written, which starts it
+      view.dispatch({ changes: { from: view.state.doc.length, insert: "." } });
+      opts.onConnectionChange?.(false);
+      const status = () => editor.dom.root.querySelector(".nb-pill-status");
+      while (!status()?.querySelector("button")) await Bun.sleep(10);
+      expect(status()!.textContent).toMatch(/^Offline · last saved \d\d:\d\d/);
+      status()!.querySelector("button")!.click();
       expect(instance.reconnectNow).toHaveBeenCalledTimes(1);
       opts.awareness.getStates().set(remoteId, { user: { userId: "jana" }, cursor: null });
       opts.awareness.emit("change", [{ added: [], updated: [remoteId], removed: [] }, "test"]);
@@ -1326,6 +1340,19 @@ describe("sync ended editor recovery", () => {
     expect(refreshCurrentPath).toHaveBeenCalledTimes(1);
     expect(editor.sync.shouldConfirmLeave()).toBe(false);
     expect(editor.confirmed).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(reasons)("%s says since when nothing is saved", (code, title) => {
+    for (const [locale, pending, expected] of [
+      ["en", true, `Changes not saved · last saved 21:58. ${title}`],
+      ["en", false, `All changes saved · last saved 21:58. ${title}`],
+      ["de", true, "Nicht gespeichert · zuletzt gespeichert 21:58. "],
+      ["de", false, "Alles gespeichert · zuletzt gespeichert 21:58. "],
+    ] as const) {
+      using editor = mount({ locale, pending, lastSavedAt: "2026-11-30T21:58:00Z" });
+      editor.end(code);
+      expect(editor.bar().querySelector(".k2b-toolbar__label")?.textContent).toStartWith(expected);
+    }
   });
 
   test.each(reasons)("%s keeps pending text read-only and offers the recovery actions", async (code, title) => {

@@ -273,7 +273,8 @@ const MAX_PASTE_CELLS = 2000;
 
 /** `raw`: the cells hold source, as the table's own copy does, not the text a person reads. */
 const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: Spot, grid: string[][], raw = false) => {
-  const { ChangeSet, choose, currentTable, findTables, findWrap, recover, setCellText, tableHost, tablesIn, Text, waits } = tools;
+  const { cellChanges, cellDisplayMap, ChangeSet, choose, currentTable, findTables, findWrap, recover, tableHost, tablesIn, Text, waits } =
+    tools;
   const host = view.state.facet(tableHost);
   const cellCount = grid.reduce((n, row) => n + row.length, 0);
   if (view.state.readOnly) return;
@@ -325,7 +326,11 @@ const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: S
   const missing = at.r + grid.length - rowCount(t);
   if (missing > 0) apply(insertRow(t, rowCount(t) - 1).map((change) => ({ ...change, insert: change.insert.repeat(missing) })));
   if (grid.some((row, i) => gridLine(t, at.r + i)!.cells.length < at.c + row.length)) apply(T.completeColumns(t));
-  apply(grid.flatMap((row, i) => row.flatMap((value, j) => setCellText(t, at.r + i, at.c + j, raw ? value : escapeCell(value)))));
+  apply(
+    grid.flatMap((row, i) =>
+      row.flatMap((value, j) => T.writeCell(cellChanges, t, at.r + i, at.c + j, raw ? cellDisplayMap(value).text : value)),
+    ),
+  );
   if (wider && host?.structure) {
     // Only the host adds columns to a table that others write in.
     const { available, ready = available, replaceSource } = host.structure;
@@ -420,6 +425,7 @@ export const formatCells = (
   const {
     areaOf,
     cellAtPos,
+    cellChanges,
     cellDisplayMap,
     cellOf,
     ChangeSet,
@@ -430,8 +436,7 @@ export const formatCells = (
     EditorState,
     fieldOf,
   } = tools;
-  const { findTables, formatLabels, formatMarker, inlineFormat, open, queueSelection, selectionOffsets, setCellText, show, sources } =
-    tools;
+  const { findTables, formatLabels, formatMarker, inlineFormat, open, queueSelection, selectionOffsets, show, sources } = tools;
   const { sync, tableHost, tableOf, textOf, titleOf, write } = tools;
   const source = sources.get(wrap);
   if (source?.element.contains(view.dom.ownerDocument.activeElement)) {
@@ -480,7 +485,7 @@ export const formatCells = (
     let t = table;
     if (one && !cellOf(t, choice.a)) {
       // A short row gets its cell together with the format.
-      first = view.state.changes(setCellText(t, r0, c0, ""));
+      first = view.state.changes(T.writeCell(cellChanges, t, r0, c0, ""));
       doc = first.apply(doc);
       t = findTables(doc.toString()).find(({ from }) => from === table.from)!;
     }

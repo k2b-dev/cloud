@@ -86,7 +86,7 @@ export type Options = {
  * Suites of other workspaces that a selection with this workspace also runs. Between 17 and 31 December 2026, each of
  * them was red in at least three pull requests that had not changed its own workspace, until a commit changed the
  * product or the test. It is listed for the shared workspaces that these pull requests had changed (#7553). The
- * full set in the merge queue is there to find what a change breaks in other suites.
+ * merge queue, and for WebKit the nightly run, tests everything to find what a change breaks in other suites.
  */
 export const keptSuites: Record<string, readonly string[]> = {
   "packages/ui": [
@@ -141,7 +141,7 @@ export const suiteDrift = 1.2;
 export const suiteTimeNotice = (name: string, seconds: number, weight: number, measured = true): string | undefined => {
   if (seconds <= weight * suiteDrift) return undefined;
   const source = measured ? `its ${weight} s in scripts/test-weights.json` : `the ${weight} s estimate for this unmeasured suite`;
-  return `::warning title=Test suite above its weight::${name} took ${seconds.toFixed(1)} s, ${(seconds / weight).toFixed(2)}x ${source}; refresh it with \`bun scripts/test-weights.ts --run <id>\` or split it`;
+  return `::warning title=Test suite above its weight::${name} took ${seconds.toFixed(1)} s, ${(seconds / weight).toFixed(2)}x ${source}; refresh it with \`bun scripts/test-weights.ts --run <id> <id> <id>\` or split it`;
 };
 
 /** A suite's observed time next to its planned weight. */
@@ -173,7 +173,7 @@ export const shardPaceNotice = (label: string, finished: readonly SuitePace[], r
 /** A shard over its budget fails; one above the target stays green and asks for fresh weights before it fails. */
 export const shardTimeNotice = (label: string, minutes: number, maxMinutes: number | undefined, browser?: boolean): string | undefined => {
   if (maxMinutes === undefined) return undefined;
-  const refresh = "refresh scripts/test-weights.json with `bun scripts/test-weights.ts --run <id>` or add a shard";
+  const refresh = "refresh scripts/test-weights.json with `bun scripts/test-weights.ts --run <id> <id> <id>` or add a shard";
   if (minutes > maxMinutes)
     return `::error title=Test shard over its time limit::${label} took ${minutes.toFixed(1)} min, over its ${maxMinutes}-min limit; ${refresh}`;
   const target = shardTargetMinutes(browser);
@@ -343,7 +343,7 @@ export const suiteWeight = (name: string, table: Record<string, number>, rank = 
 export const unmeasuredNotice = (names: readonly string[], table: Record<string, number>, rank = 0.5): string | undefined => {
   const unmeasured = names.filter((name) => !Object.hasOwn(table, name));
   if (unmeasured.length === 0) return undefined;
-  return `::notice title=Unmeasured test suites::${unmeasured.length} suite(s) planned at the ${suiteWeight("", table, rank)} s estimate until measured: ${unmeasured.join(", ")}; refresh scripts/test-weights.json with \`bun scripts/test-weights.ts --run <id>\``;
+  return `::notice title=Unmeasured test suites::${unmeasured.length} suite(s) planned at the ${suiteWeight("", table, rank)} s estimate until measured: ${unmeasured.join(", ")}; refresh scripts/test-weights.json with \`bun scripts/test-weights.ts --run <id> <id> <id>\``;
 };
 
 /** Longest processing time first, with stable membership and discovery order inside each shard. */
