@@ -7,6 +7,7 @@ import { type CloudRuntime, PWA_COOKIES, type RuntimeAppMeta } from "@k2b/cloud/
 import type { AccessEntry, AuthContext } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { prepareIdentitySigner } from "@k2b/cloud/services/identity/key-ring";
+import { getIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { createTestAppSession, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { Hono } from "hono";
@@ -17,7 +18,6 @@ import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account"
 import { asCore } from "../../../../../scripts/fixtures/platform";
 import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
-import "../../../../../scripts/fixtures/authorization-preload";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 
 // What the pages, the administration and the list of access of Spaces answer to each sort of account. The database, the
@@ -27,6 +27,8 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
   const database = await useMigratedDatabase("spaces_callers");
   afterAll(() => database.drop());
 }
+// After the database: the keys that sign a token have to stand where Cloud looks for them.
+await import("../../../../../scripts/fixtures/authorization-preload");
 const root = mkdtempSync(join(tmpdir(), "spaces-callers-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -115,9 +117,10 @@ suiteFor(
   };
   const token = async (claims: Record<string, unknown>, subject: string): Promise<Headers> => {
     const signer = await prepareIdentitySigner("oauth");
+    const { issuer } = await getIdentityRuntimeConfig();
     const signed = await new SignJWT({ token_use: "access", client_id: "cloud-cli", scope: "read write admin", ...claims })
       .setProtectedHeader({ alg: "RS256", kid: signer.kid, typ: "JWT" })
-      .setIssuer(ORIGIN)
+      .setIssuer(issuer)
       .setAudience("cloud")
       .setSubject(subject)
       .setIssuedAt()
