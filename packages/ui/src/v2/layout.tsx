@@ -23,6 +23,7 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { MotifFrame } from "../internal/motif-frame";
 import { previewDrawing } from "../internal/state-drawings";
+import { showPopover } from "../internal/top-layer";
 import { useLocale } from "../intl/locale";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
@@ -671,7 +672,7 @@ export const Workspace = (incoming: WorkspaceProps) => {
             data-k2-part="Toast"
             role="alert"
             popover="manual"
-            ref={(region) => queueMicrotask(() => region.showPopover?.())}
+            ref={(region) => queueMicrotask(() => showPopover(region))}
           >
             <ol>
               <li class="k2-toast" data-type="error">

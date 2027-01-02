@@ -13,6 +13,7 @@ import {
 import { Dynamic } from "solid-js/web";
 import { ringOnReturn } from "../internal/focus-return";
 import { KeyedFor } from "../internal/keyed-for";
+import { isVisible } from "../internal/visible";
 import { type RowProps, VisuallyHidden } from "./content";
 import { linkOr } from "./link";
 import { Loading } from "./loading";
@@ -204,7 +205,10 @@ const Tiles = (props: { items: readonly PendingItem[] }) => {
   let grid!: HTMLDivElement;
   let onMore = false;
   const more = () => grid.querySelector<HTMLElement>("[data-more]");
-  const isNarrow = () => !!more()?.checkVisibility();
+  const isNarrow = () => {
+    const button = more();
+    return !!button && isVisible(button);
+  };
   // Where nothing is folded, the tile lets go at once. In a folded list it stays until the list changes: a tile that
   // goes away under a press moves what the press aimed at.
   const letGo = () => {
@@ -248,7 +252,7 @@ const Tiles = (props: { items: readonly PendingItem[] }) => {
     size.observe(grid);
     void document.fonts.ready.then(() => measure());
     const letFocusGo = keepRowFocus(grid, {
-      rows: () => [...grid.querySelectorAll<HTMLElement>(":scope > .k2-pending-tile")].filter((tile) => tile.checkVisibility()),
+      rows: () => [...grid.querySelectorAll<HTMLElement>(":scope > .k2-pending-tile")].filter((tile) => isVisible(tile)),
       left,
     });
     onCleanup(() => {
