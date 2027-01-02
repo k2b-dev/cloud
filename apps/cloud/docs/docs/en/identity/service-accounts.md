@@ -131,7 +131,9 @@ access once, and it never changes:
 
 - **`own`:** the account reaches only what the person adds it to. The next section,
   [An account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own),
-  says what your application does for it.
+  says what your application does for it. The person can also
+  [let it use their AI models](/en/docs/ai/openai-compatible-api#let-an-account-use-your-ai-models)
+  under **Assistant settings > AI gateway**.
 - **`owner`:** the account may do everything the person may do. See
   [An account with all rights of its person](#an-account-with-all-rights-of-its-person).
 

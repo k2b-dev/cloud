@@ -27,14 +27,13 @@ import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigat
 import type { AiSkillImport } from "../assistant-skill-files";
 import { openLearningActivity } from "../rare-dialogs";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
+import { AiGatewayTab, loadAiGatewayAddress } from "./assistant-ai-gateway.port";
 import {
-  ApiAccessTab,
   ApprovalsTab,
   type AssistantPrefsSeed,
   type AssistantSkillEditorRequest,
   ChatTab,
   createPersonalization,
-  loadOpenAiApiAccess,
   SkillsTab,
   SystemPromptTab,
 } from "./assistant-prefs-tabs.port";
@@ -46,7 +45,7 @@ import { assistantV2Messages } from "./assistant-v2-messages";
  * "Gustav-Einstellungen": `.ohead` with its facts and tabs, `.sec` sections with their words on the left). The
  * address names the tab (`?prefs=<tab>`), so reload and Back keep it. Personalization is ported: its two switches save
  * with Cloud's `SettingsBar`, its memories are rows with their deeds in a menu, the learning activity one press away.
- * Chat, Skills, System prompt, Approvals and API access are sections of the same form (`assistant-prefs-tabs.port.tsx`);
+ * Chat, Skills, System prompt, Approvals and AI gateway are sections of the same form (`assistant-prefs-tabs.port.tsx`, `assistant-ai-gateway.port.tsx`);
  * the personal draft survives a tab change. A Skill and its grants share the same review and save action. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
  */
 /** "Über dich" and the memory switches, saved together with Cloud's bar. */
@@ -76,6 +75,8 @@ export default function AssistantPrefsV2(props: {
   onSkill?: (skillId: string | null, options?: { replace?: boolean }) => void;
   /** The settings the server read for this page, so its first picture shows them; without them the page reads them. */
   initial?: AssistantPrefsSeed | null;
+  /** The person's time zone, so the server and the first render name the same day. */
+  timeZone: string;
 }) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
@@ -88,7 +89,7 @@ export default function AssistantPrefsV2(props: {
   const [read] = createResource(reads, async (): Promise<AssistantPrefsSeed> => {
     const [prefs, access] = await Promise.all([
       assistantApi.getPrefs(),
-      loadOpenAiApiAccess().catch((error: unknown) => {
+      loadAiGatewayAddress().catch((error: unknown) => {
         if (props.tab === "api-access") throw error;
         return undefined;
       }),
@@ -218,6 +219,13 @@ export default function AssistantPrefsV2(props: {
   let accessFor: string | undefined;
   // The server's Skill for the editor the page opened on: its first picture only.
   let skillSeed = props.initial?.skillEditor;
+  // The server's accounts of the AI gateway: its first picture only. Opened again, the tab reads them.
+  let gatewaySeed = props.tab === "api-access" ? props.initial?.gatewayAccounts : undefined;
+  const takeGatewaySeed = () => {
+    const seed = gatewaySeed;
+    gatewaySeed = undefined;
+    return seed;
+  };
   // A new Skill's form when its save created it: the next editor goes on from it.
   let skillCarry: { id: string; carry: { now: SkillForm; sent: SkillForm } } | undefined;
   /** The editor of the Skill the address names: made anew for each Skill, and gone with the list. */
@@ -269,8 +277,12 @@ export default function AssistantPrefsV2(props: {
     // The Skills tab is also the way back from a Skill's editor to the list.
     if (tab === props.tab && !(tab === "skills" && props.skill)) return;
     if (settings.busy() || settings.question()) return;
-    // The personal form lives across tabs. Leaving an individual Skill closes its editor.
-    if (skillEditor() && !(await settings.confirmDiscard(() => settings.changes().length > personalChanges().length))) return;
+    // The personal form lives across tabs. Leaving an individual Skill or the AI gateway closes its editor.
+    if (
+      (skillEditor() || props.tab === "api-access") &&
+      !(await settings.confirmDiscard(() => settings.changes().length > personalChanges().length))
+    )
+      return;
     if (tab === props.tab) props.onSkill?.(null);
     else props.onTab(tab);
   };
@@ -280,7 +292,7 @@ export default function AssistantPrefsV2(props: {
     { id: "skills", label: text("Skills"), icon: "sparkles" },
     { id: "system-prompt", label: text("System prompt"), icon: "code" },
     { id: "approvals", label: text("Approvals"), icon: "shield-check" },
-    ...(data()?.access !== null ? [{ id: "api-access" as const, label: text("API access"), icon: "api" }] : []),
+    ...(data()?.access !== null ? [{ id: "api-access" as const, label: text("AI gateway"), icon: "api" }] : []),
   ];
 
   return (
@@ -546,7 +558,11 @@ export default function AssistantPrefsV2(props: {
                     <Match when={props.tab === "approvals"}>
                       <ApprovalsTab />
                     </Match>
-                    <Match when={props.tab === "api-access" && loaded().access}>{(access) => <ApiAccessTab access={access()} />}</Match>
+                    <Match when={props.tab === "api-access" && loaded().access}>
+                      {(address) => (
+                        <AiGatewayTab address={address()} takeAccounts={takeGatewaySeed} timeZone={props.timeZone} settings={settings} />
+                      )}
+                    </Match>
                   </Switch>
                 </div>
               </div>

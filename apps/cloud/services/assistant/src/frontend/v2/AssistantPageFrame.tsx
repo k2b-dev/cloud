@@ -117,6 +117,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
                         skill={w.prefsSkill()}
                         onSkill={w.openSkill}
                         initial={w.prefsSeed()}
+                        timeZone={w.props.timeZone}
                       />
                     )
                   : w.projectView()

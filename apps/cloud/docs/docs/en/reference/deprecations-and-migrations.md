@@ -372,7 +372,8 @@ accounts with their keys. `/me/security?view=keys` and `/me/developer` lead ther
 - **Nobody can create a key only for AI models any more.** `POST /api/me/service-accounts` has
   no such choice. A new key for an account whose last key was only for AI models opens
   everything that the account may do. For a program that needs only the models, create an account
-  with rights of its own and [let it use your AI models](/en/docs/ai/openai-compatible-api#let-an-account-use-your-ai-models).
+  with rights of its own and [let it use your AI models](/en/docs/ai/openai-compatible-api#let-an-account-use-your-ai-models)
+  under **Assistant settings > AI gateway**, the tab that was called **API access**.
 - **`createUserApiToken()` and `createStandaloneApiToken()`** of `serviceAccountCredentials` in
   `@k2b/cloud/services` no longer take `access`. Both functions refuse a call that still passes `access`.
   Leave the parameter out. A key of

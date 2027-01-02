@@ -693,7 +693,7 @@ const propsOf = (scene: Scene, url: URL) => {
     // What the settings pages show first, read on the server (no OpenAI-compatible API here).
     initialPrefs:
       !scene.prefsFailed && (url.searchParams.get("prefs") || url.searchParams.get("skill"))
-        ? { prefs: PREFS, access: { baseUrl: `${ORIGIN}/api/ai/openai/v1`, models: [] } }
+        ? { prefs: PREFS, access: { baseUrl: `${ORIGIN}/api/ai/openai/v1`, classes: PEOPLE_MODELS.classes, options: MODELS } }
         : null,
     initialProjectSettingsSeed: url.searchParams.get("settings") === "1" ? { models: PEOPLE_MODELS, access: [] } : null,
     approvals:
@@ -930,9 +930,12 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
       const project = fixtureProjects("usual").find((entry) => url.pathname.endsWith(`/${entry.id}`));
       return route.fulfill({ json: { ...project, ...(route.request().postDataJSON() as object) } });
     }
-    // Cloud's OpenAI-compatible access is on, so the settings show their tab "API-Zugang" (mockup screen 4).
+    // The AI gateway is on, so the settings show its tab. No service account is in it, and the person has none.
     if (url.pathname === "/api/ai/status" && method === "GET")
-      return route.fulfill({ json: { openaiApi: { enabled: true }, options: [] } });
+      return route.fulfill({ json: { ...PEOPLE_MODELS, openaiApi: { enabled: true } } });
+    if (url.pathname === "/api/ai/gateway/access" && method === "GET") return route.fulfill({ json: { access: [] } });
+    if (url.pathname === "/api/accounts/entities" && url.searchParams.get("service_account_owner") === "me")
+      return route.fulfill({ json: { items: [], pagination: { total: 0 } } });
     // All chats: one page of the person's history, searched and filtered as the server does it.
     if (url.pathname.endsWith("/conversations/page") && method === "GET") {
       // The worst Project's 500 chats, 20 to a page after the server's first one: each page its own chats.

@@ -1,4 +1,4 @@
-import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
+import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { files as browserFiles } from "@k2b/stdlib/browser";
 import { query as solidQuery } from "@k2b/stdlib/solid";
@@ -9,7 +9,6 @@ import {
   confirm,
   Dialog,
   Empty,
-  Facts,
   Failed,
   Field,
   Illustration,
@@ -25,10 +24,11 @@ import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
 import type { AiSkillImport } from "../assistant-skill-files";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
+import type { AiGatewayAccount, AiGatewayAddress } from "./assistant-ai-gateway.port";
 import type { SkillEditorSeed } from "./assistant-skill-editor.port";
 
 /**
- * The tabs of Gustav's settings beside Personalization, on v2: Chat, System prompt, Approvals and API access, each a
+ * The tabs of Gustav's settings beside Personalization, on v2: Chat, System prompt, Approvals, each a
  * section with its words on the left as the approved mockup draws Personalization (screen 4, `.sec`). Also the
  * personalization list's state and its dialogs. A port (MOCKUP-PORT standard): the page places each tab in its Canvas.
  * Styles: `styles/project.port.css` (`.gs-*`) and `styles/prefs.port.css`.
@@ -37,13 +37,13 @@ import type { SkillEditorSeed } from "./assistant-skill-editor.port";
 // Kept in sync with the server limits; browser code does not import server-only constants.
 const MEMORY_MAX_CHARS = 500;
 
-/** Present only while the operator offers the OpenAI-compatible API. */
-export type OpenAiApiAccess = { baseUrl: string; models: AiPeopleModels["options"] };
-/** What Gustav's settings page shows first: the person's settings and, when it is on, the OpenAI-compatible API. */
+/** What Gustav's settings page shows first: the person's settings and, when it is on, the AI gateway. */
 export type AssistantPrefsSeed = {
   prefs: AiUserPrefs;
-  /** `null` while the operator offers no API access; `undefined` when that could not be read. */
-  access?: OpenAiApiAccess | null;
+  /** `null` while the AI gateway is off; `undefined` when that could not be read. */
+  access?: AiGatewayAddress | null;
+  /** The service accounts of the gateway, when the page opens on its tab. */
+  gatewayAccounts?: AiGatewayAccount[];
   /** The list behind the Skills count, shared by every settings tab. */
   skills?: AiSkillSummary[];
   /** The Skill whose editor the page opens on. */
@@ -56,21 +56,23 @@ export type AssistantSkillEditorRequest = { skillId?: string; access?: boolean; 
 type SkillFiles = typeof import("../assistant-skill-files");
 const loadSkillFiles = () => importOnDemand((): Promise<SkillFiles> => import("../assistant-skill-files"));
 
-/** The tab shows where to connect; keys stay in the profile, so there is one place to review and revoke them. */
-export const loadOpenAiApiAccess = async (): Promise<OpenAiApiAccess | null> => {
-  const status = await assistantApi.getAiStatus();
-  if (!status) throw new Error("API access unavailable");
-  if (!status.openaiApi.enabled) return null;
-  return { baseUrl: `${globalThis.location.origin}/api/ai/openai/v1`, models: status.options };
-};
-
 /** One section of a tab: its title and words on the left, its content beside them. */
-const Section = (props: { id: string; title: string; description?: string; wide?: boolean; children: JSX.Element }) => (
+export const Section = (props: {
+  id: string;
+  title: string;
+  description?: string;
+  note?: string;
+  wide?: boolean;
+  children: JSX.Element;
+}) => (
   <section class="gs-sec" aria-labelledby={props.id}>
     <div class="gs-shead">
       <h2 id={props.id}>{props.title}</h2>
       <Show when={props.description}>
         <p class="gs-desc">{props.description}</p>
+      </Show>
+      <Show when={props.note}>
+        <p class="gs-desc">{props.note}</p>
       </Show>
     </div>
     <div class={props.wide ? "gs-fields gs-wide" : "gs-fields"}>{props.children}</div>
@@ -245,54 +247,6 @@ export function ApprovalsTab() {
               </ul>
             </Show>
           )}
-        </Show>
-      </Section>
-    </div>
-  );
-}
-
-/** Where other apps connect to Gustav's models, and which model IDs they may name. */
-export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
-  const text = useAssistantText();
-  return (
-    <div class="gs" data-port="">
-      <Section
-        id="gs-connection"
-        title={text("Connection")}
-        description={text(
-          "Apps with an OpenAI-compatible provider, such as a dictation app, need this address, an API key, and a model ID. At this address they get the models only: no chats, files, or personalization.",
-        )}
-        wide
-      >
-        <Facts
-          items={[
-            { label: text("Base URL"), value: props.access.baseUrl, mono: true, copy: props.access.baseUrl },
-            {
-              label: text("API key"),
-              value: text("From one of your service accounts"),
-              hint: text(
-                "The access “Everything you may do” works at once, but this key opens more than the models. Any other service account first needs permission to use your AI models.",
-              ),
-            },
-          ]}
-        />
-      </Section>
-      <Section
-        id="gs-models"
-        title={text("Models")}
-        description={text("Use one of these model IDs. Requests count toward your Gustav usage limits.")}
-        wide
-      >
-        <Show
-          when={props.access.models.length > 0}
-          fallback={
-            <Empty
-              illustration={<Illustration name="lock" />}
-              text={text("An administrator has to give you access to an AI model first.")}
-            />
-          }
-        >
-          <Facts items={props.access.models.map((model) => ({ label: model.label, value: model.id, mono: true, copy: model.id }))} />
         </Show>
       </Section>
     </div>
