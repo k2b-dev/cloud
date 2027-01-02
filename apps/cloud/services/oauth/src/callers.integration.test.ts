@@ -27,6 +27,7 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
   afterAll(() => database.drop());
 }
 const root = mkdtempSync(join(tmpdir(), "oauth-callers-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
 type Headers = Record<string, string>;
@@ -55,7 +56,6 @@ suiteFor(
         VALUES (${`callers-${crypto.randomUUID()}`}, 'local', 'user', ${name}, ${admin}) RETURNING id`);
     [anna, ben] = [await person(ANNA, true), await person(BEN, false)];
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   const insert = async (query: Promise<{ id: string }[]>) => {
     const [row] = await query;

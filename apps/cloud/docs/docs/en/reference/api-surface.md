@@ -302,6 +302,9 @@ projection and `provisioningIdentity` live check are documented under
 `serviceAccountUsesOwnGrants` and `serviceAccountMayHoldCredentials` separate
 resource-grant resolution from credential eligibility. Code accounts have only
 the first property; see [Service accounts](/en/docs/identity/service-accounts#code-accounts).
+`isOrganizationAccount`, `isOwnAccountOfPerson`, `isAccountOfObject`, and `isCodeAccount`
+say whose account it is, without the older `kind`; see [Service
+accounts](/en/docs/identity/service-accounts).
 
 `ServiceAccount` names three facts beside the older `kind`. `owner` is a person, a
 resource (`{ kind: "resource", ref: { type, id } }`), or the organization. An
