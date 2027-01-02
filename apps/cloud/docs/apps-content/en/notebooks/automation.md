@@ -242,9 +242,11 @@ resubmitting automatically. This operation does not enable the formatted table e
 checks the caller's notebook access and requires an identity tied to a user.
 Pass `page` starting at 1, `sort` (`updated`, `created`, `title`, `attachments`, or
 `editor`), and `direction` (`asc` or `desc`). Optional filters are `q`, `tag`, and
-`favorite` (`yes` or `no`).
+`favorite` (`yes` or `no`). Pass `total=yes` to also count all matching notes;
+leave it out when you load further pages, because counting takes longer.
 
-The response contains `page`, `items`, and `hasMore`. Each item includes the
+The response contains `page`, `items`, and `hasMore`, and `total` when you asked
+for it. Each item includes the
 note's public ID and the caller's favorite status. Keep the same filters and
 sort order when requesting the next page.
 

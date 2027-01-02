@@ -6,8 +6,10 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 import { iconFontFile, iconSheet } from "../../../../../../../../packages/ui/test/icon-font";
+import type { PageListEntry } from "../../../service/page-list";
 import { measureSidebarGutter, SIDEBAR_GUTTER } from "../_components/sidebar/sidebar-gutter.test-fixture";
-import { sampleNotes } from "./notes-list.fixture";
+import { filterNotes, sampleNotes, tagsOf } from "./notes-list.fixture";
+import { notesQuery, parseNotesAddress } from "./query";
 
 // The notes list in a real browser: a tag filter and the search write the address and the list follows it, favorites
 // are a tab, a reader stays in Book, the phone shows the worst case without sideways scrolling, and 1,200 notes keep
@@ -720,29 +722,109 @@ for (const width of [390, 680])
     }
   }, 60_000);
 
-const deleteNote = (tab: Page, noteId: string) =>
+const announce = (tab: Page, event: Record<string, unknown>) =>
   tab.evaluate(
-    (id) =>
+    (event) =>
       window.dispatchEvent(
         new CustomEvent("notebooks.workspace.event", {
           detail: {
             cursor: "1-0",
             cover: (pending: Promise<void>) => pending.catch(() => undefined),
-            event: { type: "note.deleted", v: 1, notebookId: "Lager1", noteId: id },
+            event: { v: 1, notebookId: "Lager1", ...event },
           },
         }),
       ),
-    noteId,
+    event,
+  );
+/** What the server publishes: the deleted note by name, and the notes below it only as a changed tree. */
+const announceDeletion = async (tab: Page, noteId: string, below = false) => {
+  await announce(tab, { type: "note.deleted", noteId });
+  if (below) await announce(tab, { type: "workspace.invalidated", reason: "bulk", scopes: ["tree", "permissions"] });
+};
+const announceRestore = (tab: Page) =>
+  announce(tab, { type: "workspace.invalidated", reason: "bulk", scopes: ["tree", "tags", "references"] });
+
+/** Answers the table's requests from the notes that `current` returns at that moment. */
+const serveNotes = (tab: Page, current: () => PageListEntry[]) =>
+  tab.route("**/api/notebooks/Lager1/note-list?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const page = Number(params.get("page"));
+    const state = parseNotesAddress(notesQuery("de", tagsOf(sampleNotes())), new URLSearchParams(params)).state;
+    const { items, total } = filterNotes(current(), { ...state, sort: { field: "updated", direction: "desc" } }, page, []);
+    return route.fulfill({
+      json: {
+        page,
+        items: items.map(({ shortId, ...note }) => ({ ...note, id: shortId, favorite: false })),
+        hasMore: page * 50 < total,
+        ...(params.get("total") ? { total } : {}),
+      },
+    });
+  });
+const shownCount = (tab: Page, count: string) =>
+  tab.waitForFunction(
+    (count) => document.querySelector('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count')?.textContent === count,
+    count,
   );
 
 test("deleting the last match leaves no empty table: the count and the way out follow", async () => {
   const { context, tab } = await open(wide, PATH + "?q=Tourenplanung&tag=logistik");
   try {
-    await deleteNote(tab, "N00000");
+    await serveNotes(tab, () => sampleNotes().filter((note) => note.shortId !== "N00000"));
+    await announceDeletion(tab, "N00000");
     await tab.getByText("Keine Notiz passt zu diesen Filtern.").waitFor();
-    expect(await tab.locator('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count').textContent()).toBe("0");
+    await shownCount(tab, "0");
     expect(await tab.getByRole("link", { name: "die Filter zurücksetzen" }).getAttribute("href")).toBe(PATH);
     expect(await tab.locator(".nb-tbl").count()).toBe(0);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a deleted note leaves with the notes below it, and all come back to their places when it is restored", async () => {
+  const { context, tab, errors } = await open(wide, PATH);
+  try {
+    const all = sampleNotes();
+    // N00004 and N00007 stand below N00002; only N00002 is named
+    const branch = ["N00002", "N00004", "N00007"];
+    let current = all.filter((note) => !branch.includes(note.shortId));
+    await serveNotes(tab, () => current);
+    const before = await titles(tab);
+    expect(before).toHaveLength(10);
+
+    await announceDeletion(tab, "N00002", true);
+    await shownCount(tab, "7");
+    expect(await titles(tab)).toEqual(current.map((note) => note.title));
+    expect(await tab.locator(".nb-tbl").getAttribute("aria-rowcount")).toBe("8");
+
+    current = all;
+    await announceRestore(tab);
+    await shownCount(tab, "10");
+    expect(await titles(tab)).toEqual(before);
+
+    // the same note can go and come back again
+    current = all.filter((note) => !branch.includes(note.shortId));
+    await announceDeletion(tab, "N00002", true);
+    await shownCount(tab, "7");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a list that cannot be read again after a deletion says so, and Retry reads it", async () => {
+  const { context, tab } = await open(wide, PATH);
+  try {
+    await tab.route("**/api/notebooks/Lager1/note-list?*", (route) => route.fulfill({ status: 503, json: { message: "Busy" } }));
+    await announceDeletion(tab, "N00000");
+    const failed = tab.locator(".nb-notes [data-k2-part=Failed]");
+    await failed.getByText("Die Notizen konnten nicht geladen werden.").waitFor();
+    expect(await titles(tab)).toHaveLength(10);
+    await tab.unroute("**/api/notebooks/Lager1/note-list?*");
+    await serveNotes(tab, () => sampleNotes().slice(1));
+    await failed.locator("button").click();
+    await shownCount(tab, "9");
+    expect(await titles(tab)).not.toContain("Tourenplanung KW 48");
+    expect(await failed.count()).toBe(0);
   } finally {
     await context.close();
   }
@@ -753,12 +835,8 @@ test("a deletion skips no note when the next rows load", async () => {
   try {
     // the server's order after the deletion: every later note stands one place further up
     const left = sampleNotes(1200).filter((note) => note.shortId !== "N00000");
-    await tab.route("**/api/notebooks/Lager1/note-list?*", (route) => {
-      const page = Number(new URL(route.request().url()).searchParams.get("page"));
-      const items = left.slice((page - 1) * 50, page * 50).map(({ shortId, ...note }) => ({ ...note, id: shortId, favorite: false }));
-      return route.fulfill({ json: { page, items, hasMore: page < 24 } });
-    });
-    await deleteNote(tab, "N00000");
+    await serveNotes(tab, () => left);
+    await announceDeletion(tab, "N00000");
     await tab.waitForFunction(() => document.querySelector(".nb-tbl")?.getAttribute("aria-rowcount") === "1200");
     await tab.locator(".k2-pane > .k2-scroll:has(.nb-notes)").evaluate((area) => {
       area.scrollTop = area.scrollHeight;
