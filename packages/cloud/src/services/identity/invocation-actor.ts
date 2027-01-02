@@ -269,7 +269,8 @@ export const resolveInvocationAuthority = async (
     ? sql`EXISTS (SELECT 1 FROM oauth.clients WHERE client_id = ${claims.oauth_client_id})`
     : sql`true`;
   // A pause ends every call under a mandate of an account that acts with all rights of its person, also one that Core
-  // signed before. Otherwise a call from before a lock would count again after the unlock. The same holds for every agent.
+  // signed before. Otherwise a call from before a lock would count again after the unlock. The mandate of a shared agent is
+  // checked as well, but nothing pauses it. Calls end while its account is disabled, and count again after that.
   const mandateCurrent = claims.mandate_id
     ? sql`((sa.account_access <> 'owner' AND sa.managed_for_type IS DISTINCT FROM ${AGENT_RESOURCE_TYPE}) OR EXISTS (
         SELECT 1 FROM auth.mandates WHERE id = ${claims.mandate_id}::uuid AND revision = ${claims.mandate_revision}

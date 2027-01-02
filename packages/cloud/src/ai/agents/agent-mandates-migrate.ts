@@ -1,6 +1,9 @@
 import type { SQL } from "bun";
+import { logger } from "../../services/logging";
 import { replaceTrigger } from "../../services/migration-ddl";
 import { AGENT_MANDATE_WORKLOAD_TYPE, AGENT_RESOURCE_TYPE } from "./contracts";
+
+const log = logger("ai:agents");
 
 /** This row has the type that belongs to agents. */
 const ofType = (mandate: string) => `(${mandate}.owner_app_id = 'core' AND ${mandate}.workload_type = '${AGENT_MANDATE_WORKLOAD_TYPE}')`;
@@ -107,6 +110,11 @@ const otherMandates = `auth.mandates mandate LEFT JOIN auth.service_accounts acc
     AND NOT (${ofAgent("mandate")} AND EXISTS (SELECT 1 FROM ai.agents agent
       WHERE agent.account_id = mandate.subject_service_account_id AND agent.short_id = mandate.workload_id))`;
 
+/** The agents that have no mandate, as the source of a query. */
+const withoutMandate = `ai.agents agent WHERE NOT EXISTS (
+  SELECT 1 FROM auth.mandates mandate WHERE ${ofAgent("mandate")} AND mandate.workload_id = agent.short_id
+    AND mandate.state IN ('active', 'paused') AND mandate.confirmed_at IS NOT NULL)`;
+
 /** Needs the agents and, in the constraint of `auth.mandates`, a mandate without a list for them. */
 export const migrateAgentMandates = async (db: SQL): Promise<void> => {
   await createFunctions(db);
@@ -154,9 +162,10 @@ export const migrateAgentMandates = async (db: SQL): Promise<void> => {
     END $$`)
     .simple();
   // Then the agents from before get what they miss. A second start finds nothing to do.
-  await db.unsafe(`SELECT ai.give_agent_mandates(missing.ids) FROM (
-    SELECT array_agg(agent.id) AS ids FROM ai.agents agent WHERE NOT EXISTS (
-      SELECT 1 FROM auth.mandates mandate WHERE ${ofAgent("mandate")} AND mandate.workload_id = agent.short_id
-        AND mandate.state IN ('active', 'paused') AND mandate.confirmed_at IS NOT NULL)
-  ) missing WHERE missing.ids IS NOT NULL`);
+  await db.unsafe(`SELECT ai.give_agent_mandates(missing.ids)
+    FROM (SELECT array_agg(agent.id) AS ids FROM ${withoutMandate}) missing WHERE missing.ids IS NOT NULL`);
+  // One stored row never stops the start of Core, so what is still missing is only in the log.
+  const [left] = await db<{ agents: number }[]>`SELECT count(*)::int AS agents FROM ${db.unsafe(withoutMandate)}`;
+  if (left?.agents)
+    log.error("Some agents have no mandate after the start, so they cannot act on their own. The next start tries again.", left);
 };
