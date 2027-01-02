@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as cloud from "@k2b/cloud";
 import { sql } from "@k2b/cloud";
 import * as catalogProvider from "@k2b/cloud/capabilities/server";
@@ -14,6 +17,7 @@ import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import { ConflictError, createSync, type Queue, type Sync, type Worker } from "@k2b/sync";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from "jose";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { Runner } from "../../../runner/src/runner";
@@ -80,6 +84,10 @@ import { CODE_SETTINGS, codeSettings } from "./settings";
 import { appendCodeCall, codeBundleHash, codeSourceHash, finishCodeCall, insertCodeRun, listCodeRuns, readCodeRun } from "./store";
 import { simulateCode, testCode } from "./testing";
 import { setCodePaused } from "./versions";
+
+const ssrRoot = mkdtempSync(join(tmpdir(), "code-file-hosting-"));
+registerSsrTestPlugin({ dev: true, rootDir: ssrRoot });
+process.once("exit", () => rmSync(ssrRoot, { recursive: true, force: true }));
 
 const owner = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
@@ -716,7 +724,8 @@ suiteFor(
       reads: [],
       route: { public: false },
     };
-    const url = await offerCodeDownload(ticket, 100);
+    // Long enough for the four redemptions below on any machine; the offer after them sets the short deadline.
+    const url = await offerCodeDownload(ticket, 60_000);
     const token = url.split("/").at(-1)!;
     expect(await takeCodeDownload(token, code.codeId, codeDownloadBinding("other-session", owner))).toBeNull();
     expect(await takeCodeDownload(token, code.codeId, codeDownloadBinding("owner-session", other))).toBeNull();
@@ -724,15 +733,14 @@ suiteFor(
     expect(await takeCodeDownload(token, code.codeId, ticket.binding)).not.toBeNull();
     expect(await takeCodeDownload(token, code.codeId, ticket.binding)).toBeNull();
     const expired = (await offerCodeDownload(ticket, 100)).split("/").at(-1)!;
-    // Wait beyond the explicit ticket TTL for the owner to cancel a never-pulled file.
-    await Bun.sleep(200);
+    // The owner cancels a file nobody pulled once the ticket time is over, and lets the producer go only after the commit.
+    expect(await part.ended).toEqual({ error: "code_download_expired", state: "cancelled" });
     expect(await takeCodeDownload(expired, code.codeId, ticket.binding)).toBeNull();
     const [run] = await sql<
       { state: string; input: unknown; console_output: unknown }[]
     >`SELECT state,input,console_output FROM code.runs WHERE id=${lease.runId}::uuid`;
     expect(run).toMatchObject({ state: "cancelled", input: null });
     expect(run?.console_output).not.toBeNull();
-    expect(await part.ended).toEqual({ error: "code_download_expired", state: "cancelled" });
   });
 
   test("SQL budget of runner job setup and heartbeat", async () => {
@@ -891,14 +899,8 @@ suiteFor(
     }, 15_000);
   for (const mode of ["complete", "limit", "cancel", "unclaimed"] as const)
     test(`file stream: ${mode}, through SDK, Runner and hosting`, async () => {
-      const { mkdtempSync, rmSync } = await import("node:fs");
-      const { tmpdir } = await import("node:os");
-      const { join } = await import("node:path");
       const { Hono } = await import("hono");
       const server = await import("@k2b/cloud/server");
-      const { registerSsrTestPlugin } = await import("../../../../../../packages/ui/test/ssr-test-plugin");
-      const root = mkdtempSync(join(tmpdir(), "code-file-hosting-"));
-      registerSsrTestPlugin({ dev: true, rootDir: root });
       const { createCodeHostingRoutes } = await import("./hosting");
       const sdk = generateCodeSdk([], { mode: "personal" });
       const bundle =
@@ -1039,7 +1041,6 @@ export const count = () => produced;
         await publisher.stop();
         rate.mockRestore();
         registry.mockRestore();
-        rmSync(root, { recursive: true, force: true });
         setSystemTime(slot);
       }
     }, 30000);

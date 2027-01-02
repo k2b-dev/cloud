@@ -27,6 +27,8 @@ export function tokenPricing({ inputPerMillion, outputPerMillion, cacheReadPerMi
 
 export function PriceFields(props: {
   value: Prices;
+  /** What the server would refuse, at its price. */
+  refused?: Partial<Record<keyof Prices, string>>;
   unit: string | null;
   example?: string;
   disabled: boolean;
@@ -46,23 +48,22 @@ export function PriceFields(props: {
       />
     );
   }
+  // each price has a hint at least as long as its error, which then takes the hint's room and moves nothing
   return (
     <>
       <Field.Row>
-        <Field label={t().inPrice} hint={props.example}>
+        <Field label={t().inPrice} hint={[t().priceHint, props.example].filter(Boolean).join(" ")} error={props.refused?.inputPerMillion}>
           {rate("inputPerMillion")}
         </Field>
-        <Field label={t().outPrice}>{rate("outputPerMillion")}</Field>
+        <Field label={t().outPrice} hint={t().priceHint} error={props.refused?.outputPerMillion}>
+          {rate("outputPerMillion")}
+        </Field>
       </Field.Row>
       <Field.Row>
-        <Field
-          label={t().cachedInput}
-          optional={t().optional}
-          hint={(props.value.cacheReadPerMillion ?? 0) > (props.value.inputPerMillion ?? Infinity) ? t().cacheFallback : undefined}
-        >
+        <Field label={t().cachedInput} optional={t().optional} hint={t().cacheFallback} error={props.refused?.cacheReadPerMillion}>
           {rate("cacheReadPerMillion")}
         </Field>
-        <Field label={t().cacheWrite} optional={t().optional}>
+        <Field label={t().cacheWrite} optional={t().optional} hint={t().priceHint} error={props.refused?.cacheWritePerMillion}>
           {rate("cacheWritePerMillion")}
         </Field>
       </Field.Row>

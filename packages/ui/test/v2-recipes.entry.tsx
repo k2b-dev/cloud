@@ -37,6 +37,7 @@ import * as start from "../skills/k2b-ui/recipes/start";
 import * as states from "../skills/k2b-ui/recipes/states";
 import * as table from "../skills/k2b-ui/recipes/table";
 import * as tableExpand from "../skills/k2b-ui/recipes/table-expand";
+import * as tableSigns from "../skills/k2b-ui/recipes/table-signs";
 import * as tableWithoutHead from "../skills/k2b-ui/recipes/table-without-head";
 import * as tileButtons from "../skills/k2b-ui/recipes/tile-buttons";
 import * as touchList from "../skills/k2b-ui/recipes/touch-list";
@@ -88,6 +89,7 @@ const recipes: Record<string, Recipe> = {
   "states.tsx": states,
   "table.tsx": table,
   "table-expand.tsx": tableExpand,
+  "table-signs.tsx": tableSigns,
   "table-without-head.tsx": tableWithoutHead,
   "tile-buttons.tsx": tileButtons,
   "touch-list.tsx": touchList,

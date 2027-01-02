@@ -5,7 +5,7 @@ section: Server
 order: 220
 description: Validate a Hono endpoint, publish its contract, and use its typed browser client.
 tags: [server, hono, validation, clients]
-updated: 2026-12-16
+updated: 2027-01-01
 ---
 
 # Build typed HTTP APIs
@@ -353,6 +353,30 @@ Raw `Response` is correct for:
 
 Avoid a broad raw response branch in an ordinary JSON route. It can widen the
 generated Hono client type.
+
+## Name a download
+
+A header holds only Latin-1, so a file name written into `Content-Disposition`
+by hand fails the response for a dash or an emoji. Write the header with
+`contentDisposition(fileName, disposition)` from `@k2b/cloud/server`:
+
+```ts
+import { contentDisposition } from "@k2b/cloud/server";
+
+return new Response(report, {
+  headers: {
+    "Content-Type": "application/pdf",
+    "Content-Disposition": contentDisposition("Offer – March.pdf", "attachment"),
+  },
+});
+```
+
+`"attachment"` makes the browser save the file, `"inline"` lets it show it. The
+header carries a plain ASCII `filename` for old programs and the exact name in
+`filename*`. In the plain name, characters outside printable ASCII, `"` and `\`
+become `_`. An empty name gives the bare disposition, and the browser takes a
+name from the address. The function does not clean up a name: shorten it or
+remove characters that a file system refuses before the call.
 
 ## Add list and reference behavior
 

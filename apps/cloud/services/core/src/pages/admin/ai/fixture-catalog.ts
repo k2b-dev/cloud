@@ -100,6 +100,7 @@ export const catalogFor = (state: string): AiFixtureCatalog => {
   }
   const cortecs = catalog.providers.find((entry) => entry.id === "cortecs")!;
   if (state === "unreachable") Object.assign(cortecs, { status: "unreachable", statusMessage: "Keine Antwort nach 10 s." });
+  if (state === "headers") Object.assign(cortecs, { requestHeaderNames: ["X-Demo"] });
   if (state === "badkey") Object.assign(cortecs, { status: "key_rejected", statusCode: "401" });
   if (state === "unassigned") catalog.assignments.maximum = null;
   return catalog;
@@ -285,13 +286,14 @@ export const budgetsFixture = (input: AiFixtureInput): AiBudgetsData => {
 /** The catalog API of the fixture; it keeps assignments the page saves until the next reset. */
 export const createCatalogApi = () => {
   let catalog = aiFixtureCatalog();
-  const conflictBody = (current: unknown) =>
+  const conflictBody = (current: unknown, provider?: unknown) =>
     Response.json(
       {
         code: "conflict",
         current,
         changedBy: { id: "22222222-2222-4222-8222-222222222222", name: "Mara Beispiel" },
         changedAt: "2026-10-27T17:42:00.000Z",
+        provider,
       },
       { status: 409 },
     );
@@ -345,12 +347,15 @@ export const createCatalogApi = () => {
       const modelPatch = path.match(/^\/models\/([^/]+)$/);
       if (request.method === "PATCH" && modelPatch) {
         const found = catalog.models.find((entry) => entry.id === modelPatch[1])!;
-        return conflictBody({
-          ...found,
-          revision: found.revision + 1,
-          pricing: { inputPerMillion: 0.18, outputPerMillion: 0.6 },
-          variants: catalog.variants.filter((entry) => entry.modelId === found.id),
-        });
+        return conflictBody(
+          {
+            ...found,
+            revision: found.revision + 1,
+            pricing: { inputPerMillion: 0.18, outputPerMillion: 0.6 },
+            variants: catalog.variants.filter((entry) => entry.modelId === found.id),
+          },
+          catalog.providers.find((entry) => entry.id === found.providerId),
+        );
       }
       const slot = path.match(/^\/assignments\/([^/]+)$/);
       if (request.method === "PUT" && slot)

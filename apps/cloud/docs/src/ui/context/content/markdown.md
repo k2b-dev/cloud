@@ -39,6 +39,7 @@ Pass untrusted Markdown directly:
 Raw HTML and unsafe URL protocols are escaped. If an application already has
 sanitized, trusted HTML, cross the boundary explicitly with
 `trustedHtml={html}`. Never pass user-controlled HTML through that property.
+A text that cannot be read as Markdown is shown as it was written.
 
 Use `renderSafeMarkdown(markdownSource)` only when a non-component boundary
 needs the same escaped HTML output. `MarkdownView` remains the normal UI API.

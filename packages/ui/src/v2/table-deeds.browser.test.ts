@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { browserName, hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { iconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-table-deeds.client";
 import { describeV2Page, measureV2Layout } from "./testing";
@@ -19,8 +20,7 @@ const testCss =
 const shots = process.env.TABLE_DEEDS_SHOTS;
 const dist = resolve(import.meta.dir, "../../dist");
 const fonts = shots
-  ? readFileSync(join(dist, "onest.css"), "utf8").replaceAll("./fonts/", "http://deeds.test/fonts/") +
-    readFileSync(join(dist, "tabler.css"), "utf8").replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "http://deeds.test/$1")
+  ? readFileSync(join(dist, "onest.css"), "utf8").replaceAll("./fonts/", "http://deeds.test/fonts/") + iconSheet("http://deeds.test/")
   : "";
 
 let browser: Browser;

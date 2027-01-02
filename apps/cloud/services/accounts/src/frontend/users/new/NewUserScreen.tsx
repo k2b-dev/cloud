@@ -2,7 +2,7 @@ import type { AccountCategory, AccountCategoryPolicy } from "@k2b/cloud/contract
 import { dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
-import { useLocale } from "@k2b/ui";
+import { segmentedGlide, useLocale } from "@k2b/ui";
 import { Avatar, Bar, Button, Canvas, Check, Chip, Dialog, Facts, Input, Notice, Pane, Prose, Row, Section, Workspace } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
@@ -249,6 +249,7 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                         </span>
                         <div class="nu-field">
                           <fieldset
+                            ref={segmentedGlide}
                             class="nu-seg"
                             role="radiogroup"
                             aria-labelledby="nu-type-label"

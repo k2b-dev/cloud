@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
-import { basename, dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, settled } from "../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 import { FIXTURE_AT } from "../ai/chat/action-question.fixtures";
 
 // The approval in each of its states and places, painted by a real layout engine at desktop and phone width.
@@ -59,7 +59,6 @@ let browser: Browser;
 let harness = new Map<string, ArrayBuffer>();
 let adminHarness = new Map<string, ArrayBuffer>();
 let css = "";
-let icons: { css: string; font: string };
 beforeAll(async () => {
   const [bundle, adminBundle, styles, coreStyles] = await Promise.all([
     buildHarness(),
@@ -72,11 +71,6 @@ beforeAll(async () => {
   css = `${await styles.outputs[0]!.text()}\n${await coreStyles.outputs[0]!.text()}`;
   harness = bundle;
   adminHarness = adminBundle;
-  const iconCss = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));
-  const source = await Bun.file(iconCss).text();
-  const font = source.match(/url\((\.\/[^)"']+\.woff2)[^)]*\)/)?.[1];
-  if (!font) throw new Error("The Tabler preset references no WOFF2 file.");
-  icons = { css: source.replace(font, "/tabler.woff2"), font: resolve(dirname(iconCss), font) };
   browser = await launchBrowser();
 }, 60_000);
 afterAll(async () => {
@@ -117,8 +111,8 @@ const open = async (scene: string, width: number, theme: "light" | "dark" = "lig
     const [, folder, file = ""] = path.split("/");
     const part = folder === "harness" ? harness.get(file) : folder === "admin-harness" ? adminHarness.get(file) : undefined;
     if (part) return route.fulfill({ contentType: file.endsWith(".js") ? "text/javascript" : undefined, body: Buffer.from(part) });
-    if (path === "/tabler.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (path === "/tabler.woff2") return route.fulfill({ path: icons.font });
+    if (path === "/tabler.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (path.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(path) });
     if (path === "/api/approvals/counts") return route.fulfill({ json: { total: 1, apps: { spaces: 1 } } });
     if (path !== "/") return route.fulfill({ status: 404 });
     const script =

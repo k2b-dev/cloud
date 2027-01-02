@@ -7,6 +7,7 @@ import { readDialogCall } from "../feedback/dialog-call";
 import { createFieldMeta, Field, fieldDescribedBy } from "../internal/field";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { DatePickerPanel, preloadDatePickerPanel } from "./DatePicker";
@@ -111,8 +112,9 @@ const placePeriodPopover = (trigger: HTMLElement, popover: HTMLElement): void =>
 };
 
 const popoverIsOpen = (popover: HTMLElement | undefined): boolean => {
+  if (!popover) return false;
   try {
-    return Boolean(popover?.matches(":popover-open"));
+    return popover.matches(POPOVER_OPEN);
   } catch {
     return false;
   }
@@ -319,11 +321,11 @@ export function PeriodPicker(props: PeriodPickerProps): JSX.Element {
   const close = () => {
     // Before hiding, so the popover does not return focus on its own.
     if (popover?.contains(document.activeElement)) returnFocus(trigger, openedByKeyboard);
-    if (popoverIsOpen(popover)) popover?.hidePopover();
+    if (popoverIsOpen(popover)) hidePopover(popover);
     setOpen(false);
   };
   onCleanup(() => {
-    if (popoverIsOpen(popover)) popover?.hidePopover();
+    if (popoverIsOpen(popover)) hidePopover(popover);
   });
 
   const pick = (next: PeriodValue) => {
@@ -377,7 +379,7 @@ export function PeriodPicker(props: PeriodPickerProps): JSX.Element {
     openedByKeyboard = ringOnReturn(trigger);
     if (prefersMenuSheet()) return void openSheet();
     setView(initialView());
-    popover.showPopover();
+    showPopover(popover);
     standAbovePopover(popover);
     setOpen(true);
     queueMicrotask(() => {

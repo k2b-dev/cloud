@@ -4,6 +4,7 @@
  * mounts; a tray in the server's markup of a Workspace outside an island is placed by `attachWorkspaces`. A toast
  * region measures itself when it mounts.
  */
+import { isVisible } from "../internal/visible";
 
 /**
  * The trays a workspace holds and their heights. The workspace owns the room they take (`--k2-stack-tray`, the
@@ -118,7 +119,7 @@ export const liftAboveBars = (region: HTMLElement): (() => void) => {
     watch(bars);
     // the bars that can stand under the toasts: drawn, seen, in sight, and sharing their width
     const under = bars
-      .filter((bar) => bar.checkVisibility?.({ visibilityProperty: true }) !== false)
+      .filter((bar) => isVisible(bar, { visibilityProperty: true }))
       .map((bar) => bar.getBoundingClientRect())
       .filter((box) => box.height > 0 && box.top < view.innerHeight && box.right > toasts.left && box.left < toasts.right);
     if (!wide.matches || !workspace) {

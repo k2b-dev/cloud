@@ -41,7 +41,9 @@ test.each([1, 2])(
         [...document.querySelector(".cm-content")!.children]
           .filter((block) => !block.classList.contains("cm-gap"))
           .map((block) => {
-            const cells = [...block.querySelectorAll<HTMLElement>(".k2b-ste-cell")].map((cell) => cell.dataset.raw);
+            const cells = [...block.querySelectorAll<HTMLElement>(".k2b-ste-cell, .k2b-ste-field")].map(
+              (cell) => cell.dataset.raw ?? cell.textContent,
+            );
             return [block.className, block.textContent, ...cells].join("|");
           }),
       );

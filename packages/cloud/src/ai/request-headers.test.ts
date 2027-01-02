@@ -12,6 +12,15 @@ describe("write-only request headers", () => {
     expect(patchAiRequestHeaders({ "X-Token": "secret" }, {})).toEqual({ "X-Token": "secret" });
   });
 
+  test("exchanges all 32 headers in two requests, and refuses one more", () => {
+    const headers = (prefix: string, value: string | null) =>
+      Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`${prefix}-${i}`, value]));
+    const had = patchAiRequestHeaders({}, headers("X-Old", "demo"));
+    const changed = patchAiRequestHeaders(patchAiRequestHeaders(had, headers("X-Old", null)), headers("X-New", "demo"));
+    expect(Object.keys(changed)).toEqual(Object.keys(headers("X-New", null)));
+    expect(() => patchAiRequestHeaders(changed, { "X-More": "demo" })).toThrow();
+  });
+
   test("rejects reserved names, invalid tokens/values, duplicates and limits without echoing values", () => {
     for (const headers of [
       { "Content-Type": "secret" },

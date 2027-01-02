@@ -24,12 +24,15 @@ export function mountCalendarScroll(container: HTMLElement): () => void {
   }
   // CSSOM measurements are enhancements, not serialized first-render markup.
   // Each calendar has its own rule, including in notebook and app-frame hosts.
-  const sheet = new CSSStyleSheet();
+  // Safari before 16.4 adopts no stylesheet and takes an empty `<style>` instead.
+  const style = "adoptedStyleSheets" in root ? undefined : document.createElement("style");
+  if (style) (root instanceof Document ? root.head : root).append(style);
+  const sheet = style?.sheet ?? new CSSStyleSheet();
   // Under the scope of either sheet, as the calendar rules of chart.css (`:is(.k2b-ui, .k2-ui)`) read these variables.
   sheet.insertRule(`:is(.k2b-ui, .k2-ui) #${CSS.escape(id)} {}`);
   const rule = sheet.cssRules[0];
   if (!(rule instanceof CSSStyleRule)) throw new Error("Missing calendar scroll rule.");
-  root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+  if (!style) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
   // row-reverse starts at the newest end on the server too. Use the native
   // range once mounted: CSS query lengths can differ by subpixel rounding.
   const header = () => {
@@ -50,7 +53,8 @@ export function mountCalendarScroll(container: HTMLElement): () => void {
     observer.disconnect();
     resize.disconnect();
     container.removeEventListener("scroll", header);
-    root.adoptedStyleSheets = root.adoptedStyleSheets.filter((candidate) => candidate !== sheet);
+    if (style) style.remove();
+    else root.adoptedStyleSheets = root.adoptedStyleSheets.filter((candidate) => candidate !== sheet);
     if (!originalId && container.id === id) container.removeAttribute("id");
   };
 }

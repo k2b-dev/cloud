@@ -5,8 +5,10 @@ import type { Browser, Page } from "playwright";
 import postcss from "postcss";
 import { shippedV2Css } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import type { BarRoomScene } from "../../test/v2-bar-room.client";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-floating-bars.client";
+import { bottomBars } from "./selection-pin";
 import { readFloatingBars } from "./testing";
 
 // The floating bars share one look: a small white pill (the surface, a fine edge and the float shadow) with round ends,
@@ -14,14 +16,20 @@ import { readFloatingBars } from "./testing";
 // word and symbol reads; and each bar is concentric, its radius that of the control in its corner plus the room around
 // it. 48 px with 36 px controls, 52 with 44 to touch. A toolbar may choose `k2-floatbar-plain`: the same pill around
 // controls of its own size. Read from computed styles and painted colours.
+// And the page goes on behind each of them to the bottom edge of its column (last test).
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
 
 let browser: Browser;
 let client: string;
+let longClient: string;
 beforeAll(async () => {
-  [client, browser] = await Promise.all([bundleV2Entry("v2-floating-bars.client.tsx", "dom"), launchBrowser()]);
+  [client, longClient, browser] = await Promise.all([
+    bundleV2Entry("v2-floating-bars.client.tsx", "dom"),
+    bundleV2Entry("v2-bar-room.client.tsx", "dom"),
+    launchBrowser(),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
@@ -376,3 +384,108 @@ test("1440: a save bar behind an island wrapper keeps the bar's controls, in the
     await page.close();
   }
 });
+
+// The background goes on behind a floating bar, always (product lead, 2026-12-30): the page reaches the bottom edge of
+// its column, and its rows lie behind and beside the bar, however far it is scrolled. The bars are those `bottomBars`
+// names, which v2-css.test.ts keeps complete: a new one has no scene here and fails until it has one.
+const scenes: Record<string, BarRoomScene["bar"] | { not: string }> = {
+  ".k2-selbar[data-on]": "selection",
+  ".k2-scroll > .k2-unsaved": "unsaved",
+  ".k2-actionbar": "action",
+  ".k2-floatbar": "float",
+  ".k2-scroll > [data-foot-fixed]": { not: "a foot across the whole width of the phone, with a ground of its own" },
+};
+test("every bar at the bottom has a scene that shows the page behind it", () => {
+  expect(Object.keys(scenes)).toEqual(bottomBars.split(", "));
+});
+
+for (const width of [1440, 390])
+  for (const [selector, bar] of Object.entries(scenes))
+    if (typeof bar === "string")
+      // (only a form fills its pane and scrolls by itself, with the bar of unsaved changes)
+      for (const place of ["pane", "split", "canvas", ...(bar === "unsaved" ? (["fill"] as const) : [])] as const)
+        test(`${width}: the page goes on behind the ${bar} bar in a ${place} to the bottom of its column`, async () => {
+          const page = await browser.newPage({ viewport: { width, height: 700 } });
+          page.setDefaultTimeout(3000);
+          const errors = pageErrors(page);
+          try {
+            await page.setContent(
+              `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+            );
+            await page.evaluate(
+              (scene) => {
+                window.__barRoom = scene;
+              },
+              { bar, place } satisfies BarRoomScene,
+            );
+            await page.addScriptTag({ content: longClient });
+            await page.waitForFunction(() => window.__k2Mounted === true);
+            await page.locator(selector).waitFor();
+            // `back`: from the end up again as with a wheel, which moves the innermost part that scrolls
+            for (const theme of ["light", "dark"])
+              for (const at of ["top", "middle", "end", "back"] as const) {
+                await page.evaluate(
+                  ([theme, at]) => {
+                    document.body.dataset.theme = theme;
+                    const all = [document.scrollingElement!, ...document.querySelectorAll("*")];
+                    if (at === "back") {
+                      const last = document.querySelector(".k2-list[aria-label='Einträge']")!;
+                      all.findLast((element) => element.scrollTop > 0 && element.contains(last))?.scrollBy(0, -320);
+                      return;
+                    }
+                    for (const element of all)
+                      element.scrollTop = { top: 0, middle: (element.scrollHeight - element.clientHeight) / 2, end: element.scrollHeight }[
+                        at!
+                      ]!;
+                  },
+                  [theme, at] as const,
+                );
+                await settled(page);
+                const found = await page.evaluate((selector) => {
+                  const floating = document.querySelector<HTMLElement>(selector)!;
+                  const box = floating.getBoundingClientRect();
+                  const list = document.querySelector<HTMLElement>(".k2-list[aria-label='Einträge']")!;
+                  const pane = list.closest(".k2-pane")!.getBoundingClientRect();
+                  const bottom = Math.min(pane.bottom, innerHeight);
+                  // what is painted at a point of the page when the bar is looked through
+                  const behind = (x: number, y: number) =>
+                    list.contains(document.elementsFromPoint(x, y).find((element) => !floating.contains(element)) ?? null);
+                  const under: [number, boolean][] = [];
+                  for (let y = Math.ceil(box.top) - 12; y < bottom - 1; y += 4)
+                    under.push([y, behind(list.getBoundingClientRect().left + 24, y) && behind(box.left + box.width / 2, y)]);
+                  // the column fades nothing out while a bar stands over it
+                  let faded = false;
+                  for (let element = floating.parentElement; element; element = element.parentElement)
+                    faded ||= !["none", ""].includes(getComputedStyle(element).maskImage);
+                  return {
+                    empty: under.filter(([, page]) => !page).map(([y]) => Math.round(bottom - y)),
+                    probes: under.length,
+                    over: bottom - box.bottom,
+                    faded,
+                    above: box.top - list.lastElementChild!.getBoundingClientRect().bottom,
+                  };
+                }, selector);
+                if (at === "end") expect(found.above).toBeGreaterThanOrEqual(0);
+                else
+                  expect({
+                    theme,
+                    at,
+                    empty: found.empty,
+                    probes: found.probes > 12,
+                    floats: found.over >= 12,
+                    faded: found.faded,
+                  }).toEqual({
+                    theme,
+                    at,
+                    empty: [],
+                    probes: true,
+                    // something of the page shows under it
+                    floats: true,
+                    faded: false,
+                  });
+              }
+            expect(errors).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }, 30_000);

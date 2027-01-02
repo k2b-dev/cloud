@@ -899,6 +899,7 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
         return Promise.reject(new Error("The editor must finish synchronizing before changing the table structure"));
       return actionHistory?.redo() ?? Promise.resolve(null);
     },
+    isUndoing: () => actionHistory?.isUndoing() ?? false,
     groupUndo: () => actionHistory?.groupUndo() ?? (() => {}),
     canUndo: () => actionHistory?.canUndo() ?? false,
     canRedo: () => actionHistory?.canRedo() ?? false,

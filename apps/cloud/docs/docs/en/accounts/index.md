@@ -33,10 +33,13 @@ recovery pages. The choice also applies after sign-in and is saved in this brows
 ## My account
 
 Open **Profile settings** from your avatar menu. Use the search button in the
-sidebar to find a setting by name or by topic.
+sidebar to find a setting by name or by topic. While approvals wait for you,
+their number stands beside **Activity** on every page. It follows your own
+decisions at once, and decisions from another tab or device within about a
+minute.
 
-- **Profile** (`/me`) shows your details, groups, and the first two requests
-  awaiting review. Change your picture here. If your account uses FreeIPA,
+- **Profile** (`/me`) shows your picture, your names and details, groups, and
+  the first two requests awaiting review. Change your picture here. If your account uses FreeIPA,
   edits to your name and contact details go to FreeIPA while the connection
   is enabled. You can still change your picture when it is disabled.
 - **Sign-in and devices** (`/me/security`) lists sign-in methods, paired
@@ -45,8 +48,8 @@ sidebar to find a setting by name or by topic.
 - **Notifications** (`/me/notifications`) lets you search by topic, filter
   by app, choose channels and set quiet hours in your time zone.
 - **Activity** (`/me/activity`) opens on pending approvals. Choose **History**
-  to review sign-ins and account changes or notification deliveries.
-  Search covers the current page. Select a row to see details.
+  to review sign-ins and account changes, or **Notifications** to review
+  deliveries. Search covers the current page. Select a row to see details.
 - **API keys** (`/me/security?view=keys`) lets you create and revoke personal
   keys. The creation dialog defaults to 15 minutes. You can choose a
   different lifetime before creating the key. Copy the key when it appears.

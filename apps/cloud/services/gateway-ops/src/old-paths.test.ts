@@ -1,4 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
+import { prepareNoTransformRouterTest } from "../../../../../scripts/fixtures/no-transform";
+
+prepareNoTransformRouterTest();
 
 // The apps table moved to Administration › Apps; its old address keeps working and says where it is now.
 // Admission is replaced only inside a child process, so the package's other suites keep the real middleware.
@@ -14,8 +17,6 @@ if (process.env.GATEWAY_OLD_PATHS_CHILD !== "1") {
   }, 60_000);
 } else {
   const { auth } = await import("@k2b/cloud/server");
-  const { prepareNoTransformRouterTest } = await import("../../../../../scripts/fixtures/no-transform");
-  prepareNoTransformRouterTest();
   spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
   const { router } = await import("./router");
   test("redirect", async () => {

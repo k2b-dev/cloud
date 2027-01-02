@@ -5,7 +5,7 @@ section: Platform services
 order: 585
 description: Ship app-owned Assistant Skills as Markdown files that Cloud installs, updates, and shows only to people who may open the app.
 tags: [ai, assistant, skills, markdown, agents]
-updated: 2026-10-31
+updated: 2027-01-01
 ---
 
 # Ship Assistant Skills
@@ -188,8 +188,11 @@ grace. An older replica taking over republishes its catalog before advertising
 it. Publication clears pending deletion in the same transaction. This removes
 catalog sources only. Installed Skills, administrator changes, and deletion
 markers remain intact. Unavailable apps are excluded from Skill discovery.
+A message that selected a Skill of such an app is tried again, because the app
+can come back; see
+[Failed turns](/en/docs/ai/chat-turns-and-recovery#failed-turns).
 See [upgrade behavior and automatic legacy renewals](/en/docs/operations/scaling-and-shutdown#upgrade-skill-publication)
-when an application upgrades before Core.
+for a Core that does not yet have the retention column.
 
 To rename a Skill, ship it under the new name. The old one becomes unavailable
 and an administrator can delete it.

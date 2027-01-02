@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-12-26
+updated: 2027-01-01
 ---
 
 # API surface
@@ -49,6 +49,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/ui` | Supported, SolidJS | Portable SolidJS components and interactions; [Calendar](/en/ui/content/calendar) exports the pure `planCalendarSnapshot` planner, the pure `calendarReachesBeforeDay` helper, and the lane constants `MONTH_MAX_LANES` and `CALENDAR_TIME_MAX_LANES` for bounded event snapshots |
 | `@k2b/ui/text-editor` | Supported, SolidJS | [Markdown editor with editable table cells](/en/ui/input/text-editor); application-injected collaboration |
 | `@k2b/ui/text-editor/model` | Supported, portable | Pure Markdown table parsing and minimal source edits for the editor and server actions |
+| `@k2b/ui/icon-names` | Provisional, portable | `isIconName`: whether an [icon picker](/en/ui/v2/forms-and-input) offers an icon with this name, for a server that checks it before it stores it |
 | `@k2b/ui/v2/list-query` | Provisional, portable | [Declared filters, sorts, and groups of a v2 list and their URL](/en/docs/frontend/url-state-and-navigation#declare-a-v2-list-query) |
 | `@k2b/editor` | Supported, SolidJS | [Editor, toolbar, bubble menu, and slash menu on shared state](/en/docs/frontend/editor) |
 | `@k2b/editor/styles.css` | Supported, Tailwind CSS | [Widget styles and source class scanning](/en/docs/frontend/editor#compose-markdown-extensions) |
@@ -146,6 +147,10 @@ asks for with `getWidgetRequest(c)` from the same barrel; see
 `loadPendingApprovals(c, query)` loads an approval page during SSR from this
 entry point. Pass it as `initial` to the shared `Approvals` component.
 See [Show approvals in your app](/en/docs/identity/approvals#show-approvals-in-your-app).
+
+`contentDisposition(fileName, "inline" | "attachment")` writes the
+`Content-Disposition` header of a download with any name; see
+[Name a download](/en/docs/server/http#name-a-download).
 
 For a slow handler, `setRequestTimeout`, `REQUEST_IDLE_TIMEOUT_SECONDS`, and
 `REQUEST_IDLE_TIMEOUT_MAX_SECONDS` control the bounded request idle timer;
@@ -475,7 +480,9 @@ Apply the email sanitizer and your email styling before delivery. The Mail
 application uses this rendering mode for previews, signatures, provider draft
 copies, and outgoing messages. Its mailbox CSS may override column alignment. Omitting
 `output` keeps the existing Cloud rendering, including computed table
-formulas; `links: "plain"` alone does not disable formula evaluation.
+formulas; `links: "plain"` alone does not disable formula evaluation. Without
+`output: "email"`, a text that cannot be read as Markdown is shown as it was
+written.
 
 ### Render math in the browser
 
@@ -607,6 +614,8 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/browser/hints` | Supported, browser | `markHintSeen`: remembers a moved-path hint in the browser cookie before dismissal or navigation | [One-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths) |
 | `@k2b/cloud/browser/pwa-drafts` | Preview, browser | `pwaDrafts`: keep plain typed text per account and field across Cloud app restarts; remove it after saving | [Keep drafts](/en/docs/frontend/mobile-app-pages#keep-drafts) |
 | `@k2b/cloud/browser/reload` | Supported, browser | `reloadOnce`: bounded automatic page reload that cannot loop and, under an open modal dialog, offers the reload once the dialog closes; `importOnDemand`: load code when an action needs it and offer a reload when it cannot load; `beginAppAction`: hold automatic Cloud app update reloads during a write the platform does not track, such as an upload with progress | [Realtime UI](/en/docs/frontend/realtime-ui#preserve-reload-behavior), [Islands](/en/docs/frontend/islands-and-hydration#keep-the-first-load-small) |
+| `@k2b/cloud/browser/on-demand` | Provisional, SolidJS | `onDemandView`: load the code of a part or a whole view on demand while the server's drawing stays in place; `ServerDrawing`: that drawing on the server | [Islands](/en/docs/frontend/islands-and-hydration#keep-the-first-load-small) |
+| `@k2b/cloud/browser/view-handover` | Provisional | `takeOverDrawing` and `drawingScript`: hand what a person typed, set, focused, opened, or scrolled in the drawing of a whole view to its code | [Islands](/en/docs/frontend/islands-and-hydration#keep-the-first-load-small) |
 | `@k2b/cloud/browser/resource-links` | Supported, browser | Recognize pasted Cloud URLs with `resolveCloudUrl()` and read the canonical `cloudOrigin()` | [Resource copy and paste](/en/docs/platform/resource-references#recognize-a-pasted-cloud-link) |
 | `@k2b/cloud/browser/resource-clipboard` | Supported, browser | Copy and recognize stable Cloud resource references | [Resource copy and paste](/en/docs/platform/resource-references) |
 | `@k2b/cloud/browser/cloud-id` | Supported, browser | "Copy Cloud ID" entry for a resource's "…" menu | [Resource copy and paste](/en/docs/platform/resource-references#copy-a-cloud-id) |

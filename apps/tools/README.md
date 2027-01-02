@@ -69,7 +69,12 @@ server that delivers files will do.
 - `404.html` is for unknown addresses. Most servers have to be told, such as nginx
   with `error_page 404 /404.html;`. Python's server shows a page of its own.
 - The files in `_ssr/` and `assets/` get a new address when their content changes,
-  so a server may let browsers cache them for a year.
+  so a server may let browsers cache them for a year. One file is an exception:
+  `assets/tabler-icons-complete.woff2` keeps its address in every version. Send it
+  with `Cache-Control: no-cache`, so that a browser checks it on every use.
+  Otherwise a page that stays open while you publish a new version can miss icons.
+  Send an `ETag` or `Last-Modified` too, as most servers do on their own, so that a
+  browser does not download an unchanged file again.
 
 ## Add a tool
 

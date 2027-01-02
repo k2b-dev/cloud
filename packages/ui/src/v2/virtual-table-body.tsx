@@ -27,7 +27,8 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
   /**
    * Makes the item's one `<tr>`, once for its `rowKey`: `item()` is its object now and `index()` its place now, so the
    * row keeps its focus and an open menu while rows come or go before it. The body marks the row it returns with its
-   * place (`data-virtual-index`, `aria-rowindex`); a group's head is an item of its own.
+   * key (`data-virtual-key`, also on the server) and its place (`data-virtual-index`, `aria-rowindex`); a group's head
+   * is an item of its own.
    */
   row: (item: Accessor<T>, index: Accessor<number>) => JSX.Element;
   /**
@@ -55,6 +56,13 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
    * page): the body waits with the place stored under `restoreKey`, and comes back to its offset once they stand.
    */
   loading?: boolean;
+};
+
+/** Writes the key into the row the server drew, which is its markup (`t`) and no element yet. */
+const keyDrawn = (row: JSX.Element, key: string) => {
+  if (typeof row !== "object" || !row || !("t" in row) || typeof row.t !== "string") return;
+  const written = key.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+  row.t = row.t.replace(/^<tr/, () => `<tr data-virtual-key="${written}"`);
 };
 
 /**
@@ -222,7 +230,8 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
             untrack(() => entries().rows[index()]!),
           );
           const node = untrack(() => props.row(item, index));
-          if (!isServer) {
+          if (isServer) keyDrawn(node, key);
+          else {
             if (node instanceof HTMLTableRowElement)
               createRenderEffect(() => {
                 node.dataset.virtualKey = key;

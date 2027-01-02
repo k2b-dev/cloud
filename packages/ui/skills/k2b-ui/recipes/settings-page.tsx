@@ -11,6 +11,7 @@ import {
   Row,
   Section,
   Setting,
+  SettingsCategory,
   Table,
   Text,
   UnsavedBar,
@@ -50,6 +51,8 @@ const kinds = [
   },
 ] as const;
 
+const onOff = (on: boolean) => (on ? "On" : "Off");
+
 // `saved`: nothing changed yet, so there is nothing to save.
 type Props = { saved?: boolean };
 
@@ -65,6 +68,7 @@ export default function SigninSettings(props: Props) {
     direct: false,
   });
   if (!props.saved) draft.set("hours", "8");
+  const hoursError = () => (Number(draft.value().hours) >= 1 ? undefined : "Enter at least 1 hour.");
   const signIn = (row: (typeof kinds)[number]) => (
     <Check
       switch
@@ -157,50 +161,64 @@ export default function SigninSettings(props: Props) {
                 ]}
               />
             </Section>
-            <Section title="Sessions">
+            <SettingsCategory title="Sessions" summary="How long people stay signed in on their devices.">
               <Setting
                 label="Stay signed in"
                 hint="After that, people have to sign in again."
+                default="12 h"
                 was={draft.changed("hours") ? `${draft.stored().hours} h` : undefined}
-                action={{ label: "Reset to default", icon: "arrow-back-up", onClick: () => draft.set("hours", "12") }}
+                error={hoursError()}
+                action={
+                  draft.value().hours === "12"
+                    ? undefined
+                    : { label: "Reset to default", icon: "arrow-back-up", onClick: () => draft.set("hours", "12") }
+                }
               >
-                <Input
-                  type="number"
-                  value={draft.value().hours}
-                  onInput={(value) => draft.set("hours", value)}
-                  end={<Text type="meta">h</Text>}
-                />
+                <Input type="number" value={draft.value().hours} onInput={(value) => draft.set("hours", value)} end="h" />
               </Setting>
-              <Setting label="Shared computers" hint="Sign out when nobody uses the computer.">
-                <Input
-                  type="number"
-                  value={draft.value().idleMinutes}
-                  onInput={(value) => draft.set("idleMinutes", value)}
-                  end={<Text type="meta">min without input</Text>}
-                />
+              <Setting
+                label="Shared computers"
+                hint="Sign out when nobody uses the computer."
+                default="15 min"
+                was={draft.changed("idleMinutes") ? `${draft.stored().idleMinutes} min` : undefined}
+              >
+                <Input type="number" value={draft.value().idleMinutes} onInput={(value) => draft.set("idleMinutes", value)} end="min" />
               </Setting>
-            </Section>
-            <Section title="App approval" count="6 paired devices">
-              <Setting label="New apps ask first" hint="Apps on devices need approval before their first access.">
+            </SettingsCategory>
+            <SettingsCategory
+              title="App approval"
+              summary="How the 6 paired devices and new apps get access."
+              warning={draft.value().ask ? undefined : "New apps get access without asking anyone."}
+              rare={
+                <Setting
+                  label="Address"
+                  hint="Approval requests come from this address."
+                  was={draft.changed("address") ? draft.stored().address : undefined}
+                >
+                  <Input type="url" value={draft.value().address} onInput={(value) => draft.set("address", value)} />
+                </Setting>
+              }
+            >
+              <Setting
+                label="New apps ask first"
+                hint="Apps on devices need approval before their first access."
+                was={draft.changed("ask") ? onOff(draft.stored().ask) : undefined}
+              >
+                <Check switch label={onOff(draft.value().ask)} checked={draft.value().ask} onChange={(on) => draft.set("ask", on)} />
+              </Setting>
+              <Setting
+                label="Admins pair directly"
+                hint="Without confirmation by the person."
+                was={draft.changed("direct") ? onOff(draft.stored().direct) : undefined}
+              >
                 <Check
                   switch
-                  label={draft.value().ask ? "On" : "Off"}
-                  checked={draft.value().ask}
-                  onChange={(on) => draft.set("ask", on)}
-                />
-              </Setting>
-              <Setting label="Address" hint="Approval requests come from this address.">
-                <Input type="url" value={draft.value().address} onInput={(value) => draft.set("address", value)} />
-              </Setting>
-              <Setting label="Admins pair directly" hint="Without confirmation by the person.">
-                <Check
-                  switch
-                  label={draft.value().direct ? "On" : "Off"}
+                  label={onOff(draft.value().direct)}
                   checked={draft.value().direct}
                   onChange={(on) => draft.set("direct", on)}
                 />
               </Setting>
-            </Section>
+            </SettingsCategory>
           </Pane>
           <Pane side label="Status" width={{ min: 280, default: 340 }}>
             <Section title="Sign-in methods">
@@ -270,7 +288,14 @@ export default function SigninSettings(props: Props) {
           </Pane>
         </Pane.Split>
         {/* The example confirms the change locally. In an app, return what the server actually saved. */}
-        <UnsavedBar draft={draft} onSave={(value) => value} />
+        <UnsavedBar
+          draft={draft}
+          onSave={(value) => {
+            const error = hoursError();
+            if (error) throw new Error(error);
+            return value;
+          }}
+        />
       </Pane>
     </Workspace>
   );

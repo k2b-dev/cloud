@@ -268,8 +268,9 @@ const mount = async (
   );
   cleanups.push(dispose);
   delegateEvents(["click", "input", "keydown"]);
+  // A Project's view, and its composer with it, loads by itself.
+  await waitFor(() => dom.root.querySelector("textarea") !== null);
   const input = dom.root.querySelector<HTMLTextAreaElement>("textarea")!;
-  expect(input).not.toBeNull();
   batch(() => {
     input.value = options.content ? `${input.value} /` : "Plan /";
     input.setSelectionRange(input.value.length, input.value.length);

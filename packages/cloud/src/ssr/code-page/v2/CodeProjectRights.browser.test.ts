@@ -7,6 +7,7 @@ import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { inlineIconSheet } from "../../../../../ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import type { User } from "../../../contracts/shared";
 import type { RuntimeContext } from "../../runtime";
@@ -75,7 +76,6 @@ beforeAll(async () => {
   setSystemTime(new Date("2026-11-14T12:00:00.000Z"));
   const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Rights stylesheet failed");
-  const iconPath = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const fontPath = import.meta.resolve("@k2b/ui/fonts/onest.css");
   const inlineFonts = async (path: string) => {
     let css = await Bun.file(new URL(path)).text();
@@ -85,7 +85,7 @@ beforeAll(async () => {
     }
     return css;
   };
-  const stylesheet = `${await styles.outputs[0]!.text()}\n${await inlineFonts(iconPath)}\n${await inlineFonts(fontPath)}`;
+  const stylesheet = `${await styles.outputs[0]!.text()}\n${inlineIconSheet()}\n${await inlineFonts(fontPath)}`;
   const logo = await Bun.file(resolve(import.meta.dir, "../../../../public/logo.svg")).text();
   for (const revoked of [false, true]) {
     const response = await server.request(`/app/mail/Mb4kd2/code?tab=rights${revoked ? "&revoked=1" : ""}`, {
