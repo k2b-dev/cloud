@@ -3762,10 +3762,11 @@ export function Table<T>(incoming: TableProps<T>) {
     );
   });
 
-  // A table that scrolls itself (windowed, or a large table) as a pane's column under a record's head: the head gives
-  // way to its rows as they scroll, on a wide screen down to its line (pane-head-shrink.ts), on the phone all the way
-  // (pane-head-away.ts); loaded only for such a table. It follows the table's scroller as it stands: an empty state
-  // takes its place and gives the head back whole.
+  // A large table (windowed, or `sticky`) in a pane's column under a record's head: where it scrolls its rows itself
+  // (pane-table-share.ts), the head gives way to its rows as they scroll, on a wide screen down to its line
+  // (pane-head-shrink.ts), on the phone all the way (pane-head-away.ts). The head can come later than the table, so only
+  // the table's place decides here; loaded only for such a table. It follows the table's scroller as it stands: an empty
+  // state takes its place and gives the head back whole.
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
   createEffect(() => {
     const place = scroller();
@@ -3794,22 +3795,22 @@ export function Table<T>(incoming: TableProps<T>) {
     if (element.parentElement) observer.observe(element.parentElement);
     onCleanup(() => observer.disconnect());
   });
+  // the kind alone: rows that change must not start the modules anew, which would take the rows' offset with them
+  const large = createMemo(() => (empty() ? undefined : virtualized() ? "virtual" : grid() ? "grid" : undefined));
   createEffect(() => {
     const rows = scroller();
-    if (!rows || empty() || !(virtualized() || grid())) return;
+    if (!rows || !large()) return;
     const column = rows.parentElement;
     const pane = column?.parentElement;
-    // under the search of the list the table scrolls with its column, so the record's head stays as it is
-    if (!column?.matches(".k2-scroll:not([data-filters])") || !pane?.matches(".k2-pane")) return;
-    if (!pane.querySelector(':scope > [data-slot="head"] > .k2-ohead')) return;
-    const stops: (() => void)[] = [];
+    if (!column?.matches(".k2-scroll") || !pane?.matches(".k2-pane")) return;
+    let stop: (() => void) | undefined;
     let gone = false;
-    void Promise.all([import("./pane-head-shrink"), import("./pane-head-away")]).then(([{ watchHeadShrink }, { watchHeadAway }]) => {
-      if (!gone) stops.push(watchHeadShrink(pane, rows), watchHeadAway(pane, rows));
+    void import("./pane-table-share").then(({ watchTableShare }) => {
+      if (!gone) stop = watchTableShare(pane, column, rows, (phone) => (phone ? phoneWindow : windowed));
     });
     onCleanup(() => {
       gone = true;
-      for (const stop of stops) stop();
+      stop?.();
     });
   });
 
