@@ -1646,6 +1646,7 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
   });
   listenInput(view, wrap, field);
 };
+
 /** Formats the selection in the open cell, or everything in the chosen ones, instead of the hidden caret of the text. */
 export const formatActiveCell = (view: EditorView, name: InlineFormat): boolean => {
   const wrap = chosenWrap(view);

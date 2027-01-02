@@ -460,6 +460,11 @@
 .notebook-book-content :is(th, td) a.notebook-book-tag {
   overflow-wrap: break-word;
 }
+/* A formula shows its result like the text of any other cell; the line above the table in the editor has the formula. */
+.k2b-ui :is(.notebook-book-content, .k2b-ste-cell) .md-table-cell.md-formula-ok {
+  color: inherit;
+  cursor: inherit;
+}
 /* A table that stands in the note itself looks as in the editor, in Book, on the public page, in a version and on paper. All
    values are those of the editor's grid (`--k2b-ste-*`, text-editor.css in @k2b/ui). The tables that queries and charts
    draw keep their own look. */

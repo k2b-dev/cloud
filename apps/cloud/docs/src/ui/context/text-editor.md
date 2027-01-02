@@ -172,6 +172,16 @@ named `--k2b-ste-*`. Read them when your application draws the same table
 elsewhere, for example `--k2b-ste-line`, `--k2b-ste-head-ground` and
 `--k2b-ste-pad`.
 
+When the host passes `formulas`, a line of 30 pixels stands above each table that
+a person may change. It shows the address of the selected cell or range and the
+stored text of the cell, and a person can write in it with the keys of the cell.
+Both show the same input. The line never moves the table, and it stays below the
+host's `scrollMargins` at the top while a cell is selected. Its **…** opens the
+menu of the whole table. Without `formulas` there is no line.
+
+After a person deletes a table, a message offers **Undo** until they change
+something else. It calls the host's `undo`, so the text comes back as it was.
+
 **Edit as Markdown** opens only that table's source in its existing space.
 **Show as table** returns to the cell at the source caret after confirmation.
 Invalid or stale drafts remain editable and copyable. A collaborative host must
