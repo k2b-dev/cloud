@@ -159,8 +159,8 @@
 .k2b-ui .k2b-ste-grip:is(:hover, [data-current], [data-open]) { color: var(--k2b-action); }
 .k2b-ui .k2b-ste-grip[data-open] { visibility: visible; }
 /* A grip is a small pill in the middle of the line. Its ground is solid, so neither the line nor the frame shows through. */
-.k2b-ui :is(.k2b-ste-rowMenu, .k2b-ste-columnMenu) .ti { border-radius: 4px; background: var(--k2b-surface); box-shadow: 0 0 0 1px var(--k2b-border-strong); }
-.k2b-ui .k2b-ste-grip:is(:hover, [data-current], [data-open]) .ti { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k2b-action) 50%, var(--k2b-surface)); }
+.k2b-ui :is(.k2b-ste-rowMenu, .k2b-ste-columnMenu) .ti { border-radius: 4px; background: var(--k2b-surface); outline: 1px solid var(--k2b-border-strong); }
+.k2b-ui .k2b-ste-grip:is(:hover, [data-current], [data-open]) .ti { outline-color: color-mix(in srgb, var(--k2b-action) 50%, var(--k2b-surface)); }
 .k2b-ui .k2b-ste-rowMenu { left: -20px; top: calc(50% - 13px); width: 26px; height: 26px; justify-content: flex-end; }
 .k2b-ui .k2b-ste-rowMenu .ti { width: 13px; height: 26px; }
 .k2b-ui .k2b-ste-columnMenu { top: -7px; left: calc(50% - 23px); width: 46px; height: 13px; }
@@ -169,7 +169,6 @@
 .k2b-ui .k2b-ste-columnArrow .ti { font-size: 15px; }
 .k2b-ui .k2b-ste-table th[style*="right"] .k2b-ste-columnArrow { right: auto; left: 4px; }
 .k2b-ui .k2b-ste-grip.k2b-ste-columnArrow:is(:hover, [data-open]) { background: var(--k2b-hover); color: var(--k2b-text); }
-.k2b-ui .k2b-ste-grip.k2b-ste-columnArrow .ti { box-shadow: none; }
 .k2b-ui .k2b-ste-table .k2b-ste-grip:is([data-hovered], [data-current]), .k2b-ui .k2b-ste-table .k2b-ste-columnMenu:is([data-hovered], [data-current], [data-open]) + .k2b-ste-columnArrow { visibility: visible; }
 .k2b-ui .k2b-ste-grip:focus-visible, .k2b-ui .k2b-ste-table-add button:focus-visible, .k2b-ui .k2b-ste-table-source button:focus-visible { outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: calc(-1 * var(--k2b-focus-width)); }
 /* "+ row" and "+ column" show while the pointer is over the table or a cell is chosen. Their place is always there, and the
