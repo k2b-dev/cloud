@@ -2,7 +2,7 @@ import type { AiOpenQuestion } from "@k2b/cloud/ai";
 import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { Skeleton, useLocale } from "@k2b/ui";
 import { For, Show } from "solid-js";
-import { calendarDaysBefore } from "../frontend/chat-sidebar-model";
+import { calendarDaysBefore } from "../frontend/calendar-days";
 import { ConversationStatusMeta } from "../frontend/conversation-status";
 import type { AssistantSidebarChat } from "../sidebar";
 import { pwaMessages } from "./messages";

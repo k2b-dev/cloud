@@ -119,13 +119,13 @@ postgresTest("names who wrote in a notebook in the last 30 days, most changes fi
   expect(await adminWriters({ notebookId: never, timeZone, now })).toEqual([]);
 });
 
-postgresTest("each read of the administration is one statement; an empty page reads nothing", async () => {
+postgresTest("each read of the administration is one statement, and one more names the writers; an empty page reads nothing", async () => {
   const meter = await meterSql();
   try {
     // the views' counts, a page of rows, an open notebook's writers
     expect(await meter.during(() => adminSummary({ search: tag, timeZone, now }))).toHaveLength(1);
     expect(await meter.during(() => adminActivity({ notebookIds: [busy, old, never], timeZone, now }))).toHaveLength(1);
-    expect(await meter.during(() => adminWriters({ notebookId: busy, timeZone, now }))).toHaveLength(1);
+    expect(await meter.during(() => adminWriters({ notebookId: busy, timeZone, now }))).toHaveLength(2);
     expect(await meter.during(() => adminActivity({ notebookIds: [], timeZone, now }))).toEqual([]);
   } finally {
     await meter.close();

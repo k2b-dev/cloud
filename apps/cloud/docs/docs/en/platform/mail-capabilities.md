@@ -221,7 +221,7 @@ Access follows the Mail list. A person with access to the whole mailbox sees
 all its attachments. A person with assigned access sees only the attachments
 of their assigned conversations, and their years, months and senders. A
 person who reads one mailbox never sees the folders of another mailbox.
-Credential scopes and resource-bound service accounts limit the source the
+The access and the credential scopes of a service account limit the source the
 same way as other Mail reads. `attachment.content.read` checks access again
 for each file. It streams the stored attachment with a limit of 100 MiB.
 

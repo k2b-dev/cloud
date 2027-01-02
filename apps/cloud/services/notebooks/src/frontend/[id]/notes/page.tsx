@@ -72,6 +72,7 @@ export default ssr<AuthContext>(async (c) => {
       direction: address.state.sort.direction,
       offset: (address.page - 1) * NOTES_PER_PAGE,
       limit: NOTES_PER_PAGE,
+      locale,
     }),
     paneOnly
       ? null

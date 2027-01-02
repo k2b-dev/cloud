@@ -9,9 +9,12 @@
  * them names anything outside their own body, so the server can send their text as the page's script.
  */
 
-/** The buttons a bar may fold into "…"; the one list for the fold and for `measureV2Layout`. */
+/**
+ * The buttons a bar may fold into "…"; the one list for the fold and for `measureV2Layout`. A menu never folds; a
+ * `Button opensSide` does, also once its drawer has marked it `aria-haspopup`.
+ */
 export const foldable =
-  '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), :is(button, a).k2-chip:not([popover])';
+  '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]:not([data-opens-side]), [popover]), :is(button, a).k2-chip:not([popover])';
 
 /**
  * Where a row's parts stand: its start (one part or several, such as a record's sign, name and kinds) and its end,
@@ -50,7 +53,7 @@ export type BarFound = {
 export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, more: number): BarFound {
   // the buttons that fold (`foldable` above, kept in one text so this body stays its own)
   const plain =
-    '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), :is(button, a).k2-chip:not([popover])';
+    '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]:not([data-opens-side]), [popover]), :is(button, a).k2-chip:not([popover])';
   // The people a head shows (an `Avatar` or its stack that is no button and no link) and a trend at the end (a `Spark`,
   // such as a status row's 30 days): they give way with the buttons, in their place in the end, but have no deed, so
   // the "…" lists nothing for them.
@@ -59,7 +62,7 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
   const yieldsFirst = ".k2-spark";
   // What stands after the "…" that takes the folded buttons without folding itself: a closing ×, the primary, a menu
   // of its own (a symbol such as "Ansicht", or words such as "Filter"). A "…" that offers itself is no such menu.
-  const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]';
+  const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]:not([data-opens-side])';
   // whether a part folds: a button of `plain`, or the menu of an action with further choices
   const folds = (part: Element) => part.matches(plain) || part.hasAttribute("data-k2-submenu");
   // a "…" of the end that takes the folded buttons as its first section
@@ -350,17 +353,25 @@ export function measureTabs(row: HTMLElement): TabsFound | undefined {
   const tabs = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
   const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
   const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
-  const room = row.getBoundingClientRect().width + 0.5;
+  // the browser wraps a tab that is over by its smallest step (1/64 px), so no more than a float's error counts as room
+  const wide = () => row.getBoundingClientRect().width + 0.01;
+  const room = wide();
   // the room of the first `count` tabs with the gaps between them
   const span = (count: number) => widths.slice(0, count).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, count - 1);
   let count = 0;
   while (count < tabs.length && span(count + 1) <= room) count += 1;
   if (count === tabs.length) return all;
-  // the "Mehr" that holds the hidden tabs takes their room itself: where every tab fits in the room it and its gap
-  // take, all of them show and it goes (otherwise it keeps itself, once a bar's end gave the room back)
+  // the "Mehr" that holds the hidden tabs takes their room itself: where every tab fits in the row without it, all of
+  // them show and it goes (otherwise it keeps itself, once a bar's end gave the room back). That room is read with
+  // "Mehr" out of the flow, not counted: beside a title or a button the tabs share a bar's shortage, so their row gets
+  // less than "Mehr" and its gap back. Out of the flow, not hidden, so a "Mehr" with the focus keeps it.
   const more = row.parentElement?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]:not([hidden])");
-  const navGap = Number.parseFloat(getComputedStyle(row.parentElement!).columnGap) || 0;
-  if (more && span(tabs.length) <= room + navGap + more.getBoundingClientRect().width) return all;
+  if (more) {
+    more.style.position = "absolute";
+    const free = wide();
+    more.style.position = "";
+    if (span(tabs.length) <= free) return all;
+  }
   // the open tab that would hide stays, after as many tabs before it as leave it room
   const open = tabs.findIndex((tab) => tab.getAttribute("aria-current") === "page");
   if (open >= count && widths[open] !== undefined && widths[open] <= room) {

@@ -58,7 +58,17 @@ describe(`the question before edits are lost (${browserName})`, () => {
     const { page, errors } = await open(1);
     await button(page, "Close").click();
     await question(page).getByText("“photo-1” is not saved yet.").waitFor();
-    expect(await question(page).locator(".luma-asked img").count()).toBe(1);
+    // The picture comes from its address, so it may arrive after the words. It is the 60 px one in the colour of photo-1.
+    const picture = question(page).locator(".luma-asked img");
+    await picture.waitFor();
+    expect(await picture.count()).toBe(1);
+    const shows = await picture.evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      const context = document.createElement("canvas").getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return [image.naturalWidth, ...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    });
+    expect(shows).toEqual([60, 90, 20, 90]);
     const names = question(page).locator('[data-slot="foot"] button');
     expect(await names.allInnerTexts()).toEqual(["Keep editing", "Discard", "Save"]);
     expect(await answer(page, "Save").evaluate((button) => button === document.activeElement)).toBe(true);

@@ -3,7 +3,7 @@ import { err, fail, ok, type Result } from "@k2b/cloud/server";
 import { crypto } from "@k2b/stdlib";
 import type { z } from "zod";
 import { resolveConversation } from "../conversation-entry";
-import { boundConversation, type ChatContext, type ConversationRow, capPermission, messages, subjectPrincipal } from "./access";
+import { type ChatContext, type ConversationRow, capPermission, messages, subjectPrincipal } from "./access";
 import { type ResourceDiscussionSchema, type SystemChatPageSchema, SystemChatParamSchema, SystemChatQuerySchema } from "./contracts";
 import { conversations, projectConversation } from "./conversations";
 import { discussionRead, providerFor } from "./discussion-read";
@@ -17,15 +17,12 @@ const open = async (input: ChatContext & { resourceType: string; resourceId: str
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
   const ref = { type: parsed.data.resourceType, id: parsed.data.resourceId };
   const resource = (await providerFor(input, ref.type, "container")) ? await readResource(input, ref) : null;
-  const bound = boundConversation(input.actor, input.locale);
-  if (!resource || capPermission(resource.permission, input.actor) === "none" || !bound.ok)
+  if (!resource || capPermission(resource.permission, input.actor) === "none")
     return fail({ code: "NOT_FOUND", status: 404, message: messages(input).notFound });
   const result = await sql.begin(async (db) => {
     await db`SELECT pg_advisory_xact_lock(hashtextextended(${`chat.system:${ref.type}:${ref.id}`}, 0))`;
     const [existing] = await db<{ short_id: string }[]>`SELECT short_id FROM chat.conversations
       WHERE kind = 'system' AND resource_type = ${ref.type} AND resource_id = ${ref.id}`;
-    if (bound.data !== null && existing?.short_id !== bound.data)
-      return fail({ code: "NOT_FOUND", status: 404, message: messages(input).notFound });
     if (existing) return ok(existing.short_id);
     const self = subjectPrincipal(input.accessSubject);
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -75,13 +72,11 @@ const locate = async (input: ChatContext & { ref: { type: string; id: string }; 
     item = true;
   } else return missing();
   const place = item ? await readable(container) : await readResource(input, container);
-  const bound = boundConversation(input.actor, input.locale);
-  if (!place || !bound.ok) return missing();
+  if (!place) return missing();
   const permission = capPermission(place.permission, input.actor);
   if (permission === "none") return missing();
   const [conversation] = await sql<{ id: string; short_id: string }[]>`SELECT id, short_id FROM chat.conversations
     WHERE kind = 'system' AND resource_type = ${container.type} AND resource_id = ${container.id}`;
-  if (bound.data !== null && conversation?.short_id !== bound.data) return missing();
   const [thread] =
     conversation && item
       ? await sql<{ short_id: string }[]>`SELECT short_id FROM chat.threads
@@ -123,8 +118,7 @@ const openFor = async (
 const list = async (input: ChatContext & { query?: unknown }) => {
   const parsed = SystemChatQuerySchema.safeParse(input.query ?? {});
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
-  const bound = boundConversation(input.actor, input.locale);
-  if (!bound.ok || capPermission("read", input.actor) === "none" || !input.caller) return ok({ items: [], cursors: {}, skipped: [] });
+  if (capPermission("read", input.actor) === "none" || !input.caller) return ok({ items: [], cursors: {}, skipped: [] });
   const session = discussionRead(input);
   const providers = await session.catalog().catch(() => null);
   if (!providers) return fail({ code: "PROVIDER_UNAVAILABLE", status: 500, message: messages(input).systemChatsFailed });
@@ -184,9 +178,7 @@ const list = async (input: ChatContext & { query?: unknown }) => {
   for (const { entry, resource } of entries) {
     input.caller.signal?.throwIfAborted();
     const [row] = await sql<ConversationRow[]>`SELECT * FROM chat.conversations
-      WHERE kind = 'system' AND resource_type = ${entry.ref.type} AND resource_id = ${entry.ref.id}
-        AND ${bound.data === null ? sql`true` : sql`short_id = ${bound.data}`}`;
-    if (bound.data !== null && row?.short_id !== bound.data) continue;
+      WHERE kind = 'system' AND resource_type = ${entry.ref.type} AND resource_id = ${entry.ref.id}`;
     const threadBudget = { remaining: Math.floor(SUMMARY_TRAVERSAL_BUDGET / entries.length) };
     try {
       const permission = capPermission(resource.permission, input.actor);

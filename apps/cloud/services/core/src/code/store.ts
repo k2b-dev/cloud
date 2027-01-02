@@ -47,7 +47,7 @@ import {
   withCodeWrite,
 } from "./permissions";
 import { type CodeEffectEvidence, CodeEffectEvidenceSchema } from "./read-model/effects";
-import { createCodeServiceAccount } from "./service-account";
+import { createCodeServiceAccount, managedForCode } from "./service-account";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { requireCodeSourcePermission } from "./source-access";
 import { codeVersionMessages } from "./version-messages";
@@ -129,7 +129,7 @@ export const readCode = async (id: string, context: CodeResourceContext) => {
   // Detail reads refresh presentation separately; permission checks and previews stay read-only.
   if (presentation.title !== null && code.serviceAccountId) {
     await sql`UPDATE auth.service_accounts SET title=${presentation.title} WHERE id=${code.serviceAccountId}::uuid
-          AND kind='code' AND title IS DISTINCT FROM ${presentation.title}`;
+          AND ${managedForCode(code.id)} AND title IS DISTINCT FROM ${presentation.title}`;
   }
   // A detail snapshot may name the person from this exact manual pause. Never put audit reads on admission or live events.
   let pausedBy: { name: string; isYou: boolean } | null = null;

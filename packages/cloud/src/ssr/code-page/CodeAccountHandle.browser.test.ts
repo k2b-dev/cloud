@@ -5,11 +5,11 @@ import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { inlineIconSheet } from "../../../../ui/test/icon-font";
 
 let browser: Browser;
 let harness: string;
 let css: string;
-let icons: string;
 /** Onest, which Cloud ships, so the wrap is measured with the product's widths. */
 let plex: string;
 beforeAll(async () => {
@@ -44,14 +44,6 @@ beforeAll(async () => {
   const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Handle stylesheet build failed");
   css = await styles.outputs[0]!.text();
-  const iconPath = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));
-  const source = await Bun.file(iconPath).text();
-  const font = source.match(/url\((\.\/[^)"']+\.woff2)[^)]*\)/)?.[1];
-  if (!font) throw new Error("Missing Tabler WOFF2 file");
-  icons = source.replace(
-    /url\([^)]+\)/,
-    `url("data:font/woff2;base64,${Buffer.from(await Bun.file(resolve(dirname(iconPath), font)).arrayBuffer()).toString("base64")}")`,
-  );
   const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   const plexSource = await Bun.file(plexPath).text();
   const plexFiles = [...new Set(plexSource.match(/\.\/fonts\/[^)"']+\.woff2/g) ?? [])];
@@ -74,7 +66,7 @@ for (const width of [390, 1200])
     const errors = pageErrors(page);
     try {
       await page.setContent(
-        `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${plex}</style><style>${css}</style><style>${icons}</style></head><body class="k2b-ui"><main id="root" style="padding:96px 16px 24px"></main></body></html>`,
+        `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${plex}</style><style>${css}</style><style>${inlineIconSheet()}</style></head><body class="k2b-ui"><main id="root" style="padding:96px 16px 24px"></main></body></html>`,
       );
       await page.evaluate(() => {
         Object.defineProperty(navigator, "clipboard", {

@@ -1,4 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
+import type { CalloutLook } from "@/lib/callout-looks";
 import type { PageTemplateSummary } from "@/lib/page-templates";
 import type { NoteDeletePermission } from "../../../../lib/note-delete-permission";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
@@ -47,6 +48,8 @@ export type NotebookContext = {
   tags: TagSummary[];
   /** The notebook's own page templates, then the built-in ones. */
   pageTemplates: PageTemplateSummary[];
+  /** How the notebook's boxes look where that differs from the default; absent on a page that shows no note. */
+  calloutLooks?: CalloutLook[];
   /** Workspace event cursor captured before the SSR snapshot was loaded. */
   workspaceCursor: string | null;
   dateConfig: DateContext;

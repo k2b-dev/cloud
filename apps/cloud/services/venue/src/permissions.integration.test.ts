@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/cloud/server";
-import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, initializeTestPlatform, testInfra } from "../../../../../scripts/fixtures/test-infra";
 import type { VenueAccessScope, VenuePermissions } from "./access-control";
@@ -11,7 +10,7 @@ import { OpeningRuleInputSchema, PublicSectionInputSchema, ShiftTemplateInputSch
 import { resolveVenuePermissions, venueRule } from "./permissions";
 import { venueTestPermissions } from "./permissions.test-fixture";
 import { venueService } from "./service";
-import { listVenueApiKeys, loadVenueSettingsContext } from "./service/settings-context";
+import { loadVenueSettingsContext } from "./service/settings-context";
 
 // Only the application itself can end its objects.
 if (testInfra.database) await initializeTestPlatform("venue");
@@ -29,9 +28,7 @@ databaseSuite()("Venue permission entry", () => {
     if (!grant) throw new Error("Missing grant");
     const scope = (): VenueAccessScope => ({
       permissions: venueTestPermissions(person.id),
-      user: null,
       subject: { type: "user" as const, userId: person.id },
-      serviceAccountResourceId: null,
       credentialCeiling: "admin",
     });
     const meter = await meterSql();
@@ -130,7 +127,6 @@ databaseSuite()("Venue permission entry", () => {
         { name: "feedback entries", minimum: "write", run: (p) => venueService.feedback.entries(resource.data, p, {}) },
         { name: "feedback summary", minimum: "write", run: (p) => venueService.feedback.summary(resource.data, p) },
         { name: "settings context", minimum: "read", run: (p) => loadVenueSettingsContext(resource.data, p) },
-        { name: "API key list", minimum: "admin", run: (p) => listVenueApiKeys(id, p) },
       ];
       await sql`UPDATE auth.access SET permission='read' WHERE id=${grant.id}::uuid`;
       const reader = scope().permissions;
@@ -170,25 +166,6 @@ databaseSuite()("Venue permission entry", () => {
         await sql`DELETE FROM venue.venues WHERE id=${other.id}::uuid`;
       }
       await sql`UPDATE auth.access SET permission='admin' WHERE id=${grant.id}::uuid`;
-      const [holder] = await sql<{ id: string }[]>`
-        INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-        VALUES ('Venue key', 'resource_bound', 'venue', 'venue', ${venue.id}) RETURNING id`;
-      try {
-        const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: holder!.id, name: "Import", scopes: ["read"] });
-        if (!key.ok) throw new Error(key.error.message);
-        // a disabled account stops the key, and the list says so
-        for (const [status, state] of [
-          ["active", "active"],
-          ["disabled", "account_disabled"],
-        ] as const) {
-          await sql`UPDATE auth.service_accounts SET status = ${status} WHERE id = ${holder!.id}::uuid`;
-          const manager = scope().permissions;
-          expect((await manager.require(venueRule, venue.id, "admin")).ok).toBe(true);
-          expect(await listVenueApiKeys(id, manager)).toMatchObject({ ok: true, data: [{ name: "Import", state }] });
-        }
-      } finally {
-        await sql`DELETE FROM auth.service_accounts WHERE id = ${holder!.id}::uuid`;
-      }
       const mutationStatements = await meter.during(async () => {
         const entry = await resolveVenuePermissions(shortId, scope(), "admin");
         if (!entry.ok) throw new Error(entry.error.message);
@@ -209,10 +186,6 @@ databaseSuite()("Venue permission entry", () => {
       expect(statements[0]).toStartWith("SELECT v.id, v.slug");
       expect(await resolveVenuePermissions(shortId, scope())).toMatchObject({ ok: false, error: { status: 403 } });
       expect(await resolveVenuePermissions(testShortId(), scope())).toMatchObject({ ok: false, error: { status: 404 } });
-      expect(await resolveVenuePermissions(shortId, { ...scope(), serviceAccountResourceId: person.id })).toMatchObject({
-        ok: false,
-        error: { status: 403 },
-      });
     } finally {
       await meter.close();
       await sql`DELETE FROM auth.access WHERE id=${grant.id}::uuid`;

@@ -41,8 +41,9 @@ import {
   type NoteTableIntent,
 } from "../lib/table-actions";
 import type { NotebookPermissions } from "../permissions";
-import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
+import { buildNotebookVisibleAccessCondition } from "./access";
 import * as activity from "./activity";
+import { historyNames } from "./history-names";
 import { dataPropertiesForContent } from "./note-properties";
 import { reindexNoteRefsSafe } from "./note-refs";
 import { buildTextQuery } from "./search";
@@ -170,19 +171,13 @@ type DbYjsState = {
   content_md: string | null;
 };
 
+type StoredContributor = Pick<NoteVersion["contributors"][number], "kind" | "id">;
 type DbNoteVersion = {
   id: string;
   note_id: string;
   created_by: string | null;
   created_at: Date;
-  contributors:
-    | Array<{
-        kind: "user" | "service_account";
-        id: string;
-        displayName: string;
-        avatarHash: string | null;
-      }>
-    | string;
+  contributors: StoredContributor[] | string;
 };
 
 type DbNotebookTitleTemplate = {
@@ -262,13 +257,24 @@ const parentExistsInNotebook = async (parentId: string, notebookId: string): Pro
 /**
  * Converts one version row into the lightweight note-version DTO for history views.
  */
-const mapToNoteVersion = (row: DbNoteVersion): NoteVersion => ({
-  id: row.id,
-  noteId: row.note_id,
-  createdBy: row.created_by,
-  createdAt: row.created_at.toISOString(),
-  contributors: typeof row.contributors === "string" ? JSON.parse(row.contributors) : row.contributors,
-});
+const mapToNoteVersions = async (rows: readonly DbNoteVersion[], locale: string | undefined): Promise<NoteVersion[]> => {
+  const versions = rows.map((row) => ({
+    row,
+    contributors: typeof row.contributors === "string" ? (JSON.parse(row.contributors) as StoredContributor[]) : row.contributors,
+  }));
+  const names = historyNames(locale);
+  await names.load(versions.flatMap(({ contributors }) => contributors));
+  return versions.map(({ row, contributors }) => ({
+    id: row.id,
+    noteId: row.note_id,
+    createdBy: row.created_by,
+    createdAt: row.created_at.toISOString(),
+    contributors: contributors.map(({ kind, id }) => {
+      const { name, avatarHash } = names.of({ kind, id });
+      return { kind, id, displayName: name, avatarHash };
+    }),
+  }));
+};
 
 /** The installation's zone and language, for callers without a request of their own such as capabilities. */
 export const defaultDateConfig = async (): Promise<DateContext> => {
@@ -897,17 +903,14 @@ export const resolveShortIdsToNotebookShortIds = async (params: {
   shortIds: string[];
   userId: string | null;
   serviceAccountId?: string | null;
-  boundNotebookId?: string | null;
   bypassAccess?: boolean;
 }): Promise<Map<string, { notebookShortId: string; noteShortId: string }>> => {
   if (params.shortIds.length === 0) return new Map();
-  if (!(await mayReadAcrossNotebooks(params))) return new Map();
   const arr = toPgTextArray(params.shortIds);
   const principalMatch = buildNotebookVisibleAccessCondition({
     userId: params.userId,
     serviceAccountId: params.serviceAccountId,
   });
-  const boundNotebookId = params.boundNotebookId ?? null;
   const rows = params.bypassAccess
     ? await sql<{ note_short_id: string; notebook_short_id: string }[]>`
       SELECT n.short_id AS note_short_id, nb.short_id AS notebook_short_id
@@ -926,7 +929,6 @@ export const resolveShortIdsToNotebookShortIds = async (params: {
           JOIN auth.access a ON a.id = na.access_id
           WHERE na.notebook_id = n.notebook_id
             AND ${principalMatch}
-            AND (${boundNotebookId}::text IS NULL OR n.notebook_id::text = ${boundNotebookId})
         )
     `;
   const map = new Map<string, { notebookShortId: string; noteShortId: string }>();
@@ -2126,6 +2128,8 @@ export const listSnapshotCursors = async (params: {
 export const listVersions = async (params: {
   noteId: string;
   pagination: PaginationParams;
+  /** The language of the reader, for the names of those who wrote. */
+  locale?: string;
 }): Promise<{ versions: NoteVersion[]; total: number }> => {
   const { noteId, pagination } = params;
   const { offset, perPage } = pagination;
@@ -2146,23 +2150,13 @@ export const listVersions = async (params: {
         jsonb_agg(
           jsonb_build_object(
             'kind', contributor.actor_kind,
-            'id', contributor.actor_id,
-            'displayName', COALESCE(
-              NULLIF(actor_user.display_name, ''),
-              actor_user.uid,
-              actor_service.name,
-              CASE contributor.actor_kind WHEN 'user' THEN 'Former user' ELSE 'Former service account' END
-            ),
-            'avatarHash', actor_user.avatar_hash
+            'id', contributor.actor_id
           ) ORDER BY contributor.actor_kind, contributor.actor_id
         ) FILTER (WHERE contributor.actor_id IS NOT NULL),
         '[]'::jsonb
       ) AS contributors
     FROM notebooks.note_versions version
     LEFT JOIN notebooks.note_version_contributors contributor ON contributor.version_id = version.id
-    LEFT JOIN auth.users actor_user ON contributor.actor_kind = 'user' AND actor_user.id = contributor.actor_id
-    LEFT JOIN auth.service_accounts actor_service
-      ON contributor.actor_kind = 'service_account' AND actor_service.id = contributor.actor_id
     WHERE version.note_id = ${noteId}::uuid
     GROUP BY version.id
     ORDER BY version.created_at DESC, version.id DESC
@@ -2170,7 +2164,7 @@ export const listVersions = async (params: {
   `;
 
   return {
-    versions: rows.map(mapToNoteVersion),
+    versions: await mapToNoteVersions(rows, params.locale),
     total: countRow?.count ?? 0,
   };
 };
@@ -2199,6 +2193,7 @@ export const restoreFromSnapshot = async (params: {
   noteId: string;
   yjsSnapshot: string; // base64
   createdBy: string | null;
+  actor?: activity.NotebookActivityIdentity;
   signal?: AbortSignal;
 }): Promise<MutationResult<Note>> => {
   const { noteId, yjsSnapshot, createdBy } = params;
@@ -2340,7 +2335,7 @@ export const restoreFromSnapshot = async (params: {
         notebookId: existing.notebookId,
         noteId,
         noteVersionId: version.id,
-        actor: createdBy ? { kind: "user", id: createdBy } : { kind: "system", id: null },
+        actor: params.actor ?? (createdBy ? { kind: "user", id: createdBy } : { kind: "system", id: null }),
         action: "note.restored",
       },
       tx,
@@ -2568,6 +2563,7 @@ export const copyToNotebook = async (params: {
   targetNotebookId: string;
   targetParentId?: string | null;
   creatorId: string | null;
+  actor?: activity.NotebookActivityIdentity;
 }): Promise<MutationResult<Note>> => {
   const { noteId, targetNotebookId, targetParentId, creatorId } = params;
 
@@ -2597,5 +2593,6 @@ export const copyToNotebook = async (params: {
       contentMd: contentMd ?? undefined,
     },
     creatorId,
+    actor: params.actor,
   });
 };

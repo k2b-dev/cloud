@@ -26,8 +26,7 @@ const SETTING: Record<Exclude<Key, "logs">, string> = {
  * The health check and the retention of operational data: one draft, saved once from the head. Changed values are
  * written one after another; after a partial failure the stored state is what reached the server. A check value the
  * server refuses keeps its reason at its field. An unreadable stored value is replaced only after the person confirms
- * it, also when the server reports it only on save. The settings screen draws the fields (a port of the approved
- * mockup, inside its Canvas).
+ * it, also when the server reports it only on save. The settings screen draws the fields.
  */
 export const useGeneralForm = (props: { values: GeneralValues; unreadable: Partial<Record<Key, boolean>> }) => {
   const locale = useLocale();

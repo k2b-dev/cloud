@@ -34,8 +34,9 @@ const app = defineApp({
   appRoot,
 });
 const ui = resolve(appRoot, "../../../ui/dist");
+// The icon stylesheet holds the empty places of icons that are still loading as a `data:` font.
 const policy =
-  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'";
 type Environment = {
   Variables: {
     runtime: RuntimeContext;

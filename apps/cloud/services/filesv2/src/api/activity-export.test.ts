@@ -64,7 +64,9 @@ test("route delivers a CSV attachment only after audit commit, prevents caching,
   expect(response.status).toBe(200);
   expect(f.audits).toBe(1);
   expect(response.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
-  expect(response.headers.get("Content-Disposition")).toBe('attachment; filename="files-activity.csv"');
+  expect(response.headers.get("Content-Disposition")).toBe(
+    "attachment; filename=\"files-activity.csv\"; filename*=UTF-8''files-activity.csv",
+  );
   expect(response.headers.get("Cache-Control")).toBe("no-store, no-transform");
   expect((await response.text()).split("\r\n")).toHaveLength(2);
   expect(f.close).toBe(1);

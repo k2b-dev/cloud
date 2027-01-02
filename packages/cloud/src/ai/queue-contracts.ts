@@ -10,6 +10,14 @@ export const AI_MESSAGE_QUEUE_LIMIT = 20;
 /** The message holds a file of a former Project. It keeps its text, and Cloud starts it only after the person edited it. */
 export const AI_QUEUE_PROJECT_FILE_GONE = "project_file_gone";
 
+/**
+ * Why a message was not sent when its turn came: the person may not use Cloud now, or the account or the API key of the
+ * program that sent it has ended. The message keeps its text and its files. Sending it again as the same sender helps only
+ * if this changed, for example when the account was unlocked. So the chat offers the person to take the message back into
+ * the field and send it with their own sign-in, or to remove it.
+ */
+export type AiSenderRefusal = "sender_blocked" | "sender_account_ended" | "sender_key_ended";
+
 /** Server-authored display metadata. href is projected for the current viewer. */
 // Schema construction has no effects; browser consumers that only need types or the queue limit can omit it.
 export const AiMessageOriginSchema = /* @__PURE__ */ (() =>
@@ -46,7 +54,7 @@ export const AiQueuedMessageSchema = /* @__PURE__ */ (() =>
     state: z.enum(["pending", "sending", "failed"]),
     createdAt: z.iso.datetime(),
     authorIsViewer: z.boolean(),
-    /** Why Cloud could not start or send the entry, as a stable code (e.g. `dispatch_failed` or `project_file_gone`); null while nothing failed. */
+    /** Why Cloud could not start or send the entry, as a stable code (e.g. `dispatch_failed`, `project_file_gone` or an `AiSenderRefusal`); null while nothing failed. */
     error: z.string().nullable(),
     /** Cloud could not start the entry and tries again by itself; `state` then still reads `failed`. */
     retrying: z.boolean(),

@@ -1,11 +1,12 @@
-import type { AuthContext } from "@k2b/cloud/server";
+import { type AuthContext, auth } from "@k2b/cloud/server";
 import type { Context } from "hono";
-import { canReadMetrics, getMetricsSnapshot } from "./service";
+import { canReadMetrics } from "./accounts";
+import { getMetricsSnapshot } from "./service";
 
 export const metricsEndpoint = async (c: Context<AuthContext>): Promise<Response> => {
-  const actor = c.get("actor") as AuthContext["Variables"]["actor"] | undefined;
-  if (!actor) return c.text("Authentication required\n", 401);
-  if (!canReadMetrics(actor)) return c.text("Insufficient permissions\n", 403);
+  // This route also answers when nobody is signed in, and only a signed-in request has an authority.
+  if (!c.get("actor")) return c.text("Authentication required\n", 401);
+  if (!canReadMetrics(auth.getAuthority(c))) return c.text("Insufficient permissions\n", 403);
 
   const snapshot = await getMetricsSnapshot();
   c.header("Content-Type", "text/plain; version=0.0.4; charset=utf-8");

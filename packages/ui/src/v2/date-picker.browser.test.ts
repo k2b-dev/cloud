@@ -898,6 +898,24 @@ test("DateInput: the calendar opens below the field without moving it, on the ch
   );
 });
 
+test("DateInput: a field that becomes disabled closes its open calendar and takes no day", async () => {
+  await withPage(
+    () => dates,
+    "/dates",
+    async (page) => {
+      await page.getByRole("button", { name: "Kalender öffnen" }).click();
+      await page.waitForFunction(() => document.activeElement?.getAttribute("data-value") === "2026-12-15");
+      await page.evaluate(() => window.__lockDate?.());
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Enter");
+      await page.locator(".k2-dpop").waitFor({ state: "detached" });
+      expect(await page.evaluate(() => window.__dates)).toBeUndefined();
+      expect(await page.getByTestId("date").textContent()).toBe("2026-12-15");
+      expect(await page.getByRole("textbox", { name: "Lieferdatum" }).inputValue()).toBe("15.12.2026");
+    },
+  );
+});
+
 // ── FilterBar: a time range of one's own ───────────────────────────────────────────────────────────────────────────
 
 const editTimeRange = async (page: Page) => {

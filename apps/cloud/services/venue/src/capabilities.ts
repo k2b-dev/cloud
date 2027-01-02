@@ -42,7 +42,9 @@ import type { ShiftAssignment, Venue } from "./contracts";
 import { venueMessages } from "./messages";
 import { resolveVenuePermissions, venueRule } from "./permissions";
 import { type UpcomingSlotSummary, venueService } from "./service";
+import { listVenueManagers } from "./service/manager-recipients";
 import { resolvePersonalAssignment } from "./service/public-resources";
+import { venueServiceAccounts } from "./service/service-accounts";
 import { notifyShiftCancelled } from "./shift-notices";
 import { TODAY_SHIFTS_LIMIT, todayHours, venueTodayAnswer } from "./today-view";
 
@@ -113,12 +115,11 @@ const requireVenue = async (
   if (!resolved.ok) return resolved;
   const venue = await venueService.venues.read(resolved.data, {
     summary: true,
-    allowPublic: allowPublic && !scope.serviceAccountResourceId,
+    allowPublic,
   });
   if (!venue.ok) return typeof venueId === "string" && venue.error.status === 403 ? fail(err.notFound("Venue")) : venue;
   const allowed =
-    (await resolved.data.permissions.require(venueRule, resolved.data.id, permission)).ok ||
-    (allowPublic && venue.data.publicEnabled && !scope.serviceAccountResourceId);
+    (await resolved.data.permissions.require(venueRule, resolved.data.id, permission)).ok || (allowPublic && venue.data.publicEnabled);
   if (!allowed) return fail(err.notFound("Venue"));
   const publicId = typeof venueId === "string" ? venueId : (await venueService.publicResources.projectVenues([venue.data]))[0]!.id;
   return ok({ ...venue.data, publicId, permissions: resolved.data.permissions });
@@ -130,9 +131,7 @@ const runVenueSearch = async (input: UniversalSearchInput, context: CapabilityEx
   if (!scope.ok) return ok({ data: [] });
   const [accessible, publicVenues] = await Promise.all([
     venueService.venues.discover(scope.data, { query: input.query, limit: input.limit }),
-    scope.data.serviceAccountResourceId
-      ? Promise.resolve([])
-      : venueService.venues.discoverPublic({ query: input.query, limit: input.limit }),
+    venueService.venues.discoverPublic({ query: input.query, limit: input.limit }),
   ]);
   const projectedPublic = await venueService.publicResources.projectVenues(publicVenues);
   const projectedAccessible = await venueService.publicResources.projectVenues(accessible);
@@ -370,8 +369,7 @@ const runAssignmentMine = async (input: z.infer<typeof AssignmentMineInputSchema
   if (!context.user) return fail(err.forbidden("Venue assignments require a user-backed actor"));
   const scope = scopeFor(context);
   if (!scope.ok) return scope;
-  const selectedId = input.venueId ?? (scope.data.serviceAccountResourceId ? { id: scope.data.serviceAccountResourceId } : null);
-  const selectedVenue = selectedId ? await requireVenue(selectedId, scope.data, "read") : null;
+  const selectedVenue = input.venueId ? await requireVenue(input.venueId, scope.data, "read") : null;
   if (selectedVenue && !selectedVenue.ok) return selectedVenue;
   const venueId = selectedVenue?.data.id;
   const publicVenueId = selectedVenue?.data.publicId;
@@ -578,6 +576,7 @@ export const venueCapabilities = defineCapabilities({
       icon: "ti ti-building-carousel",
       reader: "venue.read",
       access: { managers: listVenueManagers },
+      serviceAccounts: venueServiceAccounts,
       pages: ["/app/venue/:id", "/app/venue/public/:id", "/app/venue/:id/:view"],
     },
     assignment: {
@@ -796,5 +795,3 @@ export const venueCapabilities = defineCapabilities({
     },
   },
 });
-
-import { listVenueManagers } from "./service/manager-recipients";

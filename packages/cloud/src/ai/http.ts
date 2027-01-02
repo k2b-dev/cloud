@@ -258,6 +258,8 @@ export type AiMessageRetryMode = z.infer<typeof AiMessageRetryModeSchema>;
 export const AiMessageRetryInputSchema = z
   .object({
     mode: AiMessageRetryModeSchema.default("retry"),
+    // The newest message that the person saw. If the chat has gone on since, Cloud deletes nothing and refuses the retry.
+    newestMessageId: z.string().min(1).max(120).optional(),
     content: z
       .array(AiUserContentPartSchema)
       .min(1)

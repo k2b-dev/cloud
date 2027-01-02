@@ -163,7 +163,9 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
         ? feedback()!.message
         : state.canEdit() && lastManager()
           ? t().lastManager({ level: manage() })
-          : kindLine(entry(), allowed());
+          : entry().atRest
+            ? t().atRest
+            : kindLine(entry(), allowed());
     // Track the button itself: a DOM wrapper would interrupt the row-end spacing rules.
     const Remove = () => {
       const button = children(() => (
@@ -276,7 +278,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
           if (next) state.setDraftLevel(state.allowed(next.principal, next.display)[0]?.key ?? "read");
         }}
         target={props.target}
-        existing={state.entries.map((entry) => entry.principal)}
+        existing={state.entries.filter((entry) => !entry.atRest).map((entry) => entry.principal)}
         allowPublic={state.allowPublic()}
         allowAuthenticated={state.allowAuthenticated()}
         allowServiceAccounts={props.allowServiceAccounts}

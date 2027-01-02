@@ -16,6 +16,7 @@ export type AiCatalogFixtureState =
   | "unreachable"
   | "badkey"
   | "modeldraft"
+  | "modelpaused"
   | "detailfail"
   | "detailempty"
   | "listempty"
@@ -100,6 +101,7 @@ export const catalogFor = (state: string): AiFixtureCatalog => {
   }
   const cortecs = catalog.providers.find((entry) => entry.id === "cortecs")!;
   if (state === "unreachable") Object.assign(cortecs, { status: "unreachable", statusMessage: "Keine Antwort nach 10 s." });
+  if (state === "headers") Object.assign(cortecs, { requestHeaderNames: ["X-Demo"] });
   if (state === "badkey") Object.assign(cortecs, { status: "key_rejected", statusCode: "401" });
   if (state === "unassigned") catalog.assignments.maximum = null;
   return catalog;
@@ -155,6 +157,15 @@ export const classesFixture = (input: AiFixtureInput): AiClassesData => {
   };
 };
 
+const pausedGrant = {
+  id: "55555555-5555-4555-8555-555555555555",
+  principal: { type: "service_account" as const, serviceAccountId: "66666666-6666-4666-8666-666666666666" },
+  displayName: "Nachtlauf",
+  permission: "read" as const,
+  createdAt: "2026-10-02T09:00:00.000Z",
+  atRest: true as const,
+};
+
 export const providersFixture = (input: AiFixtureInput): AiProvidersData => {
   const catalog = catalogFor(input.state);
   const { overview, index } = indexOf(catalog);
@@ -171,13 +182,14 @@ export const providersFixture = (input: AiFixtureInput): AiProvidersData => {
             {
               id: "44444444-4444-4444-8444-444444444444",
               principal:
-                input.state === "modeldraft"
+                input.state === "modeldraft" || input.state === "modelpaused"
                   ? { type: "user" as const, userId: "33333333-3333-4333-8333-333333333333" }
                   : { type: "authenticated" as const },
-              displayName: input.state === "modeldraft" ? "Jona Beispiel" : undefined,
+              displayName: input.state === "modeldraft" || input.state === "modelpaused" ? "Jona Beispiel" : undefined,
               permission: "read" as const,
               createdAt: "2026-10-02T09:00:00.000Z",
             },
+            ...(input.state === "modelpaused" ? [pausedGrant] : []),
           ],
           revision: 1,
         },
@@ -285,13 +297,14 @@ export const budgetsFixture = (input: AiFixtureInput): AiBudgetsData => {
 /** The catalog API of the fixture; it keeps assignments the page saves until the next reset. */
 export const createCatalogApi = () => {
   let catalog = aiFixtureCatalog();
-  const conflictBody = (current: unknown) =>
+  const conflictBody = (current: unknown, provider?: unknown) =>
     Response.json(
       {
         code: "conflict",
         current,
         changedBy: { id: "22222222-2222-4222-8222-222222222222", name: "Mara Beispiel" },
         changedAt: "2026-10-27T17:42:00.000Z",
+        provider,
       },
       { status: 409 },
     );
@@ -345,12 +358,15 @@ export const createCatalogApi = () => {
       const modelPatch = path.match(/^\/models\/([^/]+)$/);
       if (request.method === "PATCH" && modelPatch) {
         const found = catalog.models.find((entry) => entry.id === modelPatch[1])!;
-        return conflictBody({
-          ...found,
-          revision: found.revision + 1,
-          pricing: { inputPerMillion: 0.18, outputPerMillion: 0.6 },
-          variants: catalog.variants.filter((entry) => entry.modelId === found.id),
-        });
+        return conflictBody(
+          {
+            ...found,
+            revision: found.revision + 1,
+            pricing: { inputPerMillion: 0.18, outputPerMillion: 0.6 },
+            variants: catalog.variants.filter((entry) => entry.modelId === found.id),
+          },
+          catalog.providers.find((entry) => entry.id === found.providerId),
+        );
       }
       const slot = path.match(/^\/assignments\/([^/]+)$/);
       if (request.method === "PUT" && slot)

@@ -3,13 +3,11 @@ import type { DateContext } from "@k2b/stdlib";
 import { Button, Pane, usePhone } from "@k2b/ui/v2";
 import { createSignal, onMount, Show } from "solid-js";
 import AccountWorkspace, { useAccountMessages } from "./AccountWorkspace";
-import type { AccountUserView } from "./account-view";
 import NotificationPreferencesSections, { type NotificationAppMeta } from "./NotificationPreferencesSections";
 import { useNotificationMessages } from "./notification-messages";
 import QuietTimeSection from "./QuietTimeSection";
 
 export default function NotificationsScreen(props: {
-  user: AccountUserView;
   preferences: UserNotificationPreferencesResponse;
   apps: NotificationAppMeta[];
   path: string;
@@ -24,7 +22,6 @@ export default function NotificationsScreen(props: {
   onMount(() => setMounted(true));
   return (
     <AccountWorkspace
-      user={props.user}
       place="notifications"
       actions={
         <Show when={mounted() && phone()}>

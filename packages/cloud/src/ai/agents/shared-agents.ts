@@ -40,7 +40,7 @@ export const createSharedAgent = async (
       options.createShortId,
     );
     if (!agent) return fail(err.internal("Failed to create the agent"));
-    await addAgentGrant(tx, agent.id, { principal: { type: "user", userId: params.userId }, permission: "admin" });
+    await addAgentGrant(tx, agent.id, { principal: { type: "user", userId: params.userId }, permission: "admin" }, null);
     return ok({ ...agent });
   });
 
@@ -76,7 +76,7 @@ export const deleteSharedAgent = async (params: { shortId: string }, caller: Age
     await tx`SELECT auth.lock_chats_before_end(NULL, ${agent.id}::uuid)`;
     await tx`SELECT ai.delete_chats_of_ending_agent(${agent.id}::uuid)`;
     // Now under the locks that keep the answer true. A refusal brings the chats back.
-    await lockManagedAgent(tx, caller, params.shortId, { endsServiceAccount: true });
+    await lockManagedAgent(tx, caller, params.shortId, { deletesAccount: true });
     await tx`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM ai.agent_access WHERE agent_id = ${agent.id}::uuid)`;
     // The agent holds its account, so it goes first. The database deletes the account with it.
     await tx`DELETE FROM ai.agents WHERE id = ${agent.id}::uuid`;

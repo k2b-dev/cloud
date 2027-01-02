@@ -214,6 +214,11 @@
   align-items: center;
   padding-bottom: 0;
 }
+/* the words stand on the middle of the bar here, and so does the ring around them */
+.ui-preview__tabs .k2-tab:focus-visible::after {
+  top: calc(50% - 12px);
+  bottom: auto;
+}
 .ui-preview__tabs .k2-tab > .k2-icon {
   align-self: center;
   margin-bottom: 0;

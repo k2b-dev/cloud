@@ -1,6 +1,7 @@
 import { Link } from "@k2b/ssr/nav";
 import { createEffect, createMemo, For, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
 import { isServer } from "solid-js/web";
+import { segmentedGlide } from "../internal/segmented-glide";
 import { bindLongPress, dressDragCopies, useBoardOrder, useSizeChoice } from "./behavior/board";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useBoardMessages } from "./board-messages";
@@ -329,7 +330,7 @@ const SizeChoice = (incoming: {
     },
   }));
   return (
-    <choice.Root class="k2-seg k2-board-sizes" data-compact="" aria-label={props.label}>
+    <choice.Root ref={segmentedGlide} class="k2-seg k2-board-sizes" data-compact="" aria-label={props.label}>
       <For each={props.offered}>
         {(size) => (
           <choice.Item value={size} class="k2-seg-item" aria-label={t()[size]} data-k2-tip={tipText()}>

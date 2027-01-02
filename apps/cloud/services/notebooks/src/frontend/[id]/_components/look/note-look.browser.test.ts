@@ -200,13 +200,13 @@ test("the sign picker works by keyboard: search, arrows, Enter; Escape closes an
     await dialog.waitFor();
     await shoot(page, "build-symbol-picker-1440");
     await dialog.getByText("Zeichen", { exact: true }).click();
-    const search = dialog.getByRole("combobox");
+    const search = dialog.getByRole("searchbox", { name: "Suchen" });
     await search.waitFor();
-    await search.focus();
+    // the search has the focus by itself, as in the emoji picker beside it
+    expect(await search.evaluate((element) => element === document.activeElement)).toBe(true);
+    await shoot(page, "build-sign-picker-1440");
     await page.keyboard.type("truck load");
-    await page.keyboard.press("ArrowRight");
-    const active = await search.getAttribute("aria-activedescendant");
-    expect(await page.locator(`[id="${active}"]`).getAttribute("data-name")).toBe("truck-loading");
+    await dialog.getByRole("gridcell", { name: "Truck loading" }).waitFor();
     const answered = page.waitForResponse("**/appearance");
     await page.keyboard.press("Enter");
     await dialog.waitFor({ state: "detached" });
@@ -219,6 +219,51 @@ test("the sign picker works by keyboard: search, arrows, Enter; Escape closes an
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Symbol ändern");
+    // another sign in place of the first shows at once
+    await page.keyboard.press("Enter");
+    await search.waitFor();
+    await page.keyboard.type("lager");
+    await page.keyboard.press("Enter");
+    await dialog.waitFor({ state: "detached" });
+    // without the icon font of a page the sign has no width
+    await page.locator(".nb-pageicon .ti-building-warehouse").waitFor({ state: "attached" });
+  } finally {
+    await close();
+  }
+});
+
+for (const tab of ["Emoji", "Zeichen"])
+  test(`${tab}: the first Escape clears the word, the second one closes the panel`, async () => {
+    const { page, sent, close } = await open({ icon: "ti:truck", cover: null });
+    try {
+      await page.getByRole("button", { name: "Symbol ändern" }).click();
+      const dialog = page.getByRole("dialog", { name: "Symbol wählen" });
+      await dialog.getByText(tab, { exact: true }).first().click();
+      const search = dialog.locator('input[type="search"], input[role="combobox"]').filter({ visible: true });
+      await search.fill("paket");
+      await settled(page);
+      await page.keyboard.press("Escape");
+      expect(await search.inputValue()).toBe("");
+      expect(await search.evaluate((element) => element === document.activeElement)).toBe(true);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      expect(sent).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+test("a double click on all signs and a held Enter leave the symbol of the note as it is", async () => {
+  const { page, sent, close } = await open({ icon: "ti:truck", cover: null });
+  try {
+    await page.getByRole("button", { name: "Symbol ändern" }).focus();
+    for (let times = 0; times < 6; times++) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    const dialog = page.getByRole("dialog", { name: "Symbol wählen" });
+    await dialog.getByRole("button", { name: "Alle Symbole" }).dblclick();
+    await dialog.getByRole("grid", { name: "Alle Symbole" }).waitFor();
+    await settled(page);
+    expect(sent).toEqual([]);
   } finally {
     await close();
   }

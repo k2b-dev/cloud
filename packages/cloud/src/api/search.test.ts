@@ -18,7 +18,7 @@ import type { signInvocationToken } from "../services/identity/invocation-token"
 import { prepareFanoutIssuance } from "../services/identity/issue-invocation";
 import type { withActiveIdentitySigner } from "../services/identity/key-ring";
 import { createSearchRoutes as buildSearchRoutes } from "./search";
-import type { SearchStreamLine } from "./search/schemas";
+import type { SearchResponse, SearchStreamLine } from "./search/schemas";
 
 useUnitClients();
 
@@ -1384,6 +1384,29 @@ describe("streamed search", () => {
     expect(demo?.type === "provider" && demo.results.map((item) => item.title)).toEqual(["second 0", "second 1", "first 0"]);
     expect(received.filter((line) => line.type === "provider")).toHaveLength(2);
     expect(received.at(-1)).toEqual({ type: "done", status: "complete", count: 3 });
+  });
+
+  test("merges a result with priority 0 below those without a priority, whichever app answers first", async () => {
+    const routes = createSearchRoutes({
+      authenticate,
+      listCapabilities: async () => [provider(1), provider(2), provider(3)],
+      fetch: async (url) => {
+        const appId = new URL(String(url)).hostname;
+        const priority = { "search-01": 0, "search-03": 4 }[appId];
+        return Response.json({
+          data: [
+            {
+              ref: { type: `${appId}.item`, id: "one" },
+              title: appId,
+              ...(priority === undefined ? {} : { priority }),
+              links: [{ rel: "open", href: `/app/${appId}/one` }],
+            },
+          ],
+        });
+      },
+    });
+    const { items }: SearchResponse = await (await routes.request("/search?q=plan")).json();
+    expect(items.map((item) => item.appId)).toEqual(["search-03", "search-02", "search-01"]);
   });
 
   test("keeps an app's own order and says when it has more rows than it lists", async () => {

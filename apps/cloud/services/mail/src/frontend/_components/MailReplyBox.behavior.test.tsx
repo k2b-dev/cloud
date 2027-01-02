@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
-import { createSignal } from "solid-js";
+import { type Accessor, createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { ConversationDraftSummary, MailDraft, MailDraftSeed, SenderIdentity } from "../../contracts";
@@ -98,6 +98,12 @@ describe("MailReplyBox", () => {
   let composerMock: Mock<(...args: never[]) => unknown> | undefined;
   /** What the fake composer holds as typed text. */
   let typed = "";
+  /** How many of the next replies cannot be prepared. */
+  let seedFailures = 0;
+  /** Holds the answer to a request back; the test lets it go, with another answer if it wants. */
+  let gate: ((path: string, intent: string | undefined) => Promise<Response | undefined> | undefined) | undefined;
+  /** The composer has its editor. Until then the first field keeps what is typed. */
+  let editorReady: Accessor<boolean> = () => true;
   let commentFailure: { status: number; message: string } | "offline" | null = null;
   let mailbox = 0;
 
@@ -112,6 +118,9 @@ describe("MailReplyBox", () => {
     mounts = [];
     typed = "";
     commentFailure = null;
+    seedFailures = 0;
+    gate = undefined;
+    editorReady = () => true;
     mailbox += 1;
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
     const composer = await import("./MailComposer");
@@ -124,12 +133,20 @@ describe("MailReplyBox", () => {
         collapse: spyOn({ fn: async () => props.host.leave("closed") }, "fn"),
         send: spyOn({ fn: () => undefined }, "fn"),
         sendAt: spyOn({ fn: (_at: string) => undefined }, "fn"),
-        focusText: () => undefined,
+        focusText: spyOn({ fn: () => undefined }, "fn"),
         selection: () => undefined,
-        ready: () => true,
+        ready: () => editorReady(),
         text: () => typed,
         changed: () => typed !== "",
         appendText: spyOn({ fn: (_text: string) => undefined }, "fn"),
+        takeOver: spyOn(
+          {
+            fn: (field: HTMLTextAreaElement, _focus: boolean) => {
+              typed = field.value + typed;
+            },
+          },
+          "fn",
+        ),
         quoteText: spyOn({ fn: (_text: string) => undefined }, "fn"),
         release: spyOn({ fn: async () => undefined }, "fn"),
         forgetLocal: spyOn({ fn: () => undefined }, "fn"),
@@ -151,7 +168,11 @@ describe("MailReplyBox", () => {
         const raw = request.method === "GET" ? "" : await request.text();
         const body: unknown = raw ? JSON.parse(raw) : null;
         requests.push({ method: request.method, path, body });
+        const intent = (body as { origin?: { input: { intent: string } } } | null)?.origin?.input.intent;
+        const instead = await gate?.(path, intent);
+        if (instead) return instead;
         if (path.endsWith("/draft-seeds")) {
+          if (seedFailures-- > 0) return Response.json({ message: "Not now" }, { status: 503 });
           const input = (body as { origin: { input: { intent: string; sourceMessageId: string; body: string } } }).origin.input;
           return Response.json({
             id: `seed-${input.intent}`,
@@ -392,6 +413,287 @@ describe("MailReplyBox", () => {
     await Bun.sleep(20);
     expect(dom.root.querySelector("[data-mail-reply-box='note'] textarea")).not.toBeNull();
     expect(dom.root.querySelector("[data-mail-reply-switch-failed]")).toBeNull();
+  });
+
+  describe("on a phone, where the text of the message comes first", () => {
+    const phone = (over: Partial<NonNullable<MailReplyFrame["afterText"]>> = {}): MailReplyFrame => ({
+      render: () => null,
+      placeholder: () => "",
+      afterText: {
+        applies: () => true,
+        opened: () => false,
+        textStands: () => false,
+        around: (field) => <div data-first-field>{field}</div>,
+        ...over,
+      },
+    });
+    const field = () => dom.root.querySelector<HTMLTextAreaElement>("[data-first-field] textarea");
+    const write = (text: string) => {
+      field()!.value = text;
+      field()!.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    /** Mounts the box and gives it time in which it would have set up an editor that does not wait. */
+    const mountWaiting = async (options: Parameters<typeof mount>[0]) => {
+      let api: MailReplyBoxApi | undefined;
+      const mounted = mount({ ...options, onRegister: (box) => (api = box) });
+      await waitFor(() => Boolean(api));
+      await Bun.sleep(100);
+      return { api: api!, mounted };
+    };
+
+    test("the editor waits for the text", async () => {
+      const [stands, setStands] = createSignal(false);
+      const { mounted } = await mountWaiting({ frame: phone({ textStands: stands }) });
+      expect(requests).toEqual([]);
+      setStands(true);
+      await mounted;
+      expect(posts("/draft-seeds")).toHaveLength(1);
+      expect(mounts).toHaveLength(1);
+    });
+
+    test("a stored reply, an open box and a layout that shows the box do not wait", async () => {
+      await mount({ frame: phone(), drafts: () => [summary()] });
+      expect(mounts[0]!.initialDraft?.id).toBe("Draft1");
+      dispose();
+      await mount({ frame: phone({ opened: () => true }) });
+      dispose();
+      await mount({ frame: phone({ applies: () => false }) });
+    });
+
+    test("a reply that a colleague begins meanwhile ends the wait", async () => {
+      const [drafts, setDrafts] = createSignal<ConversationDraftSummary[]>([]);
+      const { mounted } = await mountWaiting({ frame: phone(), drafts });
+      expect(mounts).toHaveLength(0);
+      setDrafts([summary()]);
+      await mounted;
+      expect(mounts[0]!.initialDraft?.id).toBe("Draft1");
+      expect(posts("/draft-seeds")).toHaveLength(0);
+    });
+
+    test("a reply that is still being saved shows as soon as its draft exists", async () => {
+      const { keepClosingReply } = await import("./mail-reply-box");
+      const saved = Promise.withResolvers<string | null>();
+      keepClosingReply(`Box${mailbox}`, "Conv01", saved.promise);
+      const { mounted } = await mountWaiting({ frame: phone() });
+      saved.resolve("Draft1");
+      await mounted;
+      expect(mounts[0]!.initialDraft?.id).toBe("Draft1");
+    });
+
+    test("Reply gives a field within the call, and the editor takes its words once", async () => {
+      const { api, mounted } = await mountWaiting({ frame: phone() });
+      api.open("reply");
+      expect(dom.document.activeElement === field()).toBe(true);
+      write("Hello Mara");
+      await mounted;
+      expect(field()).toBeNull();
+      expect(typed).toBe("Hello Mara");
+      expect(posts("/draft-seeds")).toHaveLength(1);
+      expect(mounts[0]!.controls.appendText).not.toHaveBeenCalled();
+      expect(localStorage.getItem(`cloud:user:Usr001:mail:reply-box:Box${mailbox}:Conv01:pending`)).toBeNull();
+    });
+
+    test("the caret goes to the editor from any button, not from another field or a note", async () => {
+      const several = { ...message, cc: [{ name: null, address: "copy@example.test" }] };
+      for (const [mode, place, focus] of [
+        ["reply", "button", true],
+        ["reply_all", "button", true],
+        ["reply", "input", false],
+      ] as const) {
+        const { api, mounted } = await mountWaiting({ frame: phone(), canReplyAll: true });
+        api.open(mode, mode === "reply_all" ? { message: several } : {});
+        write("Hello Mara");
+        const other = dom.document.body.appendChild(dom.document.createElement(place));
+        other.focus();
+        await mounted;
+        expect(mounts.at(-1)!.initialSeed?.intent).toBe(mode);
+        expect(mounts.at(-1)!.controls.takeOver).toHaveBeenCalledWith(expect.anything(), focus);
+        other.remove();
+        dispose();
+        mounts = [];
+        typed = "";
+      }
+      const { api, mounted } = await mountWaiting({ frame: phone() });
+      api.open("reply");
+      write("Hello Mara");
+      api.open("note");
+      await mounted;
+      expect(mounts[0]!.controls.takeOver).toHaveBeenCalledWith(expect.anything(), false);
+      expect(typed).toBe("Hello Mara");
+    });
+
+    const older = { ...message, id: "Msg000", cc: [{ name: null, address: "copy@example.test" }] };
+    const both = () => [older, message];
+    const seeded = () => [mounts.at(-1)!.initialSeed?.intent, mounts.at(-1)!.initialSeed?.sourceMessageId];
+    const notice = () => dom.root.querySelector("[data-first-field] [data-mail-reply-switch-failed]")?.textContent ?? "";
+    const copies = () => JSON.parse(localStorage.getItem(`cloud:user:Usr001:mail:reply-box:Box${mailbox}:Conv01:meanwhile`) ?? "[]");
+    const onDevice = () => JSON.stringify({ ...localStorage });
+
+    test("a reply that was started keeps its words and its message, whatever is chosen on another message", async () => {
+      for (const [mode, quote] of [
+        ["reply", undefined],
+        ["reply_all", undefined],
+        ["forward", undefined],
+        ["reply", "Selected words"],
+      ] as const) {
+        const { api, mounted } = await mountWaiting({ frame: phone(), messages: both });
+        api.open("reply", { message: older });
+        write("Only for Jan");
+        api.open(mode, { message, quote, window: mode === "forward" });
+        expect(field()?.value).toBe("Only for Jan");
+        expect(notice()).toContain("The existing draft replies to another message");
+        expect(onDevice()).not.toContain("Only for Jan");
+        await mounted;
+        expect({ mode, seeded: seeded(), typed }).toEqual({ mode, seeded: ["reply", "Msg000"], typed: "Only for Jan" });
+        expect(mounts[0]!.controls.quoteText).not.toHaveBeenCalled();
+        expect(posts("/draft-seeds")).toHaveLength(1);
+        expect(copies()).toEqual([]);
+        dispose();
+        mounts = [];
+        requests.length = 0;
+        typed = "";
+      }
+    });
+
+    test("without words, Reply on another message changes to it", async () => {
+      const { api, mounted } = await mountWaiting({ frame: phone(), messages: both });
+      api.open("reply", { message: older });
+      write("  ");
+      api.open("reply", { message });
+      expect(notice()).toBe("");
+      await mounted;
+      expect(seeded()).toEqual(["reply", "Msg001"]);
+    });
+
+    test("another way of answering the same message takes the words along, once", async () => {
+      for (const from of ["the message", "the reply"] as const) {
+        const { api, mounted } = await mountWaiting({ frame: phone(), messages: both });
+        api.open("reply", { message: older });
+        write("Only for Jan");
+        api.open("reply_all", from === "the message" ? { message: older } : {});
+        await mounted;
+        await waitFor(() => !field());
+        expect({ from, seeded: seeded(), typed }).toEqual({ from, seeded: ["reply_all", "Msg000"], typed: "Only for Jan" });
+        expect(mounts.at(-1)!.controls.appendText).not.toHaveBeenCalled();
+        dispose();
+        mounts = [];
+        typed = "";
+      }
+    });
+
+    test("words of a reply that could not be prepared stay in the field, for the same message on the next try", async () => {
+      seedFailures = 1;
+      const { api, mounted } = await mountWaiting({ frame: phone(), messages: both });
+      api.open("reply_all", { message: older });
+      write("Only for Jan");
+      const retry = () => [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Try again");
+      await waitFor(() => Boolean(retry()));
+      api.open("reply", { message });
+      expect(field()?.value).toBe("Only for Jan");
+      expect(onDevice()).not.toContain("Only for Jan");
+      retry()!.click();
+      await mounted;
+      expect({ seeded: seeded(), typed }).toEqual({ seeded: ["reply_all", "Msg000"], typed: "Only for Jan" });
+      expect(copies()).toEqual([]);
+    });
+
+    test("words that no editor took go with the box", async () => {
+      const { api } = await mountWaiting({ frame: phone(), messages: both });
+      api.open("reply", { message: older });
+      write("Only for Jan");
+      dispose();
+      expect(onDevice()).not.toContain("Only for Jan");
+      mounts = [];
+      await mount({ messages: both });
+      expect(seeded()).toEqual(["reply", "Msg001"]);
+      expect(typed).toBe("");
+      expect(copies()).toEqual([]);
+    });
+
+    test("a draft that takes the place never gets the words; they wait beside it", async () => {
+      for (const way of ["opened here", "begun by a colleague"] as const) {
+        const [drafts, setDrafts] = createSignal<ConversationDraftSummary[]>([]);
+        const { api } = await mountWaiting({ frame: phone(), drafts });
+        seedFailures = way === "opened here" ? 0 : 1;
+        api.open("reply");
+        write("Hello Mara");
+        if (way === "opened here") api.openDraft("Draft1");
+        else {
+          const retry = () => [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Try again");
+          await waitFor(() => Boolean(retry()));
+          setDrafts([summary()]);
+          retry()!.click();
+        }
+        await waitFor(() => mounts.at(-1)?.initialDraft?.id === "Draft1");
+        expect(field()).toBeNull();
+        expect({ way, typed, copies: copies() }).toEqual({ way, typed: "", copies: ["Hello Mara"] });
+        // Whoever is still typing must not write on in the draft.
+        expect(host().box!.autofocus).toBe(false);
+        dispose();
+        mounts = [];
+        localStorage.clear();
+      }
+    });
+
+    test("a reply that is scheduled meanwhile takes the place, and the words wait for the next one", async () => {
+      const scheduled = {
+        ...message,
+        id: "Msg002",
+        delivery: {
+          submissionId: "Sub002",
+          draftId: "Draft2",
+          state: "scheduled",
+          scheduledAt: "2026-11-13T07:00:00.000Z",
+          undoUntil: null,
+          lastErrorCode: null,
+        },
+      } as MessageDetail;
+      const [messages, setMessages] = createSignal<MessageDetail[]>([message]);
+      const { api } = await mountWaiting({ frame: phone(), messages });
+      api.open("reply");
+      write("Hello Mara");
+      setMessages([message, scheduled]);
+      await waitFor(() => Boolean(dom.root.querySelector('[data-mail-reply-box="scheduled"]')));
+      expect(field()).toBeNull();
+      expect(copies()).toEqual(["Hello Mara"]);
+    });
+
+    test("once an editor or a draft has stood, Reply opens no field any more", async () => {
+      for (const way of ["sent", "discarded", "draft opened"] as const) {
+        const { api } = await mount({ frame: phone({ opened: () => true }), messages: both });
+        if (way === "draft opened") {
+          api().openDraft("Draft1");
+          await waitFor(() => mounts.length === 2);
+          host().leave("discarded");
+        } else host().leave(way);
+        const before = mounts.length;
+        api().open("reply", { message: older });
+        expect({ way, field: field() }).toEqual({ way, field: null });
+        await waitFor(() => mounts.length > before);
+        api().open("reply", { message: older });
+        expect({ way, field: field() }).toEqual({ way, field: null });
+        dispose();
+        mounts = [];
+      }
+    });
+
+    test("a draft that a colleague begins leaves the open field alone", async () => {
+      const [ready, setReady] = createSignal(false);
+      editorReady = ready;
+      const [drafts, setDrafts] = createSignal<ConversationDraftSummary[]>([]);
+      const { api, mounted } = await mountWaiting({ frame: phone(), messages: both, drafts });
+      api.open("reply", { message: older });
+      write("Only for Jan");
+      await mounted;
+      setDrafts([summary()]);
+      // fixed wait: long enough for the new draft to change the box, if it did
+      await Bun.sleep(40);
+      expect(field()?.value).toBe("Only for Jan");
+      setReady(true);
+      await waitFor(() => !field());
+      expect({ seeded: seeded(), typed, copies: copies() }).toEqual({ seeded: ["reply", "Msg000"], typed: "Only for Jan", copies: [] });
+      expect(mounts).toHaveLength(1);
+    });
   });
 
   test("an arrow used before a draft that is gone answers its message once the box fills again", async () => {

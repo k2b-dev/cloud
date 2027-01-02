@@ -1,12 +1,12 @@
 import { MailStatusSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, expectUserBackedActor, jsonResponse, middleware, requiresAdmin, respond, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, jsonResponse, middleware, requiresAdmin, respond, v } from "@k2b/cloud/server";
 import { notificationBatches } from "@k2b/cloud/services";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { createPagination, ErrorResponseSchema, PaginationQuerySchema, PaginationResponseSchema, parsePagination } from "@/contracts";
-import { toAccountsActor } from "../shared/actor";
+import { expectPerson, toAccountsActor } from "../shared/actor";
 
 const BatchStatusSchema = z.enum(["draft", "ready", "running", "completed", "completed_with_errors", "failed", "cancelled"]);
 const RecipientStatusSchema = z.enum(["pending", "sending", "sent", "skipped", "error"]);
@@ -199,7 +199,7 @@ const app = new Hono<AuthContext>()
     }),
     v("json", CreateBatchSchema),
     async (c) => {
-      const actor = expectUserBackedActor(c);
+      const actor = expectPerson(c);
       const body = c.req.valid("json");
       return respond(
         c,
@@ -248,8 +248,7 @@ const app = new Hono<AuthContext>()
       },
     }),
     v("param", BatchIdParamSchema),
-    async (c) =>
-      respond(c, notificationBatches.removeDraft({ id: c.req.valid("param").id, actor: toAccountsActor(expectUserBackedActor(c)) })),
+    async (c) => respond(c, notificationBatches.removeDraft({ id: c.req.valid("param").id, actor: toAccountsActor(expectPerson(c)) })),
   )
   .get(
     "/batches/:id/recipients",
@@ -299,7 +298,7 @@ const app = new Hono<AuthContext>()
     v("param", BatchIdParamSchema),
     v("json", FinalizeBatchSchema),
     async (c) => {
-      const actor = expectUserBackedActor(c);
+      const actor = expectPerson(c);
       const params = c.req.valid("param");
       const body = c.req.valid("json");
       return respond(
@@ -330,8 +329,7 @@ const app = new Hono<AuthContext>()
       },
     }),
     v("param", BatchIdParamSchema),
-    async (c) =>
-      respond(c, notificationBatches.retryFailed({ id: c.req.valid("param").id, actor: toAccountsActor(expectUserBackedActor(c)) })),
+    async (c) => respond(c, notificationBatches.retryFailed({ id: c.req.valid("param").id, actor: toAccountsActor(expectPerson(c)) })),
   )
   .post(
     "/batches/:id/recipients/:userId/retry",
@@ -353,7 +351,7 @@ const app = new Hono<AuthContext>()
       const params = c.req.valid("param");
       return respond(
         c,
-        notificationBatches.retryRecipient({ id: params.id, userId: params.userId, actor: toAccountsActor(expectUserBackedActor(c)) }),
+        notificationBatches.retryRecipient({ id: params.id, userId: params.userId, actor: toAccountsActor(expectPerson(c)) }),
       );
     },
   );

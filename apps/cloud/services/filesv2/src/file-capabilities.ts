@@ -13,6 +13,7 @@ import {
   FileProviderSaveInputSchema,
   FileProviderTreeListInputSchema,
 } from "@k2b/cloud/contracts";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { FilegateError } from "@k2b/filegate";
 import { err, fail, fileIcons, isServiceError, ok, text } from "@k2b/stdlib";
 import { z } from "zod";
@@ -21,12 +22,14 @@ import { errorMessage } from "./api/messages";
 import { filesCapabilityMessages } from "./capability-messages";
 import { BrowseQuerySchema, CONTENT_STREAM_LIMIT, checkSearch, type FileEntry, SEARCH_WORD_LIMIT, SearchQuerySchema } from "./contracts";
 import { entryRef } from "./data/references";
+import { uploads } from "./data/uploads";
 import { markdownRevision } from "./document-assets";
 import { capabilityCall } from "./files-call";
 import { baseLabel } from "./frontend/base-label";
 import { browserMessages } from "./frontend/browser-messages";
 import { filesUrl } from "./frontend/urls";
 import { FilesError, filesService } from "./service";
+import { filesSubject } from "./service/machine-access";
 import { strictName, userPath } from "./service/paths";
 
 // Match the existing code-run file budget and stay within Cloud HTTP body budgets.
@@ -80,10 +83,6 @@ const rootInput = async <T extends object>(input: T, c: CapabilityExecutionConte
     if (field === "name") strictName(value);
   }
   return { ...input, baseId: await rootBase(c, c.target) };
-};
-const readActor = (c: CapabilityExecutionContext) => {
-  capabilityCall(c);
-  return c.actor.kind === "user" ? c.actor.user.id : `service_account:${c.actor.serviceAccount.id}`;
 };
 /** Storage failures keep their stable Files code and carry the message Files shows, in the caller's locale. */
 async function domain<T>(c: { locale: string }, run: () => Promise<T>): Promise<T> {
@@ -316,6 +315,23 @@ const sourceRef = z.object({ id: z.string().max(512), revision: z.string().max(5
 const uuidKey = (key: string) => {
   const hex = createHash("sha256").update(key).digest("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+/**
+ * One request makes one upload, no matter which sign-in of a person sends it: the browser or a program with all their
+ * rights. Such a program had keys of its own before, so an upload it began then is still found under that key.
+ */
+const uploadKey = async (c: CapabilityExecutionContext, action: string, ...request: unknown[]) => {
+  const key = (sender: string) => uuidKey(JSON.stringify([action, sender, ...request, c.idempotencyKey!]));
+  const programKey = (id: string) => key(`service_account:${id}`);
+  const sender = filesSubject(capabilityCall(c).actor);
+  if (sender.type !== "user") return programKey(sender.serviceAccountId);
+  const own = await serviceAccounts.ownActors({ kind: "user", id: sender.userId });
+  const former = [
+    ...(sender.delegatedByServiceAccountId ? [programKey(sender.delegatedByServiceAccountId)] : []),
+    key(sender.userId),
+    ...own.flatMap((actor) => (actor.kind === "service_account" ? [programKey(actor.id)] : [])),
+  ];
+  return (await uploads.firstKnown(former, sender.userId)) ?? key(sender.userId);
 };
 const Upload = Location.extend({
   path: Path.min(1),
@@ -659,7 +675,7 @@ export const fileActions = {
           size: input.file.size,
           onConflict: input.onConflict,
           expectedRevision: input.expectedRevision,
-          idempotencyKey: uuidKey(JSON.stringify(["filesv2.file.save.v1", readActor(c), c.target, c.idempotencyKey!])),
+          idempotencyKey: await uploadKey(c, "filesv2.file.save.v1", c.target),
         });
         return ok({
           data: { baseId: located.baseId, uploadId: session.id },
@@ -710,7 +726,7 @@ export const fileActions = {
           return fail(err.badInput(filesCapabilityMessages(c.locale).replaceNeedsRevision));
         const session = await filesService.upload(capabilityCall(c), {
           ...located,
-          idempotencyKey: uuidKey(JSON.stringify(["filesv2.content.create", readActor(c), c.target, c.idempotencyKey!])),
+          idempotencyKey: await uploadKey(c, "filesv2.content.create", c.target),
         });
         return ok({
           data: { baseId: located.baseId, uploadId: session.id },
@@ -755,14 +771,13 @@ export const fileActions = {
     run: async (input: z.output<typeof FileProviderSaveInputSchema>, c: CapabilityExecutionContext) =>
       saveDomain(c, async () => {
         if (input.size > CONTENT_STREAM_LIMIT) return fail(err.badInput(filesCapabilityMessages(c.locale).tooLarge));
-        const actor = readActor(c);
         const folder = await filesService.folderLocation(capabilityCall(c), input.parent);
         const session = await filesService.upload(capabilityCall(c), {
           baseId: folder.baseId,
           path: joinName(folder.path, input.name),
           size: input.size,
           onConflict: "error",
-          idempotencyKey: uuidKey(JSON.stringify(["filesv2.provider.save", actor, c.idempotencyKey!])),
+          idempotencyKey: await uploadKey(c, "filesv2.provider.save"),
         });
         return ok({
           data: {},

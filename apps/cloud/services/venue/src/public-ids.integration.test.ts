@@ -11,6 +11,7 @@ import "../../../../../scripts/fixtures/authorization-preload";
 import apiRoutes from "./api";
 import "./frontend/ssr-test-plugin";
 import { newShortId } from "./lib/short-id";
+import { createVenueAccount } from "./service-accounts.test-fixture";
 
 // Only the application itself can end its objects.
 if (testInfra.database) await initializeTestPlatform("venue");
@@ -41,7 +42,7 @@ type Step = {
   body?: unknown;
   as?: "anonymous" | "apiKey";
   status: number;
-  onBody?: (body: unknown) => void;
+  onBody?: (body: unknown) => void | Promise<void>;
 };
 
 /** Path parameters the server resolves as Venue resource IDs; built-in template keys, calendar tokens, platform UUIDs, and page selection state are not. */
@@ -114,7 +115,8 @@ const removeTestData = async (ownerId: string, ...otherUserIds: string[]) => {
     SELECT va.venue_id::text AS id FROM venue.venue_access va JOIN auth.access a ON a.id = va.access_id WHERE a.user_id = ${ownerId}::uuid
   `;
   for (const { id } of owned) {
-    await sql`DELETE FROM auth.service_accounts WHERE app_id = 'venue' AND resource_id = ${id}`;
+    await sql`DELETE FROM auth.service_accounts WHERE owned_by_type = 'venue.venue'
+      AND owned_by_id = (SELECT short_id FROM venue.venues WHERE id = ${id}::uuid)`;
     await sql`DELETE FROM venue.venues WHERE id = ${id}::uuid`;
   }
   for (const userId of [ownerId, ...otherUserIds]) await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
@@ -346,36 +348,20 @@ suite("Venue routes with public IDs", () => {
           status: 200,
           onBody: (body) => expect(body).toMatchObject({ feedbackEntries: [{ venueId: ids.venue, comment: "Great coffee" }] }),
         },
-        // The key is bound to the internal Venue ID, so the key list, settings context, and pages below must not repeat it.
-        {
-          method: "POST",
-          route: "/api/venue/venues/:id/api-keys",
-          params: venue,
-          body: { name: "Lobby display", permission: "read" },
-          status: 201,
-          onBody: (body) => {
-            const key = body as { credential: { id: string }; token: string };
-            ids.credential = key.credential.id;
-            ids.apiKey = key.token;
-          },
-        },
-        {
-          method: "GET",
-          route: "/api/venue/venues/:id/api-keys",
-          params: venue,
-          status: 200,
-          onBody: (body) => expect((body as { items: unknown[] }).items).toHaveLength(1),
-        },
         {
           method: "GET",
           route: "/api/venue/venues/:id/settings-context",
           params: venue,
           status: 200,
-          onBody: (body) => expect((body as { apiKeys: unknown[] }).apiKeys).toHaveLength(1),
+          onBody: async (body) => {
+            expect(body).toMatchObject({ venue: { id: ids.venue } });
+            const display = await createVenueAccount({ cookie: owner.cookie! }, ids.venue!, "Lobby display", "read");
+            ids.apiKey = display.headers.authorization!;
+          },
         },
-        // A resource-bound Venue API key reaches the same resolver as a browser session.
+        // The key of a service account of the venue reaches the same resolver as a browser session.
         { method: "GET", route: "/api/venue/venues/:id/settings-context", params: venue, as: "apiKey", status: 200 },
-        // Pages render while the Venue has hours, shifts, assignments, sections, feedback, and an API key.
+        // Pages render while the Venue has hours, shifts, assignments, sections, feedback, and a service account.
         { method: "GET", route: "/app/venue/:id", params: venue, status: 302 },
         { method: "GET", route: "/app/venue/:id/:view", params: { id: "venue", view: "feedbackView" }, status: 200 },
         { method: "GET", route: "/app/venue/:id/:view", params: { id: "venue", view: "publicView" }, status: 200 },
@@ -445,19 +431,13 @@ suite("Venue routes with public IDs", () => {
           status: 200,
         },
         { method: "DELETE", route: "/api/venue/venues/:id/access/:accessId", params: { id: "venue", accessId: "access" }, status: 200 },
-        {
-          method: "DELETE",
-          route: "/api/venue/venues/:id/api-keys/:credentialId",
-          params: { id: "venue", credentialId: "credential" },
-          status: 200,
-        },
         { method: "DELETE", route: "/api/venue/venues/:id", params: { id: "templateVenue" }, status: 200 },
         { method: "DELETE", route: "/api/venue/venues/:id", params: venue, status: 200 },
       ];
 
       for (const step of steps) {
         const label = `${step.method} ${step.route}`;
-        const caller = step.as === "anonymous" ? {} : step.as === "apiKey" ? { authorization: `Bearer ${ids.apiKey}` } : owner;
+        const caller = step.as === "anonymous" ? {} : step.as === "apiKey" ? { authorization: ids.apiKey } : owner;
         const publicValue = (param: string) => ids[step.params?.[param] ?? ""];
         for (const [publicId, internalId] of await internalIdsOwnedBy(ownerId)) internal.set(publicId, internalId);
 
@@ -494,7 +474,7 @@ suite("Venue routes with public IDs", () => {
           body: "",
         });
         bodies.push(text);
-        step.onBody?.(JSON.parse(text));
+        await step.onBody?.(JSON.parse(text));
       }
 
       expect([...new Set(steps.map((step) => `${step.method} ${step.route}`))].sort()).toEqual(declaredRoutes());
@@ -524,12 +504,11 @@ suite("Venue routes with public IDs", () => {
       const bakery = await createVenue("Dockside Bakery", slug("dockside-bakery"));
       const grant = { principal: { type: "user", userId: readerId }, permission: "read" };
       expect((await send("POST", `/api/venue/venues/${cafe}/access`, owner, grant)).status).toBe(201);
-      const key = await send("POST", `/api/venue/venues/${cafe}/api-keys`, owner, { name: "Lobby display", permission: "read" });
-      expect(key.status).toBe(201);
+      const display = await createVenueAccount({ cookie: owner.cookie! }, cafe, "Lobby display", "read");
       const callers = {
         outsider: await sessionFor(outsiderId),
         reader: await sessionFor(readerId),
-        "cafe key": { authorization: `Bearer ${((await key.json()) as { token: string }).token}` },
+        "cafe key": display.headers,
       };
       const venueInput = { name: "Harbor Cafe", slug: slug("harbor-cafe") };
       const freeStart = new Date(Date.now() + 14 * 86_400_000);
@@ -559,7 +538,9 @@ suite("Venue routes with public IDs", () => {
           403,
         ],
         ["reader", "GET", `/api/venue/venues/${cafe}/access`, undefined, 403],
-        ["reader", "POST", `/api/venue/venues/${cafe}/api-keys`, { name: "Reader key", permission: "read" }, 403],
+        // Keys of a venue moved to its service accounts. The old routes say so to whoever gets this far.
+        ["reader", "GET", `/api/venue/venues/${cafe}/api-keys`, undefined, 410],
+        ["reader", "POST", `/api/venue/venues/${cafe}/api-keys`, { name: "Reader key", permission: "read" }, 410],
         ["reader", "DELETE", `/api/venue/venues/${cafe}`, undefined, 403],
         ["cafe key", "GET", `/api/venue/venues/${cafe}/dashboard`, undefined, 200],
         ["cafe key", "PATCH", `/api/venue/venues/${cafe}`, venueInput, 403],

@@ -51,6 +51,53 @@ describe("@k2b/editor/collab", () => {
     };
   };
 
+  test("what follows a grouped step at once is a step of its own, also when the group held a single edit", async () => {
+    using page = await mount();
+    const { groupUndoSteps } = await import("./index");
+    page.undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+    page.view.dispatch({ selection: { anchor: 6 } });
+    const close = groupUndoSteps(page.undoManager);
+    page.type(" cell");
+    close();
+    page.type(" text");
+    page.undoManager.undo();
+    expect(page.text.toString()).toBe("shared cell");
+    page.undoManager.undo();
+    expect(page.text.toString()).toBe("shared");
+  });
+
+  test("an undo takes back the step around a change without a step, and leaves that change", async () => {
+    using page = await mount();
+    const { groupUndoSteps, withoutUndoStep } = await import("./index");
+    page.undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+    page.view.dispatch({ selection: { anchor: 6 } });
+    const close = groupUndoSteps(page.undoManager);
+    page.type(" one");
+    withoutUndoStep(page.undoManager, () => page.view.dispatch({ changes: { from: 0, insert: "stays " } }));
+    page.type(" two");
+    close();
+    page.undoManager.undo();
+    expect(page.text.toString()).toBe("stays shared");
+    page.undoManager.redo();
+    expect(page.text.toString()).toBe("stays shared one two");
+  });
+
+  test("an empty line that the editor adds to a typed letter does not end the undo step, and a line break of its own does", async () => {
+    using page = await mount();
+    page.undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+    page.view.dispatch({ selection: { anchor: 6 } });
+    for (const letters of ["\n\na", "b", "\n", "c"]) page.type(letters);
+    page.undoManager.undo();
+    expect(page.text.toString()).toBe("shared");
+    page.view.dispatch({ changes: { from: 6, insert: "a" }, selection: { anchor: 7 }, userEvent: "input.type" });
+    page.view.dispatch({ changes: { from: 7, insert: "\n" }, selection: { anchor: 8 }, userEvent: "input" });
+    page.type("b");
+    for (const text of ["shareda\n", "shareda", "shared"]) {
+      page.undoManager.undo();
+      expect(page.text.toString()).toBe(text);
+    }
+  });
+
   test("local typing reaches the shared text and remote changes reach the view", async () => {
     using page = await mount();
     page.view.dispatch({ selection: { anchor: 6 } });

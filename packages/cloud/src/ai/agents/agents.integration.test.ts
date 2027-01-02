@@ -529,7 +529,7 @@ databaseSuite()("agents in the database", () => {
   });
 
   test("the account of a personal agent gets no grant and no key, and no group has it, also after the agent is gone", async () => {
-    const anna = await agents.addPerson();
+    const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
     await agents.addPersonal(anna);
     const [kept, gone, team] = [await agents.addPersonal(anna), await agents.addPersonal(anna), await agents.addTeam()];
     await deleteAgent(gone);
@@ -567,17 +567,23 @@ databaseSuite()("agents in the database", () => {
           await answer(sql`INSERT INTO auth.service_account_credentials (service_account_id, name, kind, token_prefix, secret_hash)
             VALUES (${accountId}::uuid, 'Example', 'api_token', ${accountId.slice(0, 24)}, 'hash')`),
         ).toBe("23514 An app manages this account, so it cannot hold credentials");
-        // The function says it in words for the person who shares, at every level and also at a shared agent.
-        for (const permission of ["read", "write", "admin"] as const)
-          expect(await createAccess({ principal: { type: "service_account", serviceAccountId: accountId }, permission })).toMatchObject(
-            accountId === gone.accountId
-              ? { ok: false, error: { status: 404 } }
-              : { ok: false, error: { status: 400, message: expect.stringContaining("share with the person instead") } },
+        // The function refuses it at every level. Only the person of the agent hears why, and only as long as the account is active.
+        const principal = { type: "service_account", serviceAccountId: accountId } as const;
+        const askedBy = (userId: string) =>
+          ({ requestedBy: { type: "user", userId }, resourceAccess: { own: [], inherited: null } }) as const;
+        const notAvailable = { ok: false, error: { code: "ACCOUNT_NOT_AVAILABLE", status: 403 } };
+        for (const permission of ["read", "write", "admin"] as const) {
+          expect(await createAccess({ principal, permission })).toMatchObject(notAvailable);
+          expect(await createAccess({ principal, permission, ...askedBy(ben) })).toMatchObject(notAvailable);
+          expect(await createAccess({ principal, permission, ...askedBy(anna) })).toMatchObject(
+            accountId === gone.accountId ? notAvailable : { ok: false, error: { code: "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON", status: 403 } },
           );
+        }
       }
+      // Nor does a shared agent take it.
       await expect(
         agents.addTeam({ grants: [{ principal: { type: "service_account", serviceAccountId: kept.accountId }, level: "read" }] }),
-      ).rejects.toThrow("share with the person instead");
+      ).rejects.toThrow("This service account cannot be added here.");
       // A shared agent has rights of its own, so all three are open to it.
       for (const [place, add] of Object.entries(places)) expect(await answer(add(team.accountId)), place).toBe("accepted");
       await serviceAccounts.delete({ id: free.id });

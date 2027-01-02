@@ -59,6 +59,8 @@ const withPage = async (status: string, run: (app: Hono<AuthContext & { Variable
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user: admin });
+    c.set("accessSubject", { type: "user", userId: admin.id });
+    c.set("credentialKind", "session");
     c.set("user", admin);
     c.set("runtime", { apps: [] });
     await next();

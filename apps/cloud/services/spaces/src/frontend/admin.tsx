@@ -18,7 +18,7 @@ const DETAIL_ACCESS = 50;
  * The open Space (`?open=<short id>`) with what its detail shows: its facts, who has access and who writes in it. The
  * administration's role reads names and figures only, never items; none when the address names no Space.
  */
-const loadDetail = async (shortId: string | undefined, now: Date): Promise<AdminSpaceDetail | undefined> => {
+const loadDetail = async (shortId: string | undefined, now: Date, locale: string): Promise<AdminSpaceDetail | undefined> => {
   if (!shortId) return undefined;
   const id = await resolvePublicId("spaces", shortId);
   const space = id ? await spacesService.space.get({ id }) : null;
@@ -26,7 +26,7 @@ const loadDetail = async (shortId: string | undefined, now: Date): Promise<Admin
   const [[activity], access, writers] = await Promise.all([
     spacesService.space.admin.activity({ spaceIds: [id], now }),
     listSpaceAccess(id),
-    spacesService.space.admin.writers({ spaceId: id, now }),
+    spacesService.space.admin.writers({ spaceId: id, now, locale }),
   ]);
   return {
     id: shortId,
@@ -74,7 +74,7 @@ export default ssr<AuthContext>(async (c) => {
   const [spaces, summary, detail] = await Promise.all([
     readAdminActivity({ page, search, view, now }),
     spacesService.space.admin.summary({ filter: { query: search || undefined }, now }),
-    loadDetail(c.req.query("open"), now),
+    loadDetail(c.req.query("open"), now, getLocale(c)),
   ]);
   return () => (
     <AdminLayout c={c} ui="v2" title={t.spaces}>

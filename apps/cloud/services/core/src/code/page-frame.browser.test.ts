@@ -8,6 +8,7 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser } from "../../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { lateIcons, showIcons, versionedIconFont } from "../../scripts/icon-font.test-fixture";
 
 // The real host and bridge in Chromium: the server's page with its sandboxed frame, the bridge island that answers
 // the frame, and every request the frame makes through it. A second origin stands in for the internet.
@@ -309,6 +310,23 @@ test("a frame that connects before its first load keeps the same document", asyn
     await page.close();
   }
 }, 20_000);
+
+test("a page that stays open while an update removes its font files still shows icons for the first time", async () => {
+  // `k2-ui` asks for the kit with its icons, under the policy that every Code page has.
+  const { page, frame } = await open('<meta name="k2-ui"><p id="same"><i class="ti ti-home"></i> Same page</p>');
+  const gone: string[] = [];
+  try {
+    await frame().evaluate(() => document.fonts.ready);
+    await page.route(versionedIconFont, (route) => {
+      gone.push(route.request().url());
+      return route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" }, body: "" });
+    });
+    expect(await showIcons(frame(), lateIcons)).toEqual(lateIcons.map(() => true));
+    expect(gone.length).toBeGreaterThan(1);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
 
 test("an island that binds after the wrapper finishes loading still asks the route on reload", async () => {
   const client = Promise.withResolvers<Route>();

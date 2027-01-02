@@ -27,8 +27,10 @@ export const createCodeOwnerRoutes = (appId: string, definitions: CapabilityDefi
       try {
         const title = await sql.begin(async (tx) => {
           await tx`SET TRANSACTION READ ONLY`;
-          const [account] = await tx`SELECT id FROM auth.service_accounts WHERE id=${claims.principal}::uuid
-          AND kind='code' AND status='active' AND name=${`code:${ref.type}:${ref.id}`}`;
+          const [account] = await tx`SELECT account.id FROM code.codes code
+          JOIN auth.service_accounts account ON account.id=code.service_account_id AND account.managed_by_app='core'
+            AND account.managed_for_type='core.code' AND account.managed_for_id=code.id AND account.status='active'
+          WHERE code.owner_kind='resource' AND code.owner_type=${ref.type} AND code.owner_id=${ref.id} AND account.id=${claims.principal}::uuid`;
           if (!account) return undefined;
           return z
             .string()

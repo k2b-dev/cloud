@@ -1,4 +1,6 @@
 import { i18n } from "@k2b/stdlib";
+import { MODAL } from "../internal/top-layer";
+import { isVisible } from "../internal/visible";
 import {
   accepts,
   announce,
@@ -39,23 +41,12 @@ const dragKeyboardMessages = /* @__PURE__ */ i18n.define({
 });
 export const checkDragKeyboardMessages = () => dragKeyboardMessages.check();
 
-const isModal = (dialog: Element) => {
-  try {
-    return dialog.matches(":modal");
-  } catch {
-    return dialog.matches("dialog[open]");
-  }
-};
 /** The modal dialog around an element; while one is open, everything outside of it is inert. */
 const modalOf = (element: Element): Element | undefined => {
   for (let dialog = element.closest("dialog"); dialog; dialog = dialog.parentElement?.closest("dialog") ?? null)
-    if (isModal(dialog)) return dialog;
+    if (dialog.matches(MODAL)) return dialog;
   return undefined;
 };
-const visible = (element: Element) =>
-  typeof element.checkVisibility === "function"
-    ? element.checkVisibility({ checkVisibilityCSS: true })
-    : element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
 /**
  * A keyboard destination must be one a pointer could reach from where the pickup started: shown and visible, not
  * inert, and in the same modal dialog as the origin.
@@ -63,7 +54,7 @@ const visible = (element: Element) =>
 const reachable = (target: Target, origin: HTMLElement) => {
   const element = target.element;
   if (element.closest("[inert]") || modalOf(element) !== modalOf(origin)) return false;
-  return visible(element);
+  return isVisible(element, { visibilityProperty: true });
 };
 const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]";
 /** The origin itself when it takes focus, else the nearest ancestor that does, such as a menu's group. */
@@ -116,8 +107,8 @@ export const startKeyboardDrag = (input: DragPayload, origin: HTMLElement, messa
     const keyModal = event.target instanceof Element ? modalOf(event.target) : undefined;
     if (keyModal && keyModal !== pickupModal && !keyModal.contains(origin)) return true;
     // A dialog stack that shares one native dialog hides the level below, the origin's, when the next one opens.
-    if (pickupModal && (!origin.isConnected || !visible(origin))) return true;
-    return !pickupModal && Array.from(doc.querySelectorAll("dialog[open]")).some(isModal);
+    if (pickupModal && (!origin.isConnected || !isVisible(origin, { visibilityProperty: true }))) return true;
+    return !pickupModal && Array.from(doc.querySelectorAll("dialog[open]")).some((dialog) => dialog.matches(MODAL));
   };
   const describe = (target: Target) => texts.choice({ target: target.label, index: targets.indexOf(target) + 1, count: targets.length });
   const choose = (target: Target, text = describe(target)) => {

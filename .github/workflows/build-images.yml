@@ -35,6 +35,8 @@ env:
   GIT_HTTP_LOW_SPEED_LIMIT: "500000"
   GIT_HTTP_LOW_SPEED_TIME: "20"
   BUN_VERSION: 1.4.4
+  # BuildKit from the mirror instead of Docker Hub (.github/mirror-images.txt).
+  BUILDKIT_IMAGE: ghcr.io/k2b-dev/mirror/moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea
 
 jobs:
   list:
@@ -84,18 +86,20 @@ jobs:
       - name: Check out again after a failure
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/registry-retry.sh bash -c 'docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"'
+      # setup-buildx uses this image when its own pull fails.
+      - run: .github/registry-retry.sh docker pull --quiet "$BUILDKIT_IMAGE"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          # BuildKit from the mirror instead of Docker Hub (.github/mirror-images.txt).
           driver-opts: image=ghcr.io/k2b-dev/mirror/moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      # Only an error of the registry gets the second attempt, decided by .github/registry-retry.sh.
       - id: build
+        continue-on-error: true
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
+        with: &build
           context: .
           file: ${{ matrix.image.dockerfile }}
           platforms: linux/${{ matrix.arch }}
@@ -115,12 +119,21 @@ jobs:
             CLOUD_RELEASE=${{ inputs.release }}
             CLOUD_DOCS_SITE_URL=https://cloud.k2b.dev
           outputs: type=image,push-by-digest=true,name-canonical=true,push=${{ inputs.push }},name=ghcr.io/${{ needs.list.outputs.owner }}/${{ matrix.image.image }}
-          cache-from: type=registry,ref=ghcr.io/${{ needs.list.outputs.owner }}/cloud-buildcache:${{ matrix.image.image }}-${{ matrix.arch }}
+          # A second attempt after a missing layer of the cache builds the same image without it.
+          cache-from: ${{ steps.retry.outputs.cache != 'skip' && format('type=registry,ref=ghcr.io/{0}/cloud-buildcache:{1}-{2}', needs.list.outputs.owner, matrix.image.image, matrix.arch) || '' }}
           cache-to: ${{ inputs.push && format('type=registry,mode=max,ref=ghcr.io/{0}/cloud-buildcache:{1}-{2},ignore-error=true', needs.list.outputs.owner, matrix.image.image, matrix.arch) || '' }}
+      - id: retry
+        if: steps.build.outcome == 'failure'
+        run: .github/registry-retry.sh --build
+      - id: build-again
+        name: Build, attempt 2 of 2
+        if: steps.build.outcome == 'failure'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with: *build
       - name: Record digest
         if: inputs.push
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build-again.outputs.digest || steps.build.outputs.digest }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/digest"
@@ -148,20 +161,26 @@ jobs:
       matrix:
         image: ${{ fromJSON(needs.list.outputs.images) }}
     steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digest-${{ matrix.image.image }}-*
           path: ${{ runner.temp }}/digests
           merge-multiple: true
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/registry-retry.sh bash -c 'docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"'
+      # setup-buildx uses this image when its own pull fails.
+      - run: .github/registry-retry.sh docker pull --quiet "$BUILDKIT_IMAGE"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          # BuildKit from the mirror instead of Docker Hub (.github/mirror-images.txt).
           driver-opts: image=ghcr.io/k2b-dev/mirror/moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
       - id: merge
         env:
           IMAGE: ghcr.io/${{ needs.list.outputs.owner }}/${{ matrix.image.image }}
@@ -176,13 +195,15 @@ jobs:
           # Never look the new index up by tag: GHCR can answer "not found"
           # for a tag it accepted a moment ago. Check the index before
           # pushing it and take its digest from the push itself.
-          platforms=$(docker buildx imagetools create --dry-run "${sources[@]}" | jq -r '.manifests[].platform | "\(.os)/\(.architecture)"')
+          retry="$GITHUB_WORKSPACE/.github/registry-retry.sh"
+          index=$("$retry" docker buildx imagetools create --dry-run "${sources[@]}")
+          platforms=$(jq -r '.manifests[].platform | "\(.os)/\(.architecture)"' <<<"$index")
           for platform in linux/amd64; do
             grep -qx "$platform" <<<"$platforms" || { echo "$IMAGE index lacks $platform" >&2; exit 1; }
           done
           args=()
           while read -r tag; do args+=(--tag "$IMAGE:$tag"); done < <(jq -r '.[]' <<<"$tags")
-          docker buildx imagetools create --metadata-file "$RUNNER_TEMP/index.json" "${args[@]}" "${sources[@]}"
+          "$retry" docker buildx imagetools create --metadata-file "$RUNNER_TEMP/index.json" "${args[@]}" "${sources[@]}"
           digest=$(jq -r '."containerimage.descriptor".digest' "$RUNNER_TEMP/index.json")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "imagetools create reported no index digest for $IMAGE" >&2; exit 1; }
           echo "digest=$digest" >> "$GITHUB_OUTPUT"

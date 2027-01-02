@@ -4,6 +4,7 @@ import { swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
+  announce,
   Bar,
   Button,
   Check,
@@ -21,9 +22,11 @@ import {
   Text,
 } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
+import { FailedLine } from "../_area/FailedLine";
+import { revealError } from "../_area/reveal-error";
 import { outgoingMailMessages } from "./messages";
 import { OUTGOING_MAIL_HREF } from "./paths";
-import { type AccessMode, accessLabel, api, CORE_APP_ID, failure, logLabel } from "./shared";
+import { type AccessMode, accessLabel, api, CORE_APP_ID, failure, knownReasons, logLabel } from "./shared";
 
 const PATH = OUTGOING_MAIL_HREF.apps;
 
@@ -36,16 +39,10 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
   const [selected, setSelected] = createSignal<string[]>(props.app.profiles);
   const saving = () => saveMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
+  let failedLine: HTMLDivElement | undefined;
   const defaultProfile = () => props.profiles.find((profile) => profile.isDefault);
   const valid = () => mode() !== "selected" || selected().length > 0;
-  const hint = () =>
-    mode() === "default"
-      ? defaultProfile()
-        ? t().accessDefaultHint({ name: defaultProfile()!.name })
-        : t().accessDefaultHintNone
-      : mode() === "selected"
-        ? t().accessSelectedHint
-        : t().accessNoneHint;
+  const defaultEffect = () => (defaultProfile() ? t().accessDefaultHint({ name: defaultProfile()!.name }) : t().accessDefaultHintNone);
   // Every mode shows the same profiles, read-only outside "Selected profiles", so the form keeps its height.
   const usable = (profile: AdminMailProfile) =>
     mode() === "selected" ? selected().includes(profile.key) : mode() === "default" && profile.isDefault;
@@ -61,30 +58,34 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
             ? { mode: "default" as const }
             : { mode: "selected" as const, profiles: intent.mode === "none" ? [] : intent.selected };
         const response = await api.apps[":appId"].$put({ param: { appId: props.app.appId }, json }, { init: { signal: abortSignal } });
-        if (!response.ok) throw await failure(response, t().accessFailed, t());
+        if (!response.ok) throw await failure(response, t().accessFailed, t(), "behind");
         return swapPage(`${PATH}?app=${encodeURIComponent(props.app.appId)}`);
       } catch (failed) {
         if (abortSignal.aborted) throw failed;
-        setError(failed instanceof Error ? failed.message : t().accessFailed);
+        const words = failed instanceof Error ? failed.message : t().accessFailed;
+        setError(words);
+        announce(words, { assertive: true });
+        revealError(() => failedLine);
         throw failed;
       }
     },
   });
   const save = async () => saveMutation.mutate();
   return (
-    <Section icon="mail-share" title={t().senderAccess} summary={hint()}>
+    <Section icon="mail-share" title={t().senderAccess}>
       <Show when={!props.app.declared}>
         <Notice tone="warn">{t().notDeclaredNotice}</Notice>
       </Show>
-      <Field name="mode" label={t().access}>
+      <Field name="mode" label={t().accessQuestion} hint={t().accessWaiting}>
         <Choice
+          cards
           name="mode"
           value={mode()}
           disabled={saving()}
           options={[
-            { value: "default", label: t().accessDefault },
-            { value: "selected", label: t().accessSelected },
-            { value: "none", label: t().accessNone },
+            { value: "default", label: t().accessDefault, meta: defaultEffect(), mark: { icon: "star" } },
+            { value: "selected", label: t().accessSelected, meta: t().accessSelectedHint, mark: { icon: "list-check" } },
+            { value: "none", label: t().accessNone, meta: t().accessNoneHint, mark: { icon: "mail-off" } },
           ]}
           onChange={(value) => setMode(value === "selected" ? "selected" : value === "none" ? "none" : "default")}
         />
@@ -101,13 +102,14 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
           />
         )}
       </For>
-      <Show when={error()}>
-        {(message) => (
-          <Notice tone="bad" title={t().accessFailed}>
-            {message()}
-          </Notice>
-        )}
-      </Show>
+      {/* why saving failed, in a room of its own from the start, so the button keeps its place */}
+      <FailedLine
+        ref={(element) => {
+          failedLine = element;
+        }}
+        words={error()}
+        known={[t().accessFailed, ...Object.values(knownReasons(t()))]}
+      />
       <Bar
         end={
           <Button disabled={!valid()} mutation={saveMutation} failed={false} action={() => void save()}>
@@ -127,6 +129,7 @@ const LogAccess = (props: { app: AdminMailApp; apps: readonly AdminMailApp[] }) 
   const [content, setContent] = createSignal<string[]>(props.app.logContentApps ?? []);
   const saving = () => saveMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
+  let failedLine: HTMLDivElement | undefined;
   // Core's system email is never readable by apps; grants for apps that went offline stay visible.
   const candidates = () =>
     [
@@ -151,11 +154,14 @@ const LogAccess = (props: { app: AdminMailApp; apps: readonly AdminMailApp[] }) 
           },
           { init: { signal: abortSignal } },
         );
-        if (!response.ok) throw await failure(response, t().logAccessFailed, t());
+        if (!response.ok) throw await failure(response, t().logAccessFailed, t(), "behind");
         return swapPage(`${PATH}?app=${encodeURIComponent(props.app.appId)}`);
       } catch (failed) {
         if (abortSignal.aborted) throw failed;
-        setError(failed instanceof Error ? failed.message : t().logAccessFailed);
+        const words = failed instanceof Error ? failed.message : t().logAccessFailed;
+        setError(words);
+        announce(words, { assertive: true });
+        revealError(() => failedLine);
         throw failed;
       }
     },
@@ -199,13 +205,13 @@ const LogAccess = (props: { app: AdminMailApp; apps: readonly AdminMailApp[] }) 
           )}
         </For>
       </Show>
-      <Show when={error()}>
-        {(message) => (
-          <Notice tone="bad" title={t().logAccessFailed}>
-            {message()}
-          </Notice>
-        )}
-      </Show>
+      <FailedLine
+        ref={(element) => {
+          failedLine = element;
+        }}
+        words={error()}
+        known={[t().logAccessFailed, ...Object.values(knownReasons(t()))]}
+      />
       <Bar
         end={
           <Button mutation={saveMutation} failed={false} action={() => void save()}>

@@ -4,14 +4,7 @@
 apps/cloud/services/grids/src/api/admin-settings.ts | 1
 apps/cloud/services/grids/src/frontend/v2/bases/page.tsx | 1
 apps/cloud/services/grids/src/frontend/v2/sql/page.tsx | 1
-apps/cloud/services/grids/src/v2/access.ts | 12
-apps/cloud/services/grids/src/v2/audit-erasure.ts | 1
-apps/cloud/services/grids/src/v2/bases.ts | 7
-apps/cloud/services/grids/src/v2/content-destruction.ts | 2
-apps/cloud/services/grids/src/v2/destruction-jobs.ts | 5
-apps/cloud/services/grids/src/v2/destruction-state.ts | 3
+apps/cloud/services/grids/src/v2/access.ts | 3
+apps/cloud/services/grids/src/v2/bases.ts | 1
+apps/cloud/services/grids/src/v2/destruction-jobs.ts | 1
 apps/cloud/services/grids/src/v2/people.ts | 2
-apps/cloud/services/grids/src/v2/records.ts | 4
-apps/cloud/services/grids/src/v2/retention.ts | 2
-apps/cloud/services/grids/src/v2/search.ts | 2
-apps/cloud/services/grids/src/v2/transfers.ts | 5

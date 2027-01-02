@@ -655,7 +655,7 @@ export const buildTimelineModel = ({ from, to, today, items, context }: Timeline
   }
 
   // Free time: gaps of an hour or more between bands within waking hours.
-  const busyBands = bands.toSorted(byStart);
+  const busyBands = [...bands].sort(byStart);
   for (const segment of timed) {
     if (segment.kind !== "wake") continue;
     const group = groups[segment.group]!;

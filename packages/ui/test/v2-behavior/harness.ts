@@ -64,14 +64,18 @@ export const demoBundle = async (name: string, { delaySheet = false } = {}): Pro
 
 let ssrRoot: string | undefined;
 
+/** The folder the server-side compiler looks for islands in; one for the whole process. */
+const createSsrRoot = (): string => {
+  const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-v2-behavior-"));
+  process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+  return root;
+};
+
 /** The demo rendered on the server, as an @k2b/ssr page sends it before the island mounts. */
 export const serverMarkup = async (name: string): Promise<string> => {
-  if (!ssrRoot) {
-    ssrRoot = mkdtempSync(resolve(tmpdir(), "k2b-ui-v2-behavior-"));
-    const root = ssrRoot;
-    registerSsrTestPlugin({ dev: true, rootDir: root });
-    process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-  }
+  ssrRoot ??= createSsrRoot();
+  // A further registration changes nothing: the first plugin compiles every file.
+  registerSsrTestPlugin({ dev: true, rootDir: ssrRoot });
   const demo: { Demo: Component } = await import(resolve(here, `${name}.demo.tsx`));
   // The server's locale comes from a provider; the island reads <html lang> (see intl/locale.tsx). Both are "de" here.
   const { LocaleProvider }: typeof import("../../src/intl/locale") = await import("../../src/intl/locale");

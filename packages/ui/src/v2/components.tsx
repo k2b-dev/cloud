@@ -1,7 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import {
   batch,
-  type ChildrenReturn,
   createComputed,
   createEffect,
   createMemo,
@@ -33,6 +32,7 @@ import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { type FoldParts, measureSteps, measureTabs, settleTabs } from "./fold-measure";
 import { HeadScrollsContext } from "./head-scrolls";
+import { holdsContent } from "./holds-content";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
 import { ListGroup } from "./list-group";
@@ -651,6 +651,7 @@ export const Tabs = (props: TabsProps) => {
   const [kept, setKept] = createSignal(-1);
   let row: HTMLDivElement | undefined;
   let nav: HTMLElement | undefined;
+  const inBar = useContext(InBarStart);
   // A tab that holds the focus and hides for lack of room hands it to the menu tab ("Mehr" or the views' own), so it
   // never falls to the page; a "Mehr" that holds it and goes, as every tab has room again, hands it to the last tab.
   const place = (next: number, keep = -1) => {
@@ -669,6 +670,8 @@ export const Tabs = (props: TabsProps) => {
   };
   onMount(() => {
     if (!row) return;
+    // the bar around them folds from before they first measure (below)
+    if (typeof inBar === "function") inBar(true);
     // The page's script showed the tabs before the first paint (fold-prepaint.ts). Where the page hydrates, Solid keeps
     // what it found and writes only what changes, so the marks go back to the state's start (every tab, "Mehr" hidden
     // with no count, the views' own menu tab with its own) before the first measure, in the same task: nothing shows in
@@ -1076,13 +1079,6 @@ export type StatusRowProps = {
    */
   selection?: StatusSelection;
 };
-
-/**
- * Whether resolved children hold anything to draw: `cond && <Chip/>` passes `false` while the condition is off, and a
- * place holding only `false`, `null` or `undefined` must draw no group, so nothing moves when it comes or goes.
- */
-const holdsContent = (resolved: ChildrenReturn) =>
-  resolved.toArray().some((child) => child != null && typeof child !== "boolean" && child !== "");
 
 /** The sign of a status row's state; the same as a tile's figure brings. */
 const statusSign: Record<Status, string> = { ok: "circle-check", warn: "alert-circle", bad: "alert-triangle" };

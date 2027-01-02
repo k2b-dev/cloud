@@ -695,8 +695,10 @@ keys and may drop that Action's translation. Existing effect snapshots
 without the label use the explicit Action/count fallback.
 
 Version-word replies may include optional `mayDo.items[].target` lookup hints.
-Upgrade applications that validate these replies to the current read-model
-contracts before upgrading Core; older strict validators reject the added field.
+Applications validate these replies strictly. The read model and these hints
+first shipped together in `cloud-v0.83.0`, so no application release refuses
+them and no application has to be updated before Core
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)).
 Names for additional grant targets require independent viewer-authorized reader
 composition at the consuming page. The one-child-Query limit and runner settings
 are unchanged.

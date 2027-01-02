@@ -5,10 +5,12 @@ import { z } from "zod";
 import type { Session } from "./agent-host";
 import { createChatCodeServiceRoutes } from "./api";
 import type { CodeToolContext } from "./context";
+import { user } from "./identity";
 export async function hostFetch(context: CodeToolContext, session: Session, path: string, init?: RequestInit): Promise<Response> {
-  if (context.actor.kind !== "user" || !context.conversationId) throw new Error("User required");
+  if (!context.conversationId) throw new Error("Conversation required");
+  const ownerUserId = user(context).id;
   const url = new URL(path, "http://localhost");
-  await authorizeCodeExecution(context.conversationId, session.turnId, context.actor.user.id);
+  await authorizeCodeExecution(context.conversationId, session.turnId, ownerUserId);
   const prefix = `/api/ai/conversations/${context.conversationId}/files`;
   if (url.pathname === prefix && (init?.method ?? "GET") === "GET")
     return Response.json({ files: await listAiConversationFiles(context.conversationId) });
@@ -19,7 +21,7 @@ export async function hostFetch(context: CodeToolContext, session: Session, path
       stat &&
       (await readAiConversationFile({
         conversationId: context.conversationId,
-        ownerUserId: context.actor.user.id,
+        ownerUserId,
         path: filePath,
         version: url.searchParams.has("version") ? z.coerce.number().int().positive().parse(url.searchParams.get("version")) : stat.version,
       }));
@@ -36,7 +38,7 @@ export async function hostFetch(context: CodeToolContext, session: Session, path
     const hash = new Bun.CryptoHasher("sha256").update(producerCallKey).digest("hex");
     const stored = await createAiConversationArtifact({
       conversationId: context.conversationId,
-      ownerUserId: context.actor.user.id,
+      ownerUserId,
       path: `/files/${hash}/${file.name}`,
       bytes: new Uint8Array(await file.arrayBuffer()),
       mediaType: file.type || "application/octet-stream",

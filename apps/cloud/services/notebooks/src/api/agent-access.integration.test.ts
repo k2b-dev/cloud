@@ -48,7 +48,7 @@ const apiAs = async (account: { id: string }, scopes: string[]) => {
 const listedIds = async (response: Response) => ((await response.json()) as { data: { id: string }[] }).data.map((notebook) => notebook.id);
 
 suite("Notebooks REST access for standalone agents", () => {
-  test("an agent reads and writes only inside its direct grant and within its scopes; resource-bound keys stay bound", async () => {
+  test("an agent reads and writes only inside its direct grant and within its scopes, and a key of a notebook too", async () => {
     const suffix = crypto.randomUUID().slice(0, 8);
     const granted = { id: crypto.randomUUID(), shortId: testShortId() };
     const other = { id: crypto.randomUUID(), shortId: testShortId() };
@@ -69,7 +69,7 @@ suite("Notebooks REST access for standalone agents", () => {
       accountIds.push(agent.id, stranger.id, bound.id);
       await grant(granted.id, agent.id, "write");
       await grant(granted.id, bound.id, "read");
-      const otherBoundAccessId = await grant(other.id, bound.id, "admin");
+      await grant(other.id, bound.id, "read");
 
       // Access entries name the service-account kind, so `access list` can show agents and hide resource API keys.
       const kinds = new Map((await listNotebookAccess(granted.id)).map((entry) => [entry.displayName, entry.serviceAccountKind]));
@@ -114,9 +114,9 @@ suite("Notebooks REST access for standalone agents", () => {
         (await denied(`${notePath}/content`, { method: "PATCH", body: { operations: [{ kind: "append", content: "no\n" }] } })).status,
       ).toBe(403);
 
-      // A resource-bound key keeps seeing only its bound Notebook, even with a grant elsewhere.
+      // The key of a notebook sees its own and what else was shared with it.
       const boundCall = await apiAs(bound, ["read"]);
-      expect(await listedIds(await boundCall("/"))).toEqual([granted.shortId]);
+      expect((await listedIds(await boundCall("/"))).sort()).toEqual([granted.shortId, other.shortId].sort());
       const graphResponse = await boundCall(`/${granted.shortId}/graph`);
       expect(graphResponse.status).toBe(200);
       const graph = (await graphResponse.json()) as { data: { nodes: Record<string, unknown>[]; edges: unknown[] } };
@@ -130,7 +130,7 @@ suite("Notebooks REST access for standalone agents", () => {
       expect(Number.isInteger(node.position)).toBe(true);
       expect(node.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
       expect(Array.isArray(graph.data.edges)).toBe(true);
-      expect((await boundCall(`/${other.shortId}`)).status).toBe(403);
+      expect((await boundCall(`/${other.shortId}`)).status).toBe(200);
       const boundManager = await apiAs(bound, ["admin"]);
       const otherAccessPath = `/${other.shortId}/access`;
       expect((await boundManager(otherAccessPath)).status).toBe(403);
@@ -138,10 +138,6 @@ suite("Notebooks REST access for standalone agents", () => {
         (await boundManager(otherAccessPath, { method: "POST", body: { principal: { type: "authenticated" }, permission: "read" } }))
           .status,
       ).toBe(403);
-      expect(
-        (await boundManager(`${otherAccessPath}/${otherBoundAccessId}`, { method: "PATCH", body: { permission: "read" } })).status,
-      ).toBe(403);
-      expect((await boundManager(`${otherAccessPath}/${otherBoundAccessId}`, { method: "DELETE" })).status).toBe(403);
     } finally {
       await sql`DELETE FROM notebooks.notebooks WHERE id IN (${granted.id}::uuid, ${other.id}::uuid)`;
       for (const id of accountIds) {

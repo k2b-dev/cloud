@@ -1492,16 +1492,16 @@ suite("AI executor integration", () => {
   test.each(["legacy", "delegated"] as const)("a %s turn without a recorded trigger keeps person limits", async (kind) => {
     const userId = await insertUser();
     const conversation = await aiConversations.createConversation({ ownerUserId: userId });
-    const [account] = await sql<
-      { id: string }[]
-    >`INSERT INTO auth.service_accounts(name,kind) VALUES(${`trigger-${kind}`} ,'agent') RETURNING id`;
-    if (!account) throw new Error("Missing service account");
-    const serviceAccount = await serviceAccounts.get({ id: account.id });
-    if (!serviceAccount) throw new Error("Missing service account");
+    const created = await serviceAccounts.createUserDelegated({ name: `trigger-${kind}`, delegatedUserId: userId });
+    if (!created.ok) throw new Error(created.error.message);
+    const serviceAccount = created.data;
+    const credentialId = crypto.randomUUID();
+    await sql`INSERT INTO auth.service_account_credentials(id, service_account_id, name, kind, status, scopes, token_prefix, secret_hash)
+      VALUES (${credentialId}::uuid, ${serviceAccount.id}::uuid, 'Key', 'api_token', 'active', '{read}', ${credentialId.slice(0, 12)}, ${credentialId})`;
     const actor: RequestActor =
       kind === "legacy"
         ? { kind: "user", user: actorUser(userId) }
-        : { kind: "service_account", serviceAccount, delegatedUser: actorUser(userId), scopes: ["read"] };
+        : { kind: "service_account", serviceAccount, delegatedUser: actorUser(userId), scopes: ["read"], credentialId };
     const provider: Provider = {
       name: "trigger-fixture",
       family: "openai-compatible",
@@ -1540,7 +1540,7 @@ suite("AI executor integration", () => {
       expect((await aiConversations.getLatestTurn({ conversationId: conversation.id }))?.status).toBe("completed");
     } finally {
       await sql`DELETE FROM ai.conversations WHERE id=${conversation.id}::uuid`;
-      await sql`DELETE FROM auth.service_accounts WHERE id=${account.id}::uuid`;
+      await sql`DELETE FROM auth.service_accounts WHERE id=${serviceAccount.id}::uuid`;
       await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
     }
   });
@@ -1847,7 +1847,7 @@ suite("AI executor integration", () => {
         if (scenario.expected) {
           expect(load.mock.calls[0]![0]).toMatchObject({
             conversationId: bound.id,
-            persistedActor: actor,
+            persistedActor: { kind: "user", user: { id: userId } },
             skillsEnabled: false,
           });
           expect(prompts[0]).toContain("Fresh place data");
@@ -4235,6 +4235,7 @@ suite("AI executor integration", () => {
       const provider = syntheticProvider(async function* (request) {
         yield { type: "block_start", blockId: "b0", index: 0, kind: "text" };
         yield { type: "block_delta", blockId: "b0", delta: "Partial" };
+        await aiConversations.requestTurnAbort({ conversationId: conversation.id, turnId: turn.id });
         controller.abort();
         request.signal?.throwIfAborted();
         throw new Error("The stop request did not reach the provider request.");
@@ -4253,6 +4254,85 @@ suite("AI executor integration", () => {
       const detail = await aiUsage.detail(call!.kind, call!.id);
       expect(detail).toMatchObject({ status: "aborted", error: null, cancelled: true, errorCode: null });
       expect(detail?.firstBlockMs).toBeGreaterThanOrEqual(0);
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+    }
+  });
+
+  test("an answer whose worker stops ends as interrupted, and no worker takes it again", async () => {
+    const userId = await insertUser();
+    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const worker = new AbortController();
+    const turnOf = { conversationId: conversation.id };
+    const claimAs = (turnId: string, leaseOwner: string) =>
+      aiConversations.claimTurn({ ...turnOf, turnId, leaseOwner, leaseMs: 30_000, from: "queue", maxAttempts: 5, runBudgetMs: 60_000 });
+    try {
+      const { turn } = await aiConversations.submitChatTurn({
+        ...turnOf,
+        modelId: MODEL_ID,
+        runConfig: { kind: "chat", input: "Hi", toolSource: { kind: "none" } },
+        userMessage: userMessage("Hi"),
+      });
+      const claim = await claimAs(turn.id, "stopping-exec");
+      const provider = syntheticProvider(async function* (request) {
+        yield { type: "block_start", blockId: "b0", index: 0, kind: "text" };
+        yield { type: "block_delta", blockId: "b0", delta: "Partial" };
+        worker.abort();
+        request.signal?.throwIfAborted();
+        throw new Error("The end of the worker did not reach the provider request.");
+      });
+      await createExecutor("stopping-exec", undefined, fakeValidateWithProvider(provider)).run({
+        ...turnOf,
+        turnId: turn.id,
+        claim: claim!,
+        signal: worker.signal,
+      });
+      expect(await aiConversations.getTurn({ ...turnOf, turnId: turn.id })).toMatchObject({ status: "failed" });
+      expect((await aiConversations.listMessages(turnOf)).at(-1)?.meta?.turnError).toEqual({ code: "interrupted" });
+      expect(await claimAs(turn.id, "next-exec")).toBeNull();
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+    }
+  });
+
+  test.each(["locked", "expired"])("a message of a sender who may not go on gets no answer: %s", async (state) => {
+    const userId = await insertUser();
+    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const { actor } = userResourceContext({ type: "user", userId });
+    const turnOf = { conversationId: conversation.id };
+    try {
+      const { turn } = await aiConversations.submitChatTurn({
+        ...turnOf,
+        modelId: MODEL_ID,
+        runConfig: { kind: "chat", input: "Hi", actor, toolSource: { kind: "none" } },
+        userMessage: userMessage("Hi"),
+      });
+      if (state === "locked") await sql`UPDATE auth.users SET status = 'locked' WHERE id = ${userId}::uuid`;
+      else await sql`UPDATE auth.users SET account_expires = now() - interval '1 day' WHERE id = ${userId}::uuid`;
+      const claim = await aiConversations.claimTurn({
+        ...turnOf,
+        turnId: turn.id,
+        leaseOwner: "refusing-exec",
+        leaseMs: 30_000,
+        from: "queue",
+        maxAttempts: 5,
+        runBudgetMs: 60_000,
+      });
+      const provider = syntheticProvider(async function* () {
+        yield { type: "block_start", blockId: "b0", index: 0, kind: "text" };
+        throw new Error("The model must not be asked.");
+      });
+      await createExecutor("refusing-exec", undefined, fakeValidateWithProvider(provider)).run({
+        ...turnOf,
+        turnId: turn.id,
+        claim: claim!,
+        signal: new AbortController().signal,
+      });
+      expect(await aiConversations.getTurn({ ...turnOf, turnId: turn.id })).toMatchObject({ status: "failed" });
+      expect((await aiConversations.listMessages(turnOf)).at(-1)?.meta?.turnError).toEqual({ code: "sender_refused" });
+      expect(await sql`SELECT 1 FROM ai.inference_calls WHERE turn_id = ${turn.id}::uuid`).toHaveLength(0);
     } finally {
       await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;

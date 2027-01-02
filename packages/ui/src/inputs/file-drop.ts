@@ -3,6 +3,7 @@ import { checkMimeType } from "@k2b/stdlib/browser";
 import { type Accessor, createSignal } from "solid-js";
 import { announce } from "../feedback/announce";
 import { toast } from "../feedback/toast";
+import { MODAL } from "../internal/top-layer";
 import type { FileDropMessages } from "./file-drop-messages";
 
 export type FileDropRejection = {
@@ -91,14 +92,7 @@ const isFileDrag = (event: DragEvent) => {
 const elementOf = (target: EventTarget | null): Element | null =>
   target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
 
-const isModal = (dialog: Element) => {
-  try {
-    return dialog.matches(":modal");
-  } catch {
-    // An engine without `:modal` has no modal dialogs to defer to.
-    return false;
-  }
-};
+const isModal = (dialog: Element) => dialog.matches(MODAL);
 
 /**
  * The topmost modal dialog. Everything outside of it is inert, so a drag over the page lands inside it; only a drag

@@ -7,7 +7,7 @@ import type { BaseKind } from "../contracts";
  * area uses the locale's group display name.
  */
 export const baseLabel = (
-  base: { name: string; kind?: BaseKind; owner?: { name: string; kind: "standalone" | "agent" } },
+  base: { name: string; kind?: BaseKind; owner?: { name: string } },
   messages: { personal: string },
   locale: string,
 ) => (base.owner ? base.owner.name : base.kind === "users" ? messages.personal : groupDisplayName(base.name, locale));

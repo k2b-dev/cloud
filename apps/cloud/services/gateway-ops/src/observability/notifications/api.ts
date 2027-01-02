@@ -69,15 +69,10 @@ const toNotificationDto = (notification: Awaited<ReturnType<typeof notifications
   createdAt: notification.createdAt.toISOString(),
 });
 
-const getUserBackedActor = (c: Context<AuthContext>) => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
-};
-
-const requireUserBackedActor = (c: Context<AuthContext>): Result<User> => {
-  const user = getUserBackedActor(c);
-  if (!user) return fail(err.forbidden("Notifications require a user-backed actor"));
-  return ok(user);
+/** Notifications hang on the person, so an account with rights of its own has none. */
+const requirePerson = (c: Context<AuthContext>): Result<User> => {
+  const { person } = auth.getCaller(c);
+  return person ? ok(person) : fail(err.forbidden("Notifications require a user-backed actor"));
 };
 
 const messageRequest = (c: Context<AuthContext>, id: string) => ({ id, authority: auth.getAuthority(c), signal: c.req.raw.signal });
@@ -113,7 +108,7 @@ const app = new Hono<AuthContext>()
     }),
     v("query", PaginationQuerySchema.extend({ search: z.string().optional(), status: NotificationStatusSchema.optional() })),
     async (c) => {
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
 
       const query = c.req.valid("query");
@@ -152,7 +147,7 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       return respond(
         c,
@@ -190,7 +185,7 @@ const app = new Hono<AuthContext>()
       }),
     ),
     async (c) => {
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       const { tab, page, q, app, status } = c.req.valid("query");
       const dateConfig = getDateConfig(c);
@@ -231,7 +226,7 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       const id = c.req.param("id");
       if (!id) return respond(c, fail(err.badInput("Missing notification ID")));
@@ -257,7 +252,7 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       const id = c.req.param("id");
       if (!id) return respond(c, fail(err.badInput("Missing notification ID")));
@@ -335,7 +330,7 @@ const app = new Hono<AuthContext>()
     }),
     v("json", UpdateNotificationSchema),
     async (c) => {
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       const id = c.req.param("id");
       if (!id) return respond(c, fail(err.badInput("Missing notification ID")));

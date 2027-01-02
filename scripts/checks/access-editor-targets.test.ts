@@ -72,6 +72,12 @@ test("identity-only service account kinds are parsed independent of spacing or o
   ).toHaveLength(2);
 });
 
+test("a picker for accounts of the organization alone picks an identity", () => {
+  expect(checkSource("app.tsx", `<PrincipalPicker serviceAccountOwner="organization" />`)).toEqual([]);
+  expect(checkSource("app.tsx", `<PrincipalPicker findServiceAccount={lookup} serviceAccountOwner="organization" />`)).toHaveLength(1);
+  expect(checkSource("app.tsx", `<PermissionEditor serviceAccountOwner="organization" />`)).toHaveLength(1);
+});
+
 test("an explicit Code lookup is not disabled by its directory-only filters", () => {
   expect(
     checkSource("app.tsx", `<PrincipalPicker findServiceAccount={lookup} serviceAccountKinds={["agent", "standalone"]} />`),

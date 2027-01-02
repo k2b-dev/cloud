@@ -5,12 +5,12 @@ import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 
 // The dialog's layout and its marks depend on the real layout engine: rows must not move when a change is staged.
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 /** Onest, which Cloud ships: widths measured with a fallback font would not be the product's. */
 let plex: { css: string; dir: string };
 
@@ -49,11 +49,6 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   css = await build.outputs[0]!.text();
   harness = await buildHarness();
-  const iconCss = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));
-  const source = await Bun.file(iconCss).text();
-  const font = source.match(/url\((\.\/[^)"']+\.woff2)[^)]*\)/)?.[1];
-  if (!font) throw new Error("Missing Tabler WOFF2 file");
-  icons = { css: source.replace(font, "https://harness.test/tabler.woff2"), font: resolve(dirname(iconCss), font) };
   const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   plex = {
     css: (await Bun.file(plexCss).text()).replaceAll("./fonts/", "https://harness.test/fonts/"),
@@ -94,13 +89,14 @@ const open = async (width: number, locale: string, variant?: "normal" | "lesen" 
   const scene = variant === "normal" || variant === "lesen" ? variant : null;
   const state = variant === "loading" || variant === "saving" ? variant : "";
   const page = await browser.newPage({ viewport: { width, height: 900 } });
-  // The icon font URL carries a version query (`?v…`); the glob keeps it routed.
-  await page.route("https://harness.test/tabler.woff2*", (route) => route.fulfill({ path: icons.font, contentType: "font/woff2" }));
+  await page.route("https://harness.test/icon-font/*", (route) =>
+    route.fulfill({ path: iconFontFile(new URL(route.request().url()).pathname), contentType: "font/woff2" }),
+  );
   await page.route("https://harness.test/fonts/*", (route) =>
     route.fulfill({ path: resolve(plex.dir, new URL(route.request().url()).pathname.split("/").pop()!), contentType: "font/woff2" }),
   );
   await page.setContent(
-    `<!doctype html><html lang="${locale}"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${plex.css}</style><style>${icons.css}</style><style>${css}</style><style>${appSheet}</style></head>` +
+    `<!doctype html><html lang="${locale}"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${plex.css}</style><style>${iconSheet("https://harness.test/icon-font/")}</style><style>${css}</style><style>${appSheet}</style></head>` +
       // As on every Cloud page, the shell data names the signed-in person; the clipboard records what is copied.
       `<body class="k2b-ui"><script id="cloud-shell-data" type="application/json">${shellData}</script>` +
       `<script>Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => { window.copiedText = text; } } })</script>` +

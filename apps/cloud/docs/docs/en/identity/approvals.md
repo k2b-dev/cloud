@@ -70,8 +70,9 @@ A person can decide the same request in these places:
   is open. If its count reaches zero before navigation, it shows a muted `0`.
 - [Cloud Login](/en/docs/operations/cloud-login), on a paired device.
   It shows the request, then asks for an explicit approve or reject choice.
-- **My account → Activity** at `/me/activity`, for all apps; open approvals
-  are its default view. Use `/me/activity?app=mail` to filter by app.
+- **My account → Activity** at `/me/activity`, for all apps; its tab
+  **Approvals** is the default view and shows how many requests wait.
+  Use `/me/activity?app=mail` to filter by app.
   Select a request to read its review. If a link points to a request that
   has left the page, the detail pane says the request is unavailable.
   **All approvals** opens the full list, including group actions and

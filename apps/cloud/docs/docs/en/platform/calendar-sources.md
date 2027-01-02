@@ -204,9 +204,9 @@ calendar, `suggested`, and `writable` grant nothing. Authorize every Query and
 Action with the normal `actor` and `accessSubject` path, including credential
 scope and resource bindings. Do not derive access from `accessSubject` alone.
 
-A resource-bound Spaces account remains restricted to its bound Space even
-when it has another Space grant. An unbound account uses its own grants and
-credential scopes. Never keep catalogs or source results across people.
+In Spaces, the access entries of a Space decide for every account, also for the
+API key of another Space. The scopes of its credential limit what it may do.
+Never keep catalogs or source results across people.
 A caller-dependent error stays an error; its translated explanation belongs
 to the application, while consumer state carries stable codes.
 
@@ -310,13 +310,15 @@ import {
   type CapabilityExecutionContext,
   calendarSourceIssues,
 } from "@k2b/cloud/contracts";
-import { err, fail, ok } from "@k2b/stdlib";
+import { err, fail, ok, requestCaller } from "@k2b/cloud/server";
 import { z } from "zod";
 
 // Example data only. A deployed app reads its own authorized absence records from its database.
 const absences = [{ id: "leave-1", ownerId: "user-42", title: "Annual leave", start: "2026-11-02", end: "2026-11-07", revision: "1" }];
-const callerId = (context: CapabilityExecutionContext) =>
-  context.user && context.accessSubject.type === "user" && context.user.id === context.accessSubject.userId ? context.user.id : null;
+const callerId = (context: CapabilityExecutionContext) => {
+  const person = context.authority && requestCaller(context.authority).person;
+  return person && context.accessSubject.type === "user" && context.accessSubject.userId === person.id ? person.id : null;
+};
 const cursorSchema = z.object({ scope: z.string(), offset: z.number().int().nonnegative() }).strict();
 export const absenceCapabilities = defineCapabilities({
   protocolVersion: 2,

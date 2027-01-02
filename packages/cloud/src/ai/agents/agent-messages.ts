@@ -16,7 +16,10 @@ const agentMessages = i18n.define({
       signedInOnlyUse: "All signed-in people can use an agent, but only people and groups can manage it.",
       onlyPeopleUse: "Everyone has a chat of their own with this agent, so only people can use it, not a service account.",
       accountOnlyUses: "A service account can use an agent, but only people and groups can manage it.",
-      actsAsPerson: "This account can do what its person can do, so share with the person instead.",
+      accountNotAvailable:
+        "This service account cannot be added. It does not exist, it is disabled, or it belongs to somebody else, who can only add it themselves.",
+      accountActsAsYou: "This service account can do everything you can do, so it can use the agent already.",
+      accountSignsAppIn: "An app only signs in with this service account, so it cannot use an agent.",
       alreadyHasAccess: "This recipient already has access. Change the entry instead.",
       recipientRefused: "This recipient cannot get this level at the agent.",
     },
@@ -32,7 +35,10 @@ const agentMessages = i18n.define({
       signedInOnlyUse: "Alle angemeldeten Personen können einen Agenten nutzen, aber nur Personen und Gruppen können ihn verwalten.",
       onlyPeopleUse: "Mit diesem Agenten hat jede Person einen eigenen Chat. Deshalb können ihn nur Personen nutzen, kein Dienstkonto.",
       accountOnlyUses: "Ein Dienstkonto kann einen Agenten nutzen, aber nur Personen und Gruppen können ihn verwalten.",
-      actsAsPerson: "Dieses Konto kann alles, was seine Person kann. Teile den Agenten stattdessen mit der Person.",
+      accountNotAvailable:
+        "Dieses Dienstkonto lässt sich nicht hinzufügen. Es existiert nicht, es ist deaktiviert, oder es gehört jemand anderem und nur diese Person kann es hinzufügen.",
+      accountActsAsYou: "Dieses Dienstkonto kann alles, was du kannst. Es kann den Agenten deshalb schon nutzen.",
+      accountSignsAppIn: "Mit diesem Dienstkonto meldet sich nur eine App an. Es kann deshalb keinen Agenten nutzen.",
       alreadyHasAccess: "Dieser Empfänger hat schon Zugriff. Ändere stattdessen den Eintrag.",
       recipientRefused: "Dieser Empfänger kann dieses Recht an dem Agenten nicht bekommen.",
     },

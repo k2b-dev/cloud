@@ -320,7 +320,13 @@ export type DisclosureProps = {
  * end, the content under it on the text edge, made only while it is open (as a folded `Group`), so the server and
  * the first render show the same. Several stand one under the other in a `Section`, without lines.
  */
-export const Disclosure = (incoming: DisclosureProps) => {
+export const Disclosure = (props: DisclosureProps) => <DisclosureFrame {...props} />;
+
+/**
+ * `Disclosure` with what only a part of v2 needs (not exported from the package): a `note` in its head, and `keep`, which
+ * leaves the closed content in the page, so its fields keep what was typed and the browser's search finds them.
+ */
+export const DisclosureFrame = (incoming: DisclosureProps & { note?: string; keep?: boolean }) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const parts = useDisclosure(() => ({
@@ -331,9 +337,14 @@ export const Disclosure = (incoming: DisclosureProps) => {
     <parts.Root class="k2-disc" data-inline={props.inline ? "" : undefined} data-k2-part="Disclosure">
       <parts.Trigger class="k2-disc-head">
         <span class="k2-disc-title">{props.title}</span>
+        <Show when={props.note}>
+          <span class="k2-disc-note">{props.note}</span>
+        </Show>
         <Icon name="chevron-down" />
       </parts.Trigger>
-      <parts.Panel class="k2-disc-body">{props.children}</parts.Panel>
+      <parts.Panel class="k2-disc-body" hiddenUntilFound={props.keep}>
+        {props.children}
+      </parts.Panel>
     </parts.Root>
   );
 };

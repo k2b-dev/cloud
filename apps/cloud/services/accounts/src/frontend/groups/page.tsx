@@ -1,9 +1,10 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { getLocale } from "@k2b/cloud/server";
 import { accountsAppService as accountsService, coreSettings, linuxIdentities } from "@k2b/cloud/services";
 import { getDefaultGroupScope, isAdminUser } from "@k2b/cloud/shared";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
+import { expectPerson } from "../../shared/actor";
 import AccountsNavigation from "../AccountsNavigation.island";
 import { accountsNavigationItems } from "../accounts-nav";
 import { listMessages } from "../list-messages";
@@ -16,7 +17,7 @@ import { GROUPS_PER_PAGE, groupsHref, groupsListState, groupsQuery, legacyGroups
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = accountsMessages.resolve([locale]);
-  const sessionUser = expectUserBackedActor(c);
+  const sessionUser = expectPerson(c);
   const isAdmin = isAdminUser(sessionUser);
   const defaultScope = getDefaultGroupScope(sessionUser);
   const query = groupsQuery(locale, defaultScope);

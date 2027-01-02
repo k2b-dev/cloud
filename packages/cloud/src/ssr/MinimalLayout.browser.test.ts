@@ -9,6 +9,7 @@ import type { Browser } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser } from "../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 // Where the footer lands depends on the cascade between Cloud and @k2b/ui
@@ -293,16 +294,15 @@ const share =
 const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 /** The font assets Core serves, derived from the @k2b/ui presets as Core's build does. */
 const coreAssets = async () => {
-  const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   return {
     stylesheets: {
       "/public/fonts.css": (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
-      "/public/tabler-icons.css": icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/public/tabler-icons.woff2"),
+      "/public/tabler-icons.css": iconSheet(),
       "/public/global.css": css,
     } as Record<string, string>,
     file: (pathname: string) =>
-      pathname === "/public/tabler-icons.woff2"
-        ? resolve(uiDist, /tabler-icons-[\w-]+\.woff2/.exec(icons)![0])
+      pathname.startsWith("/icon-font/")
+        ? iconFontFile(pathname)
         : pathname.startsWith("/public/fonts/")
           ? resolve(uiDist, "fonts", pathname.slice("/public/fonts/".length))
           : null,
@@ -324,8 +324,8 @@ const firstFrameAndLoad = async (viewport: View, locale: "en" | "de" = "en") => 
   // runner; a face without a preload is only requested after the stylesheets and layout.
   const served = new Map(preloads.map((href) => [href, Promise.withResolvers<void>()]));
   const fontsFirst = Promise.all([...served.values()].map((font) => font.promise));
-  // The icon font is half a megabyte, so on a slow connection it arrives after the first frame even preloaded; it is
-  // held until then, and the icons must already have their final box.
+  // On a slow connection the icon font arrives after the first frame; it is held until then, and the icons must already
+  // have their final box.
   const firstFrame = Promise.withResolvers<void>();
   const tab = await browser.newPage({
     viewport: { width: viewport.width, height: viewport.height },
@@ -337,7 +337,7 @@ const firstFrameAndLoad = async (viewport: View, locale: "en" | "de" = "en") => 
     await tab.route(`${origin}/**`, async (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname === "/share/minimal-layout-probe") return route.fulfill({ contentType: "text/html", body: html });
-      if (pathname === "/public/tabler-icons.woff2") {
+      if (pathname.startsWith("/icon-font/")) {
         served.get(pathname)?.resolve();
         await firstFrame.promise;
         return route.fulfill({ path: file(pathname)! });

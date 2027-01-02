@@ -178,19 +178,28 @@ for (const view of [wide, phone])
       }, 60_000);
 
 for (const view of [wide, phone])
-  test(`${view.name}: what a value was before its change stays a chip under it`, async () => {
+  test(`${view.name}: a changed value says what it was in its own row, and no row moves`, async () => {
     const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=general");
     try {
-      await tab.getByRole("textbox", { name: "Name" }).fill("Planning 2027");
-      const chip = tab.locator('#identity [data-k2-part="Setting"] [data-k2-part="Chip"]');
-      await chip.waitFor();
-      const found = await chip.evaluate((element) => {
-        const column = element.closest('[data-k2-part="Setting"]')!.querySelector('[data-k2-part="Input"]')!.getBoundingClientRect();
+      const rows = tab.locator('#identity [data-k2-part="Setting"]');
+      const places = () =>
+        rows.evaluateAll((all) => all.map((row) => ({ top: row.getBoundingClientRect().top, height: row.getBoundingClientRect().height })));
+      const name = tab.getByRole("textbox", { name: "Name" });
+      await name.waitFor();
+      await settled(tab);
+      const rest = await places();
+      expect(rest.length).toBeGreaterThan(1);
+      await name.fill("Planning 2027");
+      const was = rows.filter({ has: name }).getByText(/^changed · was /);
+      await was.waitFor();
+      await settled(tab);
+      expect(await places()).toEqual(rest);
+      const inside = await was.evaluate((element) => {
         const box = element.getBoundingClientRect();
-        return { start: Math.abs(box.left - column.left), part: box.width / column.width };
+        const row = element.closest('[data-k2-part="Setting"]')!.getBoundingClientRect();
+        return box.top >= row.top && box.bottom <= row.bottom && box.left >= row.left && box.right <= row.right;
       });
-      expect(found.start).toBeLessThanOrEqual(1);
-      expect(found.part).toBeLessThan(0.8);
+      expect(inside).toBe(true);
     } finally {
       await context.close();
     }

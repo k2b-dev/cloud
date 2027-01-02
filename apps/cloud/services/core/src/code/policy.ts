@@ -2,7 +2,7 @@ import { sql } from "@k2b/cloud";
 import { audit, canRepairAppAccess } from "@k2b/cloud/services";
 import type { SQL } from "bun";
 import type { z } from "zod";
-import { type CodeContext, CodeDataError, codePerson } from "./access";
+import { type CodeContext, CodeDataError, codeAuditActor, codePerson } from "./access";
 import type { CodeOwner } from "./contracts";
 import {
   CODE_POLICY_ROWS,
@@ -299,15 +299,11 @@ export async function updateCodePolicy(input: z.infer<typeof codePolicyContracts
     const [job] = await tx<
       { id: string }[]
     >`INSERT INTO code.policy_pause_outbox(revision,previous) VALUES(${policy.revision},${JSON.stringify(previous.definition)}::text::jsonb) RETURNING id`;
-    const actor = context.authority.actor;
     await audit.record(
       {
         action: "core.code.policy.updated",
         outcome: "allowed",
-        actor:
-          actor.kind === "user"
-            ? { userId: actor.user.id, uid: actor.user.uid, provider: actor.user.provider, roles: actor.user.roles }
-            : { uid: `service-account:${actor.serviceAccount.id}`, provider: "service_account", roles: actor.scopes },
+        actor: codeAuditActor(context),
         target: { type: "code.policy", id: "default" },
         requestId: context.requestId,
         metadata: {

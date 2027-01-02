@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { markdown } from "@k2b/cloud/shared";
 import {
   conversationPreviewExcerpt,
   conversationPreviewSummary,
@@ -128,5 +129,21 @@ describe("conversationPreviewSummary", () => {
     expect(conversationPreviewSummary(null)).toBeNull();
     expect(conversationPreviewSummary("  ")).toBeNull();
     expect(conversationPreviewSummary("a ".repeat(2_000))!.length).toBeLessThanOrEqual(MAIL_CONVERSATION_PREVIEW_SUMMARY_MAX_LENGTH);
+  });
+
+  test("uses a summary that cannot be read as Markdown as it was written, on one line and cut", () => {
+    const reader = spyOn(markdown.marked.Lexer.prototype, "blockTokens").mockImplementation(() => {
+      throw new Error("Not readable");
+    });
+    try {
+      expect(conversationPreviewSummary("## Offer **v3**\r\n\r\n- 18,400 € & <b>more</b>\n  &amp; that")).toBe(
+        "## Offer **v3** - 18,400 € & <b>more</b> &amp; that",
+      );
+      const long = conversationPreviewSummary("word\n".repeat(400))!;
+      expect(long.length).toBeLessThanOrEqual(MAIL_CONVERSATION_PREVIEW_SUMMARY_MAX_LENGTH);
+      expect(long).toEndWith("word…");
+    } finally {
+      reader.mockRestore();
+    }
   });
 });

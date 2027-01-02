@@ -199,18 +199,14 @@ describe("the trash and the shares on v2", () => {
     });
   }
 
-  for (const [createdByKind, author] of [
-    ["agent", "vom Dienstkonto Versand"],
-    ["standalone", "vom Dienstkonto Versand"],
-  ] as const) {
-    test(`the link and its details identify the ${createdByKind} that shared it`, () => {
-      const link = { ...pages.shareItems[1]!, createdBy: "Versand", createdByKind };
-      const html = de(FilesShares, { ...pages.sharesStates["freigabe-offen"]!(), page: { items: [link], next: null }, open: link });
-      expect(html).toContain(`Download-Link · ${author} am 01.12.2026`);
-      expect(html.split(author).length).toBeGreaterThan(2);
-      expect(html).not.toContain("von dir");
-    });
-  }
+  test("the link and its details identify the service account that shared it", () => {
+    const author = "vom Dienstkonto Versand";
+    const link = { ...pages.shareItems[1]!, createdBy: "Versand", createdByServiceAccount: true as const };
+    const html = de(FilesShares, { ...pages.sharesStates["freigabe-offen"]!(), page: { items: [link], next: null }, open: link });
+    expect(html).toContain(`Download-Link · ${author} am 01.12.2026`);
+    expect(html.split(author).length).toBeGreaterThan(2);
+    expect(html).not.toContain("von dir");
+  });
 
   test("an access count failure keeps the open link and offers a retry", () => {
     const html = de(FilesShares, { ...pages.sharesStates["freigabe-offen"]!(), access: null });

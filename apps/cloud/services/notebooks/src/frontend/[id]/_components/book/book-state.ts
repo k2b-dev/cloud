@@ -1,4 +1,5 @@
 import type { BookPager } from "../../../../lib/book-pager";
+import type { CalloutLook } from "../../../../lib/callout-looks";
 import type { NoteHeadData } from "../../../../service/note-head";
 
 export type BookSnapshot = {
@@ -18,6 +19,8 @@ export type BookSnapshot = {
   head: NoteHeadData | null;
   /** Open inline comments of the selected note; Book shows only their number. */
   openComments?: number;
+  /** How the notebook's boxes look where that differs from the default. */
+  calloutLooks?: CalloutLook[];
 };
 
 export type BookMetadata = Omit<BookSnapshot, "html">;

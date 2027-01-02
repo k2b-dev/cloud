@@ -7,6 +7,7 @@ import type { Browser, Locator, Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { chatMessages } from "../../messages";
+import { channelFormModes, enterTwice, holdsEveryRefusal, modeName } from "../ChannelForm.browser-fixture";
 import { pinPageClock, startChatHarness, tobias } from "../ChatWorkspace.browser-fixture";
 import { chatShellPage } from "../ChatWorkspace.shell-fixture";
 import { newChatMessages } from "./new-chat-messages";
@@ -162,28 +163,6 @@ const pick = async (page: Page, field: Locator, names: readonly string[]) => {
   await search.waitFor({ state: "hidden" });
 };
 const pauses = [0, 200, 400, "held"] as const;
-/** Presses Enter in the focused field, waits for what it brings and, this pause later, presses it again; or holds it. */
-const enterTwice = async (page: Page, pause: number | "held", then: Locator) => {
-  await page.keyboard.down("Enter");
-  if (pause !== "held") {
-    await page.keyboard.up("Enter");
-    // without a pause the second press can come before the answer
-    if (pause === 0) await page.keyboard.press("Enter");
-    await then.waitFor();
-    await page.waitForTimeout(pause);
-    await page.keyboard.press("Enter");
-  } else {
-    // a key that is held down comes again and again, also after the answer
-    for (let each = 0; each < 5; each++) await page.keyboard.down("Enter");
-    await then.waitFor();
-    for (let each = 0; each < 20; each++) {
-      await page.waitForTimeout(30);
-      await page.keyboard.down("Enter");
-    }
-    await page.keyboard.up("Enter");
-  }
-  await settled(page);
-};
 /** The dialog itself has the focus, not something in it that a key presses, and it shows no ring. */
 const onDialog = (dialog: Locator) =>
   dialog.evaluate((element) => element === document.activeElement && getComputedStyle(element).outlineStyle === "none");
@@ -210,7 +189,6 @@ const lostElsewhere = async (page: Page, rights: readonly (readonly [group: stri
     await dialog.getByRole("combobox", { name: t.findGroup, exact: true }).fill(group);
     await page.getByRole("option", { name: group, exact: true }).click();
   }
-  await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
   await dialog.getByRole("button", { name: t.newChannel, exact: true }).click();
   await dialog.getByText(t.createRecovery, { exact: true }).waitFor();
   await page.keyboard.press("Escape");
@@ -307,7 +285,6 @@ for (const view of [desktop, phone]) {
         await still();
         expect(await name.inputValue()).toBe("Umzug ins neue Lager");
         await pick(page, audience, ["Team Werkstatt", t.everyone]);
-        await dialog.getByText(t.readers({ count: 42 })).waitFor();
         expect(await held(audience)).toEqual(["Team Werkstatt", t.everyone]);
         // the right beside it stays one line high, however many lines the names take
         const right = (await dialog.getByRole("combobox", { name: t.joining }).boundingBox())!;
@@ -511,6 +488,9 @@ for (const view of [desktop, phone]) {
             entries: filled,
             places: before,
           });
+          // the field of a channel that was refused waits for the correction
+          const corrected = next.audience ? adds(audience) : next.text === t.nameMissing ? name : next.text && about;
+          if (corrected) expect(await corrected.evaluate((element) => element === document.activeElement)).toBe(true);
           // the words have two lines, and one line at the field
           const lines = await status.evaluate((element) => {
             const range = document.createRange();
@@ -605,28 +585,11 @@ for (const view of [desktop, phone]) {
       }
     }, 90_000);
 
-  test(`${at}: counting or loading who finds a channel can fail, and is asked for again beside the buttons`, async () => {
-    const { page, dialog, channel, audience, name, about, createChannel, status, t, errors, close, start } = await open(view);
+  test(`${at}: loading who a channel can be offered to can fail, and is asked for again beside the buttons`, async () => {
+    const { page, dialog, channel, start, status, t, errors, close } = await open(view);
     try {
-      await page.route("**/api/chat/channels/preview", (route) =>
-        route.fulfill({ status: 500, json: { message: "Internal server error" } }),
-      );
       await channel.check();
-      await name.fill("Ankündigungen");
-      await about.fill("Neues aus dem Haus");
       const empty = await dialogPlaces(dialog);
-      await pick(page, audience, ["Team Einkauf"]);
-      await dialog.getByRole("alert").filter({ hasText: t.notCounted }).waitFor();
-      const before = await dialogPlaces(dialog);
-      expect(await saidBy(status)).toBe(`${t.countFailed} ${t.countAgain}`);
-      expect(await createChannel.getAttribute("aria-disabled")).toBe("true");
-      await shoot(page, `count-failed-${view.width}`);
-      await page.unroute("**/api/chat/channels/preview");
-      await status.getByRole("button", { name: t.countAgain }).click();
-      await dialog.getByText(t.readers({ count: 42 })).waitFor();
-      await createChannel.and(page.locator(":not([aria-disabled])")).waitFor();
-      expect(await dialogPlaces(dialog)).toEqual(before);
-      // Escape keeps nothing, as before
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
       await page.route("**/api/chat/channels/options", (route) =>
@@ -707,6 +670,7 @@ for (const view of [desktop, phone]) {
         for (const [index, pause] of pauses.entries()) {
           await name.focus();
           await enterTwice(page, pause, dialog.locator("form").getByText(words));
+          await settled(page);
           // the live region says that the list came
           expect({
             pause,
@@ -850,6 +814,7 @@ for (const view of [desktop, phone]) {
         if (index) await start();
         await name.fill("Neues");
         await enterTwice(page, pause, status.getByText(t.uncertain({ kind: "chat" })));
+        await settled(page);
         expect({ pause, focus: await onDialog(dialog), sent }).toEqual({ pause, focus: true, sent: index + 1 });
         if (index < pauses.length - 1) {
           await cancel.click();
@@ -880,6 +845,7 @@ for (const view of [desktop, phone]) {
       });
       await name.fill("Neues");
       await enterTwice(page, "held", status.getByText(t.forbidden({ kind: "chat" })));
+      await settled(page);
       expect(await name.evaluate((input) => input === document.activeElement)).toBe(true);
       expect(sent).toBe(1);
       const again = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/chat/conversations"));
@@ -1048,7 +1014,7 @@ const guestPicks = async (page: Page, dialog: Locator, name: string) => {
 for (const view of [desktop, phone])
   test(`${view.width} px: a guest chooses among the people they know, and offers a channel only to everyone, where that is allowed`, async () => {
     harness.addChat({ members: [tobias], name: "Mit Gast", count: 1, end: harness.now() });
-    const { page, dialog, channel, audience, start, status, t, errors, close } = await open(view, { guest: true });
+    const { page, dialog, channel, audience, name, about, start, status, t, errors, close } = await open(view, { guest: true });
     try {
       let searched = 0;
       page.on("request", (request) => {
@@ -1061,23 +1027,76 @@ for (const view of [desktop, phone])
       await audience.getByRole("combobox").click();
       await option(page, t.everyone).click();
       await page.keyboard.press("Escape");
-      await dialog.getByText(t.readers({ count: 42 })).waitFor();
       expect(await held(audience)).toEqual([t.everyone]);
       await shoot(page, `guest-channel-${view.width}`);
+      // refused after Enter: a second one takes nothing out, also where the focus opens the choices
+      await name.fill("Umzug");
+      await about.fill("Alles zum Umzug");
+      harness.setAllowAuthenticated(false);
+      await enterTwice(page, 200, dialog.getByRole("alert").filter({ hasText: t.everyoneOff }));
+      await settled(page);
+      expect(await held(audience)).toEqual([t.everyone]);
+      // the first closes the choices
+      if ((await audience.getByRole("combobox").getAttribute("aria-expanded")) === "true") await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
-      harness.setAllowAuthenticated(false);
       await start();
       await channel.check();
       await dialog.getByRole("alert").filter({ hasText: t.audienceGuest }).waitFor();
       expect(await saidBy(status)).toBe(t.askFullAccount);
       expect(searched).toBe(0);
-      expect(errors).toEqual([]);
+      expect(errors.filter((error) => !error.includes("Failed to load resource"))).toEqual([]);
     } finally {
       harness.setAllowAuthenticated(true);
       await close();
     }
   }, 60_000);
+
+for (const mode of channelFormModes(shots))
+  test(`${modeName(mode)}: a channel is created without a count, and every refusal stands at its field`, async () => {
+    const { page, start, mount, channel, audience, name, about, t, errors, close, dialog } = await open(mode, mode);
+    try {
+      await holdsEveryRefusal({
+        page,
+        harness,
+        shots,
+        form: "new-v2",
+        mode,
+        everyone: t.everyone,
+        words: { group: t.audienceGone, everyoneOff: t.everyoneOff, signedOut: t.signedOut, lost: t.uncertain({ kind: "channel" }) },
+        fill: async (chosen, texts) => {
+          // on the phone the new channel takes the place of the list
+          await page.goto(new URL("/app/chat", harness.url).href);
+          await settled(page);
+          await mount("v2");
+          await start();
+          await channel.check();
+          await name.fill(texts.name);
+          await about.fill(texts.purpose);
+          await pick(
+            page,
+            audience,
+            chosen.map((each) => each.name),
+          );
+          return {
+            dialog,
+            name,
+            purpose: about,
+            send: dialog.locator('button[data-variant="primary"]'),
+            held: () => held(audience),
+            takeOut: async (entry) => {
+              await chip(audience, entry).getByRole("button").click();
+              await chip(audience, entry).waitFor({ state: "detached" });
+            },
+            correct: adds(audience),
+          };
+        },
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 120_000);
 
 const contact = directory[250]!;
 

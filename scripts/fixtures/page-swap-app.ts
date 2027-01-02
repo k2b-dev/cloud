@@ -195,7 +195,8 @@ export async function startPageSwapApp(options: PageSwapAppOptions): Promise<Pag
 /**
  * Counts what islands must give back on disposal: listeners on the window, the document, `<html>`, `<body>`, media
  * queries and broadcast channels, intervals, open sockets and event sources, workers, object URLs, plus the head and
- * the swap's live region. Listeners on column elements leave with the column and are not counted.
+ * the swap's live region. Listeners are counted by target and event, such as `document:keydown`, so a red run names
+ * what was not given back. Listeners on column elements leave with the column and are not counted.
  */
 const footprintScript = () => {
   const ids = new WeakMap<object, number>();
@@ -211,13 +212,28 @@ const footprintScript = () => {
     target === document.body ||
     target instanceof MediaQueryList ||
     target instanceof BroadcastChannel;
-  const listeners = new Set<string>();
+  /** Every listener still registered, with the name a failure shows for it. */
+  const listeners = new Map<string, string>();
+  const nameOf = (target: EventTarget) => {
+    if (target === window) return "window";
+    if (target === document) return "document";
+    if (target === document.documentElement) return "html";
+    if (target === document.body) return "body";
+    if (target instanceof MediaQueryList) return `media ${target.media}`;
+    return `channel ${(target as BroadcastChannel).name}`;
+  };
+  const byName = () => {
+    const counts: Record<string, number> = {};
+    for (const name of listeners.values()) counts[name] = (counts[name] ?? 0) + 1;
+    return counts;
+  };
   const key = (target: EventTarget, type: string, listener: object, options?: boolean | EventListenerOptions) =>
     `${id(target)}:${type}:${id(listener)}:${typeof options === "boolean" ? options : Boolean(options?.capture)}`;
   const add = EventTarget.prototype.addEventListener;
   const remove = EventTarget.prototype.removeEventListener;
   EventTarget.prototype.addEventListener = function (type, listener, options) {
-    if (kept(this) && listener && !(typeof options === "object" && options?.once)) listeners.add(key(this, type, listener, options));
+    if (kept(this) && listener && !(typeof options === "object" && options?.once))
+      listeners.set(key(this, type, listener, options), `${nameOf(this)}:${type}`);
     return add.call(this, type, listener, options);
   };
   EventTarget.prototype.removeEventListener = function (type, listener, options) {
@@ -290,7 +306,7 @@ const footprintScript = () => {
   Object.assign(window, {
     recentHistoryWrites: () => writes.filter((time) => performance.now() - time < 10_000).length,
     pageSwapFootprint: () => ({
-      listeners: listeners.size,
+      listeners: byName(),
       intervals: intervals.size,
       sockets: sockets.size,
       workers: workers.size,
@@ -350,10 +366,32 @@ const arrival = (page: Page) =>
       }),
     };
   });
+type Footprint = Record<"intervals" | "sockets" | "workers" | "objectUrls" | "head" | "announcers", number> & {
+  /** How many listeners are registered, by target and event. */
+  listeners: Record<string, number>;
+};
 const footprint = async (page: Page) => {
+  // A tip that opened under the resting pointer holds more listeners while it is open.
+  await page.mouse.move(0, 0);
+  await page.locator(".k2-tip[data-open]").waitFor({ state: "detached" });
   // fixed wait: short-lived object URLs (a finished download) are revoked within a second, and nothing signals it.
   await page.waitForTimeout(1_500);
-  return page.evaluate(() => (window as unknown as { pageSwapFootprint: () => Record<string, number> }).pageSwapFootprint());
+  return page.evaluate(() => (window as unknown as { pageSwapFootprint: () => Footprint }).pageSwapFootprint());
+};
+
+/**
+ * Opens and closes one tip, if the page has a control with a tip. The first pointer or focus on such a control loads
+ * the shared tip, and the first tip that opens installs its positioning; both keep listeners for as long as the page
+ * lives. Whether a resting pointer gets that far in the first round or only later is a matter of timing, so the
+ * footprint does it before its first count. Returns whether a tip was there to open.
+ */
+const openTip = async (page: Page) => {
+  const control = page.locator("[data-k2-tip] >> visible=true").first();
+  if ((await control.count()) === 0) return false;
+  await control.hover();
+  await page.locator(".k2-tip[data-open]").waitFor({ state: "attached" });
+  await page.mouse.move(0, 0);
+  return true;
 };
 
 export type PageSwapContract = {
@@ -583,7 +621,11 @@ export function pageSwapContract(name: string, app: () => PageSwapApp, contract:
       };
       try {
         // The first round loads shared modules and shell state once.
-        for (let index = 0; index < pages.length; index++) await step(index);
+        let tipped = await openTip(tab.page);
+        for (let index = 0; index < pages.length; index++) {
+          await step(index);
+          if (!tipped) tipped = await openTip(tab.page);
+        }
         const first = await footprint(tab.page);
         // Whole rounds end on the starting page, so both measurements see the same page.
         for (let index = 0; index < swaps; index++) await step(index);

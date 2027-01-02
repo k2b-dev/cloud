@@ -20,9 +20,11 @@ export const lastingAccessApiMessages = i18n.define({
       serviceAccountKeyChanged: "This API key was already replaced or removed. Load the list again.",
       serviceAccountBusy: "Somebody is changing access at the same moment, so nothing was changed. Try again.",
       apiKeyEndInPast: "The end of the API key must be in the future.",
+      apiKeysMoved: ({ page }: { page: string }) =>
+        `Every API key now belongs to a service account. Look after your keys on this page: ${page} To do it in the terminal, run “cld plugins update account” and then “cld account service-accounts list”. If you choose a profile with --profile, add it to both commands.`,
     },
     de: {
-      browserSignInRequired: "API Keys und Passkeys lassen sich nur im Browser anlegen.",
+      browserSignInRequired: "API-Schlüssel und Passkeys lassen sich nur im Browser anlegen.",
       sshKeysInBrowser: "SSH-Schlüssel lassen sich nur im Browser ändern.",
       reauthenticate: "Zur Bestätigung der Identität erneut anmelden.",
       forbidden: "Dieses Konto kann keinen neuen Zugang anlegen.",
@@ -38,6 +40,8 @@ export const lastingAccessApiMessages = i18n.define({
       serviceAccountKeyChanged: "Dieser API-Schlüssel wurde schon ersetzt oder entfernt. Lade die Liste neu.",
       serviceAccountBusy: "Im selben Moment ändert jemand Zugriffe, deshalb wurde nichts geändert. Versuche es noch einmal.",
       apiKeyEndInPast: "Der API-Schlüssel muss in der Zukunft enden.",
+      apiKeysMoved: ({ page }: { page: string }) =>
+        `Jeder API-Schlüssel gehört jetzt zu einem Dienstkonto. Um deine Schlüssel kümmerst du dich auf dieser Seite: ${page} Im Terminal geht es mit „cld plugins update account“ und danach „cld account service-accounts list“. Wenn du mit --profile ein Profil wählst, gib es bei beiden Befehlen an.`,
     },
   },
 });

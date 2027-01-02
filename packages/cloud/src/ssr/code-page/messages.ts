@@ -429,10 +429,10 @@ export const codePageMessages = i18n.define({
       credentialBlocked: "Code can only be switched on in a signed-in browser.",
       checking: "Cloud checks the owner and version …",
       applying: "Cloud switches the active version …",
-      waitingOwner: ({ running }: { running: number | null }) =>
+      takesLonger: ({ running }: { running: number | null }) =>
         running === null
-          ? "The owner check is unavailable right now. Cloud keeps trying by itself."
-          : `The owner check is unavailable right now. Cloud keeps trying by itself; version ${running} keeps running meanwhile.`,
+          ? "Switching on takes longer than usual. Cloud keeps trying by itself."
+          : `Switching on takes longer than usual. Cloud keeps trying by itself; version ${running} keeps running meanwhile.`,
       nothingChanged: ({ running }: { running: number | null }) =>
         running === null ? "Nothing was switched on." : `Nothing was switched on; version ${running} keeps running.`,
       failedGeneric: ({ reason }: { reason: string }) => `Switching on did not work: ${reason}`,
@@ -1022,10 +1022,10 @@ export const codePageMessages = i18n.define({
       credentialBlocked: "Code lässt sich nur in einem angemeldeten Browser einschalten.",
       checking: "Cloud prüft Besitzer und Version …",
       applying: "Cloud wechselt die aktive Version …",
-      waitingOwner: ({ running }: { running: number | null }) =>
+      takesLonger: ({ running }: { running: number | null }) =>
         running === null
-          ? "Die Prüfung des Besitzers ist gerade nicht erreichbar. Cloud versucht es von selbst weiter."
-          : `Die Prüfung des Besitzers ist gerade nicht erreichbar. Cloud versucht es von selbst weiter; so lange läuft Version ${running} weiter.`,
+          ? "Das Einschalten dauert länger als sonst. Cloud versucht es von selbst weiter."
+          : `Das Einschalten dauert länger als sonst. Cloud versucht es von selbst weiter; so lange läuft Version ${running} weiter.`,
       nothingChanged: ({ running }: { running: number | null }) =>
         running === null ? "Es wurde nichts eingeschaltet." : `Es wurde nichts eingeschaltet, Version ${running} läuft weiter.`,
       failedGeneric: ({ reason }: { reason: string }) => `Einschalten hat nicht geklappt: ${reason}`,

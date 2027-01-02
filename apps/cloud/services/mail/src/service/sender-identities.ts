@@ -784,6 +784,7 @@ export const setupDefaultSender = async (params: {
     bindingId: parsed.data.bindingId,
     verificationRecipient: binding.email,
     savesSentAutomatically: parsed.data.savesSentAutomatically,
+    locale: params.context.locale,
   });
 };
 

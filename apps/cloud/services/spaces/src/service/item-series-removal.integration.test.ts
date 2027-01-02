@@ -174,6 +174,7 @@ const prepared = async () => {
       itemId: id,
       recurrenceId: week(number),
       author: { kind: "user", id: space.user.id },
+      reader: { kind: "user", id: space.user.id, locale: "en" },
       content: `Week ${number}`,
     });
     if (!comment.ok) throw new Error(comment.error);
@@ -1043,6 +1044,7 @@ suite("Spaces series removal", () => {
       itemId: id,
       recurrenceId: at("2027-04-12"),
       author: { kind: "user", id: space.user.id },
+      reader: { kind: "user", id: space.user.id, locale: "en" },
       content: "Week 7",
       dateConfig,
     });
@@ -1139,6 +1141,7 @@ suite("Spaces series removal", () => {
       itemId: id,
       recurrenceId,
       author: { kind: "user", id: space.user.id },
+      reader: { kind: "user", id: space.user.id, locale: "en" },
       content: "Note",
       dateConfig,
     });

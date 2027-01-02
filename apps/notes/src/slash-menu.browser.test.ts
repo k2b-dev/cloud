@@ -173,7 +173,7 @@ describe("Notes: slash menu", () => {
   test("/tabelle continues in a cell; /bild takes an image and a PDF", async () => {
     await newNote();
     await pick("tabelle");
-    await page.waitForFunction(() => document.activeElement?.matches(".k2b-ste-cell"));
+    await page.waitForFunction(() => document.activeElement?.matches(".k2b-ste-field"));
     await page.keyboard.press("ControlOrMeta+End");
     await leave();
     await content().click({ position: { x: 10, y: 10 } });
@@ -337,8 +337,8 @@ describe("Notes: table formulas", () => {
     await leave();
     const failed = cell().locator(".md-formula-error");
     expect(await failed.getAttribute("title")).toContain("Unbekannte Funktion");
+    // The first click chooses the cell, so what is typed replaces the formula.
     await cell().click();
-    await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("=SUM(Kaffee)");
     await page.locator(".cm-notebook-active-result[data-error]", { hasText: "Unbekannte Spalte" }).waitFor();
   }, 15_000);

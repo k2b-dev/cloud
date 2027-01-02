@@ -44,7 +44,7 @@ test("an event place without a batch hook uses its ordinary reader and returns o
     ),
   );
   mocks.push(spyOn(users, "loadCurrentUser").mockResolvedValue(user.user));
-  const accountLookup = spyOn(serviceAccounts, "get").mockResolvedValue({
+  const accountLookup = spyOn(serviceAccounts, "getActive").mockResolvedValue({
     id: accountPrincipal.serviceAccountId,
     name: "execution account",
     kind: "code",
@@ -143,8 +143,8 @@ test("an event place without a batch hook uses its ordinary reader and returns o
   const account = await accountLookup({ id: accountPrincipal.serviceAccountId });
   accountLookup.mockResolvedValue({
     ...account!,
-    access: "owner",
     owner: { kind: "person", userId: "22222222-2222-4222-8222-222222222222" },
+    access: "owner",
   });
   const before = seen.length;
   expect(await invoke()).toEqual({ ok: true, data: { data: { readable: [userPrincipal] } } });
@@ -203,7 +203,7 @@ test("a contained event place derives a container-free reader that runs as each 
   );
   mocks.push(spyOn(users, "loadCurrentUser").mockResolvedValue(user.user));
   mocks.push(
-    spyOn(serviceAccounts, "get").mockResolvedValue({
+    spyOn(serviceAccounts, "getActive").mockResolvedValue({
       id: accountPrincipal.serviceAccountId,
       name: "execution account",
       kind: "code",

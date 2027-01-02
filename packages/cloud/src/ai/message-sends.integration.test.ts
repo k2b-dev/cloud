@@ -372,6 +372,59 @@ suiteFor(
     expect(back.body).toMatchObject({ content: [...text("Compare"), kept], missingFiles: ["/a/note.txt", "plan.txt"] });
     expect((await stored()).content).toEqual([...text("Compare"), kept]);
   });
+  // A new file at the path of a deleted one starts at the first version again, so only its content tells the two apart.
+  test("a file that was deleted and written again with the same size stays out, and the next message does not carry it", async () => {
+    const write = async (path: string, content: string) => {
+      const written = await anna("PUT", "/files/content", { path, content });
+      expect(written.status).toBe(200);
+      const { mediaType, size, version } = written.body.file;
+      return { type: "file" as const, path, mediaType, size, version };
+    };
+    await busy();
+    const [receipt, plan] = [await write("/receipt.txt", "before"), await write("/plan.txt", "stays!")];
+    const waiting = await send({ content: [...text("Check it"), receipt, plan], queue: true });
+    expect(waiting.status).toBe(200);
+    for (const path of [receipt.path, plan.path]) expect((await anna("DELETE", `/files?path=${path}`)).status).toBe(200);
+    // Both are back under the same path, version, size and type, and only one of them is the file that was sent.
+    expect([await write("/receipt.txt", "after!"), await write("/plan.txt", "stays!")]).toEqual([receipt, plan]);
+
+    const back = await anna("POST", `/queue/${waiting.body.id}/take-back`);
+    expect(back).toMatchObject({ status: 200, body: { content: [...text("Check it"), plan], missingFiles: ["receipt.txt"] } });
+    expect((await stored()).content).toEqual([...text("Check it"), plan]);
+    await finishTurn();
+    const sent = await send({ draftRevision: back.body.draft.revision });
+    expect(sent.status).toBe(201);
+    const files = await sql<{ path: string; words: string }[]>`SELECT path, convert_from(bytes, 'UTF8') AS words FROM ai.turn_files
+      WHERE turn_id = (SELECT id FROM ai.turns WHERE conversation_id = ${chat.id}::uuid ORDER BY created_at DESC LIMIT 1)`;
+    expect([...files]).toEqual([{ path: "/plan.txt", words: "stays!" }]);
+  });
+  test("a page from before that asks to edit a waiting message deletes nothing: the message, its file and its place stay", async () => {
+    const written = await anna("PUT", "/files/content", { path: "/receipt.txt", content: "before" });
+    const { path, mediaType, size, version } = written.body.file;
+    await busy();
+    const first = await send({ content: [...text("Check it"), { type: "file", path, mediaType, size, version }], queue: true });
+    const second = await send({ content: text("And the price?"), queue: true });
+    expect([first.status, second.status]).toEqual([200, 200]);
+    await save("Something newer", 0);
+    const everything = async () => ({
+      messages: [...(await sql`SELECT * FROM ai.queued_messages WHERE conversation_id = ${chat.id}::uuid ORDER BY id`)],
+      files: [
+        ...(await sql`SELECT file.* FROM ai.queued_message_files file JOIN ai.queued_messages message ON message.id = file.message_id
+          WHERE message.conversation_id = ${chat.id}::uuid`),
+      ],
+      listed: (await anna("GET", "/queue")).body,
+      draft: await stored(),
+    });
+    const before = await everything();
+    expect(before.messages).toHaveLength(2);
+    expect(before.files).toMatchObject([{ message_id: first.body.id, path: "/receipt.txt", size: 6 }]);
+    for (const query of ["for=edit&draftRevision=1", "for=edit"])
+      expect(await anna("DELETE", `/queue/${first.body.id}?${query}`)).toMatchObject({ status: 409, body: { code: "client_outdated" } });
+    expect(await everything()).toEqual(before);
+    // To remove the message is another request, and it still does that.
+    expect((await anna("DELETE", `/queue/${first.body.id}`)).status).toBe(200);
+    expect(await times("Check it")).toBe(0);
+  });
   test("a message that would not fit behind the newer text stays in the queue", async () => {
     await busy();
     const long = "word ".repeat(2_500).trim();

@@ -2,6 +2,7 @@ import { createSignal, createUniqueId, type JSX, onCleanup, onMount, splitProps 
 import { positionTooltipSurface } from "../feedback/tooltip-position";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, showPopover } from "../internal/top-layer";
 
 export type ChatContextPopupProps = Omit<
   JSX.ButtonHTMLAttributes<HTMLButtonElement>,
@@ -47,7 +48,7 @@ export function ChatContextPopup(props: ChatContextPopupProps): JSX.Element {
     clear();
     if (!surface || open()) return;
     triggerRing = ringOnReturn(trigger);
-    surface.showPopover();
+    showPopover(surface);
     standAbovePopover(surface);
     setOpen(true);
     position();
@@ -59,7 +60,7 @@ export function ChatContextPopup(props: ChatContextPopupProps): JSX.Element {
     focusedInside = null;
     // Before hiding, so the popover does not return focus on its own.
     if (restoreFocus) returnFocus(trigger, triggerRing);
-    if (open()) surface?.hidePopover();
+    if (open()) hidePopover(surface);
     setOpen(false);
   };
   const preview = (event: PointerEvent) => {

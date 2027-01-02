@@ -15,7 +15,7 @@ type BulkIntent =
   | { action: "export"; bookId: string; contactIds: string[] }
   | { action: "delete"; bookId: string; contactIds: string[] };
 
-type BulkResult = { action: "tags" | "move" | "delete"; contactCount: number } | { action: "export"; blob: Blob };
+type BulkResult = { action: "tags" | "move" | "delete"; contactCount: number } | { action: "export"; blob: Blob; filename: string };
 
 const saveBlob = (blob: Blob, filename: string) => {
   const href = URL.createObjectURL(blob);
@@ -87,7 +87,10 @@ export default function ContactsBulkActions(props: {
           { init: { signal: abortSignal } },
         );
         if (!response.ok) throw new Error(await readErrorMessage(response, t().couldNotExportContacts));
-        return { action: "export", blob: await response.blob() };
+        // The server names the file after the book; a blob link would not carry that name.
+        const encoded = /filename\*=UTF-8''([^;]+)/.exec(response.headers.get("content-disposition") ?? "")?.[1];
+        const filename = encoded ? decodeURIComponent(encoded) : "contacts-selection.vcf";
+        return { action: "export", blob: await response.blob(), filename };
       }
 
       const response = await apiClient.books[":bookId"].contacts.bulk.delete.$post(
@@ -102,7 +105,7 @@ export default function ContactsBulkActions(props: {
     },
     onSuccess: (result) => {
       if (result.action === "export") {
-        saveBlob(result.blob, "contacts-selection.vcf");
+        saveBlob(result.blob, result.filename);
         return;
       }
 

@@ -226,7 +226,8 @@ suite("mentions and For you", () => {
     }
     expect((await candidates(owner, chat.shortId)).items).toEqual([
       { principal: { type: "service_account", id: principals.get("Agent")! }, name: "Agent", agent: true },
-      { principal: { type: "service_account", id: principals.get("Service")! }, name: "Service", agent: false },
+      { principal: { type: "service_account", id: principals.get("Bound")! }, name: "Bound", agent: false },
+      { principal: { type: "service_account", id: principals.get("Service")! }, name: "Service", agent: true },
     ]);
     const message = await posted(owner, chat.shortId, {
       body: "Agent",
@@ -234,9 +235,13 @@ suite("mentions and For you", () => {
     });
     expect(message.mentions[0]?.name).toBe("Agent");
     await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${extraAccounts[0]!}::uuid`;
-    expect((await candidates(owner, chat.shortId)).items.map((person) => person.name)).toEqual(["Service"]);
+    expect((await candidates(owner, chat.shortId)).items.map((person) => person.name)).toEqual(["Bound", "Service"]);
     await droppedMention(owner, chat.shortId, { body: "Agent", mentions: [mention(principals.get("Agent")!, 0, 5, "service_account")] });
-    await droppedMention(owner, chat.shortId, { body: "Bound", mentions: [mention(principals.get("Bound")!, 0, 5, "service_account")] });
+    const bound = await posted(owner, chat.shortId, {
+      body: "Bound",
+      mentions: [mention(principals.get("Bound")!, 0, 5, "service_account")],
+    });
+    expect(bound.mentions[0]?.name).toBe("Bound");
   });
 
   test("deduplicates mention plus reply, excludes self, tracks read/unread, and includes count in the SSR sidebar", async () => {

@@ -1,5 +1,4 @@
-import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import { weatherService } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
@@ -12,9 +11,10 @@ import { weatherFormat } from "../weather-view";
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = weatherMessages.resolve([locale]);
-  const user = expectUserBackedActor(c);
+  const { person } = auth.getCaller(c);
+  if (!person) throw new Error("Only a person has the role that opens this page");
   const id = c.req.param("id") ?? "";
-  const locations = (await weatherService.location.saved.list({ userId: user.id })).items;
+  const locations = (await weatherService.location.saved.list({ userId: person.id })).items;
   const active = locations.find((location) => location.id === id);
   const forecasts = await placeForecasts(locations, active !== undefined, (location) =>
     weatherService.forecast.get({ lat: String(location.lat), lon: String(location.lon) }),

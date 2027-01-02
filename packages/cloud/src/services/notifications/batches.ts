@@ -4,7 +4,7 @@ import type { Worker } from "@k2b/sync";
 import { lazySync } from "../../_internal/process-sync";
 import { type MailMessage, MailMessageSchema, type MailStatus, MailStatusSchema } from "../../contracts/outgoing-mail";
 import { sql } from "../../runtime/clients";
-import { markdown } from "../../shared/markdown";
+import { renderReadableMarkdown } from "../../shared/markdown";
 import { accountLockedSql } from "../account-lock";
 import { type AuditActor, audit } from "../audit";
 import { logger, trace } from "../logging";
@@ -498,7 +498,7 @@ export const createDraft = async (params: {
     return fail(err.badInput("No deliverable recipients match this selection"));
   }
   const hash = selectionHash(selection);
-  const bodyHtml = markdown.renderSync(bodyMarkdown);
+  const bodyHtml = renderReadableMarkdown(bodyMarkdown);
   return sql.begin(async (tx) => {
     const rows = await tx<BatchRow[]>`
       INSERT INTO notifications.batches (subject, body_markdown, body_html, selection, selection_hash, created_by)

@@ -5,6 +5,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../packages/ui/test/icon-font";
 
 /**
  * A browser for one v2 screen of Spaces: it builds a harness entry (a `.tsx` that renders the screen from invented
@@ -67,16 +68,10 @@ export const createScreenBrowser = (entry: string) => {
   let browser: Browser;
   let css = "";
   let harness = "";
-  let icons = { css: "", font: "" };
   const plexUrl = import.meta.resolve("@k2b/ui/fonts/onest.css");
   const plex = readFileSync(fileURLToPath(plexUrl), "utf8").replaceAll("./fonts/", "/fonts/");
   const start = async () => {
     harness = await buildHarness(entry);
-    const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-    const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-    const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-    if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-    icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
     const styles = [
       resolve(import.meta.dir, "../src/styles/app.css"),
       resolve(import.meta.dir, "../../../../../packages/cloud/src/styles/global.css"),
@@ -101,8 +96,8 @@ export const createScreenBrowser = (entry: string) => {
   const asset = (path: string): Response | undefined => {
     const typed = (body: BodyInit, type: string) => new Response(body, { headers: { "content-type": type } });
     if (path === "/harness.js") return typed(harness, "text/javascript; charset=utf-8");
-    if (path === "/tabler-icons.css") return typed(icons.css, "text/css");
-    if (path === "/tabler-icons.woff2") return new Response(Bun.file(icons.font));
+    if (path === "/tabler-icons.css") return typed(iconSheet(), "text/css");
+    if (path.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(path)));
     if (path === "/onest.css") return typed(plex, "text/css");
     if (/^\/fonts\/[\w-]+\.woff2$/.test(path)) return new Response(Bun.file(fileURLToPath(new URL(`.${path}`, plexUrl))));
   };

@@ -114,7 +114,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
   /** `inside` stays out of the frame of the document. What an object on a page names there does not belong to the page. */
   const collect = async (start: readonly (PDFObject | undefined)[], files: Names, inside = true) => {
     const seen = new Set<PDFRef>();
-    const open = start.toReversed();
+    const open = [...start].reverse();
     while (open.length > 0) {
       let value = open.pop();
       if (value instanceof PDFRef) {
@@ -130,7 +130,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
         if (source.hasFile(dict) && source.dict(dict.get(EF))) files.set(dict, fileName(source, dict) ?? "");
         for (const [key, part] of source.entries(dict)) if (!source.roles.leadsAway(dict, key)) parts.push(part);
       }
-      for (const part of parts.toReversed()) open.push(part);
+      for (const part of [...parts].reverse()) open.push(part);
       if (pace.due) await pace.pause();
     }
   };
@@ -168,7 +168,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
       for (const [file, text] of files) (target && stops.has(target) ? filesOf(target) : document).set(file, text);
     }
     const kids = tag.get(K);
-    for (const kid of source.get(kids) instanceof PDFArray ? source.array(kids).toReversed() : [kids]) tags.push({ value: kid, page });
+    for (const kid of source.get(kids) instanceof PDFArray ? [...source.array(kids)].reverse() : [kids]) tags.push({ value: kid, page });
     if (pace.due) await pace.pause();
   }
 

@@ -14,7 +14,7 @@ import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess, revokeMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import * as collaboration from "./collaboration";
-import { currentMailboxUserIds, hasCurrentMailboxUserPermission } from "./collaborators";
+import { currentMailboxUserIds } from "./collaborators";
 import { commandStillAuthorized, type StoredCommandAuthorization } from "./command-authorization";
 import { executeMutationCommand } from "./command-runtime";
 import * as commands from "./commands";
@@ -788,9 +788,9 @@ suite("assigned-only Mail actions authorize every target and queued effect", () 
   test("platform administrators with assigned-only grants are not mailbox-wide notification recipients", async () => {
     await sql`UPDATE auth.users SET admin = true WHERE id = ${writer.id}::uuid`;
     try {
-      expect(await hasCurrentMailboxUserPermission({ mailboxId, userId: writer.id, minimumPermission: "read" })).toBe(false);
-      expect(await hasCurrentMailboxUserPermission({ mailboxId, userId: writer.id, minimumPermission: "write" })).toBe(false);
-      expect(await hasCurrentMailboxUserPermission({ mailboxId, userId: owner.id, minimumPermission: "read" })).toBe(true);
+      const userIds = [writer.id, owner.id];
+      for (const minimumPermission of ["read", "write"] as const)
+        expect([...(await currentMailboxUserIds({ mailboxId, userIds, minimumPermission }))]).toEqual([owner.id]);
       expect(
         (await currentMailboxUserIds({ mailboxId, conversationId: c1.id, userIds: [writer.id], minimumPermission: "read" })).has(writer.id),
       ).toBe(true);

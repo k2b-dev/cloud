@@ -20,6 +20,7 @@ import {
   runClock,
   soon,
   toast,
+  toastOrLeaving,
 } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -139,7 +140,7 @@ test("Escape and a lost pointer put it back, and letting go afterwards does noth
     expect(await soon(() => leftovers(page), [])).toEqual([]);
     await page.mouse.up();
     expect(await changes(page)).toEqual([]);
-    expect(await toast(page).count()).toBe(0);
+    expect(await toastOrLeaving(page).count()).toBe(0);
     await pull(page, from, await inDay(page, "2027-03-18"));
     await page.evaluate(() =>
       document.querySelector(".k2-tcal")!.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1, bubbles: true })),
@@ -239,7 +240,7 @@ test("an event beside the quarters of an hour keeps its times when it is put bac
     const call = (await pieces(page, "call"))[0]!;
     await tremble({ x: call.left + 40, y: call.top + 3 });
     await tremble({ x: call.left + 40, y: call.bottom - 3 });
-    expect([await changes(page), await toast(page).count(), await leftovers(page)]).toEqual([[], 0, []]);
+    expect([await changes(page), await toastOrLeaving(page).count(), await leftovers(page)]).toEqual([[], 0, []]);
     // sideways it keeps its time, and up or down it goes to the quarters
     const from = { x: call.left + 30, y: call.top + 30 };
     const there = await atTime(page, "2027-03-09", 9, 30);

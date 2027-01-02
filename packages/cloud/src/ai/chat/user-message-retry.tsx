@@ -6,18 +6,14 @@ import { type AiRetryMessageInput, userContentWithEditedVisibleText, userVisible
 import { aiChatMessages } from "./messages";
 
 /** "Edit and send again" for a person's message: loaded with the first press, so no chat's first frame carries it. */
-export const openModifyRetryDialog = (
-  entry: AiStoredMessage,
-  onRetryMessage: (entry: AiStoredMessage, input?: AiRetryMessageInput) => void | Promise<void>,
-  locale: string,
-) => {
+export const openModifyRetryDialog = (entry: AiStoredMessage, send: (input: AiRetryMessageInput) => Promise<void>, locale: string) => {
   const t = aiChatMessages(locale);
   void dialogCore.open<void>((close) => {
     // The edited words go without the message's quotes, which the server keeps as it checked them.
     const [draft, setDraft] = createSignal(userVisibleTextFromMessage(entry.message, entry.meta?.quotes));
     const content = () => userContentWithEditedVisibleText(entry.message, draft());
     const retryMutation = mutation.create<void, AiUserContentPart[]>({
-      mutation: async (nextContent) => onRetryMessage(entry, { content: nextContent }),
+      mutation: async (nextContent) => send({ content: nextContent }),
       onSuccess: () => close(),
     });
     const canRetry = () => content().length > 0 && !retryMutation.loading();
@@ -42,7 +38,7 @@ export const openModifyRetryDialog = (
           />
           <Show when={retryMutation.error()}>
             <p class="text-xs not-dark:text-red-600 dark:text-red-400" role="alert">
-              {t.retryFailed}
+              {retryMutation.error()?.message || t.retryFailed}
             </p>
           </Show>
         </PanelDialog.Body>

@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import ts from "@typescript/typescript6";
+import { outlineFamily } from "./tabler-fonts";
 
 const HELP = `Usage: bun packages/ui/scripts/v2-preview.ts <screen.tsx> [options]
 
@@ -167,12 +168,10 @@ const fontFace = (family: string, weight: number) => {
 };
 const tablerCss = () => {
   const dist = join(uiRoot, "node_modules/@tabler/icons-webfont/dist");
-  if (!existsSync(join(dist, "tabler-icons.min.css"))) return ".ti{display:inline-block;width:1em;height:1em}";
-  const font = readFileSync(join(dist, "fonts/tabler-icons.woff2")).toString("base64");
-  return readFileSync(join(dist, "tabler-icons.min.css"), "utf8").replace(
-    /@font-face\{[^}]*\}/,
-    `@font-face{font-family:"tabler-icons";font-display:block;src:url(data:font/woff2;base64,${font}) format("woff2")}`,
-  );
+  if (!existsSync(join(dist, "tabler-icons-outline.min.css"))) return ".ti{display:inline-block;width:1em;height:1em}";
+  const font = readFileSync(join(dist, "fonts/tabler-icons-outline.woff2")).toString("base64");
+  const rules = outlineFamily(readFileSync(join(dist, "tabler-icons-outline.min.css"), "utf8")).replace(/@font-face\{[^}]*\}/g, "");
+  return `@font-face{font-family:"tabler-icons";font-display:block;src:url(data:font/woff2;base64,${font}) format("woff2")}${rules}`;
 };
 const page = (fonts: boolean) =>
   `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><style>${fonts ? [400, 500, 600].map((weight) => fontFace("onest", weight)).join("") + fontFace("geist-mono", 400) + tablerCss() : ".ti{display:inline-block;width:1em;height:1em}"}</style>` +

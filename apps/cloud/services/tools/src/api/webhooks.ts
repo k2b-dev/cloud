@@ -1,4 +1,5 @@
-import { type AuthContext, auth, err, fail, getLocale, middleware, ok, respond, v } from "@k2b/cloud/server";
+import type { User } from "@k2b/cloud/contracts";
+import { type AuthContext, auth, err, fail, getLocale, middleware, ok, type Result, respond, v } from "@k2b/cloud/server";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -58,17 +59,10 @@ const readBody = async (c: Context<AuthContext>): Promise<{ ok: true; body: stri
   return { ok: true, body: text || null };
 };
 
-const getUserBackedActor = (c: Context<AuthContext>) => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
-};
-
-type UserBackedActorResult = { ok: true; user: AuthContext["Variables"]["user"] } | { ok: false; response: Promise<ApiResponse> };
-
-const requireUserBackedActor = (c: Context<AuthContext>): UserBackedActorResult => {
-  const user = getUserBackedActor(c);
-  if (!user) return { ok: false, response: respond(c, fail(err.forbidden(messages(c).userBackedActorRequired))) };
-  return { ok: true, user };
+/** Webhooks belong to a person: the browser and every program with all rights of that person use the same ones. */
+const requirePerson = (c: Context<AuthContext>): Result<User> => {
+  const { person } = auth.getCaller(c);
+  return person ? ok(person) : fail(err.forbidden(messages(c).needsPerson));
 };
 
 const receiveWebhook = async (c: Context<AuthContext>, token: string): Promise<ApiResponse> => {
@@ -102,35 +96,31 @@ const app = new Hono<AuthContext>()
   .use(auth.requireRole("authenticated"))
 
   .get("/endpoints", async (c) => {
-    const userResult = requireUserBackedActor(c);
-    if (!userResult.ok) return userResult.response;
-    const user = userResult.user;
-    return respond(c, ok({ items: await webhookTesterService.listEndpoints(user.id) }));
+    const user = requirePerson(c);
+    if (!user.ok) return respond(c, user);
+    return respond(c, ok({ items: await webhookTesterService.listEndpoints(user.data.id) }));
   })
   .post("/endpoints", v("json", CreateEndpointSchema), async (c) => {
-    const userResult = requireUserBackedActor(c);
-    if (!userResult.ok) return userResult.response;
-    const user = userResult.user;
-    const endpoint = await webhookTesterService.createEndpoint(user.id, c.req.valid("json").name, messages(c).defaultEndpointName);
+    const user = requirePerson(c);
+    if (!user.ok) return respond(c, user);
+    const endpoint = await webhookTesterService.createEndpoint(user.data.id, c.req.valid("json").name, messages(c).defaultEndpointName);
     return respond(c, ok(endpoint), 201);
   })
   .delete("/endpoints/:endpointId", async (c) => {
-    const userResult = requireUserBackedActor(c);
-    if (!userResult.ok) return userResult.response;
-    const user = userResult.user;
-    const deleted = await webhookTesterService.deleteEndpoint(user.id, c.req.param("endpointId")!);
+    const user = requirePerson(c);
+    if (!user.ok) return respond(c, user);
+    const deleted = await webhookTesterService.deleteEndpoint(user.data.id, c.req.param("endpointId")!);
     if (!deleted) return respond(c, fail({ ...err.notFound("Endpoint"), message: messages(c).endpointNotFoundShort }));
     return c.body(null, 204);
   })
   .get("/endpoints/:endpointId/logs", async (c) => {
-    const userResult = requireUserBackedActor(c);
-    if (!userResult.ok) return userResult.response;
-    const user = userResult.user;
+    const user = requirePerson(c);
+    if (!user.ok) return respond(c, user);
     const filters = LogFilterSchema.omit({ endpointId: true }).parse(c.req.query());
     return respond(
       c,
       ok({
-        items: await webhookTesterService.listEndpointLogs(user.id, c.req.param("endpointId")!, {
+        items: await webhookTesterService.listEndpointLogs(user.data.id, c.req.param("endpointId")!, {
           method: filters.method,
           query: filters.q,
         }),
@@ -138,14 +128,13 @@ const app = new Hono<AuthContext>()
     );
   })
   .get("/incoming-logs", v("query", LogFilterSchema), async (c) => {
-    const userResult = requireUserBackedActor(c);
-    if (!userResult.ok) return userResult.response;
-    const user = userResult.user;
+    const user = requirePerson(c);
+    if (!user.ok) return respond(c, user);
     const filters = c.req.valid("query");
     return respond(
       c,
       ok({
-        items: await webhookTesterService.listIncomingLogs(user.id, {
+        items: await webhookTesterService.listIncomingLogs(user.data.id, {
           endpointId: filters.endpointId,
           method: filters.method,
           query: filters.q,
@@ -154,14 +143,13 @@ const app = new Hono<AuthContext>()
     );
   })
   .get("/outgoing-logs", v("query", LogFilterSchema.omit({ endpointId: true })), async (c) => {
-    const userResult = requireUserBackedActor(c);
-    if (!userResult.ok) return userResult.response;
-    const user = userResult.user;
+    const user = requirePerson(c);
+    if (!user.ok) return respond(c, user);
     const filters = c.req.valid("query");
     return respond(
       c,
       ok({
-        items: await webhookTesterService.listOutgoingLogs(user.id, {
+        items: await webhookTesterService.listOutgoingLogs(user.data.id, {
           method: filters.method,
           query: filters.q,
         }),
@@ -169,11 +157,10 @@ const app = new Hono<AuthContext>()
     );
   })
   .post("/send", v("json", SendWebhookSchema), async (c) => {
-    const userResult = requireUserBackedActor(c);
-    if (!userResult.ok) return userResult.response;
-    const user = userResult.user;
+    const user = requirePerson(c);
+    if (!user.ok) return respond(c, user);
     try {
-      const log = await webhookTesterService.send(user.id, c.req.valid("json"));
+      const log = await webhookTesterService.send(user.data.id, c.req.valid("json"));
       return respond(c, ok(log));
     } catch (error) {
       if (error instanceof WebhookSendError) {

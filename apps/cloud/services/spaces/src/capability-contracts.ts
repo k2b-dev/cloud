@@ -9,6 +9,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import {
+  AssignedToInputSchema,
   AssigneeDeltaShape,
   CreateItemTemplateSchema,
   CreateTaskChecklistEntrySchema,
@@ -392,10 +393,7 @@ const ItemListBaseShape = {
   columnIds: ResourceIdListSchema.optional().describe("Optional column IDs returned by Read space."),
   tagIds: ResourceIdListSchema.optional().describe("Optional tag IDs returned by Read space."),
   assigneeIds: UserIdListSchema.optional().describe("Optional person or service account UUIDs returned by List assignable Space members."),
-  assignedTo: z
-    .enum(["all", "assigned", "me", "unassigned"])
-    .default("all")
-    .describe("Assignment-state filter; me uses the user backing the current actor."),
+  assignedTo: AssignedToInputSchema,
   sort: z.enum(["column", "priority", "deadline", "created", "updated", "title"]).default("updated").describe("Stable item sort key."),
   sortDesc: z.boolean().default(true).describe("Sort descending when true."),
   ...PageInputShape,
@@ -705,12 +703,12 @@ export const CommentCreateInputSchema = z
   .strict();
 export const CommentUpdateInputSchema = z
   .object({
-    commentId: ResourceShortIdSchema.describe("Stable public ID of the current user's comment."),
+    commentId: ResourceShortIdSchema.describe("Stable public ID of your own comment."),
     content: markdownInput(z.string().trim().min(1).max(5000).describe("Replacement comment content.")),
   })
   .strict();
 export const CommentDeleteInputSchema = z
-  .object({ commentId: ResourceShortIdSchema.describe("Stable public ID of the current user's recent comment.") })
+  .object({ commentId: ResourceShortIdSchema.describe("Stable public ID of your own recent comment.") })
   .strict();
 
 export const CalendarInvitationPreviewCapabilityInputSchema = z

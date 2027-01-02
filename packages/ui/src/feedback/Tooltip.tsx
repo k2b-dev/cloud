@@ -1,5 +1,6 @@
 import { createContext, createEffect, createUniqueId, type JSX, onCleanup, onMount, splitProps, useContext } from "solid-js";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { positionTooltipSurface, type TooltipPlacement } from "./tooltip-position";
 
 export type TooltipProps = {
@@ -59,7 +60,7 @@ function TooltipSurface(props: TooltipProps): JSX.Element {
   };
 
   function dismissOnEscape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !surface?.matches(":popover-open")) return;
+    if (event.key !== "Escape" || !surface?.matches(POPOVER_OPEN)) return;
     event.preventDefault();
     dismissedUntilLeave = true;
     close();
@@ -67,9 +68,9 @@ function TooltipSurface(props: TooltipProps): JSX.Element {
 
   function close() {
     clearTimer();
-    if (surface?.matches(":popover-open")) {
+    if (surface?.matches(POPOVER_OPEN)) {
       try {
-        surface.hidePopover();
+        hidePopover(surface);
       } catch {
         // The surface may disconnect during cleanup.
       }
@@ -81,12 +82,12 @@ function TooltipSurface(props: TooltipProps): JSX.Element {
 
   const open = () => {
     clearTimer();
-    if (props.disabled || dismissedUntilLeave || !surface || !target || surface.matches(":popover-open")) return;
+    if (props.disabled || dismissedUntilLeave || !surface || !target || surface.matches(POPOVER_OPEN)) return;
     const show = () => {
       openTimer = undefined;
       if (props.disabled || !surface?.isConnected || !target) return;
       try {
-        surface.showPopover();
+        showPopover(surface);
         standAbovePopover(surface);
       } catch {
         return;

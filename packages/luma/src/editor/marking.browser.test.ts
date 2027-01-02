@@ -944,6 +944,128 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.close();
   });
 
+  type Edge = "left" | "top" | "right" | "bottom";
+  /** For each edge two commands, the command that leads back, and where the subject beside the edge is then. */
+  const turns: Record<Edge, [command: string, back: string, there: Edge][]> = {
+    left: [
+      ["Mirror", "Mirror", "right"],
+      ["Rotate right", "Rotate left", "top"],
+    ],
+    right: [
+      ["Mirror", "Mirror", "left"],
+      ["Rotate left", "Rotate right", "top"],
+    ],
+    top: [
+      ["Flip", "Flip", "bottom"],
+      ["Rotate right", "Rotate left", "right"],
+    ],
+    bottom: [
+      ["Flip", "Flip", "top"],
+      ["Rotate left", "Rotate right", "right"],
+    ],
+  };
+  const turn = async (page: Page, command: string) => {
+    await page.keyboard.press("1");
+    await button(page, command).click();
+    await page.keyboard.press("3");
+    await settled(page);
+  };
+  /** The letters that are seen, once they stand at this edge, and which share of their width or height that is. */
+  const atEdge = async (page: Page, edge: Edge, full: { width: number; height: number }, name: string) => {
+    const read = async () => {
+      const { box, picture } = await letters(page);
+      // Pixels of the page for a pixel of the sheet, however the sheet lies.
+      const scale = Math.max(picture.right - picture.left, picture.bottom - picture.top) / 800;
+      const isAcross = edge === "left" || edge === "right";
+      const seen = isAcross ? (box.right - box.left) / full.width : (box.bottom - box.top) / full.height;
+      // The cut may fall into the space between the words, so the letters stand less than half a line from the edge.
+      return { share: seen / scale, gap: Math.abs(box[edge] - picture[edge]) / (full.height * scale) };
+    };
+    const isThere = ({ share, gap }: Awaited<ReturnType<typeof read>>) => share > 0.3 && share < 0.8 && gap < 0.5;
+    let found = await read();
+    for (let ask = 0; ask < 20 && !isThere(found); ask++) {
+      await Bun.sleep(50);
+      found = await read();
+    }
+    if (!isThere(found)) expect({ name, ...found }).toEqual({ name, share: 0.55, gap: 0 });
+  };
+  /** Writes a text and drags it over an edge, until a little less than half of its letters are cut off. */
+  const hang = async (page: Page, edge: Edge) => {
+    await choose(page, "Extra bold");
+    const { box, picture } = await writeAt(page, [0.5, 0.5]);
+    const scale = Math.max(picture.right - picture.left, picture.bottom - picture.top) / 800;
+    const full = { width: (box.right - box.left) / scale, height: (box.bottom - box.top) / scale };
+    const cut = edge === "left" || edge === "top" ? 0.45 : -0.45;
+    const by = {
+      x: edge === "left" || edge === "right" ? picture[edge] - box[edge] - cut * (box.right - box.left) : 0,
+      y: edge === "top" || edge === "bottom" ? picture[edge] - box[edge] - cut * (box.bottom - box.top) : 0,
+    };
+    const from = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 6 });
+    await page.mouse.up();
+    await atEdge(page, edge, full, `${edge}, dragged`);
+    return full;
+  };
+
+  test.each(["1440 px", "390 px"])(
+    "a text that hangs over an edge stays there when the photo is turned or mirrored: %s",
+    async (width) => {
+      const { page, errors } = await open(width === "390 px" ? phone : {});
+      for (const edge of ["left", "right", "top", "bottom"] as const) {
+        const full = await hang(page, edge);
+        const { box } = await letters(page);
+        for (const [command, back, there] of turns[edge]) {
+          await turn(page, command);
+          await atEdge(page, there, full, `${edge}, ${command}`);
+          await turn(page, back);
+          await standsAt(page, box, `${edge}, ${command} and ${back}`);
+        }
+        await row(page, "“Hallo See”").click();
+        await page.keyboard.press("Delete");
+        expect(await rows(page)).toEqual([]);
+      }
+
+      // The saved file shows what the preview shows. A key that turns the photo is a letter while a person writes.
+      await hang(page, "left");
+      const { box: hanging } = await letters(page);
+      await turn(page, "Mirror");
+      await page.keyboard.press("Control+z");
+      await standsAt(page, hanging, "mirrored, undone");
+      await turn(page, "Mirror");
+      const { ink } = await look(page);
+      await save(page);
+      const file = (await look(page, "file")).ink!;
+      for (const [side, share] of ink!.entries()) expect([side, Math.abs(share - file[side]!) <= 1]).toEqual([side, true]);
+      await row(page, "“Hallo See”").click();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("End");
+      await page.keyboard.type("r");
+      await page.keyboard.press("Enter");
+      expect(await rows(page)).toEqual(["“Hallo Seer”"]);
+      expect((await look(page)).ink![3]).toBeCloseTo(ink![3]!, -1);
+      await page.keyboard.press("Escape");
+      await row(page, "“Hallo Seer”").click();
+      await page.keyboard.press("Delete");
+
+      // A crop cuts through the first letters: what it cut off stays cut off, and the rest is still there.
+      await page.keyboard.press("1");
+      await page.getByRole("radio", { name: "1:1" }).check({ force: true });
+      await page.keyboard.press("3");
+      const full = await hang(page, "left");
+      const { box } = await letters(page);
+      await turn(page, "Mirror");
+      await atEdge(page, "right", full, "cut through, Mirror");
+      await turn(page, "Mirror");
+      await standsAt(page, box, "cut through, mirrored twice");
+      expect(errors).toEqual([]);
+      await page.close();
+      // Some twenty turns, which take WebKit more than a minute on a busy machine.
+    },
+    180_000,
+  );
+
   test("text has its real size while it is written, and no phone zooms into the field", async () => {
     for (const options of [phone, {}]) {
       const { page, errors } = await open(options);
@@ -1455,7 +1577,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
       "default-src 'self'; font-src 'self' data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'";
     const { page, errors, requests } = await host.open(browser, {}, { policy });
     const fonts = () =>
-      requests.filter((name) => name.endsWith(".woff2") && !name.startsWith("icons/")).map((name) => name.replace(/-latin.*/, ""));
+      requests.filter((name) => name.endsWith(".woff2") && !name.startsWith("icon-font/")).map((name) => name.replace(/-latin.*/, ""));
     await button(page, "Edit the photo").click();
     await page.locator(".luma-picture canvas").first().waitFor();
     await page.keyboard.press("3");

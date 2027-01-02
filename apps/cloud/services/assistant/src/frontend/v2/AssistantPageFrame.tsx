@@ -1,10 +1,8 @@
+import { pageViewLoads } from "#assistant-views";
 import type { AssistantWorkspaceParts } from "../assistant-workspace";
 import { useAssistantText } from "../ui-copy";
-// The page's own views come with its island, so each draws the server's data on the first picture, without a loader.
-import AssistantAppsV2 from "./AssistantAppsV2";
-import AssistantCodeProjectV2 from "./AssistantCodeProjectV2";
 import AssistantFrameV2 from "./AssistantFrameV2";
-import AssistantPrefsV2 from "./AssistantPrefsV2";
+import { AppsView, CodeProjectView, loadViewsAhead, PrefsView } from "./AssistantViewsV2";
 import AssistantWaitingV2 from "./AssistantWaitingV2";
 
 /**
@@ -20,6 +18,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
   w.setTabsBackToChat(false);
   // The tabs say each title once (on the chip) and show the chat's context in v2's rows.
   w.setV2Tabs(true);
+  loadViewsAhead(pageViewLoads);
   const deeds = w.chatDeeds;
   return (
     <>
@@ -82,7 +81,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
               )
             : w.mainView() === "code" && !w.codeDetailShown()
               ? () => (
-                  <AssistantAppsV2
+                  <AppsView
                     // Creating in the chat stands in the content beside the exceptions (no head holds it).
                     onCreateInChat={(prompt) => void w.createFromCodeView(prompt)}
                     userId={w.props.userId}
@@ -93,10 +92,10 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
                   />
                 )
               : w.mainView() === "code" && w.props.code?.detail
-                ? () => <AssistantCodeProjectV2 data={w.props.code!.detail!} />
+                ? () => <CodeProjectView data={w.props.code!.detail!} pane={w.props.code!.detailPane} />
                 : w.mainView() === "prefs"
                   ? () => (
-                      <AssistantPrefsV2
+                      <PrefsView
                         basePath={w.basePath}
                         tab={w.prefsTab()}
                         onTab={w.openPrefs}

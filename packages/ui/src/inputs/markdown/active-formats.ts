@@ -5,9 +5,11 @@ const inLinkUrl = (before: string): boolean => {
   return open !== -1 && !before.slice(open + 2).includes(")");
 };
 
-const scrub = (value: string): string =>
+/** The text with spaces in place of inline code and the addresses of links. */
+export const scrub = (value: string): string =>
   value
-    .replace(/(?<!`)(`+)(?!`)([^\n]+?)\1(?!`)/g, (match) => " ".repeat(match.length))
+    // A row of backticks without its end is matched alone, so no match starts inside a row.
+    .replace(/(`+)(?:([^\n]+?)\1(?!`))?/g, (match, _ticks, code?: string) => (code === undefined ? match : " ".repeat(match.length)))
     .replace(/\]\(([^)\n]*?)\)/g, (match) => " ".repeat(match.length));
 
 export const computeActiveFormats = (textarea: HTMLTextAreaElement): Set<string> => {

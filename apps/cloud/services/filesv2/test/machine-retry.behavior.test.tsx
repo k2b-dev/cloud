@@ -11,7 +11,7 @@ const moduleDom = isServer ? undefined : createDomTestHarness();
 afterAll(() => moduleDom?.cleanup());
 const calls: { kind: string; input: unknown; resolve: (response: Response) => void }[] = [];
 let refreshes = 0;
-const pickers: { onChange: (value: PickedPrincipal[]) => void; target?: { id: string } }[] = [];
+const pickers: { onChange: (value: PickedPrincipal[]) => void; target?: { id: string }; serviceAccountOwner?: string }[] = [];
 if (!isServer) {
   const request = (kind: string) => (input: unknown) =>
     new Promise<Response>((resolve) => calls.push({ kind, input: structuredClone(input), resolve }));
@@ -48,7 +48,7 @@ const button = (root: ParentNode, name: string) =>
 const storage = (id: string): MachineStorage => ({
   id,
   baseId: id,
-  owner: { id: `owner-${id}`, name: id, kind: "agent" },
+  owner: { id: `owner-${id}`, name: id },
   area: "cloud",
   state: "active",
 });
@@ -116,6 +116,8 @@ describe("machine forms retry the current draft; revocations keep their confirme
     else setCreating(true);
     await settle();
     const picker = kind === "grant" ? pickers.find((entry) => entry.target?.id === "A")! : pickers.find((entry) => !entry.target)!;
+    // An account of a person never gets a storage, so nobody is offered one.
+    expect(picker.serviceAccountOwner).toBe("organization");
     picker.onChange([picked("principal-a")]);
     await settle();
     const dialog = [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;

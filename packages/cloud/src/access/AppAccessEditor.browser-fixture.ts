@@ -7,6 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { Dynamic, renderToString } from "solid-js/web";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { AppMeta, CloudRuntime, RuntimeAppMeta } from "../contracts/app";
 import type { AccessEntry, User } from "../contracts/shared";
@@ -106,6 +107,16 @@ export const fixtureSnapshot = (mode = "normal"): AppAccessSnapshot => {
     snapshot.entries.unshift({ ...inherited });
     snapshot.ownEntryIds.push(inherited.id);
   }
+  if (mode === "at-rest")
+    snapshot.entries.push({
+      id: "00000005-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      principal: { type: "service_account", serviceAccountId: fixtureProgram.serviceAccount.id },
+      displayName: fixtureProgram.serviceAccount.name,
+      permission: "read",
+      atRest: true,
+      effectiveManager: false,
+      createdAt: "2026-10-22T12:00:00.000Z",
+    });
   if (mode === "self-group") {
     snapshot.entries[0] = {
       ...snapshot.entries[0]!,
@@ -124,6 +135,20 @@ export const fixtureEntity = {
     displayName: "Lea Fiktiv",
     mail: "lea@example.test",
     avatarHash: null,
+  },
+};
+/** The viewer's own account with rights of its own, which only they find. It has no kind. */
+export const fixtureProgram = {
+  kind: "service_account",
+  serviceAccount: {
+    id: "77777777-7777-4777-8777-777777777777",
+    name: "Nachtlauf",
+    kind: null,
+    status: "active",
+    delegatedUserId: null,
+    appId: null,
+    resourceType: null,
+    resourceId: null,
   },
 };
 
@@ -231,12 +256,9 @@ export async function appAccessBrowserFixture() {
   const css = await styles.outputs[0]!.text();
   // Serve the standalone UI presets directly, as the MinimalLayout browser fixture does.
   const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
-  const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
-  const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(icons)?.[0];
-  if (!iconFont) throw new Error("Tabler preset is missing its font asset");
   const stylesheets: Record<string, string> = {
     "/public/fonts.css": (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
-    "/public/tabler-icons.css": icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/public/tabler-icons.woff2"),
+    "/public/tabler-icons.css": iconSheet(),
   };
   const pages = new Hono<{
     Variables: {
@@ -376,7 +398,7 @@ export async function appAccessBrowserFixture() {
         );
       if (url.pathname === "/fixture.js") return new Response(script, { headers: { "Content-Type": "text/javascript" } });
       if (stylesheets[url.pathname]) return new Response(stylesheets[url.pathname], { headers: { "Content-Type": "text/css" } });
-      if (url.pathname === "/public/tabler-icons.woff2") return new Response(Bun.file(resolve(uiDist, iconFont)));
+      if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
       if (url.pathname.startsWith("/public/fonts/")) {
         const fontsDir = resolve(uiDist, "fonts");
         const path = resolve(fontsDir, url.pathname.slice("/public/fonts/".length));
@@ -384,9 +406,11 @@ export async function appAccessBrowserFixture() {
       }
       if (url.pathname === "/api/accounts/entities" && request.method === "GET")
         return Response.json({
-          items: fixtureEntity.user.displayName.toLowerCase().includes((url.searchParams.get("search") ?? "").toLowerCase())
-            ? [fixtureEntity]
-            : [],
+          items: [fixtureEntity, fixtureProgram].filter((item) => {
+            const { id, name } = "user" in item ? { id: item.user.id, name: item.user.displayName } : item.serviceAccount;
+            const excluded = `${url.searchParams.get("exclude_user_ids")},${url.searchParams.get("exclude_service_account_ids")}`;
+            return !excluded.includes(id) && name.toLowerCase().includes((url.searchParams.get("search") ?? "").toLowerCase());
+          }),
         });
       if (url.pathname === "/_cloud/app-access/invoices") {
         const id = request.headers.get("cookie")?.match(/(?:^|;\s*)app-access-fixture=(\d+)/)?.[1];

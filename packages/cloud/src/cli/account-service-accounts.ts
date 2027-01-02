@@ -5,6 +5,7 @@
 import { z } from "zod";
 import {
   ListPersonServiceAccountsResponseSchema,
+  PERSON_SERVICE_ACCOUNTS_PAGE,
   type PersonServiceAccount,
   PersonServiceAccountSchema,
 } from "../contracts/person-service-accounts";
@@ -18,7 +19,8 @@ const PATH = "/api/me/service-accounts";
 const PAGE_SIZE = 100;
 const DeletedSchema = z.object({ deleted: z.literal(true) });
 
-const pageAddress = (ctx: CloudCliContext) => new URL("/me/security?view=keys", ctx.options.server).href;
+const address = (ctx: CloudCliContext, page: string) => new URL(page, ctx.options.server).href;
+const pageAddress = (ctx: CloudCliContext) => address(ctx, PERSON_SERVICE_ACCOUNTS_PAGE);
 
 /** The server said no, so nothing changed. */
 class Refused extends Error {}
@@ -66,10 +68,12 @@ const readPage = async (ctx: CloudCliContext, page: number, perPage: number) => 
   const response = await ctx.fetch(`${PATH}?page=${page}&per_page=${perPage}`);
   if (response.ok) return ListPersonServiceAccountsResponseSchema.parse(await response.json());
   if (response.status !== 404) throw new Error(refusalWords(ctx, response.status));
+  // The page of the older Cloud itself.
+  const keys = address(ctx, "/me/security?view=keys");
   throw new Error(
     cliText(ctx, {
-      en: `This Cloud is older than your cld and has no such command. Manage your API keys on this page: ${pageAddress(ctx)}`,
-      de: `Diese Cloud ist älter als dein cld und kennt diesen Befehl nicht. Verwalte deine API-Schlüssel auf dieser Seite: ${pageAddress(ctx)}`,
+      en: `This Cloud is older than your cld and has no such command. Manage your API keys on this page: ${keys}`,
+      de: `Diese Cloud ist älter als dein cld und kennt diesen Befehl nicht. Verwalte deine API-Schlüssel auf dieser Seite: ${keys}`,
     }),
   );
 };
@@ -128,8 +132,8 @@ export const accountServiceAccountCommands = (locale?: string) => {
     command("service-accounts list", {
       summary: t("List your service accounts", "Deine Dienstkonten auflisten"),
       description: t(
-        "Create an account with an API key in the browser under My account, API keys. Accounts that Cloud or an application looks after are not listed.",
-        "Ein Konto mit einem API-Schlüssel erstellst du im Browser unter Mein Konto, API Keys. Konten, um die sich Cloud oder eine Anwendung kümmert, stehen nicht in der Liste.",
+        "Create an account with an API key in the browser under My account, Service accounts. Accounts that Cloud or an application looks after are not listed.",
+        "Ein Konto mit einem API-Schlüssel erstellst du im Browser unter Mein Konto, Dienstkonten. Konten, um die sich Cloud oder eine Anwendung kümmert, stehen nicht in der Liste.",
       ),
       flags: paginationFlags({ maxPerPage: PAGE_SIZE }),
       async run({ ctx, flags }) {
@@ -184,8 +188,8 @@ export const accountServiceAccountCommands = (locale?: string) => {
         "API-Schlüssel eines Dienstkontos entfernen, das Konto bleibt",
       ),
       description: t(
-        "Nobody can sign in with this account until it gets a new key. The account keeps its access. Its mandates go on, because they do not use the key. An email that was scheduled with this key is not sent. When it is due, it goes back to the drafts, and nobody gets a message.",
-        "Mit diesem Konto kann sich niemand anmelden, bis es einen neuen Schlüssel bekommt. Das Konto behält seinen Zugriff. Seine Mandate laufen weiter, weil sie den Schlüssel nicht benutzen. Eine E-Mail, die mit diesem Schlüssel geplant wurde, wird nicht gesendet. Zum geplanten Zeitpunkt kommt sie zurück in die Entwürfe, und niemand bekommt eine Nachricht.",
+        "Nobody can sign in with this account until it gets a new key. The account keeps its access. Its mandates go on, because they do not use the key. An email that was scheduled with this key is not sent. When it is due, it goes back to the drafts, and nobody gets a message. Create the new key in the browser, on the page /me/service-accounts of this Cloud.",
+        "Mit diesem Konto kann sich niemand anmelden, bis es einen neuen Schlüssel bekommt. Das Konto behält seinen Zugriff. Seine Mandate laufen weiter, weil sie den Schlüssel nicht benutzen. Eine E-Mail, die mit diesem Schlüssel geplant wurde, wird nicht gesendet. Zum geplanten Zeitpunkt kommt sie zurück in die Entwürfe, und niemand bekommt eine Nachricht. Den neuen Schlüssel erstellst du im Browser, auf der Seite /me/service-accounts dieser Cloud.",
       ),
       args: { id },
       flags: { yes: confirmFlag(t("Remove the API key", "Den API-Schlüssel entfernen")) },
@@ -214,8 +218,8 @@ export const accountServiceAccountCommands = (locale?: string) => {
         if (account.status === "active")
           ctx.error(
             t(
-              "Nobody can sign in with this account until it gets a new key.",
-              "Mit diesem Konto kann sich niemand anmelden, bis es einen neuen Schlüssel bekommt.",
+              `Nobody can sign in with this account until it gets a new key. Create one on this page: ${pageAddress(ctx)}`,
+              `Mit diesem Konto kann sich niemand anmelden, bis es einen neuen Schlüssel bekommt. Erstelle ihn auf dieser Seite: ${pageAddress(ctx)}`,
             ),
           );
       },

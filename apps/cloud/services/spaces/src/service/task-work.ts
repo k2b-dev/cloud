@@ -1,12 +1,12 @@
 import { sql } from "@k2b/cloud";
-import { authorizedId, createPermissionContext, type RequestAuthority } from "@k2b/cloud/server";
-import { serviceAccounts } from "@k2b/cloud/services";
+import { authorizedId, type RequestAuthority } from "@k2b/cloud/server";
 import { itemEventState, publishItemUpdated } from "../app-events";
 import type { MutationResult } from "../contracts";
-import { spaceRule } from "../permissions";
+import { spacePermissions, spaceRule } from "../permissions";
 import { ClaimTaskSchema, type TaskWork, TaskWorkSchema, type WorkActor, WorkActorSchema, WorkTextSchema } from "../work-contracts";
 import * as activity from "./activity";
 import { publishSpaceChange, spacesLive } from "./live";
+import { holderOf, type SpaceAccount, sameHolder } from "./people";
 
 type Db = typeof sql;
 const empty = (): TaskWork => ({ claim: null, progress: null, result: null });
@@ -20,11 +20,24 @@ export const read = async (itemId: string, db: Db = sql): Promise<TaskWork> => {
 
 type WorkClaim = NonNullable<TaskWork["claim"]>;
 
+const accountOf = ({ kind, id }: activity.SpaceActivityIdentity): SpaceAccount | null =>
+  kind === "system" || id === null ? null : { kind, id };
+
 /** A person and the programs with all their rights hold a claim together, also after the key that took it has ended. */
-const heldBy = async (claim: WorkClaim, { kind, id }: activity.SpaceActivityIdentity, db: Db) =>
-  id !== null &&
-  ((claim.actor.kind === kind && claim.actor.id === id) ||
-    serviceAccounts.isOwnActor(await serviceAccounts.ownActors({ kind, id }, db), claim.actor.kind, claim.actor.id));
+const heldBy = async (claim: WorkClaim, actor: activity.SpaceActivityIdentity, db: Db) => {
+  const account = accountOf(actor);
+  return account !== null && (await sameHolder(account, claim.actor, db));
+};
+
+/** The assignments that stand for whoever holds the claim: whom the account works for, and the account itself. */
+const holderAssignments = async (claim: WorkClaim, db: Db): Promise<SpaceAccount[]> => [await holderOf(claim.actor, db), claim.actor];
+
+/** Whether a change of the assignees removes whoever holds the claim. */
+export const unassignsHolder = async (claim: WorkClaim, before: readonly SpaceAccount[], after: readonly SpaceAccount[], db: Db) => {
+  const holders = await holderAssignments(claim, db);
+  const holds = (assignee: SpaceAccount) => holders.some((holder) => holder.kind === assignee.kind && holder.id === assignee.id);
+  return before.some(holds) && !after.some(holds);
+};
 
 const claimed = {
   ok: false,
@@ -56,25 +69,18 @@ export const checkClaim = async (
   return { ok: true, data: null };
 };
 
-/** Audits a take-over with the previous holder's name at that moment, as activity keeps item titles. */
+/** Records a take-over with the account that held the task; whoever reads the entry gets its name. */
 export const recordTakeOver = async (
   params: { spaceId: string; itemId: string; itemTitle: string; actor: activity.SpaceActivityIdentity; claim: WorkClaim },
   db: Db,
 ) => {
-  const { kind, id } = params.claim.actor;
-  const [holder] = await db<{ name: string | null }[]>`
-    SELECT COALESCE(NULLIF(u.display_name, ''), u.uid, sa.name) AS name
-    FROM (SELECT 1) AS one
-    LEFT JOIN auth.users u ON ${kind} = 'user' AND u.id = ${id}::uuid
-    LEFT JOIN auth.service_accounts sa ON ${kind} = 'service_account' AND sa.id = ${id}::uuid
-  `;
   await activity.record(
     {
       spaceId: params.spaceId,
       itemId: params.itemId,
       actor: params.actor,
       action: "task.taken_over",
-      metadata: { itemTitle: params.itemTitle, from: params.claim.actor, fromName: holder?.name ?? null },
+      metadata: { itemTitle: params.itemTitle, from: params.claim.actor },
     },
     db,
   );
@@ -116,7 +122,7 @@ export const change = async (params: {
       SELECT space_id, title, completed_at, starts_at, ends_at FROM spaces.items
       WHERE id = ${params.itemId}::uuid AND space_id = ${params.spaceId}::uuid FOR UPDATE
     `;
-    const grant = await createPermissionContext(params.authority, { db: tx }).require(spaceRule, item?.space_id ?? params.spaceId, "write");
+    const grant = await spacePermissions(params.authority, { db: tx }).require(spaceRule, item?.space_id ?? params.spaceId, "write");
     if (!grant.ok) return { ok: false, error: "Access denied", status: 403 };
     if (!item) return { ok: false, error: "Task not found", status: 404 };
     const spaceId = authorizedId(grant.data, spaceRule, "write");
@@ -165,26 +171,20 @@ export const change = async (params: {
       ON CONFLICT (item_id) DO UPDATE SET claim = EXCLUDED.claim, progress = EXCLUDED.progress
     `;
     if (params.operation === "claim") {
-      if (params.actor.kind === "user") {
-        await tx`
-          INSERT INTO spaces.item_assignees (item_id, user_id)
-          VALUES (${params.itemId}::uuid, ${params.actor.id}::uuid)
-          ON CONFLICT DO NOTHING
-        `;
-      } else {
-        await tx`
-          INSERT INTO spaces.item_assignees (item_id, service_account_id)
-          SELECT ${params.itemId}::uuid, id FROM auth.service_accounts
-          WHERE id = ${params.actor.id}::uuid AND kind <> 'user_delegated'
-          ON CONFLICT DO NOTHING
-        `;
-      }
+      // The claim keeps the account that took it. Assigned is whom it works for, so the task stands under their tasks.
+      const holder = await holderOf(params.actor, tx);
+      await tx`
+        INSERT INTO spaces.item_assignees (item_id, user_id, service_account_id)
+        VALUES (${params.itemId}::uuid, ${holder.kind === "user" ? holder.id : null}::uuid, ${holder.kind === "user" ? null : holder.id}::uuid)
+        ON CONFLICT DO NOTHING
+      `;
     }
     if (takenOver) {
-      await tx`DELETE FROM spaces.item_assignees WHERE item_id = ${params.itemId}::uuid AND (
-        (${takenOver.actor.kind} = 'user' AND user_id = ${takenOver.actor.id}::uuid)
-        OR (${takenOver.actor.kind} = 'service_account' AND service_account_id = ${takenOver.actor.id}::uuid)
-      )`;
+      for (const holder of await holderAssignments(takenOver, tx))
+        await tx`DELETE FROM spaces.item_assignees WHERE item_id = ${params.itemId}::uuid AND (
+          (${holder.kind} = 'user' AND user_id = ${holder.id}::uuid)
+          OR (${holder.kind} = 'service_account' AND service_account_id = ${holder.id}::uuid)
+        )`;
     }
     if (takenOver)
       await recordTakeOver({ spaceId, itemId: params.itemId, itemTitle: item.title, actor: params.actor, claim: takenOver }, tx);

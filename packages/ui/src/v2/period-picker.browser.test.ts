@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { iconFontFile, iconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 
 let browser: Browser;
@@ -10,7 +11,6 @@ let bundle: string;
 let render: typeof import("../../test/v2-period.server").render;
 let renderPicker: typeof import("../../test/v2-period.server").renderPicker;
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
-const icons = resolve(import.meta.dir, "../../node_modules/@tabler/icons-webfont/dist");
 
 beforeAll(async () => {
   const ssr = await bundleV2Entry("v2-period.server.tsx", "ssr");
@@ -46,7 +46,8 @@ const fixture = async (width: number, run: (page: Page) => Promise<void>, locale
     expect(messages).toEqual([]);
     await page.route("http://period.test/**", (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path !== "/") return route.fulfill({ path: resolve(icons, `.${path}`) });
+      if (path === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+      if (path !== "/") return route.fulfill({ path: iconFontFile(path) });
       return route.fulfill({
         contentType: "text/html",
         body: `<!doctype html>

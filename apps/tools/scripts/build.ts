@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
@@ -68,7 +68,12 @@ const buildSite = async (outdir: string) => {
       entrypoints: [join(root, "src/styles.css")],
       outdir: join(outdir, "assets"),
       naming: "[name]-[hash].[ext]",
+      // Bun writes small files into the stylesheet, which would make every page load the whole icon font with its styles.
+      external: ["./tabler-icons-*.woff2"],
     });
+    const icons = dirname(Bun.resolveSync("@k2b/ui/icons/tabler.css", root));
+    for (const file of await readdir(icons))
+      if (/^tabler-icons-.*\.woff2$/.test(file)) await cp(join(icons, file), join(outdir, "assets", file));
     const stylesheet = styles.outputs.find((output) => output.path.endsWith(".css"));
     if (!stylesheet) throw new Error("The build wrote no stylesheet");
     await bundle({ entrypoints: [join(root, "src/render.tsx")], outdir: temporary, target: "bun", plugins: [plugin()] });

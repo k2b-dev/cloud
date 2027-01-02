@@ -187,7 +187,7 @@ function ActivationDialog(props: {
     const current = view();
     if (current.kind === "unknown") return t().activationUnknown({ running: running() });
     if (current.kind !== "progress") return null;
-    if (current.state === "waiting") return t().waitingOwner({ running: running() });
+    if (current.state === "waiting") return t().takesLonger({ running: running() });
     if (current.state === "applying" || current.state === "rolling_back") return t().applying;
     return t().checking;
   };

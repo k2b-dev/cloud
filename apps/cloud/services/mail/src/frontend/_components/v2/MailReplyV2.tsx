@@ -14,7 +14,7 @@ import { mailReplyBoxMessages } from "../mail-reply-box-messages";
 import type { MailReplyFrame } from "../mail-reply-frame";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
 import { DraftFormatting } from "./MailDraftToolsV2";
-import { MailReplyFrameV2, MailReplyModes } from "./MailReplyFrameV2.port";
+import { MailReplyFirstWords, MailReplyFrameV2, MailReplyModes } from "./MailReplyFrameV2.port";
 import type { MailV2Text } from "./mail-v2-messages";
 
 export type MailV2Session = {
@@ -29,6 +29,8 @@ export type MailV2Session = {
 export function createMailV2Reply(props: {
   controller: MailboxController;
   chat: () => boolean;
+  /** The text of the opened message of this conversation is on the screen. */
+  textStands: (conversationId: string) => boolean;
   width: () => number;
   summaryWriter: NonNullable<MailReplyFrame["summaryWriter"]>;
   createNote: ReturnType<typeof createMailConversationNotes>["create"];
@@ -65,17 +67,19 @@ export function createMailV2Reply(props: {
     setExpanded(true);
     box?.openDraft(draftId);
   };
+  // What the box answers, which can be an older message. Until it says so, a reply to the latest one.
+  const [answered, setAnswered] = createSignal<Parameters<NonNullable<MailReplyFrame["answers"]>>[0]>(null);
   // To whom the reply goes, by name where the message names them: its sender, or, after a message of one's own, its
-  // recipients again.
+  // recipients again. As the server decides it, so the names stay the same once the editor stands.
   const recipients = createMemo(() => {
-    const message = latest();
-    if (!message) return [];
+    const { message, intent } = answered() ?? { message: latest(), intent: "reply" as const };
+    if (!message || intent === "forward") return { to: [], copies: 0 };
     const names = new Map<string, string>();
     for (const address of [...message.cc, ...message.to, ...message.replyTo, ...message.from])
       if (address.name) names.set(address.address.toLowerCase(), address.name);
-    return deriveReplyRecipients(message, "reply", identities())
-      .to.map((address) => names.get(address.toLowerCase()) ?? address)
-      .filter((name, index, all) => all.indexOf(name) === index);
+    const verified = identities().filter((identity) => identity.status === "verified");
+    const { to, cc } = deriveReplyRecipients(message, intent, verified);
+    return { to: to.map((address) => names.get(address.toLowerCase()) ?? address), copies: cc.length };
   });
   /** Reply all is offered where the latest message has more people than its sender. */
   const canReplyAll = () => {
@@ -117,11 +121,12 @@ export function createMailV2Reply(props: {
   };
   // the first recipient and how many more: the resting line stays one line, the open reply lists them all
   const toLabel = () => {
-    const [first, ...more] = recipients();
+    const [first, ...more] = new Set(recipients().to);
     return more.length > 0 ? `${first} +${more.length}` : (first ?? "");
   };
   const frame: MailReplyFrame = {
     summaryWriter: props.summaryWriter,
+    answers: setAnswered,
     reveal: () => setExpanded(true),
     fold: () => setExpanded(false),
     summary,
@@ -182,7 +187,18 @@ export function createMailV2Reply(props: {
       />
     ),
     placeholder: () => props.text().replyPlaceholder,
-    pending: () => <Loading rows={4} />,
+    pending: () => <Loading rows={props.chat() ? 1 : 4} />,
+    // The chat shows the reply all the time. Only the classic view on a phone hides it behind Reply and Forward.
+    afterText: {
+      applies: () => phone() && !props.chat(),
+      opened: expanded,
+      textStands: () => props.textStands(conversationId),
+      around: (field) => (
+        <MailReplyFirstWords text={props.text()} to={recipients().to.join(", ")} copies={recipients().copies}>
+          {field}
+        </MailReplyFirstWords>
+      ),
+    },
     modes: (state) => (
       <>
         <MailReplyModes
@@ -215,7 +231,7 @@ export function createMailV2Reply(props: {
     openDraft,
     /** Reply all is offered where the latest message has more people than its sender. */
     canReplyAll,
-    label: () => props.text().replyTo({ name: toLabel() }),
+    label: () => (answered()?.intent === "forward" ? props.text().forward : props.text().replyTo({ name: toLabel() })),
     box: (start: () => JSX.Element) => (
       <MailReplyBox
         mailboxId={mailboxId}

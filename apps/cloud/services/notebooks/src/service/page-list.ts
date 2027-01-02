@@ -1,12 +1,13 @@
 import { sql } from "@k2b/cloud";
-import { escapeLikePattern } from "@k2b/cloud/services";
+import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import type { SQL } from "bun";
+import { historyNames } from "./history-names";
 import { buildPreview } from "./tags";
 
 /**
  * The notebook's pages as one list a person filters: all of them, their favorites, the ones with a tag, and a search in
- * titles and text. It replaces the tag page (`/tags/:tag`). At most two reads per page, including tags,
- * editors and the total. Favorites and tags start from their own indexed rows.
+ * titles and text. It replaces the tag page (`/tags/:tag`). At most two reads per page, including tags
+ * and the total, beside those that name the editors. Favorites and tags start from their own indexed rows.
  */
 
 export type PageListSort = "updated" | "created" | "title" | "attachments" | "editor";
@@ -38,15 +39,19 @@ export type PageListEntry = {
   editors: PageEditor[];
 };
 
-const parseEditors = (value: unknown): PageEditor[] => {
+type StoredEditor = Pick<PageEditor, "kind" | "id">;
+const parseEditors = (value: unknown): StoredEditor[] => {
   const list = typeof value === "string" ? (JSON.parse(value) as unknown) : value;
   if (!Array.isArray(list)) return [];
-  return list.flatMap((entry: { kind?: unknown; id?: unknown; name?: unknown; avatarHash?: unknown }) =>
-    (entry.kind === "user" || entry.kind === "service_account") && typeof entry.id === "string" && typeof entry.name === "string"
-      ? [{ kind: entry.kind, id: entry.id, name: entry.name, avatarHash: typeof entry.avatarHash === "string" ? entry.avatarHash : null }]
-      : [],
+  return list.flatMap((entry: { kind?: unknown; id?: unknown }) =>
+    (entry.kind === "user" || entry.kind === "service_account") && typeof entry.id === "string" ? [{ kind: entry.kind, id: entry.id }] : [],
   );
 };
+
+const byLastEditor = (notebookId: string) => sql`
+  FROM notebooks.activity_events a
+  WHERE a.notebook_id=${notebookId} AND a.note_id IS NOT NULL AND a.actor_kind <> 'system'
+    AND a.action IN ('note.created','note.edited','note.restored')`;
 
 type PageListParams = {
   notebookId: string;
@@ -59,8 +64,18 @@ type PageListParams = {
   direction?: "asc" | "desc";
   offset: number;
   limit: number;
+  /** The language of the reader, for the names of the editors. */
+  locale?: string;
 };
 const readPage = async (params: PageListParams) => {
+  const names = historyNames(params.locale);
+  // Sorted by the names that the list shows, so they are resolved before the page is chosen.
+  const sorted =
+    params.sort === "editor"
+      ? await sql<StoredEditor[]>`SELECT DISTINCT a.actor_kind AS kind, a.actor_id AS id ${byLastEditor(params.notebookId)}`
+      : [];
+  await names.load(sorted);
+  const known = sorted.filter((editor) => names.of(editor).known);
   const query = params.search?.trim().toLowerCase();
   const pattern = query ? `%${escapeLikePattern(query)}%` : null;
   const source =
@@ -91,13 +106,11 @@ const readPage = async (params: PageListParams) => {
       : params.sort === "editor"
         ? sql`
     LEFT JOIN (
-      SELECT DISTINCT ON (a.note_id) a.note_id, lower(COALESCE(NULLIF(u.display_name,''),u.uid,s.name)) AS editor_name
-      FROM notebooks.activity_events a
-      LEFT JOIN auth.users u ON a.actor_kind='user' AND u.id=a.actor_id
-      LEFT JOIN auth.service_accounts s ON a.actor_kind='service_account' AND s.id=a.actor_id
-      WHERE a.notebook_id=${params.notebookId} AND a.note_id IS NOT NULL AND a.actor_kind <> 'system'
-        AND a.action IN ('note.created','note.edited','note.restored')
-      ORDER BY a.note_id, a.last_occurred_at DESC, a.id DESC
+      SELECT last.note_id, lower(named.name) AS editor_name
+      FROM (SELECT DISTINCT ON (a.note_id) a.note_id, a.actor_id ${byLastEditor(params.notebookId)}
+        ORDER BY a.note_id, a.last_occurred_at DESC, a.id DESC) last
+      JOIN unnest(${toPgUuidArray(known.map(({ id }) => id))}::uuid[], ${toPgTextArray(known.map((editor) => names.of(editor).name))}::text[])
+        AS named(id, name) ON named.id = last.actor_id
     ) latest ON latest.note_id=n.id`
         : sql``;
   const sortKey = {
@@ -138,13 +151,9 @@ const readPage = async (params: PageListParams) => {
       ${params.sort === "attachments" ? sql`page.sort_key` : files} AS attachment_count,
       ARRAY(SELECT nt.tag FROM notebooks.note_tags nt WHERE nt.note_id = n.id ORDER BY nt.tag) AS tags,
       (
-        SELECT COALESCE(json_agg(json_build_object(
-          'kind', editor.actor_kind, 'id', editor.actor_id, 'name', editor.name, 'avatarHash', editor.avatar_hash
-        ) ORDER BY editor.changed_at DESC), '[]'::json)
+        SELECT COALESCE(json_agg(json_build_object('kind', editor.actor_kind, 'id', editor.actor_id) ORDER BY editor.changed_at DESC), '[]'::json)
         FROM (
-          SELECT recent.actor_kind, recent.actor_id, MAX(recent.last_occurred_at) AS changed_at,
-            COALESCE(NULLIF(actor_user.display_name, ''), actor_user.uid, actor_service.name) AS name,
-            actor_user.avatar_hash
+          SELECT recent.actor_kind, recent.actor_id, MAX(recent.last_occurred_at) AS changed_at
           FROM (
             SELECT a.actor_kind, a.actor_id, a.last_occurred_at
             FROM notebooks.activity_events a
@@ -153,19 +162,15 @@ const readPage = async (params: PageListParams) => {
             ORDER BY a.last_occurred_at DESC, a.id DESC
             LIMIT ${EDITOR_EVENTS}
           ) recent
-          LEFT JOIN auth.users actor_user ON recent.actor_kind = 'user' AND actor_user.id = recent.actor_id
-          LEFT JOIN auth.service_accounts actor_service
-            ON recent.actor_kind = 'service_account' AND actor_service.id = recent.actor_id
-          GROUP BY recent.actor_kind, recent.actor_id, actor_user.display_name, actor_user.uid, actor_service.name, actor_user.avatar_hash
-          ORDER BY changed_at DESC
-          LIMIT ${EDITORS}
+          GROUP BY recent.actor_kind, recent.actor_id
         ) editor
-        WHERE editor.name IS NOT NULL
       ) AS editors
     FROM page JOIN notebooks.notes n ON n.id=page.id
     LEFT JOIN notebooks.notes parent ON parent.id = n.parent_id
     ORDER BY ${order}
   `;
+  const editors = rows.map((row) => parseEditors(row.editors));
+  await names.load(editors.flat());
   const countRows = async () => {
     // A short first or non-empty last page gives the total without a second read.
     if (rows.length < params.limit && (rows.length > 0 || !params.offset)) return params.offset + rows.length;
@@ -182,7 +187,7 @@ const readPage = async (params: PageListParams) => {
   };
   return {
     countRows,
-    items: rows.map((row) => ({
+    items: rows.map((row, index) => ({
       shortId: row.short_id,
       title: row.title,
       preview: buildPreview(row.content_md),
@@ -194,7 +199,10 @@ const readPage = async (params: PageListParams) => {
       icon: row.icon,
       parentId: row.parent_short_id,
       hasChildren: row.has_children,
-      editors: parseEditors(row.editors),
+      editors: editors[index]!.flatMap((editor) => {
+        const { name, avatarHash, known } = names.of(editor);
+        return known ? [{ ...editor, name, avatarHash }] : [];
+      }).slice(0, EDITORS),
     })),
   };
 };

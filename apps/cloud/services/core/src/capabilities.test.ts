@@ -759,6 +759,11 @@ test("every declared Type has a reader open-link case or an explicit reason", as
   );
   for (const [typeId, type] of Object.entries(aiCapabilities.types)) {
     if (typeId === "code.version" || typeId === "code") continue;
+    // a setting is a place on the account pages: nothing of it can be read, and only the search names it
+    if (typeId === "account.setting") {
+      expect("reader" in type).toBe(false);
+      continue;
+    }
     if (!("reader" in type)) {
       expect(typeId).toBe("user");
       expect(String(aiCapabilities.events["user.created"].subject)).toBe(typeId);
@@ -781,6 +786,7 @@ test("every declared Type has a reader open-link case or an explicit reason", as
 test("publishes Core AI capabilities and provider-backed geo queries", () => {
   const manifest = compileCapabilityManifest("core", aiCapabilities);
   const queries = [
+    "account.setting.search",
     "address.autocomplete",
     "address.geocode",
     "address.reverse",
@@ -876,6 +882,7 @@ test("publishes Core AI capabilities and provider-backed geo queries", () => {
     "code.version.submit",
   ];
   expect(manifest.types.map((type) => `core.${type.localId}`).sort()).toEqual([
+    "core.account.setting",
     "core.ai.chat",
     "core.ai.skill",
     "core.code",

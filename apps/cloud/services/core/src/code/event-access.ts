@@ -1,9 +1,10 @@
-import { sql } from "@k2b/cloud";
+import { getApp, sql } from "@k2b/cloud";
 import { readResourcePrincipals } from "@k2b/cloud/capabilities/server";
 import {
   type CloudResourceRef,
   type CodeCheckedVersionManifest,
   CodeCheckedVersionManifestSchema,
+  cloudResourceRefAppId,
   type ResourcePrincipal,
 } from "@k2b/cloud/contracts";
 import { type AppEventEnvelope, AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
@@ -13,6 +14,27 @@ import { CodeDataError } from "./access";
 import type { Code } from "./contracts";
 import { codeSettings } from "./settings";
 
+/** The account of the Code may not read a place whose events should start it. */
+export class CodeEventPlaceError extends CodeDataError {
+  constructor(readonly place: CloudResourceRef) {
+    super(
+      "FORBIDDEN",
+      `The Code account cannot read the event place ${place.type}:${place.id}. Share the place with it before activating.`,
+    );
+  }
+}
+
+/** Nobody can say right now whether the account may read these places, for example while its application restarts. */
+export class CodeEventPlaceUnavailableError extends CodeDataError {
+  constructor(
+    readonly places: readonly CloudResourceRef[],
+    options?: ErrorOptions,
+  ) {
+    super("CONFLICT", "The event place's read access cannot be checked. Try again when its app is available.");
+    this.cause = options?.cause;
+  }
+}
+
 /** Personal Code executes as its owner; resource/app Code executes as its dedicated account. */
 export function codeEventPrincipal(code: Pick<Code, "owner" | "serviceAccountId">): ResourcePrincipal {
   if (code.owner.kind === "person") return { type: "user", userId: code.owner.userId };
@@ -20,12 +42,15 @@ export function codeEventPrincipal(code: Pick<Code, "owner" | "serviceAccountId"
   return { type: "service_account", serviceAccountId: code.serviceAccountId };
 }
 
+/** `absent`: the application of the place is not registered, so nobody was asked. */
+type EventPlaceAnswer = "readable" | "refused" | "absent";
+
 /** Reuse the app's ordinary readable contract. No event or resource content leaves the provider. */
-export async function canReadCodeEventPlace(
+async function askEventPlace(
   code: Pick<Code, "owner" | "serviceAccountId">,
   place: CloudResourceRef,
   signal?: AbortSignal,
-): Promise<boolean> {
+): Promise<EventPlaceAnswer> {
   const principal = codeEventPrincipal(code);
   if (principal.type === "user") {
     // This reloads account authority for a read-only decision; no session or token is retained or issued.
@@ -40,10 +65,19 @@ export async function canReadCodeEventPlace(
       },
       "core",
     );
+    // One reading of the registry decides both: whether anybody can answer, and whether this person may use the app.
+    let registered = false;
     try {
-      await requireRegisteredAppAccess(authority, place.type.split(".")[0]!, { signal });
+      await requireRegisteredAppAccess(authority, cloudResourceRefAppId(place), {
+        signal,
+        getApp: async (id) => {
+          const app = await getApp(id);
+          registered = app !== null;
+          return app;
+        },
+      });
     } catch (error) {
-      if (error instanceof AppAccessDeniedError) return false;
+      if (error instanceof AppAccessDeniedError) return registered ? "refused" : "absent";
       throw error;
     }
   }
@@ -51,14 +85,18 @@ export async function canReadCodeEventPlace(
   const result = await readResourcePrincipals({ ref: place, principals: [principal], signal, eventPlace: true });
   if (result.state === "not_configured" && result.reason === "no_readable")
     throw new CodeDataError("BAD_INPUT", "This event place has no supported read-access check.");
-  if (result.state !== "checked")
-    throw new CodeDataError("CONFLICT", "The event place's read access cannot be checked. Try again when its app is available.");
-  return result.readable.some((value) =>
+  if (result.state !== "checked") throw new CodeEventPlaceUnavailableError([place]);
+  const readable = result.readable.some((value) =>
     principal.type === "user"
       ? value.type === "user" && value.userId === principal.userId
       : value.type === "service_account" && value.serviceAccountId === principal.serviceAccountId,
   );
+  return readable ? "readable" : "refused";
 }
+
+/** Runs and catch-up need a clear yes: an application that is not registered gives personal Code no access. */
+export const canReadCodeEventPlace = async (...question: Parameters<typeof askEventPlace>): Promise<boolean> =>
+  (await askEventPlace(...question)) === "readable";
 
 /** Resolve by the full declared pair; one event type may be registered at several places. */
 export const codeEventEntry = (manifest: Pick<CodeCheckedVersionManifest, "entrypoints">, event: AppEventEnvelope) =>
@@ -84,17 +122,29 @@ export async function requireCodeEventAccess(code: Code, versionId: string, sign
   const budget = AbortSignal.timeout(await codeSettings.get("core.code.wall_clock_ms"));
   signal = signal ? AbortSignal.any([signal, budget]) : budget;
   const checked = new Set<string>();
+  const silent: CloudResourceRef[] = [];
+  let cause: unknown;
   for (const entry of entries) {
     const place = entry.event!.place;
     const key = JSON.stringify([place.type, place.id]);
     if (checked.has(key)) continue;
     checked.add(key);
-    if (!(await canReadCodeEventPlace(code, place, signal)))
-      throw new CodeDataError(
-        "FORBIDDEN",
-        `The Code account cannot read the event place ${place.type}:${place.id}. Share the place with it before activating.`,
-      );
+    // Nobody is asked any more once the time is over or the request ended. Such a place has no answer.
+    if (signal.aborted) {
+      cause ??= signal.reason;
+      silent.push(place);
+      continue;
+    }
+    const answer = await askEventPlace(code, place, signal).catch((error: unknown) => {
+      if (error instanceof CodeDataError && !(error instanceof CodeEventPlaceUnavailableError)) throw error;
+      cause ??= error;
+      return "absent" as const;
+    });
+    if (answer === "refused") throw new CodeEventPlaceError(place);
+    if (answer === "absent") silent.push(place);
   }
+  // A clear no at any place counts before a place for which nobody answers.
+  if (silent.length) throw new CodeEventPlaceUnavailableError(silent, { cause });
 }
 
 /** Run this for every attempt, including catch-up and explicit reruns, before issuing a Runner token. */

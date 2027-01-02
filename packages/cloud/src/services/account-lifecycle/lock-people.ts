@@ -55,8 +55,9 @@ const lockAll = async (tx: TransactionSQL, { leaving, renamed }: PeopleToLock, b
  * For a transaction that changes many accounts. It calls `lockPeople()` once, before its first lock on an account and
  * before it changes anything that a second run could not repeat. That takes every lock that a message can wait for:
  * everything of the people who leave, and the accounts that get a new username. Every other account is locked
- * `FOR NO KEY UPDATE`. Only a message that creates the first agent of its person waits for that. A new username needs more,
- * because the column has a unique index, so Postgres locks the whole account.
+ * `FOR NO KEY UPDATE`, and storing a message does not wait for that. Only the first agent of a person does:
+ * `giveAgentForMemory()` tries for two seconds before the message has its chat, and then the message goes on without one. A
+ * new username needs more, because the column has a unique index, so Postgres locks the whole account.
  *
  * A message can hold what belongs to one of these people and need another one. So this waits for somebody only while it has
  * nobody else. Whoever is busy longer than a moment makes it end the transaction, which is still empty, and begin it again

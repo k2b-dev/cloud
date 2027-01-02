@@ -121,6 +121,8 @@ export const TileOption = (props: {
   labelHidden?: boolean;
   checkbox?: boolean;
   checked: boolean;
+  /** An option that cannot be chosen, with its reason among the `lines`: its parts are dimmed one by one, not the tile. */
+  unavailable?: boolean;
   /** What a `Choice` shows under and beside the title in place of the `description`. */
   lines?: (descriptionId: string) => JSX.Element;
   input: (descriptionId: string) => JSX.Element;
@@ -140,6 +142,7 @@ export const TileOption = (props: {
       data-k2-tip={props.labelHidden ? tipText(props.content.label) : undefined}
       data-checked={props.checked ? "" : undefined}
       data-disabled={props.content.disabled ? "" : undefined}
+      data-unavailable={props.unavailable ? "" : undefined}
     >
       <TileWords content={props.content} descriptionId={descriptionId} lines={props.lines?.(descriptionId)} />
       <ChoiceMark checked={props.checked} checkbox={props.checkbox}>

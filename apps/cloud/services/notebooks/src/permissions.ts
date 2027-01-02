@@ -11,6 +11,7 @@ import {
   type PermissionContext,
   type PermissionLevel,
   type RequestAuthority,
+  requestCaller,
 } from "@k2b/cloud/server";
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -20,15 +21,9 @@ const facts = defineFactLoader({
   name: "notebooks.notebook.facts",
   canonicalize,
   load: async (scope, ids, db) => {
-    const account = scope.actor.kind === "service_account" ? scope.actor.serviceAccount : null;
-    const open = ids.filter(
-      (id) =>
-        account?.kind !== "resource_bound" ||
-        (account.appId === "notebooks" && account.resourceType === "notebook" && account.resourceId === id),
-    );
     const values = await getEffectivePermissions(
       {
-        resources: open.flatMap((id) =>
+        resources: ids.flatMap((id) =>
           [false, true].map((members) => ({
             subject: scope.accessSubject,
             accessIds: sql`SELECT na.access_id FROM notebooks.notebook_access na JOIN auth.access a ON a.id=na.access_id
@@ -38,7 +33,7 @@ const facts = defineFactLoader({
       },
       db,
     );
-    return new Map(open.map((id, index) => [id, { grant: values[index * 2] ?? "none", member: values[index * 2 + 1] ?? "none" }]));
+    return new Map(ids.map((id, index) => [id, { grant: values[index * 2] ?? "none", member: values[index * 2 + 1] ?? "none" }]));
   },
 });
 export const notebookGrant = defineRule({ name: "notebooks.notebook", loader: facts, decide: (f) => f.grant });
@@ -52,7 +47,7 @@ const administrator = defineRule({
     name: "notebooks.administrator",
     canonicalize,
     load: async (scope, ids) => {
-      const user = scope.actor.kind === "user" ? scope.actor.user : scope.actor.delegatedUser;
+      const user = requestCaller(scope).person;
       return new Map(ids.map((id) => [id, !!user && hasRole(user, "admin")]));
     },
   }),
@@ -74,7 +69,7 @@ export const notebookPermissions = (
   forExecutor: (db) => createPermissionContext(authority, { app: "notebooks", db, signal }),
 });
 export const workspaceAuthority = (authority: RequestAuthority, signal?: AbortSignal) => {
-  const user = authority.actor.kind === "user" ? authority.actor.user : authority.actor.delegatedUser;
+  const user = requestCaller(authority).person;
   return notebookPermissions(authority, signal, user && hasRole(user, "admin") ? administrator : notebookGrant);
 };
 export const workspacePermissions = <E extends AuthContext>(c: Context<E>): NotebookPermissions =>
@@ -89,6 +84,15 @@ export const sessionPermissions = (user: User): NotebookPermissions =>
 export const capabilityPermissions = (entry: Pick<CapabilityExecutionContext, "authority" | "signal">): NotebookPermissions => {
   if (!entry.authority) throw new Error("Notebook capability authority is missing");
   return notebookPermissions(entry.authority, entry.signal);
+};
+/** The access that counts belongs to whoever signed in: the person, also through a program with all their rights, or the account itself. */
+export const actsForSubject = (authority: RequestAuthority | undefined): boolean => {
+  if (!authority) return false;
+  const { accessSubject: subject } = authority;
+  const { account, person } = requestCaller(authority);
+  return subject.type === "user"
+    ? subject.userId === person?.id
+    : account.kind === "service_account" && !person && subject.serviceAccountId === account.id;
 };
 declare module "hono" {
   interface ContextVariableMap {

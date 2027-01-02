@@ -6,6 +6,7 @@ import { describeV2Page } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 
 // The access dialog on v2: a person adds someone, changes a level, removes and undoes, switches General, saves in
 // order after confirming a removal, and leaves with staged changes only after confirming. Invented people only.
@@ -49,14 +50,8 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 beforeAll(async () => {
   harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
@@ -98,8 +93,8 @@ const open = async (view: View, query = "") => {
           `<style>${css}</style></head><body class="k2b-ui"><script src="/harness.js"></script></body></html>`,
       });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
   await tab.goto(`${origin}/share${query}`);
@@ -276,23 +271,53 @@ describe("the access dialog on v2", () => {
     }
   });
 
-  test("a failed save keeps the changes with Try again in the bar; Discard drops them", async () => {
-    const { context, tab, dialog } = await open(views[0]!, "?saveFails");
-    try {
-      await dialog.getByRole("searchbox").fill("noah");
-      await dialog.getByRole("button", { name: /Noah Becker/ }).click();
-      const bar = dialog.getByRole("region", { name: "Unsaved changes" });
-      await bar.getByRole("button", { name: "Save" }).click();
-      await bar.getByText("Not saved: 1 change open").waitFor();
-      await bar.getByRole("button", { name: "Try again" }).waitFor();
-      await bar.getByRole("button", { name: "Discard" }).click();
-      expect(await row(dialog, "Noah Becker").count()).toBe(0);
-      await dialog.getByRole("button", { name: "Close" }).last().waitFor();
-      expect(await result(tab)).toBeUndefined();
-    } finally {
-      await context.close();
-    }
-  });
+  for (const [view, query] of [
+    [views[0]!, "?paused"],
+    [views[2]!, "?paused&de"],
+    [views[0]!, "?paused&embedded"],
+  ] as const)
+    test(`a paused entry says so at ${view.name} with ${query}`, async () => {
+      const { context, tab, dialog, errors } = await open(view, query);
+      try {
+        if (query.includes("embedded")) await dialog.getByRole("tab", { name: "Access" }).click();
+        const sentence = query.endsWith("&de")
+          ? "Ruht: Dieser Eintrag gibt gerade keinen Zugriff."
+          : "Paused: this entry gives no access now.";
+        for (const name of ["Nachtlauf", "Gewächshaus"]) {
+          const text = row(dialog, name).getByText(sentence, { exact: false });
+          await text.waitFor();
+          // The whole sentence can be read; nothing of it is cut off.
+          expect(await text.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+        }
+        expect(await dialog.getByText(sentence, { exact: false }).count()).toBe(2);
+        await clean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
+  for (const view of [views[0]!, views[2]!])
+    test(`a failed save keeps the changes with its reason and Try again in the bar at ${view.name}; Discard drops them`, async () => {
+      const { context, tab, dialog } = await open(view, "?saveFails");
+      try {
+        await dialog.getByRole("searchbox").fill("noah");
+        await dialog.getByRole("button", { name: /Noah Becker/ }).click();
+        const bar = dialog.getByRole("region", { name: "Unsaved changes" });
+        await bar.getByRole("button", { name: "Save" }).click();
+        // The reason of the refusal and whom it is about.
+        const reason = bar.getByText(/Not saved: Noah Becker · An app only signs in with this account.*ensureManagedServiceAccount\(\)/);
+        await reason.waitFor();
+        expect(await reason.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+        await bar.getByRole("button", { name: "Try again" }).waitFor();
+        await bar.getByRole("button", { name: "Discard" }).click();
+        expect(await row(dialog, "Noah Becker").count()).toBe(0);
+        await dialog.getByRole("button", { name: "Close" }).last().waitFor();
+        expect(await result(tab)).toBeUndefined();
+      } finally {
+        await context.close();
+      }
+    });
 
   test("leaving with staged changes asks first; keeping them leaves the dialog open", async () => {
     const { context, tab, dialog } = await open(views[2]!);

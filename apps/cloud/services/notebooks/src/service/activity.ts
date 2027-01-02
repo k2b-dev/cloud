@@ -9,6 +9,7 @@ import {
   type NotebookActivityActor,
 } from "../lib/activity-actions";
 import { buildNotebookVisibleAccessCondition } from "./access";
+import { type HistoryNames, historyNames } from "./history-names";
 
 export {
   isNotebookActivityAction,
@@ -73,8 +74,6 @@ type ActivityRow = {
   note_version_id: string | null;
   actor_kind: NotebookActivityActor["kind"];
   actor_id: string | null;
-  actor_display_name: string;
-  actor_avatar_hash: string | null;
   action: string;
   metadata: Record<string, unknown> | string;
   occurrence_count: number;
@@ -84,6 +83,13 @@ type ActivityRow = {
 };
 
 const MAX_PAGE_SIZE = 100;
+
+type StoredActor = Pick<ActivityRow, "actor_kind" | "actor_id">;
+const storedActor = (row: StoredActor) => ({ kind: row.actor_kind, id: row.actor_id });
+const namedActor = (row: StoredActor, names: HistoryNames): NotebookActivityActor => {
+  const { name, avatarHash } = names.of(storedActor(row));
+  return { ...storedActor(row), displayName: name, avatarHash };
+};
 
 const toIso = (value: Date | string): string => (value instanceof Date ? value : new Date(value)).toISOString();
 
@@ -189,6 +195,8 @@ export const list = async (params: {
   timeline?: boolean;
   before?: string;
   after?: string;
+  /** The language of the reader, for the names of those who acted. */
+  locale?: string;
 }): Promise<NotebookActivityPage> => {
   const principalMatch = buildNotebookVisibleAccessCondition({
     userId: params.userId,
@@ -212,17 +220,6 @@ export const list = async (params: {
       activity.note_version_id,
       activity.actor_kind,
       activity.actor_id,
-      COALESCE(
-        NULLIF(actor_user.display_name, ''),
-        actor_user.uid,
-        actor_service.name,
-        CASE activity.actor_kind
-          WHEN 'system' THEN 'System'
-          WHEN 'user' THEN 'Former user'
-          ELSE 'Former service account'
-        END
-      ) AS actor_display_name,
-      actor_user.avatar_hash AS actor_avatar_hash,
       activity.action,
       activity.metadata,
       activity.occurrence_count,
@@ -232,9 +229,6 @@ export const list = async (params: {
     FROM notebooks.activity_events activity
     JOIN notebooks.notebooks notebook ON notebook.id = activity.notebook_id
     LEFT JOIN notebooks.notes note ON note.id = activity.note_id
-    LEFT JOIN auth.users actor_user ON activity.actor_kind = 'user' AND actor_user.id = activity.actor_id
-    LEFT JOIN auth.service_accounts actor_service
-      ON activity.actor_kind = 'service_account' AND actor_service.id = activity.actor_id
     WHERE ${
       params.bypassAccess
         ? sql`true`
@@ -275,6 +269,8 @@ export const list = async (params: {
   `;
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const names = historyNames(params.locale);
+  await names.load(pageRows.map(storedActor));
   const items = pageRows.flatMap<NotebookActivityEvent>((row) =>
     params.timeline || isNotebookActivityAction(row.action)
       ? [
@@ -292,12 +288,7 @@ export const list = async (params: {
                 ? { id: row.note_id, shortId: row.note_short_id, title: row.note_title }
                 : null,
             noteVersionId: row.note_version_id,
-            actor: {
-              kind: row.actor_kind,
-              id: row.actor_id,
-              displayName: row.actor_display_name,
-              avatarHash: row.actor_avatar_hash,
-            },
+            actor: namedActor(row, names),
             action: row.action,
             metadata: parseMetadata(row.metadata),
             occurrenceCount: row.occurrence_count,
@@ -315,14 +306,12 @@ export const list = async (params: {
 };
 
 /** Call only after the caller has authorized access to this note. */
-export const noteAuthors = async ({ noteId }: { noteId: string }): Promise<NoteAuthors> => {
+export const noteAuthors = async ({ noteId, locale }: { noteId: string; locale?: string }): Promise<NoteAuthors> => {
   const rows = await sql<
     {
       role: "creator" | "editor";
       actor_kind: NotebookActivityActor["kind"];
       actor_id: string | null;
-      display_name: string;
-      avatar_hash: string | null;
     }[]
   >`
     WITH authors AS (
@@ -342,18 +331,13 @@ export const noteAuthors = async ({ noteId }: { noteId: string }): Promise<NoteA
         ORDER BY last_occurred_at DESC, id DESC LIMIT 1
       ) latest
     )
-    SELECT authors.role, authors.actor_kind, authors.actor_id,
-      COALESCE(NULLIF(actor_user.display_name, ''), actor_user.uid, actor_service.name,
-        CASE authors.actor_kind WHEN 'system' THEN 'System' WHEN 'user' THEN 'Former user'
-          ELSE 'Former service account' END) AS display_name,
-      actor_user.avatar_hash
-    FROM authors
-    LEFT JOIN auth.users actor_user ON authors.actor_kind = 'user' AND actor_user.id = authors.actor_id
-    LEFT JOIN auth.service_accounts actor_service ON authors.actor_kind = 'service_account' AND actor_service.id = authors.actor_id
+    SELECT role, actor_kind, actor_id FROM authors
   `;
+  const names = historyNames(locale);
+  await names.load(rows.map(storedActor));
   const actor = (role: "creator" | "editor"): NotebookActivityActor | null => {
     const row = rows.find((row) => row.role === role);
-    return row ? { kind: row.actor_kind, id: row.actor_id, displayName: row.display_name, avatarHash: row.avatar_hash } : null;
+    return row ? namedActor(row, names) : null;
   };
   const createdBy = actor("creator");
   return { createdBy, lastEditedBy: actor("editor") ?? createdBy };

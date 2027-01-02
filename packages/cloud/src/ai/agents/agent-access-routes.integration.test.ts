@@ -154,6 +154,10 @@ suiteFor(
     const { access } = await read(desk);
     const own = access.find(({ displayName }) => displayName === "Anna Berger")!;
     const account: Principal = { type: "service_account", serviceAccountId: program };
+    const key = await serviceAccounts.createUserDelegated({ name: "Example key", delegatedUserId: anna });
+    if (!key.ok) throw new Error(key.error.message);
+    const ownKey: Principal = { type: "service_account", serviceAccountId: key.data.id };
+    const unknown: Principal = { type: "service_account", serviceAccountId: crypto.randomUUID() };
     const entry = `${desk.shortId}/access/${own.id}`;
     const add = (agent: Agent, principal: Principal, permission: string) =>
       ["POST", `${agent.shortId}/access`, { principal, permission }] as const;
@@ -164,6 +168,8 @@ suiteFor(
       [add(team, { type: "authenticated" }, "admin"), 400, "All signed-in people can use", "Alle angemeldeten Personen können"],
       [add(team, account, "admin"), 400, "A service account can use", "Ein Dienstkonto kann einen Agenten nutzen"],
       [add(desk, account, "read"), 400, "only people can use it", "nur Personen nutzen, kein Dienstkonto"],
+      [add(team, unknown, "read"), 403, "This service account cannot be added", "Dieses Dienstkonto lässt sich nicht hinzufügen"],
+      [add(team, ownKey, "read"), 403, "can do everything you can do", "kann alles, was du kannst"],
       [add(team, person(ben), "read"), 409, "already has access", "hat schon Zugriff"],
     ] as const)
       for (const [locale, text] of [

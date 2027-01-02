@@ -1505,6 +1505,7 @@ test("assign adds several users, replaces, removes, and rejects conflicting flag
   ]) {
     const result = await assign(...flags);
     expect(result.exitCode, result.stderr).toBe(0);
+    if (flags[0] === "--remove") expect(result.stdout).toContain("Removed assignees: User (user), User (user); 1 conversation(s).");
   }
   expect(bodies).toEqual([
     { conversationIds: [CONVERSATION_ID], assigneeUserIds: [USER_ID, COMMAND_ID], mode: "add" },

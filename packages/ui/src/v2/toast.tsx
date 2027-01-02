@@ -1,6 +1,7 @@
 import { Link } from "@k2b/ssr/nav";
 import { onCleanup, onMount, Show } from "solid-js";
 import { isServer, render } from "solid-js/web";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { type ToasterParts, type ToastInput, type ToastKind, useToaster } from "./behavior/toast";
 import { Icon } from "./marks";
 import { type OverlayMessages, useOverlayMessages } from "./overlay-messages";
@@ -69,10 +70,10 @@ const openWhileShowing = (region: HTMLElement) => {
   });
   const sync = () => {
     if (!region.isConnected || !region.hasAttribute("popover")) return;
-    const open = region.matches(":popover-open");
+    const open = region.matches(POPOVER_OPEN);
     try {
-      if (showing() && !open) region.showPopover();
-      else if (!showing() && open) region.hidePopover();
+      if (showing() && !open) showPopover(region);
+      else if (!showing() && open) hidePopover(region);
     } catch {
       // a region that left the page in between has nothing to show
     }

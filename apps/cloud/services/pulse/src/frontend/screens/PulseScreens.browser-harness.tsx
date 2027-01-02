@@ -90,7 +90,7 @@ const screen = (): JSX.Element => {
         canAdmin={variant !== "member"}
         admins={["Jana Petersen"]}
         maxRawRetentionDays={365}
-        access={fixtureAccess}
+        access={variant === "access-failed" ? null : fixtureAccess}
         limits={sqlTestLimits}
       />
     );

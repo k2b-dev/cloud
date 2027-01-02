@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import type { RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
-import { AccountIdentityError, audit, serviceAccounts } from "@k2b/cloud/services";
+import { AccountIdentityError, audit } from "@k2b/cloud/services";
 import { type ExecutionIdentity, FilegateError, type Node, type Ownership, type Session, type SessionCreated } from "@k2b/filegate";
 import type { TransactionSQL } from "bun";
 import { z } from "zod";
@@ -28,7 +28,7 @@ import type { readConfiguration } from "./configuration";
 import { openCursor, sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 import type { FilesFilegate, FilesRoot } from "./filegate-facade";
-import { filesAuditActor, filesScope, machineActor, machineOwner, principalMetadata } from "./machine-access";
+import { actingPerson, filesAuditActor, filesScope, machineActor, machineOwner, principalMetadata } from "./machine-access";
 import { joinPath, relativePath, userPath } from "./paths";
 import type { UnixIdentity } from "./posix";
 import { enqueueFilePreview } from "./previews";
@@ -120,13 +120,7 @@ const shareView = async (row: ShareRow, binding: Binding | null, url: string | n
         }
       : {}),
     createdBy: row.created_by_name,
-    ...(row.created_by_kind === "service_account"
-      ? {
-          createdByKind:
-            row.created_by_machine_kind ??
-            ((await serviceAccounts.get({ id: row.created_by }))?.kind === "agent" ? ("agent" as const) : ("standalone" as const)),
-        }
-      : {}),
+    ...(row.created_by_kind === "service_account" ? { createdByServiceAccount: true as const } : {}),
     createdAt: row.created_at.toISOString(),
     expiresAt: row.expires_at?.toISOString() ?? null,
     state: shareState(row),
@@ -173,10 +167,8 @@ async function recordShareActivity(tx: TransactionSQL, call: UserFilesCall, row:
     await finishActivity(tx, id, "done", async () => undefined);
   }
   // A machine credential keeps its own identity in the audit; a delegated one names its person.
-  const actor =
-    call.actor.kind === "service_account" && !call.actor.delegatedUser
-      ? filesAuditActor(call.actor)
-      : { userId: (call.actor.kind === "user" ? call.actor.user : call.actor.delegatedUser)?.id };
+  const person = actingPerson(call.actor);
+  const actor = person ? { userId: person.id } : filesAuditActor(call.actor);
   await audit.record(
     {
       action: `filesv2.${action}`,
@@ -472,11 +464,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
             owner_uid: candidate.area === "freeipa" ? current.state.unix!.uid : null,
             owner_gid: candidate.area === "freeipa" ? current.node.gid : null,
             created_by: current.state.self.user.id,
-            created_by_kind: actor.kind === "service_account" && !actor.delegatedUser ? "service_account" : "user",
-            created_by_machine_kind:
-              actor.kind === "service_account" && (actor.serviceAccount.kind === "agent" || actor.serviceAccount.kind === "standalone")
-                ? actor.serviceAccount.kind
-                : null,
+            created_by_kind: actingPerson(actor) ? "user" : "service_account",
             created_by_name: current.state.self.user.username,
             expires_at: parsed.expiresIn === "unlimited" ? null : new Date(Date.now() + TTL[parsed.expiresIn]),
             max_file_size: parsed.maxFileSize,

@@ -1,15 +1,4 @@
-import {
-  type AuthContext,
-  auth,
-  expectUserBackedActor,
-  getLocale,
-  jsonResponse,
-  middleware,
-  rateLimit,
-  requiresAdmin,
-  respond,
-  v,
-} from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, jsonResponse, middleware, rateLimit, requiresAdmin, respond, v } from "@k2b/cloud/server";
 import { read, settingsService } from "@k2b/cloud/services";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -269,7 +258,7 @@ const app = new Hono<AuthContext>()
         audit: {
           action: "settings.update",
           outcome: "allowed",
-          actor: { userId: expectUserBackedActor(c).id },
+          actor: { userId: auth.getCaller(c).person?.id },
           target: { type: "setting", id: "logs.retention_days" },
         },
       });

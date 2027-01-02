@@ -1,9 +1,11 @@
+import { accessAtRest } from "@k2b/cloud/server";
 import { toPgTextArray } from "@k2b/cloud/services";
 import { principalLabel } from "@k2b/cloud/shared";
 import type { sql } from "bun";
 import type { z } from "zod";
-import { type ChatContext, messages, personalChannelKey, subjectPrincipal } from "./access";
+import { type ChatContext, personalChannelKey, subjectPrincipal } from "./access";
 import type { Mention, MessageSchema } from "./contracts";
+import { formerAccounts } from "./former-accounts";
 import { chatLive } from "./live";
 
 export const mentionViews = async (db: typeof sql, messageIds: string[], locale?: string) => {
@@ -23,6 +25,11 @@ export const mentionViews = async (db: typeof sql, messageIds: string[], locale?
     LEFT JOIN auth.users u ON mm.principal_type = 'user' AND u.id = mm.principal_id
     LEFT JOIN auth.service_accounts sa ON mm.principal_type = 'service_account' AND sa.id = mm.principal_id
     WHERE m.short_id = ANY(${toPgTextArray(messageIds)}::text[]) ORDER BY m.short_id, mm.start_offset`;
+  const former = await formerAccounts(
+    db,
+    rows.filter((row) => row.name === null).map((row) => ({ type: row.principal_type, id: row.principal_id })),
+    locale,
+  );
   for (const row of rows) {
     const items = result.get(row.message) ?? [];
     items.push({
@@ -35,7 +42,7 @@ export const mentionViews = async (db: typeof sql, messageIds: string[], locale?
             row.principal_type === "user"
               ? { type: "user", userId: row.principal_id }
               : { type: "service_account", serviceAccountId: row.principal_id },
-          displayName: row.name ?? messages({ locale }).formerAccount,
+          displayName: row.name ?? former.get(row.principal_id),
         },
         locale,
       ),
@@ -58,13 +65,18 @@ export const publishForYou = async (
   conversationId: string,
 ) => {
   const self = subjectPrincipal(context.accessSubject);
+  // A paused account is told nothing. It finds what it missed once it reads the chat again.
   const targets = await db<{ type: "user" | "service_account"; id: string }[]>`
-    SELECT principal_type AS type, principal_id AS id FROM chat.message_mentions mm JOIN chat.messages m ON m.id = mm.message_id
+    SELECT target.type, target.id FROM (SELECT principal_type AS type, principal_id AS id FROM chat.message_mentions mm JOIN chat.messages m ON m.id = mm.message_id
       WHERE m.short_id = ${messageId}
     UNION
     SELECT original.author_type, original.author_id FROM chat.messages reply JOIN chat.messages original
       ON original.conversation_id = reply.conversation_id AND original.seq = reply.reply_to_seq
-      WHERE reply.short_id = ${messageId}`;
+      WHERE reply.short_id = ${messageId}) target
+    WHERE target.type = 'user' OR NOT EXISTS (SELECT 1 FROM chat.conversations c
+      JOIN chat.conversation_access ca ON ca.conversation_id = c.id AND ca.role = 'member' JOIN auth.access a ON a.id = ca.access_id
+      JOIN auth.service_accounts sa ON sa.id = a.service_account_id
+      WHERE c.short_id = ${conversationId} AND sa.id = target.id AND ${accessAtRest()})`;
   for (const target of targets) {
     if (target.type === self.type && target.id === self.id) continue;
     const subject =

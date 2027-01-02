@@ -14,6 +14,7 @@ import {
   useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { hasWord } from "../internal/words";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { BarFold } from "./bar-fold-context";
@@ -224,12 +225,6 @@ const loadTip = () => {
  * so such a button always carries its description.
  */
 const textOf = (value: unknown): string => (Array.isArray(value) ? value.map(textOf).join(" ") : typeof value === "string" ? value : "");
-
-/**
- * Whether `text` holds `word` as a word of its own, also with a short ending ("Assistant settings", "den Assistenten
- * fragen"), but not inside a longer word ("Apply for assistantship", "Assistentenrechte").
- */
-const hasWord = (text: string, word: string) => new RegExp(`(?<![\\p{L}\\p{N}])${word}\\p{L}{0,3}(?![\\p{L}\\p{N}])`, "iu").test(text);
 
 /** The button and link behavior shared by Button, the floating action and TileButton. */
 export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { current?: boolean } }) => {

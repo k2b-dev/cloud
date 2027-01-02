@@ -2,7 +2,7 @@ import { sql } from "@k2b/cloud";
 import { escapeLikePattern, logger, toPgTextArray } from "@k2b/cloud/services";
 import { drawnInEditor } from "../lib/drawn-parts";
 import { linkSentence, linkSentenceOf, SENTENCE_REACH } from "../lib/link-sentence";
-import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
+import { buildNotebookVisibleAccessCondition } from "./access";
 
 const log = logger("notebooks:links");
 
@@ -164,7 +164,6 @@ export const listBacklinks = async (params: {
   noteId: string;
   userId: string | null;
   serviceAccountId?: string | null;
-  boundNotebookId?: string | null;
   bypassAccess?: boolean;
   /** Part of a title: only the sources whose title contains it. */
   query?: string;
@@ -172,9 +171,7 @@ export const listBacklinks = async (params: {
   offset?: number;
 }): Promise<{ items: Backlink[]; total: number }> => {
   const { noteId, userId, bypassAccess = false } = params;
-  if (!(await mayReadAcrossNotebooks(params))) return { items: [], total: 0 };
   const principalMatch = buildNotebookVisibleAccessCondition({ userId, serviceAccountId: params.serviceAccountId });
-  const boundNotebookId = params.boundNotebookId ?? null;
   const offset = params.offset ?? 0;
   const query = params.query?.trim() ?? "";
   const titleMatch = query ? sql`AND src.title ILIKE ${`%${escapeLikePattern(query)}%`}` : sql``;
@@ -187,7 +184,6 @@ export const listBacklinks = async (params: {
           JOIN auth.access a ON a.id = na.access_id
           WHERE na.notebook_id = src.notebook_id
             AND ${principalMatch}
-            AND (${boundNotebookId}::text IS NULL OR src.notebook_id::text = ${boundNotebookId})
         )`;
   const sources = sql`
     SELECT DISTINCT src.id, src.short_id, src.title, src.icon, src.notebook_id, src.updated_at
@@ -276,17 +272,14 @@ export const listOutgoingLinks = async (params: {
   shortIds: readonly string[];
   userId: string | null;
   serviceAccountId?: string | null;
-  boundNotebookId?: string | null;
   bypassAccess?: boolean;
   limit: number;
 }): Promise<Backlink[]> => {
-  if (params.shortIds.length === 0 || !(await mayReadAcrossNotebooks(params))) return [];
+  if (params.shortIds.length === 0) return [];
   const principalMatch = buildNotebookVisibleAccessCondition({ userId: params.userId, serviceAccountId: params.serviceAccountId });
-  const boundNotebookId = params.boundNotebookId ?? null;
   const readable = params.bypassAccess
     ? sql``
     : sql`
-        AND (${boundNotebookId}::uuid IS NULL OR target.notebook_id = ${boundNotebookId}::uuid)
         AND EXISTS (
           SELECT 1
           FROM notebooks.notebook_access na
@@ -329,16 +322,13 @@ export const listNoteRelations = async (params: {
   noteId: string;
   userId: string | null;
   serviceAccountId?: string | null;
-  boundNotebookId?: string | null;
   direction: "incoming" | "outgoing" | "all";
   pagination: { limit: number; offset: number };
 }): Promise<NoteRelation[]> => {
-  if (!(await mayReadAcrossNotebooks(params))) return [];
   const principalMatch = buildNotebookVisibleAccessCondition({
     userId: params.userId,
     serviceAccountId: params.serviceAccountId,
   });
-  const boundNotebookId = params.boundNotebookId ?? null;
   const rows = await sql<
     {
       direction: "incoming" | "outgoing";
@@ -393,8 +383,7 @@ export const listNoteRelations = async (params: {
       related.updated_at
     FROM related
     JOIN notebooks.notebooks nb ON nb.id = related.notebook_id
-    WHERE (${boundNotebookId}::uuid IS NULL OR related.notebook_id = ${boundNotebookId}::uuid)
-      AND EXISTS (
+    WHERE EXISTS (
         SELECT 1
         FROM notebooks.notebook_access na
         JOIN auth.access a ON a.id = na.access_id

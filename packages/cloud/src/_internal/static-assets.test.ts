@@ -150,6 +150,21 @@ describe("public assets", () => {
     }
   });
 
+  // Its address stays while its content changes with the version of Tabler, so a browser must not keep an old one.
+  test("the complete icon font is revalidated on every use, and the one for Code pages loads across origins", async () => {
+    mkdirSync(join(root, "public/fonts"), { recursive: true });
+    writeFileSync(join(root, "public/fonts/tabler-icons-complete.woff2"), "all icons");
+    writeFileSync(join(root, "public/tabler-icons.woff2"), "all icons");
+    for (const path of ["/public/fonts/tabler-icons-complete.woff2", "/public/tabler-icons.woff2"]) {
+      const response = await serve(false).request(path);
+      expect(response.headers.get("Cache-Control"), path).toBe("no-cache");
+      const again = await serve(false).request(path, { headers: { "If-None-Match": response.headers.get("ETag")! } });
+      expect(again.status, path).toBe(304);
+    }
+    const face = await serve(false).request("/public/fonts/tabler-icons-complete.woff2");
+    expect(face.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+
   // Mail's message frame is a sandboxed document (origin "null") that sets its text in the shared typeface.
   test("the shared typeface's faces load across origins; other public files do not say so", async () => {
     mkdirSync(join(root, "public/fonts"), { recursive: true });

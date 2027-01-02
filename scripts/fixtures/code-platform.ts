@@ -15,7 +15,9 @@ export { beginAiCall, finishAiCall } from "../../packages/cloud/src/ai/inference
 export {
   drainQueuedMessages,
   editQueuedMessage,
+  enqueueChatMessage,
   listQueuedMessages,
+  migrateAiMessageQueue,
   reconcileQueuedInterruptions,
   requestQueuedMessageSendNow,
   updateQueuedMessage,
@@ -23,6 +25,7 @@ export {
 export { aiModelCatalog } from "../../packages/cloud/src/ai/model-catalog";
 export { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "../../packages/cloud/src/ai/model-fixture";
 export { aiQuotas } from "../../packages/cloud/src/ai/quotas";
+export { aiRoutes } from "../../packages/cloud/src/ai/routes";
 export * as aiModelSettings from "../../packages/cloud/src/ai/settings";
 export { aiToolAudit } from "../../packages/cloud/src/ai/tool-audit";
 export * as codeOwnerProofs from "../../packages/cloud/src/code/owner-proof";

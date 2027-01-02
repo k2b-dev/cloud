@@ -250,12 +250,23 @@
   color: var(--k2-bad);
 }
 
+/* why an entry will not be sent, below its line and as wide as its words */
+.gq-reason {
+  margin: 0;
+  padding: 0 calc(3 * var(--gq-symbol) + 12px) 6px 16px;
+  color: var(--k2-bad);
+}
+
 /* a narrow box (the phone): the same grid with a finger's step, every symbol and the head 44 px */
 @container (max-width: 480px) {
   .gq-head,
   .gq-list {
     --gq-step: 44px;
     --gq-symbol: 44px;
+  }
+  /* the reason runs on below the symbols, which take half of a phone's row */
+  .gq-reason {
+    padding-inline-end: 16px;
   }
   /* the plan's head above is as high, and its chevron keeps to the same column */
   .k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__header {

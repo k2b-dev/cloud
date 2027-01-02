@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-headless-admin.client";
 import { measureV2Layout } from "./testing";
@@ -26,11 +27,7 @@ let client: string;
 let icons: string;
 beforeAll(async () => {
   // real icon glyphs, without a server or network: the drawer's button, the folded search and the menu are symbols
-  icons = readFileSync(resolve(import.meta.dir, "../../dist/tabler.css"), "utf8");
-  for (const match of icons.matchAll(/url\(([^)]+\.woff2[^)]*)\)/g)) {
-    const font = readFileSync(resolve(import.meta.dir, "../../dist", match[1]!.split("?")[0]!));
-    icons = icons.replace(match[0], `url(data:font/woff2;base64,${font.toString("base64")})`);
-  }
+  icons = inlineIconSheet();
   [client, browser] = await Promise.all([bundleV2Entry("v2-headless-admin.client.tsx", "dom"), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {

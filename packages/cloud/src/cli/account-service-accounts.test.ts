@@ -3,7 +3,7 @@ import account from "./account";
 import type { CloudCliContext, CloudCliFlags, CloudCliOutputMode } from "./index";
 
 const SERVER = "https://cloud.example.test";
-const PAGE = `${SERVER}/me/security?view=keys`;
+const PAGE = `${SERVER}/me/service-accounts`;
 const PATH = "/api/me/service-accounts";
 const id = (n: number) => `10000000-0000-4000-8000-00000000000${n}`;
 const key = { id: id(9), state: "active", createdAt: "2027-01-01T00:00:00Z", expiresAt: "2099-06-30T00:00:00Z", lastUsedAt: null };
@@ -122,8 +122,11 @@ describe("cld account service-accounts", () => {
     const done = await invoke(["remove-key", id(1).toUpperCase()], { yes: true });
     expect(changes(done.asked)).toEqual([{ method: "DELETE", path: `${PATH}/${id(1)}/keys/${key.id}` }]);
     expect(done.printed).toEqual(['API key of "Backup" removed. The service account keeps its access.']);
-    // The page of today creates a new account with each key, so nothing sends the person there for this one.
-    expect(done.errors).toEqual(["Nobody can sign in with this account until it gets a new key."]);
+    expect(done.errors).toEqual([`Nobody can sign in with this account until it gets a new key. Create one on this page: ${PAGE}`]);
+    const german = await invoke(["remove-key", id(1)], { yes: true }, { locale: "de" });
+    expect(german.errors).toEqual([
+      `Mit diesem Konto kann sich niemand anmelden, bis es einen neuen Schlüssel bekommt. Erstelle ihn auf dieser Seite: ${PAGE}`,
+    ]);
     expect((await invoke(["remove-key", id(1)], { yes: true }, { output: "json" })).printed).toEqual([{ ...backup, key: null }]);
     const none = await invoke(["remove-key", id(3)], { yes: true });
     expect([none.refused, changes(none.asked)]).toEqual(['"Empty" has no API key. There is nothing to remove.', []]);
@@ -184,7 +187,9 @@ describe("cld account service-accounts", () => {
           expect(printed).toEqual([]);
         }
     const old = await invoke(["list"], {}, { respond: () => new Response("Not found", { status: 404 }) });
-    expect(old.refused).toBe(`This Cloud is older than your cld and has no such command. Manage your API keys on this page: ${PAGE}`);
+    expect(old.refused).toBe(
+      `This Cloud is older than your cld and has no such command. Manage your API keys on this page: ${SERVER}/me/security?view=keys`,
+    );
   });
 
   test("without a clear answer the change may have been made, so the person looks first", async () => {
@@ -197,9 +202,11 @@ describe("cld account service-accounts", () => {
       }
   });
 
-  test("help speaks the language of the person and names no command that is gone", () => {
+  test("help speaks the language of the person and names no command that is gone", async () => {
     expect(account.help("de")).toContain("Deine Dienstkonten");
     expect(account.help("en")).toContain("service-accounts");
     expect(account.help("en")).not.toContain("api-keys");
+    for (const locale of ["en", "de"])
+      expect((await invoke(["remove-key"], { help: true }, { locale })).printed.join("\n")).toContain("/me/service-accounts");
   });
 });

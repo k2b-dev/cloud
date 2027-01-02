@@ -2,25 +2,26 @@
 import { markdown as markdownExt, markdownLanguage } from "@codemirror/lang-markdown";
 import { LanguageDescription } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
+import { codeLanguage, readShown } from "./_lib/read-shown";
 import { sizedImageSyntax } from "./image-syntax";
 import { bracketLinkSyntax, scriptLinkSyntax } from "./link-syntax";
 
 const codeLanguages = [
-  LanguageDescription.of({
+  codeLanguage({
     name: "JavaScript",
     alias: ["js", "jsx", "ts", "tsx", "typescript"],
     load: async () => (await import("@codemirror/lang-javascript")).javascript({ jsx: true, typescript: true }),
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "Python",
     alias: ["py"],
     load: async () => (await import("@codemirror/lang-python")).python(),
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "SQL",
     load: async () => (await import("@codemirror/lang-sql")).sql(),
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "HTML",
     alias: ["htm"],
     load: async () => {
@@ -28,44 +29,44 @@ const codeLanguages = [
       return html();
     },
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "CSS",
     load: async () => (await import("@codemirror/lang-css")).css(),
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "JSON",
     load: async () => (await import("@codemirror/lang-json")).json(),
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "Go",
     alias: ["golang"],
     load: async () => (await import("@codemirror/lang-go")).go(),
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "Java",
     load: async () => (await import("@codemirror/lang-java")).java(),
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "XML",
     alias: ["svg"],
     load: async () => (await import("@codemirror/lang-xml")).xml(),
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "YAML",
     alias: ["yml"],
     load: async () => (await import("@codemirror/lang-yaml")).yaml(),
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "Rust",
     alias: ["rs"],
     load: async () => (await import("@codemirror/lang-rust")).rust(),
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "C++",
     alias: ["cpp", "c", "h", "hpp"],
     load: async () => (await import("@codemirror/lang-cpp")).cpp(),
   }),
-  LanguageDescription.of({
+  codeLanguage({
     name: "PHP",
     load: async () => (await import("@codemirror/lang-php")).php(),
   }),
@@ -80,9 +81,11 @@ export const loadCodeLanguages = async (text: string): Promise<void> => {
   await Promise.allSettled([...names].map((name) => LanguageDescription.matchLanguageName(codeLanguages, name, true)?.load()));
 };
 
-export const markdownExtension: () => Extension = () =>
+export const markdownExtension: () => Extension = () => [
   markdownExt({
     base: markdownLanguage,
     codeLanguages,
     extensions: [sizedImageSyntax, bracketLinkSyntax, scriptLinkSyntax],
-  });
+  }),
+  readShown,
+];

@@ -1,5 +1,6 @@
 import type { AiConversationSource, AiConversationWorkingGroup, AiFileStat } from "@k2b/cloud/ai";
 import type { AssistantChatContextSnapshot, AssistantChatResult } from "../chat-context";
+import { calendarDay, calendarDaysBefore } from "./calendar-days";
 
 /**
  * The chat sidebar's information order, computed from one snapshot. Everything here is pure and depends only on the
@@ -27,24 +28,6 @@ export type TimeGroup<T> = {
   daysAgo: number;
   items: T[];
 };
-
-const dayFormat = new Map<string, Intl.DateTimeFormat>();
-/** `YYYY-MM-DD` of an instant in a time zone. */
-export const calendarDay = (iso: string, timeZone: string): string => {
-  let format = dayFormat.get(timeZone);
-  if (!format) {
-    format = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
-    dayFormat.set(timeZone, format);
-  }
-  return format.format(new Date(iso));
-};
-
-const dayNumber = (day: string): number =>
-  Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))) / 86_400_000;
-
-/** Whole calendar days between an instant and `now` in a time zone; 0 for today and for the future. */
-export const calendarDaysBefore = (iso: string, now: string, timeZone: string): number =>
-  Math.max(0, dayNumber(calendarDay(now, timeZone)) - dayNumber(calendarDay(iso, timeZone)));
 
 /**
  * Groups items newest first: one group per day for the last seven days, one per month before that. The order of

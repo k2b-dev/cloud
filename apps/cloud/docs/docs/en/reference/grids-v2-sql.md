@@ -12,7 +12,11 @@ updated: 2026-12-28
 
 Use `/api/grids/bases/:id/sql` to read a Grids v2 base with one SQLite
 `SELECT`, `WITH` or `VALUES` statement. These routes require authentication
-and Read access to the base. Without access, every route returns 404.
+and Read access to the base. Without access, every route returns 404, once
+[the sign-in may do what is asked](/en/docs/reference/grids-trash#why-a-route-answers-403-or-404).
+
+Public Read is enough to run a query. The list of runs and everything about
+saved queries need more; see [Runs and saved queries](#runs-and-saved-queries).
 
 ## Run a query
 
@@ -100,6 +104,17 @@ a person and all their personal API keys share one list, also after a key has en
 An account with rights of its own, such as one of the organization, has its own list. All of this is stored in Grids' Postgres
 database, not in the base. Deleting the base deletes it.
 
+These routes need Read through an entry of the base that is not the public one: for
+the person, for one of their groups, for the account, or for all signed-in
+people. [Which shares count](/en/docs/identity/service-accounts#which-shares-count)
+says which of them an account gets. Without such an entry they return 404, also at
+a public base. Grids still keeps the runs of that caller, and the list shows them
+as soon as there is one.
+
+With such an entry, a sign-in that only reads can list runs and saved queries. To
+save, change or delete a query, the sign-in also has to allow writing; otherwise
+it gets 403, and [this check comes first](/en/docs/reference/grids-trash#why-a-route-answers-403-or-404).
+
 - `GET …/sql/runs` lists the caller's last 50 runs, newest first, with a
   summary: rows, bytes and time, or the error `code` and `line`.
 - `GET …/sql/saved` lists the caller's saved queries, the last changed first.
@@ -113,8 +128,8 @@ database, not in the base. Deleting the base deletes it.
 - `DELETE …/sql/saved/:saved` forgets one.
 
 Names have 1 to 120 characters; texts have 1 byte to 16 KiB of UTF-8. A run of
-an empty text or one over that limit is not kept. Saved queries of another
-person answer 404.
+an empty text or one over that limit is not kept. A saved query of
+another person counts as one that does not exist.
 
 ## Requirements
 

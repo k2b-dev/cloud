@@ -1,9 +1,11 @@
 import { For, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { segmentedGlide } from "../internal/segmented-glide";
 import { useSegmented } from "./behavior/segmented";
 import { useField } from "./controls";
 import { linkOr } from "./link";
 import { Icon } from "./marks";
+import { noMemo } from "./no-memo";
 import { safeProps } from "./safe-props";
 import { tipText } from "./tips";
 import type { OnNavigate } from "./types";
@@ -68,6 +70,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
   if (props.options.length > 0 && props.options.every((option) => option.href !== undefined))
     return (
       <nav
+        ref={segmentedGlide}
         class="k2-seg"
         data-k2-part="SegmentedControl"
         data-compact={props.compact ? "" : undefined}
@@ -81,9 +84,10 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
             <Dynamic
               component={linkOr(props.disabled ? undefined : option.href, "a")}
               class="k2-seg-item"
-              onNavigate={props.disabled ? undefined : option.onNavigate}
+              // the link reads both in its press handler, where a condition alone would leave a memo behind
+              onNavigate={noMemo(() => (props.disabled ? undefined : option.onNavigate))}
               {...words(option)}
-              href={props.disabled ? undefined : option.href}
+              href={noMemo(() => (props.disabled ? undefined : option.href))}
               role={props.disabled ? "link" : undefined}
               aria-current={option.value === props.value ? "true" : undefined}
               aria-disabled={props.disabled ? "true" : undefined}
@@ -108,6 +112,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
   }));
   return (
     <segmented.Root
+      ref={segmentedGlide}
       class="k2-seg"
       data-k2-part="SegmentedControl"
       data-compact={props.compact ? "" : undefined}

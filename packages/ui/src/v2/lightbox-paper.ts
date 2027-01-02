@@ -1,3 +1,5 @@
+import { MODAL } from "../internal/top-layer";
+
 // Only the active viewer participates in the browser's synchronous print events. `turn` says whether this surface is the
 // one to print, where a viewer holds a second document for a moment.
 export function printSurface(container: HTMLElement, signal: AbortSignal, fill?: (paper: HTMLElement) => void, turn = () => true) {
@@ -9,7 +11,7 @@ export function printSurface(container: HTMLElement, signal: AbortSignal, fill?:
   const before = () => {
     if (!turn()) return;
     const dialog = container.closest("dialog");
-    if (!dialog?.matches(":modal") && !dialog?.contains(document.activeElement)) return;
+    if (!dialog?.matches(MODAL) && !dialog?.contains(document.activeElement)) return;
     fill?.(output);
     if (!output.childElementCount) return;
     // Beside the body, not in it: the page's own print rules name the body's content, such as Cloud's note that a view does

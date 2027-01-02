@@ -2,6 +2,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext, Page, Route } from "playwright";
 import { pageErrors, settled } from "../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 
 /**
  * A page of an app as Cloud draws it, for browser tests and design pictures without a running Cloud: the first HTML
@@ -32,12 +33,9 @@ export type ShellAssets = {
 /** Serves the page's stylesheets (path to text, in the order of its head), the Plex fonts and the icons at their paths. */
 export const loadShellAssets = async (sheets: Record<string, string>): Promise<ShellAssets> => {
   const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
-  const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
-  const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(icons)?.[0];
-  if (!iconFont) throw new Error("The Tabler preset names no font");
   const stylesheets: Record<string, string> = {
     "/public/fonts.css": (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
-    "/public/tabler-icons.css": icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/public/tabler-icons.woff2"),
+    "/public/tabler-icons.css": iconSheet(),
     ...sheets,
   };
   const fonts = resolve(uiDist, "fonts");
@@ -48,7 +46,7 @@ export const loadShellAssets = async (sheets: Record<string, string>): Promise<S
     serve: async (route, url) => {
       const css = stylesheets[url.pathname];
       if (css !== undefined) return route.fulfill({ contentType: "text/css", body: css }).then(() => true);
-      if (url.pathname === "/public/tabler-icons.woff2") return route.fulfill({ path: resolve(uiDist, iconFont) }).then(() => true);
+      if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) }).then(() => true);
       if (url.pathname.startsWith("/public/fonts/")) {
         const path = resolve(fonts, url.pathname.slice("/public/fonts/".length));
         if (!path.startsWith(`${fonts}/`)) return route.fulfill({ status: 404, body: "" }).then(() => true);

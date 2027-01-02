@@ -1,4 +1,4 @@
-import { type AuthContext, getLocale, getTimeZone, getUserBackedActor } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { get as getSetting } from "@k2b/cloud/services";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import type { Context } from "hono";
@@ -18,7 +18,7 @@ export type WebhookTesterData = {
   sentCount: number;
   /** Reading the endpoints or the requests failed; the island offers to try again. */
   failed: boolean;
-  /** No person acts (a service account without one): the tester has nothing of its own to show and reads nothing. */
+  /** No person's rights apply: nobody signed in, or an account with rights of its own. The tester then reads nothing. */
   needsPerson?: true;
   /** The public Cloud origin, so a receive URL reads the same on the server and in the browser. */
   origin: string;
@@ -34,7 +34,8 @@ export const loadWebhookTester = async <T extends AuthContext>(c: Context<T>, ur
     .then((value) => (value ? publicCloudOrigin(value) : url.origin))
     .catch(() => url.origin);
   const base = { mode, address: url.search, origin, timeZone: getTimeZone(c), now: new Date().toISOString() };
-  const user = getUserBackedActor(c);
+  // The page is public, so perhaps nobody signed in.
+  const user = c.get("actor") ? auth.getCaller(c).person : null;
   if (!user) return { ...base, endpoints: [], logs: [], sentCount: 0, failed: false, needsPerson: true };
   try {
     const [rows, sentCount] = await Promise.all([

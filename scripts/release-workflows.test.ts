@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -139,4 +139,11 @@ test("release.json comes after everything else, because it says that the release
   expect(complete!.steps?.at(-1)?.run).toBe('gh release upload "cloud-v$VERSION" --clobber release/release.json');
   expect(JSON.stringify(publish!.steps)).not.toContain("release.json");
   expect(text.match(/> release\.json/g)).toHaveLength(1);
+});
+
+test("no workflow stores a build cache in the Actions cache of GitHub", () => {
+  // Nobody on main writes such a cache, so only a later commit of one pull request could read it. Its uploads cost more than the
+  // builds, and one that hangs takes the job past its limit: ignore-error forgives a failed upload, not a slow one.
+  const dir = join(workspaceRoot, ".github/workflows");
+  for (const name of readdirSync(dir)) expect({ name, uses: read(name).includes("type=gha") }).toEqual({ name, uses: false });
 });

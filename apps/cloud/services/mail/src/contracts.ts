@@ -908,10 +908,20 @@ export const mailSearchWorkStatusSchema = z
     value: z.enum(["needs_action", "waiting", "done"]).describe("Conversation work status."),
   })
   .strict();
+/**
+ * Who is assigned, or asked for: a person or a service account. An ID counts the same in capital and small letters. Only
+ * these schemas decide that; everything behind them compares small letters.
+ */
+const mailAssigneeIdSchema = z.uuid().toLowerCase();
+/** The assignees that a request names. One ID in both spellings is one assignee. */
+export const mailAssigneeIdsSchema = z
+  .array(mailAssigneeIdSchema)
+  .max(MAIL_CONVERSATION_ASSIGNEE_LIMIT)
+  .overwrite((ids) => [...new Set(ids)]);
 export const mailSearchAssigneeSchema = z
   .object({
     type: z.literal("assignee").describe("Assignee search expression."),
-    userId: z.string().uuid().nullable().describe("Assigned user or service-account UUID, or null for unassigned conversations."),
+    userId: mailAssigneeIdSchema.nullable().describe("Assigned user or service-account UUID, or null for unassigned conversations."),
   })
   .strict();
 export const mailSearchSnoozedSchema = z
@@ -1817,7 +1827,7 @@ export const mailFocusItemSchema = z
     participantSummary: z.string().max(32_768),
     latestMessageAt: z.string().datetime(),
     workStatus: conversationWorkStatusSchema,
-    assigneeUserIds: z.array(z.uuid()).max(MAIL_CONVERSATION_ASSIGNEE_LIMIT),
+    assigneeUserIds: mailAssigneeIdsSchema,
     unread: z.boolean(),
     flagged: z.boolean(),
     hasAttachments: z.boolean(),
@@ -1900,9 +1910,7 @@ export type ReassignConversationMessageInput = z.infer<typeof reassignConversati
 export const updateConversationCollaborationSchema = z
   .object({
     expectedRevision: z.number().int().positive(),
-    assigneeUserIds: z
-      .array(z.uuid())
-      .max(MAIL_CONVERSATION_ASSIGNEE_LIMIT)
+    assigneeUserIds: mailAssigneeIdsSchema
       .optional()
       .describe("User or service-account UUIDs. Replace the complete assignee set; an empty array clears it."),
     completion: z.enum(["done", "open", "waiting", "needs_action"]).optional(),
@@ -1925,10 +1933,9 @@ export const assignConversationsSchema = z
       .min(1)
       .max(MAIL_CONVERSATION_BATCH_LIMIT)
       .refine((ids) => new Set(ids).size === ids.length, "Conversation ids must be unique"),
-    assigneeUserIds: z
-      .array(z.uuid())
-      .max(MAIL_CONVERSATION_ASSIGNEE_LIMIT)
-      .describe("User or service-account UUIDs to add, remove, or replace; replace with an empty array clears all assignees."),
+    assigneeUserIds: mailAssigneeIdsSchema.describe(
+      "User or service-account UUIDs to add, remove, or replace; replace with an empty array clears all assignees.",
+    ),
     onlyIfUnassigned: z.boolean().optional(),
     expectedRevision: z.number().int().positive().optional(),
     mode: z.enum(["add", "remove", "replace"]).describe("Add to, remove from, or replace each conversation’s assignee set."),

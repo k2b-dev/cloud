@@ -364,9 +364,6 @@
   }
 }
 
-.gp .gp-body--settings:not([data-dirty]) {
-  padding-bottom: 0;
-}
 .gs :is(.gs-rows > .gs-r, .gs-memories .gs-r):is(:hover, :focus-within) {
   background: var(--k2-n50);
 }

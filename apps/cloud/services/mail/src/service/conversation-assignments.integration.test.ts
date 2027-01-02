@@ -453,13 +453,16 @@ suite("mail conversation assignment", () => {
         locale: "en",
       });
     const replaced = await apply([writer.id, owner.id], "replace");
-    expect(replaced.ok && replaced.data.assignees.map((user) => user.id)).toEqual([writer.id, owner.id]);
-    const removed = await apply([owner.id], "remove");
-    expect(removed.ok && removed.data.assignees.map((user) => user.id)).toEqual([writer.id]);
-    const added = await apply([owner.id], "add");
-    expect(added.ok && added.data.assignees.map((user) => user.id)).toEqual([writer.id, owner.id]);
-    const cleared = await apply([], "replace");
-    expect(cleared.ok && cleared.data.assignees).toEqual([]);
+    // Who is assigned now, and whom the change was about.
+    const ids = (result: typeof replaced) =>
+      result.ok && [result.data.collaboration.assignees.map((user) => user.id), result.data.people.map((user) => user.id)];
+    expect(ids(replaced)).toEqual([
+      [writer.id, owner.id],
+      [writer.id, owner.id],
+    ]);
+    expect(ids(await apply([owner.id, reader.id], "remove"))).toEqual([[writer.id], [owner.id]]);
+    expect(ids(await apply([owner.id], "add"))).toEqual([[writer.id, owner.id], [owner.id]]);
+    expect(ids(await apply([], "replace"))).toEqual([[], []]);
     const missing = await assignConversation({
       context: contextFor(owner),
       mailboxId,
@@ -501,7 +504,7 @@ suite("mail conversation assignment", () => {
         locale: "en",
       });
     // The details panel sends the whole set, which still names the lapsed assignee.
-    const added = await patch([lapsed.id, writer.id], assigned.data.revision);
+    const added = await patch([lapsed.id, writer.id], assigned.data.collaboration.revision);
     if (!added.ok) throw new Error(added.error.message);
     expect(added.data.assignees.map((user) => user.id)).toEqual([lapsed.id, writer.id]);
     const removed = await patch([lapsed.id], added.data.revision);

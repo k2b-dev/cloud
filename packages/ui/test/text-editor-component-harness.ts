@@ -108,7 +108,7 @@ render(
             if (scenario === "table")
               queueMicrotask(() => {
                 const cell = controller.view.contentDOM.querySelector<HTMLElement>('.k2b-ste-cell[data-r="1"][data-c="0"]');
-                cell?.focus();
+                cell?.closest(".k2b-ste-table")?.querySelector<HTMLElement>(".k2b-ste-field")?.focus();
                 cell?.dispatchEvent(new CustomEvent("k2b-ste-cell-menu", { bubbles: true, detail: { cell } }));
               });
           },

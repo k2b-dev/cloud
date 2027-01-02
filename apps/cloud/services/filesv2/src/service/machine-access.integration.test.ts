@@ -295,6 +295,33 @@ suite("Files machine storage through actual API tokens", () => {
       await sql`DELETE FROM auth.service_accounts WHERE id IN (${code!.id}::uuid,${owner.data.id}::uuid)`;
     }
   });
+  test("a folder and a template refuse the account with which an app signs in, and say so", async () => {
+    const owner = await serviceAccounts.createStandalone({ name: "Refusal fixture", kind: "agent", createdBy: admin.user.id });
+    if (!owner.ok) throw new Error(owner.error.code);
+    const signIn = await serviceAccounts.createResourceBound({
+      name: "Greenhouse",
+      appId: "greenhouse",
+      resourceType: "cloud.app",
+      resourceId: "greenhouse",
+    });
+    if (!signIn.ok) throw new Error(signIn.error.code);
+    const storage = await service.createMachineStorage(call(), { ownerId: owner.data.id, area: "cloud" });
+    const template = await templateService.upload(call(), {
+      name: "Refused share",
+      description: "",
+      filename: "refused.md",
+      content: Buffer.from("Refused").toString("base64"),
+    });
+    try {
+      const principal = { type: "service_account" as const, serviceAccountId: signIn.data.id };
+      const refused = { code: "account_not_shareable", status: 403 };
+      await expect(service.grantStorage(call(), storage.id, { path: "", principal, permission: "read" })).rejects.toMatchObject(refused);
+      await expect(templateService.grant(call(), template.id, principal)).rejects.toMatchObject(refused);
+    } finally {
+      await sql`DELETE FROM filesv2.templates WHERE id=${template.id}::uuid`;
+      await sql`DELETE FROM auth.service_accounts WHERE id IN (${signIn.data.id}::uuid,${owner.data.id}::uuid)`;
+    }
+  });
   test("a shared file's tags, suggestions and search use current path grants, including a read-only grant", async () => {
     const created = await serviceAccounts.createStandalone({ name: "Entry tags", kind: "agent", createdBy: admin.user.id });
     if (!created.ok) throw new Error(created.error.code);
@@ -1041,7 +1068,10 @@ suite("Files machine storage through actual API tokens", () => {
       await expect(service.resourceEntry(machineCall, sourceRef)).rejects.toMatchObject({ status: 404 });
       await denied(await request(credential.token, `${base}/entries`));
       await denied(await publicRequest(downloadPath));
-      await expect(service.editorFileInfo(editorToken, editorRef, "machine-editor-fixture")).rejects.toMatchObject({ status: 404 });
+      await expect(service.editorFileInfo(editorToken, editorRef, "machine-editor-fixture")).rejects.toMatchObject({
+        code: "key_ended",
+        status: 403,
+      });
       await denied(await publicRequest(pendingPath));
       await denied(await publicRequest(`${pendingPath}?segment=0`, { method: "PUT", body: "abc" }));
       await denied(await request(credential.token, `${base}/uploads/${pending.id}/lease`, "POST", {}));
@@ -1062,7 +1092,7 @@ suite("Files machine storage through actual API tokens", () => {
         paths: ["note.txt"],
         expiresIn: "1d",
       });
-      expect(fileShare.createdByKind).toBe(kind);
+      expect(fileShare.createdByServiceAccount).toBe(true);
       const fileShareToken = new URL(fileShare.url).pathname.split("/").at(-1)!;
       expect((await service.publicShare(fileShareToken, "download")).items.map((item) => item.name)).toEqual(["note.txt"]);
       await service.publicShareDownload(fileShareToken, "note.txt");
@@ -1167,8 +1197,10 @@ suite("Files machine storage through actual API tokens", () => {
       expect(misattributed!.count).toBe(0);
       expect((await serviceAccounts.delete({ id: account.id })).ok).toBe(true);
       const retained = (await service.machineStorage(call())).items.find((item) => item.id === storage.id);
-      expect(retained?.owner).toEqual({ id: account.id, name: account.name, kind });
-      expect((await service.listShares(call(), { admin: true })).items.find((item) => item.id === liveShare.id)?.createdByKind).toBe(kind);
+      expect(retained?.owner).toEqual({ id: account.id, name: account.name });
+      expect(
+        (await service.listShares(call(), { admin: true })).items.find((item) => item.id === liveShare.id)?.createdByServiceAccount,
+      ).toBe(true);
       await denied(await publicRequest(new URL(liveLease.url).pathname.replace("/share/filesv2", "")));
       await expect(service.createMachineStorage(call(), { ownerId: otherCreated.data.id, area: "freeipa" })).rejects.toMatchObject({
         code: "identity_incomplete",

@@ -22,6 +22,7 @@ import { GestureMenu } from "../actions/GestureMenu";
 import SegmentedControl from "../actions/SegmentedControl";
 import { cssColor } from "../internal/color";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { isWeekendColumn, isWeekendKey } from "../intl/weekend";
@@ -693,7 +694,7 @@ const CalendarViewMenu = <V extends string>(props: {
     return atDay ?? props.owner.getViewHref(value);
   };
   const close = () => {
-    if (list?.matches(":popover-open")) list.hidePopover();
+    if (list?.matches(POPOVER_OPEN)) hidePopover(list);
   };
   // a view chosen elsewhere, such as by a key, closes the list
   createEffect(on(current, close, { defer: true }));
@@ -2575,15 +2576,15 @@ const MonthView = (props: {
     const element = popoverElement;
     if (!element) return;
     if (!current) {
-      if (element.matches(":popover-open")) element.hidePopover();
+      if (element.matches(POPOVER_OPEN)) hidePopover(element);
       setPopoverOpen(false);
       return;
     }
-    if (!element.matches(":popover-open")) {
-      element.showPopover();
+    if (!element.matches(POPOVER_OPEN)) {
+      showPopover(element);
       standAbovePopover(element);
     }
-    setPopoverOpen(element.matches(":popover-open"));
+    setPopoverOpen(element.matches(POPOVER_OPEN));
     const focus = untrack(createActive);
     queueMicrotask(() => {
       if (popover() !== current || !element.isConnected) return;
@@ -3058,7 +3059,7 @@ const MonthView = (props: {
         onToggle={(event) => {
           // A late close of the popover that another opening already replaced keeps the new one. Focus returns to the
           // grid only from inside the popover, never from what a click outside it chose.
-          if (event.newState !== "closed" || !popover() || event.currentTarget.matches(":popover-open")) return;
+          if (event.newState !== "closed" || !popover() || event.currentTarget.matches(POPOVER_OPEN)) return;
           closePopover(focusInPopover());
         }}
       >
@@ -3105,14 +3106,14 @@ const OverflowMenu = (props: { anchor: () => HTMLElement | undefined; onClose: (
     const port = anchor?.closest(".k2b-calendar-time-grid__scroll")?.getBoundingClientRect();
     const rect = anchor?.getBoundingClientRect();
     if (port && rect && (rect.bottom <= port.top || rect.top >= port.bottom || rect.right <= port.left || rect.left >= port.right)) {
-      if (menu?.matches(":popover-open")) menu.hidePopover();
+      if (menu?.matches(POPOVER_OPEN)) hidePopover(menu);
       return;
     }
     place();
   };
   onMount(() => {
     if (!menu) return;
-    menu.showPopover();
+    showPopover(menu);
     standAbovePopover(menu);
     place();
     const observer = new ResizeObserver(place);

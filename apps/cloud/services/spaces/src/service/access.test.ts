@@ -1,7 +1,6 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { createPermissionContext } from "@k2b/cloud/server";
-import { serviceAccounts } from "@k2b/cloud/services";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { testFor } from "../../../../../../scripts/fixtures/test-infra";
 import { spaceRule } from "../permissions";
@@ -9,15 +8,9 @@ import { testAuthority, testRequest } from "../permissions.test-fixture";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import { grantSpaceAccess, resolveSpaceApiKeyPermission, revokeSpaceAccess, updateSpaceAccessPermission } from "./access";
-import { checkOverlap, listCalendar, searchAcross } from "./items";
-import { list as listSpaces, listPage as listSpacesPage } from "./spaces";
+import { listPage as listSpacesPage } from "./spaces";
 
 const databaseTest = testFor("database");
-
-const resourceSubject = {
-  type: "service_account" as const,
-  serviceAccountId: "11111111-1111-4111-8111-111111111111",
-};
 
 describe("resolveSpaceApiKeyPermission", () => {
   test("caps credential scopes by the resource access permission", () => {
@@ -34,30 +27,7 @@ describe("resolveSpaceApiKeyPermission", () => {
   });
 });
 
-test("resource service-account collections fail closed without a valid space binding", async () => {
-  const lookup = spyOn(serviceAccounts, "get").mockResolvedValue({
-    id: "11111111-1111-4111-8111-111111111111",
-    name: "Bound key",
-    kind: "resource_bound",
-    status: "active",
-    delegatedUserId: null,
-    appId: "spaces",
-    resourceType: "space",
-    resourceId: "22222222-2222-4222-8222-222222222222",
-    createdBy: null,
-    createdAt: "2026-01-01T00:00:00.000Z",
-  });
-  try {
-    expect(await listSpaces({ subject: resourceSubject })).toEqual([]);
-    expect(await searchAcross({ subject: resourceSubject, query: "test", kinds: "all", limit: 10 })).toEqual([]);
-    expect(await listCalendar({ subject: resourceSubject, from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z" })).toEqual([]);
-    expect(await checkOverlap({ subject: resourceSubject, from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z" })).toEqual([]);
-  } finally {
-    lookup.mockRestore();
-  }
-});
-
-databaseTest("Space pages filter and paginate in SQL while enforcing resource bindings", async () => {
+databaseTest("Space pages filter and paginate in SQL and follow the access entries", async () => {
   const suffix = crypto.randomUUID();
   const [user] = await sql<{ id: string }[]>`
     INSERT INTO auth.users (uid, provider, profile, display_name, mail)
@@ -115,12 +85,11 @@ databaseTest("Space pages filter and paginate in SQL while enforcing resource bi
     });
     expect(writable.items.map((entry) => entry.id)).toEqual([createdSpaces[1]!.id]);
 
-    const bound = await listSpacesPage({
+    const keySpaces = await listSpacesPage({
       subject: { type: "service_account", serviceAccountId: serviceAccount!.id },
-      boundSpaceId: createdSpaces[0]!.id,
       pagination: { page: 1, perPage: 10 },
     });
-    expect(bound.items.map((entry) => entry.id)).toEqual([createdSpaces[0]!.id]);
+    expect(keySpaces.items.map((entry) => entry.id)).toEqual(createdSpaces.map((space) => space.id));
     const ids = createdSpaces.map((space) => space.id);
     const meter = await meterSql();
     try {
@@ -135,8 +104,8 @@ databaseTest("Space pages filter and paginate in SQL while enforcing resource bi
       });
       expect(statements).toHaveLength(1);
       const key = createPermissionContext(testAuthority({ type: "service_account", serviceAccountId: serviceAccount!.id }, ids[0]!));
-      expect((await key.require(spaceRule, bound.items[0]!.id, "admin")).ok).toBe(true);
-      expect((await key.require(spaceRule, ids[1]!, "read")).ok).toBe(false);
+      expect((await key.require(spaceRule, ids[0]!, "admin")).ok).toBe(true);
+      expect((await key.require(spaceRule, ids[1]!, "admin")).ok).toBe(true);
     } finally {
       await meter.close();
     }

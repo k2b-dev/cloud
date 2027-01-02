@@ -30,7 +30,7 @@ const inText = (view: EditorView, point: Point): Below => {
   return { pos, x: drawn?.left ?? 0, y: drawn?.top ?? 0 };
 };
 
-/** In the cell of a drawn table the browser selects, and the table moves its caret along with the text of the cell. */
+/** In the input field of a table the browser selects, and the table moves the caret along with the text of the cell. */
 const inCell = (view: EditorView): Below => {
   const { focusNode, focusOffset = 0 } = view.contentDOM.ownerDocument.getSelection() ?? {};
   if (!focusNode) return { pos: 0, x: 0, y: 0 };
@@ -204,7 +204,9 @@ class SteadyPress implements PluginValue {
     const editor = target.closest<HTMLElement>(".cm-editor");
     const view = editor && EditorView.findFromDOM(editor);
     if (view && view !== this.view) this.begin(event, view);
-    else if (target.closest(".k2b-ste-cell")) this.begin(event, this.view, inCell);
+    // The table itself takes a press on a cell; only in its open input field the browser selects.
+    else if (target.closest(".k2b-ste-field") || (target.closest(".k2b-ste-cell") && !event.defaultPrevented))
+      this.begin(event, this.view, inCell);
   };
 
   update(update: ViewUpdate) {

@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { toPgTextArray } from "@k2b/cloud/services";
 import type { ExecutionIdentity, Node, WriteOptions } from "@k2b/filegate";
 import type { TransactionSQL } from "bun";
 import { publishUploadEvent, type UploadEventScope } from "../app-events";
@@ -217,6 +218,14 @@ export const uploads = {
   async get(id: string, userId: string): Promise<Upload | null> {
     const [row] = await sql<Upload[]>`SELECT * FROM filesv2.uploads WHERE id=${id} AND user_id=${userId}::uuid`;
     return row ? normalize(row) : null;
+  },
+  /** The first of these uploads that this person already has, in the given order. */
+  async firstKnown(ids: string[], userId: string): Promise<string | null> {
+    const [row] = await sql<
+      { id: string }[]
+    >`SELECT id FROM filesv2.uploads WHERE id=ANY(${toPgTextArray(ids)}::text[]) AND user_id=${userId}::uuid
+      ORDER BY array_position(${toPgTextArray(ids)}::text[],id) LIMIT 1`;
+    return row?.id ?? null;
   },
   async pendingForShare(shareId: string): Promise<Upload[]> {
     return (

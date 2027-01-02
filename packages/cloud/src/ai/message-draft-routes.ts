@@ -8,7 +8,7 @@ import { AiSaveConversationDraftInputSchema } from "./http";
 import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "./limits";
 import { AiDraftFilesMissing } from "./message-draft-files";
 import { messageDraftMessages } from "./message-draft-messages";
-import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
+import { AiDraftFileChanged, AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import { AiQueuedMessageTooLarge, takeBackQueuedMessage } from "./message-queue";
 import { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";
 import { wakeAiMessageQueue } from "./runtime";
@@ -20,14 +20,16 @@ export const refuse = (c: Context<AuthContext>, status: 400 | 403 | 404 | 409, c
   respond(c, { ok: false, error: message, status, code });
 
 /**
- * The answer to everybody who gets nothing about a draft, and to files that are gone or do not fit into the chat, or null
- * when `error` is about something else.
+ * The answer to everybody who gets nothing about a draft, and to files that are gone, are others by now or do not fit into
+ * the chat, or null when `error` is about something else.
  */
 export const messageDraftRefusal = (c: Context<AuthContext>, error: unknown) => {
   if (error instanceof AiDraftFilesMissing) {
     const names = error.names.map((name) => `“${name}”`).join(", ");
     return refuse(c, 400, "draft_file_missing", messageDraftMessages(getLocale(c)).filesMissing({ names }));
   }
+  if (error instanceof AiDraftFileChanged)
+    return refuse(c, 400, "draft_file_changed", messageDraftMessages(getLocale(c)).fileChanged({ path: error.path }));
   if (error instanceof AiFileWriteError && error.code === "STORAGE_FULL") {
     const megabytes = AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT / (1024 * 1024);
     return respond(c, fail(err.badInput(messageDraftMessages(getLocale(c)).storageFull({ megabytes }))));
@@ -79,7 +81,8 @@ export const aiMessageDraftRoutes = new Hono<AuthContext>()
       const input = { authority: auth.getAuthority(c), conversationId, ...c.req.valid("json") };
       return respond(c, ok(await sql.begin((tx) => saveMessageDraft(tx, input))));
     } catch (error) {
-      if (error instanceof AiMessageDraftError || error instanceof AiDraftFilesMissing) throw error;
+      const refused = messageDraftRefusal(c, error);
+      if (refused) return refused;
       return respond(c, fail(err.badInput(error instanceof Error ? error.message : "Invalid conversation draft.")));
     }
   })

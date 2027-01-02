@@ -1,8 +1,15 @@
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
-import { usesOwnerRights } from "../../access/service-account-facts";
 import { sql } from "../../runtime/clients";
-import { createAccess, deleteAccess, type Principal, type ResourceAccess, renewAccess, updateAccess } from "../../server/services/access";
+import {
+  type AccessSubject,
+  createAccess,
+  deleteAccess,
+  type OwnAccountGrant,
+  type Principal,
+  renewAccess,
+  updateAccess,
+} from "../../server/services/access";
 import { resolveDisplayNames } from "../../server/services/access-display";
 import { accessRevision } from "../../server/services/access-revision";
 import { type AiAccessEntry, linkAccess, linkedAccessId, listAccessEntries } from "../access-entries";
@@ -24,27 +31,37 @@ type GrantChange = {
 
 const entriesOf = (agentId: string, db: SQL) => listAccessEntries<AgentAccessLevel>("agent", agentId, db);
 const revisionOf = async (agentId: string, db: SQL) => accessRevision(await entriesOf(agentId, db));
-/** For an account of a person with rights of its own: its entry rests on the one through which this person manages the agent. */
-const resourceAccessOf = (agentId: string): ResourceAccess => ({
-  own: sql`SELECT access_id FROM ai.agent_access WHERE agent_id = ${agentId}::uuid`,
-  inherited: null,
+/**
+ * For an account of a person with rights of its own: its entry rests on the one through which this person manages the agent,
+ * and nobody else than this person can add it.
+ */
+const ownAccountAt = (agentId: string, requestedBy: AccessSubject | null): OwnAccountGrant => ({
+  resourceAccess: { own: sql`SELECT access_id FROM ai.agent_access WHERE agent_id = ${agentId}::uuid`, inherited: null },
+  requestedBy,
 });
 
-/** Why this recipient cannot have this level, as a sentence. The database refuses the same whoever writes. */
-const refusalFor = async (
-  agent: Agent,
-  { principal, level, locale }: { principal: Principal; level: AgentAccessLevel; locale: string | undefined },
-  db: SQL,
-): Promise<ServiceError | null> => {
+/**
+ * Why this recipient cannot have this level, as a sentence. The database refuses the same whoever writes. It says nothing
+ * about the service account that somebody named: `createAccess()` does, and not everybody learns whose account it is.
+ */
+const refusalFor = (agent: Agent, principal: Principal, level: AgentAccessLevel, locale: string | undefined): ServiceError | null => {
   const t = agentWords(locale);
   if (principal.type === "user" || principal.type === "group") return null;
   if (principal.type === "public") return err.badInput(t.publicRefused);
   if (principal.type === "authenticated") return level === "read" ? null : err.badInput(t.signedInOnlyUse);
   if (AGENT_KINDS[agentKindOf(agent)].privateChats) return err.badInput(t.onlyPeopleUse);
-  if (level !== "read") return err.badInput(t.accountOnlyUses);
-  const [account] = await db<{ access: "own" | "owner" }[]>`
-    SELECT account_access AS access FROM auth.service_accounts WHERE id = ${principal.serviceAccountId}::uuid`;
-  return account && usesOwnerRights({ access: account.access }) ? err.badInput(t.actsAsPerson) : null;
+  return level === "read" ? null : err.badInput(t.accountOnlyUses);
+};
+
+/** What `createAccess()` says about a service account, in the language of the person. */
+const inWords = (reason: ServiceError, locale: string | undefined): ServiceError => {
+  const t = agentWords(locale);
+  const sentences: Record<string, string> = {
+    ACCOUNT_NOT_AVAILABLE: t.accountNotAvailable,
+    ACCOUNT_USES_RIGHTS_OF_ITS_PERSON: t.accountActsAsYou,
+    ACCOUNT_ONLY_SIGNS_APP_IN: t.accountSignsAppIn,
+  };
+  return { ...reason, message: sentences[reason.code] ?? reason.message };
 };
 
 /**
@@ -79,13 +96,17 @@ const noEntry = ({ locale }: AgentCaller): ServiceError => ({
 const accessIdOf = ({ shortId, id }: { shortId: string; id: string }) => sql`(SELECT entry.access_id FROM ai.agent_access entry
   JOIN ai.agents agent ON agent.id = entry.agent_id WHERE agent.short_id = ${shortId} AND entry.short_id = ${id})`;
 
-/** Writes an entry without asking who may do it. The caller has locked the agent. */
+/**
+ * Writes an entry without asking who may do it. The caller has locked the agent. `requestedBy` is the access subject of the
+ * request, or `null` if nobody adds an account of their own.
+ */
 export const addAgentGrant = async (
   tx: SQL,
   agentId: string,
   input: { principal: Principal; permission: AgentAccessLevel },
+  requestedBy: AccessSubject | null,
 ): Promise<string> => {
-  const { id } = orRefuse(await createAccess({ ...input, resourceAccess: resourceAccessOf(agentId) }, tx));
+  const { id } = orRefuse(await createAccess({ ...input, ...ownAccountAt(agentId, requestedBy) }, tx));
   return linkAccess("agent", agentId, id, tx);
 };
 
@@ -112,9 +133,10 @@ export const grantAgentAccess = async (
   caller: AgentCaller,
 ): Promise<Result<{ access: AgentGrant } & Changed>> => {
   const { principal, permission } = params;
+  const requestedBy = caller.authority.accessSubject;
   const granted = await changeAgent(async (tx) => {
     const agent = await lockForChange(tx, caller, params, { principal });
-    const refusal = await refusalFor(agent, { principal, level: permission, locale: caller.locale }, tx);
+    const refusal = refusalFor(agent, principal, permission, caller.locale);
     if (refusal) return refuse(refusal);
     const recipient = JSON.stringify(principal);
     const existing = (await entriesOf(agent.id, tx)).find((entry) => JSON.stringify(entry.principal) === recipient);
@@ -122,13 +144,13 @@ export const grantAgentAccess = async (
     if (existing) {
       if (!existing.atRest) return refuse(err.conflict(agentWords(caller.locale).alreadyHasAccess));
       const accessId = await linkedAccessId("agent", agent.id, existing.id, tx);
-      if (accessId) orRefuse(await renewAccess({ id: accessId, permission, resourceAccess: resourceAccessOf(agent.id) }, tx));
-    } else id = await addAgentGrant(tx, agent.id, { principal, permission });
+      if (accessId) orRefuse(await renewAccess({ id: accessId, permission, ...ownAccountAt(agent.id, requestedBy) }, tx));
+    } else id = await addAgentGrant(tx, agent.id, { principal, permission }, requestedBy);
     const entries = await entriesOf(agent.id, tx);
     const entry = entries.find((item) => item.id === id);
     return entry ? ok({ access: entry, revision: accessRevision(entries) }) : fail(err.internal("Failed to read the new entry"));
   }, caller.locale);
-  if (!granted.ok) return granted;
+  if (!granted.ok) return fail(inWords(granted.error, caller.locale));
   const { access, revision } = granted.data;
   const [entry = access] = await resolveDisplayNames([access], { canManageTarget: true, locale: caller.locale });
   return ok({ access: entry, revision });
@@ -144,7 +166,7 @@ export const updateAgentAccess = (
     const entry = (await entriesOf(agent.id, tx)).find((item) => item.id === params.id);
     const accessId = await linkedAccessId("agent", agent.id, params.id, tx);
     if (!entry || !accessId) return refuse(noEntry(caller));
-    const refusal = await refusalFor(agent, { principal: entry.principal, level: params.permission, locale: caller.locale }, tx);
+    const refusal = refusalFor(agent, entry.principal, params.permission, caller.locale);
     if (refusal) return refuse(refusal);
     orRefuse(await updateAccess({ id: accessId, permission: params.permission }, tx));
     return ok({ revision: await revisionOf(agent.id, tx) });

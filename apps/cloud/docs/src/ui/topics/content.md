@@ -380,7 +380,7 @@ Pass `today` from the server as a date key, so that the server and the browser d
 
 ### Reactions
 
-Use it for emoji reactions to a comment or a message. To choose an icon for a place use [IconInput](/en/ui/v2/forms-and-input/icon-input).
+Use it for emoji reactions to a comment or a message. To choose an icon for a place use [IconInput](/en/ui/v2/forms-and-input/icon-input), or [IconPicker](/en/ui/v2/forms-and-input/icon-picker) beside the emojis in one panel.
 
 `Reactions` stores nothing. Your app adds and removes the reaction, counts and saves, and shows an error when saving fails. Without `onToggle` people can only read the reactions.
 

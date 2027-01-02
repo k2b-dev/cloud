@@ -267,7 +267,7 @@ export const annotationActions = {
     target: "notebook",
     title: "Reject or reopen a passage suggestion",
     description:
-      "Any writer may reject a root or reply suggestion, or clear its rejection with rejected false. Idempotent; changes neither thread state nor note text. Accepted suggestions require undo-accept.",
+      "Any writer may reject a root or reply suggestion, or clear its rejection with rejected false; a service account that a person gave rights of its own clears only its own. Idempotent; changes neither thread state nor note text. Accepted suggestions require undo-accept.",
     input: RejectInputSchema,
     data: MutationSchema,
     destructive: false,
@@ -301,7 +301,7 @@ export const annotationActions = {
     target: "notebook",
     title: "Undo an accepted passage suggestion",
     description:
-      "Restore only the accepted range if its inserted text is unchanged. Requires an unlocked note and write access. Retry uncertain outcomes with the same operationId UUID.",
+      "Restore only the accepted range if its inserted text is unchanged. Requires an unlocked note and write access; a service account that a person gave rights of its own undoes only what it accepted. Retry uncertain outcomes with the same operationId UUID.",
     input: OperationInputSchema,
     data: OperationDataSchema,
     destructive: true,

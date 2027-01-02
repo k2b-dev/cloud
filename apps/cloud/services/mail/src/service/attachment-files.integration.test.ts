@@ -402,8 +402,12 @@ suite("Mail attachments as a file-provider source", () => {
     expect(await items(assigned, { parent: `${mailbox.shortId}/2025/12/-` })).toEqual([]);
   });
 
-  test("service accounts see the source like their other Mail reads: bound to one mailbox and capped by scopes", async () => {
-    const serviceContext = async (kind: "agent" | "resource_bound", scopes: string[]): Promise<MailRequestContext> => {
+  test("service accounts see the source like their other Mail reads: by their grants, capped by scopes", async () => {
+    const serviceContext = async (
+      kind: "agent" | "resource_bound",
+      scopes: string[],
+      targets = [mailbox.id, other.id],
+    ): Promise<MailRequestContext> => {
       const name = `Files ${kind} ${scopes.join(" ") || "unscoped"} ${suffix}`;
       const [row] = await sql<{ id: string }[]>`
         INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
@@ -433,7 +437,7 @@ suite("Mail attachments as a file-provider source", () => {
         accessSubject: { type: "service_account", serviceAccountId: row.id },
         requestId: `mail-files-service-${row.id}`,
       };
-      for (const target of [mailbox.id, other.id])
+      for (const target of targets)
         unwrap(
           await grantMailboxAccess({ context: contextFor(owner), mailboxId: target, principal: context.accessSubject, permission: "read" }),
         );
@@ -441,8 +445,8 @@ suite("Mail attachments as a file-provider source", () => {
     };
     const serviceList = (context: MailRequestContext, parent?: string) =>
       listAttachmentFiles(context, { limit: 50, ...(parent ? { parent } : {}) }, "en");
-    // Granted on both mailboxes, but bound to one: only that one, in the root and below it.
-    const bound = await serviceContext("resource_bound", ["mail:read"]);
+    // The account of one mailbox, with a grant only there: only that one, in the root and below it.
+    const bound = await serviceContext("resource_bound", ["mail:read"], [mailbox.id]);
     expect(unwrap(await serviceList(bound)).items.map((entry) => entry.name)).toEqual([address]);
     expect(inDateOrder(unwrap(await serviceList(bound, aliceMarch)).items.map((entry) => entry.name))).toEqual(aliceFiles);
     expect(await serviceList(bound, other.shortId)).toMatchObject({ ok: false, error: { status: 404 } });

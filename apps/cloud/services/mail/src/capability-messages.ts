@@ -38,7 +38,7 @@ const catalog = i18n.define({
       add: "Add",
       remove: "Remove",
       assignee: "Assignees",
-      invalidAssignees: "Assignees must be active users with mailbox write access or assigned access.",
+      invalidAssignees: "Assignees must be active people or service accounts with mailbox write access or assigned access.",
       assignmentModeLabel: "Mode",
       assignmentMode: ({ mode }: { mode: "add" | "remove" | "replace" }) => ({ add: "Add", remove: "Remove", replace: "Replace" })[mode],
       assignmentReview: ({ mode, users }: { mode: string; users: string }) => `${mode} assignees: ${users}.`,
@@ -158,6 +158,7 @@ const catalog = i18n.define({
       movedConversation: ({ subject, destination }: { subject: string; destination: string }) => `Moved “${subject}” to ${destination}.`,
       assignedConversation: ({ subject, assignee }: { subject: string; assignee: string }) => `Assigned “${subject}” to ${assignee}.`,
       unassignedConversation: ({ subject }: { subject: string }) => `Cleared the assignment of “${subject}”.`,
+      removedAssignees: ({ subject, users }: { subject: string; users: string }) => `Removed ${users} from “${subject}”.`,
       assignedConversations: ({ count, assignee, missing }: { count: number; assignee: string; missing: number }) =>
         `Assigned ${count} ${count === 1 ? "conversation" : "conversations"} to ${assignee}.${missing > 0 ? ` ${missing} not found.` : ""}`,
       unassignedConversations: ({ count, missing }: { count: number; missing: number }) =>
@@ -286,7 +287,7 @@ const catalog = i18n.define({
       remove: "Entfernen",
       assignee: "Zuständige",
       invalidAssignees:
-        "Zuständige müssen aktive Benutzer mit Schreibzugriff auf das Postfach oder Zugriff auf zugewiesene Unterhaltungen sein.",
+        "Zuständige müssen aktive Personen oder Dienstkonten mit Schreibzugriff auf das Postfach oder Zugriff auf zugewiesene Unterhaltungen sein.",
       assignmentModeLabel: "Modus",
       assignmentMode: ({ mode }: { mode: "add" | "remove" | "replace" }) =>
         ({ add: "Hinzufügen", remove: "Entfernen", replace: "Ersetzen" })[mode],
@@ -395,6 +396,7 @@ const catalog = i18n.define({
       movedConversation: ({ subject, destination }) => `„${subject}“ nach ${destination} verschoben.`,
       assignedConversation: ({ subject, assignee }) => `„${subject}“ ${assignee} zugewiesen.`,
       unassignedConversation: ({ subject }) => `Zuweisung von „${subject}“ entfernt.`,
+      removedAssignees: ({ subject, users }) => `${users} aus „${subject}“ ausgetragen.`,
       assignedConversations: ({ count, assignee, missing }) =>
         `${count} ${count === 1 ? "Unterhaltung" : "Unterhaltungen"} ${assignee} zugewiesen.${missing > 0 ? ` ${missing} nicht gefunden.` : ""}`,
       unassignedConversations: ({ count, missing }) =>

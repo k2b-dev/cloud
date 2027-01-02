@@ -14,6 +14,7 @@ import {
   withoutSignOutOthersRetry,
 } from "../sign-out-others";
 import { useAccountMessages } from "./AccountWorkspace";
+import { canDeleteAccount } from "./account-conditions";
 import { signOutCurrentSession } from "./account-session";
 import { PasswordInput, PasswordSetupFields } from "./PasswordFields";
 import { useSecurityMessages } from "./security-messages";
@@ -77,7 +78,7 @@ export default function SignInSection(props: { userId: string; profile: UserProf
 
   return (
     <>
-      <Section title={words().session}>
+      <Section id="session" title={words().session}>
         <Row
           icon="device-laptop"
           lines={browserLabel() === t().thisBrowser ? [t().thisBrowser] : [browserLabel(), t().thisBrowser]}
@@ -85,12 +86,12 @@ export default function SignInSection(props: { userId: string; profile: UserProf
         />
         <Inline>
           <Button icon="logout" mutation={signOut} failed={false} action={confirmSignOut}>
-            {words().signOutHere}
+            {t().signOutHere}
           </Button>
         </Inline>
       </Section>
-      <Show when={props.profile === "guest"}>
-        <Section title={t().account}>
+      <Show when={canDeleteAccount(props)}>
+        <Section id="delete-account" title={t().account}>
           <Row
             icon="trash"
             lines={[t().deleteAccount, t().deleteAccountDescription]}
@@ -222,7 +223,7 @@ export function FreeIpaSection(props: {
   return (
     <>
       <Show when={props.enabled}>
-        <Section title="FreeIPA">
+        <Section id="freeipa" title="FreeIPA">
           <Row
             icon="lock"
             lines={[t().password, props.password ? `${t().passwordValidUntil} ${props.password.value}` : words().passwordHint]}

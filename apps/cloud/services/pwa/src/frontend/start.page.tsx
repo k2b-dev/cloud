@@ -1,6 +1,6 @@
 import { PWA_AUTH_PATH, PWA_COOKIES, PWA_SCOPE } from "@k2b/cloud/contracts";
 import { rememberedPwaAddress } from "@k2b/cloud/contracts/pwa-location";
-import { type AuthContext, getLocale, getUserBackedActor } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import { appIconVersion } from "@k2b/cloud/services/branding/app-icon-source";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { getDisplayRuntimeContext, PwaLayout, visiblePwaParts } from "@k2b/cloud/ssr";
@@ -24,7 +24,8 @@ const isWelcomeState = (value: string | undefined): value is WelcomeState => WEL
  */
 export default ssr<AuthContext>(async (c) => {
   c.header("Cache-Control", "private, no-store");
-  const user = getUserBackedActor(c);
+  // Without an app session nobody is signed in here.
+  const user = c.get("actor") ? auth.getCaller(c).person : null;
   const locale = getLocale(c);
   const { t } = shellMessages.resolve([locale]);
   const cloud = c.get("settings")?.app?.name || "Cloud";

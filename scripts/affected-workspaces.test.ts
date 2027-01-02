@@ -176,6 +176,77 @@ test("each kept suite exists, belongs to another workspace, and runs with the wo
   }
 });
 
+/** What a pull request selects that changes the planned times from `before` to `after`, beside these other files. */
+const retime = (before: unknown, after: unknown, others = ["packages/ui/src/v2/button.tsx"], event = "pull_request") => {
+  const content = (state: unknown) => (typeof state === "string" ? state : JSON.stringify(state, null, 2));
+  return selectionFor(event, [...others, "scripts/test-weights.json"], factory, workspaceRoot, {
+    before: content(before),
+    after: content(after),
+  });
+};
+const planned = {
+  browser: { "@k2b/ui src/a.browser.test.ts": 5, "@k2b/cloud src/a.browser.test.ts": 6 },
+  unit: { "@k2b/cloud-app-mail rest": 7, "workspace root scripts": 8 },
+  integration: {},
+};
+const withBrowser = (lines: Record<string, unknown>) => ({ ...planned, browser: { ...planned.browser, ...lines } });
+
+test("each changed line of the planned times counts as a change to the package that it names", () => {
+  // A package that the pull request changes anyway: nothing is added.
+  expect(retime(planned, withBrowser({ "@k2b/ui src/b.browser.test.ts": 9 }))).toEqual(["packages/ui"]);
+  expect(retime(planned, withBrowser({ "@k2b/ui src/a.browser.test.ts": 9 }))).toEqual(["packages/ui"]);
+  // Another package: a new line, a changed one, a removed one.
+  expect(retime(planned, withBrowser({ "@k2b/cloud src/b.browser.test.ts": 9 }))).toEqual(["packages/cloud", "packages/ui"]);
+  expect(retime(planned, withBrowser({ "@k2b/cloud src/a.browser.test.ts": 9 }))).toEqual(["packages/cloud", "packages/ui"]);
+  expect(retime(withBrowser({ "@k2b/cloud src/b.browser.test.ts": 9 }), planned)).toEqual(["packages/cloud", "packages/ui"]);
+  // Of a renamed line, the old and the new name count; of one that moves to another section, both places.
+  const renamed = { ...planned, unit: { "@k2b/cloud-app-chat rest": 7, "workspace root scripts": 8 } };
+  expect(retime(planned, renamed)).toEqual(["apps/cloud/services/chat", "apps/cloud/services/mail", "packages/ui"]);
+  // The name ends at the first space: one that only begins like another package is that package's own name.
+  expect(retime(planned, { ...planned, unit: { ...planned.unit, "@k2b/cloud-docs": 9 } })).toEqual(["apps/cloud/docs", "packages/ui"]);
+  // Moved lines and spaces are no change.
+  const moved = { integration: {}, unit: planned.unit, browser: Object.fromEntries(Object.entries(planned.browser).toReversed()) };
+  expect(retime(planned, JSON.stringify(moved))).toEqual(["packages/ui"]);
+  // A release entry is no other file, and a name with a space stays one file.
+  expect(retime(planned, withBrowser({ "@k2b/cloud x": 9 }), [".changeset/quiet-name.md", "packages/luma/src/a b.ts"])).toEqual([
+    "packages/cloud",
+    "packages/luma",
+  ]);
+});
+
+test("the planned times alone, a line without a package and another structure select the full set", () => {
+  const added = withBrowser({ "@k2b/ui src/b.browser.test.ts": 9 });
+  const twice = JSON.stringify(added).replace('"@k2b/ui src/b.browser.test.ts":9', '"@k2b/cloud b":1,"@k2b/cloud b":9');
+  const all: Record<string, string[] | "all"> = {
+    "only this file": retime(planned, added, []),
+    "only this file and a release entry": retime(planned, added, [".changeset/quiet-name.md"]),
+    "only this file, and nothing differs": retime(planned, planned, []),
+    "a file of scripts/": retime(planned, added, ["packages/ui/src/x.ts", "scripts/run-tests.ts"]),
+    "a critical path": retime(planned, added, ["apps/cloud/services/mail/src/schema.sql"]),
+    "a helper of every test": retime(planned, added, ["packages/ui/test/browser.ts"]),
+    "the merge queue": retime(planned, added, ["packages/ui/src/x.ts"], "merge_group"),
+    "a line of the root": retime(planned, { ...planned, unit: { ...planned.unit, "workspace root scripts": 9 } }),
+    "a package that is gone": retime(withBrowser({ "@k2b/gone src/a.test.ts": 9 }), planned),
+    "the beginning of a name": retime(planned, withBrowser({ "@k2b/cl src/a.test.ts": 9 })),
+    "the folder of the product": retime(planned, withBrowser({ "@k2b/cloud-product x": 9 })),
+    "__proto__ as a line": retime(planned, JSON.stringify(added).replace("@k2b/ui src/b.browser.test.ts", "__proto__")),
+    "__proto__ as a section": retime(planned, JSON.stringify(added).replace('"integration"', '"__proto__"')),
+    "a section more": retime(planned, { ...planned, nightly: {} }),
+    "a section less": retime(planned, { browser: planned.browser, unit: planned.unit }),
+    "a renamed section": retime(planned, { browser: planned.browser, unit: planned.unit, nightly: {} }),
+    "a section that is a list": retime(planned, { ...planned, integration: [] }),
+    "no sections": retime(planned, [planned]),
+    "a value that is text": retime(planned, withBrowser({ "@k2b/ui src/b.browser.test.ts": "9" })),
+    "a value that is no number before": retime(withBrowser({ "@k2b/ui src/b.browser.test.ts": null }), planned),
+    "the same line twice": retime(planned, twice),
+    "a line twice that hides another": retime(JSON.stringify(withBrowser({ "@k2b/cloud b": 9 })), twice),
+  };
+  expect(all).toEqual(Object.fromEntries(Object.keys(all).map((name) => [name, "all"])));
+  // The committed file has the structure that is read here.
+  const changed = { ...committedWeights, unit: { ...committedWeights.unit, "@k2b/luma": -1 } };
+  expect(retime(committedWeights, changed)).toEqual(["packages/luma", "packages/ui"]);
+});
+
 const ci = readFileSync(join(workspaceRoot, ".github/workflows/ci.yml"), "utf8");
 const changesStep = /^ {6}- id: filter\n[\s\S]*?(?=\n {2}\S|\n {2}#)/m.exec(ci)?.[0] ?? "";
 
@@ -331,7 +402,7 @@ test("only a pull request selects partially; every other event runs the full set
     expect({ event, selection: selectionFor(event, changed, factory) }).toEqual({ event, selection: "all" });
   // The changes job passes the event and has no other way to a partial selection.
   expect(changesStep).toContain("EVENT: ${{ github.event_name }}");
-  expect(changesStep).toContain('bun scripts/affected-workspaces.ts --event "$EVENT"');
+  expect(changesStep).toContain('bun scripts/affected-workspaces.ts --event "$EVENT" --compare "$BASE" "$TARGET"');
   expect(changesStep.match(/bun scripts\/affected-workspaces\.ts(?! --all)/g)?.length).toBe(1);
 });
 
@@ -372,11 +443,11 @@ test("the critical paths of main and of the checkout add up, and a list that can
 
 /**
  * Runs the whole filter step of the changes job, in a repository whose last commit changes these files, and returns its
- * outputs. The scripts are those of this checkout, so the workspaces and its critical paths are too. `mainFactory` is
+ * outputs. A file given by its name is new. The scripts are those of this checkout, so the workspaces and its critical paths are too. `mainFactory` is
  * `factory.json` on main; `null` leaves out that branch.
  */
 const changesOutputs = async (
-  files: string[],
+  files: (string | { path: string; before?: string; after: string })[],
   {
     event = "pull_request",
     fullTests = false,
@@ -410,14 +481,22 @@ const changesOutputs = async (
       ...body,
       "",
     ];
+    const write = (path: string, content: string) => [
+      `M 100644 inline ${JSON.stringify(path)}`,
+      `data ${Buffer.byteLength(content)}`,
+      content,
+    ];
     await run(
       ["git", "fast-import", "--quiet", "--done"],
       {},
       [
-        ...commit("before", ["M 100644 inline start", "data 1", "x"]),
+        ...commit("before", [
+          ...write("start", "x"),
+          ...files.flatMap((file) => (typeof file === "string" || file.before === undefined ? [] : write(file.path, file.before))),
+        ]),
         ...commit(
           "change",
-          files.flatMap((file) => [`M 100644 inline ${JSON.stringify(file)}`, "data 1", "x"]),
+          files.flatMap((file) => (typeof file === "string" ? write(file, "x") : write(file.path, file.after))),
         ),
         ...(mainFactory === null
           ? []
@@ -520,6 +599,105 @@ test("the changes job adds the critical paths of main, and runs every test when 
   }
   // Only a checkout of the whole history brings the other branches along, and with them origin/main.
   expect(ci.split("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}")).toHaveLength(3);
+}, 60_000);
+
+test("the changes job compares the planned times of the two commits whose files it lists", async () => {
+  const path = "scripts/test-weights.json";
+  const before = JSON.stringify(planned);
+  const after = JSON.stringify(withBrowser({ "@k2b/cloud-app-weather src/b.browser.test.ts": 9 }));
+  const other = "apps/cloud/services/mail/src/größte Höhe.ts";
+  const [retimed, alone, added, queued] = await Promise.all([
+    changesOutputs([other, { path, before, after }]),
+    changesOutputs([{ path, before, after }]),
+    changesOutputs([other, { path, after }]),
+    changesOutputs([other, { path, before, after }], { event: "merge_group" }),
+  ]);
+  expect(retimed.workspaces).toBe("apps/cloud/services/mail apps/cloud/services/weather");
+  expect(on(retimed, testFlags)).toEqual(["mail"]);
+  for (const outputs of [alone, added, queued]) expect(outputs.workspaces).toBe("all");
+}, 60_000);
+
+test("the command lists and compares one pair of commits, and runs the full set when the base is missing or wrong", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "cloud-affected-compare-"));
+  try {
+    const run = async (...args: string[]) => {
+      const child = Bun.spawn(args, { cwd: repo, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      const [code, stdout, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      return { code, stdout: stdout.trim(), stderr };
+    };
+    const git = async (...args: string[]) => {
+      const { code, stdout, stderr } = await run(
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.test",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      );
+      if (code !== 0) throw new Error(`git ${args.join(" ")} failed (exit ${code}): ${stderr}`);
+      return stdout;
+    };
+    const path = "scripts/test-weights.json";
+    const times = (lines: Record<string, number>) => JSON.stringify(withBrowser(lines), null, 2);
+    const commit = async (files: Record<string, string>) => {
+      for (const [file, content] of Object.entries(files)) {
+        await mkdir(dirname(join(repo, file)), { recursive: true });
+        writeFileSync(join(repo, file), content);
+      }
+      await git("add", ".");
+      await git("commit", "-qm", "change");
+      return git("rev-parse", "HEAD");
+    };
+    await git("init", "-q", "--initial-branch=main", "--template=");
+    const moved = "export const moved = true;\n".repeat(20);
+    const base = await commit({ "factory.json": factory, [path]: times({}), "packages/luma/src/old.ts": moved });
+    // main went on and changed only this file: one line that the pull request has too.
+    const main = await commit({ [path]: times({ "@k2b/cloud x": 1 }) });
+    await git("update-ref", "refs/remotes/origin/main", main);
+    await git("checkout", "-qb", "feature", base);
+    const first = await commit({ "packages/ui/src/v2/a b.tsx": "1", [path]: times({ "@k2b/cloud x": 1 }) });
+    const head = await commit({ "packages/ui/src/v2/a b.tsx": "2", [path]: times({ "@k2b/cloud x": 1, "@k2b/ui x": 1 }) });
+    await mkdir(join(repo, "packages/stdlib/src"), { recursive: true });
+    await git("mv", "packages/luma/src/old.ts", "packages/stdlib/src/new.ts");
+    const renamed = await commit({});
+
+    const command = ["bun", join(workspaceRoot, "scripts/affected-workspaces.ts"), "--event", "pull_request"];
+    const selected = async (from: string, to: string) => {
+      const { code, stdout, stderr } = await run(...command, "--compare", from, to);
+      return { code, workspaces: /^workspaces=(.*)$/m.exec(stdout)?.[1], warned: stderr.includes("::warning") };
+    };
+    const everything = { code: 0, workspaces: "all", warned: true };
+    // The tip of main changes the same files against the head as the merge base does, but hides the line that both added.
+    expect(await git("diff", "--name-only", main, head)).toBe(await git("diff", "--name-only", base, head));
+    const [right, tip, step, move, same, ...missing] = await Promise.all([
+      selected(base, head),
+      selected(main, head),
+      selected(first, head),
+      selected(head, renamed),
+      selected(head, head),
+      selected("", head),
+      selected(base, ""),
+      selected("0".repeat(40), head),
+      selected(head, base),
+    ]);
+    expect(right).toEqual({ code: 0, workspaces: "packages/cloud packages/ui", warned: false });
+    expect(tip).toEqual(everything);
+    // From a later commit of the pull request, the list and the lines both begin there.
+    expect(step).toEqual({ code: 0, workspaces: "packages/ui", warned: false });
+    expect(move).toEqual({ code: 0, workspaces: "packages/luma packages/stdlib", warned: false });
+    expect(same).toEqual({ ...everything, warned: false });
+    expect(missing).toEqual([everything, everything, everything, everything]);
+    // Without the two commits there is no answer, and the changes job then runs everything.
+    expect((await run(...command)).code).toBe(2);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 }, 60_000);
 
 test("the label counts with the event of the pull request, and setting it starts no run", () => {

@@ -15,7 +15,7 @@
   container: gv-rec / inline-size;
   font: var(--k2-t-row);
   color: var(--k2-text);
-  padding-bottom: 96px;
+  padding-bottom: 24px;
 }
 .gv-rec :where(h1, h2, p, ul, dl, dd) {
   margin: 0;

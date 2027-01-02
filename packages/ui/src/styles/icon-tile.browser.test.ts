@@ -3,16 +3,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { hoverInPlace, launchBrowser, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 
 const css = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8");
 /** The packaged icon font with its file inlined, so centring is measured on drawn glyphs, not empty icon boxes. */
-const iconCss = (() => {
-  const dist = resolve(import.meta.dir, "../../dist");
-  return readFileSync(resolve(dist, "tabler.css"), "utf8").replace(
-    /url\(\.\/([^)?]+\.woff2)[^)]*\)/g,
-    (_match, file: string) => `url(data:font/woff2;base64,${readFileSync(resolve(dist, file)).toString("base64")})`,
-  );
-})();
+const iconCss = inlineIconSheet();
 const surfaces = ["--k2b-surface", "--k2b-surface-muted", "--k2b-hover", "--k2b-selected"];
 const glyph = '<i class="ti ti-file" aria-hidden="true"></i>';
 const tile = (className: string, attributes = "") => `<span class="${className} k2b-icon-tile" ${attributes}>${glyph}</span>`;

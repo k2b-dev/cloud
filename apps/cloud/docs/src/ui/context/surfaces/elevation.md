@@ -101,6 +101,11 @@ step lighter than the main content. Overlaying and floating layers keep their
 dark shadows. An island inside an island takes the same surface, so the pair
 reads as one plane.
 
+A dark shadow does not show on a dark page. A `Dialog` of `@k2b/ui/v2`
+therefore also has a 1 px line in `--k2-line` just outside its box. On a phone
+the dialog is a sheet, and the line runs along its top. With forced colours,
+where shadows disappear, every dialog has one outline instead.
+
 ## Glass
 
 Glass (`k2b-overlay-surface`) stays the one exception, for a floating layer

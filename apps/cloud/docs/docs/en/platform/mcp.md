@@ -137,7 +137,7 @@ ends. Disconnecting an MCP client revokes its refresh grant, but an access token
 already issued to that client can remain valid until that expiry. The owning
 app continues to enforce current domain authorization on every tool call.
 
-Personal Cloud API keys are an alternative for clients that
+The API key of a person's service account is an alternative for clients that
 cannot use browser OAuth. Send the key only in the bearer header:
 
 ```http
@@ -145,9 +145,9 @@ Authorization: Bearer cld_...
 ```
 
 Use a dedicated expiring key, keep it outside checked-in configuration, and
-revoke it from **Account → Developer** when it is no longer needed. A personal
-key inherits the account's resource grants; it does not bypass application
-authorization.
+delete it under [**My account → Service accounts**](/en/docs/accounts#let-a-program-work-for-you)
+when it is no longer needed. The access of the service account decides what the
+key opens; it does not bypass application authorization.
 
 ## Configure Codex
 

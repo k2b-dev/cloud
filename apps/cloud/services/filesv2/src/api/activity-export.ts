@@ -1,5 +1,6 @@
 import {
   type AuthContext,
+  contentDisposition,
   getLocale,
   middleware,
   REQUEST_IDLE_TIMEOUT_MAX_SECONDS,
@@ -53,7 +54,7 @@ export function createActivityExportApi(service: ReturnType<typeof createActivit
           return new Response(result.stream, {
             headers: {
               "Content-Type": result.format === "csv" ? "text/csv; charset=utf-8" : "application/x-ndjson; charset=utf-8",
-              "Content-Disposition": `attachment; filename="files-activity.${result.format}"`,
+              "Content-Disposition": contentDisposition(`files-activity.${result.format}`, "attachment"),
               "Cache-Control": "no-store",
               "X-Content-Type-Options": "nosniff",
             },

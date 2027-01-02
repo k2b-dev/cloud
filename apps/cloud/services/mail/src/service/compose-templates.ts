@@ -38,7 +38,7 @@ import {
 } from "../contracts";
 import { withShortIdDb } from "../lib/short-id";
 import { draftVisibleTo, getMailboxAccess, requireMailboxAccess, requireMailboxPermission } from "./access";
-import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext, userBackedActor } from "./auth";
+import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext, personOfActor, userBackedActor } from "./auth";
 import { mailWriteBucket } from "./blob-objects";
 import { sha256Text } from "./canonical";
 import {
@@ -851,8 +851,7 @@ const composeRenderContext = async (params: {
     return fail(senderIdentityUnverified(base?.sender_status === "disabled" ? null : base?.sender_email));
 
   let actor = { display_name: "Mailbox automation", email: "" };
-  const actorUserId =
-    params.actor.kind === "user" ? params.actor.userId : params.actor.kind === "service_account" ? params.actor.delegatedUserId : null;
+  const actorUserId = personOfActor(params.actor);
   if (actorUserId) {
     const [user] = await params.db<{ display_name: string; uid: string; mail: string | null }[]>`
       SELECT display_name, uid, mail FROM auth.users WHERE id = ${actorUserId}::uuid

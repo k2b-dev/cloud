@@ -5,6 +5,8 @@ import {
   breakSearchRun,
   emptySearchRun,
   failedSearchApps,
+  retrySearchApp,
+  type SearchRun,
   searchFinished,
   searchingApps,
   streamCloudResourceSearch,
@@ -51,6 +53,51 @@ describe("streamed search run", () => {
     expect(run.blocks.map((block) => block.appId)).toEqual(["mail"]);
     expect(failedSearchApps(run)).toEqual([{ appId: "files", status: "timeout" }]);
     expect(searchFinished(run)).toBeTrue();
+  });
+
+  describe("rows that stand below every other app's", () => {
+    const last = (appId: string, id: string) => ({ ...item(appId, id), priority: 0 });
+    const start = (...providers: string[]) => applySearchLine(emptySearchRun(), { type: "start", query: "plan", apps: [], providers });
+    const answer = (run: SearchRun, provider: string, results: SearchItem[], status: "ok" | "timeout" | "error" = "ok") =>
+      applySearchLine(run, { type: "provider", provider, status, results, ms: 1 });
+    const titles = (run: SearchRun) => run.blocks.flatMap((block) => block.items.map((row) => row.title));
+
+    test("wait for the other apps, while the other rows of their own app stand at once", () => {
+      let run = answer(start("core", "mail", "notes"), "core", [item("core", "chat"), last("core", "setting")]);
+      expect(titles(run)).toEqual(["chat"]);
+      run = answer(run, "mail", [item("mail", "mail")]);
+      expect(titles(run)).toEqual(["chat", "mail"]);
+      run = answer(run, "notes", [item("notes", "note")]);
+      expect(titles(run)).toEqual(["chat", "mail", "note", "setting"]);
+      expect(run.waiting).toEqual([]);
+    });
+
+    test("come at once when their app is the only one, or the last to answer", () => {
+      expect(titles(answer(start("core"), "core", [last("core", "setting")]))).toEqual(["setting"]);
+      const run = answer(start("core", "notes"), "notes", [item("notes", "note")]);
+      expect(titles(answer(run, "core", [last("core", "setting")]))).toEqual(["note", "setting"]);
+    });
+
+    test("are not lost when another app fails, runs out of time or the stream breaks off", () => {
+      const waiting = answer(start("core", "notes"), "core", [last("core", "setting")]);
+      expect(titles(waiting)).toEqual([]);
+      expect(searchingApps(waiting)).toEqual(["notes"]);
+      for (const status of ["timeout", "error"] as const) expect(titles(answer(waiting, "notes", [], status))).toEqual(["setting"]);
+      expect(titles(breakSearchRun(waiting))).toEqual(["setting"]);
+    });
+
+    test("stay where they are when an app that failed is searched again, and its rows follow below", () => {
+      let run = answer(answer(start("core", "notes"), "core", [last("core", "setting")]), "notes", [], "error");
+      run = retrySearchApp(run, "notes");
+      expect(titles(run)).toEqual(["setting"]);
+      expect(titles(answer(run, "notes", [item("notes", "note")]))).toEqual(["setting", "note"]);
+    });
+
+    test("appear once when their app answers again while they wait", () => {
+      let run = answer(start("core", "notes"), "core", [last("core", "setting")]);
+      run = answer(retrySearchApp(run, "core"), "core", [last("core", "setting"), last("core", "second")]);
+      expect(titles(answer(run, "notes", []))).toEqual(["setting", "second"]);
+    });
   });
 
   test("a broken stream keeps what arrived and fails only the apps that never answered", () => {

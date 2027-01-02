@@ -184,8 +184,8 @@ const routes = new Hono<AuthContext>()
   .use("*", auth.requireRole("authenticated"))
   .use("*", auth.requireUser())
   .get("/profile", (c) => {
-    const user = expectUserBackedActor(c);
-    return c.json({ name: user.displayName });
+    const { person } = auth.getCaller(c);
+    return c.json({ name: person?.displayName });
   });
 ```
 

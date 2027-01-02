@@ -1,4 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
+import { isVisible } from "../internal/visible";
 import type { RecordPager } from "./record-pager";
 
 // The keys of a record's pager (RecordPagerControls): loaded once a pager that takes keys stands in a browser, so a
@@ -46,7 +47,7 @@ const isMine = (pager: HTMLElement, target: EventTarget | null) => {
 /** Whether a dialog or a menu stands open over the page, wherever the focus is. */
 const overlayOpen = () =>
   [...document.querySelectorAll("dialog[open], [role='dialog'], [role='alertdialog'], [role='menu']")].some((overlay) =>
-    overlay.checkVisibility(),
+    isVisible(overlay),
   );
 
 /**
@@ -67,7 +68,7 @@ export const pageWithKeys = (nav: HTMLElement, prev: HTMLElement, next: HTMLElem
     const copies = [
       ...(step.closest("[data-slot='head']") ?? step.parentElement!).querySelectorAll<HTMLElement>(`[data-step="${way}"] .k2-btn`),
     ];
-    const reachable = copies.find((copy) => !copy.closest("[inert]") && copy.checkVisibility({ visibilityProperty: true }));
+    const reachable = copies.find((copy) => !copy.closest("[inert]") && isVisible(copy, { visibilityProperty: true }));
     if (!reachable) return;
     event.preventDefault();
     reachable.click();

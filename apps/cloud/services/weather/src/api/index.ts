@@ -1,5 +1,5 @@
-import { GeoProvenanceSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, getLocale, getUserBackedActor, jsonResponse, rateLimit, requiresAuth, respond } from "@k2b/cloud/server";
+import { GeoProvenanceSchema, type User } from "@k2b/cloud/contracts";
+import { type AuthContext, auth, getLocale, jsonResponse, rateLimit, requiresAuth, respond } from "@k2b/cloud/server";
 import { weatherService } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { type Context, Hono, type ValidationTargets } from "hono";
@@ -115,10 +115,10 @@ const localizedV = <Target extends keyof ValidationTargets, T extends ZodType>(
 const localizedMessage = (select: (t: ReturnType<typeof weatherMessages.resolve>["t"]) => string) => (c: Context<AuthContext>) =>
   select(weatherMessages.resolve([getLocale(c)]).t);
 
-const requireUserBackedActor = (c: Context<AuthContext>): Result<NonNullable<ReturnType<typeof getUserBackedActor>>> => {
-  const user = getUserBackedActor(c);
-  if (!user) return fail(err.forbidden(weatherMessages.resolve([getLocale(c)]).t.savedLocationsNeedUser));
-  return ok(user);
+/** Saved places belong to a person: the browser and every program with all rights of that person use the same ones. */
+const requirePerson = (c: Context<AuthContext>): Result<User> => {
+  const { person } = auth.getCaller(c);
+  return person ? ok(person) : fail(err.forbidden(weatherMessages.resolve([getLocale(c)]).t.savedPlacesNeedPerson));
 };
 
 // Locations API (requires auth)
@@ -144,7 +144,7 @@ const locationsApi = new Hono<AuthContext>()
     ),
     async (c) => {
       const { t } = weatherMessages.resolve([getLocale(c)]);
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       const { name, state, lat, lon, provenance } = c.req.valid("json");
 
@@ -177,7 +177,7 @@ const locationsApi = new Hono<AuthContext>()
     ),
     async (c) => {
       const { t } = weatherMessages.resolve([getLocale(c)]);
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       const { id } = c.req.valid("param");
 

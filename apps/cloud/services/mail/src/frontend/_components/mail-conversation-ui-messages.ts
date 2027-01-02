@@ -335,9 +335,15 @@ export const mailConversationUiMessages = i18n.define({
       recipientsRejected: "The receiving server rejected the recipients.",
       authenticationFailed: "Mail could not authenticate with the sending account.",
       unsupportedDelivery: "The message or one of its requested delivery options is not supported by this sending account.",
+      sendingSignInEnded:
+        "The sign-in of the program that ordered this message ended before it was sent. You can send the message now, or sign the program in again.",
+      sendingAccountBlocked:
+        "The service account behind this message may not sign in now. Ask an administrator, or send the message with another account.",
+      sendingAccessRevoked:
+        "The account behind this message may no longer edit this mailbox. Ask somebody who manages the mailbox for access, or send the message with another account.",
       sendingAccessChanged: "The sending account or its permissions changed before delivery.",
       notDelivered: "The message was not delivered.",
-      remainsDraft: "It is still available as a draft so you can check it, edit it, and send it again.",
+      remainsDraft: "The message is still available as a draft so you can check it, edit it, and send it again.",
       deliveryNeedsAttention: "This delivery needs attention before Mail can treat it as complete.",
       reviewRecipients: "Review recipients",
       reviewDeliveryOptions: "Review delivery options",
@@ -757,9 +763,15 @@ export const mailConversationUiMessages = i18n.define({
       recipientsRejected: "Der empfangende Server hat die Empfänger abgelehnt.",
       authenticationFailed: "Mail konnte sich nicht beim sendenden Konto anmelden.",
       unsupportedDelivery: "Das sendende Konto unterstützt die Nachricht oder eine angeforderte Zustelloption nicht.",
+      sendingSignInEnded:
+        "Die Anmeldung des Programms, das diese Nachricht senden sollte, endete vorher. Die Nachricht kann jetzt gesendet oder das Programm neu angemeldet werden.",
+      sendingAccountBlocked:
+        "Das Dienstkonto für diese Nachricht darf sich gerade nicht anmelden. Die Administration kann helfen, oder ein anderes Konto sendet die Nachricht.",
+      sendingAccessRevoked:
+        "Das Konto für diese Nachricht darf dieses Postfach nicht mehr bearbeiten. Wer das Postfach verwaltet, kann den Zugriff geben, oder ein anderes Konto sendet die Nachricht.",
       sendingAccessChanged: "Das sendende Konto oder seine Berechtigungen wurden vor der Zustellung geändert.",
       notDelivered: "Die Nachricht wurde nicht zugestellt.",
-      remainsDraft: "Sie ist weiterhin als Entwurf verfügbar und kann geprüft, bearbeitet und erneut gesendet werden.",
+      remainsDraft: "Die Nachricht ist weiterhin als Entwurf verfügbar und kann geprüft, bearbeitet und erneut gesendet werden.",
       deliveryNeedsAttention: "Diese Zustellung muss geprüft werden, bevor Mail sie als abgeschlossen behandeln kann.",
       reviewRecipients: "Empfänger prüfen",
       reviewDeliveryOptions: "Zustelloptionen prüfen",

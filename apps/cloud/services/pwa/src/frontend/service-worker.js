@@ -6,7 +6,9 @@
 // One currently registered build per app; activation removes URLs absent from the new catalog. All relative SSR
 // imports inherit the build directory. No URL substitution or old-build fallback; safe reload stays with the page.
 // The cache holds at most CACHE_BYTES (16 MiB, over twice the measured ~6 MiB Start/Chat/Spaces JS + shared CSS),
-// evicting oldest writes. Entries are filled on demand, so installing never downloads unused parts or dialogs.
+// evicting oldest writes. Entries are filled on demand, so installing never downloads unused parts or dialogs. The one
+// exception is the icon font: a page loads only the parts whose icons it shows, and a menu that first opens without a
+// network must still draw its icons. A page asks for the rest once it has loaded; parts already kept cost no request.
 // Unversioned fonts remain network-only. Public static files hold no personal data and need no sign-out/unpair
 // cleanup; the existing account-draft cleanup stays unchanged. Offline documents live only in this worker source.
 const CACHE_NAME = "cloud-pwa-static-v1";
@@ -90,6 +92,43 @@ const store = (request, response, asset) => {
   return writes;
 };
 
+const ICON_FONT = /^\/public\/fonts\/tabler-icons-[0-9a-f]{64}\.woff2$/;
+let keeping;
+// One part after the other, so the page's own requests go first; one write for all, because each write checks the store.
+const keepIconFont = async () => {
+  const cache = await caches.open(CACHE_NAME);
+  const kept = new Set((await cache.keys()).map((request) => request.url));
+  const parts = [];
+  let bytes = 0;
+  try {
+    for (const [href, asset] of assets) {
+      if (kept.has(href) || !ICON_FONT.test(asset.url)) continue;
+      const response = await fetch(href, { priority: "low" });
+      const verified = permitted(response) ? await verify(response, asset) : undefined;
+      if (!verified) continue;
+      parts.push([href, verified]);
+      bytes += asset.bytes;
+    }
+  } catch {} // The network ended: keep what arrived. The next page asks again.
+  if (!parts.length) return;
+  writes = writes
+    .then(async () => {
+      await prune(cache, bytes);
+      for (const [href, response] of parts) await cache.put(href, response);
+    })
+    .catch(() => undefined);
+  await writes;
+};
+
+self.addEventListener("message", (event) => {
+  if (event.data !== "keep-icon-font") return;
+  keeping ??= keepIconFont()
+    .catch(() => undefined) // Without storage the app works online only.
+    .finally(() => {
+      keeping = undefined;
+    });
+  event.waitUntil(keeping);
+});
 self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", (event) =>
   event.waitUntil(

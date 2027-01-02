@@ -140,8 +140,14 @@ const measure = (page: Page, buttons: string) =>
         element.closest(".k2-fact-main")?.querySelector<HTMLElement>(".k2-fact-value") ??
         element.closest(".k2-input")!.querySelector("textarea")!;
       const icon = element.querySelector(".ti")!.getBoundingClientRect();
-      // the first line: its line box starts at the text's top
-      const line = text.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(text).lineHeight) / 2;
+      // the first line: its line box starts at the text's top, or, in a link of 44 px, at the first line of its words
+      const link = text.querySelector("a");
+      const words = document.createRange();
+      if (link) words.selectNodeContents(link);
+      const first = link ? words.getClientRects()[0]! : undefined;
+      const line = first
+        ? first.top + first.height / 2
+        : text.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(text).lineHeight) / 2;
       const box = element.getBoundingClientRect();
       const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
       const reaches = (dx: number, dy: number) => element.contains(document.elementFromPoint(x + dx, y + dy));
@@ -172,8 +178,7 @@ for (const [width, touch, control] of widths)
         expect(read, name).toHaveLength(count);
         for (const [index, { off, reaches }] of read.entries()) {
           const at = `${name}, button ${index + 1}`;
-          // a link as a value is a row of 44 px on a touch screen, and its button stands in the middle of it
-          if (name !== "links") expect(Math.abs(off), at).toBeLessThanOrEqual(0.5);
+          expect(Math.abs(off), at).toBeLessThanOrEqual(0.5);
           if (touch) expect(reaches, at).toBe(true);
         }
         expect(taken, name).toEqual([]);

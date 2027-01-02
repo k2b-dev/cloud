@@ -27,11 +27,12 @@ const de: Record<string, SettingCopy> = {
   "ai.openai_api_enabled": {
     label: "OpenAI-kompatible API",
     description:
-      "Personen können persönliche Modellschlüssel erstellen. Schlüssel nutzen nur die Modelle, die ihrem Konto freigegeben sind. Gilt bei jeder Anfrage: Ausschalten stoppt auch bestehende Schlüssel. Modelle ohne Referenzpreis haben kein Nutzungslimit; sie werden nur durch das Anfragelimit und die Grenze für gleichzeitige Anfragen geschützt.",
+      "Externe Programme nutzen KI-Modelle mit dem API-Schlüssel eines Dienstkontos. Das Dienstkonto einer Person nutzt die Modelle und das Nutzungslimit der Person, eines der Organisation die Modelle, die ihm freigegeben sind. Gilt bei jeder Anfrage: Ausschalten stoppt auch bestehende Schlüssel. Modelle ohne Referenzpreis haben kein Nutzungslimit; sie werden nur durch das Anfragelimit und die Grenze für gleichzeitige Anfragen geschützt.",
   },
   "ai.openai_api_max_concurrent_requests": {
-    label: "Gleichzeitige Anfragen pro Konto (OpenAI-API)",
-    description: "Höchstzahl gleichzeitiger Anfragen an die OpenAI-kompatible API pro Konto, über alle Cloud-Instanzen hinweg.",
+    label: "Gleichzeitige Anfragen (OpenAI-API)",
+    description:
+      "Höchstzahl gleichzeitiger Anfragen an die OpenAI-kompatible API über alle Cloud-Instanzen hinweg: für jede Person mit allen ihren Dienstkonten und für jedes Dienstkonto der Organisation.",
   },
   "user.account_requests.enabled": {
     label: "Account-Anfragen erlauben",

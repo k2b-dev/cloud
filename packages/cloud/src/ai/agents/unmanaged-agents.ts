@@ -100,7 +100,7 @@ export const addAgentManager = (
     const [entry] = await tx<{ id: string }[]>`SELECT held.id FROM ai.agent_access link JOIN auth.access held ON held.id = link.access_id
       WHERE link.agent_id = ${agent.id}::uuid AND held.user_id = ${params.userId}::uuid`;
     if (entry) orRefuse(await updateAccess({ id: entry.id, permission: "admin" }, tx));
-    else await addAgentGrant(tx, agent.id, { principal: { type: "user", userId: params.userId }, permission: "admin" });
+    else await addAgentGrant(tx, agent.id, { principal: { type: "user", userId: params.userId }, permission: "admin" }, null);
 
     await audit.record(
       {

@@ -2,12 +2,16 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { APP_BADGES_REFRESH_EVENT } from "@k2b/cloud/browser/app-badges";
+import { APPROVAL_COUNTS_PATH } from "@k2b/cloud/contracts/approval-paths";
+import { measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page, Request } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
-import { pinPageClock } from "./account-pages.test-fixture";
+import { fillTab, person, pinPageClock } from "./account-pages.test-fixture";
+import { searchAccountSettings } from "./account-search";
+import { mockInstallation } from "./account-search.test-fixture";
 
 // The deeds of the account screens on v2, end to end in a browser: the screens render from frozen fixtures
 // and the test answers the API itself, so every request's address and payload is checked. Only presentation changed
@@ -48,7 +52,9 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
+let installation: ReturnType<typeof mockInstallation> = [];
 beforeAll(async () => {
+  installation = mockInstallation(() => ({ freeIpa: false, requests: false, approval: false, mobileApp: false }));
   harness = await buildHarness();
   const styles = [
     resolve(import.meta.dir, "../../styles/app.css"),
@@ -62,6 +68,7 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
+  for (const spy of installation) spy.mockRestore();
   await browser?.close();
 });
 
@@ -69,18 +76,22 @@ type Answer = { status?: number; json: unknown } | "abort";
 type Api = Record<string, Answer[]>;
 type Seen = { method: string; path: string; body: unknown }[];
 
-type View = { lang?: "en" | "de"; width?: number; height?: number };
-const page = (screen: string, lang: string) =>
+/** `late`: the screen is drawn after the page has loaded, when the browser is done with the anchor of the address. */
+type View = { lang?: "en" | "de"; width?: number; height?: number; touch?: boolean; late?: boolean };
+const atOnce = `<script src="/harness.js"></script>`;
+const afterLoad = `<script>addEventListener("load", () => setTimeout(() => document.body.append(Object.assign(document.createElement("script"), { src: "/harness.js" })), 50))</script>`;
+const page = (screen: string, lang: string, script = atOnce) =>
   `<!doctype html><html lang="${lang}" class="light" data-screen="${screen}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>` +
   `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div>${script}</body></html>`;
 
 /** Opens a screen at `address`; `api` answers "METHOD /path" in order, everything else is a 404. */
 const open = async (screen: string, address: string, api: Api, clock?: Date, view: View = {}) => {
   const context: BrowserContext = await browser.newContext({
     viewport: { width: view.width ?? 1280, height: view.height ?? 860 },
     reducedMotion: "reduce",
+    hasTouch: view.touch ?? false,
   });
   // Date starts at a fixed instant, so dates the page computes are the same on every day the test runs.
   if (!clock) await context.addInitScript(pinPageClock, Date.parse(PINNED));
@@ -98,7 +109,10 @@ const open = async (screen: string, address: string, api: Api, clock?: Date, vie
       return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>left</title>" });
     }
     if (request.isNavigationRequest())
-      return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(screen, view.lang ?? "en") });
+      return route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: page(screen, view.lang ?? "en", view.late ? afterLoad : atOnce),
+      });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     const key = `${request.method()} ${url.pathname}`;
     // the requests of the API; pictures such as the logo are not
@@ -123,12 +137,41 @@ const eventually = async (check: () => boolean, timeoutMs = 5_000) => {
   }
 };
 
+/** The same for what the page shows; a failure names it. */
+const holds = async (check: () => Promise<boolean>, timeoutMs = 5_000) => {
+  const deadline = performance.now() + timeoutMs;
+  while (!(await check())) {
+    if (performance.now() > deadline) throw new Error(`The page did not show it in time: ${check}`);
+    await Bun.sleep(25);
+  }
+};
+
 const PINNED = "2026-11-24T10:00:00.000Z";
 const dialog = (tab: Page) => tab.locator('[data-k2-part="Dialog"]');
 /** The visible toast. Its text also stands in the announcer for screen readers, where a page-wide search finds it twice. */
 const toasts = (tab: Page) => tab.getByRole("region", { name: "Notifications" });
 
 describe("account deeds on v2", () => {
+  for (const width of [1440, 390])
+    test(`${width} px: an address with an anchor opens the profile at that section after the browser drew it`, async () => {
+      const { context, tab, errors } = await open("profile", "/me#groups", {}, undefined, { width, height: 700, late: true });
+      try {
+        const heading = tab.getByRole("heading", { name: "Groups" });
+        await heading.waitFor();
+        // near the top of the window, where only the jump brings it, and with nothing over it
+        expect((await heading.boundingBox())!.y).toBeLessThan(250);
+        expect(
+          await heading.evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            return node.contains(document.elementFromPoint(box.left + 5, box.top + box.height / 2));
+          }),
+        ).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
   test("a quiet-time boundary keeps the pause row, open menu and keyboard focus mounted", async () => {
     const { context, tab, errors } = await open("quiet-timer", "/me/notifications", {}, new Date(PINNED));
     let release = async () => {};
@@ -251,6 +294,42 @@ describe("account deeds on v2", () => {
     }
   }, 30_000);
 
+  test("a passkey name and contact details stay when the person says no, and when the tab has no room for them", async () => {
+    const refused = { status: 403, json: { code: "REAUTHENTICATE", message: "Sign in again." } };
+    for (const { screen, api, start, field, typed, save } of [
+      {
+        screen: "security",
+        api: "POST /api/me/passkeys/registration/start",
+        start: "Add passkey",
+        field: "Name",
+        typed: "Laptop",
+        save: "Add passkey",
+      },
+      { screen: "details", api: "PATCH /api/me", start: "Edit", field: "City", typed: "Lindau", save: "Save" },
+    ]) {
+      const { context, tab, errors, navigations } = await open(screen, "/me/security", { [api]: [refused, refused] });
+      try {
+        await fillTab(tab);
+        await tab.getByRole("button", { name: start }).first().click();
+        const input = dialog(tab).getByRole("textbox", { name: field });
+        await input.fill(typed);
+        const ask = tab.getByRole("alertdialog");
+        await dialog(tab).getByRole("button", { name: save }).click();
+        await ask.getByRole("button", { name: "Cancel" }).click();
+        await input.waitFor();
+        expect(await input.inputValue()).toBe(typed);
+        await dialog(tab).getByRole("button", { name: save }).click();
+        await ask.getByRole("button", { name: "Confirm identity" }).click();
+        await dialog(tab).getByText("This browser tab has no room to keep what you entered.", { exact: false }).waitFor();
+        expect(await input.inputValue()).toBe(typed);
+        expect(navigations).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 30_000);
+
   test("changing the password keeps a retry in the address when the other sign-ins stayed", async () => {
     const { context, tab, errors, seen } = await open("security", "/me/security", {
       "POST /api/me/password": [{ status: 500, json: { code: "SIGN_OUT_OTHERS_FAILED" } }],
@@ -279,168 +358,223 @@ describe("account deeds on v2", () => {
     }
   }, 30_000);
 
-  test("a new API key shows its token once with a copy button, and the dialog does not close on a stray press", async () => {
-    const token = "cld_test_4f7c1e0b9a2d4c6e8f00112233445566";
-    const { context, tab, errors, seen } = await open("keys", "/me/security?view=keys", {
-      "POST /api/me/api-keys": [
+  /** Answers the Cloud search as `/api/search` does with Core and one other app; `core` can fail as a stopped app. */
+  const answerSearch = async (tab: Page, core: "ok" | "error" = "ok") => {
+    const searches: URL[] = [];
+    await tab.route(`${origin}/api/search?**`, async (route) => {
+      const url = new URL(route.request().url());
+      searches.push(url);
+      const query = url.searchParams.get("q") ?? "";
+      const tags = [...url.searchParams.getAll("tag"), ...url.searchParams.getAll("scope_tag")];
+      const only = url.searchParams.has("app") || tags.length > 0;
+      const locale = route.request().headers()["x-cloud-locale"] ?? "en";
+      const row = { appIcon: "ti ti-cloud", readable: false };
+      const found = await searchAccountSettings(
         {
-          status: 201,
-          json: {
-            token,
-            credential: {
-              id: "00000000-0000-4000-8000-000000000109",
-              serviceAccountId: "00000000-0000-4000-8000-000000000102",
-              name: "CI",
-              kind: "api_token",
-              status: "active",
-              state: "active",
-              tokenPrefix: "cld_test",
-              scopes: [],
-              expiresAt: null,
-              lastUsedAt: null,
-              createdBy: null,
-              createdAt: "2026-11-24T10:00:00.000Z",
-              revokedAt: null,
-              revokedBy: null,
+          authority: {
+            actor: {
+              kind: "user",
+              user: person,
+              delegation: { kind: "invocation", callingAppId: "core", credentialKind: "session", invocationId: "test" },
             },
+            accessSubject: { type: "user", userId: person.id },
+            credentialKind: "invocation",
+            scopes: [],
           },
+          origin: "http",
+          via: null,
+          locale,
         },
-      ],
+        { query, tags, limit: only ? 31 : 11 },
+      );
+      const settings = found.map(({ links, ...item }) => ({ ...item, ...row, appId: "core", appName: "Cloud", href: links[0]!.href }));
+      const note = { ref: { type: "notebooks.note", id: "n1" }, title: `Note about ${query}`, href: "/app/notebooks/n1", tag: "note" };
+      const profile = { tag: "profile", title: "My account", description: "Find a setting of your account.", aliases: ["profil"] };
+      const providers = query || only ? ["core", ...(only ? [] : ["notebooks"])] : [];
+      const lines = [
+        {
+          type: "start",
+          query,
+          apps: [
+            { id: "core", name: "Cloud", icon: "ti ti-cloud", tags: [profile] },
+            { id: "notebooks", name: "Notes", icon: "ti ti-notebook", tags: [{ tag: "note", title: "Notes", description: "Notes." }] },
+          ],
+          providers,
+        },
+        ...providers.map((provider) =>
+          provider === "core"
+            ? {
+                type: "provider",
+                provider,
+                status: core === "error" ? core : settings.length ? "ok" : "empty",
+                results: core === "error" ? [] : settings,
+                ms: 1,
+              }
+            : { type: "provider", provider, status: "ok", results: [{ ...note, ...row, appId: provider, appName: "Notes" }], ms: 1 },
+        ),
+        { type: "done", status: core === "error" ? "partial" : "complete", count: settings.length },
+      ];
+      return route.fulfill({ contentType: "application/x-ndjson", body: lines.map((line) => `${JSON.stringify(line)}\n`).join("") });
     });
-    try {
-      await tab.getByRole("button", { name: "Create key" }).first().click();
-      await dialog(tab).getByRole("textbox").fill("CI");
-      await dialog(tab).getByRole("button", { name: "Create key" }).click();
-      await dialog(tab).getByText(token).waitFor();
-      const outline = await describeV2Page(tab, "#root");
-      expect(outline).not.toContain("Problems (");
-      const body = seen.find((entry) => entry.path === "/api/me/api-keys")?.body as { name: string; access: string; expiresAt: string };
-      expect([body.name, body.access]).toEqual(["CI", "full"]);
-      // 15 minutes ahead by default, from the page's pinned clock
-      expect(Math.round((Date.parse(body.expiresAt) - Date.parse(PINNED)) / 60_000)).toBe(15);
-      await tab.mouse.click(5, 5);
-      expect(await dialog(tab).getByText(token).isVisible()).toBe(true);
-      await dialog(tab).getByRole("button", { name: "Done" }).click();
-      await dialog(tab).waitFor({ state: "detached" });
-      // the token lived only in the dialog
-      expect(await tab.getByText(token).count()).toBe(0);
-      expect(await tab.getByText("CI", { exact: true }).count()).toBeGreaterThan(0);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 30_000);
+    const dialog = tab.locator('[data-port="global-search"]');
+    return {
+      searches,
+      dialog,
+      input: dialog.getByRole("combobox"),
+      rows: dialog.locator(".gs-list [role=option]"),
+      titles: () => dialog.locator(".gs-list [role=option] .gs-tt").allTextContents(),
+      scope: dialog.locator(".gs-scope"),
+    };
+  };
 
-  test("a short key resumes with its chosen lifetime and name after confirming identity", async () => {
-    const { context, tab, errors, seen, navigations } = await open("keys", "/me/security?view=keys", {
-      "POST /api/me/api-keys": [
-        { status: 403, json: { code: "REAUTHENTICATE" } },
-        { status: 500, json: { code: "INTERNAL" } },
-      ],
-    });
+  test("Find a setting opens the Cloud search with the filter of the account, and a word leads to the setting", async () => {
+    const { context, tab, errors, navigations } = await open("security", "/me/security", {});
     try {
-      await tab.getByRole("button", { name: "Create key" }).first().click();
-      await dialog(tab).getByRole("textbox").fill("Preview");
-      await dialog(tab).locator('[data-k2-part="Select"]').click();
-      await tab.getByRole("option", { name: "1 hour" }).click();
-      await dialog(tab).getByRole("button", { name: "Create key" }).click();
-      await tab.getByRole("alertdialog").getByRole("button", { name: "Confirm identity" }).click();
+      const search = await answerSearch(tab);
+      const button = tab.getByRole("button", { name: "Find a setting" }).first();
+      await button.click();
+      // without a word: every setting, each with its page
+      await search.rows.first().waitFor();
+      expect(await search.scope.textContent()).toContain("My account");
+      expect((await search.titles()).slice(0, 3)).toEqual(["Profile picture", "Name", "Email"]);
+      expect(await search.rows.first().textContent()).toContain("My account · Profile");
+      expect(Object.fromEntries(search.searches[0]!.searchParams)).toEqual({ provider_limit: "10", app: "core", scope_tag: "profile" });
+      // Escape gives the focus back to the button
+      await tab.keyboard.press("Escape");
+      await search.dialog.waitFor({ state: "detached" });
+      await holds(() => button.evaluate((element) => element === document.activeElement));
+      // the keyboard alone: open, type, go
+      await tab.keyboard.press("Enter");
+      await search.rows.first().waitFor();
+      await tab.keyboard.type("quiet");
+      await holds(async () => (await search.titles()).join() === "Quiet hours");
+      await tab.keyboard.press("Enter");
       await eventually(() => navigations.length === 1);
-      const target = new URL(navigations[0]!, origin);
-      const redirect = target.searchParams.get("redirectTo");
-      expect(redirect).toBe("/me/security?view=keys&create=api-key&reauthenticate=1");
-      // The intercepted request precedes the browser's navigation. Return only after the login document has loaded.
-      await tab.waitForURL(target.href);
-      await tab.goto(origin + redirect);
-      await dialog(tab).getByText("1 hour", { exact: true }).waitFor();
-      expect(await dialog(tab).getByRole("textbox").inputValue()).toBe("Preview");
-      expect(new URL(tab.url()).search).toBe("?view=keys");
-      expect(seen).toHaveLength(1);
-      await dialog(tab).getByRole("button", { name: "Create key" }).click();
-      await eventually(() => seen.length === 2);
-      expect(seen[1]?.body).toMatchObject({ name: "Preview", access: "full" });
+      expect(navigations).toEqual(["/me/notifications"]);
+      await tab.waitForURL(`${origin}/me/notifications#quiet-hours`);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 30_000);
 
-  test("account search finds the API keys page and keeps the full destination", async () => {
+  test("the filter goes with Backspace and with its button, and #profile and #profil set it again", async () => {
     const { context, tab, errors } = await open("security", "/me/security", {});
     try {
-      await tab.getByRole("button", { name: "Find a setting" }).first().click();
-      await dialog(tab).getByRole("searchbox").fill("token");
-      const item = dialog(tab).getByRole("link", { name: "API keys" });
-      expect(await item.getAttribute("href")).toBe("/me/security?view=keys");
-      await item.click();
-      await tab.waitForURL((url) => url.searchParams.get("view") === "keys");
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 30_000);
-
-  test("a key until a chosen day works through the end of that day in the person's zone; no day sends nothing", async () => {
-    const { context, tab, errors, seen } = await open("keys", "/me/security?view=keys", {
-      "POST /api/me/api-keys": [{ status: 500, json: { code: "INTERNAL" } }],
-    });
-    try {
-      await tab.getByRole("button", { name: "Create key" }).first().click();
-      await dialog(tab).getByRole("textbox").first().fill("Backup");
-      await dialog(tab).locator('[data-k2-part="Select"]').click();
-      await tab.getByRole("option", { name: "Another day" }).click();
-      const day = dialog(tab).getByRole("textbox", { name: "Expires on" });
-      await day.waitFor();
-      // without a day the key is not created
-      await dialog(tab).getByRole("button", { name: "Create key" }).click();
-      await dialog(tab).getByText("Choose a day in the future.").waitFor();
-      expect(seen.filter((entry) => entry.path === "/api/me/api-keys")).toEqual([]);
-      await day.fill("12/15/2026");
-      await day.press("Enter");
-      await dialog(tab).getByRole("button", { name: "Create key" }).click();
-      await eventually(() => seen.some((entry) => entry.path === "/api/me/api-keys"));
-      const body = seen.find((entry) => entry.path === "/api/me/api-keys")?.body as { expiresAt: string };
-      // 15 December 2026, 23:59:59.999 in Berlin (UTC+1)
-      expect(body.expiresAt).toBe("2026-12-15T22:59:59.999Z");
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 30_000);
-
-  test("a key until a day that is no date is not created, whatever day stood there before", async () => {
-    const { context, tab, errors, seen } = await open("keys", "/me/security?view=keys", {
-      "POST /api/me/api-keys": [{ status: 500, json: { code: "INTERNAL" } }],
-    });
-    try {
-      await tab.getByRole("button", { name: "Create key" }).first().click();
-      await dialog(tab).getByRole("textbox").first().fill("Backup");
-      await dialog(tab).locator('[data-k2-part="Select"]').click();
-      await tab.getByRole("option", { name: "Another day" }).click();
-      const day = dialog(tab).getByRole("textbox", { name: "Expires on" });
-      const create = dialog(tab).getByRole("button", { name: "Create key" });
-      const keys = () => seen.filter((entry) => entry.path === "/api/me/api-keys");
-      for (const before of ["12/15/2026", ""]) {
-        await day.fill(before);
-        await day.press("Tab");
-        await day.fill("11/31/2026");
-        await create.click();
-        await settled(tab);
-        expect(keys()).toEqual([]);
-        await dialog(tab)
-          .getByText(/^Not a date/)
-          .waitFor();
-        expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+      const search = await answerSearch(tab);
+      const button = tab.getByRole("button", { name: "Find a setting" }).first();
+      await button.click();
+      await search.rows.first().waitFor();
+      await tab.keyboard.press("Backspace");
+      await search.scope.waitFor({ state: "detached" });
+      // without the filter the setting stands below what the other apps found, although Core answers first
+      await tab.keyboard.type("passkey");
+      await holds(async () => (await search.titles()).join() === "Note about passkey,Passkeys");
+      expect(await search.dialog.locator("[role=option][aria-selected=true]").textContent()).toContain("Note about passkey");
+      for (const typed of ["#profile ", "#profil "]) {
+        await search.input.fill("");
+        await tab.keyboard.type(typed);
+        await search.scope.waitFor();
+        expect(await search.scope.textContent()).toContain(typed.trim());
+        await holds(async () => (await search.titles()).length > 15);
+        await tab.keyboard.type("ruhe");
+        await holds(async () => (await search.titles()).join() === "Quiet hours");
+        await search.scope.getByRole("button").click();
+        await search.scope.waitFor({ state: "detached" });
       }
-      await day.fill("12/16/2026");
-      await create.click();
-      await eventually(() => keys().length === 1);
-      expect((keys()[0]?.body as { expiresAt: string }).expiresAt).toBe("2026-12-16T22:59:59.999Z");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 30_000);
+
+  test("on the phone the search button of the bar opens the filter, it goes with a touch, and a touch leads to the setting", async () => {
+    const { context, tab, errors, navigations } = await open("phone-search", "/me/security", {}, undefined, {
+      width: 390,
+      height: 844,
+      touch: true,
+    });
+    try {
+      const search = await answerSearch(tab);
+      await tab.locator("header").getByRole("button").tap();
+      await search.rows.first().waitFor();
+      expect(await tab.getByRole("dialog").count()).toBe(1);
+      await search.scope.getByRole("button").tap();
+      await search.scope.waitFor({ state: "detached" });
+      await search.input.fill("#profile quiet");
+      await holds(async () => (await search.titles()).join() === "Quiet hours");
+      // on the phone every result shows itself first and opens with its button
+      await search.rows.first().tap();
+      await search.dialog.getByRole("button", { name: "Open in Cloud" }).tap();
+      await tab.waitForURL(`${origin}/me/notifications#quiet-hours`);
+      expect(navigations).toEqual(["/me/notifications"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("when Core does not answer, the results of the other apps stand as before", async () => {
+    const { context, tab, errors } = await open("security", "/me/security", {});
+    try {
+      const search = await answerSearch(tab, "error");
+      await tab.getByRole("button", { name: "Find a setting" }).first().click();
+      await search.scope.waitFor();
+      await tab.keyboard.press("Backspace");
+      await tab.keyboard.type("passkey");
+      await holds(async () => (await search.titles()).join() === "Note about passkey");
+      await search.dialog.getByText("Cloud is not available right now.").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  const numbered = [
+    { screen: "profile", address: "/me?badges" },
+    { screen: "security", address: "/me/security?badges" },
+    { screen: "service-accounts", address: "/me/service-accounts?badges" },
+    { screen: "quiet", address: "/me/notifications?badges" },
+  ];
+  test("every page gets the number beside Activity from the shell's own read, and nothing moves with it", async () => {
+    const counts = (total: number) => ({ json: { total, apps: total ? { files: total } : {} } });
+    for (const { screen, address } of numbered) {
+      const { context, tab, errors, seen } = await open(
+        screen,
+        address,
+        { [`GET ${APPROVAL_COUNTS_PATH}`]: [counts(9), counts(10), counts(0)] },
+        undefined,
+        { width: 1440, height: 900 },
+      );
+      try {
+        const entry = tab.locator('.k2-ws-side a[href="/me/activity"]');
+        const number = entry.locator(".k2-ni-count");
+        /** Where everything but the number itself stands. */
+        const places = () =>
+          tab
+            .locator('.k2-ws-side a, [data-slot="head"], [data-slot="head"] h1, [data-slot="head"] button, [data-k2-part="Pane"]')
+            .evaluateAll((parts) =>
+              parts.map((part) => {
+                const box = part.getBoundingClientRect();
+                return [box.x, box.y, box.width, box.height].map(Math.round).join();
+              }),
+            );
+        await holds(async () => (await number.textContent()) === "9");
+        const drawn = await places();
+        for (const next of ["10", undefined]) {
+          await tab.evaluate((event) => window.dispatchEvent(new Event(event)), APP_BADGES_REFRESH_EVENT);
+          await holds(async () => (next ? (await number.textContent()) === next : (await number.count()) === 0));
+          await settled(tab);
+          expect(await places()).toEqual(drawn);
+        }
+        // the shell's read is the only one: the page sends none of its own
+        expect(seen.filter((request) => request.path === APPROVAL_COUNTS_PATH)).toHaveLength(3);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
 
   test("a quiet period is changed in its dialog and saved at once, as the whole quiet hours", async () => {
     const saved = {
@@ -549,25 +683,13 @@ test("a last-administrator passkey refusal explains the safeguard and keeps the 
   }
 }, 30_000);
 
-// The three dialogs of "My account" that ask a question with cards. `CLOUD_ACCOUNT_SHOTS=<dir>` also saves pictures.
+// The two dialogs of "My account" that ask a question with cards. `CLOUD_ACCOUNT_SHOTS=<dir>` also saves pictures.
 const shots = process.env.CLOUD_ACCOUNT_SHOTS;
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: resolve(shots, `${name}.png`) });
 };
 const words = {
   en: {
-    create: "Create key",
-    full: "Everything you may do",
-    models: "AI models only",
-    lifetime: "Lifetime",
-    lifetimes: ["15 minutes", "1 hour", "30 days", "90 days", "365 days", "No expiry", "Another day"],
-    until: "Expires on",
-    noDay: "Choose a day in the future.",
-    noDate: /^Not a date/,
-    noName: "Name is required.",
-    longName: "At most 120 characters.",
-    failed: "Failed to create API key.",
-    browser: "Create API keys and passkeys in Cloud in the browser.",
     connect: "Connect a tool",
     other: "Another tool, or with an API key",
     copy: /^Copy: /,
@@ -577,18 +699,6 @@ const words = {
     extended: "Account extended until",
   },
   de: {
-    create: "Schlüssel erstellen",
-    full: "Alles, was du darfst",
-    models: "Nur KI-Modelle",
-    lifetime: "Gültigkeit",
-    lifetimes: ["15 Minuten", "1 Stunde", "30 Tage", "90 Tage", "365 Tage", "Unbegrenzt", "Anderer Tag"],
-    until: "Läuft ab am",
-    noDay: "Wähle einen Tag in der Zukunft.",
-    noDate: /^Kein gültiges Datum/,
-    noName: "Gib einen Namen ein.",
-    longName: "Höchstens 120 Zeichen.",
-    failed: "Der API Key konnte nicht erstellt werden.",
-    browser: "API-Schlüssel und Passkeys legst du in Cloud im Browser an.",
     connect: "Werkzeug verbinden",
     other: "Anderes Werkzeug oder mit API-Schlüssel",
     copy: /^Kopieren: /,
@@ -608,114 +718,8 @@ for (const lang of ["en", "de"] as const)
     const w = words[lang];
     const view = { lang, width, height };
 
-    test(`${at}: every kind and lifetime of a key is sent as chosen, and nothing in its dialog moves`, async () => {
-      const minutes = [15, 60, 30 * 1440, 90 * 1440, 365 * 1440, null];
-      const refused = { status: 500, json: { code: "INTERNAL" } };
-      const { context, tab, errors, seen } = await open(
-        "keys",
-        "/me/security?view=keys",
-        {
-          "POST /api/me/api-keys": [
-            ...Array.from({ length: 13 }, () => refused),
-            { status: 403, json: { code: "BROWSER_SIGN_IN_REQUIRED" } },
-          ],
-        },
-        undefined,
-        view,
-      );
-      try {
-        await tab.getByRole("button", { name: w.create }).first().click();
-        const create = dialog(tab).getByRole("button", { name: w.create });
-        const name = dialog(tab).getByRole("textbox", { name: "Name" });
-        const full = dialog(tab).getByRole("radio", { name: w.full });
-        const models = dialog(tab).getByRole("radio", { name: w.models });
-        const before = await dialogPlaces(dialog(tab));
-        const same = async (step: string) => expect({ step, ...(await dialogPlaces(dialog(tab))) }).toEqual({ step, ...before });
-        // the name waits for its text; on the phone the keyboard would cover the sheet
-        expect(await (width === 390 ? full : name).evaluate((input) => input === document.activeElement)).toBe(true);
-        expect((await measureV2Layout(tab, { root: ".k2-dialog" })).problems).toEqual([]);
-        await shoot(tab, `key-full-${lang}-${width}`);
-        await full.focus();
-        await tab.keyboard.press("ArrowRight");
-        expect(await models.isChecked()).toBe(true);
-        await same("models");
-        await shoot(tab, `key-models-${lang}-${width}`);
-        await name.fill("");
-        await create.click();
-        await dialog(tab).getByText(w.noName).waitFor();
-        await same("no name");
-        await shoot(tab, `key-no-name-${lang}-${width}`);
-        // a name longer than the server takes is said at its field; nothing of it is cut or sent
-        await name.fill("k".repeat(121));
-        await dialog(tab).getByText(w.longName).waitFor();
-        await create.click();
-        expect(await name.inputValue()).toHaveLength(121);
-        expect(seen).toEqual([]);
-        await same("long name");
-        await name.fill("CI");
-        const day = dialog(tab).getByRole("textbox", { name: w.until });
-        for (const [access, card] of [
-          ["full", full],
-          ["models", models],
-        ] as const) {
-          await card.check();
-          for (const [index, lifetime] of w.lifetimes.entries()) {
-            await dialog(tab).getByRole("combobox", { name: w.lifetime }).click();
-            await tab.getByRole("option", { name: lifetime, exact: true }).click();
-            await same(`${access} ${lifetime}`);
-            const custom = index === w.lifetimes.length - 1;
-            expect(await day.count()).toBe(custom ? 1 : 0);
-            if (custom && access === "full") {
-              await create.click();
-              await dialog(tab).getByText(w.noDay).waitFor();
-              await same("no day");
-              await shoot(tab, `key-no-day-${lang}-${width}`);
-              await day.fill(lang === "de" ? "31.11.2026" : "11/31/2026");
-              await create.click();
-              await dialog(tab).getByText(w.noDate).waitFor();
-              await same("no date");
-              await day.fill(lang === "de" ? "15.12.2026" : "12/15/2026");
-            }
-            const sent = seen.length;
-            await create.click();
-            await eventually(() => seen.length === sent + 1);
-            await dialog(tab)
-              .getByRole("status")
-              .getByText(seen.length === 14 ? w.browser : w.failed)
-              .waitFor();
-            await same(`${access} ${lifetime} refused`);
-            const body = seen.at(-1)!.body as { name: string; access: string; expiresAt: string | null };
-            expect(body).toEqual({ name: "CI", access, expiresAt: body.expiresAt });
-            if (custom) expect(body.expiresAt).toBe("2026-12-15T22:59:59.999Z");
-            else if (minutes[index] === null) expect(body.expiresAt).toBeNull();
-            // the page's clock flows from the pinned instant: at most the seconds this test runs
-            else expect(Math.floor((Date.parse(body.expiresAt!) - Date.parse(PINNED)) / 120_000)).toBe(Math.floor(minutes[index]! / 2));
-            expect(await name.inputValue()).toBe("CI");
-          }
-        }
-        await shoot(tab, `key-refused-${lang}-${width}`);
-        // a day that is no date holds up only the choice it belongs to
-        await day.fill(lang === "de" ? "31.11.2026" : "11/31/2026");
-        await dialog(tab).getByRole("combobox", { name: w.lifetime }).click();
-        await tab.getByRole("option", { name: w.lifetimes[0]!, exact: true }).click();
-        await create.click();
-        await eventually(() => seen.length === 15);
-        // a window as low as over an open keyboard: the content scrolls, the buttons stay
-        await tab.setViewportSize({ width, height: 420 });
-        await settled(tab);
-        const foot = (await create.boundingBox())!;
-        expect(foot.y + foot.height).toBeLessThanOrEqual(420);
-        await shoot(tab, `key-low-${lang}-${width}`);
-        await tab.keyboard.press("Escape");
-        await dialog(tab).waitFor({ state: "detached" });
-        expect(errors).toEqual([]);
-      } finally {
-        await context.close();
-      }
-    }, 90_000);
-
     test(`${at}: each tool shows its two commands, copied as shown, and nothing in the dialog moves`, async () => {
-      const { context, tab, errors } = await open("keys", "/me/security?view=keys", {}, undefined, view);
+      const { context, tab, errors } = await open("security", "/me/security", {}, undefined, view);
       try {
         await tab.evaluate(() => {
           const copied: string[] = [];

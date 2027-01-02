@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { lockAccessMutationAuthority, userFromActor } from "@k2b/cloud/server";
+import { lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
@@ -7,11 +7,11 @@ import { app } from "../config";
 import { AuditErasureInputSchema, eraseAuditImages } from "../engine/audit-erasure";
 import { advanceDestructionFence } from "../engine/destruction-fence";
 import { GridsDbError } from "../engine/store";
-import { type BaseCaller, requireBase } from "./access";
+import { type BaseCaller, confirmedByOf, requireBase } from "./access";
 import { checkAuditImageRetention } from "./audit-retention";
 import { checkDestructionClaim, type DestructionClaim } from "./destruction-contracts";
 import { auditDestructionState, resetUnstartedContent } from "./destruction-state";
-import { actorIdOf } from "./people";
+import { actorIdOf, personIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 
 class Refused extends Error {
@@ -57,7 +57,7 @@ export async function eraseConfirmedAuditImages(
         const allowed = await checkDestructionClaim(tx, baseId, claim);
         if (!allowed.ok) return allowed;
       }
-      const state = await auditDestructionState(tx, baseId, { ...parsed.data, generation }, actorIdOf(caller.actor));
+      const state = await auditDestructionState(tx, baseId, { ...parsed.data, generation }, confirmedByOf(caller));
       if (state !== "unknown" && state !== "destroyed")
         return fail({
           code: "DESTRUCTION_INTENT_REQUIRED",
@@ -68,7 +68,7 @@ export async function eraseConfirmedAuditImages(
       if (claim) await advanceDestructionFence(store, claim);
       const now = new Date().toISOString();
       await eraseAuditImages(store, parsed.data, {
-        actor: actorIdOf(caller.actor),
+        actor: confirmedByOf(caller),
         now,
         claim,
         beforeWrite: () => {
@@ -88,7 +88,7 @@ export async function eraseConfirmedAuditImages(
           {
             action: "grids.content_destruction.images",
             outcome: "allowed",
-            actor: { userId: userFromActor(caller.actor)?.id },
+            actor: { userId: personIdOf(caller) },
             target: { type: "grids_v2_base", id: baseId },
             metadata: { jobId: parsed.data.jobId, actor: actorIdOf(caller.actor), images: parsed.data.items.length },
           },

@@ -1,6 +1,7 @@
 import { linkClick } from "@k2b/ssr/nav";
 import { For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { IconButton, IconButtonLink } from "../actions/Button";
+import { MODAL } from "../internal/top-layer";
 import ScrollArea from "./ScrollArea";
 import { installScrollFades } from "./scroll-fade";
 import type { TabBarItem } from "./TabBar";
@@ -80,7 +81,7 @@ export const keyboardInset = (view: Pick<Window, "innerHeight" | "visualViewport
  * above a dialog, covers nothing.
  */
 const persistentToastInset = (body: HTMLElement): number => {
-  if (document.querySelector("dialog:modal")) return 0;
+  if (document.querySelector(`dialog${MODAL}`)) return 0;
   const cards = [...document.querySelectorAll<HTMLElement>("[data-k2b-toast-container] [data-k2b-toast]:not([data-closing])")];
   if (!cards.some((card) => card.dataset.persistent === "true")) return 0;
   const area = body.getBoundingClientRect();
@@ -248,7 +249,7 @@ export function observeMobileShell(root: HTMLElement): () => void {
     root.style.setProperty(KEYBOARD_INSET, `${keyboard}px`);
     root.toggleAttribute(KEYBOARD_ATTRIBUTE, keyboard > 0);
     // A modal dialog takes the bottom edge back for its footer; the toast rules read this, not `html:has(dialog:modal)`.
-    documentRoot.toggleAttribute(MODAL_ATTRIBUTE, document.querySelector("dialog:modal") !== null);
+    documentRoot.toggleAttribute(MODAL_ATTRIBUTE, document.querySelector(`dialog${MODAL}`) !== null);
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(measure);

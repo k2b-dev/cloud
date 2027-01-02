@@ -18,8 +18,7 @@ import { listRegisteredApps, removeOfflineRegisteredApp } from "./registered-app
 
 /** Refuses everyone but an administrator acting as themselves; `write` also needs a sign-in, or the limit of one, that may write. */
 export const denied = (context: CapabilityExecutionContext, write = false) => {
-  const authority = context.authority;
-  const user = authority?.actor.kind === "user" ? authority.actor.user : authority?.actor.delegatedUser;
+  const { authority, user } = context;
   if (!authority || !user?.roles.includes("admin") || authority.accessSubject.type !== "user" || authority.accessSubject.userId !== user.id)
     return fail(err.forbidden("Administrator access required"));
   if (write && !hasCredentialScope(authority, "gateway-ops", "write", "admin")) return fail(err.forbidden("Write scope required"));

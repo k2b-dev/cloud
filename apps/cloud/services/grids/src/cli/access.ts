@@ -5,7 +5,7 @@ import { jsonRequest, readApi } from "./runtime";
 
 /**
  * Who may open a Grids base, through `/api/grids/bases/:id/access`: the API and audit events of the base's access
- * dialog. Read, Write and Manage as there; a base has no public grants.
+ * dialog. Read, Write and Manage as there. A base can also have a public grant; only the API makes one, not these commands.
  */
 
 const accessPath = (baseId: string, accessId?: string) =>

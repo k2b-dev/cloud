@@ -26,8 +26,11 @@ const Params = z.object({ objectId: z.string().min(1).max(CLOUD_RESOURCE_ID_MAX_
 const responses = {
   200: jsonResponse(AccessSchema, "The level at the object itself"),
   401: jsonResponse(ErrorResponseSchema, "Nobody is signed in"),
-  403: jsonResponse(ErrorResponseSchema, "The caller is a program or an agent, or a person who does not manage the object"),
-  404: jsonResponse(ErrorResponseSchema, "The object or the account does not exist, or the caller may not see the object"),
+  403: jsonResponse(
+    ErrorResponseSchema,
+    "The caller is a program or an agent, or a person who does not manage the object. Or the account belongs to another person, has ended or does not exist (ACCOUNT_NOT_AVAILABLE)",
+  ),
+  404: jsonResponse(ErrorResponseSchema, "The object does not exist, or the caller may not see it"),
   409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
 };
 
@@ -80,7 +83,7 @@ export const createObjectServiceAccountAccessRoutes = (type: ObjectServiceAccoun
       PATH,
       describe(
         "Take the access of a service account away",
-        "The account itself stays. Without access there is nothing to change, and the answer is the same. Only for a person who manages the object and acts themselves.",
+        "The account itself stays. This also works for the account of another person that has a level at the object itself. Only for a person who manages the object and acts themselves.",
         { ...responses, 400: jsonResponse(ErrorResponseSchema, "Invalid input, or the account belongs to this object") },
       ),
       v("param", Params),

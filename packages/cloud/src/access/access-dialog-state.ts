@@ -431,6 +431,7 @@ export function createAccessDialogState(
 
   // ── Rows ──────────────────────────────────────────────────────────────
   const kindLine = (row: DraftRow, options?: { grouped: boolean }) => {
+    if (row.entry?.atRest) return access().atRest;
     // A service account of an object always reads as the server describes it, with its level.
     if (row.principal.type === "service_account" && isCodeAccount(row.display.serviceAccountKind)) return accountLine(row);
     if (row.entry && props.entryDetail) {

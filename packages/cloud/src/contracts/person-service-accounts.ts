@@ -8,6 +8,9 @@ import {
   ServiceAccountStatusSchema,
 } from "./shared";
 
+/** Where people look after their own service accounts, on the web. */
+export const PERSON_SERVICE_ACCOUNTS_PAGE = "/me/service-accounts";
+
 /** A service account that a person created by hand, as this person sees it. */
 export const PersonServiceAccountSchema = z.object({
   id: z.uuid(),

@@ -10,7 +10,7 @@ declare module "solid-js" {
 
 /** Only drawing SVGs, never toolbar or legend icons. */
 export const drawingSvg = ".k2b-chart__svg > svg";
-/** What the browser keeps of the server's drawing: a chart, a view's form, an open approval or a map (`blocks/on-demand.tsx`). */
+/** What the browser keeps of the server's drawing: a chart, a view's form, an open approval or a map (`blocks/on-demand.tsx`). A whole view is always kept. */
 const drawn = `${drawingSvg}, form, [data-chat-approval], .ai-map`;
 
 /** A stable 64-bit FNV-1a fingerprint keeps chart data out of the handoff attribute. */
@@ -40,7 +40,8 @@ export function chartHandoff() {
     "cloud-chart-drawing",
     class extends shared.HTMLElement {
       disconnectedCallback() {
-        if (!this.hasAttribute("data-cloud-chart-server") || claimed.has(this) || !this.querySelector(drawn)) return;
+        if (!this.hasAttribute("data-cloud-chart-server") || claimed.has(this)) return;
+        if (!this.hasAttribute("data-cloud-view") && !this.querySelector(drawn)) return;
         removed.add(this);
         queueMicrotask(() => removed.delete(this));
       }

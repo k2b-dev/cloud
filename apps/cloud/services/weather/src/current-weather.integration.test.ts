@@ -66,9 +66,10 @@ suite("the weather tile", () => {
   });
 
   const read = async (user: User, size?: DashboardWidgetSize) => {
+    const signIn = { actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId: user.id } };
     const context: CapabilityExecutionContext = {
-      actor: { kind: "user", user },
-      accessSubject: { type: "user", userId: user.id },
+      ...signIn,
+      authority: { ...signIn, credentialKind: "session", scopes: [] },
       user,
       locale: "de",
       requestId: "current-weather",

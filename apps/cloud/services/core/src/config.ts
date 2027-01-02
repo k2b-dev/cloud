@@ -13,7 +13,7 @@ export const app = defineApp({
     "/api/auth/app-approval/v1/pairings/result",
     "/api/auth/app-approval/v1/device",
   ],
-  // These routes keep their own authentication, including workload and models-only credentials.
+  // These routes keep their own authentication, including workload credentials and the keys for AI models.
   access: appAccess.signedIn({
     publicRoutes: [
       "/code/:codeId/*",

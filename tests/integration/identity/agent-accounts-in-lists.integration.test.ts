@@ -335,8 +335,19 @@ suiteFor(
         }),
       );
     }
-    const shared = await createAccess({ principal: { type: "service_account", serviceAccountId: accounts.gustav }, permission: "read" });
-    expect(shared).toMatchObject({ error: { status: 400, message: expect.stringContaining("share with the person instead") } });
+    // The person of the agent hears that it needs no share. Everybody else gets the answer for an account that does not exist.
+    for (const [userId, code] of [
+      [anna, "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON"],
+      [administrator, "ACCOUNT_NOT_AVAILABLE"],
+    ] as const)
+      expect(
+        await createAccess({
+          principal: { type: "service_account", serviceAccountId: accounts.gustav },
+          permission: "read",
+          resourceAccess: { own: [], inherited: null },
+          requestedBy: { type: "user", userId },
+        }),
+      ).toMatchObject({ ok: false, error: { code, status: 403 } });
     await sql`DELETE FROM auth.groups WHERE id = ${group!.id}::uuid`;
   });
 });

@@ -1,14 +1,15 @@
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
-import type { TransactionSQL } from "bun";
+import type { SQLQuery, TransactionSQL } from "bun";
 import { isCodeAccount, usesOwnerRights } from "../access/service-account-facts";
 import type { ObjectServiceAccountLevel, ServiceAccountObject } from "../contracts/object-service-accounts";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { requestCaller } from "../server/caller";
 import { actorCredentialScopeCeiling } from "../server/credential-scope";
 import { isInPerson } from "../server/in-person";
-import { lockAccessMutationAuthority, manageRefusal } from "../server/services/access";
+import { accountNotAvailable, grantRefusal, lockAccessMutationAuthority } from "../server/services/access";
+import { signInAccountOfAppSql } from "./accounts/group-sql";
 import type { ManagedObject, ObjectServiceAccountCaller, ObjectServiceAccountType } from "./object-service-account-grants";
-import { accountNotFound, levelNotOffered, objectNotFound, objectOf, readAgain } from "./object-service-accounts";
+import { levelNotOffered, objectNotFound, objectOf, readAgain } from "./object-service-accounts";
 import { inAuditedTransaction, orRefuse, refuse } from "./service-account-credentials";
 import { type ServiceAccountFactsRow, type ServiceAccountStatus, serviceAccountFacts, serviceAccountFactsSql } from "./service-accounts";
 
@@ -38,7 +39,6 @@ const needsNoAccess = () =>
     "SERVICE_ACCOUNT_USES_OWNER_RIGHTS",
     "This service account has all rights of the person it belongs to, so it needs no access of its own.",
   );
-const hasEnded = () => accountRefused("SERVICE_ACCOUNT_ENDED", "This service account has ended, so it cannot get access.");
 const objectHasEnded = () =>
   accountRefused("SERVICE_ACCOUNT_OBJECT_ENDED", "The object of this service account no longer exists, so the account cannot get access.");
 const isWaiting = () =>
@@ -76,17 +76,30 @@ const lockManaged = async (
   return locked.data.managed ? ok(locked.data.managed) : fail(mustManage());
 };
 
-type AccountRow = ServiceAccountFactsRow & { id: string; name: string; handle: string | null; status: ServiceAccountStatus };
+type AccountRow = ServiceAccountFactsRow & {
+  id: string;
+  name: string;
+  handle: string | null;
+  status: ServiceAccountStatus;
+  signs_app_in: boolean;
+};
 
-/** Null for an account that has ended. The id is the one that Cloud stores: a request can write it in capitals. */
-const findAccount = async (tx: TransactionSQL, id: string, lock = false): Promise<Result<AccountRow | null>> => {
+/** The accounts that a caller hears anything about: all except those of other people. */
+const knownTo = (tx: TransactionSQL, { authority }: ObjectServiceAccountCaller) =>
+  tx`(sa.owned_by_user_id IS NULL OR sa.owned_by_user_id = ${requestCaller(authority).person?.id ?? null}::uuid)`;
+
+/**
+ * The account if it exists and is `among`. Ask for it before the application: an account of another person, one that has
+ * ended and an unknown id then get the same answer, however the application keeps its grants. The id of the answer is the
+ * one that Cloud stores, because a request can write it in capitals.
+ */
+const findAccount = async (tx: TransactionSQL, id: string, among: SQLQuery, lock = false): Promise<AccountRow | undefined> => {
   // It never waits here: a person or an account that is being deleted holds the row and then waits for the directory,
-  // which this change holds.
-  const [account] = await tx<AccountRow[]>`SELECT sa.id, sa.name, sa.handle, sa.status, ${serviceAccountFactsSql()}
-    FROM auth.service_accounts sa WHERE sa.id = ${id}::uuid ${lock ? tx`FOR SHARE NOWAIT` : tx``}`;
-  if (account) return ok(account);
-  const [ended] = await tx`SELECT 1 FROM auth.deleted_service_accounts WHERE id = ${id}::uuid`;
-  return ended ? ok(null) : fail(accountNotFound());
+  // which this change holds. Only a row that is `among` gets the lock, so a held one of another person does not show.
+  const [account] = await tx<AccountRow[]>`SELECT sa.id, sa.name, sa.handle, sa.status, ${serviceAccountFactsSql()},
+      ${signInAccountOfAppSql(tx`sa`)} AS signs_app_in
+    FROM auth.service_accounts sa WHERE sa.id = ${id}::uuid AND ${among} ${lock ? tx`FOR SHARE NOWAIT` : tx``}`;
+  return account;
 };
 
 const isOfObject = (account: AccountRow, { ref }: ServiceAccountObject) =>
@@ -102,7 +115,10 @@ const labelOf = (account: AccountRow) => {
   return facts.owner.kind === "person" ? null : account.name;
 };
 
-/** Why this account cannot get this level at the object, or null. It may tell the kind of the account and nothing else about it. */
+/**
+ * Why this account cannot get this level at the object, or null. It may tell the kind of the account and nothing else about
+ * it. Ask only about an account that the caller may hear about.
+ */
 const refusalFor = async (
   tx: TransactionSQL,
   account: AccountRow,
@@ -116,9 +132,8 @@ const refusalFor = async (
     if (ended) return objectHasEnded();
     return account.status === "waiting" ? isWaiting() : isDisabled();
   }
-  if (level !== "admin") return null;
-  if (account.managed_by_app !== null) return cannotManage(type.levels);
-  const refused = manageRefusal({ ...account, managed: false, own_of_person: account.owned_by_user_id !== null }, object.ref);
+  if (level === "admin" && account.managed_by_app !== null && !account.signs_app_in) return cannotManage(type.levels);
+  const refused = grantRefusal({ ...account, managed: false, own_of_person: account.owned_by_user_id !== null }, level, object.ref);
   return refused && !refused.ok ? refused.error : null;
 };
 
@@ -130,9 +145,8 @@ const read = (type: ObjectServiceAccountType, objectId: string, accountId: strin
   return readAgain(async (tx): Promise<Result<ObjectServiceAccountAccess>> => {
     const managed = await lockManaged(tx, type, object, caller);
     if (!managed.ok) return managed;
-    const account = await findAccount(tx, accountId);
-    if (!account.ok) return account;
-    return ok({ level: account.data && (await levelAt(tx, type, object, account.data.id)) });
+    const account = await findAccount(tx, accountId, knownTo(tx, caller));
+    return account ? ok({ level: await levelAt(tx, type, object, account.id) }) : accountNotAvailable();
   });
 };
 
@@ -168,8 +182,11 @@ const change = async (
       if (!(await lockAccessMutationAuthority({ subject: caller.authority.accessSubject }, tx)))
         return refuse(err.forbidden("This account cannot change access."));
       const managed = orRefuse(await lockManaged(tx, type, object, caller));
-      const account = orRefuse(await findAccount(tx, accountId, true));
-      if (!account) return level === null ? { data: { level: null }, unchanged: true } : refuse(hasEnded());
+      let account = await findAccount(tx, accountId, knownTo(tx, caller), true);
+      // Whoever manages the object sees every account with a level there and can take it away.
+      if (!account && level === null && (await levelAt(tx, type, object, accountId.toLowerCase())))
+        account = await findAccount(tx, accountId, tx`TRUE`, true);
+      if (!account) return orRefuse(accountNotAvailable());
       if (isOfObject(account, object)) return refuse(belongsHere());
       const refusal = level === null ? null : await refusalFor(tx, account, type, object, level);
       if (refusal) return refuse(refusal);

@@ -749,7 +749,9 @@ test("a file a route answers with is always a sandboxed download, whoever asks f
   });
   for (const headers of [{}, { Accept: "text/html" }, { "X-Code-Page": "raw" }] as Record<string, string>[]) {
     const response = await file.router.request(`/code/${codeId}/`, { headers });
-    expect(response.headers.get("Content-Disposition")).toBe(`attachment; filename*=UTF-8''${encodeURIComponent("Bestellungen März.csv")}`);
+    expect(response.headers.get("Content-Disposition")).toBe(
+      `attachment; filename="Bestellungen M_rz.csv"; filename*=UTF-8''Bestellungen%20M%C3%A4rz.csv`,
+    );
     expect(response.headers.get("Content-Security-Policy")).toBe("sandbox; default-src 'none'");
     expect(await response.text()).toBe("<script>alert(1)</script>");
   }
