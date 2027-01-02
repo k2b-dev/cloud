@@ -28,9 +28,9 @@ type RedJob = { id: number; name: string; conclusion: string | null; log?: strin
 
 /**
  * Runs the report script with a `gh` that records what it was asked to change, and a `curl` that prints the log of a job
- * only to the token of the run. The `issue list` of `gh` `issue list` answers like GitHub:
- * the workflow token's issues only by their author, nothing for `--app github-actions` (#6813), and an error for any
- * other lookup, or for every lookup when `open` is "error". It does not list the jobs when `redJobs` is "error".
+ * only to the token of the run. The `issue list` of `gh` answers like GitHub: the workflow token's issues only by their
+ * author, nothing for `--app github-actions` (#6813), and an error for any other lookup, or for every lookup when `open`
+ * is "error". It does not list the jobs when `redJobs` is "error".
  */
 const report = async (
   results: Record<string, string>,

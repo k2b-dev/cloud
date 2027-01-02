@@ -29,8 +29,8 @@ name: CI
 # the merge queue runs the full set of unit and integration tests on the exact
 # merge result (scripts/affected-workspaces.ts). WebKit runs in full every night
 # (nightly.yml) and in the queue of a line, not in the queue of main. The jobs
-# grids, mail-bm25, and runner-attacks keep a path filter in the queue. The label `full-tests` makes the
-# next push of a pull request run everything. Setting it starts no run of its
+# grids, mail-bm25, and runner-attacks keep a path filter in the queue. The label
+# `full-tests` makes the next push of a pull request run everything. Setting it starts no run of its
 # own: that run would cancel one that may already do everything, and every other
 # label would start one too, whose skipped `gate` counts as passed on GitHub. A
 # push to main starts no run here: main.yml starts straight from the push.
