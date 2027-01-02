@@ -203,7 +203,12 @@ describe("the trash of a notebook", () => {
             expect(text).toContain("Gelöscht von Ada Renz, 20. Nov. 2026, 10:30");
             expect(text).toContain("endgültig weg am 20. Dez. 2026");
             expect(text).toContain("2 Unternotizen");
-            expect(await row.locator(".k2-row-l2").evaluate((line) => line.scrollWidth <= line.clientWidth)).toBe(true);
+            // both facts stand whole in the row, also where the phone gives them a line each
+            const cut = await row.locator(".k2-row-l2").evaluate((line) => {
+              const end = line.getBoundingClientRect().right + 1;
+              return [...line.querySelectorAll(".k2-text")].filter((fact) => fact.getBoundingClientRect().right > end).length;
+            });
+            expect(cut).toBe(0);
             // a deletion nobody is named for, of a note without a title
             expect(await list(tab).getByRole("listitem").filter({ hasText: "Ohne Titel" }).innerText()).toContain("Gelöscht 2. Nov. 2026");
           }

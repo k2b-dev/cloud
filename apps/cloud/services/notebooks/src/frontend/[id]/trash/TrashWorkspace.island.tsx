@@ -9,10 +9,12 @@ import {
   confirm,
   Empty,
   Illustration,
+  Inline,
   Notice,
   Pane,
   Row,
   StatusRow,
+  Text,
   useToast,
   VirtualList,
   VisuallyHidden,
@@ -143,8 +145,8 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
   });
   const busy = () => restore.loading() || remove.loading() || remove.status() === "pending";
 
-  const facts = (entry: TrashEntry) =>
-    `${t().deleted({ name: entry.deletedBy, when: when(entry.deletedAt) })} · ${t().gone({ when: day(entry.expiresAt) })}`;
+  const deleted = (entry: TrashEntry) => t().deleted({ name: entry.deletedBy, when: when(entry.deletedAt) });
+  const gone = (entry: TrashEntry) => t().gone({ when: day(entry.expiresAt) });
   const symbol = (entry: TrashEntry) => {
     const icon = parseNoteIcon(entry.icon);
     return icon?.kind === "sign" ? icon.name : "file-text";
@@ -190,8 +192,11 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
                     icon={symbol(entry())}
                     lines={[
                       [noteEmoji(entry().icon), titleOf(entry())].filter(Boolean).join(" "),
-                      // On a phone the day it is gone for good stands on a second line instead of being cut.
-                      <span class="whitespace-normal">{facts(entry())}</span>,
+                      // On a phone the day it is gone for good takes a line of its own instead of being cut.
+                      <Inline flow="facts">
+                        <Text>{deleted(entry())}</Text>
+                        <Text>{gone(entry())}</Text>
+                      </Inline>,
                     ]}
                     meta={entry().subnotes > 0 ? t().subnotes({ count: entry().subnotes }) : undefined}
                     href={noteHref(entry().id)}
@@ -241,7 +246,7 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
                 }
               >
                 {[
-                  `${facts(view.note.entry)}.`,
+                  `${deleted(view.note.entry)} · ${gone(view.note.entry)}.`,
                   view.note.entry.id !== view.note.id && t().withParent({ title: titleOf(view.note.entry) }),
                   !mayChange() && t().adminOnly,
                 ]
