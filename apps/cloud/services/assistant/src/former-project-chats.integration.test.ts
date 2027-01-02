@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import * as ai from "@k2b/cloud/ai";
 import * as live from "@k2b/cloud/ai/live";
+import * as aiServer from "@k2b/cloud/ai/server";
 import * as capabilityServer from "@k2b/cloud/capabilities/server";
 import type { CloudRuntime } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
@@ -134,6 +135,8 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
         managedShortcuts: [],
       }),
       spyOn(live.aiLive, "cursor").mockResolvedValue("s6t.cloud-live-core.0"),
+      // No Core runs here to answer for the recordings of a chat.
+      spyOn(aiServer, "readRecordings").mockResolvedValue([]),
     );
   }, 120_000);
   afterAll(async () => {

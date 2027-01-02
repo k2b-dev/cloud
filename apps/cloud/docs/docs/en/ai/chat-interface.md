@@ -5,7 +5,7 @@ section: AI
 order: 1070
 description: Present conversation state, tools, approvals, and failures with the shared chat controller and components.
 tags: [ai, ui, solidjs]
-updated: 2026-12-29
+updated: 2027-01-01
 ---
 
 # Chat interface
@@ -202,7 +202,7 @@ For microphone input shared across applications, use the browser
 events; the host owns insertion and draft persistence. Its server availability
 helper lets SSR decide whether to render a microphone.
 
-Lists, Sources, files, and dictations refresh through
+Lists, Sources, files, and the person's own recordings refresh through
 [AI live updates](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates)
 on `/api/ai/live`, not through the conversation stream.
 

@@ -108,8 +108,11 @@ const app = new Hono<AuthContext>()
     const snapshot = await loadAssistantChatContextSnapshot(
       { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
       c.req.param("conversationId")!,
-      { timeZone: getTimeZone(c), locale: getLocale(c) },
+      { timeZone: getTimeZone(c), locale: getLocale(c), caller: openQuestionsCaller(c) },
     );
+    // The page keeps what it shows and asks again, instead of a list without the recordings.
+    if (snapshot && !snapshot.recordings)
+      return respond(c, fail(err.unavailable("The recordings of this chat could not be loaded. Try again.")));
     return snapshot ? respond(c, ok(snapshot)) : respond(c, fail(err.notFound("Conversation")));
   })
   .get("/workspace/conversations/:conversationId/tabs", async (c) => {

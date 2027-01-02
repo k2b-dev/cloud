@@ -8,7 +8,7 @@ import { useRegisteredTestApp } from "../services/identity/application.test-fixt
 import { createTestSession } from "../services/session/session.test-fixture";
 import * as platformSettings from "../services/settings";
 import { processAiDictation } from "./dictation-runtime";
-import { aiDictations } from "./dictations";
+import { record } from "./dictations.test-fixture";
 import { AiTurnExecutor } from "./executor";
 import { drainQueuedMessages } from "./message-queue";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
@@ -335,20 +335,11 @@ suiteFor(
       expectClean(PROJECT_MODEL, "In Halle 4.", "Stand noch einmal messen");
     },
     "a dictation": async (chat) => {
-      const bytes = new Uint8Array(44);
-      bytes.set(new TextEncoder().encode("RIFF"));
-      bytes.set(new TextEncoder().encode("WAVE"), 8);
-      const input = { conversationId: chat.id, userId: people.owner.id, operationId: crypto.randomUUID() };
-      const dictation = await aiDictations.start({
-        ...input,
-        bytes,
-        resolveModel: async () => ({
-          profile: { ...profile(), capabilities: ["transcription"] },
-          provider: { name: "test", model: "test", transcribe: async () => ({ text: "unused" }) },
-        }),
-      });
-      const [row] = await sql<{ id: string }[]>`SELECT id FROM ai.dictations WHERE short_id=${dictation.id}`;
-      await processAiDictation(row!.id, new AbortController().signal, async () => ({ text: "Und wie breit ist er?", modelId: MODEL }));
+      const dictation = await record(chat.id, people.owner.id, { modelId: MODEL });
+      await processAiDictation(dictation.rowId, new AbortController().signal, async () => ({
+        text: "Und wie breit ist er?",
+        modelId: MODEL,
+      }));
       const current = await accepted(await owner("GET", `/conversations/${chat.shortId}/draft`));
       const applied = await accepted(
         await owner("POST", `/conversations/${chat.shortId}/dictations/${dictation.id}/apply`, {

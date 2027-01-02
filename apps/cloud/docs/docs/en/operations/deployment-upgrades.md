@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Coordinate deployment upgrades
@@ -556,6 +556,9 @@ Stop it and start the new Core again. The older Core creates the index
 `uniq_service_accounts_user_delegated` again if every person has at most one personal API
 key. Creating a second one then fails with a database error until the new Core has
 started, because only its start removes the index.
+
+The older Core also makes the texts of waiting recordings. The database keeps the sound of every
+recording from the new release, so people find it again when the new Core runs.
 
 ### Go back
 

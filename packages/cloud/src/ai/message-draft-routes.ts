@@ -10,6 +10,7 @@ import { AiDraftFilesMissing } from "./message-draft-files";
 import { messageDraftMessages } from "./message-draft-messages";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import { AiQueuedMessageTooLarge, takeBackQueuedMessage } from "./message-queue";
+import { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";
 import { wakeAiMessageQueue } from "./runtime";
 import { AI_SHORT_ID_PATTERN } from "./short-id";
 
@@ -42,6 +43,10 @@ export const messageDraftRefusal = (c: Context<AuthContext>, error: unknown) => 
  */
 export const formerMessageClient = (c: Context<AuthContext>) =>
   isInPerson(auth.getAuthority(c)) ? null : refuse(c, 409, "client_outdated", messageDraftMessages(getLocale(c)).programOutdated);
+
+/** False for a page that is open since before every person had a draft of their own: it still follows the chat for news. */
+export const readsDraftSeparately = (c: Context<AuthContext>) =>
+  c.req.header("x-cloud-ai-draft") === AI_SEPARATE_DRAFT_HEADERS["x-cloud-ai-draft"];
 
 /** The internal ID of a chat. It tells nothing: every caller asks for the right to the chat before it answers. */
 export const chatId = async (shortId: string): Promise<string> => {
