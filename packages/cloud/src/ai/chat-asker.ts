@@ -59,6 +59,14 @@ export const identityOfAsker = (asker: AiChatAsker): { userId: string; accountId
   return subject.type === "user" ? { userId: subject.userId, accountId: null } : { userId: null, accountId: subject.serviceAccountId };
 };
 
+/**
+ * The person for whom a turn or a waiting message runs, as an SQL value from its stored `runConfig`, or `NULL`. It is the
+ * person of `accessSubject ?? aiChatAccessSubject(actor)`. In the chat of a team it is the one who wrote.
+ */
+export const personOfRunSql = (runConfig: SQLQuery): SQLQuery =>
+  sql`(CASE WHEN ${runConfig} ? 'accessSubject' THEN ${runConfig}#>>'{accessSubject,userId}'
+    ELSE COALESCE(${runConfig}#>>'{actor,user,id}', ${runConfig}#>>'{actor,delegatedUser,id}') END)::uuid`;
+
 /** Runs a query that locks and asks who may use the chat, and then asks it again without the lock. See `chatsOfAskerSql()`. */
 export const askUnderLock = async <Row>(find: (lock: boolean) => Promise<Row[]>): Promise<Row | undefined> =>
   (await find(true)).length > 0 ? (await find(false))[0] : undefined;

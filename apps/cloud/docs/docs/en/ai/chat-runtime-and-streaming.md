@@ -108,6 +108,8 @@ one person, also in a shared chat:
 - **The notice that an answer is ready** goes to the person who wrote the message, and only as long as
   they may open the chat. If they may not, nobody gets it. In the chat of a personal agent and in a
   private chat it goes to the person of the chat, whoever wrote.
+- **The rating of an answer** is given, changed, and removed only by the person who wrote the message.
+  In the chat of a personal agent and in a private chat it is the person of the chat.
 - **Limits and costs** count for the person who wrote the message.
 - **What an agent learns** never comes from a chat that several people read, and never goes into one.
 
@@ -736,7 +738,7 @@ limit before creating anything.
 | `/conversations/:id/draft` | Optimistically save text, files, and Cloud resources |
 | `/conversations/:id/draft/files` | Upload, list, read, and delete the files of the person's own draft |
 | `/conversations/:id/messages/search` | Search visible text inside one owned conversation |
-| `/conversations/:id/messages/:messageId/feedback` | Set or remove private owner feedback for one Assistant message |
+| `/conversations/:id/messages/:messageId/feedback` | Rate one answer of Assistant, or remove the rating. Only the person for whom the answer ran may do this, also in the chat of a team. Everybody else who may use the chat gets `403`. |
 | `/conversations/:id/resources` | List or filter structured Cloud refs observed in one conversation |
 | `/resources` | List or filter structured Cloud refs across the user's active conversations |
 | `/resources/recent` | Up to 8 recently sent Cloud refs of the user, each re-read with its app's reader for this user before any title is returned |

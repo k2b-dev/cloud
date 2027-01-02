@@ -58,7 +58,6 @@ export {
   assistantAiSettingsState,
   listAssistantAiModels,
   peopleAiModels,
-  personOfRunSql,
   selectAssistantAiModel,
 } from "./assistant-models";
 export { type AiAttachmentRef, aiAttachmentMarker, formatAiFileSize, parseAiAttachmentMarkers } from "./attachments";
@@ -67,7 +66,7 @@ export { CODE_RUNTIME_TOOL_NAMES, CodeResourceId, CodeRuntimeInput, parseCodeToo
 export { aiCapabilityId, aiCapabilityToolName } from "./capabilities";
 /** Trusted runtime host: refresh the current conversation owner before calling a permission-aware service. */
 export { resolveAiCapabilityActor } from "./capability-execution";
-export { chatsOfAskerSql } from "./chat-asker";
+export { chatsOfAskerSql, personOfRunSql } from "./chat-asker";
 export { type AiChatOrigin, AiChatOriginSchema, type AiChatTurnTrigger } from "./chat-origin";
 export { getAiChatQuotas } from "./chat-quotas";
 export {

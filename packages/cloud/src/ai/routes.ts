@@ -47,7 +47,7 @@ import { buildAiCapabilityCatalog, buildAiCapabilityHistoryCatalog } from "./cap
 import { checkAiCapability, resolveAiCapabilityActor } from "./capability-execution";
 import { userVisibleTextFromMessage } from "./chat/message-utils";
 import { aiChatMessages } from "./chat/messages";
-import { AiChatGone, changeChatToUse } from "./chat-asker";
+import { AiChatGone, changeChatToUse, identityOfAsker } from "./chat-asker";
 import { getAiChatQuotas } from "./chat-quotas";
 import { chatRefusalMessages } from "./chat-refusal-messages";
 import { createAiChoiceRoutes } from "./choice-routes";
@@ -171,7 +171,7 @@ import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
 import { aiToolPromptHints } from "./tools";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
-import type { AiChatAsker, AiConversation, AiConversationDraft, AiDraftContentPart, AiTurn } from "./types";
+import type { AiChatAsker, AiConversation, AiConversationDraft, AiDraftContentPart, AiMessageFeedback, AiTurn } from "./types";
 import { isAiViewFile } from "./view-block";
 import { nameViewReferences } from "./view-names";
 import { aiWakeupRoutes } from "./wakeup-routes";
@@ -462,6 +462,20 @@ export const aiRoutes = (() => {
       case "no_threads":
         return respond(c, fail(err.conflict(t.privateChatCopy)));
     }
+  };
+
+  const rateAnswer = async (c: Context<AuthContext>, feedback: Omit<AiMessageFeedback, "updatedAt"> | null) => {
+    const ctx = await resolveContext(c);
+    if (ctx instanceof Response) return ctx;
+    const conversation = await loadUsableConversation(c, ctx);
+    if (conversation instanceof Response) return conversation;
+    const messageShortId = c.req.param("messageId") ?? "";
+    const { userId } = identityOfAsker(ctx.authority);
+    const rated = await aiConversations.setMessageFeedback({ conversationId: conversation.id, messageShortId, userId, feedback });
+    if (rated.ok) return { feedback: rated.feedback };
+    return rated.reason === "forbidden"
+      ? respond(c, fail(err.forbidden(chatRefusalMessages(getLocale(c)).foreignAnswer)))
+      : respond(c, fail(err.notFound("Assistant message")));
   };
 
   const loadTurn = (conversation: AiConversation, shortId: string | undefined): Promise<AiTurn | null> =>
@@ -984,37 +998,13 @@ export const aiRoutes = (() => {
           : notFound(c);
       })
       .put("/conversations/:conversationId/messages/:messageId/feedback", v("json", AiMessageFeedbackInputSchema), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const conversation = await loadUsableConversation(c, ctx);
-        if (conversation instanceof Response) return conversation;
-        const messageId = c.req.param("messageId") ?? "";
-        if (!messageId) return respond(c, fail(err.badInput("Invalid message id.")));
-        const input = c.req.valid("json");
-        const feedback = await aiConversations.setMessageFeedback({
-          conversationId: conversation.id,
-          messageShortId: messageId,
-          feedback: {
-            rating: input.rating,
-            reasons: input.reasons,
-            comment: input.comment ?? null,
-          },
-        });
-        return feedback ? respond(c, ok({ feedback })) : respond(c, fail(err.notFound("Assistant message")));
+        const { rating, reasons, comment = null } = c.req.valid("json");
+        const rated = await rateAnswer(c, { rating, reasons, comment });
+        return rated instanceof Response ? rated : respond(c, ok(rated));
       })
       .delete("/conversations/:conversationId/messages/:messageId/feedback", async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const conversation = await loadUsableConversation(c, ctx);
-        if (conversation instanceof Response) return conversation;
-        const messageId = c.req.param("messageId") ?? "";
-        if (!messageId) return respond(c, fail(err.badInput("Invalid message id.")));
-        return (await aiConversations.clearMessageFeedback({
-          conversationId: conversation.id,
-          messageShortId: messageId,
-        }))
-          ? respond(c, ok({ deleted: true }))
-          : respond(c, fail(err.notFound("Assistant message")));
+        const rated = await rateAnswer(c, null);
+        return rated instanceof Response ? rated : respond(c, ok({ deleted: true }));
       })
       .get("/conversations/:conversationId/resources", v("query", ConversationResourcesQuerySchema), async (c) => {
         const ctx = await resolveContext(c);

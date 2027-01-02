@@ -302,6 +302,44 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
     }
   });
 
+  test("an answer is rated only by the person for whom it ran", async () => {
+    const answerIn = async (chatId: string, loopId: string) => {
+      const shortId = createAiShortId();
+      await sql`INSERT INTO ai.messages (short_id, conversation_id, seq, kind, role, message, loop_id)
+        VALUES (${shortId}, ${chatId}::uuid, (SELECT COALESCE(max(seq), 0) + 1 FROM ai.messages WHERE conversation_id = ${chatId}::uuid),
+          'message', 'assistant', '{"role":"assistant","content":[{"type":"text","text":"Example"}]}'::jsonb, ${loopId})`;
+      const rate = async (userId: string | null, comment: string | null) => {
+        const feedback = comment === null ? null : { rating: "down" as const, reasons: [], comment };
+        const rated = await aiConversations.setMessageFeedback({ conversationId: chatId, messageShortId: shortId, userId, feedback });
+        return rated.ok ? (rated.feedback?.comment ?? null) : rated.reason;
+      };
+      const stored = async () => (await sql`SELECT feedback_comment FROM ai.messages WHERE short_id = ${shortId}`.values())[0]![0];
+      return { rate, stored };
+    };
+    const turnId = await addTurn(chats.team, { actor: { kind: "user", user: { id: member } } });
+    // A copy of the chat has the answers, but not the turns.
+    const copy = await addChat({ agentId: (await sql`SELECT agent_id FROM ai.conversations WHERE id = ${chats.team}::uuid`)[0]!.agent_id });
+    for (const chatId of [chats.team, copy]) {
+      const answer = await answerIn(chatId, turnId);
+      expect(await answer.rate(member, "Wrong date")).toBe("Wrong date");
+      // Not even by somebody who manages the agent, and neither changed nor taken back.
+      for (const other of [owner, stranger, null])
+        for (const comment of ["Something else", null]) expect(await answer.rate(other, comment)).toBe("forbidden");
+      expect(await answer.stored()).toBe("Wrong date");
+      expect(await answer.rate(member, null)).toBeNull();
+      expect(await answer.stored()).toBeNull();
+    }
+    // A chat with one person is theirs, also an answer whose turn names nobody or is gone.
+    for (const loopId of [await addTurn(chats.own), crypto.randomUUID(), "loop-1"]) {
+      const answer = await answerIn(chats.own, loopId);
+      expect([await answer.rate(stranger, "No"), await answer.rate(owner, "Good")]).toEqual(["forbidden", "Good"]);
+    }
+    const unknown = { conversationId: chats.own, messageShortId: createAiShortId(), userId: owner, feedback: null };
+    expect(await aiConversations.setMessageFeedback(unknown)).toEqual({ ok: false, reason: "not_found" });
+    for (const chatId of [chats.own, chats.team]) await sql`DELETE FROM ai.messages WHERE conversation_id = ${chatId}::uuid`;
+    await sql`DELETE FROM ai.conversations WHERE id = ${copy}::uuid`;
+  });
+
   test("the origin of a message links a chat only for whoever may read it", async () => {
     const load = async (userId: string | null, chatId = chats.own) => {
       const [chat] = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.conversations WHERE id = ${chatId}::uuid`;

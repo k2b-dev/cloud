@@ -259,6 +259,8 @@ application says who asks, and no longer who owns the chat.
 | `aiConversations.createConversation` and `createPlaceConversation` for a service account | Nothing. A service account has no chats, and both throw an `AiConversationCreationError`. |
 | `createCompactionTurn`, `submitAiCompaction`, and `sendQueuedAiChatMessageNow` without somebody who asks | Pass `asker`. They throw `AiChatGone` when this person may not use the chat any more. |
 | `aiConversations.archiveConversation` for every chat | It throws for the main chat of an agent, which cannot be archived. |
+| `aiConversations.setMessageFeedback` without somebody who rates, and its answer with the rating or `null` | Pass `userId`. The answer is `{ ok: true, feedback }`, or `{ ok: false, reason }` with `forbidden` when the answer ran for somebody else and `not_found` when there is none. |
+| `aiConversations.clearMessageFeedback` | `setMessageFeedback` with `feedback: null` |
 | `watchAiConversation(conversationId, onUnwatched)` | `watchAiConversation(conversationId, personId, onUnwatched)`. Only the person whom an approval asks can hold its notice back with an open chat. |
 | `abortAiTurn` without somebody who asks | Pass `asker`, or `asker: null` for work of your own that no request started |
 | `conversationTitle` in the feedback of `aiUsage` and in `recentRuns` of `getEnrichmentOverview` | It can be `null`. The administration of AI gets no title and no error text from a private chat. |

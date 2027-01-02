@@ -18,7 +18,7 @@ import { assertInteractiveChatTurn } from "./retired-routines";
 
 export { AI_TOOL_CHECK_STALE_MS };
 
-import { textForAdministrationSql } from "./agents/chat-access";
+import { chatCountsForPersonSql, textForAdministrationSql } from "./agents/chat-access";
 import { chatMemoryOwnerSql } from "./agents/chat-memory-owner";
 import { AI_WEBSITE_APPROVAL_TOOL } from "./approvals";
 import { projectSettledAiToolChecks } from "./capability-result";
@@ -29,7 +29,7 @@ import {
   projectMigratedCapabilityCalls,
 } from "./capability-targets-history";
 import { aiTurnErrorText } from "./chat/turn-error";
-import { AiChatGone, askUnderLock, chatsOfAskerSql, identityOfAsker, listedChatsSql, lockChatToUse } from "./chat-asker";
+import { AiChatGone, askUnderLock, chatsOfAskerSql, identityOfAsker, listedChatsSql, lockChatToUse, personOfRunSql } from "./chat-asker";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS, AI_SIDEBAR_CONVERSATIONS_MAX } from "./limits";
 import { projectAiMaps } from "./map-store";
 import { placeUploads } from "./message-draft-files";
@@ -2786,38 +2786,27 @@ export const aiConversations: AiConversationService = {
     return projectAiMaps((input.limit === undefined ? rows : rows.reverse()).map(rowToMessage));
   },
 
-  setMessageFeedback: async (input) => {
-    const reasons = input.feedback.rating === "down" ? input.feedback.reasons : [];
-    const comment = input.feedback.comment?.trim() || null;
-    const rows = await sql<MessageRow[]>`
+  setMessageFeedback: async ({ conversationId, messageShortId, userId, feedback }) => {
+    // In the chat of a team it is whoever asked. The answers in a copy still name the turn of the first chat.
+    const [answer] = await sql<{ id: string; person: string | null }[]>`
+      SELECT message.id, COALESCE(${chatCountsForPersonSql("chat")}, (SELECT ${personOfRunSql(sql`turn.run_config`)} FROM ai.turns turn
+        WHERE turn.id = CASE WHEN message.loop_id ~ '^[0-9a-f-]{36}$' THEN message.loop_id::uuid END)) AS person
+      FROM ai.messages message JOIN ai.conversations chat ON chat.id = message.conversation_id
+      WHERE message.conversation_id = ${conversationId}::uuid AND message.short_id = ${messageShortId}
+        AND message.kind = 'message' AND message.role = 'assistant'`;
+    if (!answer) return { ok: false, reason: "not_found" };
+    if (!userId || answer.person !== userId) return { ok: false, reason: "forbidden" };
+    const reasons = feedback?.rating === "down" ? feedback.reasons : [];
+    const [row] = await sql<MessageRow[]>`
       UPDATE ai.messages
-      SET feedback_rating = ${input.feedback.rating === "up" ? 1 : -1},
+      SET feedback_rating = ${feedback && (feedback.rating === "up" ? 1 : -1)}::smallint,
           feedback_reasons = ${toPgTextArray(reasons)}::text[],
-          feedback_comment = ${comment},
-          feedback_updated_at = now()
-      WHERE conversation_id = ${input.conversationId}::uuid
-        AND short_id = ${input.messageShortId}
-        AND kind = 'message'
-        AND role = 'assistant'
+          feedback_comment = ${feedback?.comment?.trim() || null},
+          feedback_updated_at = CASE WHEN ${feedback !== null} THEN now() END
+      WHERE id = ${answer.id}::uuid
       RETURNING *
     `;
-    return rows[0] ? (rowToMessage(rows[0]).feedback ?? null) : null;
-  },
-
-  clearMessageFeedback: async (input) => {
-    const rows = await sql<{ id: string }[]>`
-      UPDATE ai.messages
-      SET feedback_rating = NULL,
-          feedback_reasons = '{}'::text[],
-          feedback_comment = NULL,
-          feedback_updated_at = NULL
-      WHERE conversation_id = ${input.conversationId}::uuid
-        AND short_id = ${input.messageShortId}
-        AND kind = 'message'
-        AND role = 'assistant'
-      RETURNING id
-    `;
-    return Boolean(rows[0]);
+    return row ? { ok: true, feedback: rowToMessage(row).feedback ?? null } : { ok: false, reason: "not_found" };
   },
 
   copyMessages: async (input) => {

@@ -16,12 +16,11 @@ import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
 import { openRequests } from "../services/approvals/content";
 import { logger } from "../services/logging";
-import { personOfRunSql } from "./assistant-models";
 import { reviewShortText, toolActionCard, toolBlockReview } from "./chat/action-card";
 import { aiToolIcon } from "./chat/message-utils";
 import { aiChatMessages } from "./chat/messages";
 import { legacyOutcomeWords } from "./chat/tool-action-words";
-import { chatsOfAskerSql, identityOfAsker } from "./chat-asker";
+import { chatsOfAskerSql, identityOfAsker, personOfRunSql } from "./chat-asker";
 import { type AiTurnBlock, toolBlockId } from "./protocol";
 import type { AiChatAsker, AiChatAskerInput } from "./types";
 

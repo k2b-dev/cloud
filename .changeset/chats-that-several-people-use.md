@@ -3,7 +3,7 @@
 "@k2b/cloud-product": patch
 ---
 
-Several people can use the chats of a shared agent. Everybody who may use the agent hears of changes at once. The text in the input, a running answer, an approval, and a question for a secret stay with the person who wrote the message, and limits and costs count for this person. The notice that an answer is ready goes to them, as long as they may open the chat. No page creates a shared agent yet, so people notice nothing. [When several people use a chat](https://cloud.k2b.dev/en/docs/ai/chat-runtime-and-streaming#when-several-people-use-a-chat) lists what belongs to whom.
+Several people can use the chats of a shared agent. Everybody who may use the agent hears of changes at once. The text in the input, a running answer, an approval, and a question for a secret stay with the person who wrote the message, and limits and costs count for this person. Only they can rate the answer. The notice that an answer is ready goes to them, as long as they may open the chat. No page creates a shared agent yet, so people notice nothing. [When several people use a chat](https://cloud.k2b.dev/en/docs/ai/chat-runtime-and-streaming#when-several-people-use-a-chat) lists what belongs to whom.
 
 The administration of AI shows no title, no text, and no link of a private chat. The reason and the comment of a feedback stay.
 
