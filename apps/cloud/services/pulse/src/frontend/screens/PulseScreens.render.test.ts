@@ -234,7 +234,7 @@ describe("Pulse pages on the server", () => {
         ...jana!,
         id: "00000000-0000-4000-8000-0000000000c3",
         principal: { type: "service_account", serviceAccountId: "00000000-0000-4000-9000-0000000000c3" },
-        displayName: "Alter Schlüssel",
+        displayName: "Waage im Lager",
         serviceAccountKind: "resource_bound",
       },
     ]);
@@ -245,10 +245,10 @@ describe("Pulse pages on the server", () => {
       "Werkstatt-Team Gruppe Ansehen",
       "Messwerte-Agent Dienstkonto Bearbeiten",
       "Alle angemeldeten Personen Ansehen",
+      "Waage im Lager Dienstkonto Verwalten",
     ])
       expect(page.text).toContain(row);
     expect(page.text).not.toContain("Kai Ohne");
-    expect(page.text).toContain("Alter Schlüssel");
     const failed = members(null);
     expect(failed.text).toContain("Der Zugriff konnte nicht geladen werden");
     expect(failed.text).not.toMatch(/Personen und Gruppen \d/);

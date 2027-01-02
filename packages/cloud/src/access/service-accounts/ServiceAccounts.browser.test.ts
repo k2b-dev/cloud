@@ -7,6 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page, Request, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import { iconFontFile, iconSheet } from "../../../../ui/test/icon-font";
+import { watchWindows } from "../../../../ui/test/windows";
 import type { Account } from "./api";
 
 // The section "Service accounts" in a real browser, against a small server of this file: every state of the list, a key
@@ -1121,20 +1122,20 @@ describe("a new account", () => {
       });
     });
 
-    test("asks before it takes what somebody typed, and the picture dialog has its own way back", async () => {
+    test("asks before it takes what somebody typed, and the picture has its own way back", async () => {
       await withPage(new Server(usual()), { views: true }, async (tab) => {
         const create = await start(tab);
         const name = create.getByRole("textbox", { name: "Name" });
         await name.fill("Harbour scale");
-        const robots = tab.getByRole("dialog", { name: /robot|picture/i }).last();
+        const robots = tab.getByRole("dialog", { name: "Change profile picture" });
         await create.getByRole("button", { name: "Change robot" }).click();
         await robots.getByRole("button", { name: "Random" }).click();
         await robots.getByRole("button", { name: "Save", exact: true }).click();
         await robots.waitFor({ state: "detached" });
-        // Back closes the picture dialog alone.
+        // Escape leads from the picture back to the form.
         await create.getByRole("button", { name: "Change robot" }).click();
         await robots.getByRole("button", { name: "Random" }).waitFor();
-        await back(tab);
+        await tab.keyboard.press("Escape");
         await robots.waitFor({ state: "detached" });
         await stays(tab);
         expect(await question(tab).count()).toBe(0);
@@ -1315,15 +1316,12 @@ describe("the page shows another object", () => {
         });
       });
 
-      test("Back closes the picture dialog first, and then the account", async () => {
+      test("Back closes the account from the choice of its picture too", async () => {
         await objects(view, async (tab) => {
           const opened = await openTwo(tab);
           await opened.getByRole("button", { name: "Change robot" }).click();
           const random = tab.getByRole("button", { name: "Random" });
           await random.waitFor();
-          await tab.goBack();
-          await random.waitFor({ state: "detached" });
-          expect(await opened.count()).toBe(1);
           await tab.goBack();
           await onlyOne(tab);
         });
@@ -1407,7 +1405,7 @@ describe("the page shows another object", () => {
     });
   });
 
-  test("without a step in the history a question and the picture dialog go too", async () => {
+  test("without a step in the history a question and the choice of a picture go too", async () => {
     await objects(desktop, async (tab) => {
       const opened = await openTwo(tab);
       await opened.getByRole("button", { name: "Delete service account" }).click();
@@ -1424,7 +1422,7 @@ describe("the page shows another object", () => {
     });
   });
 
-  test("the picture dialog does not open when the page shows another object while it loads", async () => {
+  test("the choice of a picture does not open when the page shows another object while it loads", async () => {
     await objects(desktop, async (tab) => {
       const opened = await openTwo(tab);
       await opened.getByRole("button", { name: "Change robot" }).evaluate((button: HTMLElement) => {
@@ -2192,13 +2190,17 @@ describe("an account", () => {
     },
   );
 
-  test("changes its robot in the picture dialog, and the list shows it", async () => {
+  test("changes its robot in the same window, and the list shows it", async () => {
     const server = new Server(usual());
     await withPage(server, {}, async (tab) => {
+      const mostWindows = await watchWindows(tab);
       const opened = await openAccount(tab, "Website form");
       await opened.getByRole("button", { name: "Change robot" }).click();
-      const robots = tab.getByRole("dialog").last();
+      const robots = tab.getByRole("dialog", { name: "Change profile picture" });
       await robots.getByRole("button", { name: "Random" }).click();
+      // a choice that is not saved goes only after a question, which the same window asks
+      await tab.keyboard.press("Escape");
+      await question(tab).getByRole("button", { name: "Keep editing" }).click();
       await picture(tab, "robot-1440");
       await robots.getByRole("button", { name: "Save", exact: true }).click();
       await opened.locator('img[src*="rev=new"]').waitFor();
@@ -2209,6 +2211,8 @@ describe("an account", () => {
           body: { built: expect.objectContaining({ kind: "robot" }) },
         },
       ]);
+      expect(await opened.getByRole("button", { name: "Change robot" }).evaluate((button) => button === document.activeElement)).toBe(true);
+      expect(await mostWindows()).toBe(1);
       await row(tab, "Website form")
         .first()
         .locator("xpath=ancestor-or-self::*[@data-k2-part='Row']")

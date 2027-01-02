@@ -19,7 +19,7 @@ import type { CloudResourceRef } from "../contracts/capabilities";
 import type { AccessEntry, Principal } from "../contracts/shared";
 import { AccessLevelMenu, AccessRowControls, AccessRowFrame } from "./AccessRow";
 import { accessDialogMessages } from "./access-dialog-messages";
-import { type AccessMark, createAccessDialogState, isApiKeyAccount, isCodeAccount } from "./access-dialog-state";
+import { type AccessMark, createAccessDialogState, isCodeAccount } from "./access-dialog-state";
 import { addPrincipal, type DraftDisplay, type DraftRow, type PendingAccessEntry, removeRow, restoreRow, setLevel } from "./access-draft";
 import { type AllowedLevel, type GrantableLevel, levelKey } from "./PermissionEditor";
 import PrincipalPicker, { type FoundServiceAccount } from "./PrincipalPicker";
@@ -73,6 +73,17 @@ export type AccessDialogProps = {
   publicWarning?: string;
   /** Offer service accounts of the organization in the search. Defaults to true. */
   allowAgents?: boolean;
+  /**
+   * Offer the signed-in person their own service accounts: under the empty search field, by name while they type, and
+   * "Add again" at an entry that gives no access now. Defaults to false. Set it only where the server passes both
+   * `resourceAccess` and `requestedBy` to `createAccess()` and `renewAccess()`, and where the person gives access through
+   * a share of their own; otherwise Cloud refuses on Save what the dialog offers. The v2 dialog and editor show it; v1
+   * does not.
+   *
+   * `"only"` offers nothing else: no people, no groups, no accounts of others and no General. With one entry in
+   * `allowedLevels` nobody chooses a level either.
+   */
+  ownAccounts?: boolean | "only";
   /** A row's second line instead of its kind, such as a group's member count. */
   entryDetail?: (entry: AccessEntry) => string | undefined;
   /** Override the platform's targeted lookup, for example in an embedded test harness. */
@@ -149,7 +160,6 @@ export function AccessDialog(
     generalRow,
     peopleRows,
     objectAccountRows,
-    apiKeyRows,
     readOnlyLine,
     showGeneral,
     showObjectAccounts,
@@ -423,7 +433,7 @@ export function AccessDialog(
                 allowAuthenticated={false}
                 allowPublic={false}
                 allowServiceAccounts={props.allowAgents !== false}
-                serviceAccountKinds={["agent", "standalone"]}
+                serviceAccountOwner="organization"
                 serviceAccountStatus="active"
                 placeholder={t().search}
                 disabled={saving()}
@@ -451,18 +461,10 @@ export function AccessDialog(
                   })
                 }
                 onSelect={(principal, display) => {
-                  edit((current) =>
-                    addPrincipal(
-                      current,
-                      principal,
-                      withDescription(principal, display),
-                      firstLevel(principal, display.serviceAccountKind),
-                    ),
-                  );
-                  // A service account or an API key joins its own section further down; on a phone the sheet brings
-                  // the new row into view, as it does for the handle field.
-                  if (isCodeAccount(display.serviceAccountKind) || isApiKeyAccount(display.serviceAccountKind))
-                    queueMicrotask(() => revealRow(principal));
+                  edit((current) => addPrincipal(current, principal, withDescription(principal, display), firstLevel(principal, display)));
+                  // A Code account joins its own section further down; on a phone the sheet brings the new row into view,
+                  // as it does for the handle field.
+                  if (isCodeAccount(display.serviceAccountKind)) queueMicrotask(() => revealRow(principal));
                 }}
               />
             </Show>
@@ -561,23 +563,6 @@ export function AccessDialog(
                 {(key) => <Show when={rows().find((row) => row.key === key)}>{(row) => <AccessRow row={row()} />}</Show>}
               </For>
             </ServiceAccountSection>
-          </Show>
-
-          {/* An object's API keys: each has its own account and level, as in the approved mockup. */}
-          <Show when={!loading() && apiKeyRows().length > 0}>
-            <PanelDialog.Section
-              title={
-                <>
-                  {t().apiKeys} <span class="font-normal text-dimmed">{apiKeyRows().filter((row) => row.next).length}</span>
-                </>
-              }
-            >
-              <ul class="flex flex-col">
-                <For each={apiKeyRows().map((row) => row.key)}>
-                  {(key) => <Show when={rows().find((row) => row.key === key)}>{(row) => <AccessRow row={row()} />}</Show>}
-                </For>
-              </ul>
-            </PanelDialog.Section>
           </Show>
 
           {props.extraSections}

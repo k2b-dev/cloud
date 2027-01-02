@@ -249,7 +249,9 @@ continues to apply.
 
 You can also share a mailbox that you manage with your own service account that
 has rights of its own, with **View** or **Edit**, for the whole mailbox or for
-assigned conversations only. The account sees exactly what you share. When a
+assigned conversations only. Your accounts stand in the add field under **Access**
+when you select it, and **New service account** creates one. The account gets
+access when you save, and sees exactly what you share. When a
 conversation is assigned, the account of a person is offered only to its owner,
 to a program with all rights of the owner, and to the account itself. Its access
 stops while you do not manage the whole mailbox: with **Edit** or with assigned

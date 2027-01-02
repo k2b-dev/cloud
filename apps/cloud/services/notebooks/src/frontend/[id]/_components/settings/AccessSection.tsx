@@ -20,6 +20,7 @@ export function PermissionsSection(props: { settings: Settings; notebook: Notebo
       settings={props.settings}
       target={{ type: "notebooks.notebook", id }}
       resourceName={props.notebook.name}
+      ownAccounts
       loadEntries={async (signal) => {
         // The accounts of the notebook itself stand under "Service accounts".
         const response = await apiClient[":id"].access.$get({ param: { id }, query: { ownAccounts: "false" } }, { init: { signal } });

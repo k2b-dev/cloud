@@ -500,6 +500,7 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
           wrote = true;
         },
         allowedLevels: levels(),
+        ownAccounts: true,
         signal: owner.signal,
       });
     } finally {

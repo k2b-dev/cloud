@@ -267,6 +267,7 @@ export default function BookSettingsForm(props: Props) {
           settings={settings}
           target={{ type: "contacts.book", id: bookId() }}
           resourceName={savedName()}
+          ownAccounts
           canEdit={!coverageBlocked()}
           loadEntries={async (signal) => {
             // The settings leave out the book's own service accounts, which have a tab of their own.

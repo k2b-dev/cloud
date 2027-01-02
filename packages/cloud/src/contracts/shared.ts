@@ -640,7 +640,8 @@ export type AccessEntry = z.infer<typeof AccessEntrySchema>;
 
 /**
  * Who has access to a resource and with which role, as everyone with member access may read it: names and roles
- * only, without grant IDs, dates, or scopes. Nobody can change a grant from it.
+ * only, without grant IDs, dates, or scopes. An entry that gives no access now says so, but not why. Nobody can change a
+ * grant from it.
  */
 export const AccessMemberSchema = AccessEntrySchema.pick({
   principal: true,
@@ -649,6 +650,7 @@ export const AccessMemberSchema = AccessEntrySchema.pick({
   groupLabel: true,
   avatarHash: true,
   serviceAccountKind: true,
+  atRest: true,
 });
 export type AccessMember = z.infer<typeof AccessMemberSchema>;
 
@@ -660,6 +662,7 @@ export const toAccessMember = (entry: AccessEntry): AccessMember => ({
   ...(entry.groupLabel === undefined ? {} : { groupLabel: entry.groupLabel }),
   ...(entry.avatarHash === undefined ? {} : { avatarHash: entry.avatarHash }),
   ...(entry.serviceAccountKind === undefined ? {} : { serviceAccountKind: entry.serviceAccountKind }),
+  ...(entry.atRest ? { atRest: true } : {}),
 });
 
 export const NotebookPresenceParticipantSchema = z.object({

@@ -145,8 +145,9 @@ allows Edit. An account that the notebook was also shared with has the access of
 | Of a notebook | Its notebook up to Manage, and others that were shared with it up to Edit |
 | Of the organization | What was shared with it, up to Manage |
 
-The search under **Access** does not find your own service accounts yet, either. Share the
-notebook with them in the terminal, by the name or ID of the account:
+To share the notebook with an account of your own, select the add field under **Access**. Your
+accounts stand there before you type, and **New service account** creates one. The account gets
+access when you save. In the terminal, use the name or ID of the account:
 
 ```bash
 cld --profile work account service-accounts list

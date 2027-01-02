@@ -1,6 +1,7 @@
 import type { CloudResourceRef } from "../contracts/capabilities";
 import { CODE_ACCOUNT_HANDLE_PATTERN, type Principal, type ServiceAccountKind, type ServiceAccountStatus } from "../contracts/shared";
 import { accessMessages } from "./messages";
+import { findOwnAccounts } from "./own-accounts";
 import type { FoundServiceAccount, PrincipalPickerServiceAccount } from "./PrincipalPicker";
 import { principalLabel } from "./principal-label";
 import { serviceAccountKindDisplay } from "./service-account-kind";
@@ -22,6 +23,8 @@ export type PrincipalSearchEntry = {
   avatarHash?: string | null;
   serviceAccountKind?: ServiceAccountKind;
   badge?: string;
+  /** A service account of the signed-in person, with only the access it is given. */
+  own?: true;
 };
 
 /** What a search offers: the same choices as `PrincipalPicker`. */
@@ -36,11 +39,16 @@ export type PrincipalSearchOptions = {
   serviceAccountStatus?: ServiceAccountStatus;
   /** Finds only service accounts of the organization. A Code account is still found by its exact handle at `target`. */
   serviceAccountOwner?: "organization";
+  /** Also finds the signed-in person's own service accounts, before everything else. `"only"`: nothing but these. */
+  ownAccounts?: boolean | "only";
   serviceAccountFilter?: (account: PrincipalPickerServiceAccount) => boolean;
   signedIn?: { label: string; description: string };
   takenReason?: (principal: Principal) => string | undefined;
   findServiceAccount?: (handle: string, signal: AbortSignal) => Promise<FoundServiceAccount | null>;
 };
+
+/** How many entries one search shows of each: the directory, and the person's own service accounts. */
+const RESULTS = 10;
 
 /**
  * Searches the directory as the viewer may see it (`/api/accounts/entities`, 10 per search), or one exact Code handle
@@ -104,7 +112,7 @@ export async function searchPrincipals(
     if (options.allowServiceAccounts !== false && options.serviceAccountOwner) {
       url.searchParams.set("service_account_owner", options.serviceAccountOwner);
     }
-    url.searchParams.set("per_page", "10");
+    url.searchParams.set("per_page", String(RESULTS));
     // With a reason for listed principals, the server must return them too, so they can show greyed.
     const excluded = options.takenReason ? [] : (options.existing ?? []);
     const users = excluded.flatMap((p) => (p.type === "user" ? [p.userId] : []));
@@ -113,9 +121,21 @@ export async function searchPrincipals(
     if (users.length) url.searchParams.set("exclude_user_ids", users.join(","));
     if (groups.length) url.searchParams.set("exclude_group_ids", groups.join(","));
     if (services.length) url.searchParams.set("exclude_service_account_ids", services.join(","));
-    const response = await fetch(url, { signal, credentials: "same-origin" });
-    if (!response.ok) throw new Error(response.statusText);
-    const data: { items: Entity[] } = await response.json();
+    // The filter for accounts of the organization leaves the person's own ones out, so they are a question of their own.
+    const [response, own] = await Promise.all([
+      options.ownAccounts === "only" ? undefined : fetch(url, { signal, credentials: "same-origin" }),
+      options.ownAccounts ? findOwnAccounts({ search, limit: RESULTS }, signal) : undefined,
+    ]);
+    if (response && !response.ok) throw new Error(response.statusText);
+    for (const account of own?.accounts ?? [])
+      entries.push({
+        principal: { type: "service_account", serviceAccountId: account.id },
+        label: account.name,
+        icon: "ti ti-robot",
+        description: t.yourServiceAccount,
+        own: true,
+      });
+    const data: { items: Entity[] } = response ? await response.json() : { items: [] };
     for (const e of data.items) {
       if (e.kind === "user")
         entries.push({
@@ -152,9 +172,11 @@ export async function searchPrincipals(
           description:
             account.kind === "resource_bound"
               ? [account.appId, account.resourceType, account.resourceId].filter(Boolean).join(" · ")
-              : kind.label,
+              : account.kind === null
+                ? t.organizationServiceAccount
+                : kind.label,
           icon: `ti ${kind.icon}`,
-          serviceAccountKind: account.kind,
+          serviceAccountKind: account.kind ?? undefined,
         });
       }
     }

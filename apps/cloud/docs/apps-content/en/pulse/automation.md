@@ -220,9 +220,11 @@ own, as far as the scopes of their sign-in allow. Code, the account of an object
 account of a person with rights of its own only read it. They need an entry of their
 own to change something.
 
-- Add an account of the organization or Code under **Members**.
-- Add the account of an object or an account of a person with rights of its own with
-  the CLI. **Members** does not offer them:
+- Add an account of the organization, Code, or a service account of your own under
+  **Members → Edit access**. Your accounts stand there when you select the add field, and
+  **New service account** creates one.
+- Add the account of another object with the CLI. **Members** does not find it. The command
+  also takes your own account:
 
   ```bash
   cld pulse access grant Ops001 --service-account "Backup script" --permission write
@@ -230,8 +232,8 @@ own to change something.
 
   Use the ID instead of the name if several accounts have this name.
 
-Only you can add your own service account. Other people who manage the base can change or
-remove its entry, and `cld pulse access list` shows them that the account is yours.
+Only you can add your own service account. Other people who manage the base see it in the list
+with your name, and can change or remove its entry.
 
 An account of a person with rights of its own gets Edit at most. Its entry is paused
 while the entry through which this person managed the base does not give Manage, and

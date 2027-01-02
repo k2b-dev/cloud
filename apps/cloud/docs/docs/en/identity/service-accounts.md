@@ -462,9 +462,13 @@ link row has to go as well, so its foreign key to `auth.access` needs
 Only the owner finds the account in a search, by name or by ID. Everyone else gets
 nothing, administrators too, and the number of hits does not tell either. An
 access list that contains the account shows its name to everyone who may see the list.
-`resolveDisplayNames()` adds the name of the owner as `serviceAccountOwnerName`, for the people
-who manage the object. In a list for others, leave it out, as `toAccessMember()` does. Only the administration shows the account and its key to
-administrators, so that they can [stop it](#disable-and-enable).
+`resolveDisplayNames()` adds the name of the owner as `serviceAccountOwnerName`, for the
+people who manage the object. In a list for others, leave it out. `toAccessMember()` does
+so, and says only with `atRest` that an entry gives no access now. To let the owner choose
+the account in the access dialog, see
+[Offer a person's own service accounts](/en/docs/identity/authorization#offer-a-persons-own-service-accounts).
+Only the administration shows the account and its key to administrators, so that they can
+[stop it](#disable-and-enable).
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 

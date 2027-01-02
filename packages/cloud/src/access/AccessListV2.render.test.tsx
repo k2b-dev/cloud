@@ -35,7 +35,7 @@ const entries: AccessEntry[] = [
     serviceAccountKind: "code",
     serviceAccountHandle: "code-werkstatt-7f3a",
   }),
-  // an object's API key belongs to its own section
+  // the account of an object belongs to its own section
   entry(6, account(6), "read", { displayName: "Schlüssel", serviceAccountKind: "resource_bound" }),
   // a denial is no access
   entry(7, user(7), "none", { displayName: "Felix Thal" }),
@@ -83,5 +83,11 @@ test("an entry that gives no access now says so and shows no level", () => {
 });
 
 test("a page can list the accounts of objects too", () => {
-  expect(text(render("de", { objectAccounts: true }))).toContain("Schlüssel");
+  const lines = text(render("de", { objectAccounts: true }));
+  expect(lines.slice(lines.indexOf("Schlüssel"))).toEqual(["Schlüssel", "Dienstkonto", "Ansehen"]);
+});
+
+test("the account of a person says whose it is", () => {
+  const own = [entry(9, account(9), "write", { displayName: "Gießplan", serviceAccountOwnerName: "Anna Berger" })];
+  expect(text(render("de", { entries: own }))).toContain("Gehört Anna Berger");
 });

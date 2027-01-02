@@ -731,6 +731,7 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                   initialEntries={e.current()?.access ?? undefined}
                   loadEntries={() => assistantApi.listSkillAccess(id)}
                   allowPublic={false}
+                  ownAccounts
                   grantAccess={(principal, permission) => assistantApi.grantSkillAccess(id, principal, permission)}
                   updateAccess={(accessId, permission) => assistantApi.updateSkillAccess(id, accessId, permission)}
                   revokeAccess={(accessId) => assistantApi.revokeSkillAccess(id, accessId)}

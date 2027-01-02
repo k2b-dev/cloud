@@ -10,6 +10,7 @@ import {
   createTypedFields,
   DangerZone,
   Dialog,
+  type DialogProps,
   Field,
   Group,
   Notice,
@@ -18,9 +19,27 @@ import {
   usePhone,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, createUniqueId, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createRoot,
+  createSignal,
+  createUniqueId,
+  getOwner,
+  type JSX,
+  Match,
+  onCleanup,
+  onMount,
+  Show,
+  Switch,
+} from "solid-js";
 import { Dynamic } from "solid-js/web";
-import type { ProfilePictureChange, ProfilePictureState } from "../../account/ProfilePictureDialog";
+import type {
+  createProfilePicture,
+  ProfilePictureChange,
+  ProfilePictureDialogOptions,
+  ProfilePictureState,
+} from "../../account/ProfilePictureDialog";
 import { insideMobileApp } from "../../browser/app-session";
 import { randomRobotAvatar } from "../../contracts/avatar";
 import { renderAvatarSvg } from "../../shared/avatar-art";
@@ -58,7 +77,7 @@ const pictureSource = ({ kind, photo, built }: ProfilePictureState) => {
 
 /** What a new key was made for: with its account, for an account without one, or in place of an old one. */
 type NewKey = { id: string; token: string; from: "created" | "added" | "replaced" };
-type Step = "form" | "validity" | "key" | "ready";
+type Step = "form" | "picture" | "validity" | "key" | "ready";
 type Key = NonNullable<HomeAccount["key"]>;
 /** "As before" exists only with a key to replace and with the end that it has. */
 type KeyPlan =
@@ -66,12 +85,7 @@ type KeyPlan =
   | { replaces: Key; keeps: string | null; validity: KeyValidity }
   | { replaces: Key; keeps: string; validity: "keep" };
 
-/**
- * One dialog for the whole life of an account: create it, see its key once, change it, replace its key and delete it.
- * A step takes the place of the one before, so the focus never has to find its way between two dialogs. Whose accounts
- * they are, an object's or a person's, stands in its `home`.
- */
-export function ServiceAccountDialog(props: {
+type ServiceAccountFormProps = {
   /** Where the account lives. It never changes while the dialog is there. */
   home: AccountHome;
   /** Null for a new account. */
@@ -80,8 +94,23 @@ export function ServiceAccountDialog(props: {
   draft?: AccountDraft;
   /** The list behind the dialog. It is read again when something changed, here or elsewhere. */
   list: AccountList;
+  /** The account exists from now on, also when the person never comes to the end of the form. */
+  onCreated?: (account: HomeAccount) => void;
   close: () => void;
-}) {
+};
+
+/** What a dialog shows of the form at the moment. A dialog with a task of its own can show it in its own window. */
+export type ServiceAccountForm = Omit<DialogProps, "open" | "mark" | "stage">;
+
+/** One dialog for the whole life of an account. */
+export const ServiceAccountDialog = (props: ServiceAccountFormProps) => <Dialog open {...createServiceAccountForm(props)} />;
+
+/**
+ * The form for the whole life of an account: create it, see its key once, change it, replace its key and delete it. A step
+ * takes the place of the one before, the choice of a picture too, so the focus never has to find its way between two
+ * windows. Whose accounts they are, an object's or a person's, stands in its `home`. Call it while a component renders.
+ */
+export const createServiceAccountForm = (props: ServiceAccountFormProps): ServiceAccountForm => {
   const { home, draft } = props;
   const t = () => home.t;
   const toast = useToast();
@@ -159,6 +188,9 @@ export function ServiceAccountDialog(props: {
   const [copied, setCopied] = createSignal(false);
   const [tried, setTried] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  /** What the person does next, after they left for another tab to sign in there. */
+  const [next, setNext] = createSignal<string | null>(null);
+  const owner = getOwner();
   let nameInput: HTMLElement | undefined;
   /** Aborted when the dialog goes, also because the section shows another object: what it opened goes with it. */
   const gone = new AbortController();
@@ -183,18 +215,26 @@ export function ServiceAccountDialog(props: {
   const shownName = () => name().trim() || t().one;
   const dirty = () => {
     const known = account();
+    if (picking()?.touched()) return true;
     if (managed() || deleted()) return false;
     return known ? name().trim() !== known.name || access() !== known.access : name().trim() !== "" || pictureChanged();
   };
+
+  /** The choice of a picture, while it is the step. */
+  const [picking, setPicking] = createSignal<ReturnType<typeof createProfilePicture>>();
 
   /** The step that a press started from leaves the page, and the focus with it: it goes to the first control of the next. */
   const goTo = (next: Step) => {
     // An answer that comes late moves no focus in the dialog that somebody opened since.
     if (gone.signal.aborted) return;
-    const frame = document.activeElement?.closest("[data-k2-part='Dialog']");
+    const frame = document.activeElement?.closest("[data-service-account-form], [data-k2-part='Dialog']");
+    const from = step();
     setError(null);
+    setNext(null);
     setStep(next);
     queueMicrotask(() => {
+      // Back at the pencil that the person came from.
+      if (from === "picture") return frame?.querySelector<HTMLElement>("[data-port] button")?.focus();
       const foot = "[data-slot='foot'] button:not(:disabled)";
       const body = ":is(button, input, [tabindex='0']):not(:disabled, [data-slot='head'] *, [data-slot='foot'] *)";
       const first = next === "form" ? null : frame?.querySelector<HTMLElement>(body);
@@ -310,7 +350,7 @@ export function ServiceAccountDialog(props: {
     if (!agreed) return look();
     const known = account();
     leaving = true;
-    const left = again.leave({
+    const stays = again.leave({
       accountId: known?.id ?? null,
       name: name() === known?.name ? null : name(),
       access: access(),
@@ -319,9 +359,10 @@ export function ServiceAccountDialog(props: {
       wanted: isDay(wanted().day ?? "") ? wanted() : { ...wanted(), day: undefined },
       picture: known ? undefined : picture(),
     });
-    if (left) return;
+    if (!stays) return;
     leaving = false;
-    setError(again.noRoom());
+    if (stays.failed) setError(stays.words);
+    else setNext(stays.words);
   };
   /** Shows the refusal, and what is true now: after an answer that got lost the change may have happened. */
   const refused = async (cause: Error) => {
@@ -344,6 +385,7 @@ export function ServiceAccountDialog(props: {
       onBefore: () => {
         changes++;
         setError(null);
+        setNext(null);
       },
       mutation: async (vars) => {
         await home.prepare?.();
@@ -376,6 +418,7 @@ export function ServiceAccountDialog(props: {
       }),
     );
     setAccount(made.account);
+    props.onCreated?.(made.account);
     if (made.key) goToKey({ ...made.key, from: "created" });
     else goTo("ready");
     void readAgain(made.account.id);
@@ -426,7 +469,7 @@ export function ServiceAccountDialog(props: {
     void props.list.read();
     props.close();
   });
-  const busy = () => [create, save, makeKey, deleteKey, remove].some((deed) => deed.loading());
+  const busy = () => [create, save, makeKey, deleteKey, remove].some((deed) => deed.loading()) || Boolean(picking()?.busy());
 
   const submit = () => {
     setTried(true);
@@ -470,31 +513,46 @@ export function ServiceAccountDialog(props: {
     if (agreed) await remove.mutate(known.id);
   };
 
+  /** Shows the choice of a picture as the next step, until the person saves or goes back. */
+  const pick = (create: typeof createProfilePicture, options: Omit<ProfilePictureDialogOptions, "signal">) =>
+    new Promise<ProfilePictureState | undefined>((resolve) => {
+      createRoot((dispose) => {
+        gone.signal.addEventListener("abort", dispose, { once: true });
+        const close = (state?: ProfilePictureState) => {
+          goTo("form");
+          setPicking(undefined);
+          dispose();
+          resolve(state);
+        };
+        setPicking(create({ ...options, ask, close }));
+      }, owner);
+      goTo("picture");
+    });
   const openPicture = async () => {
     const known = account();
     try {
       // The builder with its parts loads with the first press; no page needs it before.
-      const { openProfilePictureDialog } = await import("../../account/ProfilePictureDialog");
+      const { createProfilePicture } = await import("../../account/ProfilePictureDialog");
+      // The form can go on while the builder loads.
+      if (gone.signal.aborted || step() !== "form" || busy() || deleted()) return;
       if (!known) {
         const next = (change: ProfilePictureState) => {
           setPicture(change);
           setPictureChanged(true);
           return Promise.resolve(change);
         };
-        await openProfilePictureDialog({
+        await pick(createProfilePicture, {
           subject: "service_account",
           name: shownName(),
-          signal: gone.signal,
           load: () => Promise.resolve(picture()),
           save: (change) => next(withChange(picture(), change)),
           deletePhoto: () => next({ ...picture(), kind: "built", hasPhoto: false, photo: null }),
         });
         return;
       }
-      const changed = await openProfilePictureDialog({
+      const changed = await pick(createProfilePicture, {
         subject: "service_account",
         name: known.name,
-        signal: gone.signal,
         load: () => home.picture(known.id).load(),
         save: async (change) => {
           const json = pictureInput(change);
@@ -544,7 +602,7 @@ export function ServiceAccountDialog(props: {
   protectUnsavedInput({
     dirty: losing,
     // Another tab or view of the same page takes the section away, and the dialog with it. The section cannot know which
-    // address keeps it. The entry of the picture dialog has the same address and leaves nothing.
+    // address keeps it.
     leaves: (url) => url.href !== openedAt,
     confirm: async () => {
       agreed = await mayLeave();
@@ -559,6 +617,9 @@ export function ServiceAccountDialog(props: {
     }),
   );
   const leave = async () => {
+    // From the picture the way out leads back to the form, as its Cancel does.
+    const picture = picking();
+    if (picture) return void picture.leave();
     if (await mayLeave()) props.close();
   };
   /** The account was just created, with a key or without one. */
@@ -575,6 +636,8 @@ export function ServiceAccountDialog(props: {
   };
 
   const title = () => {
+    const picture = picking();
+    if (picture) return picture.words().title;
     if (isNew()) return usable() && !keyOver() ? t().ready({ name: account()?.name ?? shownName() }) : t().one;
     if (step() === "key") return t().newKey;
     if (step() === "validity") return account()?.key ? t().replaceTitle : t().newKeyTitle;
@@ -748,95 +811,114 @@ export function ServiceAccountDialog(props: {
       </Band>
     </>
   );
-  return (
-    <Dialog
-      title={title()}
-      meta={step() === "form" && !account() ? t().createMeta : undefined}
-      open
-      wide={step() === "form" && !account()}
-      busy={busy()}
-      // Neither a key that nobody has copied nor something typed goes with a stray press outside.
-      dismissible={step() !== "key" && !dirty()}
-      onOpenChange={(open) => {
-        if (!open) void leave();
-      }}
-      firstFocus={() => (account() ? undefined : nameInput)}
-      status={
-        <Show
-          when={error()}
-          fallback={
-            <Show when={opens()}>
-              {(words) => (
-                <Text tone="warn" icon="alert-triangle">
-                  {words()}
-                </Text>
-              )}
-            </Show>
-          }
+  const warns = (words: () => string) => (
+    <Text tone="warn" icon="alert-triangle">
+      {words()}
+    </Text>
+  );
+  const fails = (words: () => string) => (
+    <Text tone="bad" icon="alert-circle">
+      {words()}
+    </Text>
+  );
+  const status = () => (
+    <Switch fallback={<Show when={opens()}>{warns}</Show>}>
+      <Match when={picking()}>
+        {(picture) => (
+          <Show when={picture().saveFailed()} fallback={<Show when={picture().touched()}>{picture().words().unsaved}</Show>}>
+            {fails(() => picture().words().saveFailed)}
+          </Show>
+        )}
+      </Match>
+      <Match when={error()}>{fails}</Match>
+      <Match when={next()}>{warns}</Match>
+    </Switch>
+  );
+  const footStart = () => (
+    <Show when={step() === "form" && account() && !managed() && !deleted() && !inApp}>
+      <Button variant="text" danger disabled={busy()} mutation={remove} failed={false} action={askToRemove}>
+        {t().remove}
+      </Button>
+    </Show>
+  );
+  const foot = () => (
+    <Switch>
+      <Match when={picking()}>
+        {(picture) => (
+          <>
+            <Button disabled={picture().busy()} onClick={() => void picture().leave()}>
+              {picture().words().cancel}
+            </Button>
+            {/* While it saves, the button is busy and not disabled: it keeps the focus, which goes back to the pencil from here. */}
+            <Button
+              variant="primary"
+              busy={picture().saving()}
+              disabled={!picture().saving() && !picture().canSave()}
+              onClick={() => void picture().save()}
+            >
+              {picture().words().save}
+            </Button>
+          </>
+        )}
+      </Match>
+      <Match when={managed() || (deleted() && step() === "form")}>
+        <Button onClick={() => props.close()}>{t().close}</Button>
+      </Match>
+      <Match when={step() === "form"}>
+        <Button disabled={busy()} onClick={() => void leave()}>
+          {t().cancel}
+        </Button>
+        <Button
+          variant="primary"
+          disabled={account() !== null && !dirty()}
+          mutation={account() ? save : create}
+          failed={false}
+          action={submit}
         >
-          {(message) => (
-            <Text tone="bad" icon="alert-circle">
-              {message()}
-            </Text>
-          )}
-        </Show>
-      }
-      footStart={
-        <Show when={step() === "form" && account() && !managed() && !deleted() && !inApp}>
-          <Button variant="text" danger disabled={busy()} mutation={remove} failed={false} action={askToRemove}>
-            {t().remove}
-          </Button>
-        </Show>
-      }
-      foot={
-        <Switch>
-          <Match when={managed() || (deleted() && step() === "form")}>
-            <Button onClick={() => props.close()}>{t().close}</Button>
-          </Match>
-          <Match when={step() === "form"}>
-            <Button disabled={busy()} onClick={() => void leave()}>
-              {t().cancel}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={account() !== null && !dirty()}
-              mutation={account() ? save : create}
-              failed={false}
-              action={submit}
-            >
-              {account() ? t().save : t().create}
-            </Button>
-          </Match>
-          <Match when={step() === "validity"}>
-            <Button disabled={busy()} onClick={() => goTo("form")}>
-              {t().back}
-            </Button>
-            <Button
-              variant="primary"
-              danger={account()?.key != null}
-              disabled={!usable()}
-              reason={account()?.status === "waiting" ? t().waiting : t().disabled}
-              mutation={makeKey}
-              failed={false}
-              action={() => {
-                if (!dayRefused(plan().validity)) void makeKey.mutate();
-              }}
-            >
-              {account()?.key ? t().replaceKey : t().createKey}
-            </Button>
-          </Match>
-          <Match when={true}>
-            <Button onClick={() => void done()}>{t().done}</Button>
-          </Match>
-        </Switch>
-      }
-    >
-      <Show when={stale() && !deleted()}>
+          {account() ? t().save : t().create}
+        </Button>
+      </Match>
+      <Match when={step() === "validity"}>
+        <Button disabled={busy()} onClick={() => goTo("form")}>
+          {t().back}
+        </Button>
+        <Button
+          variant="primary"
+          danger={account()?.key != null}
+          disabled={!usable()}
+          reason={account()?.status === "waiting" ? t().waiting : t().disabled}
+          mutation={makeKey}
+          failed={false}
+          action={() => {
+            if (!dayRefused(plan().validity)) void makeKey.mutate();
+          }}
+        >
+          {account()?.key ? t().replaceKey : t().createKey}
+        </Button>
+      </Match>
+      <Match when={true}>
+        <Button onClick={() => void done()}>{t().done}</Button>
+      </Match>
+    </Switch>
+  );
+  const content = () => (
+    <>
+      <Show when={stale() && !deleted() && !picking()}>
         <RetryNotice title={t().accountStale} label={t().retry} onRetry={look}>
           {t().refreshFailedText}
         </RetryNotice>
       </Show>
       <Switch>
+        <Match when={picking()}>
+          {(picture) => (
+            <Canvas label={picture().words().title}>
+              <div class="cloud-account-picture">
+                {picture().content()}
+                {picture().historyButtons()}
+              </div>
+            </Canvas>
+          )}
+        </Match>
         <Match when={deleted() && step() === "form"}>{deletedForm()}</Match>
         <Match when={managed() && home.ReadOnly && account()}>{(known) => <Dynamic component={home.ReadOnly} account={known()} />}</Match>
         <Match when={step() === "form"}>{form()}</Match>
@@ -877,6 +959,40 @@ export function ServiceAccountDialog(props: {
           </Show>
         </Match>
       </Switch>
-    </Dialog>
+    </>
   );
-}
+  return {
+    get title() {
+      return title();
+    },
+    get meta() {
+      return step() === "form" && !account() ? t().createMeta : undefined;
+    },
+    get wide() {
+      return step() === "picture" || (step() === "form" && !account());
+    },
+    get busy() {
+      return busy();
+    },
+    // Neither a key that nobody has copied nor something typed goes with a stray press outside.
+    get dismissible() {
+      return step() !== "key" && step() !== "picture" && !dirty();
+    },
+    onOpenChange: (open) => {
+      if (!open) void leave();
+    },
+    firstFocus: () => (account() ? undefined : nameInput),
+    get status() {
+      return status();
+    },
+    get footStart() {
+      return footStart();
+    },
+    get foot() {
+      return foot();
+    },
+    get children() {
+      return content();
+    },
+  };
+};

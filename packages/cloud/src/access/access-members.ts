@@ -7,7 +7,8 @@ import { serviceAccountKindDisplay } from "./service-account-kind";
 
 /**
  * The rows of a detail panel's `DetailAccess` section for a resource's `AccessMember` list: name, avatar, and role in
- * the words of the access dialog, with the viewer marked. Grants without a permission are left out. Load the list
+ * the words of the access dialog, with the viewer marked. An entry that gives no access now says so instead of its role.
+ * Grants without a permission are left out. Load the list
  * only from an endpoint that answers people with access of their own (`getMemberPermission`).
  */
 export const accessMemberEntries = (
@@ -38,8 +39,11 @@ export const accessMemberEntries = (
             id: `service:${principal.serviceAccountId}`,
             name,
             kind: "service",
-            detail: member.serviceAccountKind ? serviceAccountKindDisplay(member.serviceAccountKind, t).label : undefined,
-            role: role(member.permission),
+            detail: member.atRest
+              ? t.atRestMark
+              : ((member.serviceAccountKind && serviceAccountKindDisplay(member.serviceAccountKind, t).label) ??
+                t.organizationServiceAccount),
+            role: member.atRest ? "" : role(member.permission),
           };
         case "authenticated":
           return { id: "everyone", name, kind: "everyone", role: role(member.permission) };

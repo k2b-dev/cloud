@@ -9,6 +9,7 @@ import type { PermissionEditorProps } from "./PermissionEditor";
 import { type GrantableLevel, type ResolvedLevel, resolveAllowedLevels } from "./permission-levels";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
+import { cannotManage } from "./service-account-kind";
 
 /** What a look of the editor does where the rules need the page: ask, report an error, move the focus. */
 export type PermissionEditorView = {
@@ -59,8 +60,13 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
       typeof props.allowedLevels === "function" ? props.allowedLevels(principal) : props.allowedLevels,
       t(),
     );
-    const accountKind = kind ?? entries.find((entry) => principalKey(entry.principal) === principalKey(principal))?.serviceAccountKind;
-    return accountKind === "code" ? levels.filter((option) => option.level !== "admin") : levels;
+    const entry = entries.find((entry) => principalKey(entry.principal) === principalKey(principal));
+    const account = {
+      serviceAccountKind: kind ?? entry?.serviceAccountKind,
+      permission: entry?.permission,
+      ...(entry?.serviceAccountOwnerName === undefined ? {} : { serviceAccountOwnerName: entry.serviceAccountOwnerName }),
+    };
+    return cannotManage(account) ? levels.filter((option) => option.level !== "admin") : levels;
   };
   const labelOf = (entry: AccessEntry) =>
     entry.principal.type === "authenticated" && props.signedIn ? props.signedIn.label : principalLabel(entry, locale());
