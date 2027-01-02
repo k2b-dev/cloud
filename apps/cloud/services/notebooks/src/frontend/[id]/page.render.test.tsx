@@ -245,6 +245,7 @@ const renderBookPage = async (
   spies.push(mockNoteHead());
   spies.push(spyOn(notebooksService.note, "getByShortId").mockResolvedValue(home));
   spies.push(spyOn(noteStore, "getWithContentByShortId").mockResolvedValue(home));
+  spies.push(spyOn(noteStore, "getAbove").mockResolvedValue({ id: "note03", title: "Kapitel 2", icon: null }));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([{ tag: "garden", count: 2 }]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
@@ -310,6 +311,9 @@ test("a book page is one v2 workspace with the reading order beside the note and
     expect(await select(html, '[role="tree"] [data-k2b-nav-tree-id]')).toHaveLength(4);
     const [article] = await select(html, '[data-k2-part="Canvas"] #notebook-book-content h1');
     expect(article?.text).toBe("Überblick");
+    const [above] = await select(html, "#notebook-book-content a.nb-above");
+    expect(above?.text).toBe("Kapitel 2");
+    expect(above?.attributes.href).toStartWith("/app/notebooks/book01/notes/note03");
     // the v1 frame is gone; phones keep the contents in the header menu
     expect(await select(html, "aside.k2b-app-workspace__sidebar")).toEqual([]);
     expect(html).toContain("data-cloud-workspace-navigation");
@@ -592,7 +596,13 @@ const renderEditorPage = async (
   spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue("write"));
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
-  spies.push(...mockNoteTree([{ ...note, children: [] }]));
+  const { above } = options;
+  const leaf = { ...note, children: [] };
+  spies.push(
+    ...mockNoteTree([
+      above ? { ...leaf, id: `uuid-${above.id}`, shortId: above.id, title: above.title, icon: above.icon, children: [leaf] } : leaf,
+    ]),
+  );
   spies.push(spyOn(notebooksService.note, "getByShortId").mockResolvedValue(note));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
@@ -616,7 +626,7 @@ const renderEditorPage = async (
   );
   spies.push(
     spyOn(routeState, "loadSelectedNoteRouteState").mockResolvedValue({
-      note: { ...note, id: note.shortId, above: options.above ?? null },
+      note: { ...note, id: note.shortId, above: above ?? null },
       head: noteHeadOf(note.contentMd ?? "", { noteAuthors, updatedAt: note.updatedAt }),
       readonlyMode: !!options.locked,
     }),
@@ -670,9 +680,10 @@ test("a note without a look offers a symbol, a cover and a property behind its t
     "Eigenschaft hinzufügen",
   ]);
   // no row stands above the title, for nobody
-  expect(await select(html, "#notebook-note-preview .nb-look :is(a, button, .nb-cover, .nb-pageicon)")).toEqual([]);
+  for (const part of ["a", "button", ".nb-cover", ".nb-pageicon"])
+    expect(await select(html, `#notebook-note-preview .nb-look ${part}`)).toEqual([]);
   const reader = await renderEditorPage({ mode: "readonly" });
-  expect(await select(reader, ":is(.nb-offers, .nb-look button)")).toEqual([]);
+  for (const part of [".nb-offers", ".nb-look button"]) expect(await select(reader, part)).toEqual([]);
 });
 
 test.each([{ mode: "readonly" as const }, { locked: true }])(

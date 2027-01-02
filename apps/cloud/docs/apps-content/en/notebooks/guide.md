@@ -196,10 +196,12 @@ them.
 ### Give a note a symbol and a cover
 
 Hover over the title to see the buttons behind it: one adds a symbol, one adds a
-cover. With the keyboard, **Tab** reaches them. A cover is a color or an image
-of the note. To change or remove the symbol, choose it. To change or remove the
-cover, point at it and choose **Change cover**; on a touchscreen the button is
-always there. A note without a title, and the Markdown view, have both in **⋯**.
+cover. In a note without properties, a third one adds the first
+[property](#give-notes-properties). With the keyboard, **Tab** reaches them. A
+cover is a color or an image of the note. To change or remove the symbol, choose
+it. To change or remove the cover, point at it and choose **Change cover**; on a
+touchscreen the button is always there. A note without a title, and the Markdown
+view, have both in **⋯**.
 
 Above the title stands the name of the note one level up. Choose it to go there.
 A note at the top level has none.
