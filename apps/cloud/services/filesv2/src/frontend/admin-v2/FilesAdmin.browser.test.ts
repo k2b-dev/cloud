@@ -171,7 +171,8 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
   maschinen: async (page) => {
     await page.getByRole("heading", { name: "Ablage von Rechnungs-Agent" }).waitFor({ state: "visible" });
     // Each account has the picture or sign and the word that it has where somebody picks it.
-    const grants = fixtures.machineStates.maschinen!().machines?.grants?.items;
+    const data = fixtures.machineStates.maschinen!();
+    const grants = data.view === "storages" ? data.machines?.grants?.items : undefined;
     for (const [name, face, word] of [
       ["Rechnungs-Agent", ".k2-av", "Dienstkonto"],
       ["Empfang", ".k2-av", "Agent"],

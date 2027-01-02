@@ -36,7 +36,7 @@ in your reply.
    to the latest saved version and clears fixtures. If the result of `code_init`
    has `startsWithoutChat`, the Code is not bound to this chat: tell the person
    why, and that they choose one of their own agents' chats on the Code page
-   before `chat.send` works.
+   before `chat.send(...)` works.
 2. **Read the SDK in two steps.** `code_sdk({codeId})` returns an index: every
    app export with its method paths and policy row, plus every automation event.
    Pick at most two apps. For their method and event descriptions, read

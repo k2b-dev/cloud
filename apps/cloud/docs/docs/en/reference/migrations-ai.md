@@ -263,13 +263,14 @@ application says who asks, and no longer who owns the chat.
 | `conversationTitle` in the feedback of `aiUsage` and in `recentRuns` of `getEnrichmentOverview` | It can be `null`. The administration of AI gets no title and no error text from a private chat. |
 | `message.origin` in the result of `core.ai.chat.read`, which was always there | It can be missing, so check it before you use it. It is missing when the message came from a chat that the reader may not read, or that no longer exists. |
 
-Nobody can open more chats than before. Two things are different for a person:
+Nobody can open more chats than before. Two rules hold for a person:
 
-- A waiting message fails when it is its turn and its person lost the chat, or their account is
-  locked or expired. Its text and its files stay, and the person sees that it was not sent. It
-  starts only when they send it again, never by itself. The queue names the reason as
-  `chat_unavailable` for a lost chat and as `sender_blocked` for the account. A message that
-  Code or another chat sent fails with `source_restricted` instead of `sender_blocked`.
+- A waiting message starts only while its person may use the chat. Otherwise it fails, and its
+  text and files stay. The person sees that it was not sent and can send it again later. It never
+  starts again by itself. The queue names the reason as `chat_unavailable` for a lost chat and as
+  `sender_blocked` for a locked or expired account. A message that Code or another chat sent fails
+  with `source_restricted` instead of `sender_blocked`. If a message from Code, another chat, or an
+  alarm is refused, it does not start again, and its text and files are deleted.
 - If somebody loses a chat in the moment in which they send, they get the answer for a chat that
   does not exist. The message, the draft, and its files stay as they were.
 
@@ -414,10 +415,10 @@ On a page built with `@k2b/ui/v2`, `openAgentAccess({ id, name, privateChats }, 
 change was stored.
 
 Other applications read an agent as the type `core.agent`. The reader `core.agent.read` returns the
-name, a description, the kind (`personal`, `team` or `private_chats`), the picture, and in
-`view.permission` what the caller may do: `read` for "Use" and `admin` for "Manage". It never
-returns the instructions, the model, the rules, the places, the people or the account. Everybody
-who may not use the agent gets `NOT_FOUND`. The type has no action.
+name, a description, the kind (`personal`, `team` or `private_chats`), and in `view.permission`
+what the caller may do: `read` for "Use" and `admin` for "Manage". It never returns the
+instructions, the model, the rules, the places, the people or the account. Everybody who may not
+use the agent gets `NOT_FOUND`. The type has no action.
 
 At least one person or group keeps "Manage". The database refuses every change that takes the
 last one away, whoever writes, also when two transactions change the access at the same moment.

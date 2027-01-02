@@ -245,7 +245,7 @@ suiteFor(
     await agents.cleanUp();
   });
 
-  test.each(FIND)("%s finds both agents, and everything else as before", async (name) => {
+  test.each([...FIND])("%s finds both agents, and everything else as before", async (name) => {
     for (const [question, { query, for: expected }] of Object.entries(QUESTIONS)) {
       const answer = await ask(callers[name], query);
       expect(answer.status, question).toBe(200);
@@ -259,7 +259,7 @@ suiteFor(
     }
   });
 
-  test.each(FIND)("%s finds each one by its exact account, and sees only its name and that it is an agent", async (name) => {
+  test.each([...FIND])("%s finds each one by its exact account, and sees only its name and that it is an agent", async (name) => {
     for (const [key, { accountId, shortId }] of Object.entries(shown) as [Shown, (typeof shown)[Shown]][])
       for (const locale of ["en", "de"]) {
         const { body } = await ask(callers[name], `service_account_ids=${accountId}`, locale);
@@ -287,14 +287,14 @@ suiteFor(
       }
   });
 
-  test.each(FIND_NOTHING)("%s gets exactly the answers from before the agents existed", async (name) => {
+  test.each([...FIND_NOTHING])("%s gets exactly the answers from before the agents existed", async (name) => {
     const now = await everyQuestion(callers[name]);
     expect(now).toEqual(before[name]!);
     for (const [question, answer] of Object.entries(now))
       expect((answer as { status: number }).status, question).toBe(REFUSED.includes(name) ? 403 : 200);
   });
 
-  test.each(FIND_NOTHING)("%s does not find one by an id either", async (name) => {
+  test.each([...FIND_NOTHING])("%s does not find one by an id either", async (name) => {
     for (const { accountId, shortId } of Object.values(shown))
       for (const query of [
         `service_account_ids=${accountId}`,

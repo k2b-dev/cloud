@@ -33,6 +33,7 @@ import { AccessEntrySchema } from "../../../packages/cloud/src/contracts";
 import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
+import { objectForTakeover } from "../../../packages/cloud/src/services/object-service-account-grants";
 import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
 import { prepareAgents } from "../../../scripts/fixtures/agents";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
@@ -69,8 +70,10 @@ const List = z.union([
 ]);
 
 type Ask = (method: string, path: string, body?: unknown) => Promise<{ status: number; body: unknown }>;
+/** The routes of an application. Each one types its own, and here only the address counts. */
+type Api = { request: (address: string, init: RequestInit) => Response | Promise<Response> };
 type App = {
-  api: Hono;
+  api: Api;
   /** Creates something that the person behind `accessId` manages, and gives the path of its entries. */
   create: (accessId: string, ask: Ask) => Promise<string>;
   /** The lowest and the highest level that the application offers such an account. */
@@ -226,7 +229,7 @@ suiteFor(
   let pulseSettings: ReturnType<typeof settingsFixture>;
 
   const askOf =
-    (api: Hono, { cookie }: { cookie: string }): Ask =>
+    (api: Api, { cookie }: { cookie: string }): Ask =>
     async (method, path, body) => {
       const answer = await api.request(`https://cloud.example.test${path}`, {
         method,
@@ -446,7 +449,9 @@ suiteFor(
   test("the example app gives it every level but Manage, and forgets it with the agent", async () => {
     await prepareBedAccess(sql, "greenhouse", ["bed-1"]);
     const { grants } = bedServiceAccounts("greenhouse");
-    const bed = { id: "bed-1", ref: { type: "greenhouse.bed", id: "bed-1" } };
+    if (!grants) throw new Error("The example app keeps grants of its own");
+    // Cloud asks who manages the bed before it hands one out. Nobody asks here.
+    const bed = objectForTakeover({ id: "bed-1", ref: { type: "greenhouse.bed", id: "bed-1" } });
     const agent = await addAgent("Gardener");
     const serviceAccountId = agent.accountId;
     const give = (level: "read" | "write" | "admin") => sql.begin((tx) => grants.write(tx, bed, { serviceAccountId, level }));

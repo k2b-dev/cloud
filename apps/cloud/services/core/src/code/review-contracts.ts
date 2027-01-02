@@ -1,6 +1,6 @@
 import { APP_APPROVAL_LIMITS, CAPABILITY_MAX_REVIEW_CONTENT_BYTES } from "@k2b/cloud/contracts";
 import { z } from "zod";
-import { CodeIdSchema, CodeSourceFilesSchema } from "./contracts";
+import { CodeTimestampSchema as at, CodeIdSchema, CodeSourceFilesSchema, CodeUuidSchema } from "./contracts";
 
 /** Same plain-text limit as Notebooks and Spaces comments. */
 export const CODE_REVIEW_COMMENT_LENGTH = 5_000;
@@ -12,7 +12,7 @@ export const CodeSubmissionOriginSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("ai_chat"),
-      conversationId: z.uuid(),
+      conversationId: CodeUuidSchema,
       automaticAfterReview: z.boolean(),
       cardAnchor: z.string().max(200).optional(),
     })
@@ -62,8 +62,8 @@ export const CodeReviewRevisionSchema = z
         "needs_person",
       ])
       .nullable(),
-    turnId: z.uuid().nullable(),
-    submittedVersionId: z.uuid().nullable(),
+    turnId: CodeUuidSchema.nullable(),
+    submittedVersionId: CodeUuidSchema.nullable(),
     submittedNumber: z.number().int().positive().nullable(),
   })
   .strict();
@@ -78,11 +78,11 @@ export const CodeReviewDecisionSchema = z
 export type CodeReviewDecision = z.infer<typeof CodeReviewDecisionSchema>;
 export const CodeReviewCommentSchema = z
   .object({
-    id: z.uuid(),
-    author: z.object({ id: z.uuid().nullable(), name: z.string().nullable(), avatarHash: z.string().nullable() }).strict(),
-    createdAt: z.iso.datetime(),
+    id: CodeUuidSchema,
+    author: z.object({ id: CodeUuidSchema.nullable(), name: z.string().nullable(), avatarHash: z.string().nullable() }).strict(),
+    createdAt: at,
     body: z.string(),
-    parentId: z.uuid().nullable(),
+    parentId: CodeUuidSchema.nullable(),
     path: z.string().optional(),
     line: z.number().int().positive().optional(),
   })
@@ -137,19 +137,22 @@ export const CodeReviewWaitInputSchema = CodeReviewInputSchema.extend({
 export const CodeReviewSchema = z
   .object({
     codeId: CodeIdSchema,
-    versionId: z.uuid(),
+    versionId: CodeUuidSchema,
     number: z.number().int().positive(),
     status: CodeReviewStatusSchema,
     origin: CodeSubmissionOriginSchema,
-    approvalId: z.uuid().nullable(),
-    expiresAt: z.iso.datetime().nullable(),
-    decidedBy: z.object({ id: z.uuid().nullable(), name: z.string().nullable(), avatarHash: z.string().nullable() }).strict().nullable(),
-    decidedAt: z.iso.datetime().nullable(),
+    approvalId: CodeUuidSchema.nullable(),
+    expiresAt: at.nullable(),
+    decidedBy: z
+      .object({ id: CodeUuidSchema.nullable(), name: z.string().nullable(), avatarHash: z.string().nullable() })
+      .strict()
+      .nullable(),
+    decidedAt: at.nullable(),
     message: z.string().nullable(),
     comments: z.array(CodeReviewCommentSchema),
-    nextBefore: z.uuid().nullable(),
+    nextBefore: CodeUuidSchema.nullable(),
     commentCount: z.number().int().nonnegative(),
-    activeVersion: z.object({ id: z.uuid(), number: z.number().int().positive() }).strict().nullable(),
+    activeVersion: z.object({ id: CodeUuidSchema, number: z.number().int().positive() }).strict().nullable(),
     contentTrust: z.literal("untrusted_data"),
     revision: CodeReviewRevisionSchema.nullable().optional(),
     changesRequestedEffect: CodeReviewFollowUpSchema.optional(),

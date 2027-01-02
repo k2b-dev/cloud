@@ -1,4 +1,3 @@
-import type { AvatarConfig } from "../../contracts/avatar";
 import type { CapabilityOrigin } from "../../contracts/capability-calls";
 import { sql } from "../../runtime/clients";
 import { requestCaller } from "../../server/caller";
@@ -15,7 +14,6 @@ export type AgentProfile = {
   /** What the agent is for, in one or two sentences. */
   summary: string;
   kind: AgentKind;
-  avatar: AvatarConfig | null;
   /** What the person or the program behind the call may do with the agent, in the words of `agentAccess()`. */
   level: Exclude<AgentLevel, "none">;
 };
@@ -43,7 +41,7 @@ export const readAgentProfile = async (
   call: { authority: RequestAuthority; origin: CapabilityOrigin },
 ): Promise<AgentProfile | null> => {
   const [agent] = await sql<(Omit<AgentProfile, "kind" | "level"> & { key: string; ownerUserId: string | null; privateChats: boolean })[]>`
-    SELECT id AS key, short_id AS id, name, summary, avatar, owner_user_id AS "ownerUserId", private_chats AS "privateChats"
+    SELECT id AS key, short_id AS id, name, summary, owner_user_id AS "ownerUserId", private_chats AS "privateChats"
     FROM ai.agents WHERE short_id = ${shortId}`;
   if (!agent) return null;
   const { level, reason } = await agentAccess(call.authority, agent.key);
@@ -53,7 +51,6 @@ export const readAgentProfile = async (
     name: agent.name,
     summary: agent.summary,
     kind: agentKindOf(agent),
-    avatar: agent.avatar,
     level: reason === "only_in_person" && passedOnForPerson(call) ? "manage" : level,
   };
 };

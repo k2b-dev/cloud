@@ -1,5 +1,5 @@
 import { AI_SHORT_ID_PATTERN, readAgentProfile } from "@k2b/cloud/ai";
-import { AvatarConfigSchema, type CapabilityExecutionContext, CloudResourceReaderViewSchema } from "@k2b/cloud/contracts";
+import { type CapabilityExecutionContext, CloudResourceReaderViewSchema } from "@k2b/cloud/contracts";
 import { err, fail, ok } from "@k2b/stdlib";
 import { z } from "zod";
 
@@ -14,7 +14,6 @@ const data = z
     kind: z
       .enum(["personal", "team", "private_chats"])
       .describe("personal: the agent of one person. team: its people share its chats. private_chats: each person has their own chat."),
-    avatar: AvatarConfigSchema.nullable().describe("The picture that somebody built for the agent, or null without one."),
   })
   .strict();
 
@@ -32,7 +31,7 @@ export const agentQueries = {
   "agent.read": {
     title: "Read an agent",
     description:
-      "Read name, description, kind and picture of one agent from a core.agent ref, and whether the caller may use or manage it. Never returns its settings, people or places.",
+      "Read name, description and kind of one agent from a core.agent ref, and whether the caller may use or manage it. Never returns its settings, people or places.",
     input,
     data,
     openWorld: false,
@@ -46,7 +45,6 @@ export const agentQueries = {
           name: agent.name,
           description: agent.summary,
           kind: agent.kind,
-          avatar: agent.avatar,
         },
         refs: [{ type: "core.agent", id: agent.id }],
       });
