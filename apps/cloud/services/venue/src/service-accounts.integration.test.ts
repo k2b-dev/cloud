@@ -652,13 +652,15 @@ suiteFor(
         "": method === "PATCH" ? venueInput("Crossroads two") : undefined,
       }[path];
       const asked: Promise<Response>[] = [];
+      let change: Promise<unknown> | undefined;
       const allWait = async (seconds: number) => {
+        const expected = asked.length + (change ? 1 : 0);
         const deadline = performance.now() + 10_000;
         for (;;) {
           const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
             WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval`;
-          if (row?.count === asked.length) return;
-          if (performance.now() > deadline) throw new Error(`${row?.count} of ${asked.length} requests wait for the venue`);
+          if (row?.count === expected) return;
+          if (performance.now() > deadline) throw new Error(`${row?.count} of ${expected} changes wait for the venue`);
           await Bun.sleep(10);
         }
       };
@@ -669,17 +671,25 @@ suiteFor(
         for (const [verb, to, sent] of [
           ["DELETE", `/venues/${at.shortId}`, undefined],
           [method, `/venues/${at.shortId}${path}`, body],
-          ["PATCH", `${accountsAt(at.shortId)}/${id}`, { level: "write" }],
         ] as const) {
           asked.push(api(manager.headers, verb, to, sent));
           await allWait(0);
         }
+        // Holds the account before it asks for the venue, as the transaction of such a change does.
+        change = sql
+          .begin(async (tx) => {
+            await tx`SELECT 1 FROM auth.service_accounts WHERE id = ${id}::uuid FOR SHARE`;
+            await tx`SELECT id FROM venue.venues WHERE id = ${at.id}::uuid FOR UPDATE`;
+          })
+          .catch((error: unknown) => error);
+        await allWait(0);
         await allWait(1.2);
       } finally {
         await holder`ROLLBACK`;
         holder.release();
       }
       const answers = await Promise.all(asked);
+      await change;
       const refused = answers.filter(({ status }) => ![200, 201, 404].includes(status));
       expect(refused.length).toBeGreaterThan(0);
       for (const answer of refused) {

@@ -170,13 +170,15 @@ suiteFor(
     const { left } = await traces(id);
     const at = `/api/notice-boards/boards/${id}`;
     const asked: Promise<Response>[] = [];
+    let change: Promise<unknown> | undefined;
     const allWait = async (seconds: number) => {
+      const expected = asked.length + (change ? 1 : 0);
       const deadline = performance.now() + 10_000;
       for (;;) {
         const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
           WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval`;
-        if (row?.count === asked.length) return;
-        if (performance.now() > deadline) throw new Error(`${row?.count} of ${asked.length} requests wait for the board`);
+        if (row?.count === expected) return;
+        if (performance.now() > deadline) throw new Error(`${row?.count} of ${expected} changes wait for the board`);
         await Bun.sleep(10);
       }
     };
@@ -187,17 +189,25 @@ suiteFor(
       for (const [verb, to, sent] of [
         ["DELETE", at, undefined],
         [method, `${at}${path}`, body],
-        ["PATCH", `${accountsAt(id)}/${account.id}`, { level: "write" }],
       ] as const) {
         asked.push(send(manager.session, verb, to, sent));
         await allWait(0);
       }
+      // Holds the account before it asks for the board, as the transaction of such a change does.
+      change = sql
+        .begin(async (tx) => {
+          await tx`SELECT 1 FROM auth.service_accounts WHERE id = ${account.id}::uuid FOR SHARE`;
+          await tx`SELECT id FROM notice_boards.boards WHERE id = ${id}::uuid FOR UPDATE`;
+        })
+        .catch((error: unknown) => error);
+      await allWait(0);
       await allWait(1.2);
     } finally {
       await holder`ROLLBACK`;
       holder.release();
     }
     const answers = await Promise.all(asked);
+    await change;
     const refused = answers.filter(({ status }) => status !== 200 && status !== 404);
     expect(refused.length).toBeGreaterThan(0);
     for (const answer of refused) {
