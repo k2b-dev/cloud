@@ -213,7 +213,7 @@
 .nb-book .notebook-book-content ul:not(nav *, figure *, .notebook-book-query *) > li::before {
   content: "";
   position: absolute;
-  top: calc((1lh - var(--nb-dot)) / 2);
+  top: calc((1lh - var(--nb-dot)) / 2 + var(--nb-sign-above, 0px));
   left: calc((var(--nb-list-step) + var(--nb-dot)) / -2);
   box-sizing: border-box;
   width: var(--nb-dot);
@@ -222,6 +222,10 @@
   border-radius: var(--nb-dot-round);
   background: var(--nb-dot-fill);
   color: var(--k2b-text-muted);
+}
+/* an entry that begins with a quote: its sign stands beside the first line of the quote */
+.nb-book .notebook-book-content li:has(> blockquote:first-child)::before {
+  --nb-sign-above: var(--nb-quote-pad);
 }
 /* a number ends beside the words; numbered lists in each other count 1. a. i. */
 .nb-book .notebook-book-content ol {
@@ -245,7 +249,7 @@
 .nb-book .notebook-book-content ol:not(nav *, figure *, .notebook-book-query *) > li::before {
   content: counter(list-item, var(--nb-number)) ".";
   position: absolute;
-  top: 0;
+  top: var(--nb-sign-above, 0px);
   left: calc(-1 * var(--nb-list-step));
   display: flex;
   justify-content: flex-end;

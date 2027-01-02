@@ -397,6 +397,23 @@ const caretBehindSigns = EditorState.transactionFilter.of((tr) => {
 });
 
 /**
+ * A letter in place of whole lines above a quote. The browser would join the lines itself and lose what is drawn for the
+ * signs, and CodeMirror puts that right only when no more than 50 ms have passed.
+ */
+const typeOverLines = EditorView.domEventHandlers({
+  beforeinput(event, view) {
+    const { state } = view;
+    const { data: text } = event;
+    const { from, to } = state.selection.main;
+    if (event.inputType !== "insertText" || !text || view.composing || state.readOnly || state.selection.ranges.length > 1) return false;
+    if (state.doc.lineAt(from).to >= to || wordsAt(state.field(signField).hidden, to) === to) return false;
+    const insert = () => state.update(state.replaceSelection(text), { userEvent: "input.type", scrollIntoView: true });
+    if (!state.facet(EditorView.inputHandler).some((handler) => handler(view, from, to, text, insert))) view.dispatch(insert());
+    return true;
+  },
+});
+
+/**
  * The signs are no step of their own: from the first letter of a line, one step back leads over them to the end of the line
  * above, and a selection that ends in front of them goes on behind the first letter.
  */
@@ -438,7 +455,7 @@ const stepKeys = (["left", "right"] as const).flatMap((key) => {
 });
 
 /** Draws quotes and headings without their signs. The title keeps its own way (`title-line.ts`). */
-export const noteSigns = (): Extension => [signField, caretBehindSigns, Prec.high(keymap.of(stepKeys))];
+export const noteSigns = (): Extension => [signField, caretBehindSigns, typeOverLines, Prec.high(keymap.of(stepKeys))];
 
 /** Whether `noteSigns` draws the heading at a place, and not `markupExtension`. */
 export const drawsHeadingSign = (state: EditorState, from: number): boolean => state.doc.lineAt(from).number > titleOf(state.doc);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
-import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { headState, noteHeadHtml } from "../head/note-head";
 import { noteHeadOf } from "../head/note-head.fixture";
 import { atRest, READ_NOTE, readRowPlaces, watchReadRow } from "../head/read-row.fixture";
@@ -397,11 +397,9 @@ for (const [width, theme] of [
   [390, "light"],
 ] as const)
   test(`${width}, ${theme}: every line, sign and table row stands and looks in Book as in Edit`, async () => {
-    // CodeMirror draws only what stands near the screen, so the screen is high; and lower than the note, so both views
-    // have their scroll bar.
     const pages = await Promise.all(
       ["", "&book"].map(async (view) => {
-        const page = await browser.newPage({ viewport: { width, height: 2200 }, isMobile: width === 390, hasTouch: width === 390 });
+        const page = await browser.newPage({ viewport: { width, height: 1600 }, isMobile: width === 390, hasTouch: width === 390 });
         await page.goto(`${server.url}?parity&head${view}${theme === "dark" ? "&dark" : ""}`);
         return page;
       }),
@@ -411,7 +409,14 @@ for (const [width, theme] of [
       await write.locator('.cm-content[contenteditable="true"]').waitFor();
       await write.locator(".k2b-ste-table").waitFor();
       await settle(write);
-      await settle(book);
+      // CodeMirror draws only what stands near the screen, so the screen is high; and lower than the note, so both views
+      // have their scroll bar.
+      const height = Math.round((await write.locator(".cm-content").boundingBox())!.height) - 50;
+      for (const page of pages) {
+        await page.setViewportSize({ width, height });
+        await settle(page);
+        await settled(page);
+      }
       const [edit, read] = [await drawn(write), await drawn(book)];
       expect(Object.keys(read)).toEqual(Object.keys(edit));
       expect(

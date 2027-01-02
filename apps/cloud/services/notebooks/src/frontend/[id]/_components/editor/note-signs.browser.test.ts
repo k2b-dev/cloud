@@ -198,6 +198,22 @@ test("a selection with the keys and the mouse over the edge of a quote", async (
         throw new Error(`Missing ${words}`);
       }, at);
     };
+    // The same with a letter, also when the browser takes long.
+    await place(page, above, whole);
+    await page.evaluate(() => {
+      const { now } = Date;
+      let looks = 0;
+      Date.now = () => now() + 1000 * looks++;
+      const back = () => {
+        Date.now = now;
+      };
+      addEventListener("keyup", back, { once: true });
+    });
+    await page.keyboard.press("z");
+    expect(await text(page)).toBe(note.replace("Above\n\n", "z"));
+    await page.evaluate(() => window.noteHarness.undo());
+    expect(await text(page)).toBe(note);
+
     // A press on selected words would carry them away.
     await place(page, 0);
     const from = await point(above);
