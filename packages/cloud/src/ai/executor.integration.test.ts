@@ -5157,11 +5157,30 @@ suiteFor(
     await migrateCloudAi();
   });
 
-  test.each(["ordinary", "involves_people", "sends", "deletes", "restricted", "joined", "no-scope", "no-opt-in"] as const)(
+  test.each([
+    "ordinary",
+    "private chat",
+    "chat of a team",
+    "involves_people",
+    "sends",
+    "deletes",
+    "restricted",
+    "joined",
+    "no-scope",
+    "no-opt-in",
+  ] as const)(
     "personal chat reviews every event before deciding whether to ask (%s)",
     async (mode) => {
+      const agents = prepareAgents();
       const userId = await insertUser();
-      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, preloadTools: ["demo.create"] });
+      const grants = [{ principal: { type: "user" as const, userId }, level: "read" as const }];
+      const conversation =
+        mode === "private chat"
+          ? { id: await addChat({ agentId: (await agents.addPrivateChats({ grants })).id, privateTo: userId }) }
+          : mode === "chat of a team"
+            ? { id: await addChat({ agentId: (await agents.addTeam({ grants })).id }) }
+            : await aiConversations.createConversation({ asker: { storedPersonId: userId } });
+      await aiConversations.loadTools({ conversationId: conversation.id, names: ["demo.create"] });
       const { manifest } = compileCapabilities(
         "demo",
         defineCapabilities({
@@ -5222,8 +5241,8 @@ suiteFor(
       try {
         const ids = ["one", "two", "three", "four", "five"];
         completionQueue = [...ids.map((id) => toolCallCompletion(id, "demo__action__create", { title: id })), textCompletion("Done")];
-        // A remembered rule, for good or for this chat, never answers an Action that asks.
-        if (mode === "sends" || mode === "deletes" || mode === "involves_people")
+        // A remembered rule, for good or for this chat, never answers an Action that asks, and in the chat of a team no Action.
+        if (mode === "sends" || mode === "deletes" || mode === "involves_people" || mode === "chat of a team")
           for (const conversationId of [null, conversation.id])
             await rememberAiToolApproval({ actorUserId: userId }, { toolName: "demo.create", approvalScope: "space:demo", conversationId });
         const { turn } = await aiConversations.submitChatTurn({
@@ -5259,7 +5278,7 @@ suiteFor(
           claim,
           signal: new AbortController().signal,
         });
-        const direct = mode === "ordinary";
+        const direct = mode === "ordinary" || mode === "private chat";
         expect((await aiConversations.getTurn(target))?.status).toBe(direct ? "completed" : "waiting_for_action");
         expect(review).toHaveBeenCalledTimes(direct ? 5 : 1);
         expect(execute.mock.calls.map(([call]) => call.input)).toEqual(direct ? ids.map((title) => ({ title })) : []);
@@ -5270,6 +5289,11 @@ suiteFor(
           expect(new Set(rows.map((row) => row.idempotency_key).filter(Boolean)).size).toBe(5);
         }
         expect(await aiConversations.listPendingActionRecords(target)).toHaveLength(direct ? 0 : 1);
+        // The card offers "don't ask again" only where that counts.
+        if (mode === "chat of a team" || mode === "joined")
+          expect(await aiConversations.listPendingTurnActions(target)).toMatchObject([
+            { allowAlways: mode === "joined", allowChat: mode === "joined" },
+          ]);
         const stored = await aiConversations.listTurnMessages({ conversationId: conversation.id, loopId: turn.id });
         expect(buildBlocksFromMessages(stored).filter((block) => block.kind === "tool" && block.review)).toHaveLength(direct ? 5 : 1);
       } finally {
@@ -5277,6 +5301,7 @@ suiteFor(
         review.mockRestore();
         registrySpy.mockRestore();
         completionQueue = [];
+        await agents.cleanUp();
         await sql`DELETE FROM ai.conversations WHERE id=${conversation.id}::uuid`;
         await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
       }

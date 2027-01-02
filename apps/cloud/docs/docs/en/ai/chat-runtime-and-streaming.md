@@ -99,7 +99,7 @@ one person, also in a shared chat:
 - **A waiting message** is changed, sent now, or tried again only by its author. Everybody can remove
   it.
 - **An approval** is given only by the person whom it asks. They get the notice, unless they have the
-  chat open themselves.
+  chat open themselves. In the chat of a team agent, [every Action asks](/en/docs/ai/tools-and-approvals#approve-capability-actions).
 - **A question for a secret** waits only for the person who wrote the message.
 - **An alarm** is changed only by the person who set it, because it sends with their rights. Everybody
   can delete it.

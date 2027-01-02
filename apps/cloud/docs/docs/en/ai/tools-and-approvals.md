@@ -569,6 +569,10 @@ In a chat, AI Core treats capability operation kinds as the approval boundary:
 | Action without `approval` | Require fresh approval for that call; it cannot be granted to a routine |
 | Action with `approval: "rememberable"` | Offer one-time approval or **Yes, and don't ask again in this chat** for the app-owned review scope |
 
+In the chat of a team agent, an Action asks with its card. It does not run automatically,
+a remembered approval does not count, and the card does not offer
+**Yes, and don't ask again in this chat**.
+
 For automatic execution, Core saves the live review before each call. A
 pending or answered approval stays bound to its original decision process
 on resume. A missing scope or an explicit `ask` requires confirmation.
@@ -763,7 +767,7 @@ panel, the **Approvals** list, Code pages, and apps using `Approvals` from
   `ApprovalFrame`.
 - Where the Action allows it, select **Don't ask again in this chat**
   (`remember: "chat"`) in the proposal or its details. Deleting the chat ends
-  that choice.
+  that choice. The chat of a team agent does not offer it.
 - On a `@k2b/ui` v2 page the card keeps the same look. Place it as
   `<Band><Canvas><ApprovalFrame … /></Canvas></Band>`; Cloud gives it the
   page's text edge.
@@ -874,7 +878,9 @@ asking only if all of these hold:
 - a person started the turn in a signed-in browser session, or their personal
   Code started an owner-authorized turn with `core.ai.chat.send`; routines,
   mandates, `cld`, API keys and other delegated credentials do not qualify;
-- the code runs in that chat's own context.
+- the code runs in that chat's own context;
+- it is a chat with an agent of the person, or their private chat. In the chat of a team agent
+  every request asks.
 
 Website approvals are never offered as **Always**. `cld`, an API key, or
 another delegated credential may approve the single request, but cannot

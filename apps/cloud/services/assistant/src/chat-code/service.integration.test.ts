@@ -76,7 +76,9 @@ databaseSuite()("Assistant chat runner persistence", () => {
       CREATE TABLE auth.group_groups_v2(parent_group_id uuid,child_group_id uuid);
       CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,group_id uuid,service_account_id uuid,basis_id uuid,basis_inherited boolean NOT NULL DEFAULT false,authenticated_only boolean DEFAULT false,permission auth.permission_level,created_at timestamptz DEFAULT now());
       CREATE SCHEMA ai;
-      CREATE TABLE ai.conversations(id uuid PRIMARY KEY,archived_at timestamptz);
+      CREATE TABLE ai.agents(id uuid PRIMARY KEY,owner_user_id uuid,private_chats boolean NOT NULL DEFAULT false);
+      INSERT INTO ai.agents(id,owner_user_id) VALUES('00000000-0000-4000-8000-0000000000a1','00000000-0000-4000-8000-000000000001');
+      CREATE TABLE ai.conversations(id uuid PRIMARY KEY,archived_at timestamptz,agent_id uuid DEFAULT '00000000-0000-4000-8000-0000000000a1',private_to uuid);
       CREATE TABLE ai.turns(id uuid PRIMARY KEY,status text,conversation_id uuid,run_config jsonb);
       CREATE TABLE ai.tool_approval_preferences(id uuid DEFAULT gen_random_uuid(),actor_user_id uuid,tool_name text,approval_scope text,
         conversation_id uuid REFERENCES ai.conversations(id) ON DELETE CASCADE,created_at timestamptz DEFAULT now(),last_used_at timestamptz,expires_at timestamptz);
