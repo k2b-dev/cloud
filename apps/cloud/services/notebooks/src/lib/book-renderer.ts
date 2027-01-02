@@ -433,17 +433,6 @@ export const renderNotebookBook = (
           : escape(code);
     return `<pre><code${language ? ` class="language-${escape(language)}"` : ""}>${colored}</code></pre>`;
   };
-  // Every line of a quote starts with its mark, as while the note is written: the stylesheet draws it before a paragraph
-  // and here after a line break. It is not part of the text.
-  let insideQuote = false;
-  renderer.blockquote = function ({ tokens }) {
-    const wasInsideQuote = insideQuote;
-    insideQuote = true;
-    const body = this.parser.parse(tokens);
-    insideQuote = wasInsideQuote;
-    return `<blockquote>\n${body}</blockquote>\n`;
-  };
-  renderer.br = () => (insideQuote ? '<br><span class="notebook-book-quote-line"></span>' : "<br>");
   // The stylesheet draws a task and a finished one by their class: asking the entry for its box (`:has()`) would cost a
   // pass over the page on every change.
   const listItem = renderer.listitem;

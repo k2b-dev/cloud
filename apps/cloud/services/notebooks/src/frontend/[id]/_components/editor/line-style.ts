@@ -2,6 +2,7 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { listKindAt } from "@k2b/editor/markdown";
 import type { SyntaxNode, Tree } from "@lezer/common";
+import { inQuote, rowAt } from "../../../lib/editor/note-signs";
 
 /** Same parse budget as the list commands; a range that cannot be parsed in time is left alone. */
 const PARSE_BUDGET_MS = 50;
@@ -44,7 +45,7 @@ export const LIST_KINDS = ["bullet", "ordered", "task"] as const;
 export const lineStyle = (state: EditorState, tree: Tree) => {
   const list = listKindAt(state);
   return {
-    quote: quotedLines(state).every((line) => line.text.startsWith(">")),
+    quote: quotedLines(state).every((line) => inQuote(line, rowAt(state, line))),
     codeBlock: inCodeBlock(state, tree),
     list: LIST_KINDS.find((kind) => kind === list) ?? null,
     heading: headingAt(state, tree),

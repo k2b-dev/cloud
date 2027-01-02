@@ -44,7 +44,9 @@ const selectionOf = ({ note, from, to }: Case, place: Place): [anchor: number, h
   if (place === "lines above, backward") return [from, note.lastIndexOf("\n", above - 1) + 1];
   if (place === "line below") return [to, below];
   if (place === "lines below") return [to, `${note}\n`.indexOf("\n", below + 1)];
-  const caret = { above: from - 1, below: to + 1, start: from, end: to }[place];
+  // In front of the sign of a quote, which the formatted text does not show, it has no place for the caret.
+  const sign = note.startsWith("> ", to + 1) ? 2 : 0;
+  const caret = { above: from - 1, below: to + 1 + sign, start: from, end: to }[place];
   return [caret, caret];
 };
 

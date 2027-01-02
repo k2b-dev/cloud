@@ -22,6 +22,7 @@ import { editorText, NOTE_PREVIEW_ID } from "./note-preview";
 
 const { default: NotePreview } = await import("./NotePreview");
 const { headState, noteHeadHtml, withNoteHead } = await import("../head/note-head");
+const { VersionContent } = await import("../versions/VersionPreview");
 const { Canvas, Pane, Workspace } = await import("@k2b/ui/v2");
 
 /**
@@ -166,6 +167,23 @@ export const parityMarkdown = [
   "> Zweite Zeile im Zitat",
   ">",
   "> Dritte Zeile im Zitat",
+  ">",
+  "> > Zitat darin",
+  ">",
+  "> Wieder draußen",
+  "",
+  "- > Zitat im Punkt",
+  "",
+  "## Mittlere Überschrift",
+  "",
+  "Unter der mittleren.",
+  "",
+  "### Kleine Überschrift",
+  "Direkt darunter.",
+  "",
+  "# Große Überschrift",
+  "",
+  "Unter der großen.",
   "",
   "Siehe [Wareneingang](note://note02) für mehr.",
   "#rampe steht am Anfang der Zeile.",
@@ -187,6 +205,28 @@ export const parityMarkdown = [
   "#eins #zwei",
   "",
   "Ende der Notiz.",
+].join("\n");
+/** Tasks and headings with one line below each, for every place that draws the text of a note. */
+export const placesMarkdown = [
+  "# Überall gleich",
+  "",
+  "Ein Satz am Rand.",
+  "",
+  "- [ ] Erste Aufgabe",
+  "- [x] Zweite Aufgabe",
+  "- [ ] Dritte Aufgabe",
+  "",
+  "### Kleine Überschrift",
+  "",
+  "Unter der kleinen.",
+  "",
+  "## Mittlere Überschrift",
+  "",
+  "Unter der mittleren.",
+  "",
+  "# Große Überschrift",
+  "",
+  "Unter der großen.",
 ].join("\n");
 /** The first words of every line and cell, and what stands behind a tag or a link. */
 export const parityWords = [
@@ -229,6 +269,15 @@ export const parityWords = [
   "#allgemein",
   "Zweite Zeile",
   "Dritte Zeile",
+  "Zitat darin",
+  "Wieder draußen",
+  "Zitat im Punkt",
+  "Mittlere Überschrift",
+  "Unter der mittleren",
+  "Kleine Überschrift",
+  "Direkt darunter",
+  "Große Überschrift",
+  "Unter der großen",
   "Siehe",
   "Wareneingang",
   "für mehr",
@@ -342,6 +391,7 @@ export const notes = {
   many: { text: manyMarkdown, snapshot: snapshot(manyMarkdown) },
   parity: { text: parityMarkdown, snapshot: snapshot(parityMarkdown) },
   kinds: { text: everyKind, snapshot: snapshot(everyKind) },
+  places: { text: placesMarkdown, snapshot: snapshot(placesMarkdown) },
 };
 /** What stands under the title of the note, as the server reads it and draws it. */
 const headDataOf = (text: string, noteId = "note01") =>
@@ -492,6 +542,7 @@ export const startNoteServer = async () => {
                   "kinds",
                   "press",
                   "signs",
+                  "places",
                 ] as const
               ).find((name) => url.searchParams.has(name)) ?? "markdown"
             ];
@@ -585,16 +636,19 @@ export const startNoteServer = async () => {
       }
       // With Cloud's fonts and page, as Book has them.
       const parity =
-        wholePage || url.searchParams.has("parity") || url.searchParams.has("kinds") || url.searchParams.get("comments") === "own";
-      if (url.searchParams.has("book")) {
-        // Book's own markup (BookReader.tsx), as the server sends it, in the same place of the page.
+        wholePage || ["parity", "kinds", "places"].some((name) => url.searchParams.has(name)) || url.searchParams.get("comments") === "own";
+      if (url.searchParams.has("book") || url.searchParams.has("version")) {
         const { html } = renderNotebookBook({ markdown: note, notebookId: "book01", noteId: "note01", locale: "en" });
+        // Book's own markup (BookReader.tsx), as the server sends it, in the same place of the page; or a saved version's.
+        const reading = url.searchParams.has("version")
+          ? renderToString(() => createComponent(VersionContent, { html }))
+          : `<div class="notebook-document-surface notebook-book-document nb-book"><div class="notebook-book-main"><div class="nb-book-col"><article id="notebook-book-content" class="notebook-book-content">${withNoteHead(html, headHtml, noteHeadOf(note).titled)}</article></div></div></div>`;
         return new Response(
           `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${fonts}<style>${css}${v2}</style>
         <style>#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0"><div id="layout" class="k2-ui"><nav id="navigation"></nav><main id="main" style="container:k2b-app-area / inline-size">
-        <div class="notebook-document-surface notebook-book-document nb-book"><div class="notebook-book-main"><div class="nb-book-col"><article id="notebook-book-content" class="notebook-book-content">${withNoteHead(html, headHtml, noteHeadOf(note).titled)}</article></div></div></div>
+        ${reading}
         </main></div></body></html>`,
           { headers: { "content-type": "text/html; charset=utf-8" } },
         );

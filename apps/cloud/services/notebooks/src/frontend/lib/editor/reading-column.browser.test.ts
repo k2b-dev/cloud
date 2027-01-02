@@ -168,7 +168,7 @@ beforeAll(async () => {
       #main.book { overflow-y:auto; display:block; }
       #main.book:has(.nb-book) {scrollbar-gutter:stable;}
       @media(max-width:600px) { #navigation { display:none; } }
-    </style></head><body class="k2b-ui" style="margin:0"><div id="layout" class="notebook-book-shell"><nav id="navigation">Notizbuch</nav><main id="main"${book ? ' class="book"' : url.searchParams.has("title") ? ' class="nb-note"' : ""}>${book ? (url.searchParams.has("server") ? `<div class="nb-book"><div class="nb-book-col">${article}</div></div>` : article) : ""}</main></div><script id="note-source" type="text/plain">${note}</script><script type="module" src="/harness.js"></script></body></html>`,
+    </style></head><body class="k2b-ui" style="margin:0"><div id="layout" class="notebook-book-shell"><nav id="navigation">Notizbuch</nav><main id="main"${book ? ' class="book"' : ' class="nb-note"'}>${book ? (url.searchParams.has("server") ? `<div class="nb-book"><div class="nb-book-col">${article}</div></div>` : article) : ""}</main></div><script id="note-source" type="text/plain">${note}</script><script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -366,7 +366,7 @@ for (const mode of ["write", "book"] as const) {
     });
   }
   test(`${mode}: body, headings, code, notices and tables use the shared type scale`, async () => {
-    const page = await open(mode, 2560);
+    const page = await open(mode, 2560, false, { title: true });
     try {
       const body = await measure(page);
       expect(body.fontSize).toBe("16px");
@@ -394,7 +394,8 @@ for (const mode of ["write", "book"] as const) {
           ),
         };
       }, mode);
-      expect(sizes.headings).toEqual(["30px", "18px", "14px"]);
+      // The first one is the title.
+      expect(sizes.headings).toEqual(["32px", "19px", "16.5px"]);
       expect(sizes.weights).toEqual(["600", "600", "600"]);
       expect(sizes.notice).toBe("16px");
       // Inline code at 0.9em and code blocks at 0.85em, as in the Book.

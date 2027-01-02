@@ -46,7 +46,8 @@ export const keepReadingPosition = (
   const above = Math.round(portTop - before.top);
   const first = Math.min(before.height, view.defaultLineHeight);
   const within = above > first && before.height > first ? (above - first) / (before.height - first) : 0;
-  const offset = Math.min(above, first);
+  // A line of one row keeps its whole offset: its box ends with the letters, and the edge may fall into the room below them.
+  const offset = before.height > first ? Math.min(above, first) : above;
   return (moved = (from) => from) => {
     // The editor takes in the new width now instead of a frame late. A
     // focused one, also one that just got focus from the navigation, scrolls

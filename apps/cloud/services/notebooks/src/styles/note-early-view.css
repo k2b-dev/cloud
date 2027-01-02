@@ -46,7 +46,7 @@
 :where(.dark) .nb-d18 {font-size: 1em; font-weight: 650;}
 :where(.dark) .nb-d19 {color: var(--color-gray-500);}
 .notebook-note-preview__content .note-section-heading {position: relative;}
-.notebook-note-preview__content .note-section-arrow {position: absolute; inset-inline-start: -16px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 16px; height: 24px; border: none; padding: 0; background: transparent; color: inherit; cursor: pointer; opacity: 0.55;}
+.notebook-note-preview__content .note-section-arrow {position: absolute; inset-inline-start: -16px; top: calc(var(--nb-heading-pad, 0px) + 1lh / 2); line-height: inherit; transform: translateY(-50%); display: grid; place-items: center; width: 16px; height: 24px; border: none; padding: 0; background: transparent; color: inherit; cursor: pointer; opacity: 0.55;}
 .notebook-note-preview__content .note-section-arrow::before {content: ''; width: 6px; height: 6px; border-inline-end: 1.5px solid; border-bottom: 1.5px solid; transform: translateY(-1px) rotate(45deg);}
 .notebook-note-preview__content .note-section-arrow[aria-expanded=false]::before {transform: rotate(-45deg);}
 @media (hover: hover) and (pointer: fine) {.notebook-note-preview__content .note-section-heading .note-section-arrow {opacity: 0;} .notebook-note-preview__content .note-section-heading:hover .note-section-arrow {opacity: 0.55;}}

@@ -320,6 +320,12 @@ const sidewaysSelecting =
     return select(view, EditorSelection.range(main.anchor, next.head > main.head ? block.to : block.from));
   };
 
+/** Does what `command` does with the caret or, with Shift, the selection, but goes past a drawn block like the arrow keys. */
+export const pastDrawnBlocks = (command: Command, extend: boolean): Command => {
+  const past = (extend ? sidewaysSelecting : sideways)(command);
+  return (view) => past(view) || command(view);
+};
+
 /** The caret in the line at `position`, in the column that the arrow keys come back to. */
 const caretInLine = (
   view: EditorView,

@@ -24,6 +24,7 @@ import {
   subSupExtension,
 } from "@k2b/editor/markdown";
 import type { createNotebookTablePresentation } from "@k2b/editor/markdown/shared-tables";
+import { drawsHeadingSign, noteSigns } from "./note-signs";
 import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "./notebook-options";
 import { notebookBlockDrawing } from "./query-block-drawing";
 import { sectionFolding, staticSectionArrows } from "./section-folding";
@@ -33,7 +34,7 @@ import { tagPillExtension } from "./tag-pill";
 type Common = {
   notebookId: string;
   locale: string;
-  labels: Parameters<typeof sectionFolding>[0];
+  labels: Parameters<typeof sectionFolding>[0] & { task: string };
   tables: ReturnType<typeof createNotebookTablePresentation>;
   imageSize?: MarkdownUrlOptions["imageSize"];
 };
@@ -64,7 +65,7 @@ export const NOTE_BLOCKS = {
     editor: ({ loadedImage, ...context }) => imageExtension({ ...urls(context), loadedImage }),
     page: (context) => imageExtension(urls(context)),
   },
-  list: same(() => listsExtension(notebookListOptions)),
+  list: same(({ labels }) => listsExtension({ ...notebookListOptions, taskLabel: labels.task })),
   notice: same((context) => infoBlocksExtension(context.locale, noticeTags(context.notebookId, context.locale), urls(context))),
   data: same(({ locale }) => dataBlocksExtension(locale)),
   preview: {
@@ -74,7 +75,8 @@ export const NOTE_BLOCKS = {
   },
   anchor: same(() => namedBlocksExtension()),
   link: same((context) => linksExtension(urls(context))),
-  markup: same(() => markupExtension()),
+  markup: same(() => markupExtension({ headingDrawn: drawsHeadingSign })),
+  signs: same(() => noteSigns()),
   section: { editor: ({ labels }) => sectionFolding(labels), page: ({ labels }) => staticSectionArrows(labels) },
   highlight: same(() => markExtension()),
   subSup: same(() => subSupExtension()),

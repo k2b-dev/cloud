@@ -74,43 +74,49 @@ const cursorInRange = (state: EditorState, from: number, to: number): boolean =>
 
 /** `selection` is the selection the decorations reveal around: `null` while the person is not editing. */
 type MarkupState = { decorations: DecorationSet; atomicDecorations: DecorationSet; selection: EditorSelection | null };
-const build = (state: EditorState, span?: MarkdownSpan): MarkupState => {
-  const decorations: Range<Decoration>[] = [];
-  const atomic: Range<Decoration>[] = [];
-  syntaxTree(state).iterate({
-    from: span?.from,
-    to: span?.to,
-    enter(node) {
-      const { name, from, to } = node;
-      if (span && (from >= span.to || to <= span.from)) return false;
-      // A code subtree is literal; do not search a separate list of code ranges per node.
-      if (name === "FencedCode" || name === "CodeBlock" || name === "InlineCode") return false;
-      if (name.startsWith("ATXHeading")) {
-        if (cursorOnLine(state, from, to)) return;
-        const mark = node.node.getChild("HeaderMark");
-        if (mark) {
-          const end = mark.to + Number(state.sliceDoc(mark.to, mark.to + 1) === " ");
-          // The spaces before a heading's mark are part of its Markdown, too; in a list or a quote they belong to that.
-          const start = node.node.parent?.name === "Document" ? state.doc.lineAt(from).from : from;
-          decorations.push(headingPrefix.range(start, end));
-        }
-      } else if (name === "StrongEmphasis" || name === "Emphasis" || name === "Strikethrough") {
-        if (cursorInRange(state, from, to)) return;
-        const size = name === "Emphasis" ? 1 : 2;
-        decorations.push(Decoration.replace({}).range(from, from + size), Decoration.replace({}).range(to - size, to));
-      } else if (name === "HorizontalRule" && !cursorOnLine(state, from, to)) {
-        const rule = Decoration.replace({ widget: new HorizontalRuleWidget(), block: true }).range(from, to);
-        decorations.push(rule);
-        atomic.push(rule);
-      }
-    },
-  });
-  return {
-    decorations: Decoration.set(decorations, true),
-    atomicDecorations: Decoration.set(atomic, true),
-    selection: revealedSelection(state),
-  };
+export type MarkupOptions = {
+  /** Headings whose `#` the host hides itself, by the place where they begin. */
+  headingDrawn?: (state: EditorState, from: number) => boolean;
 };
+const buildWith =
+  ({ headingDrawn }: MarkupOptions) =>
+  (state: EditorState, span?: MarkdownSpan): MarkupState => {
+    const decorations: Range<Decoration>[] = [];
+    const atomic: Range<Decoration>[] = [];
+    syntaxTree(state).iterate({
+      from: span?.from,
+      to: span?.to,
+      enter(node) {
+        const { name, from, to } = node;
+        if (span && (from >= span.to || to <= span.from)) return false;
+        // A code subtree is literal; do not search a separate list of code ranges per node.
+        if (name === "FencedCode" || name === "CodeBlock" || name === "InlineCode") return false;
+        if (name.startsWith("ATXHeading")) {
+          if (headingDrawn?.(state, from) || cursorOnLine(state, from, to)) return;
+          const mark = node.node.getChild("HeaderMark");
+          if (mark) {
+            const end = mark.to + Number(state.sliceDoc(mark.to, mark.to + 1) === " ");
+            // The spaces before a heading's mark are part of its Markdown, too; in a list or a quote they belong to that.
+            const start = node.node.parent?.name === "Document" ? state.doc.lineAt(from).from : from;
+            decorations.push(headingPrefix.range(start, end));
+          }
+        } else if (name === "StrongEmphasis" || name === "Emphasis" || name === "Strikethrough") {
+          if (cursorInRange(state, from, to)) return;
+          const size = name === "Emphasis" ? 1 : 2;
+          decorations.push(Decoration.replace({}).range(from, from + size), Decoration.replace({}).range(to - size, to));
+        } else if (name === "HorizontalRule" && !cursorOnLine(state, from, to)) {
+          const rule = Decoration.replace({ widget: new HorizontalRuleWidget(), block: true }).range(from, to);
+          decorations.push(rule);
+          atomic.push(rule);
+        }
+      },
+    });
+    return {
+      decorations: Decoration.set(decorations, true),
+      atomicDecorations: Decoration.set(atomic, true),
+      selection: revealedSelection(state),
+    };
+  };
 
 const replaceBlocks = (previous: DecorationSet, additions: readonly DecorationSet[], spans: readonly MarkdownSpan[]): DecorationSet => {
   if (!spans.length) return previous;
@@ -126,9 +132,10 @@ const replaceBlocks = (previous: DecorationSet, additions: readonly DecorationSe
   });
 };
 
-export const markupExtension = (): Extension => {
+export const markupExtension = (options: MarkupOptions = {}): Extension => {
+  const build = buildWith(options);
   const field = StateField.define<MarkupState>({
-    create: build,
+    create: (state) => build(state),
     update(value, tr) {
       // An explicit refresh, or the person starting or stopping to edit, redraws the blocks around the selection too.
       const refresh = refreshesMarkdownDecorations(tr);

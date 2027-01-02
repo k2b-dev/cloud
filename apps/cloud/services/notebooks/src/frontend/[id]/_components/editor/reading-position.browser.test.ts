@@ -75,6 +75,27 @@ window.run = async ({ focus, keep, focusOnHide, unnoticedScroll }) => {
   result.caret = paragraph.from + 5;
   return result;
 };
+
+/** How far the note moves with the port's top edge at each pixel of a line of one row, when nothing changes. */
+window.still = async () => {
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: Array.from({ length: 200 }, (_, index) => \`Line \${index + 1}\`).join("\\n") } });
+  const line = view.state.doc.line(100);
+  for (let i = 0; i < 4; i++) {
+    port.scrollTop = view.lineBlockAt(line.from).top;
+    await frame();
+  }
+  const row = lines().find((row) => row.textContent === "Line 100").getBoundingClientRect();
+  const start = port.scrollTop + Math.round(row.top - portTop());
+  const moved = [];
+  for (let pixel = 0; pixel < row.height; pixel++) {
+    port.scrollTop = start + pixel;
+    await frame();
+    const before = port.scrollTop;
+    keepReadingPosition(view, port)();
+    moved.push(port.scrollTop - before);
+  }
+  return moved;
+};
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the reading position fixture.");
@@ -90,7 +111,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const run = async (options: { focus: boolean; keep: boolean; focusOnHide?: boolean; unnoticedScroll?: boolean }): Promise<Run> => {
+const inPage = async <T>(call: string): Promise<T> => {
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
   try {
     await page.setContent(
@@ -99,11 +120,13 @@ const run = async (options: { focus: boolean; keep: boolean; focusOnHide?: boole
         `<div id="port" style="flex:1;min-width:0;overflow:auto"></div></div></body></html>`,
     );
     await page.addScriptTag({ content: script });
-    return (await page.evaluate("window.run(" + JSON.stringify(options) + ")")) as Run;
+    return (await page.evaluate(call)) as T;
   } finally {
     await page.close();
   }
 };
+const run = (options: { focus: boolean; keep: boolean; focusOnHide?: boolean; unnoticedScroll?: boolean }) =>
+  inPage<Run>("window.run(" + JSON.stringify(options) + ")");
 
 /** The paragraph moves by less than a line in every painted frame. */
 const steady = (offsets: number[], expected: number) => offsets.every((offset) => Math.abs(offset - expected) < 24);
@@ -156,5 +179,11 @@ describe("note reading position when the navigation hides and shows", () => {
   test("without it a focused editor paints the rewrapped note at a different position first", async () => {
     const result = await run({ focus: true, keep: false });
     expect(result.steps.some((painted) => !steady(painted, result.before) || new Set(painted).size > 1)).toBe(true);
+  });
+
+  test("moves nothing where nothing changes, with the top edge at any pixel of a line", async () => {
+    const moved = await inPage<number[]>("window.still()");
+    expect(moved.length).toBeGreaterThan(15);
+    expect(moved).toEqual(moved.map(() => 0));
   });
 });

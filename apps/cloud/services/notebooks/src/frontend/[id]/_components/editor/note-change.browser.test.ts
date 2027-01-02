@@ -454,7 +454,10 @@ const placeIn = (page: Page, known?: { line: string; below: number }) =>
     const root = early ?? document.querySelector(".cm-content")!;
     const port = root.closest(".k2b-scroll-area")!;
     if (port.scrollTop < 1) return { line: "the top", below: 0 };
-    const placeOf = (row: Element) => ({ line: row.textContent!.slice(0, 40), below: row.getBoundingClientRect().top - edge });
+    // A diagram shows other words while it loads.
+    const words = (row: Element) =>
+      row.querySelector(".cm-mermaid-widget") || row.matches(".cm-mermaid-widget") ? "a diagram" : row.textContent!;
+    const placeOf = (row: Element) => ({ line: words(row).slice(0, 40), below: row.getBoundingClientRect().top - edge });
     const edge = port.getBoundingClientRect().top;
     const rows = [...root.children].flatMap((row) => (row.matches(".notebook-note-preview__later") ? [...row.children] : [row]));
     const first = placeOf(rows.find((row) => row.getBoundingClientRect().bottom > edge)!);

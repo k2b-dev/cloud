@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
-import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { buildNotePdfHtml } from "../../../../service/note-pdf";
 import { headState, noteHeadHtml } from "../head/note-head";
 import { noteHeadOf } from "../head/note-head.fixture";
 import { atRest, READ_NOTE, readRowPlaces, watchReadRow } from "../head/read-row.fixture";
@@ -11,6 +12,7 @@ import {
   headingMarkdown,
   markdown,
   parityWords,
+  placesMarkdown,
   serverState,
   settle,
   startNoteServer,
@@ -304,7 +306,8 @@ const drawn = (page: Page) =>
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const at = node.textContent!.indexOf(words);
-        if (at < 0) continue;
+        // The contents under the title name the headings, too.
+        if (at < 0 || node.parentElement!.closest(".nb-head")) continue;
         const range = new Range();
         range.setStart(node, at);
         range.setEnd(node, at + words.length);
@@ -338,7 +341,7 @@ const drawn = (page: Page) =>
     const dots = editor
       ? all(".custom-list-dot").map(sign)
       : all("ul > li")
-          .filter((entry) => !task(entry))
+          .filter((entry) => !task(entry) && !entry.closest(".nb-head"))
           .map(before);
     const numbers = editor ? all(".custom-list-marker-ordered").map(sign) : all("ol > li").map(before);
     const named = <T>(name: string, items: T[], see: (item: T) => { left: number; top: number; look: string }) =>
@@ -396,8 +399,6 @@ for (const [width, theme] of [
   [390, "light"],
 ] as const)
   test(`${width}, ${theme}: every line, sign and table row stands and looks in Book as in Edit`, async () => {
-    // CodeMirror draws only what stands near the screen, so the screen is high; and lower than the note, so both views
-    // have their scroll bar.
     const pages = await Promise.all(
       ["", "&book"].map(async (view) => {
         const page = await browser.newPage({ viewport: { width, height: 1600 }, isMobile: width === 390, hasTouch: width === 390 });
@@ -410,7 +411,14 @@ for (const [width, theme] of [
       await write.locator('.cm-content[contenteditable="true"]').waitFor();
       await write.locator(".k2b-ste-table").waitFor();
       await settle(write);
-      await settle(book);
+      // CodeMirror draws only what stands near the screen, so the screen is high; and lower than the note, so both views
+      // have their scroll bar.
+      const height = Math.round((await write.locator(".cm-content").boundingBox())!.height) - 50;
+      for (const page of pages) {
+        await page.setViewportSize({ width, height });
+        await settle(page);
+        await settled(page);
+      }
       const [edit, read] = [await drawn(write), await drawn(book)];
       expect(Object.keys(read)).toEqual(Object.keys(edit));
       expect(
@@ -424,32 +432,152 @@ for (const [width, theme] of [
           ];
         }),
       ).toEqual([]);
-      // Every line of the quote has its mark, also the one without words, and no line stands beside it.
-      const marks = await write.evaluate(() =>
-        [...document.querySelectorAll(".cm-line")]
-          .filter((line) => line.textContent!.startsWith(">"))
-          .map((line) => getComputedStyle(document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode()!.parentElement!).color),
-      );
-      expect(marks).toHaveLength(4);
-      const quote = await book.evaluate(() => {
-        const mark = (element: Element, place: string) => {
-          const style = getComputedStyle(element, place);
-          return style.content.startsWith('">') ? [style.color] : [];
-        };
-        return {
-          marks: [...document.querySelectorAll("blockquote > p, blockquote .notebook-book-quote-line")].flatMap((line) => [
-            ...mark(line, "::before"),
-            ...mark(line, "::after"),
-          ]),
-          beside: getComputedStyle(document.querySelector("blockquote")!).borderLeftWidth,
-        };
-      });
-      expect(quote).toEqual({ marks, beside: "0px" });
+      expect(edit["finished task's line"]!.look).toBe("none");
+      // Each quote has its line, from its first row to its last one, and no sign.
+      const lines = (page: Page) =>
+        page.evaluate(() => {
+          const rows = [...document.querySelectorAll<HTMLElement>(".cm-line.nb-quote-line")];
+          const first = document.querySelector(".nb-title-line, #notebook-book-content h1")!.getBoundingClientRect().top;
+          const color = (value: string) => /rgba?\([^)]*\)/.exec(value)![0];
+          const found: [left: number, top: number, bottom: number, width: number, color: string][] = [];
+          for (const quote of document.querySelectorAll("#notebook-book-content blockquote")) {
+            const box = quote.getBoundingClientRect();
+            const style = getComputedStyle(quote);
+            found.push([box.left, box.top, box.bottom, Number.parseFloat(style.borderLeftWidth), color(style.borderLeftColor)]);
+          }
+          // Rows right below each other continue a line that stands at the same place.
+          for (const row of rows) {
+            const box = row.getBoundingClientRect();
+            const style = getComputedStyle(row);
+            const start = Number.parseFloat(style.backgroundPositionX);
+            for (let quote = 0; quote < Number(style.getPropertyValue("--nb-quotes")); quote++) {
+              const left = box.left + start + quote * 19;
+              const open = found.find((line) => Math.abs(line[0] - left) < 1 && Math.abs(line[2] - box.top) < 1);
+              if (open) open[2] = box.bottom;
+              else found.push([left, box.top, box.bottom, 3, color(style.backgroundImage)]);
+            }
+          }
+          return found
+            .map(([left, top, bottom, width, color]) => [left, top - first, bottom - first, width, color] as const)
+            .sort((one, other) => one[1] - other[1] || one[0] - other[0]);
+        });
+      const [drawnLines, bookLines] = [await lines(write), await lines(book)];
+      expect(drawnLines).toHaveLength(3);
+      expect(bookLines.map(([, , , width, color]) => [width, color])).toEqual(drawnLines.map(([, , , width, color]) => [width, color]));
+      for (const [index, line] of drawnLines.entries())
+        for (const side of [0, 1, 2] as const)
+          expect(Math.abs(line[side] - bookLines[index]![side]), `line ${index + 1}, side ${side}`).toBeLessThanOrEqual(1);
+      expect(
+        await write.evaluate(() => [...document.querySelectorAll(".cm-line")].filter((line) => line.textContent!.startsWith(">")).length),
+      ).toBe(0);
     } finally {
       await write.close();
       await book.close();
     }
   }, 30_000);
+
+/** The room between two tasks, where their boxes and words begin, and the room below each heading, in 16ths of a `rem`. */
+const rooms = (page: Page, selector: string) =>
+  page.evaluate((selector) => {
+    const root = document.querySelector(selector)!;
+    const unit = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
+    const row = (words: string) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.textContent!.indexOf(words);
+        if (at < 0 || node.parentElement!.closest(".nb-head")) continue;
+        const range = new Range();
+        range.setStart(node, at);
+        range.setEnd(node, at + words.length);
+        const box = range.getBoundingClientRect();
+        const middle = (box.top + box.bottom) / 2;
+        const line = Number.parseFloat(getComputedStyle(node.parentElement!).lineHeight);
+        return { left: box.left, top: middle - line / 2, bottom: middle + line / 2 };
+      }
+      throw new Error(`${words} is not drawn in ${selector}`);
+    };
+    const edge = row("Ein Satz").left;
+    const tasks = ["Erste Aufgabe", "Zweite Aufgabe", "Dritte Aufgabe"].map(row);
+    const between = (one: { bottom: number }, other: { top: number }) => (other.top - one.bottom) / unit;
+    return {
+      "between the first two tasks": between(tasks[0]!, tasks[1]!),
+      "between the last two tasks": between(tasks[1]!, tasks[2]!),
+      "where the words of a task begin": (tasks[0]!.left - edge) / unit,
+      "where its box begins": (root.querySelector('input[type="checkbox"]')!.getBoundingClientRect().left - edge) / unit,
+      "below the small heading": between(row("Kleine Überschrift"), row("Unter der kleinen")),
+      "below the middle heading": between(row("Mittlere Überschrift"), row("Unter der mittleren")),
+      "below the large heading": between(row("Große Überschrift"), row("Unter der großen")),
+    };
+  }, selector);
+
+for (const width of [1440, 390])
+  test(`${width}: every place that draws a note has the same room in its tasks and below its headings as Edit`, async () => {
+    const found: Record<string, Awaited<ReturnType<typeof rooms>>> = {};
+    const see = async (name: string, selector: string, address: string | null, prepare: (page: Page) => Promise<unknown>) => {
+      const page = await browser.newPage({ viewport: { width, height: 1600 } });
+      try {
+        if (address !== null) await page.goto(`${server.url}?places&head${address}`);
+        await prepare(page);
+        await settled(page);
+        found[name] = await rooms(page, selector);
+      } finally {
+        await page.close();
+      }
+    };
+    const edit = async (page: Page) => {
+      await page.locator('.cm-content[contenteditable="true"]').waitFor();
+      await settle(page);
+    };
+    const print = async (page: Page) => {
+      await edit(page);
+      await page.emulateMedia({ media: "print" });
+      await page.waitForSelector(".notebook-note-print[data-print-region]", { state: "attached" });
+    };
+    await see("Edit", ".cm-content", "", edit);
+    await see("the first view", "#notebook-note-preview", "", async (page) => {
+      await page.route("**/editor.js", (route) => route.abort());
+      await page.reload();
+      await settle(page);
+    });
+    // A public page is Book, too.
+    await see("Book", "#notebook-book-content", "&book", settle);
+    await see("a saved version", ".notebook-book-content", "&version", settle);
+    await see("the print copy", ".notebook-note-print", "", print);
+    // As NotePdfDialog.tsx hands a note with maps to the printer.
+    await see("the print copy with maps", ".notebook-map-print-document", "", async (page) => {
+      await print(page);
+      await page.evaluate(() => {
+        const article = document.createElement("article");
+        article.className = "notebook-map-print-document notebook-book-content";
+        article.setAttribute("data-print-region", "");
+        article.innerHTML = document.querySelector(".notebook-note-print")!.innerHTML;
+        document.body.append(article);
+        document.documentElement.classList.add("notebook-map-printing");
+      });
+    });
+    for (const templateId of ["document", "report", "compact"] as const)
+      await see(`the PDF, ${templateId}`, "body", null, async (page) => {
+        await page.emulateMedia({ media: "print" });
+        const { html } = buildNotePdfHtml({
+          markdown: placesMarkdown,
+          notebookShortId: "ABC123",
+          publicOrigin: "https://cloud.example.test",
+          locale: "en",
+          templateId,
+        });
+        await page.setContent(html);
+      });
+    const { Edit: wanted, ...places } = found;
+    expect(Math.abs(wanted!["where the words of a task begin"] - 28)).toBeLessThanOrEqual(0.5);
+    expect(
+      Object.entries(places).flatMap(([place, values]) =>
+        Object.entries(values).flatMap(([what, value]) => {
+          const there = wanted![what as keyof typeof values];
+          return Math.abs(value - there) > 1 ? [`${place}, ${what}: ${value.toFixed(1)}, in Edit ${there.toFixed(1)}`] : [];
+        }),
+      ),
+    ).toEqual([]);
+  }, 60_000);
 
 /** The ways a note can begin, each with the words to look for. */
 const beginnings = {

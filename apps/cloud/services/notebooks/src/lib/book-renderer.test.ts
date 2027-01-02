@@ -512,9 +512,9 @@ describe("Notebook Book HTML", () => {
     expect(render("Line\n#tag").html).toMatch(/<p>Line<br \/><a class="notebook-book-tag"/);
   });
 
-  test("every line of a quote carries its mark, no other line does", () => {
+  test("a line in a quote breaks as every other line", () => {
     const { html } = render("> One\n> Two\n\nThree\nFour");
-    expect(html).toContain('One<br /><span class="notebook-book-quote-line"></span>Two');
+    expect(html).toContain("One<br />Two");
     expect(html).toContain("Three<br />Four");
   });
 

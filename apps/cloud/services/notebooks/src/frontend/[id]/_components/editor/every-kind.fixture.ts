@@ -20,6 +20,8 @@ export const NOTICES = {
 /** One text for each kind a note can draw. A new kind does not compile without its text here. */
 export const KIND_SAMPLES: Record<NoteBlockKind, string> = {
   markup: "Text with **bold**, *italic*, ~~old~~ and `code`.\n\n> A quote with **strong** words\n> and a second line\n\n---",
+  signs:
+    "## A heading\n\nText below it.\n\n### A smaller one\nText right below it.\n\n> A quote\n> > in a quote\n>\n> and its end\n\n- [ ] An open task\n- [x] A finished task\n- > A quote in an entry\n  > and its second line",
   highlight: "This is ==marked== text.",
   subSup: "Water is H~2~O and x^2^ is a square.",
   ligature: "From here -> there, and so on...",

@@ -35,11 +35,13 @@ test("Book cycles ordered ancestors through decimal, alpha and roman and keeps t
     await page.setContent(
       `<!doctype html><html><head><style>${css}</style></head><body class="k2b-ui"><article class="notebook-book-content">${html}</article></body></html>`,
     );
-    const lists = await page
-      .locator(".notebook-book-content ol")
-      .evaluateAll((elements) =>
-        elements.map((element) => ({ style: getComputedStyle(element).listStyleType, start: element.getAttribute("start") })),
-      );
+    const lists = await page.locator(".notebook-book-content ol").evaluateAll((elements) =>
+      elements.map((element) => ({
+        // The page draws the numbers itself (note-text.css).
+        style: getComputedStyle(element).getPropertyValue("--nb-number").trim(),
+        start: element.getAttribute("start"),
+      })),
+    );
     expect(lists.map(({ style }) => style)).toEqual([
       "decimal",
       "lower-alpha",

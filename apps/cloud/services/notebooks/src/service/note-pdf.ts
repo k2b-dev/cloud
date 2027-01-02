@@ -14,6 +14,7 @@ import katexCss from "katex/dist/katex.min.css" with { type: "text" };
 import { type BookImagePlacement, type BookReferences, renderNotebookBook } from "../lib/book-renderer";
 import { type NotebookMapImage, notebookMapRevision, parseNotebookMapBlocks } from "../lib/map-blocks";
 import type { NotePdfOmission } from "../lib/pdf-omissions";
+import noteTypeCss from "../styles/note-type.css" with { type: "text" };
 import * as attachments from "./attachments";
 import { resolveBookQueries, resolveBookReferences } from "./book";
 import { NOTE_PDF_PAGE_BOX_MM, type NotePdfImageDependencies, prepareNotePdfImages } from "./note-pdf-images";
@@ -38,7 +39,21 @@ const SYMBOL_LIGATURE_CSS = `:where(${LIGATURES.filter(({ symbol }) => /[←-⋿
  * colours so they sit on top of every preset without Cloud's theme tokens.
  * Notices are Markdown info blocks; the shared PDF presets style them.
  */
-const NOTE_PRINT_CSS = `
+const NOTE_PRINT_CSS = `${noteTypeCss}
+/* Headings, quotes and tasks as in the editor and Book (styles/note-text.css). The title, colours and fonts are the preset's.
+   Each of these rules weighs as much as a plain element, so it wins over the preset by its place and loses to custom CSS. */
+h1:where(:not(:first-child)) { margin: var(--nb-h1-above) 0 var(--nb-h1-below); padding: 0; border: 0; font-size: var(--nb-h1-size); font-weight: 600; line-height: var(--nb-h1-line); letter-spacing: var(--nb-h1-track); }
+h2 { margin: var(--nb-h2-above) 0 var(--nb-h2-below); padding: 0; border: 0; font-size: var(--nb-h2-size); font-weight: 600; line-height: var(--nb-h2-line); letter-spacing: var(--nb-h2-track); }
+h3, h4, h5, h6 { margin: var(--nb-h3-above) 0 var(--nb-h3-below); font-size: var(--nb-h3-size); font-weight: 600; line-height: var(--nb-h3-line); letter-spacing: var(--nb-h3-track); }
+blockquote { margin-left: 0; margin-right: 0; padding: var(--nb-quote-pad) 0 var(--nb-quote-pad) var(--nb-quote-inset); border-left: var(--nb-quote-bar) solid var(--nb-quote-line); background: none; color: var(--nb-quote-ink); }
+:is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6):where(blockquote > :last-child) { margin-bottom: 0; }
+ul:where(:has(> .notebook-book-task)) { padding-left: calc(var(--nb-task-box) + var(--nb-task-gap)); }
+li:where(.notebook-book-task) { position: relative; padding: var(--nb-task-pad) 0; list-style: none; }
+li:where(ol > .notebook-book-task) { list-style: inherit; padding-left: calc(var(--nb-task-box) + var(--nb-task-gap)); }
+input:where(.notebook-book-task [type="checkbox"]) { position: absolute; top: calc((1lh - var(--nb-task-box)) / 2 + var(--nb-task-pad)); left: calc(-1 * (var(--nb-task-box) + var(--nb-task-gap))); width: var(--nb-task-box); height: var(--nb-task-box); margin: 0; font: inherit; }
+input:where(ol > .notebook-book-task > [type="checkbox"], ol > .notebook-book-task > p:first-child > [type="checkbox"]) { left: 0; }
+li:where(.notebook-book-task-done) { color: #6b7280; }
+:is(ul, ol, blockquote, pre, table, figure, div):where(.notebook-book-task-done > *) { color: #1f2937; }
 .notebook-map__image { display: block; width: 100%; height: auto; }
 .notebook-map { margin: 0 0 1em; break-inside: avoid; }
 .notebook-map__header { display: flex; align-items: baseline; flex-wrap: wrap; gap: .75em; font-weight: 600; }

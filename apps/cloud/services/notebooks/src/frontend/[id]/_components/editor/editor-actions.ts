@@ -1,10 +1,12 @@
 import { startCompletion } from "@codemirror/autocomplete";
 import { isolateHistory } from "@codemirror/commands";
-import { type ChangeSet, type ChangeSpec, EditorSelection, type EditorState, type SelectionRange } from "@codemirror/state";
+import { type ChangeSet, type ChangeSpec, EditorSelection, type EditorState, type Line, type SelectionRange } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { buildDataBlockTemplate, dataBlockRefSelection, inCode, listIndentAvailability, MARK_REGEX, TAG_REGEX } from "@k2b/editor/markdown";
 import type { Tree } from "@lezer/common";
 import { notebookExcludedRanges } from "../../../../lib/drawn-parts";
+import { setApart } from "../../../lib/editor/note-sign-keys";
+import { inQuote, rowAt, type SignRow } from "../../../lib/editor/note-signs";
 import { whileUnsent } from "../../../lib/unsent-words";
 import { notebookWorkspaceMessages } from "../../messages";
 import { openNoteLinkPrompt } from "../search/openNoteSearchPrompt";
@@ -535,16 +537,25 @@ export const insertNoteLink = async (view: EditorView, notebookId: string, local
   if (view.dom.isConnected) view.focus();
 };
 
-/** Toggle one Markdown quote level over whole lines, keeping the direction of the selection. */
+/**
+ * Toggle one Markdown quote level over whole lines, keeping the direction of the selection. Lines that all stand in a
+ * quote leave the outermost one, also a line that Markdown counts to it without a sign.
+ */
 export function toggleQuote(view: EditorView) {
   const { state } = view;
   if (state.readOnly) return;
   const lines = quotedLines(state);
-  const remove = lines.every((line) => line.text.startsWith(">"));
+  const rows = lines.map((line) => rowAt(state, line));
+  const remove = lines.every((line, i) => inQuote(line, rows[i]!));
+  const withoutSign = (line: Line, row: SignRow | null): ChangeSpec[] => {
+    if (!row) return [{ from: line.from, to: line.from + (line.text.startsWith("> ") ? 2 : 1) }];
+    const sign = row.quotes[0];
+    return sign ? [{ from: sign.from, to: sign.to }] : [];
+  };
   const changes = state.changes(
-    lines.map((line) =>
-      remove ? { from: line.from, to: line.from + (line.text.startsWith("> ") ? 2 : 1) } : { from: line.from, insert: "> " },
-    ),
+    remove
+      ? [...lines.flatMap((line, i) => withoutSign(line, rows[i]!)), ...(rows[0] ? setApart(state, rows[0], 0) : [])]
+      : lines.map((line) => ({ from: line.from, insert: "> " })),
   );
   view.dispatch({ changes, selection: state.selection.map(changes, 1), annotations: isolateHistory.of("full") });
 }

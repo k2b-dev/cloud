@@ -28,11 +28,17 @@ import type { NoteParts, NoteTask } from "./note-insights";
 import { normalizeNoteTitle } from "./note-title";
 import { notebookTableOptions } from "./table-options";
 
-/** Data and query blocks keep their text literal, also a line that looks like an entry of a list. */
-export const notebookExcludedRanges = (markdown: string) => [
+const readExcludedRanges = (markdown: string) => [
   ...extractDataBlocks(markdown).map((block) => ({ from: block.blockStart, to: block.blockEnd })),
   ...extractNotebookDirectiveRanges(markdown),
 ];
+/** The last note and its blocks: lists, quotes and headings ask for the same text after each key. */
+let lastExcluded: { markdown: string; ranges: ReturnType<typeof readExcludedRanges> } | undefined;
+/** Data and query blocks keep their text literal, also a line that looks like an entry of a list. */
+export const notebookExcludedRanges = (markdown: string) => {
+  if (lastExcluded?.markdown !== markdown) lastExcluded = { markdown, ranges: readExcludedRanges(markdown) };
+  return lastExcluded.ranges;
+};
 
 /** The parts of a note with the first place of each in the source, whose lines end with "\n". */
 export type PlacedParts = {
