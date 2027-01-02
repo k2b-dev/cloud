@@ -1864,6 +1864,8 @@ export async function dispatchCodeSdkCall({
         if (error instanceof CodeBridgeRefusal) return codeBridgeError(error.code, error.status);
         return codeBridgeError("code_file_invalid");
       }
+      // The first look at the reference failed, so the check above did not see its application. Nothing is spent yet.
+      if (source.appId !== fileAppId) return codeBridgeError("code_bridge_unavailable");
       if (source.stream.size > operation.stream.maxBytes) return codeBridgeError("code_file_size_limit");
       if (!authority.consumeFileRef) return codeBridgeError("code_bridge_unavailable");
       if (!(await authority.consumeFileRef(createHash("sha256").update(source.redemptionId).digest("hex"))))

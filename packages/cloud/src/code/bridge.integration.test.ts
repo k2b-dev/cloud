@@ -3136,6 +3136,41 @@ suiteFor(
     },
     30_000,
   );
+  test("a file is not spent unchecked when its first look fails and its application has another protocol version", async () => {
+    const fixture = await fileFixture();
+    const opened = await fixture.read();
+    const mail = fileEntries.get("mail")!;
+    const lookup = registrySpy.getMockImplementation()!;
+    registrySpy.mockImplementation(async (id) => {
+      const app = await lookup(id);
+      return app && id === "mail" ? { ...app, invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1 } : app;
+    });
+    fileEntries.delete("mail");
+    const originalSend = redis.send.bind(redis);
+    let failed = false;
+    const send = spyOn(redis, "send").mockImplementation(async (command, args) => {
+      if (!failed && command === "GET" && args[0]?.startsWith("capability-stream:code-call:v1:")) {
+        failed = true;
+        throw new Error("Unavailable test cache");
+      }
+      return originalSend(command, args);
+    });
+    try {
+      expect(await (await fixture.write(opened.data)).json()).toEqual({
+        ok: false,
+        error: { code: "code_bridge_unavailable", status: 503 },
+      });
+      expect(failed).toBe(true);
+      expect(fixture.sourceBytes()).toBe(0);
+      expect(fixture.writes()).toBe(0);
+    } finally {
+      send.mockRestore();
+      registrySpy.mockImplementation(lookup);
+      fileEntries.set("mail", mail);
+    }
+
+    expect(await (await fixture.write(opened.data)).json()).toEqual({ ok: true, data: { imported: true } });
+  }, 30_000);
   test("4g equivalent opaque reference encodings share the same single redemption", async () => {
     const fixture = await fileFixture();
     const opened = await fixture.read();
