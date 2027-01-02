@@ -52,6 +52,13 @@ export const ColorField = (props: {
       { defer: true },
     ),
   );
+  // a lock ends what somebody typed: the field shows the colour again
+  createEffect(
+    on(
+      () => props.disabled,
+      (disabled) => disabled && drop(),
+    ),
+  );
   onCleanup(() => {
     if (refused()) props.onRefused(undefined);
     props.edit.shut();

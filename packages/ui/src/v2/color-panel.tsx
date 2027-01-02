@@ -162,6 +162,11 @@ export const ColorPanel = (props: {
   };
 
   const edit = props.edit;
+  /** What the wheel showed before the key that is held, for Escape: the code of a grey cannot give its hue back. */
+  let beforeKey = held();
+  const beforeStep = () => {
+    if (!edit.keyHeld()) beforeKey = held();
+  };
   // the handles follow the colour now; a step of their own has moved them already
   createComputed(
     on(
@@ -183,6 +188,7 @@ export const ColorPanel = (props: {
   };
   /** Shows a colour and gives it to the caller, by one of the ways of `edit`. */
   const show = (next: Held, give: (fill: ColorFill) => void) => {
+    beforeStep();
     hold(next);
     give(filled(write(next)));
   };
@@ -330,6 +336,15 @@ export const ColorPanel = (props: {
       data-disabled={props.disabled ? "" : undefined}
       style={{ "--k2-color-solid": hsvCode(held().hsv), "--k2-color-now": write(held()) }}
       role="group"
+      // Escape takes a held key back as it does a drag, and goes no further, so the picker stays open.
+      // On the element itself, not delegated: an overlay hears Escape on its own element, before the document.
+      on:keydown={(event: KeyboardEvent) => {
+        if (event.key !== "Escape" || !edit.keyHeld()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        edit.escape();
+        hold(fresh(beforeKey));
+      }}
       // the end of a key that was held is the end of its change
       onKeyUp={(event) => /^(Arrow|Page|Home|End)/.test(event.key) && edit.letGo()}
       onFocusOut={() => edit.letGo()}
@@ -343,7 +358,10 @@ export const ColorPanel = (props: {
           onKind={setKind}
           onSwap={swap}
           onTurn={(angle) => edit.move(turn(angle))}
-          onTurnStep={(angle) => edit.step("turn", turn(angle))}
+          onTurnStep={(angle) => {
+            beforeStep();
+            edit.step("turn", turn(angle));
+          }}
           onTurnTyped={(angle) => angle !== edit.now().gradient?.angle && edit.once(turn(angle))}
           follow={follow}
           edit={edit}

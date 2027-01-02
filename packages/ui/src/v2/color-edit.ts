@@ -96,8 +96,11 @@ export const createColorEdit = (options: {
     else if (action?.by !== by) press(by);
     move(fill);
   };
+  /** A key that is held: an action that is neither a drag nor an open field. */
+  const keyHeld = () => !!action && action.by !== "field" && action.by !== "drag";
   return {
     now,
+    keyHeld,
     press,
     move,
     finish,
@@ -129,7 +132,7 @@ export const createColorEdit = (options: {
     },
     /** A key went up, or its handle lost the focus: the end of its steps. */
     letGo: () => {
-      if (action?.by !== "field" && action?.by !== "drag") finish();
+      if (keyHeld()) finish();
     },
     /** The application passed a new value. */
     arrived: (fill: ColorFill) => {

@@ -115,6 +115,11 @@ const Page = (): JSX.Element => (
           <Colour name="cut" start="#047857" swatches={["#111827", "#7c3aed80"]} />
         </Field>
         <Colour name="pick" start="#2563eb" label="Colour of the series" button="dot" none gradients custom={false} swatches={swatches} />
+        <fieldset id="set" style={{ border: "0", margin: "0", padding: "0" }}>
+          <Field label="Set">
+            <Colour name="set" start="#1d4ed8" />
+          </Field>
+        </fieldset>
       </Section>
       <Section title="Readable">
         <div id="tags">

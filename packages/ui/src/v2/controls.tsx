@@ -2335,7 +2335,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
             label={t().colorCode}
             described={field?.described}
             native={!field?.refusal}
-            disabled={props.disabled}
+            disabled={props.disabled || locked()}
             take={take}
             onRefused={(reason) => setSaid((last) => (reason ? { words: reason, settled: false } : last && { ...last, settled: true }))}
           />

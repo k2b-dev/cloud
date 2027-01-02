@@ -266,6 +266,142 @@ test("the arrows move every handle; a key that is held is one save, when it is l
   });
 });
 
+test("Escape takes a held key back and saves nothing; the picker stays open", async () => {
+  await withPage({}, async (page) => {
+    await openFill(page);
+    for (const [name, key, back] of [
+      ["Hue", "ArrowRight", "fill change #c2410c"],
+      ["Saturation and brightness", "ArrowDown", "fill change #c2410c"],
+      ["Opacity", "ArrowLeft", "fill change #c2410c"],
+      ["Direction", "ArrowRight", "fill gradient #e0b100 130"],
+    ] as const) {
+      const handle = slider(page, name);
+      const before = await handle.getAttribute("aria-valuetext");
+      await handle.focus();
+      for (let step = 0; step < 3; step++) await page.keyboard.down(key);
+      await page.keyboard.press("Escape");
+      await settled(page);
+      const all = await heard(page);
+      expect([name, all.length, all.at(-1), saves(all)]).toEqual([name, 4, back, []]);
+      await page.keyboard.up(key);
+      await settled(page);
+      expect([name, await heard(page), await handle.getAttribute("aria-valuetext")]).toEqual([name, [], before]);
+    }
+    // a number that the arrows step is a held key too
+    await text(page, "Opacity").focus();
+    await page.keyboard.down("ArrowDown");
+    await page.keyboard.press("Escape");
+    await page.keyboard.up("ArrowDown");
+    expect(await text(page, "Opacity").inputValue()).toBe("100");
+    expect(saves(await heard(page))).toEqual([]);
+    // with no key held, Escape closes the picker
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+    expect(await heard(page)).toEqual([]);
+  });
+});
+
+test("Escape gives the hue of a grey back after a held key", async () => {
+  await withPage({}, async (page) => {
+    await give(page, "plain", "#808080");
+    await openPlain(page);
+    const hue = slider(page, "Hue");
+    await hue.focus();
+    await page.keyboard.down("PageUp");
+    await page.keyboard.press("Escape");
+    await page.keyboard.up("PageUp");
+    expect(await hue.getAttribute("aria-valuenow")).toBe("0");
+    expect(await heard(page)).toEqual([]);
+    expect(await panel(page).count()).toBe(1);
+  });
+});
+
+test("a lock ends what somebody typed: every field shows the colour again", async () => {
+  await withPage({}, async (page) => {
+    const lock = async (to: boolean) => {
+      await page.evaluate((locked) => window.__k2Lock?.(locked), to);
+      await settled(page);
+    };
+    const lockSet = async (to: boolean) => {
+      await page.evaluate((locked) => {
+        const set = document.getElementById("set");
+        if (set instanceof HTMLFieldSetElement) set.disabled = locked;
+      }, to);
+      await settled(page);
+    };
+    // the field on the page, locked by the application and by a fieldset around it
+    for (const [name, change] of [
+      ["Plain", lock],
+      ["Set", lockSet],
+    ] as const) {
+      const code = field(page, name).getByRole("textbox");
+      for (const typed of ["#aa5500", "#12"]) {
+        await code.fill(typed);
+        await change(true);
+        await page.keyboard.press("Enter");
+        await change(false);
+        expect([name, typed, await code.inputValue()]).toEqual([name, typed, "#1d4ed8"]);
+      }
+    }
+    // the code and the numbers in the picker
+    await openFill(page);
+    for (const name of ["Colour code", "Red", "Opacity", "Direction in degrees"]) {
+      const input = text(page, name);
+      const before = await input.inputValue();
+      await input.fill("7");
+      await lock(true);
+      await lock(false);
+      expect([name, await input.inputValue()]).toEqual([name, before]);
+    }
+    expect(await heard(page)).toEqual([]);
+  });
+});
+
+test("the other ends of a held key: a press outside, a lock, a colour from elsewhere, the control that goes", async () => {
+  for (const [name, end] of [
+    ["outside", (page: Page) => page.mouse.click(1400, 880)],
+    ["lock", (page: Page) => page.evaluate(() => window.__k2Lock?.(true))],
+    ["elsewhere", (page: Page) => give(page, "plain", "#00ff00")],
+    ["gone", (page: Page) => page.evaluate(() => window.__k2ShowPage?.(false))],
+  ] as const)
+    await withPage({}, async (page) => {
+      await openPlain(page);
+      await slider(page, "Hue").focus();
+      await page.keyboard.down("ArrowRight");
+      await end(page);
+      await settled(page);
+      await page.keyboard.up("ArrowRight");
+      await settled(page);
+      const all = await heard(page);
+      // one save, of the colour that was told last
+      expect([name, saves(all)]).toEqual([name, [all.at(-2)!.replace("change", "save")]]);
+      expect([name, all.at(-1)]).toEqual([name, saves(all)[0]!]);
+    });
+});
+
+test("the other ends of a typed code: a press outside, a colour from elsewhere, the control that goes", async () => {
+  const taken = ["plain change #aa5500", "plain save #aa5500"];
+  for (const [name, end] of [
+    ["outside", (page: Page) => page.mouse.click(1400, 880)],
+    [
+      "elsewhere",
+      async (page: Page) => {
+        await give(page, "plain", "#00ff00");
+        expect(await field(page, "Plain").getByRole("textbox").inputValue()).toBe("#aa5500");
+        await page.keyboard.press("Enter");
+      },
+    ],
+    ["gone", (page: Page) => page.evaluate(() => window.__k2ShowPage?.(false))],
+  ] as const)
+    await withPage({}, async (page) => {
+      await field(page, "Plain").getByRole("textbox").fill("#aa5500");
+      await end(page);
+      await settled(page);
+      // whether a field that is removed still hears that it lost the focus is the browser's choice
+      expect(name === "gone" ? [[], taken] : [taken]).toContainEqual(await heard(page));
+    });
+});
+
 test("a grey keeps the hue somebody chose, also after the picker was closed", async () => {
   await withPage({}, async (page) => {
     await give(page, "plain", "#808080");
@@ -443,6 +579,7 @@ test("a field somebody types in lets the colour go again when the control is loc
     await give(page, "plain", "#00ff00");
     await settled(page);
     expect(await ground("Plain")).toContain("#00ff00");
+    expect(await field(page, "Plain").getByRole("textbox").inputValue()).toBe("#00ff00");
     const own = field(page, "Own").getByRole("textbox");
     await own.fill("#aa5500");
     await own.blur();
@@ -450,6 +587,7 @@ test("a field somebody types in lets the colour go again when the control is loc
     await page.evaluate(() => document.querySelector<HTMLFormElement>("#form")?.reset());
     await settled(page);
     expect(await ground("Own")).toContain("#0f766e");
+    expect(await own.inputValue()).toBe("#0f766e");
   });
 });
 
