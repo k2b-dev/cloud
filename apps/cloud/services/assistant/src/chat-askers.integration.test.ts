@@ -719,6 +719,10 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
     expect(await copy(ways["OAuth program"], chats.private, chats.own)).toBe(true);
     expect(await copy(ways["OAuth program"], chats.own, chats.private)).toBe(false);
     expect(await copy(ways.browser, chats.own, chats.private)).toBe(true);
+    const copyInto = async (authority: RequestAuthority, from: Chat, to: Chat, review: boolean, locale: string) => {
+      const input = { source: { ...fileIn(from), version: "unknown" }, destination: fileIn(to, "/refused.txt"), expectedVersion: null };
+      return (await send(authority, "POST", "/tools/code_file_copy", { conversationId: from.shortId, input, review }, locale)).json();
+    };
     expect(await copy(ways.browser, chats.own, chats.foreign)).toBe(false);
     expect(await copy(ways.browser, chats.foreign, chats.own)).toBe(false);
   });
@@ -726,7 +730,16 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   test("bytes, requests and calls that were granted ask for the chat again when they leave", async () => {
     const browser = await inBrowser(anna);
     const { run, stream, input } = assistantCapabilities.queries["chat.file.read.v1"];
+      // A tool answers for the model and for the card before the approval. Both need the sentence, not its code.
+      for (const review of [true, false])
+        expect(await copyInto(program, chats.own, chats.private, review, locale)).toEqual({
+          ok: false,
+          error: { code: "ONLY_IN_PERSON", message, status: 403 },
+        });
     /** Takes what Anna was given in the chat of the team and uses it after `change`. */
+    expect(await copyInto(stranger, chats.foreign, chats.private, false, "en")).toEqual(
+      await copyInto(stranger, chats.foreign, missing, false, "en"),
+    );
     const after = async (change: string, lose: () => Promise<unknown>, back: () => Promise<unknown>) => {
       const issued = await run(input.parse({ chatId: chats.team.shortId, path: "/example.txt" }), callOf(browser));
       const [request, call] = [await storedRequest(browser, chats.team), await storedCall(browser, chats.team)];

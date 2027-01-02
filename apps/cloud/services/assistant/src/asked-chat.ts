@@ -11,7 +11,7 @@ const words = i18n.define({
   },
 });
 /** Why a program gets no further in the private chat of its person, and the way that is open. */
-export const onlyInPersonText = (locale: string): string => words.resolve([locale]).t.onlyInPerson;
+const onlyInPersonText = (locale: string): string => words.resolve([locale]).t.onlyInPerson;
 
 /** A chat comes under the ID that people see or under the internal one. */
 const isInternalId = (chat: string): boolean => z.uuid().safeParse(chat).success;
