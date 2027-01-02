@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, Match, Show, Switch } from "solid-js";
 import { createStore } from "solid-js/store";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
@@ -26,6 +26,8 @@ export type Setup = {
   aside?: string;
   /** Other buttons of the application beside the line. */
   more?: readonly string[];
+  /** An element of the application's own in the foot: around the bar, or around the other buttons beside it. */
+  wrap?: "div" | "form" | "more";
   wide?: boolean;
   touch?: boolean;
 };
@@ -135,9 +137,21 @@ const App = () => {
       when={!setup.own || changes.count() > 0 || saving() || reason()}
       fallback={<Button onClick={close}>{en ? "Close" : "Schließen"}</Button>}
     >
-      <Line />
+      <Switch fallback={<Line />}>
+        <Match when={setup.wrap === "div"}>
+          <div>
+            <Line />
+          </div>
+        </Match>
+        <Match when={setup.wrap === "form"}>
+          <form style={{ display: "flex" }}>
+            <Line />
+          </form>
+        </Match>
+      </Switch>
     </Show>
   );
+  const More = () => <For each={setup.more}>{(label) => <Button onClick={() => hits.push("more")}>{label}</Button>}</For>;
   const Content = () => (
     <>
       <List label={en ? "Access" : "Zugriff"}>
@@ -171,7 +185,11 @@ const App = () => {
             footStart={setup.aside ? <Button variant="text">{setup.aside}</Button> : undefined}
             foot={
               <>
-                <For each={setup.more}>{(label) => <Button onClick={() => hits.push("more")}>{label}</Button>}</For>
+                <Show when={setup.wrap === "more"} fallback={<More />}>
+                  <div style={{ display: "flex" }}>
+                    <More />
+                  </div>
+                </Show>
                 <Foot />
               </>
             }

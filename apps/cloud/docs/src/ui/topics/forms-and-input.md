@@ -261,7 +261,7 @@ What people change while a save is running stays in the draft as a new change.
 
 **Typed dates and times.** The draft does not know text that a date or time field refused, or a day without its time. Count that with `pending` of `createTypedFields`, as in a [DateInput](/en/ui/v2/forms-and-input/date-input).
 
-**In a dialog.** A dialog that collects changes, such as a list of who has access, takes the bar as its `foot`. It is then one low line: 44 px high, and 52 px on a phone and on every touch screen. You set no height. Say with `idle` what stands there while nothing is open. The line is as high with it as with open changes, so the first change and the last discarded one move nothing:
+**In a dialog.** A dialog that collects changes, such as a list of who has access, takes the bar as its `foot`. The low line is for an `UnsavedBar` that is the `foot` or stands directly in it: inside an element of your own, such as a `<div>`, the bar stays higher. The line is 44 px high, and 52 px on a phone and on every touch screen. You set no height. Say with `idle` what stands there while nothing is open. The line is as high with it as with open changes, so the first change and the last discarded one move nothing:
 
 ```tsx
 <Dialog

@@ -1903,7 +1903,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   reason, until stored or discarded), not with a toast. With typed
   dates or times pass `changes` too and add `pending()` of
   `createTypedFields` to `count`: the draft does not hold refused text.
-  In a `Dialog`'s `foot` the bar is the foot's own line, without its card: 44 px
+  As a `Dialog`'s `foot`, or directly in it (not inside a `<div>` or `<form>`
+  of your own), the bar is the foot's own low line, without its card: 44 px
   high, 52 px on a phone and every touch screen (buttons drawn 36 px, 44 px to
   touch), whatever it counts. Never set a height. `idle` is what stands there
   while nothing is open (`idle={<Button onClick={close}>Close</Button>}`), in the

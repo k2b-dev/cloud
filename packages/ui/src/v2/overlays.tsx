@@ -199,15 +199,18 @@ const DialogRoot = (incoming: DialogProps) => {
     const bar = element.firstElementChild instanceof HTMLElement ? element.firstElementChild : element;
     // the dialog itself: read when it is measured, as this ref runs before the foot stands in it
     const dialogOf = () => element.parentElement;
+    // The foot is the line of an UnsavedBar, and what the bar says while nothing is open stands there now. A bar inside
+    // another element of the foot is not the foot's line, as in the stylesheet: nothing here knows of it.
+    const unsaved = () => bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-unsaved");
+    const idle = () => bar.querySelector(":scope > .k2-bar-end > .k2-unsaved-idle") !== null;
+    const docked = () => unsaved() !== null || idle();
+    const why = () => unsaved()?.querySelector(":scope > .k2-unsaved-why");
+    const reason = () => Boolean(why());
     const words = () =>
-      [".k2-dialog-status", ".k2-unsaved-why"]
-        .map((part) => bar.querySelector(part)?.textContent ?? "")
+      [bar.querySelector(".k2-dialog-status"), why()]
+        .map((part) => part?.textContent ?? "")
         .join("\n")
         .trim() || null;
-    // the foot is the line of an UnsavedBar, and what it says while nothing is open stands there now
-    const docked = () => bar.querySelector(".k2-unsaved, .k2-unsaved-idle") !== null;
-    const idle = () => bar.querySelector(".k2-unsaved-idle") !== null;
-    const reason = () => bar.querySelector(".k2-unsaved-why") !== null;
     // the dialog, the foot, the content and the status's words while no status change is kept, as layout heights
     // (`offsetHeight`): an opening dialog's scale does not change them
     let rest:
@@ -325,12 +328,12 @@ const DialogRoot = (incoming: DialogProps) => {
     };
     /** The foot's height without the lines that the reason of a failed save takes above the buttons. */
     const low = () => {
-      const line = bar.querySelector(".k2-unsaved-why")?.closest<HTMLElement>(".k2-unsaved");
-      const acts = line?.querySelector<HTMLElement>(".k2-unsaved-acts");
-      if (!line || !acts) return bar.offsetHeight;
+      const row = unsaved();
+      const acts = row?.querySelector<HTMLElement>(":scope > .k2-unsaved-acts");
+      if (!row || !acts || !reason()) return bar.offsetHeight;
       const { marginTop, marginBottom } = getComputedStyle(acts);
       const own = acts.offsetHeight + Number.parseFloat(marginTop) + Number.parseFloat(marginBottom);
-      return bar.offsetHeight - Math.max(0, line.offsetHeight - own);
+      return bar.offsetHeight - Math.max(0, row.offsetHeight - own);
     };
     // the dialog takes its own height again (its content, its window or its foot changed), and a line that is grown
     // grows over the content again, as it did
@@ -363,9 +366,9 @@ const DialogRoot = (incoming: DialogProps) => {
         if (kept) release();
         return;
       }
-      // Other words in a foot of the same height move nothing: the first change, or a save that is pressed. The box was
+      // Other words in a line of the same height move nothing: the first change, or a save that is pressed. The box was
       // fitted for the field in use and for how far the content was scrolled then, and both may be others now.
-      if (kept && Math.abs(bar.offsetHeight - fitted) < 0.5) return;
+      if (kept && docked() && Math.abs(bar.offsetHeight - fitted) < 0.5) return;
       // (with enlarged text an UnsavedBar's line may also need more lines for open changes than for what stood there before)
       if (!kept && words() === rest.words && !rest.idle && !idle()) return;
       kept = true;

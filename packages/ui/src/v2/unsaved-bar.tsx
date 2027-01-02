@@ -49,7 +49,7 @@ export type UnsavedBarProps<T extends object> = {
    */
   saveLabel?: string;
   /**
-   * In the foot of a `Dialog`: what stands in the line while nothing is open, such as
+   * As the foot of a `Dialog`, or directly in it: what stands in the line while nothing is open, such as
    * `<Button onClick={close}>Close</Button>`. The line is as high with it as with open changes, so the first change and
    * the last discarded one move nothing in the dialog, as long as the words of `saveLabel` are short. On a page the bar
    * floats and shows nothing while nothing is open.
@@ -106,11 +106,11 @@ const Idle = (props: { part: (element: HTMLElement) => void; children: JSX.Eleme
  * with the focus does until somebody scrolls away from it, in a long text the line with the caret (unsaved-room.ts).
  * Apart from that nothing moves when it comes or goes. Put it last in the `Pane` of the form.
  *
- * In the foot of a `Dialog` it is the foot's own line instead: 44 px high, 52 px on a phone and a touch screen, with any
- * number of changes and with what `idle` puts there while nothing is open, as long as `saveLabel` is short. After a
- * failed save the reason stands beside the buttons, or on lines above them where it has too little room; the line then
- * grows over the content, and neither the buttons nor what the person reads moves. The field that has the focus is never
- * covered: there the dialog grows down (overlays.tsx).
+ * As the foot of a `Dialog`, or standing directly in it, it is the foot's own line instead: 44 px high, 52 px on a
+ * phone and a touch screen, with any number of changes and with what `idle` puts there while nothing is open, as long
+ * as `saveLabel` is short. After a failed save the reason stands beside the buttons, or on lines above them where it
+ * has too little room; the line then grows over the content, and neither the buttons nor what the person reads moves.
+ * The field that has the focus is never covered: there the dialog grows down (overlays.tsx).
  *
  * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar, with a red sign in the
  *   number's place and the reason on a line above the buttons; the bar keeps its width, so Speichern turns Erneut
@@ -147,8 +147,8 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   /** Keeps the room of the bar while the page is measured without it. */
   let hold: (() => void) | undefined;
 
-  /** Whether the bar is the line of a dialog's foot, which has the dialog's width. */
-  const docked = () => Boolean(bar?.closest('.k2-dialog > [data-slot="foot"]'));
+  /** Whether the bar is the line of a dialog's foot, which has the dialog's width: it stands in the foot itself (v2.css). */
+  const docked = () => Boolean(bar?.parentElement?.matches('.k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end'));
   /**
    * The focus never falls to the page when `part` leaves it, whatever took it away: the first of `places` that can take
    * the focus gets it, in a dialog the dialog itself at last.

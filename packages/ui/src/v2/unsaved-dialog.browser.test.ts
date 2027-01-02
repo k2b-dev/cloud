@@ -559,6 +559,61 @@ for (const screen of [mouse, tablet, phone])
           });
     }, 60_000);
 
+// The low line is for a bar that stands in the foot itself. In an element of the application's own it keeps the height it
+// had before there was a low line, and the whole reason of a failed save stands in the dialog.
+for (const [screen, heights] of [
+  [mouse, { open: 76, failed: 160 }],
+  [phone, { open: 128, failed: 200 }],
+] as const)
+  for (const wrap of ["div", "form"] as const)
+    test(`${named(screen)}: a bar inside a <${wrap}> of the application shows the reason of a failed save from its first word`, async () => {
+      await open(screen, { wrap }, async (page) => {
+        expect((await look(page)).line).toBe(heights.open);
+        for (const changes of [1, 12]) {
+          await count(page, changes);
+          const now = await look(page);
+          expect(now.line).toBe(heights.open);
+          expect(now.cut).toEqual([]);
+        }
+        await shoot(page, `${screen.width}-${wrap}-12`);
+        await refuse(page, long);
+        await page.mouse.click(...centre((await look(page)).buttons[0]!));
+        await page.getByText(`Nicht gespeichert: ${long}`).waitFor();
+        await settled(page);
+        const failed = await look(page);
+        await shoot(page, `${screen.width}-${wrap}-failed`);
+        expect(failed.line).toBe(heights.failed);
+        expect(failed.cut).toEqual([]);
+        // the red sign, the reason's first letter and its box stand in the foot, and the rest scrolls into view
+        const reason = await page.locator(".k2-unsaved-why").evaluate((why) => {
+          const foot = why.closest('[data-slot="foot"] > .k2-bar')!.getBoundingClientRect();
+          const letter = document.createRange();
+          letter.setStart(why.firstChild!, 0);
+          letter.setEnd(why.firstChild!, 1);
+          const inside = ({ left, right, top, bottom }: DOMRect) =>
+            left >= foot.left && right <= foot.right && top >= foot.top && bottom <= foot.bottom;
+          return {
+            parts: [document.querySelector(".k2-bars-bad")!, why, letter].map((part) => inside(part.getBoundingClientRect())),
+            wide: why.scrollWidth - why.clientWidth,
+          };
+        });
+        expect(reason).toEqual({ parts: [true, true, true], wide: 0 });
+      });
+    }, 30_000);
+
+test("another button inside an element of the application keeps its size beside the line, and the line its height", async () => {
+  await open(mouse, { wrap: "more", more: ["Exportieren"] }, async (page) => {
+    for (const changes of [0, 1, 1000]) {
+      await count(page, changes);
+      const now = await look(page);
+      expect(now.line).toBe(high(mouse));
+      expect(now.cut).toEqual([]);
+      const own = now.buttons.at(-1)!;
+      expect(own.bottom - own.top).toBe(36);
+    }
+  });
+}, 30_000);
+
 const words = "3 ausgewählt";
 const sentence = "3 ausgewählt, zwei davon haben den Zugriff schon über ihre Gruppe und behalten ihn";
 for (const screen of [mouse, tablet, phone])
