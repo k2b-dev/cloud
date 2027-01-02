@@ -55,13 +55,11 @@ const insertLegacyTurn = async (userId: string) => {
   return turn!.id;
 };
 
-const considered = async (turnId: string) => {
-  const [row] = await sql<{ learned: boolean; reviewed: boolean }[]>`
-    SELECT turn.memory_learned_at IS NOT NULL AS learned, evidence.reviewed_at IS NOT NULL AS reviewed
-    FROM ai.turns turn JOIN ai.memory_workflow_evidence evidence ON evidence.turn_id = turn.id
-    WHERE turn.id = ${turnId}::uuid
+const receiptReviewed = async (turnId: string) => {
+  const [row] = await sql<{ reviewed: boolean }[]>`
+    SELECT reviewed_at IS NOT NULL AS reviewed FROM ai.memory_workflow_evidence WHERE turn_id = ${turnId}::uuid
   `;
-  return row;
+  return row?.reviewed;
 };
 
 databaseSuite()("aiUserPrefs (integration)", () => {
@@ -208,16 +206,17 @@ databaseSuite()("aiUserPrefs (integration)", () => {
       expect((await aiUserPrefs.get(legacyOn)).memoryLearningEnabled).toBe(true);
       expect((await aiUserPrefs.get(legacyNoRow)).memoryLearningEnabled).toBe(true);
       expect(await learningChosenAt(legacyDefault)).toBeNull();
-      // Chats from before the upgrade finished while learning was off for everyone
-      // without an explicit "on", so they are never learned from.
-      expect(await considered(defaultTurn)).toEqual({ learned: true, reviewed: true });
-      expect(await considered(noRowTurn)).toEqual({ learned: true, reviewed: true });
-      expect(await considered(onTurn)).toEqual({ learned: false, reviewed: false });
+      // Receipts from before the upgrade come from a time when learning was off for
+      // everyone without an explicit "on", so they never count. What holds for the
+      // turns of that time stands in `former-chats.integration.test.ts`.
+      expect(await receiptReviewed(defaultTurn)).toBe(true);
+      expect(await receiptReviewed(noRowTurn)).toBe(true);
+      expect(await receiptReviewed(onTurn)).toBe(false);
 
       // The backfill runs once; later starts leave new turns alone.
       const laterTurn = await insertLegacyTurn(legacyNoRow);
       await migrateCloudAi();
-      expect(await considered(laterTurn)).toEqual({ learned: false, reviewed: false });
+      expect(await receiptReviewed(laterTurn)).toBe(false);
 
       await sql`INSERT INTO ai.user_prefs (user_id, model_choice) VALUES (${afterMigration}::uuid, '{"id":"model-a"}'::jsonb)`;
       expect(await storedLearning(afterMigration)).toBeNull();
