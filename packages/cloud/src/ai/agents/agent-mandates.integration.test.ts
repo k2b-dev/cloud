@@ -363,63 +363,87 @@ databaseSuite()("the mandate of an agent", () => {
       expect(await stateOf(agent)).toBe("paused 1");
     });
 
-    type Other = { type: "workshop.job" | "agent"; state: "active" | "paused"; waits: boolean };
-    /** As a build between two releases let somebody do: another mandate for the account of an agent. */
-    const addOther = async (agent: Agent, creator: string, { type, state, waits }: Other) => {
-      const [ownerAppId, workloadId] = [type === "agent" ? "core" : "workshop", crypto.randomUUID()];
+    /** Whose mandate, of which type, and whether it still waits for its application. Without an id of the work it gets a new one. */
+    type Other = {
+      of: Agent | string;
+      creator: string;
+      type: "workshop.job" | "agent";
+      state?: "paused";
+      waits?: boolean;
+      workloadId?: string;
+    };
+    /** As an earlier build let somebody do: another mandate for the account of an agent, or one of this type for anybody. */
+    const addOther = async ({ of, creator, type, state, waits = false, workloadId = crypto.randomUUID() }: Other) => {
+      const ownerAppId = type === "agent" ? "core" : "workshop";
+      const [userId, accountId] = typeof of === "string" ? [of, null] : [null, of.accountId];
       const id = await sql.begin(async (tx) => {
         await tx`SELECT set_config('cloud.agent_mandates', 'written', true)`;
         await tx`ALTER TABLE auth.mandates DISABLE TRIGGER agent_mandate_only`;
-        const [row] = await tx<{ id: string }[]>`INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id,
-            workload_type, workload_id, policy, state, confirmed_at, confirmation_deadline, created_by_user_id)
-          VALUES ('service_account', ${agent.accountId}::uuid, ${ownerAppId}, ${type}, ${workloadId}, '{"version": 1}'::jsonb, ${state},
-            CASE WHEN ${waits} THEN NULL ELSE now() END, CASE WHEN ${waits} THEN now() + interval '10 minutes' END, ${creator}::uuid)
+        const [row] = await tx<{ id: string }[]>`INSERT INTO auth.mandates (subject_kind, subject_user_id, subject_service_account_id,
+            owner_app_id, workload_type, workload_id, policy, state, confirmed_at, confirmation_deadline, created_by_user_id)
+          VALUES (${userId ? "user" : "service_account"}, ${userId}::uuid, ${accountId}::uuid, ${ownerAppId}, ${type}, ${workloadId},
+            '{"version": 1}'::jsonb, ${state ?? "active"}, CASE WHEN ${waits} THEN NULL ELSE now() END,
+            CASE WHEN ${waits} THEN now() + interval '10 minutes' END, ${creator}::uuid)
           RETURNING id`;
         await tx`ALTER TABLE auth.mandates ENABLE TRIGGER agent_mandate_only`;
         return row!.id;
       });
-      return { id, metadata: { automatic: true, serviceAccountId: agent.accountId, ownerAppId, workloadType: type, workloadId } };
+      const subject = accountId ? { serviceAccountId: accountId } : { userId };
+      return { id, metadata: { automatic: true, ...subject, ownerAppId, workloadType: type, workloadId } };
     };
 
-    test("every other mandate of its account ends in the same step, with an entry in the log, and only once", async () => {
-      const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+    test("one start ends every mandate that is in the way, with an entry in the log, and each agent has exactly its own", async () => {
+      const [anna, ben, clara] = [await agents.addPerson(), await agents.addPerson(), await agents.addPerson()];
       const converted = [await agents.addPersonal(anna), await share(anna)];
-      const before = [await agents.addPersonal(ben), await share(ben)];
+      const before = [await agents.addPersonal(ben), await share(ben), await agents.addPersonal(ben), await share(ben)];
       const all = [...converted.map((agent) => ({ agent, person: anna })), ...before.map((agent) => ({ agent, person: ben }))];
       // The agents of Anna have got their mandate already, the ones of Ben get it now.
       await takeMandates();
       await sql`SELECT ai.give_agent_mandates(${`{${converted.map(({ id }) => id).join(",")}}`}::uuid[])`;
-      const kinds: Other[] = [
-        { type: "workshop.job", state: "active", waits: false },
-        { type: "workshop.job", state: "paused", waits: false },
-        { type: "workshop.job", state: "active", waits: true },
-        { type: "agent", state: "active", waits: true },
-      ];
       const others: Awaited<ReturnType<typeof addOther>>[] = [];
-      for (const { agent, person } of all) for (const kind of kinds) others.push(await addOther(agent, person, kind));
-      // The account of something else keeps its mandate.
+      for (const { agent, person } of all)
+        for (const kind of [
+          { type: "workshop.job" },
+          { type: "workshop.job", state: "paused" },
+          { type: "workshop.job", waits: true },
+        ] as const)
+          others.push(await addOther({ of: agent, creator: person, ...kind }));
+      // One of this type with the id of an agent takes the place of its mandate: at the account of the agent, and at a person.
+      for (const [index, { shortId }] of before.entries()) {
+        const of = index < 2 ? before[index]! : clara;
+        others.push(await addOther({ of, creator: index < 2 ? ben : clara, type: "agent", workloadId: shortId }));
+      }
+      for (const kind of [{}, { state: "paused" }, { waits: true }] as const)
+        others.push(await addOther({ of: clara, creator: clara, type: "agent", ...kind }));
+      others.push(await addOther({ of: converted[0]!, creator: anna, type: "agent" }));
+      // Everybody else keeps what they have.
       const key = valueOf(await serviceAccounts.createUserDelegated({ name: "Example key", delegatedUserId: anna }));
-      const [job] = await sql<{ id: string }[]>`INSERT INTO auth.mandates
-          (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
-        VALUES ('service_account', ${key.id}::uuid, 'workshop', 'workshop.job', 'job', '{"version": 1}'::jsonb, ${anna}::uuid) RETURNING id`;
+      const kept = await sql<{ id: string }[]>`INSERT INTO auth.mandates
+          (subject_kind, subject_user_id, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+        VALUES ('service_account', NULL, ${key.id}::uuid, 'workshop', 'workshop.job', 'key', '{"version": 1}'::jsonb, ${anna}::uuid),
+          ('user', ${clara}::uuid, NULL, 'workshop', 'agent', 'person', '{"version": 1}'::jsonb, ${clara}::uuid) RETURNING id`;
       const notEnded = async (agent: Agent) => (await mandatesOf(agent)).filter(({ state }) => state !== "revoked");
-      // Two of them really worked.
+      // The situations are there: two of them work, and the place of an agent without a mandate is taken.
       for (const agent of converted)
-        expect((await notEnded(agent)).filter(({ state, confirmed }) => state === "active" && confirmed)).toHaveLength(2);
+        expect((await notEnded(agent)).filter(({ state, confirmed }) => state === "active" && confirmed).length).toBeGreaterThan(1);
+      await sql`SELECT ai.give_agent_mandates(${`{${before.map(({ id }) => id).join(",")}}`}::uuid[])`;
+      for (const agent of before) expect((await notEnded(agent)).filter(({ policy }) => policy === null)).toEqual([]);
 
-      const reason = "The account of an agent has only the mandate of this agent";
-      const log = async (id: string) =>
-        (
-          await sql`SELECT action, outcome, reason, metadata FROM audit.events WHERE target_type = 'mandate' AND target_id = ${id} ORDER BY id`
-        ).map((row: object) => ({ ...row }));
+      const reason = "Only Cloud gives an agent its mandate, and an agent has exactly one";
+      const read = async (id: string) => {
+        const [row] = await sql<{ state: string; revision: number; reason: string | null }[]>`
+          SELECT state, revision::int AS revision, revoke_reason AS reason FROM auth.mandates WHERE id = ${id}::uuid`;
+        return row && { ...row };
+      };
       const ended = async () => {
         for (const { agent, person } of all) expect(await notEnded(agent)).toEqual([given(agent, person)]);
-        const revoked = (await Promise.all(all.map(({ agent }) => mandatesOf(agent)))).flat();
         for (const { id, metadata } of others) {
-          expect(revoked.find((row) => row.id === id)).toMatchObject({ state: "revoked", revision: 2, revoke_reason: reason });
-          expect(await log(id)).toEqual([{ action: "mandate.revoke", outcome: "allowed", reason, metadata }]);
+          expect(await read(id)).toEqual({ state: "revoked", revision: 2, reason });
+          const log =
+            await sql`SELECT action, outcome, reason, metadata FROM audit.events WHERE target_type = 'mandate' AND target_id = ${id}`;
+          expect(log.map((row: object) => ({ ...row }))).toEqual([{ action: "mandate.revoke", outcome: "allowed", reason, metadata }]);
         }
-        expect(await mandatesOf({ accountId: key.id })).toMatchObject([{ id: job!.id, state: "active", revision: 1 }]);
+        for (const { id } of kept) expect(await read(id)).toEqual({ state: "active", revision: 1, reason: null });
       };
       await migrateCloudAgents();
       await ended();
@@ -893,42 +917,97 @@ databaseSuite()("the mandate of an agent", () => {
       expect(await stateOf(agent)).toBe("active 3");
     });
 
-    test("a person who expires while the mandate is written stops neither the start of Core nor the others", async () => {
-      /** The time of the person runs out after the decision that the mandate is active, and before the check of an active one. */
+    describe("a person who expires at exactly this moment", () => {
+      /** The time of the person runs out while their mandate is written, before the database checks an active one. */
       const expiresMeanwhile = async (person: string, write: () => Promise<unknown>) => {
         await sql
-          .unsafe(`CREATE FUNCTION public.example_expiry() RETURNS trigger AS $$ BEGIN
+          .unsafe(`CREATE SEQUENCE public.example_expiries;
+            CREATE FUNCTION public.example_expiry() RETURNS trigger AS $$ BEGIN PERFORM nextval('public.example_expiries');
               UPDATE auth.users SET account_expires = clock_timestamp() WHERE id = NEW.created_by_user_id; RETURN NEW; END $$ LANGUAGE plpgsql;
             CREATE TRIGGER example_expiry BEFORE INSERT OR UPDATE ON auth.mandates FOR EACH ROW
               WHEN (NEW.created_by_user_id = '${person}' AND NEW.state = 'active') EXECUTE FUNCTION public.example_expiry()`)
           .simple();
         try {
           await write();
+          // A sequence counts on also when the write is taken back.
+          expect(await sql`SELECT is_called FROM public.example_expiries`.values()).toEqual([[true]]);
         } finally {
-          await sql.unsafe("DROP TRIGGER example_expiry ON auth.mandates; DROP FUNCTION public.example_expiry()").simple();
+          await sql
+            .unsafe(
+              "DROP TRIGGER example_expiry ON auth.mandates; DROP FUNCTION public.example_expiry(); DROP SEQUENCE public.example_expiries",
+            )
+            .simple();
         }
-        expect(await sql`SELECT 1 FROM auth.users WHERE id = ${person}::uuid AND account_expires <= now()`).toHaveLength(1);
       };
       const people = async () => [await agents.addPerson(), await agents.addPerson(), await agents.addPerson()] as const;
-      const expectStates = async (group: readonly string[], states: string[]) =>
-        expect(await Promise.all(group.map(async (person) => stateOf((await agentsOf(person))[0]!)))).toEqual(states);
+      const states = (group: readonly string[]) => Promise.all(group.map(async (person) => stateOf((await agentsOf(person))[0]!)));
 
-      const before = await people();
-      for (const person of before) await agents.addPersonal(person);
-      await takeMandates();
-      await expiresMeanwhile(before[1], () => migrateCloudAgents());
-      const added = await people();
-      await expiresMeanwhile(added[1], () => sql.begin((tx) => giveDefaultAgents(tx, added)));
-      for (const group of [before, added]) {
-        // As if the time had run out right after it: more time pauses the mandate, and only the person brings it back.
-        await expectStates(group, ["active 1", "active 1", "active 1"]);
-        await setPerson(group[1], "not expired");
-        await expectStates(group, ["active 1", "paused 2", "active 1"]);
-      }
-      await expiresMeanwhile(added[1], () => resumeAgentMandates(added[1]));
-      await expectStates(added, ["active 1", "active 3", "active 1"]);
-      await setPerson(added[1], "not expired");
-      await expectStates(added, ["active 1", "paused 4", "active 1"]);
+      test("gets a paused mandate and stops neither the start of Core nor the others of a batch", async () => {
+        const before = await people();
+        for (const person of before) await agents.addPersonal(person);
+        await takeMandates();
+        await expiresMeanwhile(before[1], () => migrateCloudAgents());
+        const added = await people();
+        await expiresMeanwhile(added[1], () => sql.begin((tx) => giveDefaultAgents(tx, added)));
+        for (const group of [before, added]) {
+          expect(await states(group)).toEqual(["active 1", "paused 1", "active 1"]);
+          // More time alone brings nothing back, and then the person does.
+          await setPerson(group[1], "not expired");
+          expect(await states(group)).toEqual(["active 1", "paused 1", "active 1"]);
+          await resumeAgentMandates(group[1]);
+          expect(await states(group)).toEqual(["active 1", "active 2", "active 1"]);
+        }
+      });
+
+      test("gets a paused mandate also if the transaction that gives it began before", async () => {
+        const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+        await sql.begin(async (tx) => {
+          await tx`SELECT now()`;
+          await sql`UPDATE auth.users SET account_expires = clock_timestamp() WHERE id = ${anna}::uuid`;
+          expect(await giveDefaultAgents(tx, [anna, ben])).toBe(2);
+        });
+        expect(await states([anna, ben])).toEqual(["paused 1", "active 1"]);
+      });
+
+      test("keeps stopped agents when they open the Assistant, and the opening does not fail", async () => {
+        const stopped = async () => {
+          const anna = await agents.addPerson();
+          await agents.addPersonal(anna);
+          await agents.addPersonal(anna);
+          for (const status of ["locked", "active"] as const) await setPerson(anna, status);
+          return anna;
+        };
+        const resumed = async (person: string) =>
+          (await Promise.all((await agentsOf(person)).map(async (agent) => auditOf((await mandateOf(agent)).id))))
+            .flat()
+            .filter(({ action }) => action === "mandate.resume");
+        const stay = async (person: string) => {
+          for (const agent of await agentsOf(person)) expect(await stateOf(agent)).toBe("paused 2");
+          expect(await resumed(person)).toEqual([]);
+        };
+        const anna = await stopped();
+        await expiresMeanwhile(anna, () => resumeAgentMandates(anna));
+        await stay(anna);
+
+        // The opening already waits for the person when their time runs out.
+        const ben = await stopped();
+        let opening: Promise<void> | undefined;
+        await sql.begin(async (tx) => {
+          await tx`SELECT 1 FROM auth.users WHERE id = ${ben}::uuid FOR UPDATE`;
+          opening = resumeAgentMandates(ben);
+          opening.catch(() => {});
+          await untilBlocked(tx);
+          await tx`UPDATE auth.users SET account_expires = clock_timestamp() WHERE id = ${ben}::uuid`;
+        });
+        await opening;
+        await stay(ben);
+
+        for (const person of [anna, ben]) {
+          await setPerson(person, "not expired");
+          await resumeAgentMandates(person);
+          for (const agent of await agentsOf(person)) expect(await stateOf(agent)).toBe("active 3");
+        }
+      });
     });
 
     test("a lock or a disabled account at the moment of the opening wins, whoever comes first", async () => {

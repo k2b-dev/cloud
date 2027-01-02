@@ -222,9 +222,9 @@ administrator and no application. The functions and routes for mandates answer `
 the database refuses such a change as well. The account of an agent gets no other mandate
 either. Reading works as for every mandate.
 
-An earlier release also accepted a registration with `core` and `agent` from anybody. Such a
-mandate has a policy and was never confirmed. Nobody can confirm or resume it now. It still
-expires, and its owner can pause and revoke it.
+An earlier release also accepted a mandate with `core` and `agent` from anybody. Such a mandate has
+a policy and belongs to no agent. When Core starts, it revokes every one of them and writes a
+`mandate.revoke` entry to the audit log.
 
 **What the agent may do.** A personal agent may do what its person may do at that moment.
 For a person who administers Cloud, this includes the administration. A shared agent may

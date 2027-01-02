@@ -13,10 +13,6 @@ import type { SQL } from "bun";
  * Whoever creates or resumes a mandate locks the person first and the account after it. Whoever locks the person or
  * disables the account waits for that, sees the mandate and pauses it. An older Core writes the text of its own functions
  * again at every start, so everything here has a name that no release knows.
- *
- * Whoever gives a mandate and the check of it here compare the end of the person with one time, `now()` of the transaction.
- * With two times, a person who expires in between would stop everybody in the same statement. Such a mandate is like one whose
- * person expires right after it: no call goes through, and more time for the person pauses it.
  */
 export const migrate = async (db: SQL = sql): Promise<void> => {
   await db
@@ -91,8 +87,17 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       PERFORM 1 FROM auth.service_accounts account JOIN auth.users owner ON owner.id = account.owned_by_user_id
       WHERE account.id = NEW.subject_service_account_id AND account.account_access = 'owner' AND account.status = 'active'
         AND owner.id = person AND owner.status = 'active'
-        AND (owner.account_expires IS NULL OR owner.account_expires > now());
+        AND (owner.account_expires IS NULL OR owner.account_expires > clock_timestamp());
       IF NOT FOUND THEN
+        -- The mandate of an agent comes with the agent, also for somebody who cannot sign in. Only this place decides which of
+        -- them it pauses, because the time of a person can run out at any moment, and one refusal would stop all the others.
+        IF NEW.owner_app_id = 'core' AND NEW.workload_type = 'agent' AND NEW.policy IS NULL THEN
+          IF TG_OP = 'INSERT' THEN
+            UPDATE auth.mandates SET state = 'paused' WHERE id = NEW.id;
+            RETURN NEW;
+          END IF;
+          RAISE EXCEPTION 'The agent or its person is not active, so the agent stays stopped' USING ERRCODE = '23514', CONSTRAINT = 'ai_agent_stays_stopped';
+        END IF;
         RAISE EXCEPTION 'The service account of the mandate or its person is not active' USING ERRCODE = '23514';
       END IF;
       RETURN NEW;
