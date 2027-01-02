@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { SQL } from "bun";
 import { Hono } from "hono";
+import { decodeJwt } from "jose";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import "../../../../scripts/fixtures/authorization-preload";
@@ -29,6 +30,8 @@ const suite = databaseSuite();
 const START = new Date("2026-10-18T12:00:00.000Z");
 const signIn = { firstName: null, method: "password", device: null, locale: null, announce: true } as const;
 const DAY = 86_400_000;
+/** A list that only the browser's cookie can place this browser in. */
+const NO_SESSION = crypto.randomUUID();
 const cookieName = () => (env.IS_DEVELOPMENT ? "cloud_browser" : "__Host-cloud_browser");
 const cookieHeader = (cookie: string) => `${cookieName()}=${cookie}`;
 const responseCookie = (response: Response) =>
@@ -182,7 +185,8 @@ suite("known browsers at the web session boundary", () => {
   test("the list names the way of the latest sign-in, and no way after a sign-in through an earlier version", async () => {
     const id = await account();
     const cookie = newBrowserCookie();
-    const method = async (now: Date) => (await listBrowsers(sql, { userId: id, cookie, now })).map((entry) => entry.method);
+    const method = async (now: Date) =>
+      (await listBrowsers(sql, { userId: id, sid: NO_SESSION, cookie, now })).map((entry) => entry.method);
     await remember(id, cookie, START, "passkey");
     expect(await method(START)).toEqual(["passkey"]);
     const second = new Date(START.getTime() + DAY);
@@ -200,11 +204,15 @@ suite("known browsers at the web session boundary", () => {
       expect(await method(fourth)).toEqual([way]);
     }
     await sql`UPDATE auth.known_browsers SET sign_in_method = 'later_way', browser = 'later_browser', os = 'later_os' WHERE user_id = ${id}::uuid`;
-    expect(await listBrowsers(sql, { userId: id, cookie, now: fourth })).toMatchObject([{ method: null, browser: "other", os: "other" }]);
+    expect(await listBrowsers(sql, { userId: id, sid: NO_SESSION, cookie, now: fourth })).toMatchObject([
+      { method: null, browser: "other", os: "other" },
+    ]);
     // a browser that only an earlier version saw
     const other = await account();
     await earlierVersion(other, cookie, START);
-    expect(await listBrowsers(sql, { userId: other, cookie, now: START })).toMatchObject([{ method: null, country: null, city: null }]);
+    expect(await listBrowsers(sql, { userId: other, sid: NO_SESSION, cookie, now: START })).toMatchObject([
+      { method: null, country: null, city: null },
+    ]);
   });
 
   test("the list puts this browser first, then the latest sign-in, and holds only what the page shows", async () => {
@@ -217,7 +225,7 @@ suite("known browsers at the web session boundary", () => {
     // the same computer, used by somebody else
     await remember(stranger, here, new Date(START.getTime() + 3000), "passkey");
     const now = new Date(START.getTime() + DAY);
-    const list = await listBrowsers(sql, { userId: id, cookie: here, now });
+    const list = await listBrowsers(sql, { userId: id, sid: NO_SESSION, cookie: here, now });
     expect(list.map((entry) => [entry.current, entry.latestSignInAt.getTime() - START.getTime()])).toEqual([
       [true, 0],
       [false, 2000],
@@ -234,10 +242,16 @@ suite("known browsers at the web session boundary", () => {
       "method",
       "os",
     ]);
-    // without its cookie, or with one of nobody, no browser is this one
+    // without its cookie, or with one of nobody, and without its session, no browser is this one
     for (const cookie of [null, newBrowserCookie()])
-      expect((await listBrowsers(sql, { userId: id, cookie, now })).map((entry) => entry.current)).toEqual([false, false, false]);
-    expect(await listBrowsers(sql, { userId: stranger, cookie: here, now })).toMatchObject([{ current: true, method: "passkey" }]);
+      expect((await listBrowsers(sql, { userId: id, sid: NO_SESSION, cookie, now })).map((entry) => entry.current)).toEqual([
+        false,
+        false,
+        false,
+      ]);
+    expect(await listBrowsers(sql, { userId: stranger, sid: NO_SESSION, cookie: here, now })).toMatchObject([
+      { current: true, method: "passkey" },
+    ]);
 
     // the same second: the order stays the same from one view to the next
     await sql`UPDATE auth.known_browsers SET last_seen_at = ${START} WHERE user_id = ${id}::uuid`;
@@ -245,14 +259,62 @@ suite("known browsers at the web session boundary", () => {
     const firstSeen = new Map((await rows(id)).map((row) => [row.first_seen_at.getTime(), row.id]));
     for (let view = 0; view < 3; view++)
       expect(
-        (await listBrowsers(sql, { userId: id, cookie: null, now })).map((entry) => firstSeen.get(entry.firstSignInAt.getTime())),
+        (await listBrowsers(sql, { userId: id, sid: NO_SESSION, cookie: null, now })).map((entry) =>
+          firstSeen.get(entry.firstSignInAt.getTime()),
+        ),
       ).toEqual(expected);
+  });
+
+  test("without its cookie, this browser is the one its session signed in with", async () => {
+    const id = await account();
+    const stranger = await account();
+    const sessionOf = async (response: Response) => decodeJwt(((await response.json()) as { token: string }).token);
+    const hereCookie = newBrowserCookie();
+    await login(id, hereCookie);
+    setSystemTime(new Date(START.getTime() + 1));
+    const here = await sessionOf(await login(id, hereCookie, "CH", "Zürich"));
+    setSystemTime(new Date(START.getTime() + 2));
+    const phone = await sessionOf(await login(id, undefined, "DE", "Berlin"));
+    // somebody else signs in at the same instant as this browser
+    setSystemTime(new Date(START.getTime() + 1));
+    const foreign = await sessionOf(await login(stranger, undefined, "FR", "Paris"));
+    const now = new Date(START.getTime() + 1000);
+    const list = async (sid: unknown, cookie: string | null = null) =>
+      (await listBrowsers(sql, { userId: id, sid: String(sid), cookie, now })).map(({ city, current, isNew }) => [city, current, isNew]);
+
+    const fromHere = [
+      ["Zürich", true, false],
+      ["Berlin", false, true],
+    ];
+    expect(await list(here.sid)).toEqual(fromHere);
+    // the same picture as with the cookie, which wins where the two disagree
+    expect(await list(here.sid, hereCookie)).toEqual(fromHere);
+    expect(await list(phone.sid, hereCookie)).toEqual(fromHere);
+    expect(await list(phone.sid)).toEqual([
+      ["Berlin", true, false],
+      ["Zürich", false, true],
+    ]);
+    // the session of another account names no browser of this one
+    expect((await list(foreign.sid)).map(([, current]) => current)).toEqual([false, false]);
+
+    // signing out everywhere else gives this browser a new session with the time of its sign-in
+    const { kept } = await session.endOtherSignIns(id, {
+      keep: { sid: String(here.sid), authEpoch: Number(here.auth_epoch) },
+      reason: "sign_out_others",
+    });
+    const renewed = decodeJwt(kept!.token).sid;
+    expect(renewed).not.toBe(here.sid);
+    expect(await list(renewed)).toEqual(fromHere);
+
+    // two browsers with one and the same instant: still only one is this browser
+    await sql`UPDATE auth.known_browsers SET last_seen_at = ${new Date(START.getTime() + 1)} WHERE user_id = ${id}::uuid`;
+    expect((await list(renewed)).map(([, current]) => current)).toEqual([true, false]);
   });
 
   test("a browser leaves the list after 90 days, and a hundred browsers all stand in it", async () => {
     const id = await account();
     await remember(id, newBrowserCookie(), START);
-    const count = async (now: Date) => (await listBrowsers(sql, { userId: id, cookie: null, now })).length;
+    const count = async (now: Date) => (await listBrowsers(sql, { userId: id, sid: NO_SESSION, cookie: null, now })).length;
     expect(await count(new Date(START.getTime() + 90 * DAY - 1))).toBe(1);
     expect(await count(new Date(START.getTime() + 90 * DAY))).toBe(0);
     for (let index = 1; index <= 101; index++) await remember(id, newBrowserCookie(), new Date(START.getTime() + index));
@@ -264,7 +326,8 @@ suite("known browsers at the web session boundary", () => {
     const [here, other] = [newBrowserCookie(), newBrowserCookie()];
     await remember(id, here, START);
     await remember(id, other, START);
-    const marks = async (now: Date) => (await listBrowsers(sql, { userId: id, cookie: here, now })).map((entry) => entry.isNew);
+    const marks = async (now: Date) =>
+      (await listBrowsers(sql, { userId: id, sid: NO_SESSION, cookie: here, now })).map((entry) => entry.isNew);
     expect(await marks(START)).toEqual([false, true]);
     expect(await marks(new Date(START.getTime() + 7 * DAY - 1))).toEqual([false, true]);
     expect(await marks(new Date(START.getTime() + 7 * DAY))).toEqual([false, false]);

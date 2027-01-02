@@ -219,9 +219,11 @@ capability for it. API keys, OAuth tokens, bearer sessions, and the Cloud app
 get no list. Administrators have no page that shows another person's browsers.
 An operator with access to the database can read the table.
 
-This browser comes first. Core finds it by its cookie. Without the cookie, or
-after the row expired, the page describes this browser from its request alone.
-The others follow by their latest sign-in. Another browser has the mark
+This browser comes first and never has the mark **New**. Core finds it by its
+cookie. The cookie does not arrive when a link on another site opens the page,
+such as the link in the mail about a new browser. Core then finds this browser
+by the time at which the current session signed in. After the row expired, the
+page describes this browser from its request alone. The others follow by their latest sign-in. Another browser has the mark
 **New** for seven days after its first sign-in, but nothing has it during the
 introduction phase. The page names the source of the places when the current City
 database comes from DB-IP.

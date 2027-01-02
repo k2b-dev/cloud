@@ -111,7 +111,7 @@ export const browserRows = (
       signIn,
     );
   });
-  // Without its cookie, or once its row is gone, this browser still stands here, once.
+  // Once its stored sign-in is gone, this browser still stands here, once.
   if (!rows[0]?.current) rows.unshift(row(here, [], { current: true, isNew: false }));
   return { rows, places };
 };

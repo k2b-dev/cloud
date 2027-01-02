@@ -247,15 +247,20 @@ const known = <T extends string>(values: readonly T[], value: string | null): T 
 /**
  * Where one account signed in during the last 90 days: this browser first, then by the latest sign-in. For the person's
  * own account page only, so neither the hash, the row's id nor the notice leaves this function.
+ *
+ * This browser is the one with the cookie. The cookie is `SameSite=Strict`, so a page opened from a link on another site,
+ * such as the link in the mail about a new browser, arrives without it. Then the sign-in `sid` names this browser: every
+ * sign-in gives the browser and the session the same time, and a session keeps that time when it gets a new id.
  */
 export const listBrowsers = async (
   db: SQL,
-  { userId, cookie, now }: { userId: string; cookie: string | null; now: Date },
+  { userId, sid, cookie, now }: { userId: string; sid: string; cookie: string | null; now: Date },
 ): Promise<BrowserSignIn[]> => {
   const [rows, { introActive }] = await Promise.all([
     db<
       {
-        current: boolean;
+        has_cookie: boolean;
+        has_sign_in: boolean;
         browser: string;
         os: string;
         country: string | null;
@@ -265,16 +270,25 @@ export const listBrowsers = async (
         sign_in_method: string | null;
       }[]
     >`
-      SELECT browser_hash = ${browserHash(userId, cookie ?? newBrowserCookie())} AS current, browser, os, country, city, first_seen_at, last_seen_at,
+      SELECT browser_hash = ${browserHash(userId, cookie ?? newBrowserCookie())} AS has_cookie,
+        last_seen_at IS NOT DISTINCT FROM (
+          SELECT issued_at FROM auth.session_families WHERE sid = ${sid}::uuid AND user_id = ${userId}::uuid
+        ) AS has_sign_in,
+        browser, os, country, city, first_seen_at, last_seen_at,
         CASE WHEN sign_in_method_at = last_seen_at THEN sign_in_method END AS sign_in_method
       FROM auth.known_browsers WHERE user_id = ${userId}::uuid AND last_seen_at > ${cutoffAt(now)}
-      ORDER BY current DESC, last_seen_at DESC, id DESC LIMIT ${KNOWN_BROWSER_LIMITS.browsersPerAccount}
+      ORDER BY has_cookie DESC, has_sign_in DESC, last_seen_at DESC, id DESC LIMIT ${KNOWN_BROWSER_LIMITS.browsersPerAccount}
     `,
     trustState(db, now),
   ]);
-  return rows.map((row) => ({
-    current: row.current,
-    isNew: !row.current && !introActive && now.getTime() < row.first_seen_at.getTime() + KNOWN_BROWSER_LIMITS.newDays * DAY_MS,
+  const list = rows.map((row, index) => ({
+    // only the first row can be this browser, so no two rows ever are
+    current: index === 0 && (row.has_cookie || row.has_sign_in),
+    row,
+  }));
+  return list.map(({ current, row }) => ({
+    current,
+    isNew: !current && !introActive && now.getTime() < row.first_seen_at.getTime() + KNOWN_BROWSER_LIMITS.newDays * DAY_MS,
     browser: known(APP_LOGIN_CONTEXT_BROWSERS, row.browser) ?? "other",
     os: known(APP_LOGIN_CONTEXT_OSES, row.os) ?? "other",
     country: row.country,

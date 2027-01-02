@@ -164,11 +164,9 @@ suite("Core device-trust migration", () => {
         announce: false,
       }),
     );
-    expect((await listBrowsers(sql, { userId: id, cookie: "before", now: later })).map((entry) => entry.method)).toEqual([
-      "passkey",
-      null,
-      null,
-    ]);
+    expect(
+      (await listBrowsers(sql, { userId: id, sid: crypto.randomUUID(), cookie: "before", now: later })).map((entry) => entry.method),
+    ).toEqual(["passkey", null, null]);
     await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
 });

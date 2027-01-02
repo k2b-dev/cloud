@@ -33,6 +33,7 @@ suiteFor(
   let settings: ReturnType<typeof spyOn<typeof coreSettings, "get">>;
   const anna = crypto.randomUUID();
   const admin = crypto.randomUUID();
+  const chris = crypto.randomUUID();
   let router: Hono;
   beforeAll(async () => {
     database = await useMigratedDatabase("core_browser_sign_ins");
@@ -42,6 +43,7 @@ suiteFor(
     for (const [id, uid] of [
       [anna, "asommer"],
       [admin, "bberg"],
+      [chris, "cklein"],
     ])
       await sql`INSERT INTO auth.users(id, uid, provider, profile, display_name, admin) VALUES (${id!}::uuid, ${uid!}, 'local', 'user', ${uid!}, ${id === admin})`;
     await sql`UPDATE auth.device_trust_state SET started_at = now() - interval '30 days'`;
@@ -50,6 +52,7 @@ suiteFor(
       [anna, "Annastadt", 2],
       [anna, "Annadorf", 60],
       [admin, "Bertberg", 2],
+      [chris, "Christal", 2],
     ] as const)
       await sql`INSERT INTO auth.known_browsers(user_id, browser_hash, browser, os, country, city, first_seen_at, last_seen_at,
           sign_in_method, sign_in_method_at, notice)
@@ -137,14 +140,44 @@ suiteFor(
     }
   }, 60_000);
 
-  test("without this browser's cookie, this browser still stands in the list once", async () => {
-    const { html } = await view("/me/security", {
-      ...cookies(await createTestSession(anna)),
-      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+  test("this browser stands in the list once, with its sign-in and never as new, also when its cookie does not arrive", async () => {
+    const userAgent = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
+    const signIn = new Hono().post("/login", async (c) =>
+      c.text(await session.create(c, chris, { method: "email_code", notify: async () => {} })),
+    );
+    // The account agrees to the documents, and a second new browser stands in its list.
+    await createTestSession(chris);
+    const answer = await signIn.request("/login", { method: "POST", headers: { "User-Agent": userAgent } });
+    const token = await answer.text();
+    const browserCookie = answer.headers.getSetCookie().find((cookie) => cookie.includes("cloud_browser="))!;
+    expect(browserCookie).toContain("SameSite=Strict");
+    const open = async (...more: string[]) => {
+      const { html } = await view("/me/security", { Cookie: [cookies(token).Cookie, ...more].join("; "), "User-Agent": userAgent });
+      const first = html.indexOf(">Firefox on Linux<");
+      return {
+        here: html.match(/>Firefox on Linux</g)?.length,
+        first: first !== -1 && first < html.indexOf(">Firefox on Windows<"),
+        // the line below its name
+        details: html.match(/>This browser · [^<]*</g),
+        marks: html.match(/>New</g)?.length,
+      };
+    };
+    const usual = await open(browserCookie.split(";")[0]!);
+    // the two other browsers are at most two days old
+    expect(usual).toEqual({
+      here: 1,
+      first: true,
+      details: [expect.stringMatching(/Signed in on .* · Sign-in method: Email code/)],
+      marks: 2,
     });
-    // its row stands first, with the name it reports; every other browser runs on Windows or is unknown
-    expect(html.match(/>Firefox on Linux</g)).toHaveLength(1);
-    expect(html.match(/>This browser</g)).toHaveLength(1);
-    expect(html.indexOf(">Firefox on Linux<")).toBeLessThan(html.indexOf(">Firefox on Windows<"));
+    // A link on another site, such as the one in the mail about a new browser, brings the session but not this cookie.
+    expect(await open()).toEqual(usual);
+
+    // a browser whose stored sign-in is gone describes itself
+    await sql`DELETE FROM auth.known_browsers WHERE user_id = ${chris}::uuid AND browser = 'firefox' AND os = 'linux'`;
+    const forgotten = await view("/me/security", { ...cookies(token), "User-Agent": userAgent });
+    expect(forgotten.html.match(/>Firefox on Linux</g)).toHaveLength(1);
+    expect(forgotten.html.match(/>This browser</g)).toHaveLength(1);
+    expect(forgotten.html.indexOf(">Firefox on Linux<")).toBeLessThan(forgotten.html.indexOf(">Firefox on Windows<"));
   }, 60_000);
 });

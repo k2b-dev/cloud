@@ -81,7 +81,9 @@ export default ssr<AuthContext>(async (c) => {
     coreSettings.get<string>("app.name"),
     // Match the history's first page so each recent sign-in links to a selectable entry.
     audit.listSelfServiceActivity({ userId: user.id, days: 30, pagination: { page: 1, perPage: 25 } }),
-    signIn ? knownBrowsers.listBrowsers(sql, { userId: signIn.userId, cookie: readBrowserCookie(c), now }) : Promise.resolve([]),
+    signIn
+      ? knownBrowsers.listBrowsers(sql, { userId: signIn.userId, sid: signIn.sid, cookie: readBrowserCookie(c), now })
+      : Promise.resolve([]),
   ]);
   // relative to the time of this answer, so the server and the first paint agree
   const recent = activityPage.items
