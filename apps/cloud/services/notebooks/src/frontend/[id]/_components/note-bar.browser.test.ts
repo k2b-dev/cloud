@@ -296,6 +296,21 @@ for (const [who, page, state, expected] of [
     }
   }, 60_000);
 
+// What makes the template a note again or deletes it stands in the menu of the strip.
+for (const width of [1440, 390])
+  test(`${width}: "⋯" for a template offers nothing that only a note has`, async () => {
+    const { tab, errors, close } = await open(width, { ...note, template: { target: null } });
+    try {
+      if (width === 390) await blur(tab);
+      const same = ["Copy link", "Version history", "Copy as text", "Copy Cloud ID", "Export", "Print", "Formatted", "Markdown"];
+      // a phone has no other place for these three
+      expect(await entries(tab)).toEqual(width === 390 ? [...same, "Symbol", "Cover", "Comments"] : same);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
 for (const width of [1440, 390])
   test(`${width}: the faces in the bar open who is here, and a person who writes leads to their place`, async () => {
     const { tab, errors, close } = await open(width);
