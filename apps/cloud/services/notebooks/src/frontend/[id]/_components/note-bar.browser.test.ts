@@ -54,7 +54,7 @@ const text = [
 ].join("\n");
 const note: NotePage = { text };
 
-const open = async (width: number, page: NotePage = note, options: { held?: boolean; script?: boolean } = {}) => {
+const open = async (width: number, page: NotePage = note, options: { held?: boolean; script?: boolean; clock?: boolean } = {}) => {
   const context = await browser.newContext({
     viewport: { width, height: width < 600 ? 844 : 900 },
     isMobile: width < 600,
@@ -66,6 +66,21 @@ const open = async (width: number, page: NotePage = note, options: { held?: bool
   // shorter than a test's own limit, so a step that hangs is named
   tab.setDefaultTimeout(20_000);
   const errors = pageErrors(tab);
+  if (options.clock) {
+    // The test can stop the page's timers, and it sees every connection the page opens.
+    await tab.clock.install({ time: NOW });
+    await tab.addInitScript(() => {
+      const sockets: WebSocket[] = [];
+      const Native = WebSocket;
+      window.WebSocket = class extends Native {
+        constructor(...args: ConstructorParameters<typeof Native>) {
+          super(...args);
+          sockets.push(this);
+        }
+      };
+      Object.assign(window, { sockets });
+    });
+  }
   let release = () => {};
   if (options.held) {
     const gate = new Promise<void>((done) => {
@@ -363,7 +378,7 @@ test("an interrupted connection says that nobody is known now, shows who was see
 
 for (const width of [1440, 390, 320])
   test(`${width}: without a connection the bar says since when nothing is saved, and Reconnect sends what was written`, async () => {
-    const { tab, close } = await open(width);
+    const { tab, close } = await open(width, note, { clock: true });
     try {
       const saved = lastSaved(tab);
       await tab.locator(".cm-line", { hasText: "The stage stands" }).click();
@@ -385,6 +400,15 @@ for (const width of [1440, 390, 320])
         await tab.keyboard.press("Escape");
       }
       expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      // The page tries again by itself after a while. From here its timers stand still, so it starts no try of its own,
+      // and a try that is under way ends while the server still refuses it. Only the press can bring the words there.
+      // The time to stop at is an hour after the page's clock began, which the test never reaches by itself.
+      await tab.clock.pauseAt(Date.parse(NOW) + 3_600_000);
+      await tab.waitForFunction(() => {
+        const { sockets } = window as unknown as { sockets: WebSocket[] };
+        return sockets.length > 0 && sockets.every((one) => one.readyState === WebSocket.CLOSED);
+      });
+      expect(site.text()).not.toContain("More.");
       site.connect(true);
       await status.getByRole("button", { name: "Reconnect" }).click();
       await status.getByRole("button").waitFor({ state: "detached" });
@@ -405,15 +429,26 @@ for (const [width, code] of [
     const { tab, close } = await open(width, { ...note, locale: "de" });
     try {
       const saved = lastSaved(tab);
+      // the bar names the last save the page heard of, which can be a minute later than the first
+      await tab.evaluate(
+        (type) =>
+          window.addEventListener(type, (event) => {
+            const at = (event as CustomEvent<SyncStateEventDetail>).detail.lastSavedAt;
+            if (at) Object.assign(window, { savedAt: at });
+          }),
+        SYNC_STATE_EVENT,
+      );
       await tab.locator(".cm-line", { hasText: "The stage stands" }).click();
       await tab.keyboard.press("End");
       await tab.keyboard.type(" Yes.");
       while (!site.text().includes("pier. Yes.")) await Bun.sleep(20);
-      const time = new Date(await saved).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+      await saved;
       site.refuse(code);
       await tab.keyboard.type(" More.");
       const state = tab.locator("[data-sync-ended] .nb-stop-state");
       await state.waitFor();
+      const savedAt = await tab.evaluate(() => (window as unknown as { savedAt: string }).savedAt);
+      const time = new Date(savedAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
       expect(await state.textContent()).toBe(`Nicht gespeichert · zuletzt gespeichert ${time}`);
       // the bar measures itself after it came: then the time stands whole in it
       await tab.waitForFunction(() => {
