@@ -223,10 +223,10 @@ This browser comes first and never has the mark **New**. Core finds it by its
 cookie. The cookie does not arrive when a link on another site opens the page,
 such as the link in the mail about a new browser. Core then finds this browser
 by the time at which the current session signed in. After the row expired, the
-page describes this browser from its request alone. The others follow by their latest sign-in. Another browser has the mark
-**New** for seven days after its first sign-in, but nothing has it during the
-introduction phase. The page names the source of the places when the current City
-database comes from DB-IP.
+page describes this browser from its request alone. The others follow by their
+latest sign-in. Another browser has the mark **New** for seven days after its
+first sign-in, but nothing has it during the introduction phase. The page names
+the source of the places when the current City database comes from DB-IP.
 
 The list shows sign-ins, not open sessions. **Sign out everywhere else** ends
 the other sign-ins and leaves the list as it is.
