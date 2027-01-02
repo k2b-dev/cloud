@@ -20,15 +20,30 @@ const nameOf = (element: HTMLElement | undefined) => element?.getAttribute("aria
 /** The words of a control's tip: its own, else its name. */
 const wordsOf = (element: HTMLElement | undefined) => element?.dataset.k2Tip || nameOf(element);
 
+/** The text of a control that holds nothing else, such as an action in a table row, stands between its paddings in full. */
+const showsText = (element: HTMLElement) => {
+  // not `scrollWidth`: WebKit counts the padding as room for the text, where the browser has cut it already
+  const text = document.createRange();
+  text.selectNodeContents(element);
+  const words = text.getBoundingClientRect();
+  const box = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  const left = box.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft);
+  const right = box.right - Number.parseFloat(style.borderRightWidth) - Number.parseFloat(style.paddingRight);
+  return words.width > 1 && words.left >= left - 1 && words.right <= right + 1;
+};
+
 /** The words stand on the screen in full, such as on a button that folds to its symbol only where it is narrow. */
 const shows = (element: HTMLElement, words: string) =>
-  [...element.querySelectorAll("span")].some(
-    (span) =>
-      span.textContent?.trim() === words &&
-      span.clientWidth > 1 &&
-      span.scrollWidth <= span.clientWidth + 1 &&
-      span.scrollHeight <= span.clientHeight + 1,
-  );
+  element.childElementCount
+    ? [...element.querySelectorAll("span")].some(
+        (span) =>
+          span.textContent?.trim() === words &&
+          span.clientWidth > 1 &&
+          span.scrollWidth <= span.clientWidth + 1 &&
+          span.scrollHeight <= span.clientHeight + 1,
+      )
+    : element.textContent?.trim() === words && showsText(element);
 
 const Tip = (props: { ready: (layer: Layer) => void }) => {
   const [at, setAt] = createSignal<HTMLElement>();
