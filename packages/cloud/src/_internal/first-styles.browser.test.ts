@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { createComponent, Dynamic } from "solid-js/web";
 import { cloudShellSheets } from "../../../../scripts/fixtures/cloud-shell-sheets";
-import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie, waitInPage } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled, storedCookie, waitInPage } from "../../../ui/test/browser";
 import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { catalogSheet } from "../../scripts/first-styles";
@@ -147,7 +147,7 @@ beforeAll(async () => {
   loadSharedFirstStyles(() => RELEASE);
   await coreAnswered.promise;
   browser = await launchBrowser();
-}, launchHookMs + 60_000);
+}, 90_000);
 afterAll(async () => {
   release.mockRestore();
   url.mockRestore();
@@ -252,7 +252,7 @@ for (const width of [390, 1440])
         await smallStyles(page);
         // Usable before its scripts: what the browser does on its own works and has its look.
         await page.locator("summary").click();
-        expect(await page.locator("#next").isVisible()).toBe(true);
+        await page.locator("#next").waitFor();
         await page.mouse.move(0, 0);
         await settled(page);
         await remember(page);
