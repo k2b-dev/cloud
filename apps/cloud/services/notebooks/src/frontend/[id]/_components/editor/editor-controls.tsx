@@ -1,5 +1,5 @@
 import { type Action, announce, Button, FileDropTarget, type FourActions, Menu, type MenuEntry, Notice, Tools } from "@k2b/ui/v2";
-import { type JSX, onMount, Show } from "solid-js";
+import { createMemo, type JSX, onMount, Show } from "solid-js";
 
 /**
  * The v2 controls of the note editor. The editor itself is drawing (the note's pill, the offer of an empty note, the
@@ -133,6 +133,8 @@ export const TextStyleMenu = (props: {
 );
 
 /** As with Text, a pointer opens Insert without taking the editor selection or keyboard. */
-export const InsertMenu = (props: { label: string; items: MenuEntry[] }) => (
-  <Menu keepFocus variant="ghost" icon="plus" label={props.label} items={props.items} />
-);
+export const InsertMenu = (props: { label: string; items: MenuEntry[] }) => {
+  // The menu reads its entries once for each row; a list this long is made once for all of them.
+  const items = createMemo(() => props.items);
+  return <Menu keepFocus variant="ghost" icon="plus" label={props.label} items={items()} />;
+};
