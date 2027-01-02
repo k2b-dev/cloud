@@ -33,7 +33,7 @@ type Panel = { kind: "settings" | "date"; key: string } | { kind: "add" };
 /** What a panel opens beside: its button, which the markup may draw anew (`MutationObserver` below). */
 type Shown = { panel: Panel; element: HTMLElement };
 
-const WIDTHS = { settings: 322, date: 300, add: 322 } as const;
+const WIDTHS = { settings: 322, date: 264, add: 322 } as const;
 const selectorOf = (panel: Panel) =>
   panel.kind === "add"
     ? "[data-nb-add-property]"

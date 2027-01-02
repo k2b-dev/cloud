@@ -511,8 +511,18 @@ test("a reader sees the values and no button for writing", async () => {
 });
 
 test("390: a value is entered by finger, and the page stays as wide as the phone", async () => {
-  const { tab, errors, close } = await open(390);
+  const long = { key: "permit", name: "Permit of the harbour office", kind: "checkbox" } as const;
+  const { tab, errors, close } = await open(390, {
+    text: block("status: open", "price: 1234.5", "permit: true") + BODY,
+    properties: [...PROPERTIES, long],
+  });
   try {
+    // A long name is cut off, and the values stand below each other.
+    const lefts = await tab
+      .locator(".nb-prop[data-kind] .nb-prop-value")
+      .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().left));
+    expect(lefts).toHaveLength(3);
+    expect(new Set(lefts).size).toBe(1);
     await value(tab, "status").tap();
     await tab.keyboard.type("a longer status that needs more than one line of a phone");
     expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -520,6 +530,12 @@ test("390: a value is entered by finger, and the page stays as wide as the phone
     await until(() => String(values().status).startsWith("a longer status"));
     await name(tab, "price").tap();
     await tab.getByText("Name and kind apply in every note of this notebook.").waitFor();
+    await settled(tab);
+    const room = await tab.locator(".nb-prop-panel input").evaluate((input) => {
+      const { left, right } = input.getBoundingClientRect();
+      return Math.min(left, innerWidth - right);
+    });
+    expect(room).toBeGreaterThanOrEqual(8);
     expect(errors).toEqual([]);
   } finally {
     await close();
