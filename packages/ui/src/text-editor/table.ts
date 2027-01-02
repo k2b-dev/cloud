@@ -151,7 +151,7 @@ export type Choice = {
 };
 const choices = new WeakMap<EditorView, Choice>();
 /** While the server moves a row or a column for this person: `leave` takes the text of a cell that they leave. */
-type Waiting = { leave: (view: EditorView) => void; follow: (update: ViewUpdate) => void };
+export type Waiting = { leave: (view: EditorView) => void; follow: (update: ViewUpdate) => void };
 const waits = new WeakMap<EditorView, Waiting>();
 /** The table itself writes or selects, so the choice is already right. */
 const writing = new WeakSet<EditorView>();
@@ -693,9 +693,17 @@ const commit = (view: EditorView) => {
   let place: (at: number) => number;
   if (from === null) {
     local = T.escapeCell(next);
-    const [change] = T.setCellText(table, choice.a.r, choice.a.c, local);
+    const change = T.addCell(table, choice.a.r, choice.a.c, local);
+    if (!change) {
+      // Somebody else wrote in the new cell while this word was composed. That stays, and the person gets the word back.
+      const cell = cellOf(table, choice.a);
+      if (cell) sync(view, edit, cell.from, cell.to);
+      recover(view, next);
+      show(view, wrap);
+      return refresh(view, wrap);
+    }
     changes = view.state.changes(change);
-    const start = change ? change.from + change.insert.length - 2 - local.length : 0;
+    const start = change.from + change.insert.length - 2 - local.length;
     place = (at) => start + at;
   } else {
     const [change] = T.cellChanges(base, next, from);
@@ -777,9 +785,6 @@ const refresh = (view: EditorView, wrap: HTMLElement, selection?: { anchor: numb
   write(fieldOf(wrap), edit, next);
 };
 
-/** Cells that the person left before the part arrived that can follow their letters. */
-const left = new WeakMap<EditorView, (Place & { text: string })[]>();
-
 /** Ends the writing in a cell; everything written there is one undo step. Says whether there was anything. */
 const finish = (view: EditorView): boolean => {
   const choice = choices.get(view);
@@ -793,10 +798,7 @@ const finish = (view: EditorView): boolean => {
   choice.edit = undefined;
   if (choice.field) choice.field.textContent = "";
   if (!edit.wrote) return false;
-  const at = { ...choice.a, table: choice.table };
-  const parts = deferredParts();
-  if (parts) parts.leaveCell(view, edit, at);
-  else left.set(view, [...(left.get(view) ?? []), { ...at, text: T.displayCell(edit.base) }]);
+  deferredParts()?.leaveCell(view, edit, { ...choice.a, table: choice.table });
   if (edit.title) renameTitle(view, choice.a.c, edit.title);
   if (edit.closeUndo) edit.closeUndo();
   else hostOf(view)?.boundary();
@@ -836,18 +838,6 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   const parts = deferredParts();
   parts?.followLetters(update, tableTools);
   const mine = writing.has(view);
-  const cells = left.get(view);
-  if (cells && !mine && update.docChanged)
-    left.set(
-      view,
-      // Once the server has all letters, it moves them with their cell.
-      hostOf(view)?.structure?.available() === false
-        ? cells.filter((cell) => {
-            const at = follow(update, cell.table, cell);
-            return at ? Object.assign(cell, at) : recover(view, cell.text, "cellRemoved");
-          })
-        : [],
-    );
   const choice = choices.get(view);
   const selected = !mine && update.transactions.some((tr) => tr.selection !== undefined);
   if (!choice) return void (selected && toCaret(update));
@@ -871,6 +861,9 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   // The person went on in the text, so a later caret in this cell is a new one.
   if (selected && !choice.held && !edit) return void choices.delete(view);
   if (update.docChanged) {
+    // Somebody else filled up a short row. Letters that wait go into its new cell, but never over what stands there.
+    const cell = edit?.from === null && at && cellOf(tablesIn(view.state)[at.table], at);
+    if (cell && !(choice.composing && cell.text)) sync(view, edit, cell.from, cell.to);
     if (!at) {
       lose(view, choice);
       return void (selected && toCaret(update));
@@ -1800,7 +1793,6 @@ const tableTools = {
   recover,
   renderCell,
   selectionOffsets,
-  setCellText: T.setCellText,
   show,
   sources,
   sync,

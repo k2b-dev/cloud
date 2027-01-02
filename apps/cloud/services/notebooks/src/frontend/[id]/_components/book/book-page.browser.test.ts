@@ -155,7 +155,6 @@ const SAMPLES: Record<string, Sample> = {
   short: {
     notebookName: "Q",
     navigation: bookNavigationState([{ id: "note01", title: "Q" }], "note01"),
-    tags: [],
     ...samplePage(["# Q", "A"], { kind: "user", id: "u-q", displayName: "Q", avatarHash: null }),
     noteTitle: "Q",
   },
@@ -249,7 +248,6 @@ const SAMPLES: Record<string, Sample> = {
     notebookName: "Leer",
     selectedNoteId: null,
     navigation: bookNavigationState([], null),
-    tags: [],
     currentHref: "/app/notebooks/book01?mode=book",
     html: null,
     noteTitle: null,
@@ -318,6 +316,7 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
                     now: "2026-10-16T17:30:00.000Z",
                     timeZone: notesContext(sampleNotes()).dateConfig.timeZone ?? "UTC",
                     locale: "de",
+                    notebookId: "book01",
                   }),
                 }),
                 editor: {
@@ -343,13 +342,10 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
                     lockedAt: null,
                     historyIncomplete: false,
                     isLocked: false,
-                    tags: [],
-                    namedBlocks: [],
                   },
                 },
                 look: { icon: null, cover: null },
                 images: [],
-                details: null,
               },
             });
           },
@@ -758,7 +754,12 @@ for (const width of [1440, 390]) {
       await comments.waitFor({ state: "visible" });
       expect(await comments.locator(".ti-message-circle").count()).toBe(1);
       expect((await comments.textContent())?.trim()).toBe("2");
-      expect(await comments.getAttribute("title")).toBe("2 offene Kommentare");
+      // a screen reader hears the words, and a pointer reads them in the page's tip (a touch opens none)
+      expect(await comments.getAttribute("aria-label")).toBe("2 offene Kommentare");
+      if (width === 1440) {
+        await comments.hover();
+        await page.locator(".k2-tip", { hasText: "2 offene Kommentare" }).waitFor();
+      }
       expect(await comments.getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=readonly&annotation=first");
     } finally {
       await close(page);

@@ -5,7 +5,7 @@
  *
  * Boxes (`> [!note]`), the source of a `:::` block and the note's title keep their own ways.
  */
-import { syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import {
   EditorSelection,
   EditorState,
@@ -166,6 +166,14 @@ export const readRows = (doc: Text, tree: Tree, from: number, to: number, litera
   }
   return [...rows.values()].sort((a, b) => a.line.number - b.line.number);
 };
+
+/** What the signs say about a line, or null for a line without any and for a box. */
+export const rowAt = (state: EditorState, line: Line): SignRow | null => {
+  const tree = ensureSyntaxTree(state, line.to, 50);
+  return tree && (readRows(state.doc, tree, line.from, line.to, () => literalSpans(state.doc))[0] ?? null);
+};
+/** Whether a line stands in a quote, also one that Markdown counts to it without a sign. The signs of a box are shown. */
+export const inQuote = (line: Line, row: SignRow | null): boolean => (row ? row.blocks.length > 0 : line.text.startsWith(">"));
 
 /** In place of the signs. Behind the sign of a list entry and inside a line, it draws the quote's line itself. */
 class SignWidget extends HtmlWidget {

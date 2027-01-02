@@ -1260,8 +1260,13 @@ describe("Assistant on v2", () => {
         // Sent again: the old message gives way, and the focus goes to the new message's action, never to the page.
         await dialog.getByRole("textbox", { name: "Nachricht" }).fill("Bitte prüfe die Rechnung 2026-118 noch einmal.");
         await dialog.getByRole("button", { name: "Neu senden" }).click();
+        // Two messages follow the answer: the question takes the dialog's place, and agreeing sends the changed words.
+        const question = page.getByRole("alertdialog");
+        await question.getByText("2 Nachrichten löschen?").waitFor();
+        expect(await dialog.count()).toBe(1);
+        await question.getByRole("button", { name: "Löschen" }).click();
+        await page.locator(".k2b-chat-message").filter({ hasText: "Bitte prüfe die Rechnung 2026-118 noch einmal." }).waitFor();
         await dialog.waitFor({ state: "detached" });
-        await page.getByText("Bitte prüfe die Rechnung 2026-118 noch einmal.").waitFor();
         await page.waitForFunction(() => {
           const now = document.activeElement;
           return (

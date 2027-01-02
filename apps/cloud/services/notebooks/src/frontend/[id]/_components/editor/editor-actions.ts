@@ -1,24 +1,16 @@
 import { startCompletion } from "@codemirror/autocomplete";
 import { isolateHistory } from "@codemirror/commands";
-import { ensureSyntaxTree } from "@codemirror/language";
 import { type ChangeSet, type ChangeSpec, EditorSelection, type EditorState, type Line, type SelectionRange } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import {
-  buildDataBlockTemplate,
-  dataBlockRefSelection,
-  inCode,
-  listIndentAvailability,
-  listKindAt,
-  MARK_REGEX,
-  TAG_REGEX,
-} from "@k2b/editor/markdown";
-import type { SyntaxNode, Tree } from "@lezer/common";
+import { buildDataBlockTemplate, dataBlockRefSelection, inCode, listIndentAvailability, MARK_REGEX, TAG_REGEX } from "@k2b/editor/markdown";
+import type { Tree } from "@lezer/common";
 import { notebookExcludedRanges } from "../../../../lib/drawn-parts";
-import { rowAt, setApart } from "../../../lib/editor/note-sign-keys";
-import type { SignRow } from "../../../lib/editor/note-signs";
+import { setApart } from "../../../lib/editor/note-sign-keys";
+import { inQuote, rowAt, type SignRow } from "../../../lib/editor/note-signs";
 import { whileUnsent } from "../../../lib/unsent-words";
 import { notebookWorkspaceMessages } from "../../messages";
 import { openNoteLinkPrompt } from "../search/openNoteSearchPrompt";
+import { headingAt, headingNodeAt, lineStyle, parsedTree, quotedLines } from "./line-style";
 import { requestWebLink } from "./web-link";
 
 /**
@@ -44,9 +36,6 @@ const inlineMarks = {
   code: { node: "InlineCode", delimiter: "`" },
 };
 
-/** Same parse budget as the list commands; a range that cannot be parsed in time is left alone. */
-const PARSE_BUDGET_MS = 50;
-const parsedTree = (state: EditorState, pos: number) => ensureSyntaxTree(state, state.doc.lineAt(pos).to, PARSE_BUDGET_MS);
 const delimiterMarks = new Set(["EmphasisMark", "StrikethroughMark", "CodeMark"]);
 
 /** True when `pos` sits inside a `#tag` or right before its `#`, where a mark would break the tag. */
@@ -116,20 +105,6 @@ const markSpans = (state: EditorState, tree: Tree, mark: InlineMark, from: numbe
 const containingMark = (state: EditorState, tree: Tree, mark: InlineMark, from: number, to: number) =>
   markSpans(state, tree, mark, from, to).findLast((span) => span.opening.to <= from && to <= span.closing.from);
 
-const headingNodeAt = (state: EditorState, tree: Tree) => {
-  const line = state.doc.lineAt(state.selection.main.head);
-  let heading: SyntaxNode | undefined;
-  tree.iterate({
-    from: line.from,
-    to: line.to,
-    enter(node) {
-      if (/^(?:ATXHeading[1-6]|SetextHeading[12])$/.test(node.name)) heading = node.node;
-    },
-  });
-  return heading;
-};
-const headingAt = (state: EditorState, tree: Tree) => Number(headingNodeAt(state, tree)?.name.at(-1) ?? 0);
-
 export type CaretFormat = ReturnType<typeof caretFormat>;
 
 /** Lets a signal skip updates while the caret moves within the same formats. */
@@ -138,6 +113,9 @@ export const sameCaretFormat = (a: CaretFormat, b: CaretFormat) =>
   a.italic === b.italic &&
   a.strikethrough === b.strikethrough &&
   a.highlight === b.highlight &&
+  a.code === b.code &&
+  a.quote === b.quote &&
+  a.codeBlock === b.codeBlock &&
   a.list === b.list &&
   a.heading === b.heading &&
   a.indent === b.indent &&
@@ -153,6 +131,9 @@ export const caretFormat = (state: EditorState) => {
     italic: false,
     strikethrough: false,
     highlight: false,
+    code: false,
+    quote: false,
+    codeBlock: false,
     list: null,
     heading: 0,
     indent: false,
@@ -167,8 +148,8 @@ export const caretFormat = (state: EditorState) => {
     italic: pressed("italic"),
     strikethrough: pressed("strikethrough"),
     highlight: pressed("highlight"),
-    list: listKindAt(state),
-    heading: headingAt(state, tree),
+    code: pressed("code"),
+    ...lineStyle(state, tree),
     ...listIndentAvailability(state),
   };
 };
@@ -563,14 +544,9 @@ export const insertNoteLink = async (view: EditorView, notebookId: string, local
 export function toggleQuote(view: EditorView) {
   const { state } = view;
   if (state.readOnly) return;
-  const { from, to } = state.selection.main;
-  const first = state.doc.lineAt(from);
-  const last = state.doc.lineAt(to);
-  const end = to > from && last.from === to ? last.number - 1 : last.number;
-  const lines = Array.from({ length: end - first.number + 1 }, (_, i) => state.doc.line(first.number + i));
+  const lines = quotedLines(state);
   const rows = lines.map((line) => rowAt(state, line));
-  const quoted = (row: SignRow | null, line: Line) => (row ? row.blocks.length > 0 : line.text.startsWith(">"));
-  const remove = lines.every((line, i) => quoted(rows[i]!, line));
+  const remove = lines.every((line, i) => inQuote(line, rows[i]!));
   const withoutSign = (line: Line, row: SignRow | null): ChangeSpec[] => {
     if (!row) return [{ from: line.from, to: line.from + (line.text.startsWith("> ") ? 2 : 1) }];
     const sign = row.quotes[0];

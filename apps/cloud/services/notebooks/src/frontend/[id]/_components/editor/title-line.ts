@@ -4,8 +4,9 @@ import { drawnByPage, HtmlWidget } from "@k2b/editor/markdown";
 import { titleLines } from "../../../../lib/note-insights";
 import { patchHead } from "../head/patch-head";
 
-/** Room of the line, and of the contents with their head, their rows and the room below them (note-head.port.css). */
+/** Room of the line, of the tags below it, and of the contents beside them: their head, rows and the room below (note-head.port.css). */
 const LINE_HEIGHT = 48;
+const TAGS_HEIGHT = 54;
 const CONTENTS_HEIGHT = 56;
 const ROW_HEIGHT = 30;
 
@@ -37,7 +38,8 @@ class NoteHeadWidget extends HtmlWidget {
   /** Before it is drawn, such as in a note opened further down, so the text above keeps about its height. */
   override get estimatedHeight() {
     const rows = this.head.match(/<li /g)?.length ?? 0;
-    return LINE_HEIGHT + (rows > 0 ? CONTENTS_HEIGHT + rows * ROW_HEIGHT : 0);
+    const tags = this.head.includes('class="nb-props"') ? TAGS_HEIGHT : 0;
+    return LINE_HEIGHT + Math.max(tags, rows > 0 ? CONTENTS_HEIGHT + rows * ROW_HEIGHT : 0);
   }
   override ignoreEvent() {
     return true;
@@ -65,7 +67,8 @@ const decorate = (state: EditorState, html: string | null, place: Place, rich: b
   const next = state.doc.lines > last.number ? state.doc.line(last.number + 1) : null;
   const blankAfter = rich && title > 0 && next?.text.trim() === "";
   // The room below the head is part of the room above a heading that comes next (note-type.css).
-  const afterHead = Decoration.line({ class: html?.includes("nb-contents") ? "nb-after-contents" : "nb-after-head" });
+  const below = html?.includes('class="nb-props"') ? "tags" : html?.includes("nb-contents") ? "contents" : "head";
+  const afterHead = Decoration.line({ class: `nb-after-${below}` });
   if (html && place === "above") {
     builder.add(0, 0, Decoration.widget({ widget: new NoteHeadWidget(html, false, true), block: true, side: -1 }));
     if (rich) builder.add(0, 0, afterHead);

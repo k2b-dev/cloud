@@ -5,16 +5,10 @@
 import { completionStatus } from "@codemirror/autocomplete";
 import { isolateHistory } from "@codemirror/commands";
 import { insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
-import { ensureSyntaxTree } from "@codemirror/language";
 import { type ChangeSpec, type EditorState, type Extension, type Line, Prec } from "@codemirror/state";
 import { type Command, type EditorView, keymap } from "@codemirror/view";
-import { blank, literalSpans, readRows, type SignRow, writingAt } from "./note-signs";
+import { blank, rowAt, type SignRow, writingAt } from "./note-signs";
 
-/** What the signs say about a line, or null for a line without any and for a box. */
-export const rowAt = (state: EditorState, line: Line): SignRow | null => {
-  const tree = ensureSyntaxTree(state, line.to, 50);
-  return tree && (readRows(state.doc, tree, line.from, line.to, () => literalSpans(state.doc))[0] ?? null);
-};
 const singleCaret = ({ selection, readOnly }: EditorState) => !readOnly && selection.ranges.length === 1 && selection.main.empty;
 /** Whether nothing but the signs of quotes stands on the line. */
 const emptyQuote = ({ line, quotes }: SignRow) => quotes.length > 0 && blank(line.text.slice(quotes.at(-1)!.to - line.from));
