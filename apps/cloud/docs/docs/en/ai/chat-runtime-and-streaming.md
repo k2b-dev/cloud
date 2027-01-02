@@ -107,8 +107,8 @@ one person, also in a shared chat:
   message, and so can whoever manages the agent. A message of Code belongs to nobody, so nobody can
   change it or take it back. In the chat of one person they can still send it now or remove it. In the
   chat of a team agent only whoever manages the agent can remove it. Every other try gets `403` with
-  the code `queued_message_of_others`. If a message was not sent, the reason stands only with the person
-  who can edit it. Everybody else reads “Not sent”.
+  the code `queued_message_of_others`. If a message was not sent, the page says what to do only to
+  whoever can edit it or send it again. Everybody else reads “Not sent”.
 - **An approval** is given only by the person whom it asks. They get the notice, unless they have the
   chat open themselves. In the chat of a team agent, [every Action asks](/en/docs/ai/tools-and-approvals#approve-capability-actions).
 - **A question for a secret** waits only for the person who wrote the message.
