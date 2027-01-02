@@ -167,8 +167,9 @@ person's draft: their own, or one that a program wrote for them. In one transact
 goes behind what the person has written meanwhile. Its uploads belong to the draft again. The answer is
 `{ draft, content, missingFiles }`. `missingFiles` names files that changed or are gone, with the
 folder when another file in the text has the same name. Cloud compares the bytes of a file of the chat
-with the copy in the queue, so a file that was deleted and written again counts as changed too. If the
-joined text is too long for one message, the answer is `400` and the message keeps waiting.
+with the copy in the queue, so a file that was deleted and written again counts as changed too, unless
+its path, version, type and bytes are the same. If the joined text is too long for one message, the
+answer is `400` and the message keeps waiting.
 A program that signs in with an API key cannot join this queue; it gets the code
 `queue_person_only`.
 
