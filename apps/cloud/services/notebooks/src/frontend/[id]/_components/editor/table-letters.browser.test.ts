@@ -146,8 +146,9 @@ const endsWell = async (page: Page, name: string, wanted: Rows, typed: string, o
 const endsWith = async (page: Page, word: string) => {
   const until = performance.now() + 8_000;
   for (;;) {
-    const now = { rows: read(await text(page)), back: await recovered(page) };
+    // First this: a move that others made shows together with the last letters.
     const sent = await page.evaluate(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+    const now = { rows: read(await text(page)), back: await recovered(page) };
     if ((sent && [...now.rows.flat(), now.back].includes(word)) || performance.now() > until) return now;
     await page.waitForTimeout(25);
   }
@@ -398,7 +399,7 @@ test("others move a column and delete its neighbor while a paste is on its way i
   for (const lane of await Promise.allSettled(lanes)) if (lane.status === "rejected") throw lane.reason;
 }, 60_000);
 
-test("others move a cell and write in it before the letters of the person are there: nothing of it is written over", async () => {
+test("others move a cell and write in it before the letters of the person are there: both stand in it, and nothing is written over", async () => {
   await using note = await open();
   const { page } = note;
   await page.evaluate(() => {
@@ -415,10 +416,14 @@ test("others move a cell and write in it before the letters of the person are th
     hold(false);
   });
   const rows = changed(left(start, 1), (rows) => {
-    rows[1]![0] = "Annx";
+    rows[1]![0] = "abx";
     rows[2]![3] = "Bonny";
   });
-  await ends(page, { rows, back: "ab" });
+  await ends(page, { rows, back: "" });
+  await page.waitForFunction(() => window.noteHarness.sent());
+  await page.keyboard.type("c");
+  rows[1]![0] = "abcx";
+  await ends(page, { rows, back: "" });
 }, 60_000);
 
 test("a paste and letters on their way while the column moves: both keep their cell, and nobody loses one", async () => {
@@ -1198,7 +1203,7 @@ test("a paste adds a column, and the person goes on to another cell before the s
   });
 }, 120_000);
 
-test("another person moves the column of a cell that was just left, and the later part of the editor is late or missing: all of it comes back", async () => {
+test("another person moves the column of a cell that was just left, and the later part of the editor is late or missing: its text goes along", async () => {
   for (const later of ["late", "never"] as const) {
     await using note = await open(start, later);
     const { page } = note;
@@ -1211,8 +1216,8 @@ test("another person moves the column of a cell that was just left, and the late
     await page.keyboard.type("cd");
     await page.keyboard.press("Tab");
     await page.evaluate(() => window.noteHarness.hold(false));
-    await page.locator("textarea.k2b-ste-recovery").waitFor();
-    expect(await recovered(page)).toBe("abcd");
+    const rows = changed(left(start, 1), (rows) => (rows[1]![0] = "abcd"));
+    await ends(page, { rows, back: "" });
     note.bring();
     // Once the server has everything, a move takes the whole cell along, and there is nothing to give back.
     await page.waitForFunction(() => window.noteHarness.sent());
@@ -1223,7 +1228,7 @@ test("another person moves the column of a cell that was just left, and the late
     await page.evaluate(() => window.noteHarness.peerTable("moveColRight", 2, 0));
     await page.waitForFunction(() => window.noteHarness.text() === window.noteHarness.peerText());
     expect(read(await text(page))[3]![3]).toBe("ef");
-    expect(await recovered(page)).toBe("abcd");
+    expect(await recovered(page)).toBe("");
   }
 }, 60_000);
 

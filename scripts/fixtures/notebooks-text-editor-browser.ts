@@ -9,7 +9,9 @@ import {
   NOTE_TABLE_ACTION_MAX_LENGTH,
   NoteTableActionRequestSchema,
 } from "../../apps/cloud/services/notebooks/src/lib/table-actions";
+import { type CrossedHistory, followMoves } from "../../packages/cloud/src/shared-text/late-input";
 import {
+  createStructuralIngressValidation,
   planStructuralInverse,
   prepareStructuralHistory,
   type SharedTextStructuralHistory,
@@ -18,11 +20,43 @@ import { planTableAction, prepareTableActionFocus } from "../../packages/cloud/s
 import { moveTableFormulas } from "../../packages/editor/src/formula-references";
 
 const Input = z.object({ session: z.uuid(), state: z.string(), request: NoteTableActionRequestSchema });
+/** Letters of a person who did not know the last table actions yet: `base` counts those that they knew. */
+const LateInput = z.object({ session: z.uuid(), state: z.string(), update: z.string(), base: z.number().int().nonnegative() });
 
 export const createBrowserTableServer = () => {
   const sessions = new Map<string, Map<string, SharedTextStructuralHistory>>();
+  /** What the log of a document keeps, in its order. */
+  const logs = new Map<string, CrossedHistory[]>();
+  const logOf = (session: string) => logs.get(session) ?? logs.set(session, []).get(session)!;
   return {
-    clear: () => sessions.clear(),
+    clear() {
+      sessions.clear();
+      logs.clear();
+    },
+    /** As the room admits it. What needs a person there is only merged here, so that a test sees what the editor does. */
+    async accept(request: Request) {
+      const input = LateInput.parse(await request.json());
+      const log = logOf(input.session);
+      const crossed = log.slice(input.base);
+      const update = Buffer.from(input.update, "base64");
+      const doc = new Y.Doc();
+      try {
+        Y.applyUpdate(doc, Buffer.from(input.state, "base64"));
+        const validation = createStructuralIngressValidation(doc, update);
+        const fits = crossed.every(({ history, inverseSource }) => validation.check(history, inverseSource));
+        validation.dispose();
+        const moved = !fits || crossed.some(({ history }) => history.patches.some((patch) => patch.inserted));
+        const followed = moved ? followMoves(doc, update, crossed) : null;
+        if (followed?.history) log.push({ history: followed.history });
+        return Response.json({
+          update: Buffer.from(followed?.update ?? update).toString("base64"),
+          entry: log.length,
+          refused: !fits && !followed,
+        });
+      } finally {
+        doc.destroy();
+      }
+    },
     async handle(request: Request) {
       const input = Input.parse(await request.json());
       let receipts = sessions.get(input.session);
@@ -61,11 +95,13 @@ export const createBrowserTableServer = () => {
         }
         const cursor = `s6t.browser.${receipts.size + 1}`;
         receipts.set(cursor, record);
+        logOf(input.session).push({ history: record, inverseSource: original });
         const focus = focusPlan?.(text);
         return Response.json({
           update: Buffer.from(Y.encodeStateAsUpdate(doc, before)).toString("base64"),
           cursor,
           retained: record.retained ?? false,
+          entry: logOf(input.session).length,
           focus: focus ? encodeTableFocus(focus) : null,
         });
       } catch (error) {

@@ -777,9 +777,6 @@ const refresh = (view: EditorView, wrap: HTMLElement, selection?: { anchor: numb
   write(fieldOf(wrap), edit, next);
 };
 
-/** Cells that the person left before the part arrived that can follow their letters. */
-const left = new WeakMap<EditorView, (Place & { text: string })[]>();
-
 /** Ends the writing in a cell; everything written there is one undo step. Says whether there was anything. */
 const finish = (view: EditorView): boolean => {
   const choice = choices.get(view);
@@ -793,10 +790,7 @@ const finish = (view: EditorView): boolean => {
   choice.edit = undefined;
   if (choice.field) choice.field.textContent = "";
   if (!edit.wrote) return false;
-  const at = { ...choice.a, table: choice.table };
-  const parts = deferredParts();
-  if (parts) parts.leaveCell(view, edit, at);
-  else left.set(view, [...(left.get(view) ?? []), { ...at, text: T.displayCell(edit.base) }]);
+  deferredParts()?.leaveCell(view, edit, { ...choice.a, table: choice.table });
   if (edit.title) renameTitle(view, choice.a.c, edit.title);
   if (edit.closeUndo) edit.closeUndo();
   else hostOf(view)?.boundary();
@@ -836,18 +830,6 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   const parts = deferredParts();
   parts?.followLetters(update, tableTools);
   const mine = writing.has(view);
-  const cells = left.get(view);
-  if (cells && !mine && update.docChanged)
-    left.set(
-      view,
-      // Once the server has all letters, it moves them with their cell.
-      hostOf(view)?.structure?.available() === false
-        ? cells.filter((cell) => {
-            const at = follow(update, cell.table, cell);
-            return at ? Object.assign(cell, at) : recover(view, cell.text, "cellRemoved");
-          })
-        : [],
-    );
   const choice = choices.get(view);
   const selected = !mine && update.transactions.some((tr) => tr.selection !== undefined);
   if (!choice) return void (selected && toCaret(update));
