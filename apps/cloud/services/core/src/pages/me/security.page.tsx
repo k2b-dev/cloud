@@ -7,7 +7,7 @@ import { Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../../config";
 import { approvalAvailability } from "../app-approval/availability";
-import { accountUserView } from "./account-view";
+import { hasApprovalDevices } from "./account-conditions";
 import { accountEvent } from "./activity-labels";
 import { activityHref } from "./activity-query";
 import { pwaAvailable } from "./app-availability";
@@ -73,7 +73,6 @@ export default ssr<AuthContext>(async (c) => {
       title={[{ title: t.start, href: "/" }, { title: t.account, href: "/me" }, { title: t.securityAndDevices }]}
     >
       <SecurityScreen
-        user={accountUserView(user, t, now)}
         browser={describeBrowser(c.req.raw.headers)}
         sshKeyCount={user.ipa?.sshPublicKeys.length}
         disabledAppSignIn={
@@ -87,7 +86,7 @@ export default ssr<AuthContext>(async (c) => {
         freeIpaEnabled={Boolean(freeIpaEnabledRaw)}
         passkeys={passkeys}
         devices={
-          isAdmin || availability === "configured"
+          hasApprovalDevices(user, availability)
             ? {
                 initial: devices,
                 availability,

@@ -6,6 +6,7 @@ Minimal SSR + islands framework for SolidJS on Bun, developed in the
 ## Overview
 
 This library renders Solid components on the server and renders only interactive islands again on the client.
+The browser scripts start in Safari 15.4 and later; the look is only tested in current browsers.
 
 It uses file conventions:
 
@@ -35,7 +36,10 @@ re-rendering follow:
   text moves to the same field (see below). Nothing scrolls for it: the page
   and every scroll area around that element stay where the person scrolled
   them, inside the island and around it. Only if one of them cannot, the
-  element is scrolled into view, unless it did not take the focus;
+  element is scrolled into view, unless it did not take the focus. The areas
+  around the element that the address names (`#quiet-hours`) stay where they
+  are too, so a link to a place holds when the island starts after the page
+  has loaded;
 - server and client must render the same markup from the same props, or the
   page shifts when the island mounts.
 

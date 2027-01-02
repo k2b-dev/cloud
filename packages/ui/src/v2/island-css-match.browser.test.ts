@@ -9,7 +9,8 @@ import { v2Parts } from "../../scripts/v2-parts";
 import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
 
 // The shipped sheet writes `:has()` in a form that WebKit asks less often (`TAGGED` in
-// scripts/v2-island-css.ts, #7048). That may change what a page costs, never what a rule matches. So this
+// scripts/v2-island-css.ts, #7048), and a last place beside one in a form that WebKit asks again (`notedLastPlaces`
+// there, #6808). That may change what a page costs, never what a rule matches. So this
 // builds many trees out of the rules' own selectors, puts wrappers around and between their elements at random (none,
 // one, several in a row, empty, with only a space, one in another, first, last), and asks the browser for every rule
 // that ships in another form whether both forms match the same elements. The seed is fixed: every run asks the same.
@@ -45,8 +46,19 @@ const dress = (target: Tree, nodes: readonly SelectorNode[]): Tree[] => {
     if (node.type === "tag") target.tag = node.value;
     if (node.type === "class") target.classes.push(node.value);
     if (node.type === "attribute") target.attributes.push([node.attribute, node.value ?? ""]);
+    // only a box can be checked, and its attribute checks it, also in a copy
+    if (node.type === "pseudo" && node.value === ":checked") {
+      target.tag = "input";
+      target.attributes.push(["type", "checkbox"], ["checked", ""]);
+    }
     // what is not the last or not the only child has something after it
     if (node.type === "pseudo" && /^:not\(:(?:last|only)-child\)$/.test(String(node).trim())) after.push(element());
+    // and what is not the last of some siblings has one of them after it
+    const among = node.type === "pseudo" && node.value === ":not" ? node.nodes[0]?.first : undefined;
+    if (among?.type === "pseudo" && among.value === ":nth-last-child") {
+      const later = element();
+      after.push(later, ...dress(later, compounds(pick(among.nodes)).at(-1)!.nodes));
+    }
     if (node.type !== "pseudo" || !node.nodes.length || node.value === ":not") continue;
     const inner = compounds(pick(node.nodes));
     if (node.value !== ":has") {
@@ -159,7 +171,10 @@ afterAll(async () => {
 /** An empty page that can build a tree (`build`). */
 const open = async (options: BrowserContextOptions = { viewport: { width: 1440, height: 900 } }) => {
   const page = await browser.newPage(options);
-  await page.setContent('<!doctype html><html><body class="k2-ui"></body></html>');
+  // without this line a phone lays a page out 980 px wide
+  await page.setContent(
+    '<!doctype html><html><head><meta name="viewport" content="width=device-width"></head><body class="k2-ui"></body></html>',
+  );
   await page.evaluate(() => {
     const build = (tree: Tree | string): Element | Text => {
       if (typeof tree === "string") return document.createTextNode(tree);
@@ -282,8 +297,11 @@ const row = '<div class="k2-row"><span class="k2-row-main">Zeile</span></div>';
 const notice = '<div class="k2-notice"><span class="k2-notice-text">Hinweis</span></div>';
 const bar = '<div class="k2-bar"><div class="k2-bar-start"><button class="k2-btn">Mehr</button></div></div>';
 const field = '<div class="k2-field"><div class="k2-flabel"><label>Feld</label></div><div class="k2-input"><input></div></div>';
-const island = (content: string) => `<solid-island>${content}</solid-island>`;
-/** What stands on the page, where something comes, and what comes. */
+const island = (content: string, tag = "solid-island") => `<${tag}>${content}</${tag}>`;
+/** A band before a table, which takes the line of the last toolbar in it. */
+const beforeTable = (content: string) =>
+  `<div class="k2-pane"><div class="k2-slot">${content}</div><div class="k2-scroll"><div class="k2-table-scroll" data-phone=""></div></div></div>`;
+/** What stands on the page, where something comes (at both ends there, and after each island), and what comes. */
 const PLACES: [name: string, html: string, into: string, added: string][] = [
   ["a row after the notice that ends a section", `<div class="k2-sec">${notice}</div>`, ".k2-sec", row],
   ["a field after the notice that ends a section", `<div class="k2-sec">${notice}</div>`, ".k2-sec", field],
@@ -305,30 +323,74 @@ const PLACES: [name: string, html: string, into: string, added: string][] = [
     "solid-island",
     row,
   ],
+  [
+    "something beside a bar in the foot of a page, in an island",
+    `<div class="k2-pane"><div class="k2-scroll"><div data-slot="foot"><div class="k2-bar"><div class="k2-bar-end">${island('<div data-k2-part="Bar"><div class="k2-bar-start"></div><div></div></div>')}</div></div></div></div></div>`,
+    ".k2-bar-end",
+    "<div></div>",
+  ],
+  [
+    "a button beside a button in the foot of a sheet, in an island",
+    `<div class="k2-dialog" data-presentation="sheet"><div data-slot="foot"><div class="k2-bar"><div class="k2-bar-end">${island('<button class="k2-btn">Ja</button>')}</div></div></div></div>`,
+    ".k2-bar-end",
+    '<button class="k2-btn">Nein</button>',
+  ],
+  [
+    "something beside the arrow of a menu button in a head, in an island",
+    `<div data-slot="head"><div class="k2-bar"><div class="k2-bar-end"><button class="k2-btn" data-menu=""><i class="k2-icon"></i>${island('<i class="k2-icon"></i>')}</button></div></div></div>`,
+    ".k2-btn",
+    "<span></span>",
+  ],
+  [
+    "a pane beside a pane with a fixed foot",
+    '<div class="k2-split"><div class="k2-pane"><div class="k2-scroll"><div class="k2-sec"></div><div data-slot="foot" data-foot-fixed=""></div></div></div></div>',
+    ".k2-split",
+    '<div class="k2-pane"></div>',
+  ],
+  ...["k2-bar", "k2-fbar"].flatMap((name) => {
+    const alone = `<div class="${name}"></div>`;
+    return [
+      ["solid-island", island(alone)],
+      ["solid-client", island(alone, "solid-client")],
+      ["an island in another", island(island(alone, "solid-client"))],
+    ].map(([around, held]): (typeof PLACES)[number] => [
+      `something beside a ${name} before a table, in ${around}`,
+      beforeTable(held!),
+      ".k2-slot",
+      "<div></div>",
+    ]);
+  }),
 ];
 
 test.each([1440, 390])(
-  "at %d px a page shows what a fresh page shows after something comes and goes at an end",
+  "at %d px a page shows what a fresh page shows after something comes and goes at an end or after an island",
   async (width) => {
     const page = await live(width);
     try {
       // settled: nothing here moves or loads; each look comes right after its change, which is the question
       const result = await page.evaluate((places) => {
         const { look, outdated } = window as unknown as Live;
-        return places.flatMap(([name, html, into, added]) =>
-          (["prepend", "append"] as const).flatMap((end) => {
+        return places.flatMap(([name, html, into, added]) => {
+          const template = document.createElement("template");
+          template.innerHTML = html;
+          const islands = [...template.content.querySelectorAll("solid-island, solid-client")];
+          const spots = [
+            { where: "prepend", of: into, at: 0 } as const,
+            { where: "append", of: into, at: 0 } as const,
+            ...islands.map((_, at) => ({ where: "after", of: "solid-island, solid-client", at }) as const),
+          ];
+          return spots.flatMap(({ where, of, at }) => {
             document.body.innerHTML = html;
             look();
-            const template = document.createElement("template");
             template.innerHTML = added;
             const element = template.content.firstElementChild!;
-            document.querySelector(into)![end](element);
+            document.querySelectorAll(of)[at]![where](element);
             const came = outdated().rules;
             element.remove();
             const went = outdated().rules;
-            return came.length || went.length ? [{ name, end, came, went }] : [];
-          }),
-        );
+            return came.length || went.length ? [{ name, where, at, came, went }] : [];
+          });
+        });
       }, PLACES);
       expect(result.map((each) => ({ ...each, came: named(each.came), went: named(each.went) }))).toEqual([]);
     } finally {
@@ -338,13 +400,43 @@ test.each([1440, 390])(
   60_000,
 );
 
+/** For each rule in another form `EACH` random trees that hold what it asks for. */
+const EACH = 60;
+const plantEach = () => {
+  state = SEED;
+  return chainsOf.map((chains) => Array.from({ length: EACH }, () => plantOf(chains)));
+};
+
+// The test after this one needs a tree that the rule matches. If only a few of `EACH` do, a new rule elsewhere, which
+// draws other trees, can leave none and turn that test red by chance. Then `dress` must give the trees what the rule asks
+// for. The rarest rule had a mean of 23 over 51 start numbers and never fewer than 16; one that `dress` missed had 3.
+test("each rule in another form matches many of its random trees, whatever the start number", async () => {
+  const page = await open();
+  try {
+    const met = await page.evaluate(
+      ({ trees, matchers }) =>
+        matchers.map((matcher, rule) => {
+          const { build } = window as unknown as Harness;
+          return trees[rule]!.filter((tree) => {
+            document.body.replaceChildren(build(tree));
+            return document.querySelector(matcher);
+          }).length;
+        }),
+      { trees: plantEach(), matchers: pairs.map(([, matcher]) => matcher) },
+    );
+    console.log(`island-css match: of ${EACH} trees for a rule, at least ${Math.min(...met)} match`);
+    expect(met.flatMap((count, rule) => (count < 8 ? [{ rule: written[rule], count }] : []))).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
 // every fourth rule in each part, so that no part comes near its limit
 test.each([0, 1, 2, 3])(
   "every rule in another form stays up to date while elements come and go around it (part %d of 0 to 3)",
   async (part) => {
-    state = SEED;
     const asked = pairs.flatMap((pair, rule) => (rule % 4 === part ? [{ rule, matcher: pair[1] }] : []));
-    const trees = chainsOf.map((chains) => Array.from({ length: 60 }, () => plantOf(chains)));
+    const trees = plantEach();
     const page = await live();
     try {
       // settled: as above
@@ -420,18 +512,20 @@ test.each([0, 1, 2, 3])(
 
 /** The rules that ask for a place in a `:has()`, which is what a change at an end can leave outdated. */
 const placed = chainsOf.map((chains) => chains.filter((each) => /:has\(.*-child/s.test(String(each)))).filter((chains) => chains.length);
-/** The first random page that shows another look than a fresh copy after one of its changes, with a shipped sheet. */
-const outdatedPage = async (sheet?: string) => {
-  state = SEED;
+const drawPages = () => {
   const tree = () => plantOf(pick(placed));
-  const pages = Array.from({ length: PAGES }, () => ({
+  return Array.from({ length: PAGES }, () => ({
     start: tree(),
     changes: Array.from({ length: 2 }, () => ({ at: random(), first: random() < 0.5, goes: random() < 0.4, tree: tree() })),
   }));
+};
+/** The first random page that shows another look than a fresh copy after one of its changes, with a shipped sheet. */
+const outdatedPage = async (sheet?: string, rounds = 1) => {
+  state = SEED;
   const page = await live(undefined, sheet);
-  try {
-    // settled: as above
-    const found = await page.evaluate((pages) => {
+  // settled: as above
+  const search = (pages: ReturnType<typeof drawPages>) =>
+    page.evaluate((pages) => {
       const { build, look, outdated } = window as unknown as Live;
       for (const [index, { start, changes }] of pages.entries()) {
         document.body.replaceChildren(build(start));
@@ -447,7 +541,11 @@ const outdatedPage = async (sheet?: string) => {
         }
       }
     }, pages);
-    return found && { page: found.page, rules: named(found.rules) };
+  try {
+    for (let round = 0; round < rounds; round++) {
+      const found = await search(drawPages());
+      if (found) return { page: round * PAGES + found.page, rules: named(found.rules) };
+    }
   } finally {
     await page.close();
   }
@@ -459,7 +557,8 @@ test("random pages stay up to date through random changes at an end", async () =
 
 // The pages are drawn from the rules, so a new rule draws others. This shows that they still find what they are for:
 // without the part of the last rule for elements, or without the one for wrappers, WebKit keeps an old look on one of
-// them. When this fails after an update of WebKit, it no longer needs that part.
+// them. When this fails after an update of WebKit, it no longer needs that part. Without the part for wrappers only
+// about 3 of `PAGES` do, and another start number or a new rule can leave none. So it draws more until it finds one.
 test.skipIf(browserName !== "webkit").each(["elements", "wrappers"])(
   "without the marks for %s, one of the same random pages shows an old look in WebKit",
   async (part) => {
@@ -472,7 +571,7 @@ test.skipIf(browserName !== "webkit").each(["elements", "wrappers"])(
     expect(left.length).toBeGreaterThan(0);
     expect(left.length).toBeLessThan(all.length);
     last.selector = left.join(",");
-    expect(await outdatedPage(String(sheet))).toBeDefined();
+    expect(await outdatedPage(String(sheet), 4)).toBeDefined();
   },
   120_000,
 );

@@ -8,14 +8,17 @@
  * notifications" (#6766). Such a reaction changes the page, and a MutationObserver hears that before the delivery goes on.
  * The size is still needed where only the window's size hides the element.
  */
-export const watchGone = (element: HTMLElement, gone: () => void): (() => void) => {
-  const look = () => {
+export const watchGone = (element: HTMLElement, gone: () => void): (() => void) =>
+  watchShowing([element], () => {
     if (!element.getClientRects().length) gone();
-  };
+  });
+
+/** Calls `look` whenever one of `elements` may have begun or ceased to show, as early as `watchGone` needs it. */
+export const watchShowing = (elements: readonly [HTMLElement, ...HTMLElement[]], look: () => void): (() => void) => {
   const sized = new ResizeObserver(look);
-  sized.observe(element);
+  for (const element of elements) sized.observe(element);
   const changed = new MutationObserver(look);
-  changed.observe(element.ownerDocument, { subtree: true, childList: true, attributes: true });
+  changed.observe(elements[0].ownerDocument, { subtree: true, childList: true, attributes: true });
   return () => {
     sized.disconnect();
     changed.disconnect();

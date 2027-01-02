@@ -283,6 +283,11 @@ cld --json mail admin storage reconcile
 
 Reconciliation runs asynchronously. `storage show` continues returning the previous completed snapshot until the new one finishes. The report separates mirrored messages, draft attachments, shared-link bytes, physical relation size, and physical blob size.
 
+Choose the storage for Mail files with
+`cld --profile "$PROFILE" admin settings set mail.storage_bucket --app mail --value '"default"' --yes`,
+where the value is `default` or the ID of a connected bucket. This stores only
+the setting. After activation, Mail keeps writing to the active bucket.
+
 For the live file inventory, bucket configuration, transfer progress, failure counts
 and sync history sizes, use `cld --profile "$PROFILE" --json mail admin storage objects`.
 The separate `check` operation writes and removes a probe. Before `activate`,

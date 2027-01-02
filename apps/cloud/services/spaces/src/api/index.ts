@@ -5,6 +5,7 @@ import {
   type AuthContext,
   actorCredentialScopeCeiling,
   auth,
+  contentDisposition,
   expectUserBackedActor,
   getDateConfig,
   getLocale,
@@ -1298,7 +1299,7 @@ const app = new Hono<AuthContext>()
       const contentType = inline ? attachment.mimeType : "application/octet-stream";
       const headers = new Headers({
         "Content-Type": contentType,
-        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${encodeURIComponent(attachment.filename)}"`,
+        "Content-Disposition": contentDisposition(attachment.filename, inline ? "inline" : "attachment"),
         "Accept-Ranges": "bytes",
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "no-store",
@@ -3834,7 +3835,7 @@ const icalApp = new Hono().get(
 
     return c.text(content, 200, {
       "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${space.name}.ics"`,
+      "Content-Disposition": contentDisposition(`${space.name}.ics`, "attachment"),
     });
   },
 );

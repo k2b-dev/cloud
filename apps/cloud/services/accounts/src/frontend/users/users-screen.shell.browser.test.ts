@@ -11,6 +11,7 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { parseUsersAddress, USERS_PER_PAGE, usersQuery } from "./query";
@@ -110,7 +111,6 @@ server.get("/app/accounts/users", ...handler);
 
 let browser: Browser;
 let css: string;
-let icons: { css: string; font: string };
 beforeAll(async () => {
   // the page reads "now" for its dates and "today" on the server: the sample's day, whatever day the test runs
   setSystemTime(new Date(FIXTURE_NOW));
@@ -123,11 +123,6 @@ beforeAll(async () => {
   const [globalCss, appCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
   css = [globalCss, appCss, v2Css].join("\n");
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   if (shots) mkdirSync(shots, { recursive: true });
   browser = await launchBrowser();
 }, launchHookMs);
@@ -155,7 +150,7 @@ const open = async (address: string, width: number): Promise<Page> => {
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === new URL(`${origin}${address}`).pathname) return route.fulfill({ contentType: "text/html", body: html });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     // the operator's logo at the top of the rail
     if (url.pathname === "/branding/logo")
       return route.fulfill({
@@ -166,7 +161,7 @@ const open = async (address: string, width: number): Promise<Page> => {
   });
   await page.goto(`${origin}${address}`, { waitUntil: "domcontentloaded" });
   await page.addStyleTag({ content: css });
-  await page.addStyleTag({ content: icons.css });
+  await page.addStyleTag({ content: iconSheet() });
   await page.evaluate(() => document.fonts.ready);
   await settled(page);
   return page;

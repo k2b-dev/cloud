@@ -2,7 +2,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { setAiCredential } from "../ai/credentials";
 import { AiModelAccessDraftSchema } from "../ai/model-access";
-import { AiConfigError, aiModelCatalog, assertAiRevision, lockAiModelCatalog } from "../ai/model-catalog";
+import { AiConfigError, AiModelConflict, aiModelCatalog, assertAiRevision, lockAiModelCatalog } from "../ai/model-catalog";
 import { deleteAiCatalogEntry } from "../ai/model-delete";
 import { readAiAdminOverview } from "../ai/model-overview";
 import { aiModelUsage } from "../ai/model-usage";
@@ -44,7 +44,16 @@ export const createAdminAiRoutes = (authenticate: MiddlewareHandler<AuthContext>
     .onError((error, c) => {
       if (error instanceof ImageMetadataError) return c.json({ code: error.code, message: error.message }, 422);
       if (error instanceof ConfigConflict)
-        return c.json({ code: error.code, current: error.current, changedBy: error.changedBy, changedAt: error.changedAt }, 409);
+        return c.json(
+          {
+            code: error.code,
+            current: error.current,
+            changedBy: error.changedBy,
+            changedAt: error.changedAt,
+            ...(error instanceof AiModelConflict ? { provider: error.provider } : {}),
+          },
+          409,
+        );
       if (error instanceof AiConfigError)
         return c.json({ code: error.code, message: error.message }, error.code === "model_not_found" ? 404 : 400);
       if (error instanceof AiAccessRefusedError) return respond(c, fail(error.refusal));

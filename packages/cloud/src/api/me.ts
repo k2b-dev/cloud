@@ -614,7 +614,12 @@ const app = new Hono<AuthContext>()
     async (c) =>
       respond(c, async () => {
         const query = c.req.valid("query");
-        const data = await notifications.user.history.list({ userId: c.get("user").id, locale: getLocale(c), ...query });
+        // the count of all failures is for the account page; the API answers its documented fields
+        const { failed: _failed, ...data } = await notifications.user.history.list({
+          userId: c.get("user").id,
+          locale: getLocale(c),
+          ...query,
+        });
         return ok(data);
       }),
   )

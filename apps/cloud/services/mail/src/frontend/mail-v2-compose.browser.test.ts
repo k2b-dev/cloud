@@ -8,6 +8,9 @@ import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 import { answerReplyApi, focusedRow, MAIL_V2_PATH, mailV2Suite, row, rowLink, startReply } from "./mail-v2-suite.test-fixture";
 
+// The suite loads its server after an await, so a test that loads a component of its own waits for the compiler here.
+await import("./mail-v2.browser-server");
+
 const suite = mailV2Suite();
 const { open, errorsOf } = suite;
 
@@ -1606,8 +1609,63 @@ describe("Mail on the v2", () => {
         await settled(page);
         expect(await ways.count()).toBe(3);
         expect(await missedByFinger(ways)).toEqual([]);
+        // A text that fades its edge is a layer of its own, for a moment also when the editor arrives (#7382).
+        const text = page.locator(".reply .mail-reply-frame-body").first();
+        await text.waitFor();
+        await settled(page);
+        await text.evaluate((element) => element.setAttribute("data-scroll-fade", "both"));
+        const missed = await missedByFinger(ways);
+        expect(missed).toEqual([]);
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const [width, hasTouch] of [
+    [390, true],
+    [390, false],
+    [1440, true],
+    [1440, false],
+  ] as const)
+    test(`the chat view keeps its place in every frame when the reply editor arrives, at ${width} px${hasTouch ? " with a finger" : ""}`, async () => {
+      const page = await mailV2Page(suite.browser, suite.server, { viewport: { width, height: 844 }, hasTouch });
+      errorsOf.set(page, pageErrors(page));
+      const answer = Promise.withResolvers<void>();
+      try {
+        await answerReplyApi(page);
+        await page.route("**/draft-seeds", async (route) => {
+          await answer.promise;
+          await route.fallback();
+        });
+        await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+        await page.goto(`${suite.server.url}${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`);
+        await waitForMailV2(page);
+        await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        await page.locator('.reply [data-mail-reply-box="pending"]').waitFor();
+        await page.locator(".mail-chat-method > button").nth(2).waitFor();
+        await settled(page);
+        await page.evaluate(() => {
+          const places = new Set<string>();
+          Object.assign(window, { places });
+          const frame = () => {
+            const row = document.querySelector(".mail-chat-method")!.getBoundingClientRect();
+            const reply = document.querySelector(".reply")!.getBoundingClientRect();
+            places.add(`${Math.round(row.top)} ${Math.round(reply.top)} ${Math.round(reply.bottom)}`);
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        });
+        await settled(page);
+        answer.resolve();
+        await page.locator('.reply [data-mail-reply-box="mail"] .cm-content').first().waitFor();
+        // fixed wait: a late part of the editor would move the row only now
+        await page.waitForTimeout(500);
+        const places = await page.evaluate(() => [...(Reflect.get(window, "places") as Set<string>)]);
+        expect(places).toEqual(places.slice(0, 1));
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        answer.resolve();
         await page.close();
       }
     }, 60_000);

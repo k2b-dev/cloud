@@ -1,4 +1,6 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { MODAL } from "../internal/top-layer";
+import { isVisible } from "../internal/visible";
 import { useFilePick } from "./behavior/files";
 import { useFileDropMessages } from "./file-drop-messages";
 import { Icon } from "./icon";
@@ -338,8 +340,8 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
   const active = () => {
     if (!zone?.isConnected || props.disabled || zone.closest("[inert]")) return false;
     const place = placeOf(zone);
-    if (place !== document.body && typeof place.checkVisibility === "function" && !place.checkVisibility()) return false;
-    const modal = document.querySelector("dialog:modal");
+    if (place !== document.body && !isVisible(place)) return false;
+    const modal = document.querySelector(`dialog${MODAL}`);
     return !modal || modal.contains(zone);
   };
   onMount(() => {

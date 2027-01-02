@@ -5,7 +5,6 @@ import { hasReservedEmergencyUid } from "@k2b/cloud/services/accounts/identity";
 import { personServiceAccounts } from "@k2b/cloud/services/person-service-accounts";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
-import { accountUserView } from "./account-view";
 import { accountMessages } from "./messages";
 import ServiceAccountsScreen from "./ServiceAccountsScreen.island";
 
@@ -24,7 +23,6 @@ export default ssr<AuthContext>(async (c) => {
       title={[{ title: t.start, href: "/" }, { title: t.account, href: "/me" }, { title: t.serviceAccounts }]}
     >
       <ServiceAccountsScreen
-        user={accountUserView(user, t, now)}
         person={{ id: user.id, name: user.displayName || user.uid, avatarHash: user.avatarHash }}
         initial={{ items, pagination: createPagination(page, total) }}
         now={now.toISOString()}

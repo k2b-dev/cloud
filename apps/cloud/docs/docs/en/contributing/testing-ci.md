@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Continuous integration checks
@@ -28,8 +28,8 @@ even without a new commit. A pull request enters the merge queue only
 after the **new full gate run** passed: its `gate` job appears only after its
 dependencies finish, and the previous draft gate remains red until then.
 Opening, reopening, or pushing to a non-draft PR
-also runs the full gate. Every `merge_group` and manual workflow run uses
-the full gate, regardless of draft state. New PR runs cancel older runs of
+also runs the full gate. Which tests that gate runs depends on the event, see
+[Which tests run when](#which-tests-run-when). New PR runs cancel older runs of
 the same PR; merge queue runs each have a unique concurrency group and are
 never cancelled by this concurrency policy.
 This reduces draft runner demand but does not give merge queue jobs a
@@ -43,6 +43,112 @@ only jobs whose token may write actions; they check out nothing and run one
 command. Pull requests keep running every job, because their run shows every
 failure. A job that runs into its `timeout-minutes` ends as cancelled and
 does not start a stop job. The `ci-gate` check enforces these rules.
+
+### Which tests run when
+
+A pull request runs the tests of what it changes. The merge queue runs the full
+set of unit, WebKit, and integration tests on the merge result. Three test jobs
+keep a path filter in the queue too: the Grids certification, `mail-bm25`, and
+`runner-attacks`. The integration tests of Grids run only in its certification.
+
+A [fix merged from a security advisory](/en/docs/contributing/release-process#release-a-fix-merged-from-a-security-advisory)
+does not go through the merge queue.
+
+| Run | Unit, WebKit, and integration tests | Grids certification, `mail-bm25`, `runner-attacks` |
+| --- | --- | --- |
+| Pull request | The packages and applications with a changed file, the [suites kept for them](#suites-kept-for-a-shared-package), and the suites under `tests/` and `scripts/` | When Grids, Mail, or Runner itself changed |
+| Pull request that [needs everything](#when-a-pull-request-runs-everything) | All | All three |
+| Draft pull request | None | None |
+| Merge queue | All | Only when their application or a shared input changed |
+| Workflow started by hand | All | All three |
+| Nightly run | All integration tests, on three versions of PostgreSQL, and the first of 15 parts of the unit tests. WebKit runs only a few time budgets and the Chat smoke test | Grids certification |
+
+The nightly run does not replace the merge queue: it leaves out most unit and
+WebKit tests.
+
+A pull request to a branch `line/<name>` and the merge queue of that branch
+follow the same rows. The release pull request changes `bun.lock`, so it runs
+everything. Type checks, repository checks, production bundles, packed packages,
+images, and the documentation build do not follow this selection.
+
+`runner-attacks` runs the attack tests of Runner. In the merge queue it runs when
+a change touches Runner, a shared path, `apps/cloud/deploy/`, or a Compose file
+`apps/cloud/compose*.yml`. The shared paths are the pattern `shared` in the job
+`changes` of `ci.yml`, for example `packages/cloud/` and `bun.lock`. A pull request
+that changes Runner or needs everything runs the attack tests too. If it only
+touches a shared path, such as a file of `packages/cloud/` that is not critical,
+they run in the merge queue. For a change that touches none of these paths, the
+queue does not run them.
+
+A pull request does not run the tests of a package only because it uses a
+changed one. A change to a component in `packages/ui` runs the tests of
+`packages/ui`, but not the browser tests of every application that shows the
+component. The same is true for a test that reads a file of another package.
+The full set in the merge queue is there to find such a failure.
+
+#### When a pull request runs everything
+
+- It changes a path that [`factory.json`](https://github.com/k2b-dev/cloud/blob/main/factory.json)
+  lists under `critical`. For a line, the lists of `main` and of the line add up,
+  as in [the review lock](#a-line-beside-main).
+- It changes a file outside every package and application, such as `bun.lock`,
+  the root configuration, `patches/`, `.github/`, `scripts/`, `tests/`, or
+  `skills/`. An entry in `.changeset/` does not count, and the
+  [planned test times](#planned-test-times-in-a-pull-request) have a rule of their own.
+- It changes a file of `packages/ui` that runs the tests of every package, such
+  as `test/browser.ts`, or a file that it imports by path. `testRunnerFiles` in
+  `scripts/affected-workspaces.ts` lists them.
+- It has the label `full-tests`.
+- The selection fails or finds no changed file.
+
+Set the label `full-tests` when a change is likely to break other packages, for
+example a new default of a shared component. The label counts from the next push.
+Set it before the last push, or push an empty commit after it:
+
+```bash
+git commit --allow-empty -m "ci: run all tests"
+```
+
+Setting the label starts no run of its own, because that run would cancel one
+that may already do everything. Removing it also counts from the next push.
+
+#### Planned test times in a pull request
+
+A pull request that adds or splits a test can enter its time in
+`scripts/test-weights.json` without running everything. Each line that it adds,
+changes, or removes counts as a change to the package that the line names before
+its first space: `"@k2b/ui src/…"` runs the tests of `@k2b/ui`. So a wrong time
+shows in the pull request and not only in the merge queue. Moved lines and
+spaces change nothing.
+
+The pull request still runs everything when
+
+- it changes only this file, apart from entries in `.changeset/`, as a refresh
+  of the weights does;
+- a changed line names no package, such as `workspace root scripts …`;
+- a section is added or removed, a value is no number, or a line stands there
+  twice;
+- the file is new or removed, or one of its two versions cannot be read.
+
+#### When the merge queue rejects your pull request
+
+The queue may run a test that your pull request did not run. If it fails there:
+
+1. Open the failed run of the merge queue and read which suite failed.
+2. Run the suite on your branch, after you merged `main` into it. `bun run test`
+   takes a part of the suite name as its filter.
+3. If your change caused the failure, fix the code or the test. Set the label
+   `full-tests` before you push, so the pull request runs all tests this time.
+4. If your change did not cause it, do not start the run again to get a green
+   one, see [When a job may be started again](#when-a-job-may-be-started-again).
+
+#### Suites kept for a shared package
+
+Some suites often fail because of a change in another package. `keptSuites` in
+`scripts/run-tests.ts` names them for each shared package, and a pull request
+that changes the package runs them too. A suite belongs there after it found
+real faults in at least three pull requests that had not changed its own
+package.
 
 ### Job limits
 
@@ -71,7 +177,7 @@ workflows.
 ### When a job may be started again
 
 Sometimes the machine fails, not the change. A job may be started again only in
-these four cases:
+these six cases:
 
 - **GitHub lost the machine.** The job ran past its limit, it has no log at all,
   and every step that finished is green.
@@ -80,50 +186,176 @@ these four cases:
 - **The machine is too slow for browser tests.** The job stops during the browser
   warm-up with the message `This runner is too slow for browser tests, so no
   suite runs`, and no suite ran.
-- **The machine was too slow, and nothing is red.** The job ran into its limit
-  and has a log, one step took many times as long as in green runs, and no test
-  and no check of the job had failed by then.
-
-  Prove this case first, with a comment in
-  [#6685](https://github.com/k2b-dev/cloud/issues/6685). Without this comment,
-  start nothing. It names:
-
-  - the run and the step;
-  - the measured time and the usual time. The usual time is what the same step
-    took in recent green runs, not an estimate;
-  - the calculation that without the lost time the job would have ended in time:
-    the usual time of the whole job plus the lost time is more than the limit of
-    the job.
-
-  Only time lost in steps that the change cannot affect counts, such as the
-  download of the repository. A slow step that runs code, tests or checks of the
-  repository does not prove the case alone, and its time does not go into the
-  calculation: the change may have made it slow or made it hang. If the
-  calculation does not work out, look for a hang in the change first. A job in
-  which something is red never counts, however slow the machine was.
-
-  In [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
-  the download of the repository took 13 min 39 s instead of less than 25 s, so
-  more than 13 minutes were lost. The whole job takes about 9 to 15 minutes in
-  green runs. Even 9 minutes plus the 13 lost minutes are more than its limit of
-  21 minutes. All 131 checks that had run were green.
 - **The code never arrived.** Every attempt of the checkout, in both of its
   steps, ended with `Operation too slow`. Every step that runs code or tests was
   skipped. Nothing else in the run is red except `gate`.
+- **The image registry did not answer.** A job of `Main` stopped because the
+  registry answered with an error of its own, ran into a time limit, or did not
+  find a layer that it had. Nothing else in the run is red. Start the red jobs
+  again once, on the same commit, with the answer of the registry as proof in
+  [#6685](https://github.com/k2b-dev/cloud/issues/6685).
 
-  Prove this case first too, with a comment in
-  [#6685](https://github.com/k2b-dev/cloud/issues/6685) that names the run, the
-  job and the attempts. Then start the job again, once for the whole run. If it
-  happens a second time, start nothing more and tell the project lead. A nightly
-  run that becomes green this way counts for a release, because no test of the
-  job had run before.
+  The case holds only for jobs of `Main` that do nothing but build, upload, or
+  download, or that failed at the registry before their first test. As soon as a
+  test or a check of the job has run and is red, it does not apply.
 
-In all four cases, start the job again once, on the same commit. Putting the
-pull request into the merge queue again after such a run is this one start; there
-is no second one behind it. If the job fails a second time, find out why before
-you start anything. A job that ran into its limit but has a log is not a lost
-machine: the log says where it stopped, and only the third case can fit it. A red
-test is never repeated. Nothing starts a job again by itself.
+  When the job fails again after this one start, nobody starts it a second time.
+  The project lead gets the answer of the registry.
+- **The machine was too slow, and nothing is red.** The job ran into its limit
+  and has a log, one step took many times as long as in green runs, and no test
+  and no check of the job had failed by then. Without the
+  [lost time](#lost-time) the job would have ended within its limit.
+- **The machine was many times too slow, and tests ran into their own time
+  limit.** Nothing else is red, and all four points are true for each red test:
+
+  1. Its only error is that it reached its own time limit.
+  2. Its usual time, multiplied by the slowdown of the job, is at least this
+     limit. The usual time of a test is the median of the green runs of the same
+     day in which it passed; one run is enough. The slowdown is the median over
+     all tests that passed in both jobs and usually take at least 0.2 seconds.
+  3. Every one of these tests took at least three times as long, from the start
+     of the job to its end.
+  4. The pull request changes neither the package of the test nor one of its
+     declared dependencies, also over several steps.
+
+  If the job ran into its limit too, the lost time must also explain that.
+
+A test that found a real fault is never repeated. If the logs do not show one of
+these points, the test counts as red and the job does not start again.
+
+A job that ran into its limit but has a log is not a lost machine: the log says
+where it stopped. The test that was running when the 20 minutes were over is not
+red. The runner reports it as `(stopped)`. But it has no result: it may hang, or
+it may have failed and was still cleaning up. So the change must not be able to
+reach it, see [Lost time](#lost-time).
+
+#### Lost time
+
+The lost time is the measured time minus the usual time. Add it to the usual time
+of the whole job. If the sum is more than the limit, the machine explains why the
+job did not end. If it is not, look for a hang in the change first.
+
+Only time lost in steps that the change cannot affect counts, such as the
+download of the repository or the upload of a build cache. Such a step can be
+anywhere in the job, and the job needs no tests. The usual time of the step and
+of the whole job is what they took in recent green runs, not an estimate. The
+time of a slow step that runs code, tests or checks of the repository does not
+count: the change may have made it slow or made it hang.
+
+Test suites are the one exception. Their time can only explain the limit of the
+job when both are true:
+
+- The pull request changes neither the package of the test that was stopped nor
+  one of its declared dependencies. This is point 4 of a red test, and it holds
+  also when nothing is red.
+- The machine was slow in the whole job: every measured test took at least three
+  times as long, from the start of the job to its end. This holds also when
+  nothing is red. If only one suite was slow, or one test hung, the machine is not
+  the reason.
+
+Of the other suites, those count whose package and declared dependencies the pull
+request does not change.
+
+In such a job, the usual time of a suite is the median of at least two green
+runs of the same day that ran the same test files in it. The usual time of the
+whole job is the median of at least two such runs with the same files in every
+suite. If there are fewer, and a green run of the day shows that the parts were
+cut in a new way, the weights in `scripts/test-weights.json` take their place:
+for a suite its weight, and for the whole job their sum, which the job prints at
+its start as `about … min`. Only two runs that tested everything can show a new
+cut: a pull request that tests only some packages has parts of its own. The proof
+says which of the two it used. A suite counts at most with its usual time
+multiplied by the slowdown of the job. What it took beyond that is not explained
+by the machine.
+
+In [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
+the download of the repository took 13 min 39 s instead of less than 25 s, so
+more than 13 minutes were lost. The whole job takes about 9 to 15 minutes in
+green runs. Even 9 minutes plus the 13 lost minutes are more than its limit of
+21 minutes. All 131 checks that had run were green.
+
+#### Prove it first
+
+The last four cases need a proof, as a comment in
+[#6685](https://github.com/k2b-dev/cloud/issues/6685), before anything starts. It
+names the run, the job and the commit. For code that never arrived, it also names
+the attempts, and for the image registry its answer. For a slow step that is no
+test suite, it names the step and shows the calculation above.
+
+If a test is red, or the time was lost in test suites, a script compares the logs
+and prints the rest of the comment:
+
+```bash
+bun scripts/compare-slow-job.ts --commit <sha> --red <job> --green <job> <job>
+```
+
+`<sha>` is the head of the pull request, or the commit of the entry in the merge
+queue. `<job>` is the number at the end of the address of a job, or a file with
+its log. Choose the same job from green runs of the same day that tested the same
+packages. If the parts were cut in a new way since then, name such a run too.
+
+The script marks each point as `met`, `not met` or `no answer`, with its numbers.
+Only when every point is met and each `Note` is answered may the job start again.
+The last line says how many notes are open. The script starts nothing itself and
+writes nothing on GitHub.
+
+The script is strict where the logs leave a doubt:
+
+- A test that reached its limit and has a second error is not met. One thing is
+  no second error: Bun ends the browser of a test at its limit, and the step that
+  was waiting for it fails right after. A hook at its limit is always not met.
+- Fewer than 20 tests to compare give no answer. Neither does a quarter of the job
+  in which no measured test ended, or a red test without a usual time.
+- The log must show how each suite ended. Either it ended by itself, with a summary
+  that counts the same results as the log and explains the exit code, or the runner
+  says that it stopped the suite. Any other end is not met, for example when a test
+  ends its own process. A green run with such a suite does not count.
+- A green run that ran other test files in a suite does not count for this suite.
+- The test that was stopped must not have printed an error. It must not have run
+  longer than its usual time multiplied by the slowdown, but one second is always
+  fine. Its usual time is the median time from the result before it to its own
+  result in the green runs of the same day; one run is enough. If no green run shows
+  which test it was, there is no answer.
+- In a suite that was stopped, nothing counts the results at the end. So the script
+  gives no answer, or says not met, when it cannot assign a line of this suite: an
+  error that belongs to no red test, a result behind other text on its line, or
+  results that are not the same and in the same order as in the green runs.
+- Of a suite that was stopped, only the tests that passed there and in a green run
+  count as lost time. By its weight, only the time beyond the whole weight counts.
+
+Only the package of a test and its declared dependencies decide whether the
+change can reach it. A changed file outside every package can reach every test,
+except a release entry and `scripts/test-weights.json`. For a red or stopped
+test of a suite that belongs to no package, there is no answer, and the time of
+such a suite does not count.
+
+A test can also use a package that its own package does not declare. The log does
+not show which test does that. So the point stays met, and the script prints a
+`Note` for each such package that the change touches. Each note asks whether the
+red or stopped test, or a slow test in the lost time, uses the changed package at
+all, also through another package or through a helper in `scripts/`. The way that
+the note names is only an example.
+
+The job does not start again before each one is answered in the comment in #6685.
+If a test uses the changed package, the change can reach it after all, and the job
+does not start again at all.
+
+#### Start it once
+
+In all six cases, start the job again once, on the same commit. There is one
+second start for each commit. Putting the pull request into the merge queue again
+after such a run is this one start; there is no second one behind it. When the
+code never arrived, the one start counts for the whole run.
+
+If the job fails again, start nothing more. Look for the cause in the change and
+in the tests. If the code did not arrive a second time, tell the project lead. A
+nightly run that becomes green after the code had not arrived counts for a
+release, because no test of the job had run before.
+
+Nothing starts a job again by itself. Inside a job of `Main`, a login, a pull, a
+push, or a build does run once more by itself when the registry failed, after a
+pause and never a third time. That repeats only the fetching or the upload, never
+a test or a check, and the log says `Attempt 2 of 2`.
 
 ### Only reviewed commits land
 
@@ -199,16 +431,15 @@ The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
 Gotenberg, and Stalwart 1.0.0 for JMAP. Path-filtered jobs, such as the Grids
 certification, the WebKit browser tests, the documentation checks, and the image
-boot smoke, run when
-their inputs changed. The gate runs on the pull request and again in the merge
-queue, and its result is authoritative.
+boot smoke, run when their inputs changed. See
+[Which tests run when](#which-tests-run-when).
 
 The path-filtered `mail-bm25` job runs Mail's migration and startup-index
 integration suites again on PostgreSQL 17 with checksum-pinned `pg_textsearch`
 1.5.1 preloaded. It covers BM25 builds, concurrent-build exclusion, interrupted
-index repair, and the shared Mail startup lease. It runs for Mail and shared
-input changes, including its Dockerfile. The ordinary integration shards keep
-covering native search without the optional extension. Development Compose
+index repair, and the shared Mail startup lease. In the merge queue it runs for
+Mail and shared input changes, including its Dockerfile. The ordinary integration
+shards keep covering native search without the optional extension. Development Compose
 uses PostgreSQL 15 without it; production Compose leaves Postgres to the
 operator, so this job builds its own test image. Extension creation must
 succeed before tests start. When the package is available, the BM25 build test
@@ -225,44 +456,24 @@ rule scans every workflow and prevents direct Docker or Compose SQL commands
 and readiness probes, including quoted scripts that span lines, from
 bypassing the helper.
 
-On a pull request, the unit (including Chromium), WebKit, and integration
-shards test only the affected workspaces: the changed ones, every workspace
-that depends on them transitively through its `package.json` dependencies,
-and every workspace whose source names a path in them. A workspace whose tests
-walk every workspace (through `packageIds()`,
-`appIds()`, `workspacePackages()` or a `packages/*` or `services/*` glob), such as Cloud's
-capability catalog test, runs with every application selection. Changes are compared
-against the merge base of the PR head and base, so changes that landed on the
-base branch alone do not select tests. A moved file counts at its old and
-its new path. WebKit also runs when the selection holds a workspace with
-browser tests. The workspace root unit suites under `tests/` and `scripts/`
-always run; application selections also include the root browser and
-integration suites.
-The full set runs when a change touches a shared workspace (`packages/cloud`,
-`apps/cloud/services/core`, `packages/editor`, `apps/cloud/services/gateway`, `packages/ssr`,
-`packages/stdlib`, `packages/ui`) or a shared input outside a workspace:
-root configuration, `bun.lock`, `scripts/` (including rules),
-`.github/`, patches, or shared test fixtures. Selection or test discovery
-errors also run the full set. Documentation can be an input to application
-tests: changes under `apps/cloud/docs/docs/` select the documentation workspace and
-the packages whose tests read it. Skill files and Markdown outside a workspace
-select the full set. The existing documentation path filter still applies.
-The `check` job always runs every rule over the whole repository. The merge
-queue, `workflow_dispatch`, and nightly keep their full test sets.
-`scripts/affected-workspaces.ts` prints the selection and shard counts:
+Changes are compared against the merge base of the PR head and base, so changes
+that landed on the base branch alone do not select tests. A moved file counts at
+its old and its new path. The `check` job always runs every rule over the whole
+repository. `scripts/affected-workspaces.ts` prints the selection and the shard
+counts:
 
 ```bash
-git diff --name-only --no-renames origin/main...HEAD | bun scripts/affected-workspaces.ts --event pull_request
+bun scripts/affected-workspaces.ts --event pull_request --compare "$(git merge-base origin/main HEAD)" HEAD
 bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
 ```
 
 `gate` runs with `always()` and rejects draft PR events before aggregation,
 so a light result for the same head SHA cannot authorize a PR after it becomes
 ready. Ready runs aggregate every job and require `mirror` and `unit` to
-succeed. Integration may skip only on a pull request whose selection contains
-no integration tests; merge groups and manual runs always require it. WebKit
-may skip when its selection contains no browser tests. Existing path filters
-still control the other optional jobs; failed or cancelled jobs fail the gate.
+succeed. A path-filtered job may skip only when `changes` reported that it is not
+needed. Integration may skip only on a pull request whose selection contains
+no integration tests; merge groups and manual runs always require it. Outside a
+pull request, `gate` also fails when `changes` selected only a part of the tests.
 The `ci-gate` rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
 
@@ -307,7 +518,8 @@ installation; immediately before the tests, CI waits up to 90 seconds for
 of reserve). Nightly uses the same server and readiness check in each Postgres
 matrix entry.
 
-Changes to Grids or shared platform inputs trigger Grids certification.
+A pull request runs Grids certification when it changes Grids or needs
+everything; the merge queue runs it when Grids or a shared path changed.
 Its three jobs distribute whole phases. The first two share the browser tests
 so that they can run alongside the long database tests in the third job.
 Each Grids file runs exactly once in certification. A skipped test fails the job.
@@ -329,9 +541,9 @@ system fails with `ENOSPC: no space left on device`. Run locally, the tests use
 your usual temporary directory and need no setup.
 
 The path-filtered `ui` job builds and typechecks `@k2b/ui` and its standalone
-fixture. UI tests run in the existing unfiltered `unit` shards, including the
-package's test parts, behavior suite, standalone fixture render test, and
-packed-consumer check. The `ui` job does not repeat them. `gate` requires both
+fixture. UI tests run in the `unit` shards when the selection holds
+`packages/ui`, including the package's test parts, behavior suite, standalone
+fixture render test, and packed-consumer check. The `ui` job does not repeat them. `gate` requires both
 `unit` and, when `changes.outputs.ui` is true, `ui`.
 
 The unit, WebKit, integration, and Grids jobs run on the runner that the
@@ -342,7 +554,11 @@ returns the jobs to standard runners without a pull request.
 
 Each shard prints its predicted and actual time. Its runner stops an active
 suite and fails with an annotation at the 20-minute budget, before the 28-minute
-job limit. A shard that finishes above its target (11 minutes for
+job limit. The suite gets 5 more seconds, so that a test that failed just before
+can still print its failure. Then the runner ends all its processes, the tests
+before their browsers and servers. The test that was running has no result: the
+runner reports it as `(stopped)`, not as failed. A suite that ends by itself in
+these 5 seconds keeps its own result, and one that is crashing counts as failed. A shard that finishes above its target (11 minutes for
 WebKit, 15 for unit and integration) stays green and gets a warning annotation
 that asks for a weight refresh. The budget also includes NATS housekeeping and
 integration database bootstrap.
@@ -434,6 +650,9 @@ These are planning estimates, not new CI wall times or a guarantee for files of
 any size. Keep contexts isolated between tests, as required above.
 Refresh the weights when the measured workload grows; keep the execution budget
 at 20 minutes.
+
+[Planned test times in a pull request](#planned-test-times-in-a-pull-request)
+says which tests such a change runs.
 
 ### How much slower a shard runs than planned
 
@@ -818,8 +1037,8 @@ and in WebKit. It scrolls a list and a table of 10,000 rows, each at 1440 and
 
 - It checks the limits of the current state in 2,000 steps for each list and
   width: rows in the page, rows drawn in each step, no gaps while scrolling, and
-  growth of the page and of memory. The pull request gate checks the same limits
-  without real frames.
+  growth of the page and of memory. The browser tests of `packages/ui` check the
+  same limits without real frames.
 - It compares the time of a step with the reference, one fixed commit, on the
   same machine. The reference has its own folder with its own packages and its
   own build. One test file scrolls both states and reads the clock.
@@ -954,15 +1173,16 @@ docker rm --force mirror-registry
 
 `gate` is the only required status check. It needs every other job in
 `ci.yml` and passes only when each one reports `success`, or `skipped` for a
-path-filtered job listed in its `MAY_SKIP` variable. Any other result fails it
-and names the job: `failure`, `cancelled`, `timed_out`, a job skipped behind a
-failed `setup`, and `abandoned` from a GitHub Actions outage. A path-filtered
+path-filtered job listed in its `MAY_SKIP` variable. The variable names the
+outputs of `changes` that decide about the job, and a skip counts only when they
+say that the job is not needed. Any other result fails it and names the job:
+`failure`, `cancelled`, `timed_out`, a job skipped behind a failed `setup`, and `abandoned` from a GitHub Actions outage. A path-filtered
 job skipped because `changes` did not succeed fails through the result of
 `changes`. The gate fails as well when it receives no job results.
 
-The `ci-gate` check keeps `needs` and `MAY_SKIP` in line with the jobs. A job
-may have an `if:` only as a path filter: it needs `changes`, and its condition
-reads `needs.changes.outputs`. `scripts/checks/ci-gate.test.ts` runs the gate
+The `ci-gate` check keeps `needs` and `MAY_SKIP`, including the outputs, in line
+with the jobs. A job may have an `if:` only as a path filter: it needs `changes`,
+and its condition reads `needs.changes.outputs`. `scripts/checks/ci-gate.test.ts` runs the gate
 step from `ci.yml` against these results. Like the runner, it needs `jq` on
 `PATH`.
 
@@ -979,8 +1199,8 @@ NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
 `bun run test` runs the browser tests in Chromium. The gate's `webkit` job runs
 them again in WebKit with `bun run test --browser`, against
 the Playwright image as in [Run WebKit locally](/en/docs/contributing/testing#run-webkit-locally). It runs
-when the selection contains browser tests, including consumer tests, and with
-every full selection, such as a change to `packages/cloud` or `scripts/`. At its end, it lists every process that crashed on the
+when the selection contains browser tests, and with every full selection, such as
+a change to `scripts/`. At its end, it lists every process that crashed on the
 runner; see
 [When WebKit reports an internal error](/en/docs/contributing/testing#when-webkit-reports-an-internal-error).
 
@@ -1013,7 +1233,7 @@ issue of the job. An issue a person wrote under the same title stays as it is.
 When GitHub does not answer the lookup, the job fails and writes nothing. A run
 on another branch only prints its red jobs.
 
-Timing budgets run nightly, not in the pull request gate, which checks
+Timing budgets run nightly, not in `ci.yml`, which checks
 deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state
 with the minified islands in Chromium and WebKit. For now it only reports each
 median with the runner, the browser version, and the commit. Its budget comes from
@@ -1044,7 +1264,7 @@ move, and each kind of block still reads the note.
 
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact
-when certification fails, as the pull request Grids job does. Read these
+when certification fails, as the `grids` job of `ci.yml` does. Read these
 reports before attributing a phase failure to a specific test.
 
 The smokes accept pending legal documents using the version
@@ -1056,12 +1276,33 @@ the stack over loopback, `relayPublicOrigin` in `scripts/fixtures/browser-smoke.
 sends the page's mutations and opens its live sockets with that origin and the
 fixture's session cookie. The application's origin checks still apply.
 
+### Read what held a cleanup up
+
+Bun reports a hook that ran out of time only as `(unnamed)`. With a database
+target, the log therefore says what the database does while a `beforeAll`,
+`beforeEach`, `afterEach` or `afterAll` still runs, 5 seconds before its limit
+or halfway to a limit below 10 seconds:
+
+```text
+[test-infra] afterAll at apps/cloud/services/mail/src/service/example.integration.test.ts:40 still runs after 25 s, its limit is 30 s.
+Database activity: 2 connection(s) at work.
+  [412] mail_0123456789abcdef_test: idle in transaction for 26 s, its transaction is open for 26 s
+      last statement: UPDATE mail.mailboxes SET name = ? WHERE id = $1
+  [415] mail_0123456789abcdef_test: running for 25 s, waits for Lock:transactionid, held up by [412]
+      statement: DELETE FROM mail.mailboxes WHERE id = $1::uuid
+```
+
+Look at the place first: the hook can belong to a preload and not to the test
+file whose tests ran before it. `held up by` names the connection that holds the
+lock, and its line shows its last statement. Values are left out: `?` stands for
+a value that was written into the statement, `$1` for a parameter. The shared
+fixture (`scripts/fixtures/test-work.ts`) does this for every integration test.
+
 ### Read what a failed suite left running
 
-After an integration suite fails, the runner prints `Database activity:` next
-to the suite's output: every statement still running on the test server, how
-long it has run, what it waits on, and which backends block it. A statement
-listed there outlived its test.
+After an integration suite fails, the runner prints the same lines under
+`Database activity:` once more, next to the suite's output. A statement listed
+there outlived its test.
 
 Such a statement cannot stall the suites after it in the `integration` and
 `packed` jobs: their PostgreSQL sets `client_connection_check_interval`, so it

@@ -412,7 +412,6 @@ const germanText: Record<string, string> = {
   "Start with an action and say when it applies.": "Beginne mit einer Tätigkeit und sag, wann sie gilt.",
   "The app keeps this Skill up to date. You can use it or turn it off for you.":
     "Die App hält diesen Skill aktuell. Du nutzt ihn oder schaltest ihn für dich ab.",
-  Unknown: "Unbekannt",
   Use: "Verwendung",
   "Use for me": "Für mich nutzen",
   "What Gustav does once the Skill is loaded.": "Was Gustav tut, wenn der Skill geladen ist.",

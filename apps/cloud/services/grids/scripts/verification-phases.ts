@@ -66,7 +66,12 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     // Real sessions and API keys through Core's routes, with a database of its own: a process of its own as well.
     { name: "upload-sign-ins", files: uploadSignIns, flags: ["--timeout", "30000"] },
   ];
-  for (const phase of phases) phase.flags.unshift("--preload", "./apps/cloud/services/grids/test/app-events-preload.ts");
+  // These processes start in the repository root, so the `bunfig.toml` of Grids does not apply to them.
+  const preloads = [
+    "./apps/cloud/services/grids/src/frontend/v2/_harness/ssr-test-plugin.ts",
+    "./apps/cloud/services/grids/test/app-events-preload.ts",
+  ];
+  for (const phase of phases) phase.flags.unshift(...preloads.flatMap((file) => ["--preload", file]));
   assertPhaseCoverage(all, phases);
   return phases;
 };

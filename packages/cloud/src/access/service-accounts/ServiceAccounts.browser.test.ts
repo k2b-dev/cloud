@@ -6,6 +6,7 @@ import { describeV2Page, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page, Request, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../ui/test/icon-font";
 import type { Account } from "./api";
 
 // The section "Service accounts" in a real browser, against a small server of this file: every state of the list, a key
@@ -66,15 +67,9 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 /** The fonts that Cloud ships, so the pictures and the lines of a key have the widths that people see. */
 const fontsPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 beforeAll(async () => {
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const [script, styles, started] = await Promise.all([
     buildHarness(),
     Bun.build({ entrypoints: [resolve(cloud, "src/styles/global.css")], plugins: [tailwind] }),
@@ -295,8 +290,8 @@ const withPage = async (
       if (pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
       if (pathname === "/fonts.css") return route.fulfill({ path: fontsPath });
       if (pathname.startsWith("/fonts/")) return route.fulfill({ path: join(dirname(fontsPath), "fonts", basename(pathname)) });
-      if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-      if (pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+      if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+      if (pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(pathname) });
       if (pathname.startsWith("/api/accounts/users/"))
         return route.fulfill({ contentType: "image/svg+xml", body: robot(pathname.split("/")[4] ?? "") });
       const ofSecond = second && pathname.startsWith(`${second.path}/${encodeURIComponent(second.objectId)}`);

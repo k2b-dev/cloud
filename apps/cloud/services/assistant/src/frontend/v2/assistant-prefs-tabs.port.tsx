@@ -464,7 +464,7 @@ export function SkillsTab(props: {
               <ul class="gs-rows" aria-busy={busy() || props.loading}>
                 <For each={props.filtered}>
                   {(skill) => (
-                    <li class="gs-r">
+                    <li class="gs-r" data-virtual-key={skill.id}>
                       <span class="gs-mark" aria-hidden="true">
                         <i class={skill.source?.appIcon ?? `ti ti-${skill.icon ?? "sparkles"}`} />
                       </span>

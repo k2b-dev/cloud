@@ -409,6 +409,9 @@ fixture therefore cleans up after every test process:
   `createSync` any other namespace.
 - When the process's tests are done, passed or failed, the fixture deletes
   the streams of the process namespace and of every namespace derived from it.
+  A delete that the broker answers too late does not fail the file, as long as
+  the broker still answers: the log names the stream, and one that stayed waits
+  for the sweep below. A refused delete and a silent broker fail.
 - A killed or timed-out process never reaches that cleanup. `bun run test`
   therefore first deletes every test namespace whose streams were all created
   more than an hour ago, longer than any test process runs.

@@ -16,6 +16,7 @@ import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import { app as chatApp } from "../config";
 import { resolveConversation } from "../conversation-entry";
+import { chatMessages } from "../messages";
 import { migrate } from "../migrate";
 import {
   ChangesPageSchema,
@@ -2167,6 +2168,16 @@ suite("chat conversations, people, and directory groups", () => {
     expect(DiscoveryPreviewSchema.parse(await preview.json()).includesAuthenticated).toBe(true);
     expect((await discoveryRequest(managerHeaders, "/preview", "POST", entries)).status).toBe(403);
     expect((await discoveryRequest(managerHeaders, `/preview?conversation=${other.shortId}`, "POST", entries)).status).toBe(403);
+    // Saving holds the same boundary: its own channel, and neither a new one nor another one.
+    const saved = async (id: string) => (await request(managerHeaders, `/${id}/discovery`, "PUT", { entries, purpose: "Managed" })).status;
+    expect(await saved(channel.id)).toBe(200);
+    expect(await saved(other.shortId)).toBe(403);
+    // Creating refuses every account that is no person, before it looks at the channel the account is bound to.
+    const second = await request(managerHeaders, "", "POST", { name: "Second", purpose: "Updates", discovery: entries });
+    expect({ status: second.status, message: (await second.json()).message }).toEqual({
+      status: 400,
+      message: chatMessages.resolve(["en"]).t.personalAccountRequired,
+    });
   });
   test("channel create intents compare normalized audience order and reject changed roles", async () => {
     const owner = await user();

@@ -5,6 +5,8 @@
 // Small string-to-HTML helpers for textarea overlays, markdown previews, and
 // project-specific DSLs. No DOM, no CSS, no themes, no parser dependencies.
 
+import { labelPattern, replaceCodeSpans, replaceLabels } from "./_highlight-scan";
+
 export type Highlighter = (text: string) => string;
 
 export type HighlightRule = {
@@ -187,7 +189,7 @@ const extractMarkdownSanctuaries = (input: string): { text: string; sanctuaries:
 
   let text = input;
 
-  text = text.replace(/(?<!`)(`+)(?!`)([^\n]+?)\1(?!`)/g, (_match, ticks: string, content: string) => {
+  text = replaceCodeSpans(text, (ticks, content) => {
     const ph = issue();
     sanctuaries.set(
       ph,
@@ -212,14 +214,6 @@ const restoreSanctuaries = (html: string, sanctuaries: Sanctuaries): string => {
   return html;
 };
 
-const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-const buildMatchRegex = (labels: ReadonlySet<string>): RegExp | null => {
-  if (labels.size === 0) return null;
-  const sorted = [...labels].sort((a, b) => b.length - a.length).map(escapeRegex);
-  return new RegExp(`(?<![\\p{L}\\p{N}_])(${sorted.join("|")})(?![\\p{L}\\p{N}_])`, "gu");
-};
-
 const processItalic = (text: string): string => {
   text = text.replace(
     /(^|[^*\w])\*([^\s*][^*\n]*?[^\s*]|[^\s*])\*(?!\*)/g,
@@ -239,8 +233,7 @@ const processItalicAndMatches = (text: string, matchRegex: RegExp | null): strin
   let counter = 0;
   const issue = (): string => `${MATCH_PH_OPEN}${counter++}${MATCH_PH_CLOSE}`;
 
-  matchRegex.lastIndex = 0;
-  text = text.replace(matchRegex, (label: string) => {
+  text = replaceLabels(text, matchRegex, (label) => {
     const ph = issue();
     matchSanctuary.set(ph, `<span class="md-completion-match">${label}</span>`);
     return ph;
@@ -315,7 +308,7 @@ const processLine = (line: string, matchRegex: RegExp | null = null): string => 
 };
 
 const markdownHighlighter = (text: string, options: MarkdownOptions = {}): string => {
-  const matchRegex = options.knownLabels ? buildMatchRegex(options.knownLabels) : null;
+  const matchRegex = options.knownLabels ? labelPattern(options.knownLabels) : null;
   const escaped = escapeHtml(text);
   const { text: protectedText, sanctuaries } = extractMarkdownSanctuaries(escaped);
 

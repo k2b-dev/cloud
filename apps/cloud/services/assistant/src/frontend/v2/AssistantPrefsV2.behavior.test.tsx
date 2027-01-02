@@ -10,7 +10,7 @@ import type { OpenAiApiAccess } from "./assistant-prefs-tabs.port";
 // it reads, Chat's switch applies at once and turns back on a failure, Approvals revoke in place, API access shows only
 // while the operator offers it.
 const bootstrap = createDomTestHarness();
-const { default: AssistantPrefsV2 } = await import("./AssistantPrefsV2");
+const { default: AssistantPrefsV2 } = await import("./AssistantPrefsV2.port");
 const { LocaleProvider, toast } = await import("@k2b/ui");
 const { assistantApi } = await import("../../api/client");
 bootstrap.cleanup();
