@@ -223,7 +223,8 @@ test("two people at once, in the same property and in two: nothing is lost, and 
     await Promise.all([one.keyboard.press("Escape"), two.keyboard.press("Escape")]);
 
     // The same tag from both stands once.
-    await Promise.all([settled(one), settled(two)]);
+    await settled(one);
+    await settled(two);
     await Promise.all([press(one, "topics"), press(two, "topics")]);
     await Promise.all([option(one, "summer").waitFor(), option(two, "summer").waitFor()]);
     await Promise.all([option(one, "summer").click(), option(two, "summer").click()]);
