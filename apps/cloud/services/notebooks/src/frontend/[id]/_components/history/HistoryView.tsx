@@ -41,6 +41,8 @@ export type HistoryViewProps = {
   /** What the server drew. */
   initial: HistoryViewData | null;
   opened: OpenedInPlace | null;
+  /** A version stands in the note's place: nothing of the note shows any more. */
+  onDrawn: () => void;
   onSelect: (row: HistoryRow, gone: boolean) => void;
   onClose: () => void;
   onRestored: (undoVersionId: string | null) => void;
@@ -163,6 +165,9 @@ export default function HistoryView(props: HistoryViewProps) {
   /** The version the page shows, for the next one to compare with. */
   let showing: Drawing | undefined;
   const [paper, setPaper] = createSignal(!!initial?.drawn);
+  createEffect(() => {
+    if (paper()) untrack(() => props.onDrawn());
+  });
 
   /** Draws the selected version if it is here; until then the one before it stays. */
   const show = () => {

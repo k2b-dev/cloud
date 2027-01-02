@@ -72,7 +72,8 @@ const open = async (width: number, page: NotePage, { history, motion, dark }: Op
   const address = site.serve(page);
   await tab.goto(history === undefined ? address : `${address}?history=${encodeURIComponent(history)}`);
   await tab.locator(`.cm-content${page.as ? "" : '[contenteditable="true"]'} .nb-head`).waitFor({ state: "attached" });
-  await settled(tab);
+  // a transition in the note below a version never reports its end, because the browser leaves the note out
+  if (!motion) await settled(tab);
   return { tab, errors, address, close: () => context.close() };
 };
 const openHistory = async (tab: Page) => {
@@ -186,6 +187,47 @@ for (const width of [1440, 390])
       await close();
     }
   }, 90_000);
+
+test("the browser leaves out the note below a version, and the note keeps its line for a person who only reads while someone writes above it", async () => {
+  const { tab, errors, close } = await open(1440, harbour());
+  /** Whether the browser styles and draws the text of the note. */
+  const drawn = () =>
+    tab
+      .locator(`${NOTE} .cm-line`)
+      .first()
+      .evaluate((line) => line.checkVisibility());
+  try {
+    await scrollTo(tab, NOTE, "Station 9");
+    const line = await noteLine(tab);
+    expect(await drawn()).toBe(true);
+    await openHistory(tab);
+    await settled(tab);
+    expect(await drawn()).toBe(false);
+
+    site.write((text) => text.insert(text.toString().indexOf("## Station 3"), "Somebody wrote this.\n\nAnd one more line.\n\n"));
+    await announce(tab);
+    await rows(tab).nth(6).waitFor();
+    await tab.keyboard.press("Escape");
+    await view(tab).waitFor({ state: "detached" });
+    await settled(tab);
+    expect(await drawn()).toBe(true);
+    const back = await noteLine(tab);
+    expect(back.words).toBe(line.words);
+    expect(Math.abs(back.top - line.top)).toBeLessThanOrEqual(2);
+    await scrollTo(tab, NOTE, "Station 3");
+    await tab.locator(".cm-line", { hasText: "Somebody wrote this." }).waitFor();
+
+    // paper shows the note and not its history
+    await openHistory(tab);
+    await tab.emulateMedia({ media: "print" });
+    await settled(tab);
+    await view(tab).waitFor({ state: "hidden" });
+    expect(await tab.locator(".notebook-note-print").evaluate((copy) => copy.checkVisibility())).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
 
 test("the list has one group for each day, and each row names the time, the person and the headings", async () => {
   const { tab, errors, close } = await open(1440, harbour(), { history: "now" });
@@ -466,14 +508,14 @@ test("someone else's new version joins the list, and the person stays where they
   }
 }, 60_000);
 
-test("only the cells of a long table that differ are replaced, and the row being read stays", async () => {
+test("only the cells of a long table that differ are touched, and the row being read stays", async () => {
   const table = (round: number) =>
     [
       "# Stock",
       "",
       "| Part | Place | Count |",
       "| --- | --- | --- |",
-      ...Array.from({ length: 200 }, (_, row) => `| Part ${row + 1} | Shelf ${(row % 9) + 1} | ${row === 99 ? `${round} pieces` : row} |`),
+      ...Array.from({ length: 120 }, (_, row) => `| Part ${row + 1} | Shelf ${(row % 9) + 1} | ${row === 99 ? `${round} pieces` : row} |`),
       ...(round > 1 ? ["| Late part | Shelf 1 | 1 |"] : []),
     ].join("\n");
   const all = [2, 1].map((round) => ({ id: `t${round}`, at: `2026-11-20T0${round}:00:00.000Z`, by: "Ada Renz", text: table(round) }));
@@ -483,21 +525,85 @@ test("only the cells of a long table that differ are replaced, and the row being
     await settled(tab);
     const before = (await article(tab).getByRole("cell", { name: "Part 98", exact: true }).boundingBox())!.y;
     await tab.evaluate(() => {
-      for (const part of document.querySelectorAll(".nb-history article *")) part.setAttribute("data-was", "");
+      const touched = new Set<string>();
+      Object.assign(window, { touched });
+      new MutationObserver((changes) => {
+        for (const { target, addedNodes, removedNodes } of changes) {
+          const part = target instanceof Element ? target : target.parentElement!;
+          if (part.closest(".nb-head")) continue;
+          for (const node of removedNodes) if (node instanceof Element) touched.add(`gone: ${node.tagName} ${node.textContent}`);
+          for (const node of addedNodes) if (node instanceof Element) touched.add(`new: ${node.tagName} ${node.textContent}`);
+          touched.add(`${part.closest("td, tbody")?.tagName}${part.closest("td") ? ` ${part.closest("td")!.textContent}` : ""}`);
+        }
+      }).observe(document.querySelector(".nb-history article")!, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+      });
     });
     await rows(tab).nth(1).click();
     await reads(tab, "1 pieces");
-    expect(
-      await article(tab).evaluate((page) =>
-        [...page.querySelectorAll(":not([data-was])")]
-          .filter((part) => !part.closest(".nb-head") && part.parentElement!.hasAttribute("data-was"))
-          .map((part) => `${part.tagName} ${part.textContent}`),
-      ),
-    ).toEqual(["TD 1 pieces"]);
-    expect(await article(tab).locator("tbody tr").count()).toBe(200);
+    expect(await tab.evaluate(() => [...(Reflect.get(window, "touched") as Set<string>)].toSorted())).toEqual([
+      "TBODY",
+      "TD 1 pieces",
+      "gone: TR Late partShelf 11",
+    ]);
+    expect(await article(tab).locator("tbody tr").count()).toBe(120);
     expect(
       Math.abs((await article(tab).getByRole("cell", { name: "Part 98", exact: true }).boundingBox())!.y - before),
     ).toBeLessThanOrEqual(1);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a version reads the same whatever version the person came from", async () => {
+  const texts = [
+    "# Plan\n\nFirst line.\n\n- [ ] Book\n- [x] Ask\n- Order\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |",
+    "# Plan B\n\nNew line.\n\nFirst **bold** line.\n\n- [x] Book\n- [ ] Ask now\n- Order\n  - inside\n\n| A | B |\n| --- | --: |\n| 1 | *2* |\n| 3 | 4 |",
+    "# Plan B\n\n## Part\n\nFirst [linked](https://example.com) line.\n\n> Said.\n\n1. Book\n2. Ask\n\n| A | B | C |\n| --- | --- | --- |\n| 1 | 2 | 3 |",
+    "# Plan\n\n## Part two\n\n> Said by **two**.\n\n![Plan](attach://File01)\n\nLast line.\n\n- Order",
+    "# Plan\n\nFirst line.\n\nLast line.\n\n- [x] Ask\n- Order\n\n| A | B |\n| --- | --- |\n| 3 | 4 |",
+  ];
+  const all = texts
+    .map((text, index) => ({
+      id: `s${index + 1}`,
+      at: `2026-11-20T0${index + 1}:00:00.000Z`,
+      by: index % 2 ? "Jonas Falk" : "Ada Renz",
+      text,
+    }))
+    .toReversed();
+  const { tab, errors, close } = await open(1440, { text: all[0]!.text, versions: all }, { history: "now" });
+  try {
+    /** The page as it stands, and as the server drew the version; figures are drawn here. */
+    const both = (key: string) =>
+      tab.evaluate(async (key) => {
+        const [version] = await (await fetch(`/api/notebooks/book01/notes/note01/history/drawn?keys=${key}&mode=write`)).json();
+        const plain = (html: string) => {
+          const copy = document.createElement("template");
+          copy.innerHTML = html.replace(/>\s+</g, "><").trim();
+          for (const figure of copy.content.querySelectorAll("figure, img")) figure.replaceWith(figure.tagName);
+          return copy.innerHTML;
+        };
+        return [plain(document.querySelector(".nb-history article")!.innerHTML), plain(version.html)];
+      }, key);
+    await rows(tab).nth(2).click();
+    await waitInPage(tab, "every version loads", () => {
+      const loaded = performance
+        .getEntriesByType("resource")
+        .filter(({ name, responseEnd }) => name.includes("/drawn?") && responseEnd > 0);
+      return ["s1", "s2", "s3", "s4"].every((key) => loaded.some(({ name }) => name.includes(key)));
+    });
+    await settled(tab);
+    // the newest version says "last changed" here, so the way leads over it and compares the others
+    for (const index of [1, 2, 3, 4, 2, 4, 1, 3, 1, 4, 0, 4, 3, 0, 2, 1]) {
+      await rows(tab).nth(index).click();
+      if (index === 0) continue;
+      const [shown, drawn] = await both(all[index]!.id);
+      expect(shown).toBe(drawn!);
+    }
+    expect(errors).toEqual([]);
   } finally {
     await close();
   }

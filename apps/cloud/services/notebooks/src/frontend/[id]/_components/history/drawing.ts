@@ -1,7 +1,10 @@
 /**
  * Draws one version of a note over another: the two are compared by their parts, and only parts that differ are
- * replaced. A part is a block of the page, an entry of a list, a row of a table and, in a row with other words, a cell.
+ * touched. A part is a block of the page, an entry of a list, a row of a table and, in a row with other words, a cell.
  * Everything else stays the same element, with its picture, its diagram and its place.
+ *
+ * A part of text that takes the place of another one keeps its element too, and only the words that differ change:
+ * where an element comes or goes, the browser styles everything beside it again, which is the whole note.
  */
 
 /** A version as its HTML says it. Its nodes are never shown, so they compare with the next version's for good. */
@@ -119,7 +122,7 @@ export const matchParts = (before: readonly string[], after: readonly string[]):
 };
 
 export type Changes = {
-  /** New parts, in the order of the page. */
+  /** New parts and parts with other words, in the order of the page. */
   added: Element[];
   /** What stands where a part went away without another one in its place: the part before it, else the one after. */
   closed: Element[];
@@ -129,6 +132,31 @@ export type Changes = {
 export type Kept = Map<string, Element>;
 const WORTH_KEEPING = "img, figure";
 const KEPT_MAX = 40;
+
+/** Text that takes the words of another version in its own element. What holds a picture or a figure is replaced. */
+const TEXT = "p, h1, h2, h3, h4, h5, h6, li, th, td, blockquote, .nb-head";
+const holdsText = (node: Node): node is Element => node instanceof Element && node.matches(TEXT) && !node.querySelector(WORTH_KEEPING);
+
+/** Changes `live`, which shows `from`, until it reads like `to`, by as little as possible. */
+const rewrite = (live: Element, from: Element, to: Element): void => {
+  for (const { name } of from.attributes) if (!to.hasAttribute(name)) live.removeAttribute(name);
+  for (const { name, value } of to.attributes) if (live.getAttribute(name) !== value) live.setAttribute(name, value);
+  const shown = [...live.childNodes];
+  const before = from.childNodes;
+  const after = [...to.childNodes];
+  const alike = (node: Node, index: number) => node.nodeName === before[index]!.nodeName && node.nodeName === shown[index]!.nodeName;
+  if (shown.length !== before.length || shown.length !== after.length || !after.every(alike)) {
+    live.replaceChildren(...after.map((node) => node.cloneNode(true)));
+    return;
+  }
+  for (const [index, node] of after.entries()) {
+    const was = before[index]!;
+    const now = shown[index]!;
+    if (keyOf(was) === keyOf(node)) continue;
+    if (now instanceof HTMLElement && was instanceof HTMLElement && node instanceof HTMLElement) rewrite(now, was, node);
+    else now.replaceWith(node.cloneNode(true));
+  }
+};
 
 /** How many of the same parts two elements have at the same place, to know a row again whose neighbors changed too. */
 const shared = (a: Element, b: Element) =>
@@ -181,6 +209,20 @@ export const patchParts = (live: ParentNode & Node, from: ParentNode & Node, to:
           free = found + 1;
           const element = shown[found] as Element;
           patch(element, was, node);
+          return element;
+        }
+      }
+      if (holdsText(node)) {
+        const [start, end] = gapOf(index);
+        const from = Math.max(start, free);
+        const found = before.slice(from, end).findIndex((one) => holdsText(one) && one.tagName === node.tagName);
+        if (found >= 0) {
+          const at = from + found;
+          used.add(at);
+          free = at + 1;
+          const element = shown[at] as Element;
+          rewrite(element, before[at] as Element, node);
+          changes.added.push(element);
           return element;
         }
       }

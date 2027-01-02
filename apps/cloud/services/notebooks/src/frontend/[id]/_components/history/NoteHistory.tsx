@@ -35,6 +35,20 @@ const WRITE_MS = 400;
 /** Back leads here within this time, or not at all. */
 const BACK_MS = 1000;
 
+/** Whether the caret stands in `text` and in `view`. */
+const caretInView = (text: HTMLElement, view: Element | null | undefined): boolean => {
+  const { focusNode: node, focusOffset } = window.getSelection() ?? {};
+  // A caret far away has no line of its own: the editor draws only what is near the view.
+  if (!view || !node || node === text || !text.contains(node)) return false;
+  const range = document.createRange();
+  range.setStart(node, focusOffset ?? 0);
+  const element = node instanceof Element ? node : node.parentElement!;
+  const caret = range.getBoundingClientRect();
+  const { top, bottom } = caret.height ? caret : element.getBoundingClientRect();
+  const port = view.getBoundingClientRect();
+  return bottom > port.top && top < port.bottom;
+};
+
 /**
  * The place of the note's history: over the note, which stays below as it was, with its cursor, its undo steps and its
  * line. The address says whether it is open: links, Back, Forward and a reload all lead through it.
@@ -45,6 +59,7 @@ export default function NoteHistory(props: NoteHistoryProps) {
   const [open, setOpen] = createSignal<Open | null>(
     props.history && props.noteId ? { noteId: props.noteId, at: props.history.at, view: props.history.view, opened: null } : null,
   );
+  const [drawn, setDrawn] = createSignal(false);
   let mark: HTMLSpanElement | undefined;
   /** The time the address names, as this view wrote it. */
   let written: string | null = props.history?.at ?? null;
@@ -75,6 +90,7 @@ export default function NoteHistory(props: NoteHistoryProps) {
   const show = (at: string, opened: OpenedInPlace | null) => {
     if (!props.noteId) return;
     written = at;
+    setDrawn(false);
     setOpen({ noteId: props.noteId, at, view: null, opened });
   };
   const hide = () => {
@@ -94,8 +110,9 @@ export default function NoteHistory(props: NoteHistoryProps) {
     const line = view ? readLine(view) : null;
     const focused = document.activeElement;
     if (!open()) {
-      // Back in the text a person writes on at once. On a phone it would bring up the keyboard.
-      const writes = text?.isConnected && !window.matchMedia("(pointer: coarse)").matches;
+      // Back in the text a person writes on at once. On a phone it would bring up the keyboard, and WebKit would leave the
+      // line being read for a caret out of view, also when it is told not to scroll.
+      const writes = text?.isConnected && !window.matchMedia("(pointer: coarse)").matches && caretInView(text, view);
       before = writes ? text : focused instanceof HTMLElement && focused !== document.body ? focused : null;
     }
     navigate(withHistory(here(), at), { replace: !!open(), scroll: "manual", viewTransition: false });
@@ -139,16 +156,22 @@ export default function NoteHistory(props: NoteHistoryProps) {
 
   // Another note is open now: its address says whether its history is, too.
   createEffect(on(() => props.noteId, sync, { defer: true }));
-  // Everything else in the note's place keeps still below the history.
-  createEffect(() => {
-    if (!open()) return;
+  /** Sets `name` on everything else in the note's place while this effect holds. */
+  const markCovered = (name: string) => {
     const covered = [...(column()?.children ?? [])].filter(
       (one) => !one.contains(mark!) && one !== mark && !one.matches(".nb-history, [data-slot=head]"),
     );
-    for (const one of covered) one.toggleAttribute("inert", true);
+    for (const one of covered) one.setAttribute(name, "");
     onCleanup(() => {
-      for (const one of covered) one.removeAttribute("inert");
+      for (const one of covered) one.removeAttribute(name);
     });
+  };
+  // The note keeps still below the history, and once a version hides it, the browser leaves it out of its work.
+  createEffect(() => {
+    if (open()) markCovered("inert");
+  });
+  createEffect(() => {
+    if (open() && drawn()) markCovered("data-nb-covered");
   });
   onMount(() => {
     const onClick = (event: MouseEvent) => {
@@ -210,6 +233,7 @@ export default function NoteHistory(props: NoteHistoryProps) {
             at={shown.at}
             initial={shown.view}
             opened={shown.opened}
+            onDrawn={() => setDrawn(true)}
             onSelect={(row, gone) => {
               clearTimeout(writing?.timer);
               // The address keeps the time that was asked for until the person turns a page.

@@ -43,6 +43,14 @@
   color: inherit;
 }
 
+/* The note below a drawn version: not styled, laid out or painted, or every turn would cost the note's work too. It
+   keeps its size and its scroll position. Paper prints the note. */
+@media screen {
+  [data-nb-covered] {
+    content-visibility: hidden;
+  }
+}
+
 .nb-history-side {
   display: flex;
   flex: none;
