@@ -108,7 +108,8 @@ if (!build.success) throw new AggregateError(build.logs);
 
 ## Mount and input
 
-Mount replaces server markup. Scroll inside the wrapper can be lost. Focus follows
+Mount replaces server markup. Scroll inside the wrapper can be lost; an area with
+`data-scroll-preserve` keeps its place. Focus follows
 the element at the same position. Mount waits for an active link press to end
 and for `compositionend` during text composition.
 
