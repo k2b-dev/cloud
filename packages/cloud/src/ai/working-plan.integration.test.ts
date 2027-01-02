@@ -4,6 +4,7 @@ import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src
 import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { migrateCloudAgents } from "./agents/agents-migrate";
 import { migrateCloudAi } from "./migrate";
 import { aiConversations } from "./store";
 import type { AiTodoPlan } from "./todo-contracts";
@@ -23,10 +24,11 @@ databaseSuite()("working plan and execution budget in disposable Postgres", () =
     await sql`CREATE TABLE settings.entries(key text PRIMARY KEY,value text)`;
     await migrateEvents();
     await migrateCloudAi();
+    await migrateCloudAgents();
     await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${userId},'plan-fixture','local','user')`;
   });
   test("plan survives compaction and fork, rolls back on retry, ignores failed updates", async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const store = aiConversations.createSessionStore({ conversationId: chat.id, modelId: "fixture" });
     const plan: AiTodoPlan = { todos: [{ id: "check", content: "Check the data", status: "pending" }] };
     await store.append({ role: "tool_result", callId: "one", name: "todo_write", result: plan });
@@ -36,21 +38,25 @@ databaseSuite()("working plan and execution budget in disposable Postgres", () =
       checkpointSeq: checkpoint.seq,
       summary: { role: "assistant", content: [{ type: "text", text: "A short handoff" }], stopReason: "stop" },
     });
-    const fork = await aiConversations.forkConversation({ sourceConversationId: chat.id, ownerUserId: userId, throughSeq: checkpoint.seq });
-    expect((await aiConversations.getConversation({ conversationId: fork.id }))?.todoPlan?.todos).toEqual(plan.todos);
+    const fork = await aiConversations.forkConversation({
+      sourceConversationId: chat.id,
+      asker: { storedPersonId: userId },
+      throughSeq: checkpoint.seq,
+    });
+    expect((await aiConversations.getConversationUnchecked({ conversationId: fork.id }))?.todoPlan?.todos).toEqual(plan.todos);
     expect(JSON.stringify(await aiConversations.listContextMessages({ conversationId: fork.id }))).toContain("Check the data");
-    expect(await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: crypto.randomUUID() })).toBeNull();
+    expect(await aiConversations.getConversation({ conversationId: chat.id, asker: { storedPersonId: crypto.randomUUID() } })).toBeNull();
     await store.append({ role: "tool_result", callId: "bad", name: "todo_write", result: { todos: [] }, isError: true });
-    expect((await aiConversations.getConversation({ conversationId: chat.id }))?.todoPlan?.todos).toEqual(plan.todos);
+    expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.todoPlan?.todos).toEqual(plan.todos);
     await store.append({ role: "tool_result", callId: "clear", name: "todo_write", result: { todos: [] } });
-    expect((await aiConversations.getConversation({ conversationId: chat.id }))?.todoPlan?.todos).toEqual([]);
+    expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.todoPlan?.todos).toEqual([]);
     const last = (await aiConversations.listMessages({ conversationId: chat.id })).at(-1)!;
     await aiConversations.truncateMessagesFrom({ conversationId: chat.id, fromSeq: last.seq });
-    expect((await aiConversations.getConversation({ conversationId: chat.id }))?.todoPlan?.todos).toEqual(plan.todos);
+    expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.todoPlan?.todos).toEqual(plan.todos);
   });
   test("zero budget has no deadline, lease reclaim keeps the original budget", async () => {
     for (const budget of [0, 30 * 60_000]) {
-      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
         modelId: "fixture",

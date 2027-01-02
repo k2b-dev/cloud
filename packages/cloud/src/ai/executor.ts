@@ -1059,7 +1059,7 @@ export class AiTurnExecutor {
       assertInteractiveChatTurn(config);
       const [nextMaterial, conversation] = await Promise.all([
         materializeChatConfig(config, abortController.signal, turnId),
-        aiConversations.getConversation({ conversationId }),
+        aiConversations.getConversationUnchecked({ conversationId }),
       ]);
       material = nextMaterial;
       if ((config.toolSource?.kind === "default" || config.codeReview) && this.config.tools?.length) {
@@ -1662,7 +1662,7 @@ export class AiTurnExecutor {
       activeTools.some((tool) => tool.def.name === "load_skill"),
       toolAuthority,
     );
-    const chat = await aiConversations.getConversation({ conversationId });
+    const chat = await aiConversations.getConversationUnchecked({ conversationId });
     const workingPlan = chat?.todoPlan;
     const skillCatalogOffered = activeTools.some((tool) => ["load_skill", "load_local_skill"].includes(tool.def.name));
     const skillCreatorAvailable = availableSkills.some((skill) => skill.name === "skill-creator" && !skill.manualOnly);
@@ -1675,7 +1675,7 @@ export class AiTurnExecutor {
           {
             chat,
             turnId,
-            ownerUserId: user.id,
+            asker: { storedPersonId: user.id },
             input: config.input,
             quotes: config.quotes,
             instructions: [settings.globalInstructions, memory?.text],
@@ -1938,6 +1938,7 @@ export class AiTurnExecutor {
         abortController,
         interruption,
         prepared,
+        personId: user?.id,
         approvalContext: material.toolApprovalContext,
         allowRememberedApprovals: aiTurnAllowsRememberedApprovals(config),
         rememberableCapabilityApprovals,
@@ -2040,6 +2041,8 @@ export class AiTurnExecutor {
     abortController: AbortController;
     interruption: AiTurnInterruption;
     prepared: PreparedAiTools;
+    /** The person this turn acts for. They decide about its actions. */
+    personId: string | undefined;
     approvalContext?: AiToolApprovalContext;
     allowRememberedApprovals: boolean;
     rememberableCapabilityApprovals: ReadonlyMap<string, string>;
@@ -2112,6 +2115,7 @@ export class AiTurnExecutor {
             conversationId,
             turnId,
             prepared,
+            personId: input.personId,
             approvalContext,
             allowRememberedApprovals,
             rememberableCapabilityApprovals,
@@ -2294,6 +2298,7 @@ export class AiTurnExecutor {
     conversationId: string;
     turnId: string;
     prepared: PreparedAiTools;
+    personId: string | undefined;
     approvalContext?: AiToolApprovalContext;
     allowRememberedApprovals: boolean;
     rememberableCapabilityApprovals: ReadonlyMap<string, string>;
@@ -2395,9 +2400,10 @@ export class AiTurnExecutor {
     let approvalId: string | undefined;
     let presented = event;
     if (event.kind !== "client_tool") {
-      const conversation = await aiConversations.getConversation({ conversationId });
-      const owner = conversation?.createdByUserId;
-      if (!owner) throw new Error("Approval requires a conversation owner");
+      // The person the turn acts for decides, not everybody who may use the chat.
+      const approver = input.personId;
+      const conversation = await aiConversations.getConversationUnchecked({ conversationId });
+      if (!conversation || !approver) throw new Error("Approval requires a person the turn acts for");
       const linked = input.linkedApprovals.get(event.callId);
       if (linked) {
         const record = await approvals.get(linked);
@@ -2406,11 +2412,11 @@ export class AiTurnExecutor {
           record.status !== "pending" ||
           record.requesterKind !== "assistant_turn" ||
           record.requesterAppId !== "assistant" ||
-          record.approverUserId !== owner ||
+          record.approverUserId !== approver ||
           !record.requesterRef.startsWith(`${conversationId}/code/`) ||
           !z.uuid().safeParse(record.requesterRef.slice(`${conversationId}/code/`.length)).success
         )
-          throw new Error("Approval does not belong to an open chat code request of the conversation owner");
+          throw new Error("Approval does not belong to an open chat code request of this person");
         approvalId = linked;
         // The card shows the question the effect's own record holds, never the text the relay sent.
         presented = { ...event, message: record.sentence };
@@ -2460,8 +2466,8 @@ export class AiTurnExecutor {
           ...approvalScopeFromToolName(toolName),
           approvalScope,
           requester: { kind: "assistant_turn", ref: `${turnId}/${event.callId}`, appId: "assistant", title: conversation.title },
-          subjectId: owner,
-          approverUserId: owner,
+          subjectId: approver,
+          approverUserId: approver,
           assurance: approvalAssurance(target !== undefined || capabilityApprovalScope !== undefined || aiToolAllowsAlways(approvalPolicy)),
           sentence: event.message ?? toolName,
           review,

@@ -57,7 +57,7 @@ databaseSuite()("listMessagesPage (integration)", () => {
   });
   test("public message pages omit a Code run's source while execution history retains it", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const source = "export default async () => cloud.spaces.task.create({ title: 'Delivery' })";
     try {
       await insertMessage({
@@ -79,7 +79,7 @@ databaseSuite()("listMessagesPage (integration)", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const turnId = crypto.randomUUID();
       const turnShortId = createAiShortId();
@@ -104,7 +104,7 @@ databaseSuite()("listMessagesPage (integration)", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       for (let seq = 1; seq <= 12; seq++) {
         await insertMessage({ conversationId: conversation.id, seq, role: seq % 2 ? "user" : "assistant", text: `msg ${seq}` });
@@ -132,7 +132,7 @@ databaseSuite()("listMessagesPage (integration)", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
 
       // Compacted history: archived rows on seq 1-2, the active summary shares seq 2.
@@ -170,8 +170,8 @@ databaseSuite()("listMessagesPage (integration)", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const source = await aiConversations.createConversation({ ownerUserId: userId });
-      const target = await aiConversations.createConversation({ ownerUserId: userId });
+      const source = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
+      const target = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(source.id, target.id);
 
       await insertMessage({ conversationId: source.id, seq: 1, role: "user", text: "needle old" });
@@ -212,7 +212,7 @@ databaseSuite()("listMessagesPage (integration)", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const turnId = crypto.randomUUID();
       await sql`

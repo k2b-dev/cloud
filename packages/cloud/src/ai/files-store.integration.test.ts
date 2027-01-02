@@ -35,10 +35,10 @@ suite("aiFileStore integration", () => {
   });
   test("run views are validated, deterministic, idempotent and protected from model writes", async () => {
     const ownerUserId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: ownerUserId } });
     const input = {
       conversationId: conversation.id,
-      ownerUserId,
+      asker: { storedPersonId: ownerUserId },
       turnId: "turn",
       runId: "run",
       index: 0,
@@ -74,7 +74,7 @@ suite("aiFileStore integration", () => {
       await expect(
         createAiConversationArtifact({
           conversationId: conversation.id,
-          ownerUserId,
+          asker: { storedPersonId: ownerUserId },
           path: first.path,
           bytes: bytes("{}"),
           mediaType: "application/json",
@@ -84,7 +84,7 @@ suite("aiFileStore integration", () => {
       await expect(
         writeAiConversationFile({
           conversationId: conversation.id,
-          ownerUserId,
+          asker: { storedPersonId: ownerUserId },
           path: first.path,
           bytes: bytes("{}"),
           mediaType: "application/json",
@@ -114,7 +114,7 @@ suite("aiFileStore integration", () => {
   });
   test("complete image uploads and overwrites strip metadata and use the stored size", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const jpeg = await tinyJpeg();
       const input = {
@@ -146,10 +146,10 @@ suite("aiFileStore integration", () => {
 
   test("versioned chat file transfers protect user uploads and resolve concurrent writes", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const input = {
       conversationId: conversation.id,
-      ownerUserId: userId,
+      asker: { storedPersonId: userId },
       path: "/invoice.pdf",
       bytes: new Uint8Array([0, 255]),
       mediaType: "application/pdf",
@@ -169,9 +169,9 @@ suite("aiFileStore integration", () => {
       expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
       expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
       expect((await aiFileStore.read(input))!.origin).toBe("user");
-      await expect(writeAiConversationFile({ ...input, ownerUserId: crypto.randomUUID(), expectedVersion: version })).rejects.toThrow(
-        "access denied",
-      );
+      await expect(
+        writeAiConversationFile({ ...input, asker: { storedPersonId: crypto.randomUUID() }, expectedVersion: version }),
+      ).rejects.toThrow("access denied");
       const page = await aiFileStore.list({ conversationId: conversation.id, limit: 1 });
       expect(page.map((file) => file.path)).toEqual([input.path]);
     } finally {
@@ -182,7 +182,7 @@ suite("aiFileStore integration", () => {
 
   test("tool artifacts reuse an identical unedited call output and reject foreign or edited files", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const input = {
       conversationId: conversation.id,
       path: "/transcript.txt",
@@ -206,7 +206,7 @@ suite("aiFileStore integration", () => {
   });
   test("allocates distinct paths for concurrent same-named user uploads", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       const uploads = await Promise.all(
@@ -230,7 +230,7 @@ suite("aiFileStore integration", () => {
 
   test("allocates distinct assistant file paths without replacing user uploads", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       await aiFileStore.createUserUpload({
@@ -263,7 +263,7 @@ suite("aiFileStore integration", () => {
 
   test("write, stat, slice reads, rename, remove, totals", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       await aiFileStore.write({
@@ -304,7 +304,7 @@ suite("aiFileStore integration", () => {
 
   test("enforces per-file and per-conversation limits in the store", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       await expect(
@@ -325,7 +325,7 @@ suite("aiFileStore integration", () => {
 
   test("keeps user uploads user-owned and blocks assistant overwrites", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       await aiFileStore.write({
@@ -356,8 +356,8 @@ suite("aiFileStore integration", () => {
 
   test("copyToConversation carries the VFS into a fork", async () => {
     const userId = await insertUser();
-    const source = await aiConversations.createConversation({ ownerUserId: userId });
-    const target = await aiConversations.createConversation({ ownerUserId: userId });
+    const source = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
+    const target = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       await aiFileStore.write({ conversationId: source.id, path: "/a.txt", bytes: bytes("hello"), origin: "user" });
@@ -375,7 +375,7 @@ suite("aiFileStore integration", () => {
 
   test("migrates historical inline images into referenced user files", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       await aiConversations.submitChatTurn({
@@ -439,7 +439,7 @@ suite("Unicode-equivalent file paths", () => {
 
   test("uploads store NFC and the store and tools resolve either spelling", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const uploaded = await aiFileStore.createUserUpload({
         conversationId: conversation.id,
@@ -490,9 +490,9 @@ suite("Unicode-equivalent file paths", () => {
 
   test("migration normalizes legacy rows, keeps colliding twins, and refuses ambiguous lookups", async () => {
     const userId = await insertUser();
-    const legacy = await aiConversations.createConversation({ ownerUserId: userId });
-    const colliding = await aiConversations.createConversation({ ownerUserId: userId });
-    const ambiguous = await aiConversations.createConversation({ ownerUserId: userId });
+    const legacy = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
+    const colliding = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
+    const ambiguous = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       await insertRaw(legacy.id, nfd, "legacy");
       await insertRaw(colliding.id, nfd, "decomposed");

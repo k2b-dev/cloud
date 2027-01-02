@@ -184,8 +184,8 @@ suiteFor(
     runId = `4f000000-0000-4000-8000-${String(++ordinal).padStart(12, "0")}`;
     await sql`INSERT INTO code.runs(id,code_id,version_id,trigger,entrypoint,state,payload_bytes,calls_limit)
       VALUES(${runId}::uuid,${codeId},${versionId}::uuid,'schedule','morning','running',32768,10)`;
-    chat = await aiConversations.createConversation({ ownerUserId: owner });
-    foreign = await aiConversations.createConversation({ ownerUserId: other });
+    chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
+    foreign = await aiConversations.createConversation({ asker: { storedPersonId: other } });
     await sql`DELETE FROM code.ai_daily_budget`;
     await sql`DELETE FROM ai.inference_calls WHERE user_id=${owner}::uuid`;
     await sql`UPDATE ai.cost_config SET enabled=false,rules='[]',background=NULL WHERE singleton`;
@@ -275,7 +275,7 @@ suiteFor(
   });
   test.each(["Gustav", "code_run"])("%s keeps the verified source turn through its invocation lease", async (sourceKind) => {
     await setup();
-    const source = await aiConversations.createConversation({ ownerUserId: owner });
+    const source = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const submitted = await aiConversations.submitChatTurn({
       conversationId: source.id,
       modelId: "fixture",
@@ -469,7 +469,7 @@ suiteFor(
     await start();
     const turn = await aiConversations.getLatestTurn({ conversationId: chat.id });
     if (!turn) throw new Error("Missing fixture turn");
-    const target = await aiConversations.createConversation({ ownerUserId: owner });
+    const target = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const legacy = async (shortId: string, key: string) =>
       sql`INSERT INTO ai.inter_chat_messages(short_id,source_conversation_id,source_turn_id,source_call_id,target_conversation_id,actor_user_id,text,idempotency_key)
         VALUES(${shortId},${chat.id}::uuid,${turn.id}::uuid,${key},${target.id}::uuid,${owner}::uuid,'Already accepted',${key})`;
@@ -536,7 +536,7 @@ suiteFor(
     prepare.mockRejectedValue(new AiQuotaError("quota_exhausted", "Empty"));
     expect(await invoke()).toEqual(results[0]);
     expect(await invoke(chat.shortId, ctx(), "Changed instructions")).toMatchObject({ ok: false, error: { code: "IDEMPOTENCY_CONFLICT" } });
-    const otherChat = await aiConversations.createConversation({ ownerUserId: owner });
+    const otherChat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     expect(await invoke(otherChat.shortId)).toMatchObject({
       ok: true,
       data: { data: { id: dataSchema.parse(results[0]!.ok ? results[0]!.data.data : null).id, chatId: chat.shortId } },
@@ -836,7 +836,7 @@ suiteFor(
     );
     // Removing the chat history cannot erase the cost attribution captured on the call.
     await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
-    chat = await aiConversations.createConversation({ ownerUserId: owner });
+    chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     expect(await invoke(chat.shortId, ctx("daily-limit"))).toMatchObject({
       ok: false,
       error: { code: scope === "code" ? "code_ai_daily_budget_limit" : "code_ai_owner_daily_budget_limit", status: 409 },
@@ -880,7 +880,7 @@ suiteFor(
     ];
     await sql`UPDATE ai.cost_config SET enabled=true,rules=${JSON.stringify(rules)}::text::jsonb WHERE singleton`;
     const call = await beginLegacyCodeCall(profile, turn!.id, 200_000, 200_000);
-    chat = await aiConversations.createConversation({ ownerUserId: owner });
+    chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     spyOn(codeSettings, "get").mockResolvedValue(0.2);
     await sql`UPDATE ai.turns SET status='completed',completed_at=clock_timestamp() WHERE id=${turn!.id}::uuid`;
     try {
@@ -1420,7 +1420,9 @@ suiteFor(
     expect(results.filter((result) => result.ok)).toHaveLength(1);
     expect(results.filter((result) => !result.ok && result.error.code === "chat_busy")).toHaveLength(31);
     // The same Code cannot spread across chats either.
-    const chats = await Promise.all(Array.from({ length: 40 }, () => aiConversations.createConversation({ ownerUserId: owner })));
+    const chats = await Promise.all(
+      Array.from({ length: 40 }, () => aiConversations.createConversation({ asker: { storedPersonId: owner } })),
+    );
     const spread = [];
     for (const [i, other] of chats.entries()) spread.push(await invoke(other.shortId, ctx(`spread-${i}`)));
     expect(spread.filter((result) => result.ok)).toHaveLength(0);
@@ -1557,7 +1559,7 @@ suiteFor(
     expect(results.filter((result) => !result.ok && result.error.code === "chat_busy")).toHaveLength(19);
     // Two sends of one Code into two chats at once take the locks in one order.
     await setup();
-    const second = await aiConversations.createConversation({ ownerUserId: owner });
+    const second = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const parallel = await Promise.all([invoke(chat.shortId, ctx("parallel-a")), invoke(second.shortId, ctx("parallel-b"))]);
     expect(parallel.filter((result) => result.ok)).toHaveLength(1);
     expect(parallel.find((result) => !result.ok)).toMatchObject({ ok: false, error: { code: "chat_busy" } });
@@ -1572,7 +1574,7 @@ suiteFor(
     await drainQueuedMessages(async () => {}, chat.id, validateQueuedChatStart);
     expect(await read(id)).toMatchObject({ ok: true, data: { data: { message: { status: "failed", reason: "chat_unavailable" } } } });
     // Refused, it no longer holds the person's other chats.
-    const elsewhere = await aiConversations.createConversation({ ownerUserId: owner });
+    const elsewhere = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     expect((await invoke(elsewhere.shortId, ctx("after-archive"))).ok).toBeTrue();
     // A Code message whose run is gone is withdrawn with its own reason.
     await setup();
@@ -1585,6 +1587,131 @@ suiteFor(
       data: { data: { message: { status: "failed", reason: "code_run_gone" } } },
     });
   });
+  const whileOwnerIs = async (state: "locked" | "expired", run: () => Promise<void>) => {
+    await (state === "locked"
+      ? sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`
+      : sql`UPDATE auth.users SET account_expires='2020-01-01T00:00:00Z' WHERE id=${owner}::uuid`);
+    try {
+      await run();
+    } finally {
+      await sql`UPDATE auth.users SET status='active',account_expires=NULL WHERE id=${owner}::uuid`;
+    }
+  };
+  test.each(["locked", "expired"] as const)("Code writes nothing while its person is %s", async (state) => {
+    await setup();
+    await whileOwnerIs(state, async () => {
+      expect(await invoke()).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    });
+    expect(await sql`SELECT 1 FROM ai.chat_send_receipts WHERE conversation_id=${chat.id}::uuid`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM ai.queued_messages WHERE conversation_id=${chat.id}::uuid`).toHaveLength(0);
+    // The refused attempt leaves nothing behind, so the same key works as soon as the account counts.
+    expect((await invoke()).ok).toBeTrue();
+  });
+  /** Starts what waits. Returns the turns that this started, and expects that nobody asked for a model when there is none. */
+  const drain = async (selectModel: Awaited<ReturnType<typeof setup>>["selectModel"]) => {
+    const started: string[] = [];
+    selectModel.mockClear();
+    await drainQueuedMessages(async ({ turnId }) => started.push(turnId), chat.id, validateQueuedChatStart);
+    if (!started.length) {
+      expect(selectModel).not.toHaveBeenCalled();
+      expect(await sql`SELECT 1 FROM ai.turns WHERE conversation_id=${chat.id}::uuid AND status='queued'`).toHaveLength(0);
+      expect(await sql`SELECT 1 FROM ai.inference_calls WHERE user_id=${owner}::uuid`).toHaveLength(0);
+    }
+    return started;
+  };
+  test.each(["locked", "expired"] as const)(
+    "an accepted message does not start while its person is %s, and is sent once when they try again",
+    async (state) => {
+      const { selectModel } = await setup();
+      const sent = await invoke(chat.shortId, personContext(), "My own words.");
+      if (!sent.ok) throw new Error(sent.error.message);
+      const { id } = dataSchema.parse(sent.data.data);
+      const file = { type: "file", path: "/notes.txt", mediaType: "text/plain", size: 5, version: 1 };
+      await sql`UPDATE ai.queued_messages SET content=content || ${JSON.stringify([file])}::text::jsonb WHERE id=${id}::uuid`;
+      await sql`INSERT INTO ai.queued_message_files(message_id,path,bytes,media_type,size,origin,updated_at,version)
+      VALUES(${id}::uuid,${file.path},convert_to('notes','UTF8'),${file.mediaType},${file.size},'user',now(),${file.version})`;
+      const kept = async () => {
+        const [row] = await sql<{ status: string; error: string | null; content: unknown; submission: unknown; files: number }[]>`
+        SELECT status,error,content,submission,(SELECT count(*)::int FROM ai.queued_message_files WHERE message_id=q.id) AS files
+        FROM ai.queued_messages q WHERE id=${id}::uuid`;
+        if (!row) throw new Error("The message is gone");
+        return row;
+      };
+      const accepted = await kept();
+      expect(accepted).toMatchObject({ status: "pending", files: 1 });
+      await whileOwnerIs(state, async () => {
+        expect(await drain(selectModel)).toEqual([]);
+      });
+      expect(await kept()).toEqual({ ...accepted, status: "failed", error: "source_restricted" });
+      const [message] = await listQueuedMessages(chat.id);
+      expect(message).toMatchObject({ id, failed: true });
+      expect(message?.text).toContain("My own words.");
+      // It waits for the person, also when the account counts again.
+      expect(await drain(selectModel)).toEqual([]);
+      expect(await updateQueuedMessage(chat.id, id, "retry")).toBe(true);
+      expect(await drain(selectModel)).toHaveLength(1);
+      await sql`UPDATE ai.turns SET status='completed',completed_at=clock_timestamp() WHERE conversation_id=${chat.id}::uuid`;
+      expect(await drain(selectModel)).toEqual([]);
+      expect(await sql`SELECT 1 FROM ai.turns WHERE conversation_id=${chat.id}::uuid`).toHaveLength(1);
+    },
+  );
+  test.each(["locked", "expired"] as const)(
+    "accepted messages of Code and of another chat end while their person is %s, and later ones go on",
+    async (state) => {
+      const { selectModel } = await setup();
+      const source = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
+      const { turn } = await aiConversations.submitChatTurn({
+        conversationId: source.id,
+        modelId: "fixture",
+        userMessage: { role: "user", content: [{ type: "text", text: "Delegate" }] },
+        runConfig: {
+          kind: "chat",
+          input: "Delegate",
+          writerOrigin: { kind: "person", id: owner },
+          turnTrigger: { kind: "person", id: owner },
+          actor: { kind: "user", user },
+        },
+      });
+      await sql`UPDATE ai.turns SET status='running' WHERE id=${turn.id}::uuid`;
+      spyOn(nestedInvocationLeases, "read").mockResolvedValue({
+        appId: "core",
+        origin: "assistant",
+        deadline: 9999999999999,
+        assistantTurn: { conversationId: source.id, turnId: turn.id },
+      });
+      const fromChat: CapabilityExecutionContext = {
+        ...ctx("from-chat"),
+        origin: "assistant",
+        actor: {
+          kind: "user",
+          user,
+          delegation: { kind: "invocation", credentialKind: "session", callingAppId: "core", invocationId: "source" },
+        },
+      };
+      const ids: string[] = [];
+      for (const context of [ctx(), fromChat]) {
+        const sent = await invoke(chat.shortId, context);
+        if (!sent.ok) throw new Error(sent.error.message);
+        ids.push(dataSchema.parse(sent.data.data).id);
+      }
+      await whileOwnerIs(state, async () => {
+        expect(await drain(selectModel)).toEqual([]);
+      });
+      for (const id of ids)
+        expect(await read(id)).toMatchObject({ ok: true, data: { data: { message: { status: "failed", reason: "source_restricted" } } } });
+      expect(await listQueuedMessages(chat.id)).toEqual([]);
+      // Nothing of them starts on its own, and they hold back nothing that comes after them.
+      expect(await drain(selectModel)).toEqual([]);
+      const later = await invoke(chat.shortId, ctx("later"));
+      if (!later.ok) throw new Error(later.error.message);
+      expect(await drain(selectModel)).toHaveLength(1);
+      const latest = await aiConversations.getLatestTurn({ conversationId: chat.id });
+      expect(await aiConversations.getTurnRunConfig({ conversationId: chat.id, turnId: latest!.id })).toMatchObject({
+        send: { id: dataSchema.parse(later.data.data).id },
+      });
+      await sql`UPDATE ai.turns SET status='completed',completed_at=clock_timestamp() WHERE id=${turn.id}::uuid`;
+    },
+  );
   test("a refused Code message lets the person finish and archive the chat", async () => {
     await setup();
     const sent = await invoke();
@@ -1598,10 +1725,12 @@ suiteFor(
         ok: true,
         data: { data: { message: { status: "failed" } } },
       });
-      expect(await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: owner, done: true })).toMatchObject({
+      expect(
+        await aiConversations.setConversationDone({ conversationId: chat.id, asker: { storedPersonId: owner }, done: true }),
+      ).toMatchObject({
         ok: true,
       });
-      expect(await aiConversations.archiveConversation({ conversationId: chat.id, ownerUserId: owner })).toEqual({
+      expect(await aiConversations.archiveConversation({ conversationId: chat.id, asker: { storedPersonId: owner } })).toEqual({
         discardedQueuedMessages: 0,
       });
     } finally {
@@ -1621,21 +1750,21 @@ suiteFor(
       expect(await read(m1)).toMatchObject({ ok: true, data: { data: { message: { status: "failed" } } } });
       // A refused automation entry leaves the chat's queue.
       expect(await listQueuedMessages(chat.id)).toEqual([]);
-      expect(await aiConversations.archiveConversation({ conversationId: chat.id, ownerUserId: owner })).toEqual({
+      expect(await aiConversations.archiveConversation({ conversationId: chat.id, asker: { storedPersonId: owner } })).toEqual({
         discardedQueuedMessages: 0,
       });
     } finally {
       await sql`DELETE FROM ai.inference_calls WHERE code_id=${codeId}`;
     }
-    const other = await aiConversations.createConversation({ ownerUserId: owner });
+    const other = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     expect((await invoke(other.shortId, ctx("after-archive"))).ok).toBeTrue();
-    await aiConversations.restoreConversation({ conversationId: chat.id, ownerUserId: owner });
+    await aiConversations.restoreConversation({ conversationId: chat.id, asker: { storedPersonId: owner } });
     await drainQueuedMessages(async () => {}, other.id, validateQueuedChatStart);
     expect(await aiConversations.getLatestTurn({ conversationId: other.id })).not.toBeNull();
   });
   test("a queued turn never starts in an archived chat", async () => {
     await setup();
-    await aiConversations.archiveConversation({ conversationId: chat.id, ownerUserId: owner });
+    await aiConversations.archiveConversation({ conversationId: chat.id, asker: { storedPersonId: owner } });
     await expect(
       aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -1681,7 +1810,7 @@ suiteFor(
       data: { data: { message: { status: "failed", reason: "code_budget_day_ended" } } },
     });
     // The person's other Codes are free again.
-    const other = await aiConversations.createConversation({ ownerUserId: owner });
+    const other = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     expect((await invoke(other.shortId, ctx("after-expiry"))).ok).toBeTrue();
     await sql`DELETE FROM ai.queued_messages WHERE id=${blocker}::uuid`;
   });
@@ -1690,7 +1819,7 @@ suiteFor(
     const sent = await invoke();
     if (!sent.ok) throw new Error(sent.error.message);
     const template = dataSchema.parse(sent.data.data).id;
-    const second = await aiConversations.createConversation({ ownerUserId: owner });
+    const second = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     // Each chat is held by a failed person message ahead; its Code messages were accepted on an earlier budget day.
     const fill = async (conversationId: string, count: number) => {
       await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,status,error)
@@ -1734,7 +1863,7 @@ suiteFor(
   });
   test("a chat turn cannot send into its own chat, and an unreadable lease asks to retry", async () => {
     await setup();
-    const source = await aiConversations.createConversation({ ownerUserId: owner });
+    const source = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const submitted = await aiConversations.submitChatTurn({
       conversationId: source.id,
       modelId: "fixture",
@@ -1793,7 +1922,7 @@ suiteFor(
     expect(await invoke(chat.shortId, ctx("another-key"))).toMatchObject({ ok: false, error: { code: "chat_busy" } });
     expect(await updateQueuedMessage(chat.id, sent.id, "cancel")).toBeTrue();
     expect(await invoke(chat.shortId, ctx("another-key"))).toMatchObject({ ok: true });
-    const changed = await aiConversations.createConversation({ ownerUserId: owner });
+    const changed = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     expect(await invoke(changed.shortId)).toMatchObject({
       ok: true,
       data: { data: { id: sent.id, chatId: chat.shortId, status: "cancelled" } },
@@ -1894,7 +2023,7 @@ suiteFor(
       await sql`UPDATE ai.queued_messages SET created_at=clock_timestamp()-interval '2 days' WHERE id=${id}::uuid`;
       await drainQueuedMessages(async () => {}, chat.id, validateQueuedChatStart);
       await final(true);
-      expect(await aiConversations.archiveConversation({ conversationId: chat.id, ownerUserId: owner })).toEqual({
+      expect(await aiConversations.archiveConversation({ conversationId: chat.id, asker: { storedPersonId: owner } })).toEqual({
         discardedQueuedMessages: 0,
       });
       await final(true);
@@ -1977,7 +2106,7 @@ suiteFor(
 
   test("a binding change during send admission refuses the old destination and retries the same key once", async () => {
     await setup();
-    const nextChat = await aiConversations.createConversation({ ownerUserId: owner });
+    const nextChat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const [initial] = await sql<{ chat_binding_revision: number }[]>`UPDATE code.codes
       SET chat_conversation_id=${chat.id}::uuid,chat_binding_revision=chat_binding_revision+1
       WHERE id=${codeId} RETURNING chat_binding_revision`;

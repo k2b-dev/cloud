@@ -79,7 +79,7 @@ const until = async (condition: () => boolean, timeoutMs = 5_000) => {
 
 /** A change of the user's AI data, written by the AI's triggers. */
 const newChat = async (who: Person) => {
-  const chat = await aiConversations.createConversation({ ownerUserId: who.id });
+  const chat = await aiConversations.createConversation({ asker: { storedPersonId: who.id } });
   aiLive.wake();
   return chat.shortId;
 };

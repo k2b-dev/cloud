@@ -361,7 +361,13 @@ const person = {
 };
 const context = (session: boolean): AiChatRequestContext => ({
   actor: { kind: "user", user: person },
-  ownerUserId: "person",
+  authority: {
+    actor: { kind: "user", user: person },
+    accessSubject: { type: "user", userId: "person" },
+    credentialKind: session ? "session" : "api_key",
+    scopes: [],
+  },
+  userId: "person",
   signedInSession: session,
   modelPolicy: { kind: "platform-default" },
   toolApprovalContext: { actorUserId: "person" },
@@ -375,6 +381,7 @@ describe("choice HTTP boundary", () => {
       const routes = new Hono<AuthContext>()
         .use("*", async (c, next) => {
           c.set("actor", { kind: "user", user: person });
+          c.set("accessSubject", { type: "user", userId: "person" });
           c.set("credentialKind", credentialKind);
           await next();
         })
@@ -383,7 +390,8 @@ describe("choice HTTP boundary", () => {
           createAiChoiceRoutes({
             resolveContext: resolveAiChatRequestContext,
             submit: async (_c, ctx) => {
-              expect(ctx.ownerUserId).toBe("person");
+              expect(ctx.userId).toBe("person");
+              expect(ctx.authority.accessSubject).toEqual({ type: "user", userId: "person" });
               admitted = true;
               return new Response(null, { status: 201 });
             },

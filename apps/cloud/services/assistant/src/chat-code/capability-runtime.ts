@@ -65,7 +65,6 @@ const Prepared = z.object({
   locale: z.string().optional(),
 });
 type Request = z.infer<typeof RuntimeCapabilityRequest>;
-type RuntimeCapabilityIdentity = ArtifactIdentity & { authority?: RequestAuthority | null };
 type Row = {
   approval_id: string | null;
   id: string;
@@ -85,7 +84,7 @@ export function createRuntimeCapabilities() {
     user(identity);
     let conversationId: string | null = null;
     if (request.conversationId) {
-      const conversation = await requireToolChat(request.conversationId, identity, tool);
+      const conversation = await requireToolChat(request.conversationId, identity, tool, "use");
       if (conversation.allowedTools && !conversation.allowedTools.includes(request.name)) throw new ArtifactError("ACCESS_DENIED");
       conversationId = conversation.id;
       request.conversationId = conversation.id;
@@ -138,12 +137,12 @@ export function createRuntimeCapabilities() {
       return transferCapabilityStream(stream, verb, caller, verb === "write" ? (body ?? undefined) : undefined);
     },
     /** `changed` asks again for an Action that changed after the person was first asked; the card says so. */
-    async prepare(input: unknown, identity: RuntimeCapabilityIdentity, caller: CapabilityCaller, options: { changed?: true } = {}) {
+    async prepare(input: unknown, identity: ArtifactIdentity, caller: CapabilityCaller, options: { changed?: true } = {}) {
       const request = RuntimeCapabilityRequest.parse(input),
         actor = user(identity);
       const { conversationId } = await authorizeWithChat(request, identity, request.name);
       request.conversationId = conversationId!;
-      const target = await operation(request.name, caller.locale, identity.authority ?? null);
+      const target = await operation(request.name, caller.locale, identity.authority);
       if (request.idempotencyKey !== undefined && target.action?.idempotency !== "required") throw new ArtifactError("INVALID_INPUT");
       const boundCall = target.operation.target !== undefined || target.operation.refs !== undefined;
       const call =
@@ -184,7 +183,7 @@ export function createRuntimeCapabilities() {
 
       const wording =
         !automatic && target.action
-          ? await getCapabilityActionWording(target.appId, target.localId, caller.locale ?? undefined, identity.authority ?? null)
+          ? await getCapabilityActionWording(target.appId, target.localId, caller.locale ?? undefined, identity.authority)
           : null;
       const response = {
         status: "approval" as const,
@@ -236,12 +235,7 @@ export function createRuntimeCapabilities() {
       if (automatic) return resolveCapability(request.id, { approved: true }, identity, caller, true);
       return response;
     },
-    async resolve(
-      id: string,
-      decision: { approved: boolean; remember?: "always" },
-      identity: RuntimeCapabilityIdentity,
-      caller: CapabilityCaller,
-    ) {
+    async resolve(id: string, decision: { approved: boolean; remember?: "always" }, identity: ArtifactIdentity, caller: CapabilityCaller) {
       return resolveCapability(id, decision, identity, caller);
     },
   };
@@ -249,7 +243,7 @@ export function createRuntimeCapabilities() {
   async function resolveCapability(
     id: string,
     decision: { approved: boolean; remember?: "always" },
-    identity: RuntimeCapabilityIdentity,
+    identity: ArtifactIdentity,
     caller: CapabilityCaller,
     automatic = false,
   ) {
@@ -276,7 +270,7 @@ export function createRuntimeCapabilities() {
     await authorizeWithChat(request, identity, request.name);
     if (row.status === "completed") return { status: "completed" as const, result: decoded(row.result) };
     if (row.status !== "pending") throw new ArtifactError("CONFLICT");
-    const target = await operation(request.name, caller.locale, identity.authority ?? null);
+    const target = await operation(request.name, caller.locale, identity.authority);
     if (
       target.operation.schemaHash !== prepared.schemaHash ||
       target.kind !== prepared.kind ||

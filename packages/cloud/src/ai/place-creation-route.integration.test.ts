@@ -50,7 +50,7 @@ suiteFor("database", "valkey")("place chat creation route", () => {
       };
       load.mockResolvedValueOnce({ state: "consent_required" });
       expect((await post(body)).status).toBe(403);
-      expect(await aiConversations.findPlaceConversation({ ownerUserId: users[0]!, ref })).toBeNull();
+      expect(await aiConversations.findPlaceConversation({ asker: { storedPersonId: users[0]! }, ref })).toBeNull();
       const first = await post(body);
       expect(first.status).toBe(201);
       const chat = await first.json();

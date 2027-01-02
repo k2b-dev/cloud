@@ -10,6 +10,7 @@ import { liveTopic } from "../events/live-delivery";
 import { createLiveEngine, type LiveViewer } from "../events/live-engine";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services/accounts";
+import { migrateCloudAgents } from "./agents/agents-migrate";
 import { __aiExecutorTest } from "./executor";
 import { aiLiveChannels } from "./live";
 import { migrateCloudAi } from "./migrate";
@@ -30,6 +31,7 @@ suiteFor(
     // Core owns these prerequisites; the preview exercises the real AI store and NATS stream.
     for (const migrate of [migrateAuth, migrateEvents, migrateSettings]) await migrate();
     await migrateCloudAi();
+    await migrateCloudAgents();
     await sql`INSERT INTO auth.users(id,uid,provider,profile)
       VALUES('11111111-1111-4111-8111-111111111111'::uuid,'code-live-budget','local','user')`;
     connection = await connectTestNats();
@@ -50,7 +52,7 @@ suiteFor(
   });
   test("tool_args_delta reaches each chat reader with no SQL; a snapshot checkpoint writes once", async () => {
     const owner = "11111111-1111-4111-8111-111111111111";
-    const conversation = await aiConversations.createConversation({ ownerUserId: owner });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: conversation.id,
       modelId: "fixture",

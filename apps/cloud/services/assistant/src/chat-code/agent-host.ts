@@ -18,6 +18,7 @@ import type { CodeToolContext } from "./context";
 import { LIMITS } from "./contracts";
 import { hostFetch } from "./host-fetch";
 import { httpService } from "./http-service";
+import { asker } from "./identity";
 import { createRunnerCodeHost } from "./runner-code-host";
 export const AgentHostRequest = z
   .object({
@@ -94,14 +95,14 @@ export function createAgentHost(
 
   async function authorize(context: CodeToolContext, turnId: string) {
     if (context.actor.kind !== "user" || !context.conversationId) throw new Error("Code host requires a user conversation");
-    await authorizeCodeExecution(context.conversationId, turnId, context.actor.user.id);
+    await authorizeCodeExecution(context.conversationId, turnId, asker(context));
     return { user: context.actor.user, key: context.conversationId };
   }
 
   async function createSession(context: CodeToolContext, turnId: string): Promise<Session> {
     if (context.actor.kind !== "user") throw new Error("User required");
     if (!context.conversationId) throw new Error("Conversation required");
-    await authorizeCodeExecution(context.conversationId, turnId, context.actor.user.id);
+    await authorizeCodeExecution(context.conversationId, turnId, asker(context));
     const key = context.conversationId;
     const existing = sessions.get(key);
     if (existing) {
@@ -130,11 +131,9 @@ export function createAgentHost(
           transport: session.capabilityTransport,
           current: () => ({ context: session.context, turnId: session.turnId }),
           approve: async (approval, signal) => {
-            const { config } = await authorizeCodeExecution(
-              context.conversationId!,
-              session.turnId,
-              context.actor.kind === "user" ? context.actor.user.id : "",
-            );
+            // The turn that runs now asks, not the one that started the host.
+            const { context } = session;
+            const { config } = await authorizeCodeExecution(session.conversationId, session.turnId, asker(context));
             if (!session.lastCall) throw new Error("Approval has no originating code call");
             const { turnId, callId } = session.lastCall;
             const id = z.uuid().parse(approval.id);

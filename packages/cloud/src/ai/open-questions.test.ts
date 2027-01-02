@@ -184,9 +184,9 @@ test("a separately deployed app reads the shared list and badge through Core wit
     },
   };
   try {
-    const input = { ownerUserId: "11111111-1111-4111-8111-111111111111", locale: "de", timeZone: "Europe/Berlin", caller };
+    const input = { asker: { storedPersonId: "11111111-1111-4111-8111-111111111111" }, locale: "de", timeZone: "Europe/Berlin", caller };
     expect(await listAiOpenQuestions(input)).toEqual(questions);
-    expect(await countAiOpenQuestions(input.ownerUserId, { caller })).toBe(2);
+    expect(await countAiOpenQuestions(input.asker, { caller })).toBe(2);
     const cursor = { createdAt: questions.items[0]!.createdAt, id: questions.items[0]!.id };
     expect(await listAiOpenQuestions({ ...input, cursor })).toEqual(questions);
     expect(requests).toHaveLength(3);
@@ -235,10 +235,10 @@ test("a reader asking for one kind gets it even behind twenty older questions, w
     asked.push(input.kind);
     return { count: 21, items: [...older, automation] };
   };
-  const all = await listAiOpenQuestions({ ownerUserId: "u1", ...context, kind: "code_activate", sources: [source] });
+  const all = await listAiOpenQuestions({ asker: { storedPersonId: "u1" }, ...context, kind: "code_activate", sources: [source] });
   expect(all.items).toHaveLength(20);
   expect(all.items.map((item) => item.id)).not.toContain(automation.id);
-  const only = await listAiOpenQuestions({ ownerUserId: "u1", ...context, kind: "code_attention", sources: [source] });
+  const only = await listAiOpenQuestions({ asker: { storedPersonId: "u1" }, ...context, kind: "code_attention", sources: [source] });
   expect(only.items).toEqual([automation]);
   expect(asked).toEqual(["code_activate", "code_attention"]);
 });
@@ -254,7 +254,7 @@ test("pages source questions with stable timestamp ties, total counts and a term
       items.filter((item) => !input.cursor || compareAiOpenQuestions(item, input.cursor) > 0),
       items.length,
     );
-  const input = { ownerUserId: "u1", ...context, kind: "code_activate" as const, sources: [source] };
+  const input = { asker: { storedPersonId: "u1" }, ...context, kind: "code_activate" as const, sources: [source] };
   const first = await listAiOpenQuestions(input);
   const second = await listAiOpenQuestions({ ...input, cursor: first.nextCursor });
   const third = await listAiOpenQuestions({ ...input, cursor: second.nextCursor });
@@ -275,7 +275,7 @@ test("preserves source lookahead when exactly one full page is merged", async ()
     kind: "code_activate" as const,
   }));
   const page = await listAiOpenQuestions({
-    ownerUserId: "u1",
+    asker: { storedPersonId: "u1" },
     ...context,
     kind: "code_activate",
     sources: [async () => aiOpenQuestionsPage(items, 21)],

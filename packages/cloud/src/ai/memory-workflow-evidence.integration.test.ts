@@ -145,9 +145,11 @@ databaseSuite()("AI workflow evidence (integration)", () => {
     const { userId } = owner;
     try {
       const turn = await insertCompletedTurn(owner);
-      expect(await aiConversations.archiveConversation({ conversationId: turn.conversationId, ownerUserId: userId })).toEqual({
-        discardedQueuedMessages: 0,
-      });
+      expect(await aiConversations.archiveConversation({ conversationId: turn.conversationId, asker: { storedPersonId: userId } })).toEqual(
+        {
+          discardedQueuedMessages: 0,
+        },
+      );
       const receipt = {
         ...turn,
         capabilityId: "mail.conversation.search",

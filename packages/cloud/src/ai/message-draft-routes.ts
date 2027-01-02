@@ -10,6 +10,7 @@ import { AiDraftFilesMissing } from "./message-draft-files";
 import { messageDraftMessages } from "./message-draft-messages";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import { AiQueuedMessageTooLarge, takeBackQueuedMessage } from "./message-queue";
+import { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";
 import { wakeAiMessageQueue } from "./runtime";
 import { AI_SHORT_ID_PATTERN } from "./short-id";
 
@@ -17,6 +18,10 @@ export const chatParams = z.object({ conversationId: z.string().regex(AI_SHORT_I
 
 export const refuse = (c: Context<AuthContext>, status: 400 | 403 | 404 | 409, code: string, message: string) =>
   respond(c, { ok: false, error: message, status, code });
+
+/** The answer to a program that wants to write in a private chat of its person. It may read the chat, so it learns the reason. */
+export const refuseProgram = (c: Context<AuthContext>) =>
+  refuse(c, 403, "chat_only_in_person", messageDraftMessages(getLocale(c)).chatOnlyInPerson);
 
 /**
  * The answer to everybody who gets nothing about a draft, and to files that are gone or do not fit into the chat, or null
@@ -42,6 +47,10 @@ export const messageDraftRefusal = (c: Context<AuthContext>, error: unknown) => 
  */
 export const formerMessageClient = (c: Context<AuthContext>) =>
   isInPerson(auth.getAuthority(c)) ? null : refuse(c, 409, "client_outdated", messageDraftMessages(getLocale(c)).programOutdated);
+
+/** False for a page that is open since before every person had a draft of their own: it still follows the chat for news. */
+export const readsDraftSeparately = (c: Context<AuthContext>) =>
+  c.req.header("x-cloud-ai-draft") === AI_SEPARATE_DRAFT_HEADERS["x-cloud-ai-draft"];
 
 /** The internal ID of a chat. It tells nothing: every caller asks for the right to the chat before it answers. */
 export const chatId = async (shortId: string): Promise<string> => {

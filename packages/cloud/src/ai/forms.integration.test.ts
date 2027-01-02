@@ -1,5 +1,6 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import type { Provider } from "@k2b/nessi";
+import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
 import { reviewFixture } from "../_internal/capability-review.test-fixture";
@@ -26,7 +27,7 @@ const fixture = async (action = false, fixedInput = true, personal = false) => {
     VALUES (${`form-${crypto.randomUUID()}`}, 'local', 'user', 'Form Person', 'Form', 'Person') RETURNING id`;
   const user = await accounts.users.get({ id: row!.id });
   if (!user) throw new Error("Missing fixture user");
-  const conversation = await aiConversations.createConversation({ ownerUserId: user.id });
+  const conversation = await aiConversations.createConversation({ asker: { storedPersonId: user.id } });
   const config = {
     kind: "chat" as const,
     input: "Edit",
@@ -69,6 +70,7 @@ const fixture = async (action = false, fixedInput = true, personal = false) => {
   const submit = (values: unknown = { title: "New", count: 0.3, ...(!fixedInput ? { revision: 3 } : {}) }, catalog = formCatalog) =>
     aiConversations.submitChatTurn({
       conversationId: conversation.id,
+      asker: { storedPersonId: user.id },
       modelId: "mock",
       runConfig: config,
       userMessage: { role: "user", content: [{ type: "text", text: "Untrusted client text" }] },
@@ -85,6 +87,24 @@ suite("form admission transaction", () => {
   useRegisteredTestApp("art", { kind: "signedIn" });
   useRegisteredTestApp("core", { kind: "signedIn" });
   beforeAll(migrateCloudAi);
+  test("whoever loses the chat while their form waits for it sends nothing", async () => {
+    const f = await fixture();
+    try {
+      const lost = inLockOrder(
+        async (holder) => {
+          await holder`SELECT id FROM ai.conversations WHERE id = ${f.conversation.id}::uuid FOR UPDATE`;
+          await holder`UPDATE auth.users SET status = 'locked' WHERE id = ${f.user.id}::uuid`;
+        },
+        [() => f.submit()],
+      );
+      // The route answers this with "expired", and a chat that does not exist as well.
+      await expect(lost).rejects.toThrow("form_closed");
+      const turns = await sql<{ id: string }[]>`SELECT id FROM ai.turns WHERE conversation_id = ${f.conversation.id}::uuid`;
+      expect(turns.map((turn) => turn.id)).toEqual([f.source.turn.id]);
+    } finally {
+      await f.cleanup();
+    }
+  });
   test.each([false, true])(
     "one concurrent submission wins and commits its real %s continuation, values and PWA actor together",
     async (action) => {
@@ -322,6 +342,7 @@ suite("form admission transaction", () => {
       const submit = (values: unknown) =>
         aiConversations.submitChatTurn({
           conversationId: f.conversation.id,
+          asker: { storedPersonId: f.user.id },
           modelId: "mock",
           runConfig: { ...f.config, timeZone: "Europe/Berlin" },
           userMessage: { role: "user", content: [{ type: "text", text: "Untrusted client text" }] },
@@ -387,7 +408,9 @@ suite("form admission transaction", () => {
     try {
       await f.createSource();
       await expect(f.submit()).rejects.toThrow("form_closed");
-      expect(await aiConversations.archiveConversation({ conversationId: f.conversation.id, ownerUserId: f.user.id })).not.toBe(false);
+      expect(
+        await aiConversations.archiveConversation({ conversationId: f.conversation.id, asker: { storedPersonId: f.user.id } }),
+      ).not.toBe(false);
       await expect(f.submit()).rejects.toThrow("form_closed");
     } finally {
       await f.cleanup();
@@ -399,6 +422,7 @@ suite("form admission transaction", () => {
       await expect(
         aiConversations.submitChatTurn({
           conversationId: f.conversation.id,
+          asker: { storedPersonId: "11111111-1111-4111-8111-111111111111" },
           modelId: "mock",
           runConfig: { ...f.config, actor: { ...f.config.actor, user: { ...f.user, id: "11111111-1111-4111-8111-111111111111" } } },
           userMessage: { role: "user", content: [{ type: "text", text: "Fake" }] },

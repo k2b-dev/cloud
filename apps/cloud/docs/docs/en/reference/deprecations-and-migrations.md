@@ -371,7 +371,7 @@ change alone does not enable agent-owned HTTP chats or change confirmations.
 
 Keep the added columns and keys on a rollback. Do not translate an account
 owner into a person's UUID or drop account-owned history. See
-[Store ownership](/en/docs/ai/chat-runtime-and-streaming#store-ownership).
+[Who may use a chat](/en/docs/ai/chat-runtime-and-streaming#who-may-use-a-chat).
 
 ## Mail interface pilot removed
 

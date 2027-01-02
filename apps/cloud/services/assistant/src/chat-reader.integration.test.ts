@@ -38,7 +38,10 @@ suiteFor("database", "valkey")("Assistant chat reader", () => {
   });
 
   test("the owner reads the preview of a chat; another person and a deleted chat get nothing, in a fixed number of statements", async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner.user.id, title: "Montage Berger: Materialliste" });
+    const chat = await aiConversations.createConversation({
+      asker: { storedPersonId: owner.user.id },
+      title: "Montage Berger: Materialliste",
+    });
     let seq = 0;
     for (const message of [
       { role: "user", content: [{ type: "text", text: "Was fehlt für die Montage?" }] },

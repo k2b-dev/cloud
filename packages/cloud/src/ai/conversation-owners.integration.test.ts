@@ -2,6 +2,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
 import { sql } from "../runtime/clients";
+import { asAccount } from "./agents/chat-access.test-fixture";
 import { migrateCloudAi } from "./migrate";
 import { createAiShortId } from "./short-id";
 import { aiConversations } from "./store";
@@ -25,13 +26,13 @@ databaseSuite()("typed conversation ownership", () => {
     await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES (${id}::uuid,${id},'agent')`;
     let chatId: string | undefined;
     try {
-      const owner = { type: "service_account" as const, serviceAccountId: id };
-      const chat = await aiConversations.createConversation({ owner });
+      const asker = await asAccount(id);
+      const chat = await aiConversations.createConversation({ asker });
       chatId = chat.id;
       expect(chat.createdByUserId).toBeNull();
       expect(chat.createdByServiceAccountId).toBe(id);
-      expect((await aiConversations.getConversation({ conversationId: chat.id, owner }))?.id).toBe(chat.id);
-      expect(await aiConversations.getConversation({ conversationId: chat.id, owner: { type: "user", userId: id } })).toBeNull();
+      expect((await aiConversations.getConversation({ conversationId: chat.id, asker }))?.id).toBe(chat.id);
+      expect(await aiConversations.getConversation({ conversationId: chat.id, asker: { storedPersonId: id } })).toBeNull();
     } finally {
       if (chatId) await sql`DELETE FROM ai.conversations WHERE id=${chatId}::uuid`;
       await sql`DELETE FROM auth.service_accounts WHERE id=${id}::uuid`;
@@ -70,38 +71,38 @@ databaseSuite()("typed conversation ownership", () => {
     const other = crypto.randomUUID();
     await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES (${id}::uuid,${id},'local','user')`;
     await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES (${id}::uuid,${id},'agent'),(${other}::uuid,${other},'standalone')`;
-    const owner = { type: "service_account" as const, serviceAccountId: id };
-    const otherOwner = { type: "service_account" as const, serviceAccountId: other };
-    const input = { owner, requestId: crypto.randomUUID(), title: "One logical chat" };
+    const asker = await asAccount(id);
+    const otherAsker = await asAccount(other);
+    const input = { asker, requestId: crypto.randomUUID(), title: "One logical chat" };
     try {
       const chats = await Promise.all(Array.from({ length: 4 }, () => aiConversations.createConversation(input)));
       const chat = chats[0]!;
       expect(new Set(chats.map((item) => item.id)).size).toBe(1);
       expect((await aiConversations.createConversation(input)).id).toBe(chat.id);
-      const otherChat = await aiConversations.createConversation({ ...input, owner: otherOwner });
-      const personChat = await aiConversations.createConversation({ ...input, owner: { type: "user", userId: id } });
+      const otherChat = await aiConversations.createConversation({ ...input, asker: otherAsker });
+      const personChat = await aiConversations.createConversation({ ...input, asker: { storedPersonId: id } });
       expect(new Set([chat.id, otherChat.id, personChat.id]).size).toBe(3);
       await expect(aiConversations.createConversation({ ...input, title: "Changed" })).rejects.toThrow("different input");
-      expect(await aiConversations.getConversationByShortId({ shortId: chat.shortId, owner: otherOwner })).toBeNull();
-      expect(await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: id })).toBeNull();
-      expect((await aiConversations.listConversations({ owner })).map((row) => row.id)).toEqual([chat.id]);
-      expect((await aiConversations.listSidebarConversations({ owner })).map((row) => row.id)).toEqual([chat.id]);
-      expect((await aiConversations.listConversationsPage({ owner, page: 1, perPage: 20 })).items.map((row) => row.id)).toEqual([chat.id]);
-      expect(await aiConversations.updateConversationMetadata({ owner: otherOwner, conversationId: chat.id, title: "Foreign" })).toBeNull();
-      expect(await aiConversations.setConversationPinned({ owner: otherOwner, conversationId: chat.id, pinned: true })).toBeNull();
-      expect(await aiConversations.setConversationDone({ owner: otherOwner, conversationId: chat.id, done: true })).toEqual({
+      expect(await aiConversations.getConversationByShortId({ shortId: chat.shortId, asker: otherAsker })).toBeNull();
+      expect(await aiConversations.getConversation({ conversationId: chat.id, asker: { storedPersonId: id } })).toBeNull();
+      expect((await aiConversations.listConversations({ asker })).map((row) => row.id)).toEqual([chat.id]);
+      expect((await aiConversations.listSidebarConversations({ asker })).map((row) => row.id)).toEqual([chat.id]);
+      expect((await aiConversations.listConversationsPage({ asker, page: 1, perPage: 20 })).items.map((row) => row.id)).toEqual([chat.id]);
+      expect(await aiConversations.updateConversationMetadata({ asker: otherAsker, conversationId: chat.id, title: "Foreign" })).toBeNull();
+      expect(await aiConversations.setConversationPinned({ asker: otherAsker, conversationId: chat.id, pinned: true })).toBeNull();
+      expect(await aiConversations.setConversationDone({ asker: otherAsker, conversationId: chat.id, done: true })).toEqual({
         ok: false,
         reason: "not_found",
       });
-      expect(await aiConversations.markConversationViewed({ owner: otherOwner, conversationId: chat.id })).toBe(false);
-      expect(await aiConversations.archiveConversation({ owner: otherOwner, conversationId: chat.id })).toBe(false);
-      expect(await aiConversations.markConversationViewed({ owner, conversationId: chat.id })).toBe(true);
-      expect(await aiConversations.archiveConversation({ owner, conversationId: chat.id })).not.toBe(false);
-      expect((await aiConversations.getConversationCounts({ owner })).hasArchived).toBe(true);
-      expect((await aiConversations.getConversationCounts({ owner: otherOwner })).hasArchived).toBe(false);
-      expect(await aiConversations.restoreConversation({ owner: otherOwner, conversationId: chat.id })).toBeNull();
-      expect((await aiConversations.restoreConversation({ owner, conversationId: chat.id }))?.id).toBe(chat.id);
-      const fork = await aiConversations.forkConversation({ owner, sourceConversationId: chat.id, throughSeq: 0 });
+      expect(await aiConversations.markConversationViewed({ asker: otherAsker, conversationId: chat.id })).toBe(false);
+      expect(await aiConversations.archiveConversation({ asker: otherAsker, conversationId: chat.id })).toBe(false);
+      expect(await aiConversations.markConversationViewed({ asker, conversationId: chat.id })).toBe(true);
+      expect(await aiConversations.archiveConversation({ asker, conversationId: chat.id })).not.toBe(false);
+      expect((await aiConversations.getConversationCounts({ asker })).hasArchived).toBe(true);
+      expect((await aiConversations.getConversationCounts({ asker: otherAsker })).hasArchived).toBe(false);
+      expect(await aiConversations.restoreConversation({ asker: otherAsker, conversationId: chat.id })).toBeNull();
+      expect((await aiConversations.restoreConversation({ asker, conversationId: chat.id }))?.id).toBe(chat.id);
+      const fork = await aiConversations.forkConversation({ asker, sourceConversationId: chat.id, throughSeq: 0 });
       expect(fork.createdByUserId).toBeNull();
       expect(fork.createdByServiceAccountId).toBe(id);
       await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
@@ -117,20 +118,20 @@ databaseSuite()("typed conversation ownership", () => {
     const id = crypto.randomUUID();
     const other = crypto.randomUUID();
     await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES (${id}::uuid,${id},'agent'),(${other}::uuid,${other},'standalone')`;
-    const owner = { type: "service_account" as const, serviceAccountId: id };
-    const otherOwner = { type: "service_account" as const, serviceAccountId: other };
+    const asker = await asAccount(id);
+    const otherAsker = await asAccount(other);
     const ref = { type: "fixture.resource", id: "OnePlace" };
     const place = { ref, title: "One place" };
     try {
-      const chats = await Promise.all(Array.from({ length: 4 }, () => aiConversations.createPlaceConversation({ owner, place })));
+      const chats = await Promise.all(Array.from({ length: 4 }, () => aiConversations.createPlaceConversation({ asker, place })));
       expect(new Set(chats.map((chat) => chat.id)).size).toBe(1);
-      const otherChat = await aiConversations.createPlaceConversation({ owner: otherOwner, place });
+      const otherChat = await aiConversations.createPlaceConversation({ asker: otherAsker, place });
       expect(otherChat.id).not.toBe(chats[0]!.id);
-      expect((await aiConversations.findPlaceConversation({ owner, ref }))?.id).toBe(chats[0]!.id);
-      expect(await aiConversations.archivePlaceConversation({ owner: otherOwner, ref, conversationId: chats[0]!.id })).toBe(false);
-      expect(await aiConversations.archivePlaceConversation({ owner, ref, conversationId: chats[0]!.id })).toBe(true);
-      expect(await aiConversations.findPlaceConversation({ owner, ref })).toBeNull();
-      expect((await aiConversations.findPlaceConversation({ owner: otherOwner, ref }))?.id).toBe(otherChat.id);
+      expect((await aiConversations.findPlaceConversation({ asker, ref }))?.id).toBe(chats[0]!.id);
+      expect(await aiConversations.archivePlaceConversation({ asker: otherAsker, ref, conversationId: chats[0]!.id })).toBe(false);
+      expect(await aiConversations.archivePlaceConversation({ asker, ref, conversationId: chats[0]!.id })).toBe(true);
+      expect(await aiConversations.findPlaceConversation({ asker, ref })).toBeNull();
+      expect((await aiConversations.findPlaceConversation({ asker: otherAsker, ref }))?.id).toBe(otherChat.id);
     } finally {
       await sql`DELETE FROM ai.conversations WHERE created_by_service_account_id IN (${id}::uuid,${other}::uuid)`;
       await sql`DELETE FROM auth.service_accounts WHERE id IN (${id}::uuid,${other}::uuid)`;

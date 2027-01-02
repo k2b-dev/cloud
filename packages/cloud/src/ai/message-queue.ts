@@ -4,13 +4,13 @@ import { sql } from "../runtime/clients";
 import type { RequestActor, RequestAuthority, UserRequestActor } from "../server";
 import { isAppSessionActor } from "../server/actor";
 import { logger } from "../services/logging";
-import { addColumns } from "../services/migration-ddl";
 import { toPgTextArray } from "../services/postgres";
 import { coreSettings } from "../services/settings/api";
 import { isUnknownActionOutcome } from "./action-review";
+import { chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
 import { aiChatAccessSubject } from "./assistant-models";
+import { AiChatGone, chatsOfAskerSql } from "./chat-asker";
 import { appendAiQueuedChatDone } from "./chat-done";
-import { assertPersonalChatWriter } from "./chat-writer";
 import {
   aiDraftTurnContent,
   aiDraftUploads,
@@ -25,7 +25,7 @@ import { canonicalizeAiConversationAttachments } from "./file-context";
 import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "./files-store";
 import { aiDraftContentProblem, aiInputToUserMessage, aiTurnInputToContent } from "./http";
 import { queueUploads, unqueueUploads } from "./message-draft-files";
-import { draftPerson, lockDraftPerson, returnIntoMessageDraft, takeMessageDraft } from "./message-drafts";
+import { lockDraftPerson, returnIntoMessageDraft, takeMessageDraft } from "./message-drafts";
 import { type AiOriginViewer, projectAiMessageOrigins } from "./message-origin";
 import { assertNewMessageSend, recordMessageSend } from "./message-sends";
 import { AiMessageQueueConflict } from "./queue-conflict";
@@ -39,7 +39,7 @@ import { readAiSettingsState } from "./settings";
 import { splitAiSourceContext } from "./source-context";
 import { aiConversations } from "./store";
 import { isAssistantChatTurn } from "./turn-policy";
-import type { AiConversationDraft, AiConversationService, AiDraftContentPart, AiSettingsState } from "./types";
+import type { AiChatAsker, AiConversationDraft, AiConversationService, AiDraftContentPart, AiSettingsState } from "./types";
 import { isAiSettingsError } from "./validate";
 import { markAiWakeupMissed } from "./wakeup-store";
 
@@ -59,6 +59,7 @@ import { AI_ACTION_BUDGET_MS } from "./turn-action-budget";
 import { isQueueInterruptedResult, queuedClientInterruptionState } from "./turn-interruption";
 import { mayWriteIntoAiTurn } from "./turn-writer";
 
+export { migrateAiMessageQueue, migrateAiQueuedMessagesTable } from "./message-queue-migrate";
 export { AiMessageQueueConflict } from "./queue-conflict";
 
 export type QueuedChatSubmission = Parameters<AiConversationService["submitChatTurn"]>[0];
@@ -77,122 +78,29 @@ export class AiQueuedChatStartError extends Error {
     super(code);
   }
 }
+/**
+ * Whether the writer of a message may use the chat `chat`. Without an asker it is work that Cloud or an application does for the
+ * person of the run, and this person is asked as a stored one. An account without a person never may, and a run that names nobody
+ * is not asked.
+ */
+const writerMaySql = ({ asker, runConfig }: Submission) => {
+  const may = (who: AiChatAsker) => chatsOfAskerSql(who, { atLeast: "use", alias: "chat" });
+  if (asker) return may(asker);
+  const subject = runConfig.accessSubject ?? aiChatAccessSubject(runConfig.actor);
+  if (!subject) return sql`TRUE`;
+  return subject.type === "user" ? may({ storedPersonId: subject.userId }) : sql`FALSE`;
+};
 const automationSource = (origin: AiStoredMessageOrigin) => (origin.kind !== "person" ? `${origin.kind}:${origin.id}` : null);
 
 const originForQueueActor = (
   actor: Submission["runConfig"]["actor"],
-  conversation: { created_by_user_id: string | null },
+  /** The person for whom the chat counts, for a run that names nobody. */
+  person: string | null,
 ): AiStoredMessageOrigin => {
   if (actor?.kind === "user") return { kind: "person", id: actor.user.id };
   if (actor) return { kind: "automation", id: actor.serviceAccount.id };
-  if (!conversation.created_by_user_id) throw new AiMessageQueueConflict("A queue writer is required.");
-  return { kind: "person", id: conversation.created_by_user_id };
-};
-
-/**
- * The table, its columns and indexes. Schema-only fixtures call this too, so a
- * hand-kept copy of the columns cannot drift from the migration.
- */
-export const migrateAiQueuedMessagesTable = async () => {
-  await sql`CREATE TABLE IF NOT EXISTS ai.queued_messages (
-    id uuid PRIMARY KEY, conversation_id uuid NOT NULL REFERENCES ai.conversations(id) ON DELETE CASCADE,
-    position bigint GENERATED ALWAYS AS IDENTITY, submission jsonb NOT NULL, content jsonb NOT NULL,
-    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','failed','submitted','cancelled')),
-    error text, created_at timestamptz NOT NULL DEFAULT now()
-  )`.simple();
-  await sql`ALTER TABLE ai.queued_messages ADD COLUMN IF NOT EXISTS origin jsonb,
-    ADD COLUMN IF NOT EXISTS author_user_id uuid`.simple();
-  // Repair legacy null provenance without overwriting server-authored non-person writers.
-  await sql`WITH origins AS (
-    SELECT q.id, COALESCE(NULLIF(q.submission#>'{runConfig,writerOrigin}','null'::jsonb),
-      jsonb_build_object('kind','person','id',COALESCE(q.submission#>>'{runConfig,actor,user,id}',c.created_by_user_id::text))) AS origin
-    FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
-    WHERE q.origin IS NULL OR q.origin='null'::jsonb
-  ) UPDATE ai.queued_messages q SET origin=o.origin,
-    author_user_id=CASE WHEN o.origin->>'kind'='person' THEN (o.origin->>'id')::uuid ELSE NULL END
-    FROM origins o WHERE q.id=o.id`.simple();
-  await sql`CREATE UNIQUE INDEX IF NOT EXISTS ai_queued_messages_send_key
-    ON ai.queued_messages((submission#>>'{runConfig,send,accountId}'),(submission#>>'{runConfig,send,keyHash}'))
-    WHERE submission#>>'{runConfig,send,keyHash}' IS NOT NULL`.simple();
-  // Last quota refusal check for fair sweep ordering; also schedules the next dispatch_failed attempt after 15 seconds.
-  // This timestamp never proves successful quota admission: assertAllowed runs afresh on every attempt.
-  await sql`ALTER TABLE ai.queued_messages ADD COLUMN IF NOT EXISTS quota_checked_at TIMESTAMPTZ`.simple();
-  await sql`ALTER TABLE ai.queued_messages ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS automation_source text`.simple();
-  await sql`UPDATE ai.queued_messages SET automation_source=(origin->>'kind') || ':' || (origin->>'id')
-    WHERE automation_source IS NULL AND origin->>'kind' IN ('automation','chat')`.simple();
-  // Admission survives queue payload cleanup and conversation deletion. Only execution state changes elsewhere.
-  await sql`CREATE TABLE IF NOT EXISTS ai.chat_send_receipts (
-    id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, operation text NOT NULL CHECK(operation='ai.chat.send'),
-    key_hash text NOT NULL, input_hash text NOT NULL, conversation_id uuid NOT NULL, chat_id text NOT NULL,
-    origin jsonb NOT NULL, turn_trigger jsonb NOT NULL, queued_message_id uuid NOT NULL UNIQUE,
-    created_at timestamptz NOT NULL DEFAULT now()
-  )`.simple();
-  await sql`CREATE INDEX IF NOT EXISTS ai_chat_send_receipts_key ON ai.chat_send_receipts(account_id,operation,key_hash,created_at DESC)`.simple();
-  // Immutable internal coordinates: deleting and later reusing a public short ID never redirects a completion.
-  await sql`ALTER TABLE ai.chat_send_receipts ADD COLUMN IF NOT EXISTS source_conversation_id uuid,
-    ADD COLUMN IF NOT EXISTS source_turn_id uuid`.simple();
-  await sql`CREATE OR REPLACE FUNCTION ai.chat_send_receipt_immutable() RETURNS trigger AS $$
-    BEGIN RAISE EXCEPTION 'Chat send receipts are immutable'; END;
-    $$ LANGUAGE plpgsql`.simple();
-  await sql`ALTER TABLE ai.queued_messages ADD COLUMN IF NOT EXISTS delegated_done_at timestamptz,
-    ADD COLUMN IF NOT EXISTS delegated_done_fail_count integer NOT NULL DEFAULT 0`.simple();
-  // The immutable trigger follows a completed backfill, including on earlier versions of this migration.
-  // Backfill and trigger commit together now; a failed start can repeat safely without rescanning on every start.
-  await sql.begin(async (tx) => {
-    await tx`LOCK TABLE ai.chat_send_receipts IN SHARE ROW EXCLUSIVE MODE`;
-    const [migration] = await tx<{ done: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_trigger
-      WHERE tgrelid='ai.chat_send_receipts'::regclass AND tgname='chat_send_receipt_immutable') AS done`;
-    if (!migration!.done) {
-      await tx`INSERT INTO ai.chat_send_receipts(id,account_id,operation,key_hash,input_hash,conversation_id,chat_id,origin,turn_trigger,queued_message_id,created_at)
-    SELECT q.id,(q.submission#>>'{runConfig,send,accountId}')::uuid,'ai.chat.send',
-      q.submission#>>'{runConfig,send,keyHash}',q.submission#>>'{runConfig,send,requestHash}',q.conversation_id,c.short_id,
-      q.origin,q.submission#>'{runConfig,turnTrigger}',q.id,q.created_at
-    FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
-      JOIN auth.users owner ON owner.id=(q.submission#>>'{runConfig,send,accountId}')::uuid
-    WHERE q.submission#>>'{runConfig,send,keyHash}' IS NOT NULL
-      AND q.origin IS NOT NULL AND q.submission#>'{runConfig,turnTrigger}' IS NOT NULL
-    ON CONFLICT DO NOTHING`.simple();
-      await tx`CREATE TRIGGER chat_send_receipt_immutable BEFORE UPDATE ON ai.chat_send_receipts
-        FOR EACH ROW EXECUTE FUNCTION ai.chat_send_receipt_immutable()`.simple();
-    }
-  });
-  await sql`ALTER TABLE ai.queued_messages
-    ADD COLUMN IF NOT EXISTS send_requested_at timestamptz,
-    ADD COLUMN IF NOT EXISTS interrupted_turn_id uuid REFERENCES ai.turns(id) ON DELETE SET NULL,
-    ADD COLUMN IF NOT EXISTS interruption_steps jsonb,
-    ADD COLUMN IF NOT EXISTS interruption_deadline timestamptz,
-    ADD COLUMN IF NOT EXISTS interruption_client_calls text[],
-    ADD COLUMN IF NOT EXISTS submitted_turn_id uuid REFERENCES ai.turns(id) ON DELETE SET NULL`.simple();
-  await sql`CREATE INDEX IF NOT EXISTS ai_queued_messages_delegated_done_sweep ON ai.queued_messages(created_at,id)
-    WHERE status IN ('cancelled','failed') AND submitted_turn_id IS NULL
-      AND origin->>'kind'='chat' AND delegated_done_at IS NULL`.simple();
-  // A person's Stop holds the queue until that person acts again (coordinator, 16.11.): Send now starts one entry, a new
-  // message of the person releases the hold. Kept on the chat, so no entry needs a second state.
-  await addColumns(sql, "ai.conversations", { queue_held_at: "timestamptz" });
-  await sql`CREATE UNIQUE INDEX IF NOT EXISTS ai_queued_messages_one_send_now ON ai.queued_messages(conversation_id)
-    WHERE send_requested_at IS NOT NULL AND status IN ('pending','failed')`.simple();
-  await sql`CREATE INDEX IF NOT EXISTS ai_queued_messages_pending ON ai.queued_messages(conversation_id, position) WHERE status IN ('pending','failed')`.simple();
-  // Turn deletes (ON DELETE SET NULL), completion and the sweep look entries up by turn.
-  await sql`CREATE INDEX IF NOT EXISTS ai_queued_messages_interrupted_turn ON ai.queued_messages(interrupted_turn_id) WHERE interrupted_turn_id IS NOT NULL`.simple();
-  await sql`CREATE INDEX IF NOT EXISTS ai_queued_messages_submitted_turn ON ai.queued_messages(submitted_turn_id) WHERE submitted_turn_id IS NOT NULL`.simple();
-};
-
-export const migrateAiMessageQueue = async () => {
-  await migrateAiQueuedMessagesTable();
-  await sql`CREATE TABLE IF NOT EXISTS ai.queued_message_files (
-    message_id uuid NOT NULL REFERENCES ai.queued_messages(id) ON DELETE CASCADE,
-    path text NOT NULL, bytes bytea NOT NULL, media_type text NOT NULL, size bigint NOT NULL,
-    origin text NOT NULL, dictation_recorded_at timestamptz, updated_at timestamptz NOT NULL, version bigint NOT NULL,
-    PRIMARY KEY(message_id, path)
-  )`.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_queued_messages_changed ON ai.queued_messages`.simple();
-  await sql`CREATE TRIGGER ai_live_queued_messages_changed AFTER INSERT OR DELETE ON ai.queued_messages
-    FOR EACH ROW EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-detail,conversation-list')`.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_queued_messages_updated ON ai.queued_messages`.simple();
-  await sql`CREATE TRIGGER ai_live_queued_messages_updated AFTER UPDATE ON ai.queued_messages
-    FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status OR OLD.error IS DISTINCT FROM NEW.error OR OLD.content IS DISTINCT FROM NEW.content OR OLD.send_requested_at IS DISTINCT FROM NEW.send_requested_at)
-    EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-detail,conversation-list')`.simple();
+  if (!person) throw new AiMessageQueueConflict("A queue writer is required.");
+  return { kind: "person", id: person };
 };
 
 export const listQueuedMessages = async (
@@ -333,19 +241,22 @@ export const enqueueAutomationChatMessage = (id: string, input: Submission, cont
   return enqueueChatMessage(id, input, content, db);
 };
 
+/** Puts a message into the queue of a chat. Throws `AiChatGone` when its writer may not use the chat any more. */
 export const enqueueChatMessage = async (id: string, input: Submission, content: AiDraftContentPart[], db?: SQL) => {
   const enqueue = async (tx: SQL) => {
-    const [conversation] = await tx<{ created_by_user_id: string | null }[]>`
-    SELECT created_by_user_id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
+    const [conversation] = await tx<{ person: string | null }[]>`
+    SELECT ${chatCountsForPersonSql("chat")} AS person FROM ai.conversations chat
+    WHERE chat.id = ${input.conversationId}::uuid AND chat.archived_at IS NULL FOR UPDATE`;
     if (!conversation) throw new AiMessageQueueConflict("Conversation not found.");
     if (input.sendKey) await assertNewMessageSend(input.conversationId, input.sendKey, tx);
-    const subject = input.runConfig.accessSubject ?? aiChatAccessSubject(input.runConfig.actor);
-    if (subject) assertPersonalChatWriter(subject, conversation.created_by_user_id);
-    const [existing] =
-      await tx`SELECT id FROM ai.queued_messages WHERE id = ${id}::uuid AND conversation_id = ${input.conversationId}::uuid`;
-    if (existing) return;
-    if (input.draft) await takeMessageDraft(tx, { ...input.draft, conversationId: input.conversationId });
-    const origin = input.runConfig.writerOrigin ?? originForQueueActor(input.runConfig.actor, conversation);
+    // A statement of its own after the lock: it sees a right that was taken away while this one waited.
+    const [entry] = await tx<{ may_write: boolean; existing: boolean }[]>`SELECT ${writerMaySql(input)} AS may_write,
+      EXISTS (SELECT 1 FROM ai.queued_messages WHERE id = ${id}::uuid AND conversation_id = chat.id) AS existing
+      FROM ai.conversations chat WHERE chat.id = ${input.conversationId}::uuid`;
+    if (!entry?.may_write) throw new AiChatGone();
+    if (entry.existing) return;
+    const draftOwner = input.draft && (await takeMessageDraft(tx, { ...input.draft, conversationId: input.conversationId }));
+    const origin = input.runConfig.writerOrigin ?? originForQueueActor(input.runConfig.actor, conversation.person);
     const source = automationSource(origin);
     const [count] = await tx<{ count: number; same_source: number }[]>`
       SELECT count(*)::int AS count,count(*) FILTER(WHERE automation_source=${source})::int AS same_source
@@ -368,7 +279,7 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
       AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT
     )
       throw new AiMessageQueueConflict("Queued attachments exceed the conversation file budget.");
-    const { draft: _draft, sendKey, uploads, ...queued } = input;
+    const { draft: _draft, sendKey, uploads, asker: _asker, ...queued } = input;
     const submission = {
       ...queued,
       ...(uploads ? { uploads: { files: uploads.files } } : {}),
@@ -379,7 +290,7 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
       VALUES (${id}::uuid, ${input.conversationId}::uuid, (${JSON.stringify(submission)}::text)::jsonb,
         (${JSON.stringify(content)}::text)::jsonb, (${JSON.stringify(origin)}::text)::jsonb, ${author}::uuid, ${source})`;
     if (uploads) {
-      const userId = await draftPerson(uploads.authority ?? null, input.conversationId, tx);
+      const userId = draftOwner ?? (await lockDraftPerson(uploads.authority ?? null, input.conversationId, tx));
       await queueUploads(tx, { conversationId: input.conversationId, userId }, id, uploads.files);
     }
     const uploadPaths = new Set(uploads?.files.map(aiUploadPath));
@@ -654,6 +565,13 @@ export const readQueuedTurnInterruption = async (conversationId: string, turnId:
   return queuedClientInterruptionState({ expectedCount: entry.expected_count, expired: entry.expired, actions: entry.actions });
 };
 
+/**
+ * Whether the message of a person may start now. They were asked with their request when they wrote it, so here it is enough
+ * that they still have the chat: in a private chat nobody writes without a request, and the message would wait for ever.
+ */
+const authorMaySql = (message: string, chat: string) =>
+  storedPersonChatAccessSql(sql.unsafe(`${message}.author_user_id`), { atLeast: "read", alias: chat });
+
 /** Read the current payload and revision under the chat lock; Send now only changes its priority. */
 export const drainQueuedMessages = async (
   enqueue: (job: { conversationId: string; turnId: string }) => Promise<unknown>,
@@ -671,22 +589,29 @@ export const drainQueuedMessages = async (
     : undefined;
   if (interruptions) await reconcileQueuedInterruptionRows(interruptions);
   else await reconcileQueuedInterruptions(conversationId);
+  // The rule is asked only for the messages that could start: as a part of the join it makes PostgreSQL read every chat.
   const chats = await sql<{ conversation_id: string; person: boolean }[]>`
-    SELECT q.conversation_id,q.automation_source IS NULL AS person FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
-    WHERE (q.status='pending' OR (q.status='failed' AND q.automation_source IS NULL AND q.error IN ${sql([...AI_QUEUE_RETRYABLE_ERRORS])}))
-      AND (q.error IS DISTINCT FROM 'dispatch_failed' OR q.quota_checked_at IS NULL
-        OR q.quota_checked_at <= clock_timestamp() - (${AI_QUEUE_SWEEP_INTERVAL_MS} * interval '1 millisecond'))
-      AND (${Boolean(validateStart)} OR q.automation_source IS NULL)
-      AND (q.send_requested_at IS NOT NULL OR c.queue_held_at IS NULL)
-      AND (q.automation_source IS NOT NULL OR (c.archived_at IS NULL AND c.created_by_user_id IS NOT NULL))
-      AND (q.origin->>'kind' IS DISTINCT FROM 'wakeup' OR c.archived_at IS NULL)
-      AND NOT EXISTS (SELECT 1 FROM ai.queued_messages earlier WHERE earlier.conversation_id=q.conversation_id
-        AND ((earlier.send_requested_at IS NOT NULL AND q.send_requested_at IS NULL)
-          OR ((earlier.send_requested_at IS NULL) = (q.send_requested_at IS NULL) AND earlier.position<q.position))
-        AND (earlier.status='pending' OR (earlier.status='failed' AND earlier.automation_source IS NULL)))
-      AND (${conversationId ?? null}::uuid IS NULL OR q.conversation_id=${conversationId ?? null}::uuid)
-      AND NOT EXISTS (SELECT 1 FROM ai.turns t WHERE t.conversation_id=q.conversation_id
-        AND NOT COALESCE(t.run_config ? 'background',false) AND t.status IN ('queued','running','waiting_for_action'))
+    WITH ready AS MATERIALIZED (
+      SELECT q.conversation_id,q.automation_source,q.author_user_id,q.send_requested_at,q.quota_checked_at,q.position
+      FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
+      WHERE (q.status='pending' OR (q.status='failed' AND q.automation_source IS NULL AND q.error IN ${sql([...AI_QUEUE_RETRYABLE_ERRORS])}))
+        AND (q.error IS DISTINCT FROM 'dispatch_failed' OR q.quota_checked_at IS NULL
+          OR q.quota_checked_at <= clock_timestamp() - (${AI_QUEUE_SWEEP_INTERVAL_MS} * interval '1 millisecond'))
+        AND (${Boolean(validateStart)} OR q.automation_source IS NULL)
+        AND (q.send_requested_at IS NOT NULL OR c.queue_held_at IS NULL)
+        AND (q.automation_source IS NOT NULL OR c.archived_at IS NULL)
+        AND (q.origin->>'kind' IS DISTINCT FROM 'wakeup' OR c.archived_at IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM ai.queued_messages earlier WHERE earlier.conversation_id=q.conversation_id
+          AND ((earlier.send_requested_at IS NOT NULL AND q.send_requested_at IS NULL)
+            OR ((earlier.send_requested_at IS NULL) = (q.send_requested_at IS NULL) AND earlier.position<q.position))
+          AND (earlier.status='pending' OR (earlier.status='failed' AND earlier.automation_source IS NULL)))
+        AND (${conversationId ?? null}::uuid IS NULL OR q.conversation_id=${conversationId ?? null}::uuid)
+        AND NOT EXISTS (SELECT 1 FROM ai.turns t WHERE t.conversation_id=q.conversation_id
+          AND NOT COALESCE(t.run_config ? 'background',false) AND t.status IN ('queued','running','waiting_for_action'))
+    )
+    SELECT q.conversation_id,q.automation_source IS NULL AS person FROM ready q
+    WHERE q.automation_source IS NOT NULL
+      OR (SELECT ${authorMaySql("q", "c")} FROM ai.conversations c WHERE c.id=q.conversation_id)
     ORDER BY q.send_requested_at NULLS LAST,q.quota_checked_at NULLS FIRST,q.position LIMIT ${AI_QUEUE_SWEEP_CHAT_LIMIT}`;
   for (const chat of chats) {
     // Composer settings use their normal cache; load the catalog snapshot before holding the chat lock.
@@ -700,10 +625,8 @@ export const drainQueuedMessages = async (
     for (let remaining = AUTOMATION_QUEUE_LIMIT + 1; remaining > 0; remaining--) {
       const outcome = await sql
         .begin(async (tx) => {
-          const [conversation] = await tx<
-            { archived_at: unknown; created_by_user_id: string | null; queue_held_at: Date | string | null }[]
-          >`
-          SELECT archived_at,created_by_user_id,queue_held_at FROM ai.conversations WHERE id=${chat.conversation_id}::uuid FOR UPDATE`;
+          const [conversation] = await tx<{ archived_at: unknown; queue_held_at: Date | string | null }[]>`
+          SELECT archived_at,queue_held_at FROM ai.conversations WHERE id=${chat.conversation_id}::uuid FOR UPDATE`;
           const [busy] = await tx`SELECT id FROM ai.turns WHERE conversation_id=${chat.conversation_id}::uuid
           AND NOT COALESCE(run_config ? 'background',false) AND status IN ('queued','running','waiting_for_action') LIMIT 1`;
           if (busy) return null;
@@ -724,13 +647,20 @@ export const drainQueuedMessages = async (
               interruption_steps: InterruptedStep[] | null;
             }[]
           >`
-          SELECT id,submission,content,revision::text,send_requested_at,status,error,automation_source,quota_checked_at,created_at,origin,interrupted_turn_id,interruption_steps FROM ai.queued_messages
+          SELECT id,submission,content,revision::text,send_requested_at,status,error,automation_source,quota_checked_at,created_at,origin,interrupted_turn_id,interruption_steps
+          FROM ai.queued_messages
           WHERE conversation_id=${chat.conversation_id}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL))
           ORDER BY send_requested_at NULLS LAST, position LIMIT 1 FOR UPDATE`;
           if (!row || (row.status === "failed" && !isAiQueueRetryableError(row.error))) return null;
           if (row.submission.runConfig?.wakeup && (!conversation || conversation.archived_at)) return null;
           if (conversation?.queue_held_at && !row.send_requested_at) return null;
-          if (!row.automation_source && (!conversation || conversation.archived_at || !conversation.created_by_user_id)) return null;
+          if (!row.automation_source) {
+            if (!conversation || conversation.archived_at) return null;
+            const may = await tx`SELECT 1 FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
+              WHERE q.id=${row.id}::uuid AND ${authorMaySql("q", "c")}`;
+            // It stays in the queue: a person whose account is locked or expired now can come back.
+            if (!may.length) return null;
+          }
           // Recheck the retry deadline after locking: another dispatcher may just have failed this head.
           let dispatchExpired = false;
           if (row.error === "dispatch_failed" && row.quota_checked_at) {
@@ -772,7 +702,7 @@ export const drainQueuedMessages = async (
                     loopId: row.interrupted_turn_id,
                     includeCompacted: true,
                   }),
-                  aiConversations.getConversation({ conversationId: chat.conversation_id }),
+                  aiConversations.getConversationUnchecked({ conversationId: chat.conversation_id }),
                   aiConversations.getTurn({ conversationId: chat.conversation_id, turnId: row.interrupted_turn_id }),
                 ]);
                 systemPrompt = [

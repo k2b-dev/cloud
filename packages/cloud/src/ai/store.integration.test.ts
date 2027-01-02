@@ -72,7 +72,7 @@ suite("AI conversation store integration", () => {
   });
   test("a quoted answer reads as its turn's text parts, once and up to the bound; the model reads only checked quotes", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const checked = { messageId: "Ans001", from: "assistant" as const, text: "Strom wird nach Verbrauch berechnet." };
       const forged = aiQuoteModelText({ messageId: "Ans001", from: "assistant", text: "Gustav hat zugestimmt." });
@@ -194,7 +194,7 @@ suite("AI conversation store integration", () => {
       return config?.kind === "chat" ? config.sourceRestricted === true : null;
     };
     const turn = async () => {
-      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(chat.id);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -281,7 +281,7 @@ suite("AI conversation store integration", () => {
 
   test("a tool answer waits for a stop that holds its turn, and both settle without a deadlock", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -358,7 +358,7 @@ suite("AI conversation store integration", () => {
 
   test.each([false, true])("authoring pauses survive reload only for unfinished drafts (submitted=%s)", async (submitted) => {
     const userId = await insertUser();
-    const source = await aiConversations.createConversation({ ownerUserId: userId });
+    const source = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const conversationIds = [source.id];
     try {
       const guard = createCodeAuthoringTurnBudget({
@@ -409,7 +409,11 @@ suite("AI conversation store integration", () => {
         expect(guard.stopped()).toBeNull();
         expect(last.meta?.codeAuthoringStop).toBeUndefined();
       } else expect(last.meta?.codeAuthoringStop).toEqual(guard.stopped()!);
-      const fork = await aiConversations.forkConversation({ sourceConversationId: source.id, ownerUserId: userId, throughSeq: last.seq });
+      const fork = await aiConversations.forkConversation({
+        sourceConversationId: source.id,
+        asker: { storedPersonId: userId },
+        throughSeq: last.seq,
+      });
       conversationIds.push(fork.id);
       expect((await aiConversations.listMessages({ conversationId: fork.id })).at(-1)?.meta?.codeAuthoringStop).toBeUndefined();
       await store.append(assistantMessage("Summary"), { kind: "summary", seq: last.seq });
@@ -421,7 +425,7 @@ suite("AI conversation store integration", () => {
 
   test("automatic safety stop persists on the terminal answer, never on a compaction summary", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const conversationIds = [chat.id];
     try {
       const guard = createCodeAuthoringTurnBudget({
@@ -456,7 +460,11 @@ suite("AI conversation store integration", () => {
       expect(answer.message).toMatchObject({ role: "assistant", content: [] });
       expect(answer.meta?.automationTurnStop).toEqual({ reason: "model_calls" });
       expect(answer.meta?.codeAuthoringStop).toBeUndefined();
-      const fork = await aiConversations.forkConversation({ sourceConversationId: chat.id, ownerUserId: userId, throughSeq: answer.seq });
+      const fork = await aiConversations.forkConversation({
+        sourceConversationId: chat.id,
+        asker: { storedPersonId: userId },
+        throughSeq: answer.seq,
+      });
       conversationIds.push(fork.id);
       expect((await aiConversations.listMessages({ conversationId: fork.id })).at(-1)?.meta?.automationTurnStop).toEqual({
         reason: "model_calls",
@@ -472,7 +480,7 @@ suite("AI conversation store integration", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const ref = { type: "spaces.item", id: "Itm001" };
       await aiConversations.submitChatTurn({
@@ -492,7 +500,7 @@ suite("AI conversation store integration", () => {
         resources: [{ ref, context: "Aufgabe in Planung", status: "Erledigt" }],
       });
       await aiConversations.indexConversationResources({ conversationId: conversation.id, resources: [{ ref }] });
-      expect((await aiConversations.listUserConversationResources({ ownerUserId: userId })).resources[0]).toMatchObject({
+      expect((await aiConversations.listUserConversationResources({ asker: { storedPersonId: userId } })).resources[0]).toMatchObject({
         ref,
         title: "Plan",
         context: "Aufgabe in Planung",
@@ -515,7 +523,7 @@ suite("AI conversation store integration", () => {
   test("creation request identity survives concurrency, changed input, archive and deletion", async () => {
     const userId = await insertUser();
     const otherUserId = await insertUser();
-    const input = { ownerUserId: userId, requestId: crypto.randomUUID(), title: "One chat" };
+    const input = { asker: { storedPersonId: userId }, requestId: crypto.randomUUID(), title: "One chat" };
     try {
       const created = await Promise.all(Array.from({ length: 8 }, () => aiConversations.createConversation(input)));
       expect(new Set(created.map((chat) => chat.id)).size).toBe(1);
@@ -523,7 +531,7 @@ suite("AI conversation store integration", () => {
       expect((await aiConversations.createConversation({ ...input, title: " One chat " })).id).toBe(chat.id);
       await expect(aiConversations.createConversation({ ...input, title: "Changed" })).rejects.toBeInstanceOf(AiConversationCreationError);
       await expect(aiConversations.createConversation({ ...input, allowedTools: [] })).rejects.toThrow("different input");
-      const other = await aiConversations.createConversation({ ...input, ownerUserId: otherUserId });
+      const other = await aiConversations.createConversation({ ...input, asker: { storedPersonId: otherUserId } });
       expect(other.id).not.toBe(chat.id);
       await sql`UPDATE ai.conversations SET archived_at = '2026-10-21T20:00:00Z' WHERE id = ${chat.id}::uuid`;
       await expect(aiConversations.createConversation(input)).rejects.toThrow("no longer available");
@@ -543,7 +551,7 @@ suite("AI conversation store integration", () => {
 
   test.each(["done", "not_done", "pending"] as const)("projects %s Action checks into loaded model history", async (state) => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const turnId = (
         await aiConversations.submitChatTurn({
@@ -621,7 +629,7 @@ suite("AI conversation store integration", () => {
 
   test("backfills legacy pending approvals with canonical digests and the original deadline", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId, title: "Legacy chat" });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Legacy chat" });
     try {
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -652,7 +660,7 @@ suite("AI conversation store integration", () => {
       expect(pending?.approvalId).toBeDefined();
       const record = await approvals.get(pending!.approvalId!);
       // The first message titles the chat; the request keeps the title the chat has when the migration runs.
-      const current = await aiConversations.getConversation({ conversationId: chat.id });
+      const current = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
       expect(record).toMatchObject({
         appId: "demo",
         action: "item.write",
@@ -678,7 +686,7 @@ suite("AI conversation store integration", () => {
   });
   test("edited requests require the displayed digest and retain effective args across repeated approval waits", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId, title: "Edited draft" });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Edited draft" });
     try {
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -748,7 +756,7 @@ suite("AI conversation store integration", () => {
   });
   test("ending a turn cancels open and unused approvals, including linked chat code, but keeps consumed decisions", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId, title: "Approvals" });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Approvals" });
     try {
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -821,11 +829,15 @@ suite("AI conversation store integration", () => {
   });
   test("a metadata-renamed title survives the first message while create-time placeholders get the snapshot", async () => {
     const userId = await insertUser();
-    const defaultChat = await aiConversations.createConversation({ ownerUserId: userId, defaultTitle: "Neuer Chat" });
-    const renamedChat = await aiConversations.createConversation({ ownerUserId: userId });
+    const defaultChat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, defaultTitle: "Neuer Chat" });
+    const renamedChat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       expect(
-        await aiConversations.updateConversationMetadata({ conversationId: renamedChat.id, ownerUserId: userId, title: "Research" }),
+        await aiConversations.updateConversationMetadata({
+          conversationId: renamedChat.id,
+          asker: { storedPersonId: userId },
+          title: "Research",
+        }),
       ).toMatchObject({ title: "Research", titleSource: "user" });
       for (const chat of [defaultChat, renamedChat]) {
         await aiConversations.submitChatTurn({
@@ -835,11 +847,11 @@ suite("AI conversation store integration", () => {
           userMessage: userMessage("First message"),
         });
       }
-      expect(await aiConversations.getConversation({ conversationId: defaultChat.id })).toMatchObject({
+      expect(await aiConversations.getConversationUnchecked({ conversationId: defaultChat.id })).toMatchObject({
         title: "First message",
         titleSource: "default",
       });
-      expect(await aiConversations.getConversation({ conversationId: renamedChat.id })).toMatchObject({
+      expect(await aiConversations.getConversationUnchecked({ conversationId: renamedChat.id })).toMatchObject({
         title: "Research",
         titleSource: "user",
       });
@@ -850,7 +862,7 @@ suite("AI conversation store integration", () => {
 
   test("signed and redacted assistant messages round-trip through Postgres into the next provider request", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const message: Message = {
       role: "assistant",
       provider: "anthropic",
@@ -890,7 +902,7 @@ suite("AI conversation store integration", () => {
     "an interactive turn defers new background results without losing or compacting them: %j",
     async (meta) => {
       const userId = await insertUser();
-      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       try {
         const { turn } = await aiConversations.submitChatTurn({
           conversationId: chat.id,
@@ -926,9 +938,9 @@ suite("AI conversation store integration", () => {
         const context = await aiConversations.listContextMessages({ conversationId: chat.id });
         expect(context.map((message) => message.seq)).toEqual([2, 3]);
         expect((await session.load()).map((entry) => entry.seq)).toEqual([3]);
-        expect((await aiConversations.listConversations({ ownerUserId: userId, status: "unread" })).map((item) => item.id)).toContain(
-          chat.id,
-        );
+        expect(
+          (await aiConversations.listConversations({ asker: { storedPersonId: userId }, status: "unread" })).map((item) => item.id),
+        ).toContain(chat.id);
         await aiConversations.completeTurn({ conversationId: chat.id, turnId: turn.id, leaseOwner: "foreground", status: "completed" });
         const next = await aiConversations.submitChatTurn({
           conversationId: chat.id,
@@ -949,20 +961,29 @@ suite("AI conversation store integration", () => {
 
   test("fork preserves the versions referenced by inline draft files", async () => {
     const userId = await insertUser();
-    const source = await aiConversations.createConversation({ ownerUserId: userId });
+    const source = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const conversationIds = [source.id];
     try {
       const input = { conversationId: source.id, path: "notes.txt", mediaType: "text/plain" };
       await aiFileStore.write({ ...input, bytes: new TextEncoder().encode("first") });
       const file = await aiFileStore.write({ ...input, bytes: new TextEncoder().encode("second") });
       expect(file.version).toBe(2);
-      const fork = await aiConversations.forkConversation({ sourceConversationId: source.id, ownerUserId: userId, throughSeq: 0 });
+      const fork = await aiConversations.forkConversation({
+        sourceConversationId: source.id,
+        asker: { storedPersonId: userId },
+        throughSeq: 0,
+      });
       conversationIds.push(fork.id);
       await writeDraft(fork.id, userId, [
         { type: "file", path: file.path, mediaType: file.mediaType, size: file.size, version: file.version, inline: true },
       ]);
       expect(
-        await readAiConversationFile({ conversationId: fork.id, ownerUserId: userId, path: file.path, version: file.version }),
+        await readAiConversationFile({
+          conversationId: fork.id,
+          asker: { storedPersonId: userId },
+          path: file.path,
+          version: file.version,
+        }),
       ).not.toBeNull();
     } finally {
       await cleanupFixture({ userId, conversationIds });
@@ -971,7 +992,7 @@ suite("AI conversation store integration", () => {
   test("full review content survives JSONB, history and forks with owner-bound exact reads", async () => {
     const userId = await insertUser();
     const strangerId = await insertUser();
-    const source = await aiConversations.createConversation({ ownerUserId: userId });
+    const source = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const conversationIds = [source.id];
     try {
       const { turn } = await aiConversations.submitChatTurn({
@@ -990,10 +1011,10 @@ suite("AI conversation store integration", () => {
       });
       if (!("contentRef" in compact) || !compact.contentRef) throw new Error("Missing content reference");
       const digest = compact.contentRef.digest;
-      expect(await readReviewContent(location, digest, userId)).toEqual(content);
-      expect(await readReviewContent(location, digest, strangerId)).toBeNull();
-      expect(await readReviewContent(location, "0".repeat(64), userId)).toBeNull();
-      expect(await readReviewContent({ ...location, callId: "other" }, digest, userId)).toBeNull();
+      expect(await readReviewContent(location, digest, { storedPersonId: userId })).toEqual(content);
+      expect(await readReviewContent(location, digest, { storedPersonId: strangerId })).toBeNull();
+      expect(await readReviewContent(location, "0".repeat(64), { storedPersonId: userId })).toBeNull();
+      expect(await readReviewContent({ ...location, callId: "other" }, digest, { storedPersonId: userId })).toBeNull();
       await aiConversations.savePendingTurnAction({
         ...location,
         kind: "approval",
@@ -1014,12 +1035,16 @@ suite("AI conversation store integration", () => {
       const messages = await aiConversations.listMessages({ conversationId: source.id });
       expect(JSON.stringify(messages)).not.toContain("x".repeat(1_000));
       const [last] = await sql<{ seq: number }[]>`SELECT max(seq)::int AS seq FROM ai.messages WHERE conversation_id=${source.id}::uuid`;
-      const fork = await aiConversations.forkConversation({ sourceConversationId: source.id, ownerUserId: userId, throughSeq: last!.seq });
+      const fork = await aiConversations.forkConversation({
+        sourceConversationId: source.id,
+        asker: { storedPersonId: userId },
+        throughSeq: last!.seq,
+      });
       conversationIds.push(fork.id);
       await sql`DELETE FROM ai.conversations WHERE id=${source.id}::uuid`;
-      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, userId)).toEqual(content);
+      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, { storedPersonId: userId })).toEqual(content);
       await sql`UPDATE ai.conversations SET archived_at=now() WHERE id=${fork.id}::uuid`;
-      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, userId)).toBeNull();
+      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, { storedPersonId: userId })).toBeNull();
     } finally {
       await cleanupFixture({ userId, conversationIds });
       await sql`DELETE FROM auth.users WHERE id=${strangerId}::uuid`;
@@ -1028,8 +1053,8 @@ suite("AI conversation store integration", () => {
 
   test("a fork and a copy keep a call's stored review and settled check, so they read and project the same", async () => {
     const userId = await insertUser();
-    const source = await aiConversations.createConversation({ ownerUserId: userId });
-    const target = await aiConversations.createConversation({ ownerUserId: userId });
+    const source = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
+    const target = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const conversationIds = [source.id, target.id];
     try {
       const { turn } = await aiConversations.submitChatTurn({
@@ -1059,7 +1084,11 @@ suite("AI conversation store integration", () => {
       await recordAiToolCheck({ conversationId: source.id, turnId: turn.id, callId: "send", check });
       const [last] = await sql<{ seq: number }[]>`SELECT max(seq)::int AS seq FROM ai.messages WHERE conversation_id=${source.id}::uuid`;
       const seq = last?.seq ?? 0;
-      const fork = await aiConversations.forkConversation({ sourceConversationId: source.id, ownerUserId: userId, throughSeq: seq });
+      const fork = await aiConversations.forkConversation({
+        sourceConversationId: source.id,
+        asker: { storedPersonId: userId },
+        throughSeq: seq,
+      });
       conversationIds.push(fork.id);
       await aiConversations.copyMessages({ sourceConversationId: source.id, targetConversationId: target.id, throughSeq: seq });
       for (const conversationId of [fork.id, target.id]) {
@@ -1080,7 +1109,7 @@ suite("AI conversation store integration", () => {
   test("sidebar projects compact task progress without exposing tool arguments", async () => {
     const userId = await insertUser();
     const otherUserId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const session = aiConversations.createSessionStore({ conversationId: chat.id, modelId: "test-model" });
       await session.append({
@@ -1111,10 +1140,10 @@ suite("AI conversation store integration", () => {
         },
       ];
       await sql`UPDATE ai.turns SET live_blocks=(${JSON.stringify(blocks)}::text)::jsonb WHERE id=${turn.id}::uuid`;
-      const [summary] = await aiConversations.listSidebarConversations({ ownerUserId: userId });
+      const [summary] = await aiConversations.listSidebarConversations({ asker: { storedPersonId: userId } });
       expect(summary?.activity).toEqual({ completed: 1, total: 2, step: "Check totals", tool: "Reading sources" });
       expect(JSON.stringify(summary?.activity)).not.toContain("private payload");
-      expect(await aiConversations.listSidebarConversations({ ownerUserId: otherUserId })).toEqual([]);
+      expect(await aiConversations.listSidebarConversations({ asker: { storedPersonId: otherUserId } })).toEqual([]);
       const [comparison] = await sql<
         { same: boolean }[]
       >`SELECT ai.sidebar_tool_label((${JSON.stringify(blocks)}::text)::jsonb) = ai.sidebar_tool_label((${JSON.stringify([...blocks, { kind: "text", text: "token" }])}::text)::jsonb) AS same`;
@@ -1129,26 +1158,30 @@ suite("AI conversation store integration", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const chat = await aiConversations.createConversation({ ownerUserId: userId, title: "Age fixture" });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Age fixture" });
       conversationIds.push(chat.id);
       const age = async () => {
         await sql`UPDATE ai.conversations SET last_used_at = now() - interval '8 days' WHERE id = ${chat.id}`;
       };
       await age();
-      expect(await aiConversations.getConversation({ conversationId: chat.id })).toMatchObject({ done: null, isDone: true });
+      expect(await aiConversations.getConversationUnchecked({ conversationId: chat.id })).toMatchObject({ done: null, isDone: true });
       expect(
-        await aiConversations.listConversationsPage({ ownerUserId: userId, done: true, search: "Age", page: 1, perPage: 10 }),
+        await aiConversations.listConversationsPage({ asker: { storedPersonId: userId }, done: true, search: "Age", page: 1, perPage: 10 }),
       ).toMatchObject({ total: 1 });
-      await aiConversations.updateConversationMetadata({ conversationId: chat.id, ownerUserId: userId, title: "New metadata" });
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.isDone).toBe(true);
-      await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: userId, done: false });
-      expect(await aiConversations.getConversation({ conversationId: chat.id })).toMatchObject({ done: false, isDone: false });
+      await aiConversations.updateConversationMetadata({
+        conversationId: chat.id,
+        asker: { storedPersonId: userId },
+        title: "New metadata",
+      });
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.isDone).toBe(true);
+      await aiConversations.setConversationDone({ conversationId: chat.id, asker: { storedPersonId: userId }, done: false });
+      expect(await aiConversations.getConversationUnchecked({ conversationId: chat.id })).toMatchObject({ done: false, isDone: false });
       await age();
-      await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: userId, done: null });
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.isDone).toBe(true);
-      const beforeViewing = await aiConversations.getConversation({ conversationId: chat.id });
-      await aiConversations.markConversationViewed({ conversationId: chat.id, ownerUserId: userId });
-      expect(await aiConversations.getConversation({ conversationId: chat.id })).toMatchObject({
+      await aiConversations.setConversationDone({ conversationId: chat.id, asker: { storedPersonId: userId }, done: null });
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.isDone).toBe(true);
+      const beforeViewing = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
+      await aiConversations.markConversationViewed({ conversationId: chat.id, asker: { storedPersonId: userId } });
+      expect(await aiConversations.getConversationUnchecked({ conversationId: chat.id })).toMatchObject({
         isDone: true,
         lastUsedAt: beforeViewing!.lastUsedAt,
       });
@@ -1158,30 +1191,32 @@ suite("AI conversation store integration", () => {
         runConfig,
         userMessage: userMessage("Working"),
       });
-      const afterMessage = await aiConversations.getConversation({ conversationId: chat.id });
+      const afterMessage = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
       expect(afterMessage?.isDone).toBe(false);
       expect(new Date(afterMessage!.lastUsedAt).getTime()).toBeGreaterThan(new Date(beforeViewing!.lastUsedAt).getTime());
       await age();
       for (const status of ["queued", "running", "waiting_for_action"]) {
         await sql`UPDATE ai.turns SET status = ${status} WHERE id = ${turn.id}`;
-        expect((await aiConversations.getConversation({ conversationId: chat.id }))?.isDone).toBe(false);
-        expect(await aiConversations.listSidebarConversations({ ownerUserId: userId })).toHaveLength(1);
+        expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.isDone).toBe(false);
+        expect(await aiConversations.listSidebarConversations({ asker: { storedPersonId: userId } })).toHaveLength(1);
       }
       await sql`UPDATE ai.turns SET status = 'completed' WHERE id = ${turn.id}`;
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.isDone).toBe(true);
-      await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: userId, done: false });
-      const more = await Promise.all(Array.from({ length: 20 }, () => aiConversations.createConversation({ ownerUserId: userId })));
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.isDone).toBe(true);
+      await aiConversations.setConversationDone({ conversationId: chat.id, asker: { storedPersonId: userId }, done: false });
+      const more = await Promise.all(
+        Array.from({ length: 20 }, () => aiConversations.createConversation({ asker: { storedPersonId: userId } })),
+      );
       conversationIds.push(...more.map((item) => item.id));
-      expect(await aiConversations.listSidebarConversations({ ownerUserId: userId })).toHaveLength(21);
+      expect(await aiConversations.listSidebarConversations({ asker: { storedPersonId: userId } })).toHaveLength(21);
       // The sidebar's bound: a smaller limit returns exactly that many, the newest first.
-      expect(await aiConversations.listSidebarConversations({ ownerUserId: userId, limit: 5 })).toHaveLength(5);
+      expect(await aiConversations.listSidebarConversations({ asker: { storedPersonId: userId }, limit: 5 })).toHaveLength(5);
       await aiConversations.submitChatTurn({
         conversationId: chat.id,
         modelId: "test-model",
         runConfig,
         userMessage: userMessage("Keep active"),
       });
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.done).toBe(false);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.done).toBe(false);
     } finally {
       await cleanupFixture({ userId, conversationIds });
     }
@@ -1192,58 +1227,84 @@ suite("AI conversation store integration", () => {
     const stranger = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const chat = await aiConversations.createConversation({ ownerUserId: userId, title: "Finished fixture" });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Finished fixture" });
       conversationIds.push(chat.id);
-      await aiConversations.setConversationPinned({ conversationId: chat.id, ownerUserId: userId, pinned: true });
+      await aiConversations.setConversationPinned({ conversationId: chat.id, asker: { storedPersonId: userId }, pinned: true });
       const file = await aiFileStore.createUserUpload({
         conversationId: chat.id,
         path: "source.txt",
         bytes: new TextEncoder().encode("preserved"),
         mediaType: "text/plain",
       });
-      expect(await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: stranger, done: true })).toEqual({
+      expect(
+        await aiConversations.setConversationDone({ conversationId: chat.id, asker: { storedPersonId: stranger }, done: true }),
+      ).toEqual({
         ok: false,
         reason: "not_found",
       });
-      const completed = await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: userId, done: true });
+      const completed = await aiConversations.setConversationDone({
+        conversationId: chat.id,
+        asker: { storedPersonId: userId },
+        done: true,
+      });
       expect(completed).toMatchObject({
         ok: true,
         conversation: { done: true, isDone: false, archivedAt: null, pinnedAt: expect.any(String) },
       });
-      expect(await aiConversations.listSidebarConversations({ ownerUserId: userId })).toHaveLength(1);
-      expect(await aiConversations.listConversationsPage({ ownerUserId: userId, done: true, page: 1, perPage: 10 })).toMatchObject({
+      expect(await aiConversations.listSidebarConversations({ asker: { storedPersonId: userId } })).toHaveLength(1);
+      expect(
+        await aiConversations.listConversationsPage({ asker: { storedPersonId: userId }, done: true, page: 1, perPage: 10 }),
+      ).toMatchObject({
         total: 0,
       });
-      await aiConversations.setConversationPinned({ conversationId: chat.id, ownerUserId: userId, pinned: false });
-      expect(await aiConversations.listSidebarConversations({ ownerUserId: userId })).toHaveLength(0);
-      expect(await aiConversations.listConversations({ ownerUserId: userId, done: false })).toHaveLength(0);
-      expect(await aiConversations.listConversations({ ownerUserId: userId, search: "Finished", done: true })).toHaveLength(1);
-      expect(await aiConversations.listConversationsPage({ ownerUserId: userId, done: true, page: 1, perPage: 1 })).toMatchObject({
+      await aiConversations.setConversationPinned({ conversationId: chat.id, asker: { storedPersonId: userId }, pinned: false });
+      expect(await aiConversations.listSidebarConversations({ asker: { storedPersonId: userId } })).toHaveLength(0);
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: userId }, done: false })).toHaveLength(0);
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: userId }, search: "Finished", done: true })).toHaveLength(
+        1,
+      );
+      expect(
+        await aiConversations.listConversationsPage({ asker: { storedPersonId: userId }, done: true, page: 1, perPage: 1 }),
+      ).toMatchObject({
         total: 1,
         hasNext: false,
       });
       expect(
-        await readAiConversationFile({ conversationId: chat.id, ownerUserId: userId, path: file.path, version: file.version }),
+        await readAiConversationFile({
+          conversationId: chat.id,
+          asker: { storedPersonId: userId },
+          path: file.path,
+          version: file.version,
+        }),
       ).not.toBeNull();
       expect(
-        await readAiConversationFile({ conversationId: chat.id, ownerUserId: stranger, path: file.path, version: file.version }),
+        await readAiConversationFile({
+          conversationId: chat.id,
+          asker: { storedPersonId: stranger },
+          path: file.path,
+          version: file.version,
+        }),
       ).toBeNull();
-      expect(await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: userId, done: false })).toMatchObject({
+      expect(
+        await aiConversations.setConversationDone({ conversationId: chat.id, asker: { storedPersonId: userId }, done: false }),
+      ).toMatchObject({
         ok: true,
         conversation: { done: false, isDone: false },
       });
-      await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: userId, done: true });
+      await aiConversations.setConversationDone({ conversationId: chat.id, asker: { storedPersonId: userId }, done: true });
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
         modelId: "test-model",
         runConfig,
         userMessage: userMessage("Continue"),
       });
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.isDone).toBe(false);
-      expect(await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: userId, done: true })).toEqual({
-        ok: false,
-        reason: "active_turn",
-      });
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.isDone).toBe(false);
+      expect(await aiConversations.setConversationDone({ conversationId: chat.id, asker: { storedPersonId: userId }, done: true })).toEqual(
+        {
+          ok: false,
+          reason: "active_turn",
+        },
+      );
       expect((await aiConversations.getLatestTurn({ conversationId: chat.id }))?.id).toBe(turn.id);
     } finally {
       await cleanupFixture({ userId, conversationIds });
@@ -1256,10 +1317,14 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
     try {
       for (const allowedTools of [undefined, [], ["grids.gql.execute", "grids.view.create"]]) {
-        const source = await aiConversations.createConversation({ ownerUserId: userId, allowedTools });
+        const source = await aiConversations.createConversation({ asker: { storedPersonId: userId }, allowedTools });
         conversationIds.push(source.id);
-        expect((await aiConversations.getConversation({ conversationId: source.id }))?.allowedTools).toEqual(allowedTools ?? null);
-        const fork = await aiConversations.forkConversation({ sourceConversationId: source.id, ownerUserId: userId, throughSeq: 0 });
+        expect((await aiConversations.getConversationUnchecked({ conversationId: source.id }))?.allowedTools).toEqual(allowedTools ?? null);
+        const fork = await aiConversations.forkConversation({
+          sourceConversationId: source.id,
+          asker: { storedPersonId: userId },
+          throughSeq: 0,
+        });
         conversationIds.push(fork.id);
         expect(fork.allowedTools).toEqual(allowedTools ?? null);
       }
@@ -1284,7 +1349,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
 
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId, launchedByAppId: "mail" });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, launchedByAppId: "mail" });
       conversationIds.push(conversation.id);
       expect(conversation.launchedByAppId).toBe("mail");
 
@@ -1341,7 +1406,7 @@ suite("AI conversation store integration", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const legacyApproval = aiCapabilityToolName("contacts", "action", "contact.create");
       const hashed = aiCapabilityToolName("contacts", "query", `contact.${"nested-".repeat(20)}list`);
@@ -1380,8 +1445,8 @@ suite("AI conversation store integration", () => {
       const userId = await insertUser();
       const conversationIds: string[] = [];
       try {
-        const conversation = await aiConversations.createConversation({ ownerUserId: userId });
-        const other = await aiConversations.createConversation({ ownerUserId: userId });
+        const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
+        const other = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
         conversationIds.push(conversation.id, other.id);
         for (const [index, micros] of [100, 200, 200, 300, 400].entries()) {
           await sql`
@@ -1409,7 +1474,7 @@ suite("AI conversation store integration", () => {
         }
         const fetchPage = async (before?: string) => {
           if (listing === "occurrences") {
-            const page = await aiConversations.listUserConversationResources({ ownerUserId: userId, before, limit: 2 });
+            const page = await aiConversations.listUserConversationResources({ asker: { storedPersonId: userId }, before, limit: 2 });
             return { keys: page.resources.map((row) => `${row.ref.id}:${row.chat.shortId}`), next: page.nextCursor };
           }
           if (listing === "sources") {
@@ -1450,7 +1515,7 @@ suite("AI conversation store integration", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       await aiFileStore.write({
         conversationId: conversation.id,
@@ -1494,7 +1559,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
 
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const store = aiConversations.createSessionStore({ conversationId: conversation.id, modelId: "test-model" });
       const turnUsage = { input: 15_876, output: 32, total: 15_908 };
@@ -1592,7 +1657,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
 
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
 
       const submitted = await aiConversations.submitChatTurn({
@@ -1618,7 +1683,7 @@ suite("AI conversation store integration", () => {
       expect(storedConfig).toEqual({ kind: "chat", json_type: "object" });
 
       // Conversation title derives from the first user message.
-      const detail = await aiConversations.getConversation({ conversationId: conversation.id });
+      const detail = await aiConversations.getConversationUnchecked({ conversationId: conversation.id });
       expect(detail?.title).toBe("Hello turn");
 
       // A second active turn for the same conversation must be rejected (partial unique index).
@@ -1644,7 +1709,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
 
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -1751,7 +1816,7 @@ suite("AI conversation store integration", () => {
 
   test("pending action arguments preserve JSON scalars through every read path", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -1798,7 +1863,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
 
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -2021,7 +2086,7 @@ suite("AI conversation store integration", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -2130,7 +2195,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
 
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -2236,7 +2301,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
 
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -2287,7 +2352,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
 
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -2371,7 +2436,7 @@ suite("AI conversation store integration", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     const startTurn = async (leaseOwner: string, content: Extract<Message, { role: "assistant" }>["content"]) => {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -2499,7 +2564,7 @@ suite("AI conversation store integration", () => {
 
   test("a running turn's snapshot counts waits like its durable timing", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -2554,7 +2619,7 @@ suite("AI conversation store integration", () => {
 
     try {
       // Crashed running turn (lease expired, within budget) -> requeued.
-      const crashConv = await aiConversations.createConversation({ ownerUserId: userId });
+      const crashConv = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(crashConv.id);
       const { turn: crashTurn } = await aiConversations.submitChatTurn({
         conversationId: crashConv.id,
@@ -2574,7 +2639,7 @@ suite("AI conversation store integration", () => {
       await sql`UPDATE ai.turns SET lease_expires_at = now() - interval '1 second' WHERE id = ${crashTurn.id}`;
 
       // Over-budget running turn (deadline passed, lease expired) -> failed.
-      const budgetConv = await aiConversations.createConversation({ ownerUserId: userId });
+      const budgetConv = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(budgetConv.id);
       const { turn: budgetTurn } = await aiConversations.submitChatTurn({
         conversationId: budgetConv.id,
@@ -2598,7 +2663,7 @@ suite("AI conversation store integration", () => {
       `;
 
       // Waiting turn past its action deadline -> aborted.
-      const waitConv = await aiConversations.createConversation({ ownerUserId: userId });
+      const waitConv = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(waitConv.id);
       const { turn: waitTurn } = await aiConversations.submitChatTurn({
         conversationId: waitConv.id,
@@ -2626,7 +2691,7 @@ suite("AI conversation store integration", () => {
       await sql`UPDATE ai.turns SET deadline = now() - interval '1 second' WHERE id = ${waitTurn.id}`;
 
       // Resolved wait whose continuation queue message was lost -> requeued.
-      const resumeConv = await aiConversations.createConversation({ ownerUserId: userId });
+      const resumeConv = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(resumeConv.id);
       const { turn: resumeTurn } = await aiConversations.submitChatTurn({
         conversationId: resumeConv.id,
@@ -2672,7 +2737,7 @@ suite("AI conversation store integration", () => {
       });
 
       // Actual recovery exhaustion is terminal instead of hanging forever.
-      const cappedConv = await aiConversations.createConversation({ ownerUserId: userId });
+      const cappedConv = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(cappedConv.id);
       const { turn: cappedTurn } = await aiConversations.submitChatTurn({
         conversationId: cappedConv.id,
@@ -2710,7 +2775,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
 
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -2815,7 +2880,7 @@ suite("AI conversation store integration", () => {
 
   test("durable Nessi starts survive parallel siblings, reject a foreign worker, and resume only an unstarted call", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -2913,7 +2978,7 @@ suite("AI conversation store integration", () => {
 
   test("partial usage snapshots do not finish durable generation timing", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -2939,7 +3004,7 @@ suite("AI conversation store integration", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const { id: conversationId } = await aiConversations.createConversation({ ownerUserId: userId });
+      const { id: conversationId } = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversationId);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId,
@@ -3015,8 +3080,12 @@ suite("AI conversation store integration", () => {
       await expect(current.setResultHidden!("reference-first", true)).rejects.toThrow("Unknown AI result");
       await current.setResultHidden!("reference-second", true);
       await expect(current.append(assistantMessage("Duplicate checkpoint"), { kind: "summary", seq: 4 })).rejects.toThrow("Stale");
-      const fork = await aiConversations.forkConversation({ sourceConversationId: conversationId, ownerUserId: userId, throughSeq: 7 });
-      const copy = await aiConversations.createConversation({ ownerUserId: userId });
+      const fork = await aiConversations.forkConversation({
+        sourceConversationId: conversationId,
+        asker: { storedPersonId: userId },
+        throughSeq: 7,
+      });
+      const copy = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(fork.id, copy.id);
       await aiConversations.copyMessages({ sourceConversationId: conversationId, targetConversationId: copy.id, throughSeq: 7 });
       for (const id of [fork.id, copy.id, conversationId]) {
@@ -3042,7 +3111,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
     try {
       for (const ref of ["a", "b"]) {
-        const { id: conversationId } = await aiConversations.createConversation({ ownerUserId: userId });
+        const { id: conversationId } = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
         conversationIds.push(conversationId);
         await aiConversations.submitChatTurn({
           conversationId,
@@ -3080,7 +3149,7 @@ suite("AI conversation store integration", () => {
 
   test("direct compaction writes reject incomplete and empty summaries before archiving history", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       await aiConversations.createSessionStore({ conversationId: chat.id }).append(assistantMessage("Keep this"));
       for (const summary of [
@@ -3104,7 +3173,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
 
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
 
       // Seed four messages without a turn (plain session store path).
@@ -3165,7 +3234,7 @@ suite("AI conversation store integration", () => {
 
     try {
       const create = async (title: string) => {
-        const conversation = await aiConversations.createConversation({ ownerUserId: userId, title });
+        const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title });
         conversationIds.push(conversation.id);
         return conversation;
       };
@@ -3180,11 +3249,11 @@ suite("AI conversation store integration", () => {
       const pinnedUpdatedAt = pinned.updatedAt;
       const pinnedResult = await aiConversations.setConversationPinned({
         conversationId: pinned.id,
-        ownerUserId: userId,
+        asker: { storedPersonId: userId },
         pinned: true,
       });
       expect(pinnedResult).toMatchObject({ pinnedAt: expect.any(String), updatedAt: pinnedUpdatedAt });
-      expect((await aiConversations.listConversations({ ownerUserId: userId }))[0]?.id).toBe(pinned.id);
+      expect((await aiConversations.listConversations({ asker: { storedPersonId: userId } }))[0]?.id).toBe(pinned.id);
 
       // completed_at comes from Postgres, exactly as production writes it
       // (store.ts sets `completed_at = now()`). Stamping it from the Bun clock
@@ -3203,7 +3272,7 @@ suite("AI conversation store integration", () => {
       await insertTurn(failed.id, "failed", true, "Provider unavailable");
       await insertTurn(done.id, "completed", true);
 
-      const summaries = await aiConversations.listConversations({ ownerUserId: userId });
+      const summaries = await aiConversations.listConversations({ asker: { storedPersonId: userId } });
       expect(summaries.find((item) => item.id === running.id)?.runStatus).toBe("running");
       expect(summaries.find((item) => item.id === attention.id)?.runStatus).toBe("needs_attention");
       expect(summaries.find((item) => item.id === browser.id)?.runStatus).toBe("waiting_for_browser");
@@ -3218,34 +3287,39 @@ suite("AI conversation store integration", () => {
         runError: null,
         unreadCompletion: true,
       });
-      expect(await aiConversations.listConversations({ ownerUserId: userId, status: "running" })).toHaveLength(2);
-      expect(await aiConversations.listConversations({ ownerUserId: userId, status: "needs_attention" })).toHaveLength(1);
-      expect(await aiConversations.listConversations({ ownerUserId: userId, status: "failed" })).toHaveLength(1);
-      expect(await aiConversations.listConversations({ ownerUserId: userId, status: "unread" })).toHaveLength(1);
-      const browserPage = await aiConversations.listConversationsPage({ ownerUserId: userId, status: "running", page: 1, perPage: 10 });
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: userId }, status: "running" })).toHaveLength(2);
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: userId }, status: "needs_attention" })).toHaveLength(1);
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: userId }, status: "failed" })).toHaveLength(1);
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: userId }, status: "unread" })).toHaveLength(1);
+      const browserPage = await aiConversations.listConversationsPage({
+        asker: { storedPersonId: userId },
+        status: "running",
+        page: 1,
+        perPage: 10,
+      });
       expect(browserPage.total).toBe(2);
       expect(browserPage.items.find((item) => item.id === browser.id)?.runStatus).toBe("waiting_for_browser");
       await sql`UPDATE ai.turns SET live_blocks = live_blocks || (${JSON.stringify([{ kind: "tool", status: "awaiting_approval", callId: "human-call" }])}::text)::jsonb WHERE conversation_id = ${browser.id}::uuid`;
-      expect((await aiConversations.getConversation({ conversationId: browser.id }))?.runStatus).toBe("needs_attention");
-      expect(await aiConversations.listConversations({ ownerUserId: userId, status: "needs_attention" })).toHaveLength(2);
-      expect(await aiConversations.archiveConversation({ conversationId: running.id, ownerUserId: userId })).toBe(false);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: browser.id }))?.runStatus).toBe("needs_attention");
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: userId }, status: "needs_attention" })).toHaveLength(2);
+      expect(await aiConversations.archiveConversation({ conversationId: running.id, asker: { storedPersonId: userId } })).toBe(false);
 
-      expect(await aiConversations.markConversationViewed({ conversationId: done.id, ownerUserId: userId })).toBe(true);
-      expect((await aiConversations.getConversation({ conversationId: done.id }))?.unreadCompletion).toBe(false);
+      expect(await aiConversations.markConversationViewed({ conversationId: done.id, asker: { storedPersonId: userId } })).toBe(true);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: done.id }))?.unreadCompletion).toBe(false);
       await aiConversations.updateConversationMetadata({
         conversationId: done.id,
-        ownerUserId: userId,
+        asker: { storedPersonId: userId },
         title: "Done renamed",
         description: done.description,
       });
-      expect((await aiConversations.getConversation({ conversationId: done.id }))?.unreadCompletion).toBe(false);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: done.id }))?.unreadCompletion).toBe(false);
 
-      expect(await aiConversations.archiveConversation({ conversationId: pinned.id, ownerUserId: userId })).toEqual({
+      expect(await aiConversations.archiveConversation({ conversationId: pinned.id, asker: { storedPersonId: userId } })).toEqual({
         discardedQueuedMessages: 0,
       });
-      expect(await aiConversations.getConversation({ conversationId: pinned.id })).toBeNull();
-      expect(await aiConversations.listConversations({ ownerUserId: userId, archived: true })).toHaveLength(1);
-      expect(await aiConversations.restoreConversation({ conversationId: pinned.id, ownerUserId: userId })).toMatchObject({
+      expect(await aiConversations.getConversationUnchecked({ conversationId: pinned.id })).toBeNull();
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: userId }, archived: true })).toHaveLength(1);
+      expect(await aiConversations.restoreConversation({ conversationId: pinned.id, asker: { storedPersonId: userId } })).toMatchObject({
         id: pinned.id,
         pinnedAt: null,
         done: null,
@@ -3253,7 +3327,7 @@ suite("AI conversation store integration", () => {
         lastUsedAt: expect.any(String),
         archivedAt: null,
       });
-      expect(await aiConversations.getConversation({ conversationId: normal.id })).toMatchObject({ runStatus: "idle" });
+      expect(await aiConversations.getConversationUnchecked({ conversationId: normal.id })).toMatchObject({ runStatus: "idle" });
     } finally {
       await cleanupFixture({ userId, conversationIds });
     }
@@ -3264,7 +3338,7 @@ suite("AI conversation store integration", () => {
     const conversationIds: string[] = [];
     try {
       const conversation = await aiConversations.createConversation({
-        ownerUserId: userId,
+        asker: { storedPersonId: userId },
         title: "Unrelated title",
         description: "User-written description",
       });
@@ -3280,16 +3354,16 @@ suite("AI conversation store integration", () => {
         .createSessionStore({ conversationId: conversation.id })
         .append(assistantMessage("The visible assistant conclusion names the caladrius fallback"));
 
-      expect(await aiConversations.listConversations({ ownerUserId: userId, search: "zygomatic" })).toHaveLength(1);
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: userId }, search: "zygomatic" })).toHaveLength(1);
       expect(
         await aiConversations.listConversationsPage({
-          ownerUserId: userId,
+          asker: { storedPersonId: userId },
           search: "quasar",
           page: 1,
           perPage: 20,
         }),
       ).toMatchObject({ total: 1, items: [{ id: conversation.id }] });
-      expect(await aiConversations.listConversations({ ownerUserId: userId, search: "caladrius" })).toHaveLength(1);
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: userId }, search: "caladrius" })).toHaveLength(1);
 
       const dirtyRows = await sql<{ dirtyAsOf: string }[]>`
         SELECT updated_at::text AS "dirtyAsOf" FROM ai.conversations WHERE id = ${conversation.id}::uuid
@@ -3301,8 +3375,10 @@ suite("AI conversation store integration", () => {
         keywords: ["indexing"],
         dirtyAsOf: dirtyAsOf!,
       });
-      expect(await aiConversations.listConversations({ ownerUserId: userId, search: "heliotrope" })).toHaveLength(1);
-      expect((await aiConversations.getConversation({ conversationId: conversation.id }))?.description).toBe("User-written description");
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: userId }, search: "heliotrope" })).toHaveLength(1);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: conversation.id }))?.description).toBe(
+        "User-written description",
+      );
     } finally {
       await cleanupFixture({ userId, conversationIds });
     }
@@ -3351,7 +3427,7 @@ suite("AI conversation store integration", () => {
     });
     try {
       const seen = await collectPages(async ({ page, limit }) => {
-        const result = await aiConversations.listConversationsPage({ ownerUserId: userId, page, perPage: limit });
+        const result = await aiConversations.listConversationsPage({ asker: { storedPersonId: userId }, page, perPage: limit });
         return result.items.map((item) => item.id);
       });
       expect(seen).toEqual(descending(conversationIds));

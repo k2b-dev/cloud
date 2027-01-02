@@ -48,7 +48,7 @@ databaseSuite()("live updates after Projects", () => {
     return { ...project, group, everyone };
   };
   const chatIn = async (projectId: string | null, ownerUserId = people.owner) => {
-    const chat = await aiConversations.createConversation({ ownerUserId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: ownerUserId } });
     if (projectId) await sql`UPDATE ai.conversations SET project_id=${projectId}::uuid WHERE id=${chat.id}::uuid`;
     return chat;
   };
@@ -263,8 +263,8 @@ databaseSuite()("live updates after Projects", () => {
         await aiConversations.completeTurn({ conversationId: chat.id, turnId, status: "completed" });
       },
     ],
-    ["the archive", (chat) => aiConversations.archiveConversation({ conversationId: chat.id, ownerUserId: people.owner })],
-    ["the way back", (chat) => aiConversations.restoreConversation({ conversationId: chat.id, ownerUserId: people.owner })],
+    ["the archive", (chat) => aiConversations.archiveConversation({ conversationId: chat.id, asker: { storedPersonId: people.owner } })],
+    ["the way back", (chat) => aiConversations.restoreConversation({ conversationId: chat.id, asker: { storedPersonId: people.owner } })],
     ["its end", (chat) => sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`],
   ];
   /** The updates about one chat, without what differs between any two chats. */

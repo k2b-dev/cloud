@@ -1,6 +1,9 @@
 import type { User } from "@k2b/cloud/contracts";
+import type { RequestAuthority } from "@k2b/cloud/server";
 import type { ArtifactIdentity } from "./identity";
-export function testIdentity(id: string): ArtifactIdentity & { user: User } {
+
+/** A person in their browser. */
+export function testIdentity(id: string): ArtifactIdentity & { user: User; authority: RequestAuthority } {
   const user: User = {
     id,
     uid: "test",
@@ -20,10 +23,11 @@ export function testIdentity(id: string): ArtifactIdentity & { user: User } {
     manages: [],
     managesGroupIds: [],
   };
-  return {
+  const request = {
     credentialKind: "session",
     actor: { kind: "user", user },
     accessSubject: { type: "user", userId: id },
-    user,
-  };
+  } as const;
+  const credentialProof = { kind: "session", userId: id, sid: "test", authEpoch: 0, expiresAt: "9999-12-31T00:00:00.000Z" } as const;
+  return { ...request, authority: { ...request, credentialProof, scopes: [] }, user };
 }

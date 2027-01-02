@@ -120,7 +120,7 @@ each message and never touches the text of the person.
 | `GET /api/ai/conversations/:id/submission/:draftRevision` and `aiConversations.getDraftSubmission` | `GET /api/ai/conversations/:id/sends/:key` with the key of the message |
 | `POST /api/ai/conversations/:id/turns` with `draftRevision` alone or with `queueId` | Always send a `key`. A program sends `content` instead of `draftRevision`, and `queue: true` instead of `queueId`. The answer in the queue is `{ queued: true, id }`; the server chooses `id`. |
 | `PUT /api/ai/conversations/:id/draft` from a program | Remove the call and send `content`. It answers `409` with the code `client_outdated`. |
-| `POST /api/ai/conversations/:id/dictations/:dictationId/apply` from a program | Read the text of the dictation and send it with `content` |
+| `POST /api/ai/conversations/:id/dictations/:dictationId/apply` from a program | Make the text with [`runAiTranscription()`](#a-recording-belongs-to-the-person-who-spoke) and send it with `content` |
 | `draft` in `POST /api/ai/conversations` from a program | Create the chat, then send its first message with `content` |
 | `AiSubmitConversationDraftInputSchema` from `@k2b/cloud/ai` | `AiSendMessageInputSchema` |
 | `aiConversations.saveDraft` | Nothing: a trusted service has no draft. The person's page uses the route. |
@@ -211,6 +211,56 @@ Core creates the table `ai.message_draft_files` when it starts. A row ends with 
 the person. If the Assistant has a database role of its own, this role needs
 [one more right](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
 Drafts that already name files keep them, and these files stay in the chat.
+
+## A recording belongs to the person who spoke
+
+**Breaking:** A recording in a chat, its sound, and its text belong to the chat and to the person
+who spoke. Before, the sound was a file of the chat. Then everybody who read the chat could listen
+to it, the agent found it, and a copy of the chat had it too.
+
+| Removed or changed | Use instead |
+| --- | --- |
+| `sourcePath` of a dictation, in the answers of `/api/ai/conversations/:id/dictations` | `GET /api/ai/conversations/:id/recordings` for the list, `GET /recordings/:recordingId/content` for one sound, and `DELETE /recordings/:recordingId` to delete it |
+| The sound of a new recording among the files of a chat | The same routes, or `readRecordings()` from `@k2b/cloud/ai/server` for a page |
+| `/api/ai/conversations/:id/dictations` from a program | Nothing: these routes answer `403`. The code is `draft_only_in_person`, unless an earlier check refuses a write with a code of its own. Make a text from audio with `runAiTranscription()` in your own service. |
+| `conversation-dictations` in `AI_INVALIDATION_DOMAINS` and `AiInvalidationDomainSchema` | `AiRecordingsChangedSchema` on the channel `draft` of `/api/ai/live`. The channel carries two kinds of data now. Check it with both schemas and look at `type`. |
+
+An open recording blocks only the input of the person who spoke. Somebody else in the same chat can
+record at the same time.
+
+A page that is open during the update goes on working. It does not hear about a recording on the
+live channel it knows, so Core holds back its answer to `GET /dictations` until the text is there,
+for a minute at most. If the page had already read before the update that a recording waits for its
+text, it does not ask again. It shows the text only after a reload, and the text is not lost. This
+page also does not show a new recording in the files of the chat until its reload.
+
+Core adds the column `keeps_sound` to `ai.dictations` when it starts. Nothing is converted:
+recordings from before the update stay files of the chat, and the person still finds them under
+**Voice recordings**. A recording that is open during the update can still be inserted.
+
+## Say who asks for a chat
+
+**Breaking:** Functions of `@k2b/cloud/ai` that take a chat ask the
+[rule for chats](/en/docs/ai/chat-runtime-and-streaming#who-may-use-a-chat) themselves. Your
+application says who asks, and no longer who owns the chat.
+
+| Removed or changed | Use instead |
+| --- | --- |
+| `ownerUserId` and `owner` in the input of `aiConversations`, `listAiOpenQuestions`, `statAiConversationFile`, `readAiConversationFile`, `writeAiConversationFile`, `createAiConversationArtifact`, and `createAiConversationView` | `asker` with the authority of the request, or `asker: { storedPersonId }` for work without a request |
+| `aiConversations.getConversation`, `getConversationByShortId`, and the functions that change one chat, without an owner | They need an `asker`. `getConversationUnchecked` returns a chat that your own work already holds. |
+| `countAiOpenQuestions(userId)` | `countAiOpenQuestions(asker)` |
+| `authorizeCodeExecution(conversationId, turnId, userId)` | `authorizeCodeExecution(conversationId, turnId, asker)` |
+| A comparison with `createdByUserId` to find out who may use a chat | `getConversation()` before you read, and `getConversationToUse()` before you write |
+| A query of your own with `created_by_user_id` | `chatsOfAskerSql(asker, { atLeast, alias })` |
+| `choice` or `form` in the input of `submitChatTurn` without a person | Pass `asker` too. Without it, the answer is refused. |
+| `AiConversationOwner` and `AiConversationOwnerInput` | `AiChatAsker` and `AiChatAskerInput` |
+
+Nobody can open more chats than before. Two things are different for a person:
+
+- While an account is locked or expired, a message of its person waits in the queue. It starts
+  when the account can be used again. Before, it started and its answer failed.
+- If somebody loses a chat in the moment in which they send, they get the answer for a chat that
+  does not exist. The message, the draft, and its files stay as they were.
 
 ## Tables for agents
 

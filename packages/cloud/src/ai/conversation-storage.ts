@@ -57,25 +57,25 @@ export const assertAiConversationStorage = async (
     throw new AiFileWriteError("STORAGE_FULL", `Conversation storage limit of ${Math.floor(max / (1024 * 1024))} MB exceeded.`);
 };
 
-/** What everybody who may read the chat sees of its storage: its files and its recordings. */
+/** What everybody who may read the chat sees of its storage. A recording belongs to one person, so it does not show here. */
 export const aiConversationFileBytes = async (db: SQL, conversationId: string, excludingPath: string | null = null): Promise<number> => {
   const [row] = await db<{ total: number | string }[]>`
-    SELECT (SELECT COALESCE(SUM(size), 0) FROM ai.files
-      WHERE conversation_id = ${conversationId} AND (${excludingPath}::text IS NULL OR path <> ${excludingPath}))
-      + (SELECT COALESCE(SUM(octet_length(source_bytes)), 0) FROM ai.dictations WHERE conversation_id = ${conversationId}) AS total
+    SELECT COALESCE(SUM(size), 0) AS total FROM ai.files
+    WHERE conversation_id = ${conversationId} AND (${excludingPath}::text IS NULL OR path <> ${excludingPath})
   `;
   return Number(row?.total ?? 0);
 };
 
 /**
- * What the storage limit of a chat counts: its files, its recordings, the files of drafts, and those that only a waiting
+ * What the storage limit of a chat counts: its files, the recordings of everybody, the files of drafts, and those that only a waiting
  * message has. Such a file counts once on its whole way from the draft into the chat. A waiting message also holds copies of
  * files in the chat; one of these counts by itself only once the file in the chat changed or is gone, and then once for all
  * messages. Every file mutation holds the conversation row lock before it asks.
  */
 export const aiConversationStoredBytes = async (db: SQL, conversationId: string, excludingPath: string | null = null): Promise<number> => {
   const [row] = await db<{ total: number | string }[]>`
-    SELECT (SELECT COALESCE(SUM(size), 0) FROM ai.message_draft_files WHERE conversation_id = ${conversationId})
+    SELECT (SELECT COALESCE(SUM(octet_length(source_bytes)), 0) FROM ai.dictations WHERE conversation_id = ${conversationId})
+      + (SELECT COALESCE(SUM(size), 0) FROM ai.message_draft_files WHERE conversation_id = ${conversationId})
       + (SELECT COALESCE(SUM(size), 0) FROM (
           SELECT DISTINCT waiting.path, waiting.version, waiting.size FROM ai.queued_message_files waiting
           JOIN ai.queued_messages message ON message.id = waiting.message_id

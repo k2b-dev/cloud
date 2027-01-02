@@ -4,6 +4,7 @@ import * as ai from "@k2b/cloud/ai";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { createChatCodeServiceRoutes } from "./api";
+import { answerForChats } from "./chats.test-fixture";
 import { hostFetch } from "./host-fetch";
 import { testIdentity } from "./test-identity";
 
@@ -45,21 +46,24 @@ const ref = { path: "/views/rows-12345678.view.json", view: "table", title: "Row
 const router = () =>
   new Hono<AuthContext>()
     .use("*", async (c, next) => {
+      c.set("credentialKind", "session");
       c.set("actor", identity.actor);
       c.set("accessSubject", identity.accessSubject);
       await next();
     })
     .route("/", createChatCodeServiceRoutes());
+/** The chat is there for its owner alone. */
+const chatOfOwner = (find: () => AiConversation | null = () => conversation) =>
+  answerForChats((person, chat) => (person === identity.user.id && chat === conversation.id ? find() : null));
 const request = (value: unknown = body) =>
   router().request("/runtime/views", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
 
-test("view route resolves the chat owner and returns only the stored reference", async () => {
-  const chat = spyOn(ai.aiConversations, "getConversation").mockResolvedValue(conversation);
+test("view route asks for the chat with the request and returns only the stored reference", async () => {
+  const chat = chatOfOwner();
   const save = spyOn(ai, "createAiConversationView").mockResolvedValue(ref);
   try {
     expect(await (await request()).json()).toEqual(ref);
-    expect(chat).toHaveBeenCalledWith({ conversationId: conversation.id, ownerUserId: identity.user.id });
-    expect(save).toHaveBeenCalledWith({ ...body, ownerUserId: identity.user.id });
+    expect(save).toHaveBeenCalledWith({ ...body, asker: expect.objectContaining({ accessSubject: identity.accessSubject }) });
   } finally {
     chat.mockRestore();
     save.mockRestore();
@@ -67,15 +71,16 @@ test("view route resolves the chat owner and returns only the stored reference",
 });
 
 test("view route rejects missing, archived and restricted chats", async () => {
-  const chat = spyOn(ai.aiConversations, "getConversation");
+  let found: AiConversation | null = null;
+  const chat = chatOfOwner(() => found);
   const save = spyOn(ai, "createAiConversationView").mockResolvedValue(ref);
   try {
     for (const value of [null, { ...conversation, archivedAt: "2026-01-01" }, { ...conversation, allowedTools: ["chart"] }]) {
-      chat.mockResolvedValue(value);
+      found = value;
       expect((await request()).status).toBe(403);
     }
     expect(save).not.toHaveBeenCalled();
-    chat.mockResolvedValue(conversation);
+    found = conversation;
     expect((await request()).status).toBe(200);
   } finally {
     chat.mockRestore();
@@ -84,7 +89,7 @@ test("view route rejects missing, archived and restricted chats", async () => {
 });
 
 test("view route maps contract, conflict and storage errors and rejects extra body keys", async () => {
-  const chat = spyOn(ai.aiConversations, "getConversation").mockResolvedValue(conversation);
+  const chat = chatOfOwner();
   const save = spyOn(ai, "createAiConversationView");
   try {
     save.mockRejectedValue(new ai.AiViewInvalidError(["rows[0].n: Expected a number or null."]));
@@ -134,7 +139,7 @@ test("managed runner host reaches the view route as the user's actor", async () 
     turn,
     config: { kind: "chat", input: "Run" },
   });
-  const chat = spyOn(ai.aiConversations, "getConversation").mockResolvedValue(conversation);
+  const chat = chatOfOwner();
   const save = spyOn(ai, "createAiConversationView").mockResolvedValue(ref);
   try {
     const response = await hostFetch(context, session, "/api/assistant/chat-code/runtime/views", {
@@ -144,7 +149,7 @@ test("managed runner host reaches the view route as the user's actor", async () 
     });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(ref);
-    expect(save).toHaveBeenCalledWith({ ...body, ownerUserId: identity.user.id });
+    expect(save).toHaveBeenCalledWith({ ...body, asker: expect.objectContaining({ accessSubject: identity.accessSubject }) });
   } finally {
     authorization.mockRestore();
     chat.mockRestore();
