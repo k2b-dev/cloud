@@ -1542,6 +1542,7 @@ describe("an account", () => {
     await withPage(new Server(usual()), {}, async (tab) => {
       const errors = pageErrors(tab);
       const reads = () => tab.evaluate(() => Reflect.get(window, "reads")() as number);
+      await row(tab, "Website form").first().waitFor();
       const before = await reads();
       expect(before).toBeGreaterThan(0);
       await tab.evaluate(() => Reflect.get(window, "setPageFailure")("The page could not follow"));
@@ -1555,8 +1556,8 @@ describe("an account", () => {
       await allClosed(tab);
       await row(tab, "Harbour scale").first().waitFor();
       expect(await reads()).toBeGreaterThan(before);
-      // The failure stays an error of the page.
-      expect(errors.splice(0)).toEqual(["Error: The page could not follow"]);
+      // The failure stays an error of the page. Each browser puts words of its own in front of it.
+      expect(errors.splice(0)).toEqual([expect.stringContaining("The page could not follow")]);
     });
   });
 
