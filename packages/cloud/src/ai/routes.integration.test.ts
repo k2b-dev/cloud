@@ -1402,7 +1402,8 @@ suiteFor(
           expect(JSON.stringify(state)).not.toContain('"draft"');
         });
         console.log("SQL BUDGET authenticated chat setup", setup.length);
-        expect(setup).toHaveLength(13);
+        // The first check of an open stream asks for the credential, the conversation and the plan, as every later one does.
+        expect(setup).toHaveLength(15);
       }
       for (let event = 1; event <= 3; event++) {
         const delivered = await meter.during(async () => {
@@ -1492,7 +1493,7 @@ suiteFor(
         const current = await meter.during(async () => expect(await read(AI_SEPARATE_DRAFT_HEADERS)).not.toContain('"draft"'));
         const former = await meter.during(async () => expect(await read({})).toContain('"draft"'));
         console.log("SQL BUDGET chat", name, "current page", current.length, "former page", former.length);
-        if (name === "setup") expect([current.length, former.length]).toEqual([13, 15]);
+        if (name === "setup") expect([current.length, former.length]).toEqual([15, 17]);
         expect(former.length - current.length).toBe(2);
       }
     } finally {
