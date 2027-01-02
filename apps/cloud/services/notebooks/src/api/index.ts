@@ -91,7 +91,7 @@ import { notePdfPhaseMs, renderNotePdf } from "../service/note-pdf";
 import type { Notebook } from "../service/notebooks";
 import type { Note, NotePlacement } from "../service/notes";
 import { loadEditableNoteRouteData } from "../service/route-state";
-import { resolveNotebookNoteIds } from "../service/tree-levels";
+import { countNotes, resolveNotebookNoteIds } from "../service/tree-levels";
 import { annotationResourceRoutes, annotationRoutes } from "./annotations";
 import { CalloutLookSchema, calloutRoutes } from "./callouts";
 import { notebookApiMessages } from "./messages";
@@ -422,6 +422,7 @@ const WorkspaceStateSchema = z.object({
   notebook: NotebookSchema,
   favoriteNoteIds: z.array(ResourceShortIdSchema),
   tags: z.array(TagSummarySchema),
+  noteCount: z.number().int().nonnegative().describe("Notes of the notebook, without those in the trash"),
   attachmentCount: z.number().int().nonnegative(),
   trashCount: z.number().int().nonnegative().nullable().describe("Notes in the trash; null for people who may only read"),
   pageTemplates: z.array(PageTemplateSchema),
@@ -1697,9 +1698,10 @@ const app = new Hono<AuthContext>()
       if (error) return error;
 
       const permissions = c.get("notebookPermissions");
-      const [favoriteRows, tags, attachmentCount, trashCount, pageTemplates, calloutLooks] = await Promise.all([
+      const [favoriteRows, tags, noteCount, attachmentCount, trashCount, pageTemplates, calloutLooks] = await Promise.all([
         notebooksService.note.favorites.listIds({ notebookId: notebook!.id, userId: userResult.data.id }),
         notebooksService.tag.listForNotebook({ notebookId: notebook!.id }),
+        countNotes(notebook!.id),
         notebooksService.attachment.count({ notebookId: notebook!.id }),
         hasPermission(permission, "write") ? notebooksService.note.trash.count({ notebookId: notebook!.id }) : null,
         notebooksService.pageTemplate.list({ notebookId: notebook!.id, permissions, locale: getLocale(c) }),
@@ -1713,6 +1715,7 @@ const app = new Hono<AuthContext>()
           notebook: toPublicNotebook(notebook!),
           favoriteNoteIds: favoriteRows.map((row) => row.noteId),
           tags,
+          noteCount,
           attachmentCount,
           trashCount,
           pageTemplates: pageTemplates.data,

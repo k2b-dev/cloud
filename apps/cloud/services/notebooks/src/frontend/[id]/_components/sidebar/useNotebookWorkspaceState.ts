@@ -14,6 +14,7 @@ type WorkspaceState = {
   notebook: Notebook;
   favoriteNoteIds: string[] | null;
   tags: TagSummary[];
+  noteCount: number;
   attachmentCount: number;
   trashCount?: number | null;
   pageTemplates: PageTemplateSummary[];
@@ -32,7 +33,7 @@ const loadWorkspaceState = async (source: string, abortSignal: AbortSignal): Pro
 };
 
 /**
- * The sidebar's live state: the notebook, favorites, tags and attachment count from one small snapshot, and the note
+ * The sidebar's live state: the notebook, favorites, tags and its counts from one small snapshot, and the note
  * tree and filtered list as bounded windows. A change anywhere in the notebook reads them again; none of it ever
  * loads every note.
  */
@@ -48,6 +49,7 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
           notebook: ctx.notebook,
           favoriteNoteIds: null,
           tags: ctx.tags,
+          noteCount: ctx.sidebarTree.total,
           attachmentCount: ctx.attachmentCount,
           trashCount: ctx.trashCount,
           pageTemplates: ctx.pageTemplates,
@@ -75,6 +77,7 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
     return { ids: new Set(ids ?? ctx.favoriteNoteIds), complete: ids != null };
   });
   const tags = createMemo(() => current()?.tags ?? ctx.tags);
+  const noteCount = createMemo(() => current()?.noteCount ?? ctx.sidebarTree.total);
   const attachmentCount = createMemo(() => current()?.attachmentCount ?? ctx.attachmentCount);
   const trashCount = createMemo(() => current()?.trashCount ?? 0);
   const pageTemplates = createMemo(() => current()?.pageTemplates ?? ctx.pageTemplates);
@@ -168,13 +171,14 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
     favoriteSnapshot,
     selectedNoteId,
     tags,
+    noteCount,
     attachmentCount,
     trashCount,
     pageTemplates,
     workspaceError: () => workspace.error() ?? refreshError() ?? tree.error() ?? list.error(),
     workspaceRefreshing: () => workspace.refreshing() || refreshing(),
     refreshWorkspace,
-    /** Reads only the snapshot again (notebook, favorites, tags, attachment count), not the tree or the list. */
+    /** Reads only the snapshot again (notebook, favorites, tags, counts), not the tree or the list. */
     refreshSnapshot: () => workspace.refresh(),
   };
 }

@@ -26,6 +26,7 @@ export default function NotebookSidebarBody(props: {
     list,
     titleOf,
     tags,
+    noteCount,
     attachmentCount,
     trashCount,
     pageTemplates,
@@ -91,7 +92,7 @@ export default function NotebookSidebarBody(props: {
             navigation={props.sidebar.onListingNavigate ? "enhanced" : "document"}
             onNavigate={props.sidebar.onListingNavigate}
             active={props.current === "notes"}
-            meta={tree.total() > 0 ? count(tree.total()) : undefined}
+            meta={noteCount() > 0 ? count(noteCount()) : undefined}
           >
             {t().allNotes}
           </AppWorkspace.SidebarItem>

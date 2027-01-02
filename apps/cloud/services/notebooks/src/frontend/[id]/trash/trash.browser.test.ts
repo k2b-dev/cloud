@@ -143,13 +143,14 @@ const open = async (view: View, options: { address?: string; sample?: string; ru
         },
       });
     if (api === "workspace-state") {
-      const { notebook, favoriteNoteIds, tags, pageTemplates } = notesContext(tree);
+      const { notebook, favoriteNoteIds, tags, pageTemplates, sidebarTree } = notesContext(tree);
       return route.fulfill({
         json: {
           notebook: { ...notebook, noteDeletePermission: options.rule ?? "write" },
           favoriteNoteIds,
           tags,
           pageTemplates,
+          noteCount: sidebarTree.total,
           attachmentCount: 12,
           trashCount: notes() + (tree === all ? 0 : 3),
         },
@@ -286,17 +287,22 @@ describe("the trash of a notebook", () => {
     const { context, tab, errors, calls } = await open(wide);
     try {
       await tab.getByRole("link", { name: "Papierkorb" }).waitFor();
+      const listed = tab.getByRole("link", { name: "Alle Notizen" });
+      const before = Number((await listed.innerText()).replace(/\D/g, ""));
+      const counts = (notes: number) => listed.filter({ hasText: new RegExp(`\\D${notes}$`) }).waitFor();
       await tab.locator('[data-k2b-nav-tree-id="N00002"]').hover();
       await tab.getByRole("button", { name: "Aktionen für Onboarding Lager" }).click();
       await tab.getByRole("menuitem", { name: "Löschen", exact: true }).click();
       await tab.getByText("„Onboarding Lager“ und 2 Unternotizen liegen im Papierkorb.").waitFor();
       await tab.locator('[data-k2b-nav-tree-id="N00002"]').waitFor({ state: "detached" });
+      await counts(before - 1);
       await settled(tab);
       await shoot(tab, "undo-1440");
       expect(calls).toEqual(["DELETE notes/N00002"]);
       await tab.getByRole("button", { name: "Rückgängig" }).click();
       await tab.getByText("„Onboarding Lager“ liegt wieder am alten Platz.").waitFor();
       await tab.locator('[data-k2b-nav-tree-id="N00002"]').waitFor();
+      await counts(before);
       expect(calls).toEqual(["DELETE notes/N00002", "POST trash/N00002/restore"]);
       expect(errors).toEqual([]);
     } finally {

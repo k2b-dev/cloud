@@ -293,6 +293,9 @@ suite("the trash of a notebook", () => {
       };
     };
 
+    const noteCount = async () =>
+      ((await (await as.reader(`/${notebook.shortId}/workspace-state`)).json()) as { noteCount: number }).noteCount;
+    const notes = await noteCount();
     const before = { routes: await readRoutes(), capabilities: await readCapabilities(), services: await readServices() };
     // The sweep only proves something where the note shows before it is deleted.
     expect(before.routes.length).toBeGreaterThan(25);
@@ -312,6 +315,7 @@ suite("the trash of a notebook", () => {
     });
 
     expect((await as.writer(`/${notebook.shortId}/notes/${bird.shortId}`, { method: "DELETE" })).status).toBe(200);
+    expect(await noteCount()).toBe(notes - 2);
     await readRoutes();
     expect(Object.fromEntries(places)).toEqual({});
     expect(await readCapabilities()).toEqual([]);
