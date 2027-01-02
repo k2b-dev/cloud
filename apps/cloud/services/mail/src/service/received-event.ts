@@ -97,42 +97,28 @@ const hasPossibleCopy = (message: SqlFragment, condition: SqlFragment): SqlFragm
   END)`;
 };
 
-/** How many messages each look for an unread twin reads at most. */
+/** How many unread messages the look for a twin reads at most. */
 const TWIN_LOOKUP = 200;
 
 /**
  * Whether the mailbox has an unread message that could be the same as `known`, although neither has a
- * Message-ID or a subject, and `condition` holds for it. No index finds every such message. Mail looks
- * at those with the arrival time of `waiting`, which a move or copy keeps, and through those whose
- * source is still to come. With too many of them it cannot tell, and says yes.
+ * Message-ID or a subject, and `condition` holds for it. Only the size can rule one out: copies with
+ * one source have the same, but each can have an arrival time of its own. A message that Mail gave up
+ * on counts like one that still loads. With too many unread messages Mail cannot tell, and says yes.
  */
-const hasUnreadTwin = (known: SqlFragment, waiting: SqlFragment, condition: (unread: SqlFragment) => SqlFragment): SqlFragment => {
-  const isTwin = (unread: SqlFragment): SqlFragment => sql`(
-    ${unread}.hydration_status <> 'complete' AND ${unread}.id <> ${known}.id AND ${unread}.size_bytes = ${known}.size_bytes
-    AND ${unread}.message_id IS NULL AND ${unread}.normalized_subject = '' AND ${condition(unread)}
-  )`;
-  const isAmong = (messages: SqlFragment): SqlFragment =>
-    sql`(SELECT count(*) = ${TWIN_LOOKUP} OR bool_or(${isTwin(sql`unread`)}) FROM (${messages} LIMIT ${TWIN_LOOKUP}) unread) IS TRUE`;
-  // Each one has the conditions and the order of its index, so that Postgres uses it.
-  const sameTime = sql`
-    SELECT dated.* FROM mail.message_contents dated
-    WHERE dated.mailbox_id = ${known}.mailbox_id AND dated.internal_date = ${waiting}.internal_date
-    ORDER BY dated.internal_date DESC, dated.id DESC
-  `;
-  const queued = sql`
-    SELECT queued.* FROM mail.message_contents queued
-    WHERE queued.mailbox_id = ${known}.mailbox_id AND (
-      queued.hydration_status = ANY (ARRAY['envelope'::text, 'headers'::text, 'body'::text])
-      OR (queued.hydration_status = 'failed'::text AND queued.hydration_attempt < 5)
-    )
-    ORDER BY queued.hydration_status, queued.internal_date DESC, queued.id
-  `;
-  const loading = sql`
-    SELECT 1 FROM mail.message_contents loading
-    WHERE loading.hydration_status = 'hydrating' AND loading.mailbox_id = ${known}.mailbox_id AND ${isTwin(sql`loading`)}
-  `;
-  return sql`(${isAmong(sameTime)} OR EXISTS (${loading}) OR ${isAmong(queued)})`;
-};
+const hasUnreadTwin = (known: SqlFragment, condition: (unread: SqlFragment) => SqlFragment): SqlFragment => sql`(
+  SELECT count(*) = ${TWIN_LOOKUP} OR bool_or(
+    unread.id <> ${known}.id AND unread.size_bytes = ${known}.size_bytes AND unread.message_id IS NULL
+    AND unread.normalized_subject = '' AND ${condition(sql`unread`)}
+  )
+  FROM (
+    -- The conditions and the order of message_contents_hydration_repair_idx, so that Postgres uses it.
+    SELECT incomplete.* FROM mail.message_contents incomplete
+    WHERE incomplete.mailbox_id = ${known}.mailbox_id
+      AND incomplete.hydration_status IN ('envelope', 'headers', 'body', 'failed', 'hydrating')
+    ORDER BY incomplete.hydration_claimed_at LIMIT ${TWIN_LOOKUP}
+  ) unread
+) IS TRUE`;
 
 /**
  * When Mail stored the copy with which the mailbox received a message that has no mark, or NULL.
@@ -184,7 +170,7 @@ const mayHaveArrivedBy = (waiting: SqlFragment, known: SqlFragment, time: SqlFra
         AND third.hydration_status = 'complete' AND ${isThird(sql`third`)}
     )
     OR ${hasPossibleCopy(known, sql`(other.hydration_status <> 'complete' AND ${isThird(sql`other`)})`)}
-    OR (CASE WHEN ${known}.message_id IS NULL AND ${known}.normalized_subject = '' THEN ${hasUnreadTwin(known, waiting, isThird)} ELSE false END)
+    OR (CASE WHEN ${known}.message_id IS NULL AND ${known}.normalized_subject = '' THEN ${hasUnreadTwin(known, isThird)} ELSE false END)
   )`;
 };
 

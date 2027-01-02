@@ -8,37 +8,51 @@ import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
 import type { ConnectorEnvelope } from "./connectors";
 import { hydrateMessageFromSource } from "./message-hydration";
+import { startWaitingReceivedEvents } from "./received-event";
 import { ingestEnvelope } from "./sync-runtime";
 
 /**
  * One new message reaches the mailbox with two copies, and Mail may find an old or missed copy of it
- * in Archive. This plays every order of the copies and of their texts.
+ * in Archive. This plays every order of the copies and of their texts, and lets Mail give up on each text.
  */
 const PLACES = ["All", "INBOX", "Junk", "Trash", "Sent"] as const;
 type Place = (typeof PLACES)[number] | "Archive";
 type Copy = "first" | "second" | "imported";
-type Step = { does: "arrives" | "gets its text"; copy: Copy };
+type Step = { does: "arrives" | "gets its text" | "is given up"; copy: Copy };
 
-/** The copies in one group are one message for Mail as soon as they appear. Only the text joins the others. */
+/**
+ * The copies in one group are one message for Mail as soon as they appear. Only the text joins the
+ * others. Mail recognizes a copy by its Message-ID, or by its subject and arrival time together.
+ */
+type Recognition = { groups: Copy[][]; identity: "Message-ID" | "subject" | "none"; times: "equal" | "by group" | "different" };
+const ALL_COPIES: Copy[][] = [["first", "second", "imported"]];
+const EACH_COPY: Copy[][] = [["first"], ["second"], ["imported"]];
 const RECOGNIZED = {
-  "all by their Message-ID": [["first", "second", "imported"]],
-  "the new ones by subject and date": [["first", "second"], ["imported"]],
-  "the first and the imported one by subject and date": [["first", "imported"], ["second"]],
-  "none, same subject": [["first"], ["second"], ["imported"]],
-  "none, no subject": [["first"], ["second"], ["imported"]],
-} as const satisfies Record<string, Copy[][]>;
+  "all by their Message-ID": { groups: ALL_COPIES, identity: "Message-ID", times: "different" },
+  "all by their Message-ID, equal times": { groups: ALL_COPIES, identity: "Message-ID", times: "equal" },
+  "all by subject and time": { groups: ALL_COPIES, identity: "subject", times: "equal" },
+  "the new ones by subject and time": { groups: [["first", "second"], ["imported"]], identity: "subject", times: "by group" },
+  "the first and the imported one by subject and time": {
+    groups: [["first", "imported"], ["second"]],
+    identity: "subject",
+    times: "by group",
+  },
+  "none, same subject": { groups: EACH_COPY, identity: "subject", times: "different" },
+  "none, no subject": { groups: EACH_COPY, identity: "none", times: "different" },
+  "none, no subject, equal times": { groups: EACH_COPY, identity: "none", times: "equal" },
+} as const satisfies Record<string, Recognition>;
 type Recognized = keyof typeof RECOGNIZED;
 
 /** `with the first`: Mail stores both in one commit, which only happens in the same folder. */
 type Import = "none" | "before" | "with the first" | "between" | "after";
-type Sequence = {
-  place: Place;
-  recognized: Recognized;
-  imported: Import;
-  steps: Step[];
-  /** Mail gave up on the text of the first copy, and the second one has the same arrival time. */
-  givenUp?: boolean;
+type Sequence = { place: Place; recognized: Recognized; imported: Import; steps: Step[] };
+
+const areOneMessage = (recognized: Recognized, one: Copy, other: Copy): boolean => {
+  const groups: readonly (readonly Copy[])[] = RECOGNIZED[recognized].groups;
+  return groups.some((group) => group.includes(one) && group.includes(other));
 };
+const isImportRecognized = (recognized: Recognized): boolean =>
+  areOneMessage(recognized, "imported", "first") || areOneMessage(recognized, "imported", "second");
 
 const arrivalsOf = (imported: Import): Copy[] => {
   if (imported === "none") return ["first", "second"];
@@ -64,50 +78,78 @@ const ordersOf = (arrivals: Copy[], groups: readonly (readonly Copy[])[]): Step[
   return next(0, texts);
 };
 
+/** The same order once more for each text that Mail can give up on. */
+const withGivenUp = (steps: Step[]): Step[][] => [
+  steps,
+  ...steps.flatMap((step, index) =>
+    step.does === "gets its text"
+      ? [steps.map((other, at): Step => (at === index ? { does: "is given up", copy: step.copy } : other))]
+      : [],
+  ),
+];
+
+/** Giving up on a text in every order takes four times as long. These are the orders that only a text could decide. */
+const isPlayedWithGivenUp = ({ recognized, imported }: Pick<Sequence, "recognized" | "imported">): boolean =>
+  recognized === "none, no subject" && (imported === "between" || imported === "before");
+
 const sequences: Sequence[] = PLACES.flatMap((place) =>
   (Object.keys(RECOGNIZED) as Recognized[]).flatMap((recognized) =>
     (["none", "before", "with the first", "between", "after"] as const)
-      .filter((imported) => imported !== "with the first" || (place === "INBOX" && !isRecognizedImport(recognized)))
+      .filter((imported) => imported !== "with the first" || (place === "INBOX" && !isImportRecognized(recognized)))
       .flatMap((imported) =>
-        ordersOf(arrivalsOf(imported), RECOGNIZED[recognized]).map((steps) => ({ place, recognized, imported, steps })),
+        ordersOf(arrivalsOf(imported), RECOGNIZED[recognized].groups)
+          .flatMap((steps) => (isPlayedWithGivenUp({ recognized, imported }) ? withGivenUp(steps) : [steps]))
+          .map((steps) => ({ place, recognized, imported, steps })),
       ),
   ),
 );
 
-function isRecognizedImport(recognized: Recognized): boolean {
-  return RECOGNIZED[recognized].some((group) => group.some((copy) => copy === "imported") && group.length > 1);
-}
+const isJunkOrTrash = (place: Place): boolean => place === "Junk" || place === "Trash";
 
 /** Cases that the documentation names, each with the number of events that it promises. */
 const DOCUMENTED: { reason: string; applies: (sequence: Sequence) => boolean; events: readonly number[] }[] = [
   {
     reason:
       "All Mail, then an import that Mail recognizes at once: 'If such an import consumes a pending receipt, a later move does not publish it.'",
-    applies: ({ place, recognized, imported }) => place === "All" && imported === "between" && recognized === "all by their Message-ID",
+    applies: ({ place, recognized, imported }) =>
+      place === "All" &&
+      imported === "between" &&
+      areOneMessage(recognized, "first", "imported") &&
+      areOneMessage(recognized, "first", "second"),
     events: [0],
   },
   {
     reason: "Junk or Trash, then recognized in the Inbox: 'restoring the message later does not create a receipt.'",
     applies: ({ place, recognized, imported }) =>
-      (place === "Junk" || place === "Trash") &&
-      (recognized === "all by their Message-ID" || (recognized === "the new ones by subject and date" && imported === "none")),
+      isJunkOrTrash(place) &&
+      areOneMessage(recognized, "first", "second") &&
+      (imported === "none" || areOneMessage(recognized, "first", "imported")),
     events: [0],
   },
   {
     reason: "The same, but a merge with the imported copy can change what Mail recognizes. In doubt the event starts.",
-    applies: ({ place, recognized }) => (place === "Junk" || place === "Trash") && recognized === "the new ones by subject and date",
+    applies: ({ place, recognized }) => isJunkOrTrash(place) && areOneMessage(recognized, "first", "second"),
     events: [0, 1],
   },
 ];
 
 /** What happened outside: a new message arrived. Was a copy of it in the mailbox before? */
 const expectedEvents = (sequence: Sequence): readonly number[] => {
+  const { place, recognized, imported, steps } = sequence;
   const documented = DOCUMENTED.find(({ applies }) => applies(sequence));
   if (documented) return documented.events;
-  if (sequence.imported !== "before") return [1];
+  const givenUp = steps.find(({ does }) => does === "is given up")?.copy;
+  // Without a text nothing shows that two received copies are one message. Each can start an event.
+  const canStartTwo =
+    (givenUp === "first" || givenUp === "second") &&
+    (place === "INBOX" || place === "Sent") &&
+    !areOneMessage(recognized, "first", "second");
+  const received = canStartTwo ? [1, 2] : [1];
+  if (imported !== "before") return received;
   // Until the text of the older copy is there, nothing shows that it is one, unless Mail recognized it.
-  const firstText = sequence.steps.find(({ does }) => does === "gets its text")!.copy;
-  return firstText === "imported" || sequence.recognized === "all by their Message-ID" ? [0] : [0, 1];
+  const firstText = steps.find(({ does }) => does !== "arrives")!.copy;
+  const isKnown = areOneMessage(recognized, "first", "imported") && areOneMessage(recognized, "first", "second");
+  return isKnown || (firstText === "imported" && !givenUp) ? [0] : [0, ...received];
 };
 
 const describeSequence = ({ place, recognized, imported, steps }: Sequence): string =>
@@ -127,15 +169,13 @@ suiteFor(
       INSERT INTO mail.remote_resources (mailbox_id, remote_locator, server_identity, scope_fingerprint, status)
       VALUES (${mailbox!.id}::uuid, '{}'::jsonb, '{}'::jsonb, ${"e".repeat(64)}, 'active') RETURNING id
     `;
-    const folders = new Map<Place, string>();
-    for (const place of [...PLACES, "Archive"] as const) {
-      const [folder] = await sql<{ id: string }[]>`
-        INSERT INTO mail.folders (short_id, remote_resource_id, stable_key, name, role, sync_status)
-        VALUES (${newShortId()}, ${resource!.id}::uuid, ${place}, ${place}, ${place.toLowerCase()}, 'current') RETURNING id
-      `;
-      folders.set(place, folder!.id);
-    }
-    return { id: mailbox!.id, resourceId: resource!.id, folders };
+    const folders = await sql<{ id: string; stable_key: Place }[]>`
+      INSERT INTO mail.folders (short_id, remote_resource_id, stable_key, name, role, sync_status)
+      SELECT folder.short_id, ${resource!.id}::uuid, folder.place, folder.place, lower(folder.place), 'current'
+      FROM jsonb_to_recordset(${[...PLACES, "Archive"].map((place) => ({ short_id: newShortId(), place }))}::jsonb) AS folder(short_id text, place text)
+      RETURNING id, stable_key
+    `;
+    return { id: mailbox!.id, resourceId: resource!.id, folders: new Map(folders.map(({ id, stable_key }) => [stable_key, id])) };
   };
 
   beforeAll(async () => {
@@ -144,15 +184,13 @@ suiteFor(
   });
 
   let uid = 0;
-  /** Plays one sequence with a mail of its own and returns the events of the mail. */
-  const play = async (
-    mailbox: Mailbox,
-    { place, recognized, imported, steps, givenUp }: Sequence,
-  ): Promise<{ events: number; gone: number }> => {
+  /** Plays one sequence and returns its events. Unread mail of another one would count as a possible copy. */
+  const play = async (mailbox: Mailbox, { place, recognized, imported, steps }: Sequence): Promise<{ events: number; gone: number }> => {
     uid += 1;
     const label = `order-${uid}`;
-    const messageId = recognized === "all by their Message-ID" ? `<${label}@example.test>` : null;
-    const subject = recognized === "none, no subject" ? "" : `Re: ${label}`;
+    const { groups, identity, times } = RECOGNIZED[recognized];
+    const messageId = identity === "Message-ID" ? `<${label}@example.test>` : null;
+    const subject = identity === "none" ? "" : `Re: ${label}`;
     const source = Buffer.from(
       [
         ...(messageId ? [`Message-ID: ${messageId}`] : []),
@@ -172,7 +210,8 @@ suiteFor(
     const ids = new Map<Copy, string>();
     const arrive = async (db: typeof sql, copy: Copy): Promise<void> => {
       uid += 1;
-      const group = RECOGNIZED[recognized].findIndex((copies) => copies.some((member) => member === copy));
+      const group = groups.findIndex((copies) => copies.some((member) => member === copy));
+      const minute = { equal: 0, "by group": group, different: ["first", "second", "imported"].indexOf(copy) }[times];
       const message: ConnectorEnvelope = {
         remoteRef: { kind: "imap", folderStableKey: where[copy], uidValidity: "1", uid: String(uid), modseq: null },
         providerMessageId: null,
@@ -182,7 +221,7 @@ suiteFor(
         references: [],
         subject,
         sentAt: new Date("2026-11-01T12:00:00Z"),
-        internalDate: new Date(Date.UTC(2026, 10, 1, 12, givenUp && copy === "second" ? 0 : group)),
+        internalDate: new Date(Date.UTC(2026, 10, 1, 12, minute)),
         sizeBytes: source.length,
         flags: [],
         labels: [],
@@ -205,13 +244,15 @@ suiteFor(
         captureWorkflowTriggers: copy !== "imported",
       });
       ids.set(copy, id);
-      if (givenUp && copy === "first")
-        await db`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 5 WHERE id = ${id}::uuid`;
     };
     /** Loads the text of a message, unless it is there or the message was merged away. */
     const load = async (id: string): Promise<void> => {
       const [missing] = await sql`SELECT 1 FROM mail.message_contents WHERE id = ${id}::uuid AND hydration_status = 'envelope'`;
       if (missing) await hydrateMessageFromSource({ messageId: id, source: Readable.from([source]) });
+    };
+    const giveUp = async (id: string): Promise<void> => {
+      await sql`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 5 WHERE id = ${id}::uuid AND hydration_status = 'envelope'`;
+      await startWaitingReceivedEvents(mailbox.id);
     };
     const seen = new Set<string>();
     const shortIds = new Set<string>();
@@ -224,6 +265,7 @@ suiteFor(
     };
     for (const { does, copy } of steps) {
       if (does === "gets its text") await load(ids.get(copy)!);
+      else if (does === "is given up") await giveUp(ids.get(copy)!);
       else if (imported === "with the first" && copy === "imported")
         await sql.begin(async (tx) => {
           await arrive(tx, "imported");
@@ -248,9 +290,8 @@ suiteFor(
     const waiting = [...sequences];
     await Promise.all(
       Array.from({ length: 4 }, async () => {
-        const mailbox = await createMailbox();
         for (let sequence = waiting.shift(); sequence; sequence = waiting.shift()) {
-          const { events, gone } = await play(mailbox, sequence);
+          const { events, gone } = await play(await createMailbox(), sequence);
           const expected = expectedEvents(sequence);
           if (!expected.includes(events) || gone > 0)
             wrong.push(
@@ -266,20 +307,43 @@ suiteFor(
       WHERE mailbox.name = 'Event orders' AND copy.received_event_started IS FALSE
     `;
     expect(open).toHaveLength(0);
-  }, 300_000);
+  }, 600_000);
 
-  test("a new message that Mail gave up on in another folder still starts its event in the Inbox", async () => {
+  test("a message that Mail gave up on starts no event for old mail that Mail finds later", async () => {
+    const found: Step[] = [
+      { does: "arrives", copy: "imported" },
+      { does: "gets its text", copy: "imported" },
+    ];
+    const steps: Step[] = [{ does: "arrives", copy: "first" }, { does: "is given up", copy: "first" }, ...found, ...found, ...found];
+    for (const place of ["All", "Junk", "Trash"] as const)
+      expect({
+        place,
+        ...(await play(await createMailbox(), { place, recognized: "none, no subject", imported: "after", steps })),
+      }).toEqual({
+        place,
+        events: 0,
+        gone: 0,
+      });
+  });
+
+  test("a new message starts its event also among hundreds of messages that Mail gave up on", async () => {
     const mailbox = await createMailbox();
+    await sql`
+      INSERT INTO mail.message_contents (mailbox_id, short_id, subject, normalized_subject, internal_date, size_bytes, content_hash, hydration_status, hydration_attempt)
+      SELECT ${mailbox.id}::uuid, short_id, '', '', '2026-10-01T12:00:00Z', 1, repeat(md5(short_id), 2), 'failed', 5
+      FROM jsonb_array_elements_text(${Array.from({ length: 250 }, () => newShortId())}::jsonb) AS short_id
+    `;
     const steps: Step[] = [
       { does: "arrives", copy: "first" },
+      { does: "is given up", copy: "first" },
       { does: "arrives", copy: "imported" },
       { does: "arrives", copy: "second" },
       { does: "gets its text", copy: "imported" },
       { does: "gets its text", copy: "second" },
     ];
-    for (const place of ["All", "Junk", "Trash"] as const) {
-      const sequence: Sequence = { place, recognized: "none, no subject", imported: "between", steps, givenUp: true };
-      expect({ place, ...(await play(mailbox, sequence)) }).toEqual({ place, events: 1, gone: 0 });
-    }
+    expect(await play(mailbox, { place: "All", recognized: "none, no subject", imported: "between", steps })).toEqual({
+      events: 1,
+      gone: 0,
+    });
   });
 });

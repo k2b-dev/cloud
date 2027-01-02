@@ -171,8 +171,9 @@ Mail can also find a copy that is no new mail: it reads a folder for the first
 time, or catches up on a message that it missed there. Such a copy starts no
 event. It replaces the event of a new message only if Mail stored the copy before
 that message arrived. A message arrives with its first copy in any folder, also in
-All Mail, Junk, or Trash. There is one exception: a message is only in All Mail so
-far, and Mail recognizes the found copy at once as the same message. Then the copy
+All Mail, Junk, or Trash, and also if Mail gave up on its text. There is one
+exception: a message is only in All Mail so far, and Mail recognizes the found copy
+at once as the same message. Then the copy
 [takes the event](/en/docs/platform/app-events#mail-receipts), and a later move
 starts none.
 

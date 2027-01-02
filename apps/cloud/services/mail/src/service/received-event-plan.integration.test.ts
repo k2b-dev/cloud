@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
-import { buildWaitingReceivedEventIndex, migrate } from "../migrate";
+import { buildMessageRepairIndexes, buildWaitingReceivedEventIndex, migrate } from "../migrate";
 import { decideReceivedEvent, waitingMessagesPage } from "./received-event";
 
 type Plan = { "Node Type": string; "Relation Name"?: string; "Index Name"?: string; "Total Cost": number; Plans?: Plan[] };
@@ -14,6 +14,7 @@ suiteFor("database")("received event plans", () => {
   beforeAll(async () => {
     await migrate();
     await buildWaitingReceivedEventIndex();
+    await buildMessageRepairIndexes();
   });
 
   // Both run with every text that Mail loads. Above a cost of 100,000, Postgres compiles a query on
@@ -77,5 +78,6 @@ suiteFor("database")("received event plans", () => {
       expect({ name, cheap: plan["Total Cost"] < 20_000, cost: plan["Total Cost"] }).toMatchObject({ name, cheap: true });
     }
     expect(nodes(found!.search).map((node) => node["Index Name"])).toContain("remote_message_refs_waiting_event_idx");
+    expect(nodes(found!.decision).map((node) => node["Index Name"])).toContain("message_contents_hydration_repair_idx");
   }, 60_000);
 });
