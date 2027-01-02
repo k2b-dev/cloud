@@ -8,6 +8,8 @@ import { join } from "node:path";
  * It failed for your change? Read `liveNotes()` instead of `notebooks.notes`, and join it where you read a table that is
  * filled from notes. Only when a note in the trash has to take part, or the statement is no reader, raise the number
  * here and say why.
+ *
+ * Which tables are filled from notes is read from `migrate.ts`, so a new one counts without being named here.
  */
 const src = join(import.meta.dir, "..");
 
@@ -31,6 +33,26 @@ const count = async (pattern: RegExp) => {
 const expected = (places: Record<string, [count: number, why: string]>) =>
   Object.fromEntries(Object.entries(places).map(([file, [matches]]) => [file, matches]));
 
+/** Every table whose rows belong to a note, also by way of another such table, and the files that notes show. */
+const tablesFilledFromNotes = async () => {
+  const references = new Map<string, string[]>();
+  const schema = await Bun.file(join(src, "migrate.ts")).text();
+  for (const [, table, body] of schema.matchAll(/(?:CREATE TABLE IF NOT EXISTS|ALTER TABLE) notebooks\.(\w+)([^`]*)`/g))
+    references.set(table!, [
+      ...(references.get(table!) ?? []),
+      ...[...body!.matchAll(/REFERENCES notebooks\.(\w+)/g)].map((match) => match[1]!),
+    ]);
+  // A notebook only names its home page; what belongs to a notebook does not belong to a note.
+  references.delete("notebooks");
+  const found = new Set(["notes", "attachments"]);
+  for (let size = 0; size !== found.size; ) {
+    size = found.size;
+    for (const [table, targets] of references) if (targets.some((target) => found.has(target))) found.add(table);
+  }
+  found.delete("notes");
+  return [...found].sort();
+};
+
 test("only the named places read the table of notes without leaving out the trash", async () => {
   expect(await count(/notebooks\.notes\b/g)).toEqual(
     expected({
@@ -53,26 +75,32 @@ test("only the named places read the table of notes without leaving out the tras
 });
 
 test("only the named places read what is filled from notes", async () => {
+  const tables = await tablesFilledFromNotes();
+  // Without these the schema was not read as it is written now.
+  expect(tables).toEqual(expect.arrayContaining(["annotation_replies", "attachments", "note_links", "note_version_contributors"]));
   // Each of these reads was checked: it joins liveNotes(), or it belongs to one note that was found through it.
-  const derived = /notebooks\.(?:note_links|note_tags|note_favorites|note_attachments|note_comments|annotations|activity_events)\b/g;
-  expect(await count(derived)).toEqual(
+  expect(await count(new RegExp(`notebooks\\.(?:${tables.join("|")})\\b`, "g"))).toEqual(
     expected({
       "service/live-notes.ts": [1, "whether only notes in the trash use a file"],
       "service/activity.ts": [8, "joins liveNotes(); the rest writes events or belongs to one of them"],
       "service/annotation-count.ts": [1, "belongs to one note that was read before"],
-      "service/annotations.ts": [17, "every route first finds the note through liveNotes()"],
-      "service/attachments.ts": [4, "joins liveNotes(); the rest writes"],
+      "service/annotations.ts": [44, "every route first finds the note through liveNotes()"],
+      "service/attachments.ts": [
+        19,
+        "joins liveNotes() or asks for liveAttachment(); the rest writes, or reads a file that was found that way",
+      ],
       "service/comments.ts": [6, "joins liveNotes() or belongs to one note that was read before"],
       "service/favorites.ts": [4, "joins liveNotes(); the rest writes"],
       "service/links.ts": [10, "joins liveNotes() at both ends; the rest writes"],
       "service/note-query.ts": [6, "conditions on a row of liveNotes()"],
+      "service/notebook-figures.ts": [1, "asks for liveAttachment()"],
       "service/notebooks.ts": [5, "joins liveNotes(), or reads only when a notebook changed"],
-      "service/notes.ts": [1, "belongs to a version of one note"],
+      "service/notes.ts": [24, "the versions of one note that was read before, and whether the cover of a note still has its file"],
       "service/page-list.ts": [8, "starts from liveNotes()"],
-      "service/search.ts": [1, "a condition on a row of liveNotes()"],
+      "service/search.ts": [2, "conditions on a row of liveNotes()"],
       "service/tags.ts": [6, "joins liveNotes(); the rest writes"],
       "service/tree-levels.ts": [3, "joins liveNotes()"],
-      "lib/short-id.ts": [3, "a public ID is never given twice"],
+      "lib/short-id.ts": [6, "a public ID is never given twice"],
     }),
   );
 });

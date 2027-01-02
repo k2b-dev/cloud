@@ -120,14 +120,14 @@ export const resolveBookQueries = async (params: {
  * notebook. One query each, bounded by the distinct links in the note; the reader can already read the notebook.
  */
 export const resolveBookReferences = async (
-  params: { notebookId: string; markdown: string },
+  params: { notebookId: string; markdown: string; trash?: boolean },
   attachmentMetadata?: readonly attachments.Attachment[],
 ): Promise<BookReferences> => {
   const headingNoteIds = [...params.markdown.matchAll(/note:\/\/([0-9a-zA-Z]{6})#/g)].map((match) => match[1]!);
   const attachmentIds = attachments.extractIds(params.markdown);
   const [titles, files] = await Promise.all([
     notes.titlesByShortIds({ notebookId: params.notebookId, shortIds: headingNoteIds }),
-    attachmentMetadata ?? attachments.listByShortIds({ shortIds: attachmentIds, notebookId: params.notebookId }),
+    attachmentMetadata ?? attachments.listByShortIds({ shortIds: attachmentIds, notebookId: params.notebookId, trash: params.trash }),
   ]);
   return {
     notes: titles,
@@ -149,6 +149,8 @@ const renderBookDocument = async (params: {
   pages?: ReadonlyMap<number, number>;
   /** The beginning of `markdown` whose queries are asked; it ends between two blocks. Without it, all are. */
   queriesIn?: string;
+  /** The text is that of a note in the trash, whose files are there as well. */
+  trash?: boolean;
 }) => {
   const { markdown } = params;
   const [queryResults, references, mapState] = await Promise.all([
@@ -186,6 +188,7 @@ export const renderTrashedNote = async ({
       markdown: note.contentMd,
       pages: new Map(),
       linkMode: "readonly",
+      trash: true,
     })
   ).document.html;
 
