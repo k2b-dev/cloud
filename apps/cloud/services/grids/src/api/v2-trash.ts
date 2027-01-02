@@ -50,7 +50,7 @@ const errors = {
   404: jsonResponse(ErrorResponseSchema, "Not visible, not in trash, or preview disabled"),
   409: jsonResponse(
     ErrorResponseSchema.extend({ current: Row.optional(), details: z.record(z.string(), z.unknown()).optional() }),
-    "Revision/deletion changed, held, retention active, or base purge pending (retry the same deletionId). With `retryable: true`, another change stopped this one and nothing was saved; send the request again",
+    "Restore and permanent deletion: the revision or deletionId changed. Restore: permanent deletion has already started. Permanent deletion: a Hold or the retention period protects the entry, or, for a base, `PURGE_PENDING` (retry the same deletionId). Drafts: the base is being restored or the table's fields changed. With `retryable: true`, another change stopped this one and nothing was saved; send the request again. The routes that read trashed bases never answer this",
   ),
   503: jsonResponse(ErrorResponseSchema, "Storage or hold/retention guard unavailable; permanent deletion is refused without a guard"),
 };

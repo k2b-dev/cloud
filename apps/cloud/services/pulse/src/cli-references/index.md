@@ -129,8 +129,9 @@ has an entry that counts. `access list` shows the owner.
 Otherwise `access set` creates or updates the entry. `set` and `revoke`
 also accept `--access-id`. Lists show direct entries without expanding inherited
 access. Their text leaves out the accounts of objects: of a source, of a base and of
-objects in other applications, such as a Space. Add `--include-service-accounts` to
-see them. `--json` always returns every entry.
+objects in other applications, such as a Space. It also leaves out the accounts with
+which applications sign in. Add `--include-service-accounts` to see all of them.
+`--json` always returns every entry.
 
 ## Delete or clear deliberately
 

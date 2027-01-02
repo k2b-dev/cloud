@@ -400,8 +400,8 @@ export const printAccessEntries = (
   options: { includeServiceAccounts?: boolean; jsonValue?: unknown; scopes?: readonly string[] } = {},
 ) => {
   if (printStructured(ctx, options.jsonValue ?? entries)) return;
-  // Most resource-bound service accounts back resource API keys, which are managed with those keys. An entry does not say
-  // whether its account belongs to this resource or to another one, so the list says how many it leaves out.
+  // Service accounts that belong to an object or an app are managed there. An entry does not say whether its account
+  // belongs to this resource or to another one, so the list says how many it leaves out.
   const shown = entries.filter((entry) => options.includeServiceAccounts || entry.serviceAccountOwner !== "object");
   const owners = shown.some((entry) => entry.serviceAccountOwnerName);
   const rows = accessRows(shown, { owners, scopes: options.scopes, locale: ctx.options.locale });
@@ -523,7 +523,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
     flags: {
       includeServiceAccounts: flag.boolean({
         name: "include-service-accounts",
-        description: "Also show grants of service accounts that belong to an object or an app, such as API keys.",
+        description: "Also show grants of service accounts that belong to an object or an app.",
       }),
     },
     examples: adapter.examples?.list,

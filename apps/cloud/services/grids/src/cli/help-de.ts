@@ -41,8 +41,8 @@ export const GRIDS_CLI_HELP_DE: Readonly<Record<string, string>> = {
   "List direct base grants": "Direkte Zugriffe auf die Base auflisten",
   "Shows the same direct access entries as the Cloud PermissionEditor. Inherited/effective access is intentionally not expanded here.":
     "Zeigt dieselben direkten Zugriffseinträge wie der Berechtigungsdialog von Cloud. Geerbter oder wirksamer Zugriff wird hier bewusst nicht aufgelöst.",
-  "Also show grants of service accounts that belong to an object or an app, such as API keys.":
-    "Auch Zugriffe von Dienstkonten anzeigen, die zu einem Objekt oder einer App gehören, etwa von API-Schlüsseln.",
+  "Also show grants of service accounts that belong to an object or an app.":
+    "Auch Zugriffe von Dienstkonten anzeigen, die zu einem Objekt oder einer App gehören.",
   "Grant direct base access": "Direkten Zugriff auf die Base vergeben",
   "Creates a new direct grant. Only you can add your own service account, where you manage access yourself, and it never gets `admin`; if its grant is paused, it counts again. If the principal already has a direct grant that counts, use `access set` to update it idempotently: an app can refuse a second one with 409.":
     "Legt einen neuen direkten Zugriff an. Dein eigenes Dienstkonto kannst nur du hinzufügen, und zwar dort, wo du den Zugriff selbst verwaltest. `admin` bekommt es nie. Ruht sein Zugriff, gilt er wieder. Hat der Prinzipal schon einen direkten Zugriff, der gilt, ändert `access set` ihn idempotent: Eine App kann einen zweiten mit 409 ablehnen.",

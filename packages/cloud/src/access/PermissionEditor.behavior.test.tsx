@@ -389,7 +389,7 @@ describe("PermissionEditor service accounts", () => {
   }
 
   for (const expanded of [false, true])
-    test(`${expanded ? "expanded" : "compact"}: grant selection defaults to active accounts, forwards kind eligibility, and keeps existing rows`, async () => {
+    test(`${expanded ? "expanded" : "compact"}: the search asks for people, groups and active service accounts, and existing rows stay`, async () => {
       const dom = createDomTestHarness();
       installPopoverApi(dom);
       const originalFetch = globalThis.fetch;

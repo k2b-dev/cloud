@@ -30,9 +30,9 @@ is described for the people who use them. For you, four things matter:
   the object then. [Until then you can keep these keys](#when-an-application-takes-over-its-accounts).
 - **Keys of a Space, a notebook or another object are refused** until their application has
   started and taken their accounts over. Contacts, Notebooks, Pulse, Spaces and Venue do this
-  when they start. A program that calls before gets `401` and has to try again. An
-  application from elsewhere needs a version that can do it. You do not have to wait for that: a
-  key that you create after the update works right away.
+  when they start. A program that calls before gets `401`, or `503` while the application is
+  not ready, and has to try again. An application from elsewhere needs a version that can do
+  it. You do not have to wait for that: a key that you create after the update works right away.
   Metrics tokens with the scope `metrics:read` go on by themselves as soon as Gateway
   operations has started. An OAuth client that signs in as the account of an object is
   refused as well, until the application takes this account over or you link the client to
