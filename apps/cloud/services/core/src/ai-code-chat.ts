@@ -50,11 +50,11 @@ const messages = i18n.define({
   messages: {
     en: {
       shared_agent:
-        "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Choose a chat of one of your own agents.",
+        "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Change the Code so that it writes into a chat of one of your own agents.",
     },
     de: {
       shared_agent:
-        "Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Wähle einen Chat eines deiner eigenen Agenten.",
+        "Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Ändere den Code so, dass er in einen Chat eines deiner eigenen Agenten schreibt.",
     },
   },
 });

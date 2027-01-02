@@ -19,11 +19,15 @@ const messages = i18n.define({
     en: {
       chat_unbound: "This automation has no chat yet. Choose one on its page.",
       chat_unavailable: "This automation's chat is unavailable. Restore it or choose another chat on the automation's page.",
+      chat_of_shared_agent:
+        "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Choose a chat of one of your own agents.",
     },
     de: {
       chat_unbound: "Diese Automation hat noch keinen Chat. Wähle einen auf ihrer Seite.",
       chat_unavailable:
         "Der Chat dieser Automation ist nicht verfügbar. Stelle ihn wieder her oder wähle auf ihrer Seite einen anderen Chat.",
+      chat_of_shared_agent:
+        "Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Wähle einen Chat eines deiner eigenen Agenten.",
     },
   },
 });
@@ -213,7 +217,7 @@ async function chosenChat(chatId: string, userId: string, context: CodeContext, 
   const chat = later.ok ? await chatForCode(context.authority, chatId, db, locale) : later;
   if (chat.ok) return chat.data;
   throw chat.error.code === CHAT_OF_SHARED_AGENT
-    ? new CodeDataError("FORBIDDEN", chat.error.message)
+    ? new CodeDataError("FORBIDDEN", messages.resolve([locale]).t.chat_of_shared_agent)
     : new CodeDataError("NOT_FOUND", "Chat not found.");
 }
 /** The Action transport retains idempotent responses; the revision serializes distinct requests and reviews. */

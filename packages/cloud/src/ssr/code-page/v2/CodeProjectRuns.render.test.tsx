@@ -118,7 +118,7 @@ describe("the v2 runs tab (mockup v4)", () => {
       },
     });
     expect(words(part(detail, 'class="cp-what"', "</p>"))).toBe(
-      `${reason} Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Wähle einen Chat eines deiner eigenen Agenten.`,
+      `${reason} Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Ändere den Code so, dass er in einen Chat eines deiner eigenen Agenten schreibt.`,
     );
   });
 

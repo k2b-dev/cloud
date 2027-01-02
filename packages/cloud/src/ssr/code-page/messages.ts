@@ -272,9 +272,9 @@ export const codePageMessages = i18n.define({
       policyRefusedDetail: "The Cloud admin sets the policy for Code.",
       sharedAgentChatTitle: "The Code may not write into the chat of a shared agent.",
       sharedAgentChatYou:
-        "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Choose a chat of one of your own agents.",
+        "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Change the Code so that it writes into a chat of one of your own agents.",
       sharedAgentChatOwner:
-        "Code writes only into chats of agents that belong to its owner alone. This chat belongs to a shared agent, so the owner has to choose another one.",
+        "Code writes only into chats of agents that belong to its owner alone. This chat belongs to a shared agent, so the Code has to write into another one.",
       approvalRefusedTitle: "This version needs the Cloud admin's approval.",
       approvalRefusedDetail: "The Cloud admin approves versions where the policy requires it.",
       viewApproval: "View approval",
@@ -872,9 +872,9 @@ export const codePageMessages = i18n.define({
       policyRefusedDetail: "Die Richtlinie für Code legt der Cloud-Admin fest.",
       sharedAgentChatTitle: "Der Code darf nicht in den Chat eines geteilten Agenten schreiben.",
       sharedAgentChatYou:
-        "Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Wähle einen Chat eines deiner eigenen Agenten.",
+        "Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Ändere den Code so, dass er in einen Chat eines deiner eigenen Agenten schreibt.",
       sharedAgentChatOwner:
-        "Code schreibt nur in Chats von Agenten, die allein seinem Besitzer gehören. Dieser Chat gehört zu einem geteilten Agenten, deshalb muss der Besitzer einen anderen wählen.",
+        "Code schreibt nur in Chats von Agenten, die allein seinem Besitzer gehören. Dieser Chat gehört zu einem geteilten Agenten, deshalb muss der Code in einen anderen schreiben.",
       approvalRefusedTitle: "Diese Version braucht die Freigabe des Cloud-Admins.",
       approvalRefusedDetail: "Der Cloud-Admin gibt Versionen frei, wo seine Richtlinie es verlangt.",
       viewApproval: "Freigabe ansehen",

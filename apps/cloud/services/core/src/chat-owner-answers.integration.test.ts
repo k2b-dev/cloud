@@ -175,10 +175,10 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     const missing = { code: "NOT_FOUND", status: 404, message: "Chat not found" };
     const shared = (message: string) => ({ code: "chat_of_shared_agent", status: 403, message });
     const en = shared(
-      "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Choose a chat of one of your own agents.",
+      "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Change the Code so that it writes into a chat of one of your own agents.",
     );
     const de = shared(
-      "Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Wähle einen Chat eines deiner eigenen Agenten.",
+      "Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Ändere den Code so, dass er in einen Chat eines deiner eigenen Agenten schreibt.",
     );
     const ofAnna = { own: "writes", personal: "writes", otherTeam: missing, foreign: missing };
     expect(await answers(anna, "en")).toEqual({ ...ofAnna, team: en, private: en });
@@ -252,7 +252,11 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     };
     expect(await choose("personal")).toMatchObject({ state: "available", id: chats.personal.shortId });
     for (const kind of ["team", "private"] as const)
-      expect(await choose(kind)).toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("geteilten Agenten") });
+      expect(await choose(kind)).toMatchObject({
+        code: "FORBIDDEN",
+        message:
+          "Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Wähle einen Chat eines deiner eigenen Agenten.",
+      });
     for (const kind of ["otherTeam", "foreign"] as const)
       expect(await choose(kind)).toMatchObject({ code: "NOT_FOUND", message: "Chat not found." });
     expect((await getCodeChatBinding({ codeId }, context)).chat).toMatchObject({ id: chats.personal.shortId });

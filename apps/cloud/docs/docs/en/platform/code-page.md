@@ -193,7 +193,7 @@ target refusal (`firstRefusedCallOrdinal`, `firstRefusedCall`) and each call's
 | Recorded kind | Editors see | Readers see |
 | --- | --- | --- |
 | `target_refused` (403 or 404) | "No access to Space k7qm2x9a." with the action title, and "Either the service account “Code of …” lacks the right for it, or the target does not exist." Then **Copy handle** and the hint for whoever manages the target, ending "The next run tries again." | "A call was refused." and that everyone who may edit the Code sees which target refused. |
-| `chat_of_shared_agent` | "The Code may not write into the chat of a shared agent." with the action title, and the rule: "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Choose a chat of one of your own agents." No handle and no hint for whoever manages the target, because no right changes this. | Nothing. |
+| `chat_of_shared_agent` | "The Code may not write into the chat of a shared agent." with the action title, and the rule: "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Change the Code so that it writes into a chat of one of your own agents." No handle and no hint for whoever manages the target, because no right changes this. | Nothing. |
 | `policy` | "The policy does not allow this." with action and target. No handle, no hint for the target. | Nothing: readers get no calls. |
 | `approval` | "This version needs the Cloud admin's approval." with action and target; Cloud admins also get **View approval**. No handle. | Nothing. |
 

@@ -100,9 +100,11 @@ one person, also in a shared chat:
   person who wrote the message, who set the alarm, or who asked for another answer or a summary. Cloud
   asks again when the answer begins, before each further step of the model, before each tool that Cloud
   runs, and when the answer goes on after a card or a restart, also when a program wrote for the person.
-  If they may not, the answer ends with the reason `not_allowed`, and no further tool starts. A tool that
-  already runs is finished, but Code that runs is stopped. A card that is already open waits until
-  somebody stops the answer or its time is over. What is in the chat stays.
+  If they may not, Cloud runs no further tool, and the answer ends. The table in
+  [Failed turns](/en/docs/ai/chat-turns-and-recovery#failed-turns) names the reason. A tool that already
+  runs is finished, but Code that runs is stopped. If a card, a question, or a step on a computer is open,
+  or the model asked for one in that same step, the answer first waits until somebody stops it or its time
+  is over. What is in the chat stays.
 - **A waiting message** is changed, taken back, sent now, or tried again only by the person who wrote
   it. What a program wrote for a person, such as an alarm, counts as theirs. They can remove the
   message, and so can whoever manages the agent. A message of Code belongs to nobody, so nobody can

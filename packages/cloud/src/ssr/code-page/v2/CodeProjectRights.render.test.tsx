@@ -343,18 +343,18 @@ describe("CodeProject rights tab", () => {
     for (const tab of ["overview", "runs", "rights"] as const) {
       const de = note(rights("personal", { attentionReasons }, { tab }), "de");
       expect(words(de).trim()).toBe(
-        "Der Lauf ist fehlgeschlagen: Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Wähle einen Chat eines deiner eigenen Agenten. Lauf ansehen",
+        "Der Lauf ist fehlgeschlagen: Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Ändere den Code so, dass er in einen Chat eines deiner eigenen Agenten schreibt. Lauf ansehen",
       );
       expect(de).toMatch(/href="[^"]*\?tab=runs&amp;filter=failed"/);
       expect(words(note(rights("personal", { attentionReasons }, { tab }), "en")).trim()).toBe(
-        "The run failed: Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Choose a chat of one of your own agents. See run",
+        "The run failed: Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Change the Code so that it writes into a chat of one of your own agents. See run",
       );
     }
-    // Somebody with whom the Code is shared cannot choose the chat.
+    // Somebody with whom the Code is shared reads whose agents count.
     const shared = rights("personal", { attentionReasons });
     shared.owner = { ...shared.owner, runsAs: { name: "Anna Example" } };
-    expect(words(note(shared, "de"))).toContain("deshalb muss der Besitzer einen anderen wählen.");
-    expect(words(note(shared, "en"))).toContain("so the owner has to choose another one.");
+    expect(words(note(shared, "de"))).toContain("deshalb muss der Code in einen anderen schreiben.");
+    expect(words(note(shared, "en"))).toContain("so the Code has to write into another one.");
   });
 
   test("with the refused run loaded, the head names what is missing and when it failed", () => {
