@@ -190,7 +190,7 @@ describe("Mail on the v2", () => {
           // the buttons of every head stand in the ink of the text
           expect(await head.locator(".ti-messages").evaluate(ink)).toBe("rgb(27, 30, 36)");
           const addTag = head.getByRole("button", { name: "Tag", exact: true });
-          expect(await addTag.evaluate(type)).toEqual(["12px", "20px", "500", "rgb(27, 30, 36)"]);
+          expect(await addTag.evaluate(type)).toEqual(["12px", "16px", "500", "rgb(27, 30, 36)"]);
           expect(await head.getByText("Wartet auf Antwort", { exact: true }).evaluate(ink)).toBe("rgb(27, 30, 36)");
           expect(await head.getByText("Mira Solberg", { exact: true }).evaluate(ink)).toBe("rgb(27, 30, 36)");
         }

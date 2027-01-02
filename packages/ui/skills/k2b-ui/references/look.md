@@ -320,7 +320,7 @@ each other share one lower line. The head stays while the content scrolls;
 on the phone only the tabs and the way back stay.
 
 - `RecordHead` in a pane's `head`: its sign as a 36 px mark (radius 6 px),
-  the name in 600 and one quiet line under it. The name takes up to two lines
+  the name in 500 and one quiet line under it. The name takes up to two lines
   where there is no quiet line, and on the phone also with tabs. What is cut is
   whole in the tooltip and, on the phone, at the start of the white row. In a
   head `Bar`, use `RecordHead wrap` or `clampName` for more than one line.
