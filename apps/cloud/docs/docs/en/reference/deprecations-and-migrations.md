@@ -94,8 +94,9 @@ What else changes:
   for one.
 - **A repeated Action counts once for the person.** The browser and every API key that acts for
   the person share their idempotency keys in the Actions `contact.create` and `note.create`. If
-  two of them used the same key before the update, a repeated request gets `409` with
-  `IDEMPOTENCY_CONFLICT` and creates nothing. The ordinary routes know no such keys.
+  two of them used the same key before the update, a repeated request creates nothing. It gets
+  the result of the later one, or `409` with `IDEMPOTENCY_CONFLICT` or `IDEMPOTENCY_UNCERTAIN`.
+  The ordinary routes know no such keys.
 - **`GET /api/contacts/books/<id>/settings-context`** has no `apiKeys` any more, and its
   `accessEntries` leave out the service accounts of the book itself. `GET
   /api/contacts/books/<id>/access` lists them.

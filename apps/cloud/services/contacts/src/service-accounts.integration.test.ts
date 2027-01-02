@@ -618,8 +618,32 @@ suiteFor(
       (
         await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM contacts.contact_notes WHERE contact_id = ${at.contact.id}::uuid`
       )[0]!.count - 1;
+    type Send = (
+      caller: Caller,
+      id: "contact.create" | "note.create",
+      at: Book,
+      input: unknown,
+      key: string,
+    ) => Promise<string | undefined>;
+    /** Cloud keeps its own answer for 24 hours and repeats it without asking Contacts. */
+    const throughCloud: Send = async (caller, id, at, input, key) => {
+      const response = await action(caller, id, at.shortId, input, key);
+      return response.ok ? "ok" : codeOf(response);
+    };
+    /** What Contacts answers once Cloud no longer has the answer. Only this reaches the receipts of a repeated request. */
+    const inContacts: Send = async (caller, id, at, input, idempotencyKey) => {
+      const target = { type: "contacts.book", id: at.shortId };
+      const context = { ...contextOf(await authorityOf(caller)), target, idempotencyKey };
+      const { "contact.create": contact, "note.create": note } = contactsCapabilities.actions;
+      const result =
+        id === "contact.create" ? await contact.run(contact.input.parse(input), context) : await note.run(note.input.parse(input), context);
+      return result.ok ? "ok" : result.error.code;
+    };
 
-    test("a contact and a note that a person sends in the browser and with their own programs exist once", async () => {
+    test.each([
+      ["with the answer of Cloud", throughCloud],
+      ["with the receipts of Contacts", inContacts],
+    ] as const)("a contact and a note that a person sends in the browser and with their own programs exist once, %s", async (_, send) => {
       const { at, manager, editor } = await staff("Newsletter");
       const programs = [
         await account(await ofPerson(manager, "owner"), "Mia's laptop"),
@@ -628,18 +652,18 @@ suiteFor(
       const key = crypto.randomUUID();
       const note = { contactId: at.contact.shortId, content: "Wants a call" };
       for (const caller of [manager, ...programs, manager]) {
-        expect((await action(caller, "contact.create", at.shortId, { firstName: "Grace" }, key)).status).toBe(200);
-        expect((await action(caller, "note.create", at.shortId, note, key)).status).toBe(200);
+        expect(await send(caller, "contact.create", at, { firstName: "Grace" }, key)).toBe("ok");
+        expect(await send(caller, "note.create", at, note, key)).toBe("ok");
       }
       expect([await contactsOf(at), await notesOf(at)]).toEqual([1, 1]);
       // The same key for something else is a mistake of the program.
-      expect((await action(programs[0]!, "contact.create", at.shortId, { firstName: "Heinz" }, key)).status).toBe(409);
+      expect(await send(programs[0]!, "contact.create", at, { firstName: "Heinz" }, key)).toBe("IDEMPOTENCY_CONFLICT");
+      expect(await send(programs[0]!, "note.create", at, { ...note, content: "Wants a letter" }, key)).toBe("IDEMPOTENCY_CONFLICT");
       // Somebody else can use the same key, and so can an account with rights of its own.
       const own = await account(await ofPerson(manager, "own"), "Import");
       await share(at, { type: "service_account", serviceAccountId: own.id }, "write");
       for (const caller of [editor, own])
-        for (let time = 0; time < 2; time++)
-          expect((await action(caller, "contact.create", at.shortId, { firstName: "Grace" }, key)).status).toBe(200);
+        for (let time = 0; time < 2; time++) expect(await send(caller, "contact.create", at, { firstName: "Grace" }, key)).toBe("ok");
       expect(await contactsOf(at)).toBe(3);
     });
 
@@ -665,8 +689,8 @@ suiteFor(
       const other = await account(await ofPerson(manager, "owner"), "Mia's desktop");
       const key = crypto.randomUUID();
       const note = { contactId: at.contact.shortId, content: "Wants a call" };
-      expect((await action(program, "contact.create", at.shortId, { firstName: "Grace" }, key)).status).toBe(200);
-      expect((await action(program, "note.create", at.shortId, note, key)).status).toBe(200);
+      expect(await inContacts(program, "contact.create", at, { firstName: "Grace" }, key)).toBe("ok");
+      expect(await inContacts(program, "note.create", at, note, key)).toBe("ok");
       // The release before wrote the program into the name of the receipt.
       const today = receiptActor({ type: "user", userId: manager.user.id });
       const changed = await sql`UPDATE contacts.capability_action_results SET actor_key = ${`user:${manager.user.id}:${program.id}`}
@@ -674,8 +698,8 @@ suiteFor(
       expect(changed).toHaveLength(2);
       const repeat = async (callers: Caller[]) => {
         for (const caller of callers) {
-          expect((await action(caller, "contact.create", at.shortId, { firstName: "Grace" }, key)).status).toBe(200);
-          expect((await action(caller, "note.create", at.shortId, note, key)).status).toBe(200);
+          expect(await inContacts(caller, "contact.create", at, { firstName: "Grace" }, key)).toBe("ok");
+          expect(await inContacts(caller, "note.create", at, note, key)).toBe("ok");
         }
         expect([await contactsOf(at), await notesOf(at)]).toEqual([1, 1]);
       };
@@ -693,8 +717,8 @@ suiteFor(
       const desktop = await account(await ofPerson(manager, "owner"), "Mia's desktop");
       const key = crypto.randomUUID();
       const note = { contactId: at.contact.shortId, content: "Wants a call" };
-      expect((await action(manager, "contact.create", at.shortId, { firstName: "Grace" }, key)).status).toBe(200);
-      expect((await action(manager, "note.create", at.shortId, note, key)).status).toBe(200);
+      expect(await inContacts(manager, "contact.create", at, { firstName: "Grace" }, key)).toBe("ok");
+      expect(await inContacts(manager, "note.create", at, note, key)).toBe("ok");
       // The release before kept one receipt for each sender.
       const senders = { direct: "direct", laptop: laptop.id, desktop: desktop.id };
       const nameOf = (sender: keyof typeof senders) => `user:${manager.user.id}:${senders[sender]}`;
@@ -705,12 +729,10 @@ suiteFor(
         SELECT ${nameOf(second)}, action_id, idempotency_key_hash, request_hash, contact_id, result_label
         FROM contacts.capability_action_results WHERE actor_key = ${nameOf(first)} RETURNING 1`;
       expect(copied).toHaveLength(2);
-      for (const caller of [manager, laptop, desktop])
-        for (const answer of [
-          await action(caller, "contact.create", at.shortId, { firstName: "Grace" }, key),
-          await action(caller, "note.create", at.shortId, note, key),
-        ])
-          expect({ status: answer.status, code: await codeOf(answer) }).toEqual({ status: 409, code: "IDEMPOTENCY_CONFLICT" });
+      for (const caller of [manager, laptop, desktop]) {
+        expect(await inContacts(caller, "contact.create", at, { firstName: "Grace" }, key)).toBe("IDEMPOTENCY_CONFLICT");
+        expect(await inContacts(caller, "note.create", at, note, key)).toBe("IDEMPOTENCY_CONFLICT");
+      }
       expect([await contactsOf(at), await notesOf(at)]).toEqual([1, 1]);
     });
   });
