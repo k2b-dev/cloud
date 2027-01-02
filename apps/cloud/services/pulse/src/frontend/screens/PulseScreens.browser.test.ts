@@ -683,6 +683,43 @@ describe("Pulse on v2", () => {
     }
   }, 60_000);
 
+  test("if who has access cannot be read after a change of an account, the old list goes and one press reads it again", async () => {
+    let fails = true;
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/settings/members`, {
+      override: (call) => {
+        if (call.path === `/api/pulse/bases/${baseId}/access`) return fails ? { status: 503 } : { status: 200, json: fixtureAccess };
+        if (call.method !== "POST" || !call.path.includes("/_cloud/service-accounts/")) return undefined;
+        const account = { ...fixtureServiceAccounts("read").items[1]!, name: "Kasse" };
+        return { status: 201, json: { account, key: { ...account.key, token: "cld_0123456789abcdef_invented" } } };
+      },
+    });
+    try {
+      const people = tab.getByRole("list", { name: "Personen und Gruppen" });
+      await people.waitFor();
+      await tab
+        .locator('[data-k2-part="Section"]')
+        .filter({ has: tab.getByRole("heading", { name: "Dienstkonten" }) })
+        .getByRole("button", { name: /Dienstkonto/ })
+        .first()
+        .click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Kasse");
+      await dialog.getByRole("button", { name: /anlegen|erstellen/i }).click();
+      await dialog.getByText("cld_0123456789abcdef_invented").waitFor();
+      const retry = tab.getByRole("button", { name: "Erneut versuchen", includeHidden: true });
+      await retry.waitFor({ state: "attached" });
+      expect(await people.count()).toBe(0);
+      // the page does not claim a change of the access that it cannot know about
+      expect(await tab.getByText("Der Zugriff wurde geändert", { exact: false }).count()).toBe(0);
+      fails = false;
+      await retry.dispatchEvent("click");
+      await tab.getByText("Messwerte-Agent").first().waitFor({ state: "attached" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("on the phone a tap on a source opens it as the page, with its name, the way back and its fetch button", async () => {
     const { context, tab, errors } = await open(phone, `/app/pulse/${baseId}`);
     try {

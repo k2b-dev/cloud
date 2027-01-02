@@ -72,9 +72,14 @@ What else changes:
   `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
 - **The valid keys that can send work on.** Pulse
   [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
-  when it starts. A key that could not send ends then, and so does a key whose source was removed.
-- **Until Pulse has taken a key over, it gets `401`.** Send the batch again afterwards, with the
-  same `Idempotency-Key`. It then counts once, also if an earlier attempt got through.
+  when it starts. A key whose scopes did not allow sending ends then. The key of a removed source
+  gets `401` from the update on. Pulse deletes it at the earliest ten minutes after it is ready.
+  The key of a source that is only switched off stays. It gets `409` until somebody switches the
+  source on.
+- **Until Pulse has taken a key over, it gets `401`.** Send the batch again afterwards, unchanged
+  and with the same `Idempotency-Key`. Within 24 hours of the first attempt it then counts once,
+  also if that attempt got through. Later, Pulse takes it as a new batch. So check first whether
+  the data is there.
 - **A key can have a new account.** If an OAuth client uses the old account, the client keeps it
   with its ID, and every valid key gets a new account. Without a client, one valid key keeps it,
   usually the one that was used last, and the others get new accounts. To find the account of a
@@ -84,7 +89,7 @@ What else changes:
   sends to this source. It reads nothing in the base, also if somebody shares the base with it.
 - **A base has service accounts of its own.** A program that reads the base or works in it gets one
   under **Members** in the settings of the base, or with
-  `cld service-accounts add pulse.base <base-id>`. See
+  `cld service-accounts add pulse.base <base-id> --name <name> --level read|write|admin`. See
   [Let a program create and write telemetry](/en/apps/pulse/automation#let-a-program-create-and-write-telemetry).
 - **Deleting a source** also deletes its service accounts. Deleting a base deletes its own and
   those of all its sources.

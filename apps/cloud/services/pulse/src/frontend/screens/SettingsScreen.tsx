@@ -454,15 +454,18 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
   const owner = new AbortController();
   onCleanup(() => owner.abort());
   const path = `/api/pulse/bases/${props.base.id}/access`;
-  const load = async () => {
+  const load = async (failed = t().accessLoadFailed) => {
     try {
       setEntries(await jsonFetch<AccessEntry[]>(path));
     } catch {
-      if (!owner.signal.aborted) toast(t().accessChangedRefreshFailed, { status: "bad" });
+      if (owner.signal.aborted) return;
+      // the list from before may be wrong now; its place offers to load it again
+      setEntries(null);
+      toast(failed, { status: "bad" });
     }
   };
   // the accounts stand in the list of access too, and the base counts its members
-  const reload = async () => void (await Promise.all([load(), props.refreshBase().catch(() => undefined)]));
+  const reload = async (failed?: string) => void (await Promise.all([load(failed), props.refreshBase().catch(() => undefined)]));
   // the dialog can change what a service account may do, so their section reads them again
   const [revision, setRevision] = createSignal(0);
   const levels = (): AllowedLevel[] => [
@@ -512,7 +515,7 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
     }
     if (wrote && !owner.signal.aborted) {
       setRevision((current) => current + 1);
-      await reload();
+      await reload(t().accessChangedRefreshFailed);
     }
   };
   return (

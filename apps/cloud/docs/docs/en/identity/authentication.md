@@ -527,10 +527,9 @@ is removed:
   `{ "code": "FORBIDDEN", "message": "Use Cloud on the web for this." }` for
   password changes, account deletion, SSH public keys, background mandates,
   and browser push endpoints;
-- resource API keys of Pulse, and scheduled Assistant tasks (create, change,
-  resume) answer the same `403`;
-- creating a service account of an address book, a base in Grids, a mailbox, a notebook, a
-  Space or a venue, with or without a key, deleting one, and creating, replacing, or deleting
+- scheduled Assistant tasks (create, change, resume) answer the same `403`;
+- creating a service account of an address book, a base in Grids, a base or an HTTP source in
+  Pulse, a mailbox, a notebook, a Space or a venue, with or without a key, deleting one, and creating, replacing, or deleting
   its key answer the same `403`. A manager can list these accounts in the app and
   change their name and level;
 - OAuth treats an app session as no session: `/oauth/authorize` leads to

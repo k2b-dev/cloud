@@ -5,7 +5,7 @@ section: Operations
 order: 422
 description: Query a base, deliver telemetry safely, set alerts, and use Pulse data in Code.
 tags: [pulse, automation, cli, sql, telemetry, capabilities]
-updated: 2026-12-21
+updated: 2027-01-02
 ---
 
 # Automate Pulse
@@ -226,8 +226,8 @@ own to change something.
   page **Service accounts** (`/me/service-accounts`) is not offered: it reaches what you reach.
 - For a program that works only in this base, create a service account of the base under
   **Members → Service accounts**. View reads, Edit also sends data and changes sources and alert
-  rules, and Manage also changes the base and its access. Everyone with access of their own sees
-  its name and level. Only people with Manage see its key.
+  rules, and Manage also changes the base and its access. Only people with Manage see the accounts
+  of a base, their level and their key.
 - Add the account of another object with the CLI. **Members** does not find it. The command
   also takes your own account, unless it may do everything that you may do:
 
@@ -378,7 +378,7 @@ source. Only scrapes have an attempt history with duration and counts.
 
 To rotate an API key without a gap, create a second service account at the source,
 switch the collector, verify new input, then delete the old account.
-`cld service-accounts replace-key pulse.source <source-id> <account-id>` keeps the
+`cld service-accounts replace-key pulse.source <source-id> <account-id> --yes` keeps the
 account, but the old key ends at once. For a Prometheus bearer token, use
 `--bearer-token-file` or `--bearer-token-stdin`. A scheme, host, or port change
 deletes the stored token unless you replace it. A path change alone keeps it.

@@ -630,8 +630,12 @@ export const deleteBase = async (params: { baseId: string; user: AccessScope; ex
       SET enabled = FALSE, updated_at = greatest(now(), updated_at)
       WHERE base_id = ${baseId}::uuid
     `;
-    // Every account ends now, although the data goes step by step later. A source removed before this release can still have one.
-    const sources = await tx<{ short_id: string }[]>`SELECT short_id FROM pulse.sources WHERE base_id = ${baseId}::uuid ORDER BY short_id`;
+    // Every account ends now, although the data goes step by step later. A removed source ended its accounts itself, unless it
+    // was removed before this release. Each end holds a lock until the commit, so only sources that need it take one.
+    const sources = await tx<{ short_id: string }[]>`
+      SELECT short_id FROM pulse.sources source WHERE base_id = ${baseId}::uuid AND kind = 'http_ingest' AND (NOT deleted
+        OR EXISTS (SELECT 1 FROM auth.service_accounts WHERE owned_by_type = 'pulse.source' AND owned_by_id = source.short_id))
+      ORDER BY short_id`;
     for (const ended of [baseRef(existing.short_id), ...sources.map((source) => sourceRef(source.short_id))])
       await resourceEnded(tx, ended);
     return ok();

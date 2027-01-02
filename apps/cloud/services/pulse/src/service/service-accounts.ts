@@ -97,7 +97,7 @@ export const sourceServiceAccounts: ObjectServiceAccountsDeclaration = {
   },
 };
 
-/** Pulse always stored the public ID at its accounts, so an old one names the same object today, or none. */
+/** `migrate()` removes the accounts of older schemas. Every other one stores the public ID, so it names the same object today, or none. */
 const today = (ids: readonly string[], found: readonly { shortId: string }[]) => {
   const known = new Set(found.map(({ shortId }) => shortId));
   return ids.map((id) => ({ before: id, id: known.has(id) ? id : null }));

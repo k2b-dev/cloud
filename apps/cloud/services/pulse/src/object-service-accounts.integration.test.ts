@@ -63,11 +63,10 @@ suite("Service accounts of a base and of an HTTP source", () => {
     for (const { type, id, level, higher } of objects(base)) {
       const at = accountsAt(type, id);
       const made = await world.createAt(anna, type, id, level);
-      const refusals = async (who: string, api: Ask, expected: number, reads = true) => {
+      const refusals = async (who: string, api: Ask, expected: number, onlyKeys = false) => {
         const answers = {
-          ...(reads ? { list: (await api(at)).status } : {}),
+          ...(onlyKeys ? {} : { list: (await api(at)).status, change: (await api(`${at}/${made.id}`, "PATCH", { level: higher })).status }),
           add: (await api(at, "POST", { name: "Mine", level, key: null })).status,
-          change: (await api(`${at}/${made.id}`, "PATCH", { level: higher })).status,
           delete: (await api(`${at}/${made.id}`, "DELETE")).status,
         };
         expect({ type, who, answers: [...new Set(Object.values(answers))] }).toEqual({ type, who, answers: [expected] });
@@ -76,11 +75,12 @@ suite("Service accounts of a base and of an HTTP source", () => {
       // The routes do not say whether an object exists that somebody cannot see.
       await refusals("a stranger", stranger.api, 404);
       await refusals("an account that manages the base", ofBase.api, 403);
-      // A key keeps working after the phone is removed, so it needs the web.
-      await refusals("the app on a phone", phone, 403, false);
+      // A key keeps working after the phone is removed, so adding and deleting need the web. The name and the level do not.
+      await refusals("the app on a phone", phone, 403, true);
+      expect((await phone(`${at}/${made.id}`, "PATCH", { name: "Renamed" })).status).toBe(200);
 
-      const listed = (await (await anna.api(at)).json()) as { items: { id: string; level: string }[] };
-      expect(listed.items.find((item) => item.id === made.id)?.level).toBe(level);
+      const listed = (await (await anna.api(at)).json()) as { items: { id: string; name: string; level: string }[] };
+      expect(listed.items.find((item) => item.id === made.id)).toMatchObject({ name: "Renamed", level });
       expect((await anna.api(`${at}/${made.id}`, "DELETE")).status).toBe(200);
       expect((await made.api("/bases")).status).toBe(401);
     }
@@ -279,48 +279,95 @@ suite("Service accounts of a base and of an HTTP source", () => {
       });
 
     // The deletion waits for the account, the change of the account for the third request, and that one for the deletion.
-    // PostgreSQL looks for such a circle once, a second after a request begins to wait.
+    // PostgreSQL looks for such a circle once, a second after a request begins to wait, and ends one of them.
     test("requests that block each other are answered with try again and save nothing", async () => {
-      for (const [method, path, body] of [
-        ["PATCH", "", { name: "Crossroads two" }],
-        ["POST", "/access", { principal: { type: "user", userId: bea.id }, permission: "read" }],
-        ["DELETE", "", undefined],
-      ] as const) {
-        const base = await controlOnly("Crossroads");
-        const { id } = await world.createAt(anna, "base", base.shortId, "read");
-        const asked: Promise<Response>[] = [];
-        const allWait = async (seconds: number) => {
-          const deadline = performance.now() + 10_000;
-          for (;;) {
-            const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
-              WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval`;
-            if (row?.count === asked.length) return;
-            if (performance.now() > deadline) throw new Error(`${row?.count} of ${asked.length} requests wait for the base`);
-            await Bun.sleep(10);
-          }
-        };
-        const holder = await sql.reserve();
-        try {
-          await holder`BEGIN`;
-          await holder`SELECT 1 FROM pulse.bases WHERE id = ${base.id}::uuid FOR UPDATE`;
-          for (const [verb, to, sent] of [
-            ["DELETE", `/bases/${base.shortId}`, undefined],
-            [method, `/bases/${base.shortId}${path}`, body],
-            ["PATCH", `${accountsAt("base", base.shortId)}/${id}`, { level: "write" }],
-          ] as const) {
-            asked.push(anna.api(to, verb, sent));
+      await withAdminOAuth(async ({ oauthHeaders }) => {
+        const administrator = askWith(await oauthHeaders("read write admin"));
+        const ending = (base: Base) => sql`SELECT 1 FROM pulse.bases WHERE id = ${base.id}::uuid AND deletion_started_at IS NOT NULL`;
+        for (const { api = anna.api, method, at, body, code = "CONFLICT", saved } of [
+          {
+            method: "PATCH",
+            at: (id: string) => `/bases/${id}`,
+            body: { name: "Crossroads two" },
+            saved: (base: Base) => sql`SELECT 1 FROM pulse.bases WHERE id = ${base.id}::uuid AND name = 'Crossroads two'`,
+          },
+          {
+            method: "POST",
+            at: (id: string) => `/bases/${id}/access`,
+            body: { principal: { type: "user", userId: bea.id }, permission: "read" },
+            saved: (base: Base) => sql`SELECT 1 FROM pulse.base_access JOIN auth.access ON access.id = access_id
+              WHERE base_id = ${base.id}::uuid AND user_id = ${bea.id}::uuid`,
+          },
+          {
+            api: administrator,
+            method: "PUT",
+            at: (id: string) => `/admin/bases/${id}/limits`,
+            body: { limits: { queriesPerHour: 4321 } },
+            code: "BASE_BUSY",
+            saved: (base: Base) => sql`SELECT 1 FROM pulse.base_stores WHERE base_id = ${base.id}::uuid AND queries_per_hour = 4321`,
+          },
+          {
+            method: "DELETE",
+            at: (id: string) => `/bases/${id}`,
+            body: undefined,
+            saved: ending,
+          },
+        ]) {
+          const base = await controlOnly("Crossroads");
+          const { id } = await world.createAt(anna, "base", base.shortId, "read");
+          const asked: Promise<Response>[] = [];
+          const allWait = async (seconds: number) => {
+            const deadline = performance.now() + 10_000;
+            for (;;) {
+              const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval
+                AND (${seconds}::float8 = 0 OR wait_event <> 'advisory')`;
+              if (row?.count === asked.length) return;
+              if (performance.now() > deadline) throw new Error(`${row?.count} of ${asked.length} requests wait for the base`);
+              await Bun.sleep(10);
+            }
+          };
+          const holder = await sql.reserve();
+          try {
+            // The change of the account has asked its first question and stops here, before it holds the account.
+            await holder`SELECT pg_advisory_lock(hashtextextended('auth.service_accounts.change:' || lower(${id}), 0))`;
+            asked.push(anna.api(`${accountsAt("base", base.shortId)}/${id}`, "PATCH", { level: "write" }));
             await allWait(0);
+            await holder`BEGIN`;
+            await holder`SELECT 1 FROM pulse.bases WHERE id = ${base.id}::uuid FOR UPDATE`;
+            asked.push(anna.api(`/bases/${base.shortId}`, "DELETE"));
+            await allWait(0);
+            asked.push(api(at(base.shortId), method, body));
+            await allWait(0);
+            // It goes on, holds the account and waits for the base behind the other two.
+            await holder`SELECT pg_advisory_unlock_all()`;
+            await allWait(1.2);
+          } finally {
+            await holder`ROLLBACK`;
+            await holder`SELECT pg_advisory_unlock_all()`;
+            holder.release();
           }
-          await allWait(1.2);
-        } finally {
-          await holder`ROLLBACK`;
-          holder.release();
+          const [raised, removed, changed] = (await Promise.all(asked)) as [Response, Response, Response];
+          const refused = [raised, removed, changed].filter(({ status }) => ![200, 201, 404].includes(status));
+          expect({ method, refused: refused.length > 0 }).toEqual({ method, refused: true });
+          for (const response of refused)
+            expect({ method, status: response.status, code: await codeOf(response) }).toEqual({
+              method,
+              status: 409,
+              code: response === changed ? code : "CONFLICT",
+            });
+
+          // Nothing was saved for a request that was refused, so a second try works.
+          const ends = removed.ok || (method === "DELETE" && changed.ok);
+          expect({ method, ends: (await ending(base)).length > 0 }).toEqual({ method, ends });
+          expect({ method, saved: (await saved(base)).length > 0 }).toEqual({ method, saved: method === "DELETE" ? ends : changed.ok });
+          const levels = await sql<{ permission: string }[]>`SELECT permission FROM auth.access WHERE service_account_id = ${id}::uuid
+            AND id IN (SELECT access_id FROM pulse.base_access WHERE base_id = ${base.id}::uuid)`;
+          expect(levels.map(({ permission }) => permission)).toEqual(ends ? [] : [raised.ok ? "write" : "read"]);
+          expect((await anna.api(`/bases/${base.shortId}`, "DELETE")).status).toBe(200);
+          expect(await accountsLeft([id])).toEqual([]);
         }
-        for (const { status } of await Promise.all(asked)) expect([200, 201, 404, 409]).toContain(status);
-        // Nothing was saved for a request that was refused, so a second try works.
-        expect((await anna.api(`/bases/${base.shortId}`, "DELETE")).status).toBe(200);
-        expect(await accountsLeft([id])).toEqual([]);
-      }
+      });
     });
   });
 });

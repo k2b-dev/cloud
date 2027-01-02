@@ -56,6 +56,7 @@ export const spacesAdminMessages = i18n.define({
       permissionAdmin: "Manage",
       permissionWrite: "Edit",
       permissionRead: "Read",
+      permissionPaused: "Paused",
     },
     de: {
       spaces: "Spaces",
@@ -109,6 +110,7 @@ export const spacesAdminMessages = i18n.define({
       permissionAdmin: "Verwalten",
       permissionWrite: "Bearbeiten",
       permissionRead: "Lesen",
+      permissionPaused: "Ruht",
     },
   },
 });

@@ -50,7 +50,9 @@ what the releases in between ask for, too:
   [old Grids](/en/docs/operations/grids-cutover#export-before-you-upgrade) without carrying
   over its data.
 - **Start Core first, then Mail, and the rest only when Mail is ready.** Mail does not start as
-  long as old messages are still waiting to be sent. Up to that point, nothing of Studio is lost.
+  long as work of the old rules is open, such as a command, or a message that a rule or an
+  automatic reply still has to send. Messages that people scheduled do not matter here. Up to that
+  point, nothing of Studio is lost.
   Assistant deletes the databases of the old Studio apps for good as soon as it starts, so it must
   not start before Mail. [Step 5 of the update](#update) has the command.
 
@@ -139,7 +141,8 @@ LEFT JOIN (
   UNION ALL SELECT 'mail', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
   UNION ALL SELECT 'notebooks', notebook.id::text FROM notebooks.notebooks notebook
   UNION ALL SELECT 'notebooks', notebook.short_id FROM notebooks.notebooks notebook
-  UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND base.deletion_started_at IS NULL
+  UNION ALL SELECT 'pulse', base.short_id FROM pulse.bases base WHERE base.deletion_started_at IS NULL
+  UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND source.kind = 'http_ingest' AND base.deletion_started_at IS NULL
   UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
   UNION ALL SELECT 'spaces', space.short_id FROM spaces.spaces space
   UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue
@@ -148,7 +151,7 @@ LEFT JOIN (
   WHEN account.resource_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN lower(account.resource_id) ELSE account.resource_id END
 WHERE account.kind = 'resource_bound' AND object.id IS NULL
   AND (account.app_id, account.resource_type) IN (('contacts', 'contact_book'), ('grids', 'base'), ('mail', 'mailbox'),
-    ('notebooks', 'notebook'), ('pulse', 'pulse_source'), ('spaces', 'space'), ('venue', 'venue'))
+    ('notebooks', 'notebook'), ('pulse', 'pulse_base'), ('pulse', 'pulse_source'), ('spaces', 'space'), ('venue', 'venue'))
 GROUP BY account.id
 ORDER BY account.app_id, account.resource_type, account.resource_id, account.id;
 ```
@@ -358,7 +361,8 @@ start. Go on with the next step.
 **If Compose says `unhealthy` or that a dependency failed to start,** go on waiting in the same
 way. Compose says this after about three minutes, also while Core still works. If you started
 everything at once, run `docker compose -f compose.prod.yml up -d` once more when Core is
-`healthy`. It starts the other applications.
+`healthy`. It starts the other applications. If you [skip releases](#if-you-skip-releases), start
+Mail on its own before that, as step 5 of [Update](#update) says.
 
 **If the log says that a step failed,** wait for the next lines. After a deadlock in the database
 Core tries again by itself, and the log begins again with the first step. The conversion has
@@ -653,7 +657,8 @@ With several thousand keys, the health check can call the application unhealthy 
 Read its log. As long as the number grows, wait. You can also stop the application and
 start it again at any time: that does no harm, and it goes on where it stopped.
 
-You can start all applications at the same time. None of them waits until another one is done,
+After Core, you can start all other applications at the same time. Only if you
+[skip releases](#if-you-skip-releases), Mail has to be ready before the rest. None of them waits until another one is done,
 and if one hangs, the others finish all the same. If an application says nothing to the
 database for five seconds in the middle of its work, the database takes back the last step,
 the log says so, and the application does not start. If it was only slow for a moment, start it
