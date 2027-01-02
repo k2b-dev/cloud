@@ -455,14 +455,14 @@ const composeAboveField = StateField.define<number | null>({
   },
 });
 /**
- * A letter in place of whole lines above a quote. The browser would join the lines itself and lose what is drawn for the
- * signs, and CodeMirror puts that right only when no more than 50 ms have passed. An input method writes into the page on
- * its own, so the lines go before it begins, and its word has a line of its own until it is written.
+ * An input method writes into the page on its own, also in place of whole lines above a quote. So the lines go before it
+ * begins, and its word has a line of its own until it is written. CodeMirror takes chosen lines away at the same event, in
+ * an observer that runs behind this one, and would leave the caret behind the signs.
  */
-const typeOverLines = EditorView.domEventHandlers({
+const composeOverLines = EditorView.domEventObservers({
   compositionstart(_event, view) {
     const { state } = view;
-    if (!endsAtSigns(state, state.field(signField).hidden)) return false;
+    if (view.compositionStarted || !endsAtSigns(state, state.field(signField).hidden)) return;
     const { from, to } = state.selection.main;
     view.dispatch({
       changes: { from, to, insert: state.lineBreak },
@@ -470,18 +470,22 @@ const typeOverLines = EditorView.domEventHandlers({
       effects: composeAbove.of(from),
       userEvent: "input.type.compose",
     });
-    return false;
   },
   compositionend(_event, view) {
     // CodeMirror reads the last word of the input method first.
     setTimeout(() => {
-      const end = view.dom.isConnected && !view.composing ? view.state.field(composeAboveField) : null;
+      const end = view.dom.isConnected && !view.compositionStarted ? view.state.field(composeAboveField) : null;
       if (end === null) return;
       const changes = view.state.sliceDoc(end, end + 1) === "\n" ? { from: end, to: end + 1 } : [];
       view.dispatch({ changes, effects: composeAbove.of(null), userEvent: "input.type.compose" });
     });
-    return false;
   },
+});
+/**
+ * A letter in place of whole lines above a quote. The browser would join the lines itself and lose what is drawn for the
+ * signs, and CodeMirror puts that right only when no more than 50 ms have passed.
+ */
+const typeOverLines = EditorView.domEventHandlers({
   beforeinput(event, view) {
     const { state } = view;
     const { data: text } = event;
@@ -541,6 +545,7 @@ export const noteSigns = (): Extension => [
   composeAboveField,
   caretBehindSigns,
   goOnWithSign,
+  composeOverLines,
   typeOverLines,
   Prec.high(keymap.of(stepKeys)),
 ];
