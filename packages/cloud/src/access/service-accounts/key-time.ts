@@ -78,12 +78,16 @@ const endOfDay = (day: string, timeZone: string) => {
   return new Date(Date.parse(dates.zonedDateTimeToInstant(`${next}T00:00`, timeZone, { disambiguation: "compatible" })) - 1);
 };
 
+/** A complete date key (`YYYY-MM-DD`) of a day that the calendar has. */
+export const isDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(Date.parse(day) || 0).toISOString().startsWith(day);
+
 /** The end of 31 December 9999 can lie in a year that no request can carry, and a typed offset can pass that year. */
 export const dayTooLate = (day: string) => day.length > 10 || day >= "9999-12-31";
 
 /**
  * The end of a key that is made `now`, or null for none. Call it when the request goes out. Undefined for a chosen day
- * that is missing, over in the zone of the person or too late.
+ * that is missing, no day of the calendar,
+ * over in the zone of the person or too late.
  */
 export const validUntil = (
   validity: KeyValidity,
@@ -91,7 +95,7 @@ export const validUntil = (
 ): string | null | undefined => {
   if (validity === "never") return null;
   if (validity === "date") {
-    const end = day && !dayTooLate(day) ? endOfDay(day, zoneOf({ timeZone })) : undefined;
+    const end = day && isDay(day) && !dayTooLate(day) ? endOfDay(day, zoneOf({ timeZone })) : undefined;
     return end && end.getTime() > now.getTime() ? end.toISOString() : undefined;
   }
   const length = validity === "15m" ? DAY_MS / 96 : validity === "1h" ? DAY_MS / 24 : Number(validity) * DAY_MS;

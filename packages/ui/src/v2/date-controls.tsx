@@ -228,7 +228,9 @@ export const DateInput = (incoming: DateInputProps) => {
           }
         }}
       />
-      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={keyOf(own()) ?? own() ?? ""} />}</Show>
+      <Show when={props.name ?? field?.name}>
+        {(name) => <input type="hidden" name={name()} value={keyOf(own()) ?? own() ?? ""} disabled={props.disabled} />}
+      </Show>
       <span class="k2-input-end">
         <popover.Trigger
           class="k2-btn"
@@ -439,7 +441,9 @@ export const TimeInput = (incoming: TimeInputProps) => {
           }
         }}
       />
-      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={own()} />}</Show>
+      <Show when={props.name ?? field?.name}>
+        {(name) => <input type="hidden" name={name()} value={own()} disabled={props.disabled} />}
+      </Show>
     </span>
   );
 };

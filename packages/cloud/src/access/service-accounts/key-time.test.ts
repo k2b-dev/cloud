@@ -87,6 +87,29 @@ test("a day that is missing or over in the zone of the person has no end", () =>
   expect(validUntil("date", { now, day: "2027-03-10", timeZone: "America/New_York" })).toBe("2027-03-11T04:59:59.999Z");
 });
 
+test("a day in the past is refused before a key is requested", () => {
+  const now = new Date("2027-03-10T15:30:00Z");
+  const until = (day: string) => validUntil("date", { now, day, timeZone: "Europe/Berlin" });
+  const refused = [
+    "2027-03-09",
+    "0000-01-01",
+    "0001-01-01",
+    "0027-03-12",
+    "1-12-31",
+    "27-03-12",
+    "999-01-01",
+    "2027-3-12",
+    "2027-02-30",
+    "2028-13-01",
+    "2028-00-10",
+    "2028-03-00",
+    "someday",
+  ];
+  expect(refused.map((day) => [day, until(day)])).toEqual(refused.map((day) => [day, undefined]));
+  expect(until("2027-03-10")).toBe("2027-03-10T22:59:59.999Z");
+  expect(until("2028-02-29")).toBe("2028-02-29T22:59:59.999Z");
+});
+
 test.each([
   ["a quarter of an hour after it was made", "2027-03-10T10:15:00Z", "Key until Mar 10, 2027, 11:15"],
   ["a minute less than a day after it", "2027-03-11T09:59:00Z", "Key until Mar 11, 2027, 10:59"],

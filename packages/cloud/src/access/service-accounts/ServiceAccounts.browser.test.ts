@@ -2249,6 +2249,60 @@ describe("how long a key works", () => {
     });
   });
 
+  test("a day in the past is refused before a key is requested", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const create = await startNew(tab);
+      await choose(tab, create, "Until a day");
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      for (const typed of ["12/31/0001", "0027-03-12"]) {
+        await day.fill(typed);
+        await day.press("Tab");
+        await create.getByRole("button", { name: "Create", exact: true }).click();
+        await create.getByRole("alert").getByText("Choose today or a later day.").waitFor({ timeout: 3000 });
+      }
+      expect(server.changes()).toEqual([]);
+    });
+  });
+
+  test("a chosen day that the server finds over is refused at the field", async () => {
+    const server = new Server([account(1, "Harbour gate", { key: key(8, null) })]);
+    await withPage(server, {}, async (tab) => {
+      await openStep(tab, "Harbour gate");
+      const replace = dialog(tab, "Replace the API key?");
+      await choose(tab, replace, "Until a day");
+      const day = replace.getByRole("textbox", { name: "Expires on" });
+      await day.fill("2027-03-10");
+      await day.press("Tab");
+      // Past midnight at the server, and not yet on the device.
+      server.now = new Date("2027-03-10T23:30:00Z");
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await replace.getByRole("alert").getByText("Choose today or a later day.").waitFor({ timeout: 3000 });
+      expect(await day.getAttribute("aria-invalid")).toBe("true");
+      expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+      expect(await replace.getByText(/would have ended already/).count()).toBe(0);
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      expect(sent(server)).toHaveLength(1);
+    });
+  });
+
+  test("an old end that the server finds over leaves the choice", async () => {
+    const server = new Server([account(1, "Harbour gate", { key: key(8, "2027-03-10T10:10:00Z") })]);
+    await withPage(server, {}, async (tab) => {
+      await openStep(tab, "Harbour gate");
+      const replace = dialog(tab, "Replace the API key?");
+      const field = replace.getByRole("combobox", { name: "Valid for" });
+      await field.getByText(/As before/).waitFor();
+      // The clock of the device is behind the one of the server.
+      server.now = new Date("2027-03-10T10:11:00Z");
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await field.getByText("90 days").waitFor({ timeout: 3000 });
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await dialog(tab, "New API key").waitFor();
+      expect(sent(server)).toEqual([{}, { expiresAt: "2027-06-08T10:00:00.000Z" }]);
+    });
+  });
+
   test("a day too far ahead for an end is refused at the field", async () => {
     const server = new Server(usual());
     await withPage(server, {}, async (tab) => {

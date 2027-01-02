@@ -30,7 +30,7 @@ import type { AccountList } from "./account-list";
 import { accountImage } from "./account-words";
 import { changed, refusalText, ServiceAccountError } from "./api";
 import { KeyOnce, KeyValidityField, type ValidityChoice } from "./KeyParts";
-import { dayTooLate, endsWithinADay, endWhen, type KeyValidity, keyEndLine, usedWhen, validUntil, zoneOf } from "./key-time";
+import { dayTooLate, endsWithinADay, endWhen, isDay, type KeyValidity, keyEndLine, usedWhen, validUntil, zoneOf } from "./key-time";
 import { RetryNotice } from "./RetryNotice";
 
 /** The picture of an account that does not exist yet, as the picture dialog reads and writes it. */
@@ -99,7 +99,12 @@ export function ServiceAccountDialog(props: {
     setWanted((now) => ({ ...now, ...next }));
   };
   /** The end that a key made now would have, or undefined while the chosen day cannot be used. */
-  const endOf = (validity: KeyValidity) => validUntil(validity, { now: home.now(), day: wanted().day, timeZone: home.timeZone });
+  const endOf = (validity: KeyValidity) =>
+    validity === "date" && wanted().day === overAtServer()
+      ? undefined
+      : validUntil(validity, { now: home.now(), day: wanted().day, timeZone: home.timeZone });
+  /** A chosen day that the server refused because it is over. The clock of the page can be behind. */
+  const [overAtServer, setOverAtServer] = createSignal<string>();
   /**
    * How often the person asked for a key, so the field for the day says what is wrong with it. Each time looks at the
    * clock again: a day that was right can be over by then, and nothing else hears that.
@@ -316,7 +321,8 @@ export function ServiceAccountDialog(props: {
       name: name() === known?.name ? null : name(),
       access: access(),
       withKey: withKey(),
-      wanted: wanted(),
+      // A day that cannot be read back would take everything else with it.
+      wanted: isDay(wanted().day ?? "") ? wanted() : { ...wanted(), day: undefined },
       picture: known ? undefined : picture(),
     });
     if (left) return;
@@ -327,7 +333,12 @@ export function ServiceAccountDialog(props: {
   const refused = async (cause: Error) => {
     if (deleted()) return;
     if (home.signInAgain && cause instanceof ServiceAccountError && cause.code === "REAUTHENTICATE") return signInAgain(home.signInAgain);
-    setError(refusalText(cause, t()));
+    const dayOver = cause instanceof ServiceAccountError && cause.code === "API_KEY_END_IN_PAST" && plan().validity === "date";
+    if (dayOver) {
+      setOverAtServer(wanted().day);
+      // The field is locked until the request is over, and a locked field takes no focus.
+      queueMicrotask(() => dayRefused("date"));
+    } else setError(refusalText(cause, t()));
     const known = account();
     if (known) await readAgain(known.id, cause instanceof ServiceAccountError);
     else await props.list.read();

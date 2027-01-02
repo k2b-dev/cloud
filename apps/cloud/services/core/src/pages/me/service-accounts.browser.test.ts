@@ -1410,7 +1410,7 @@ describe("how long a key works", () => {
       await create.getByRole("radio", { name: "Everything I may do" }).check();
       const day = create.getByRole("textbox", { name: "Expires on" });
       await create.getByText("The key works until the end of the selected day (Europe/Berlin).").waitFor();
-      for (const typed of ["", "2027-03-09"]) {
+      for (const typed of ["", "2027-03-09", "12/31/0001", "0027-03-12"]) {
         await day.fill(typed);
         await day.press("Tab");
         await create.getByRole("button", { name: "Create", exact: true }).click();
@@ -1478,6 +1478,55 @@ describe("how long a key works", () => {
       await again.getByRole("button", { name: "Create", exact: true }).click();
       await dialog(tab, "Harbour scale is ready").getByText("Key until Mar 10, 2027, 12:20").waitFor();
       expect(sent(api)[0]?.expiresAt).toMatch(/^2027-03-10T11:2/);
+    });
+  });
+
+  test.each(["a new account with a key", "a new account without a key", "a replacement"] as const)(
+    "a day that is not used does not cost %s the rest after a sign-in",
+    async (flow) => {
+      const api = new Server(usual());
+      await withPage(api, {}, async (tab, left) => {
+        const replaces = flow === "a replacement";
+        if (replaces) await (await openAccount(tab, "Website form")).getByRole("button", { name: "Replace" }).click();
+        const frame = replaces ? dialog(tab, "Replace the API key?") : await startNew(tab);
+        if (!replaces) await frame.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+        await choose(tab, frame, "Until a day");
+        const day = frame.getByRole("textbox", { name: "Expires on" });
+        await day.fill("9999-12-31 +1");
+        await day.press("Tab");
+        if (flow === "a new account without a key") await frame.getByRole("checkbox", { name: "Create an API key" }).uncheck();
+        else await choose(tab, frame, "1 hour");
+        api.refuse = (method) => (method === "POST" ? { status: 403, code: "REAUTHENTICATE" } : undefined);
+        await frame.getByRole("button", { name: replaces ? "Replace key" : "Create", exact: true }).click();
+        await question(tab).getByRole("button", { name: "Sign in again" }).click();
+        await tab.waitForURL("**/auth/login?**");
+        api.refuse = undefined;
+        await tab.goto(origin + new URL(left[0]!, origin).searchParams.get("redirectTo")!);
+        const again = dialog(tab, replaces ? "Replace the API key?" : "New service account");
+        await again.waitFor();
+        if (!replaces) expect(await again.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Harbour scale");
+        if (flow === "a new account without a key")
+          expect(await again.getByRole("checkbox", { name: "Create an API key" }).isChecked()).toBe(false);
+        else await again.getByRole("combobox", { name: "Valid for" }).getByText("1 hour").waitFor();
+      });
+    },
+  );
+
+  test("an old end that passed while the page was loading counts as passed at the press", async () => {
+    const api = new Server([account(1, "Website form", { key: key(1, "2027-03-10T10:10:00.000Z") })]);
+    // The page took four seconds to load, and the device has the time of the server.
+    await withPage(api, { daysOff: 4 / 86_400 }, async (tab) => {
+      await (await openAccount(tab, "Website form")).getByRole("button", { name: "Replace" }).click();
+      const replace = dialog(tab, "Replace the API key?");
+      await replace
+        .getByRole("combobox", { name: "Valid for" })
+        .getByText(/As before/)
+        .waitFor();
+      api.now = "2027-03-10T10:10:02.000Z";
+      await tab.evaluate(pinPageClock, Date.parse(api.now));
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await dialog(tab, "New API key").waitFor();
+      expect(api.changes().map(({ body }) => body)).toEqual([{ expiresAt: expect.stringMatching(/^2027-06-08T10:10:0/) }]);
     });
   });
 

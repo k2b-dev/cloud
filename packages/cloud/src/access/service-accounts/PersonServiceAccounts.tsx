@@ -64,7 +64,10 @@ export const usePersonServiceAccounts = (props: {
   const t = createMemo(() => personAccountWords(locale()));
   // The words "today" and "ends in 3 days" follow the clock of the server, so the first picture is the one it sent.
   const [now, setNow] = createSignal(new Date(props.now));
-  const ahead = Date.parse(props.now) - Date.now();
+  // The time of the answer is behind by the time that the page took to load, so the clock of the device counts unless it
+  // is a minute or more off.
+  const off = Date.parse(props.now) - Date.now();
+  const ahead = Math.abs(off) < 60_000 ? 0 : off;
   const clock = () => new Date(Date.now() + ahead);
   const time = () => ({ t: t(), locale: locale(), now: now(), timeZone: props.timeZone });
 
