@@ -629,6 +629,11 @@ const chatAsker = (context: CapabilityExecutionContext): RequestAuthority | null
 const readableChat = async (shortId: string, asker: RequestAuthority): Promise<AiConversation | null> =>
   (await aiConversations.getConversationByShortId({ shortId, asker, archived: false })) ??
   aiConversations.getConversationByShortId({ shortId, asker, archived: true });
+/** A chat has no access of its own to manage, so `admin` is never the answer. A program only reads in a private chat. */
+const chatPermission = async (chat: AiConversation, asker: RequestAuthority): Promise<"read" | "write"> => {
+  const found = await aiConversations.getConversationToUse({ conversationId: chat.id, asker, archived: chat.archivedAt !== null });
+  return found.ok ? "write" : "read";
+};
 
 export const aiCapabilities = defineCapabilities({
   protocolVersion: 2,
@@ -1189,6 +1194,7 @@ export const aiCapabilities = defineCapabilities({
         if (!asker) return fail(err.forbidden("AI conversations require a user-backed actor"));
         const chat = await readableChat(input.id, asker);
         if (!chat) return fail(err.notFound("Chat"));
+        const view = { title: chat.title, permission: await chatPermission(chat, asker) };
         if (input.message) {
           const sent = await chatSendSnapshot(chat.id, chat.shortId, input.message);
           if (!sent.ok) return sent;
@@ -1203,7 +1209,7 @@ export const aiCapabilities = defineCapabilities({
           return ok({
             data: {
               chat: chatSummary(chat),
-              view: { title: chat.title, permission: "write" as const },
+              view,
               message: sent.data.data,
               messages: messages.flatMap((message) => visibleMessage(message, context.locale) ?? []).slice(-input.limit),
             },
@@ -1220,7 +1226,7 @@ export const aiCapabilities = defineCapabilities({
         return ok({
           data: {
             chat: chatSummary(chat),
-            view: { title: chat.title, permission: "write" as const },
+            view,
             messages: page.messages.flatMap((message) => visibleMessage(message, context.locale) ?? []),
           },
           summary: coreCapabilityMessages(context.locale).t.chatRead({ title: chat.title }),
