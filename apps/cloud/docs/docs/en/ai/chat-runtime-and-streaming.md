@@ -107,7 +107,8 @@ one person, also in a shared chat:
   chat. It never goes on with the rights of that person.
 - **The notice that an answer is ready** goes to the person who wrote the message, and only as long as
   they may open the chat. If they may not, nobody gets it. In the chat of a personal agent and in a
-  private chat it goes to the person of the chat, whoever wrote.
+  private chat it goes to the person of the chat, whoever wrote, also when they may not use the agent
+  any more. It holds a fixed text and a link, and nothing from the chat.
 - **The rating of an answer** is given, changed, and removed only by the person who wrote the message.
   In the chat of a personal agent and in a private chat it is the person of the chat.
 - **Limits and costs** count for the person who wrote the message.
