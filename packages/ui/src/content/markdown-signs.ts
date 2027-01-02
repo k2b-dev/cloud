@@ -65,7 +65,7 @@ const horizontalRule = (rule: RegExp): RegExp => {
 
 /** The signs that start a line of a quote, and fenced code right behind them up to its end. Five spaces before a sign are code. */
 const SIGNS_AND_CODE =
-  /^( {0,3}>(?:[> \t]|(?<! {5})(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*)(?:(`{3,}(?=[^`\n]*$)|~{3,})[^]*?(?:\n[> \t]*\2|(?![^])))?/gm;
+  /^( {0,3}>(?: *[>\t]| {0,4}(?:[-+*]|\d{1,9}[.)])(?=[ \t]))* *)(?:(`{3,}(?=[^`\n]*$)|~{3,})[^]*?(?:\n[> \t]*\2|(?![^])))?/gm;
 
 const expandTabs = (signs: string): string => {
   let text = "";
