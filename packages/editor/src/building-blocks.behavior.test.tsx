@@ -50,13 +50,6 @@ const mount = (doc: string, slash: import("./index").SlashAction[] = []) => {
   };
 };
 
-/** The first format loads the code behind it. The test's own time limit ends the wait. */
-const changed = async (view: ReturnType<ReturnType<typeof mount>["view"]>, act: () => void) => {
-  const before = view.state.doc;
-  act();
-  while (view.state.doc === before) await new Promise<void>((resolve) => setTimeout(resolve));
-};
-
 describe("@k2b/editor building blocks", () => {
   if (isServer) {
     test.skip("runs with browser export conditions", () => {});
@@ -70,7 +63,7 @@ describe("@k2b/editor building blocks", () => {
     const view = page.view();
     view.dispatch({ changes: { from: 9, insert: "!" }, selection: { anchor: 10 }, userEvent: "input.type" });
     page.select(0, 4);
-    await changed(view, () => page.button("Bold").click());
+    page.button("Bold").click();
     expect(view.state.doc.toString()).toBe("**word** here!");
     undo(view);
     expect(view.state.doc.toString()).toBe("word here!");
@@ -227,10 +220,10 @@ describe("line formats", () => {
 
   test.each(["heading1", "heading2", "heading3", "bulletList", "numberedList", "quote"] as const)(
     "%s on an empty line leaves the caret after its prefix",
-    async (id) => {
+    (id) => {
       using page = mount("");
       const view = page.view();
-      await changed(view, () => markdownActions(createEditor(), "en")[id].run(view));
+      markdownActions(createEditor(), "en")[id].run(view);
       const { doc, selection } = view.state;
       expect(doc.length).toBeGreaterThan(0);
       expect(selection.main.head).toBe(doc.length);

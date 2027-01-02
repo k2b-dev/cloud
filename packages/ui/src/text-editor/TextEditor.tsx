@@ -39,10 +39,9 @@ import { LocaleProvider, useLocale } from "../intl/locale";
 import { formatShortcut, type KeyboardPlatform, keyboardPlatform } from "../intl/shortcut";
 import BottomSheet, { bottomSheetAdaptiveOptions } from "../layout/BottomSheet";
 import { preloadParts } from "./clipboard";
-import { commands } from "./commands";
 import { codeMirrorDictationTarget, dictationExtension } from "./dictation";
 import { createTextEditor, type TextEditorController, type TextEditorMode, type TextEditorOptions } from "./engine";
-import { formatLabels, type InlineFormat } from "./format-labels";
+import { commands, formatLabels, type InlineFormat } from "./format";
 import { inspectTableStructure } from "./markdown-table";
 import { textEditorMessages } from "./messages";
 import {
@@ -988,11 +987,10 @@ export function TextEditor(props: TextEditorProps) {
           if (disposed) detachedRecovery(text);
           else setRecovery((previous) => (previous === undefined ? text : `${previous}\n\n${text}`));
         },
-        onError: (code, action) => {
+        onError: (code) => {
           if (code === "textTooLarge") setTooLong(true);
           deleting = undefined;
-          const name = action && t()[action];
-          setNotice({ message: code === "notLoaded" || code === "notApplied" ? t()[code](name) : t()[code] });
+          setNotice({ message: t()[code] });
         },
       },
       onDroppedImages: (count, files) => {
