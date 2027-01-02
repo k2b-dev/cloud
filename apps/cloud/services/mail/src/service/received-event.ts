@@ -1,112 +1,418 @@
 import { sql } from "@k2b/cloud";
+import { logger } from "@k2b/cloud/services";
 import { publishMessageReceived } from "../app-events";
+import { databaseErrorFacts } from "./database-errors";
 import { isAllMailFolder, isTrashOrJunkFolder } from "./follow-up-scope";
+import { lockMessageSource } from "./message-source-lock";
+import { isMessageTextStored, MAX_HYDRATION_ATTEMPTS } from "./message-text-state";
+
+/**
+ * When Mail starts the `message.received` event of a message.
+ *
+ * `remote_message_refs.received_event_started` is the mark. It sits on the copy that the mailbox
+ * received: `false` while the event waits, `true` once it has started, and NULL on every other
+ * copy, on all mail from before the mark, and on copies of such mail. Copies move to the remaining
+ * message when two are merged, also when a process of an earlier release merges them, so the
+ * remaining message has every mark of both.
+ *
+ * Ask for a waiting mark with `IS FALSE`. Almost every copy has NULL, and only for this form does
+ * Postgres count those out. With `= false` it expects the whole table and leaves the index aside.
+ *
+ * `message_contents.receipt_pending` is something else: the message arrived in All Mail, and its first
+ * new copy in another folder will receive it.
+ */
 
 type SqlFragment = Bun.SQL.Query<unknown>;
 
-// A copy in All Mail waits for the copy in another folder; Trash and Junk receive nothing.
-const isReceivingFolder = (folderId: SqlFragment): SqlFragment =>
-  sql`NOT ${isAllMailFolder(folderId)} AND NOT ${isTrashOrJunkFolder(folderId)}`;
+const log = logger("mail:received-event");
+
+/** How many waiting messages one query looks at. */
+const WAITING_PER_PAGE = 500;
+/** No event waits longer than this, also when Mail cannot even try to load a text, such as in a paused mailbox. */
+const LONGEST_WAIT = "1 hour";
+
+/** Whether one of its copies received a message under this release, so an event started or waits. */
+const hasReceivedCopy = (message: SqlFragment): SqlFragment =>
+  sql`EXISTS (SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${message}.id AND copy.received_event_started IS NOT NULL)`;
+
+const hasStartedMark = (message: SqlFragment): SqlFragment =>
+  sql`EXISTS (SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${message}.id AND copy.received_event_started)`;
+
+const isJmap = (message: SqlFragment): SqlFragment =>
+  sql`EXISTS (SELECT 1 FROM mail.remote_message_refs jmap WHERE jmap.message_id = ${message}.id AND jmap.remote_id IS NOT NULL)`;
 
 /**
- * Whether the mailbox has received this message: its first copy outside All Mail arrived in a folder
- * other than Trash and Junk. References keep every copy a message ever had, so this also holds for
- * a message that was moved, and for one from before the event existed. A message that owes no event
- * is not always a received one: the provider may have put it into Trash or Junk, or it was imported
- * into All Mail alone. Mail that still owes its event was not received yet; ask that separately.
+ * Whether `condition` holds for this message or for another one with the same source. Two messages
+ * with one source stay apart when they are in different conversations. Two JMAP messages are never
+ * the same.
  */
-const wasReceived = (messageId: SqlFragment): SqlFragment => sql`(
-  SELECT NOT ${isTrashOrJunkFolder(sql`copy.folder_id`)}
-  FROM mail.remote_message_refs copy
-  WHERE copy.message_id = ${messageId} AND NOT ${isAllMailFolder(sql`copy.folder_id`)}
-  ORDER BY copy.first_seen_at, copy.id
-  LIMIT 1
-) IS TRUE`;
-
-/** Whether a message has or had a copy outside All Mail. */
-const wasFiled = (messageId: SqlFragment): SqlFragment => sql`EXISTS (
-  SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${messageId} AND NOT ${isAllMailFolder(sql`copy.folder_id`)}
-)`;
-
-/**
- * Whether two messages owe an event once they become one, asked before their copies do. As in
- * `dropReceivedEventForCopy`, a copy that started none, such as one in Trash, takes the event that
- * a message in All Mail still waits with.
- */
-export const oweReceivedEventTogether = (one: SqlFragment, other: SqlFragment): SqlFragment => sql`(
-  (${one}.receipt_pending OR NOT ${wasReceived(sql`${one}.id`)})
-  AND (${other}.receipt_pending OR NOT ${wasReceived(sql`${other}.id`)})
-  AND (
-    (${one}.receipt_pending AND (${wasFiled(sql`${one}.id`)} OR NOT ${wasFiled(sql`${other}.id`)}))
-    OR (${other}.receipt_pending AND (${wasFiled(sql`${other}.id`)} OR NOT ${wasFiled(sql`${one}.id`)}))
+const holdsForSource = (message: SqlFragment, condition: (known: SqlFragment) => SqlFragment): SqlFragment => sql`(
+  ${condition(message)} OR EXISTS (
+    SELECT 1 FROM mail.message_contents known
+    WHERE known.mailbox_id = ${message}.mailbox_id AND known.source_hash = ${message}.source_hash AND known.id <> ${message}.id
+      AND known.hydration_status = 'complete' AND ${condition(sql`known`)}
+      AND NOT ${isJmap(message)} AND NOT ${isJmap(sql`known`)}
   )
 )`;
 
-/** Whether the mailbox received the same source as another message. Two JMAP messages stay two. */
-const wasReceivedAsAnotherMessage = () => sql`EXISTS (
-  SELECT 1 FROM mail.message_contents known
-  WHERE known.mailbox_id = m.mailbox_id AND known.source_hash = m.source_hash AND known.id <> m.id
-    AND known.hydration_status = 'complete' AND NOT known.receipt_pending AND ${wasReceived(sql`known.id`)}
-    AND NOT EXISTS (SELECT 1 FROM mail.remote_message_refs jmap WHERE jmap.message_id IN (m.id, known.id) AND jmap.remote_id IS NOT NULL)
+/** Whether a copy still lies where Mail found it, so a text can come from it. */
+const isLiveCopy = (copy: SqlFragment): SqlFragment => sql`(
+  ${copy}.stale_at IS NULL AND EXISTS (
+    SELECT 1 FROM mail.message_placements placement WHERE placement.remote_message_ref_id = ${copy}.id AND placement.deleted_at IS NULL
+  )
+)`;
+
+const hasLiveCopy = (message: SqlFragment): SqlFragment =>
+  sql`EXISTS (SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${message}.id AND ${isLiveCopy(sql`copy`)})`;
+
+/** Whether Mail has not given up on loading the whole message. */
+const mayStillLoad = (message: SqlFragment): SqlFragment => sql`(
+  ${message}.hydration_status = 'hydrating'
+  OR (${message}.hydration_status <> 'complete' AND ${message}.hydration_attempt < ${MAX_HYDRATION_ATTEMPTS})
 )`;
 
 /**
- * Publishes the `message.received` event a message still owes (`receipt_pending`), in the caller's
- * transaction and at most once. A message only in All Mail keeps it for its first copy in another
- * folder. `arrivedCopyId`: only the copy that just arrived can start it. `withText`: the message
- * arrives together with its text, which shows whether the mailbox already received the same source
- * as another message. It then starts none.
+ * Whether another message of the mailbox could have the same source, by what the server said about
+ * both, and `condition` holds for it. Each branch has its own index. Mail without a Message-ID and
+ * without a subject has none: nothing tells its copies apart from other mail, and Mail never merges
+ * them, because each has a conversation of its own.
  */
-export const publishOwedReceivedEvent = async (
-  db: typeof sql,
-  messageId: string,
-  { arrivedCopyId = null, withText = false }: { arrivedCopyId?: string | null; withText?: boolean } = {},
-): Promise<void> => {
-  const [owed] = await db<{ mailbox_id: string; receipt_id: string; known: boolean }[]>`
-    UPDATE mail.message_contents m
-    SET receipt_pending = false
-    FROM (
-      SELECT ref.id
-      FROM mail.remote_message_refs ref
-      JOIN mail.message_placements placement ON placement.remote_message_ref_id = ref.id AND placement.deleted_at IS NULL
-      WHERE ref.message_id = ${messageId}::uuid AND ref.stale_at IS NULL AND ${isReceivingFolder(sql`ref.folder_id`)}
-        AND (${arrivedCopyId}::uuid IS NULL OR ref.id = ${arrivedCopyId}::uuid)
-      ORDER BY ref.first_seen_at, ref.id
-      LIMIT 1
-    ) receipt
-    WHERE m.id = ${messageId}::uuid AND m.receipt_pending
-    RETURNING m.mailbox_id, receipt.id AS receipt_id, ${withText ? wasReceivedAsAnotherMessage() : sql`false`} AS known
-  `;
-  if (owed && !owed.known) await publishMessageReceived(db, messageId, owed.mailbox_id, owed.receipt_id);
+const hasPossibleCopy = (message: SqlFragment, condition: SqlFragment): SqlFragment => {
+  const other = (sameIdentity: SqlFragment): SqlFragment => sql`EXISTS (
+    SELECT 1 FROM mail.message_contents other
+    WHERE other.mailbox_id = ${message}.mailbox_id AND other.id <> ${message}.id AND other.size_bytes = ${message}.size_bytes
+      AND ${sameIdentity} AND NOT ${isJmap(sql`other`)} AND ${condition}
+  )`;
+  return sql`(CASE
+    WHEN ${message}.message_id IS NOT NULL
+      THEN ${other(sql`other.message_id IS NOT NULL AND lower(other.message_id) = lower(${message}.message_id)`)}
+    WHEN ${message}.normalized_subject <> ''
+      THEN ${other(sql`other.message_id IS NULL AND other.normalized_subject <> '' AND other.normalized_subject = ${message}.normalized_subject`)}
+    ELSE false
+  END)`;
 };
 
-/** A new incoming message owes its event, unless the provider delivered it to Trash or Junk. */
-export const oweReceivedEvent = async (db: typeof sql, messageId: string, folderId: string): Promise<void> => {
+/** How many unread messages the look for a twin reads at most. */
+const TWIN_LOOKUP = 200;
+
+/**
+ * Whether the mailbox has an unread message that could be the same as `known`, although neither has a
+ * Message-ID or a subject, and `condition` holds for it. Only the size can rule one out: copies with
+ * one source have the same, but each can have an arrival time of its own. A message that Mail gave up
+ * on counts like one that still loads. With too many unread messages Mail cannot tell, and says yes.
+ */
+const hasUnreadTwin = (known: SqlFragment, condition: (unread: SqlFragment) => SqlFragment): SqlFragment => sql`(
+  SELECT count(*) = ${TWIN_LOOKUP} OR bool_or(
+    unread.id <> ${known}.id AND unread.size_bytes = ${known}.size_bytes AND unread.message_id IS NULL
+    AND unread.normalized_subject = '' AND ${condition(sql`unread`)}
+  )
+  FROM (
+    -- The conditions and the order of message_contents_hydration_repair_idx, so that Postgres uses it.
+    SELECT incomplete.* FROM mail.message_contents incomplete
+    WHERE incomplete.mailbox_id = ${known}.mailbox_id
+      AND incomplete.hydration_status IN ('envelope', 'headers', 'body', 'failed', 'hydrating')
+    ORDER BY incomplete.hydration_claimed_at LIMIT ${TWIN_LOOKUP}
+  ) unread
+) IS TRUE`;
+
+/**
+ * When Mail stored the copy with which the mailbox received a message that has no mark, or NULL.
+ * That is its first copy outside All Mail, unless it lies in Trash or Junk. References keep every
+ * copy a message ever had, so a message that was moved still has it.
+ *
+ * A process of an earlier release can merge a copy that waits into such a message. The copies that
+ * the message began with still tell then. The first copy would not: of two copies that arrive at
+ * the same time, the one without the mark can be the first.
+ */
+const receivedWithoutMarkAt = (message: SqlFragment): SqlFragment => sql`(CASE
+  WHEN NOT ${hasReceivedCopy(message)} THEN (
+    SELECT CASE WHEN NOT ${isTrashOrJunkFolder(sql`copy.folder_id`)} THEN copy.first_seen_at END
+    FROM mail.remote_message_refs copy
+    WHERE copy.message_id = ${message}.id AND NOT ${isAllMailFolder(sql`copy.folder_id`)}
+    ORDER BY copy.first_seen_at, copy.id
+    LIMIT 1
+  )
+  ELSE (
+    SELECT CASE WHEN bool_and(copy.received_event_started IS NULL)
+      AND bool_or(NOT ${isAllMailFolder(sql`copy.folder_id`)} AND NOT ${isTrashOrJunkFolder(sql`copy.folder_id`)})
+      THEN min(copy.first_seen_at) END
+    FROM mail.remote_message_refs copy
+    WHERE copy.message_id = ${message}.id AND copy.first_seen_at = ${message}.created_at
+  )
+END)`;
+
+const hasCopyUntil = (message: SqlFragment, time: SqlFragment): SqlFragment =>
+  sql`EXISTS (SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${message}.id AND copy.first_seen_at <= ${time})`;
+
+/**
+ * Whether Mail may have stored the new message that `waiting` belongs to before, or together with,
+ * the copy that `known` was received with at `time`. Every folder counts, and so does a copy without
+ * a mark. What could be a copy of the new message counts like one, because the event starts in doubt:
+ * - a copy of `waiting`;
+ * - an older copy of `known`, such as one in All Mail or one that a merge brought;
+ * - a copy of a third message with the same source, or of one whose source is not there yet.
+ */
+const mayHaveArrivedBy = (waiting: SqlFragment, known: SqlFragment, time: SqlFragment): SqlFragment => {
+  const isThird = (other: SqlFragment): SqlFragment => sql`(${other}.id <> ${waiting}.id AND ${hasCopyUntil(other, time)})`;
+  return sql`(
+    (${waiting}.id <> ${known}.id AND ${hasCopyUntil(waiting, time)})
+    OR EXISTS (
+      SELECT 1 FROM mail.remote_message_refs older WHERE older.message_id = ${known}.id AND older.first_seen_at < ${time}
+    )
+    OR EXISTS (
+      SELECT 1 FROM mail.message_contents third
+      WHERE third.mailbox_id = ${known}.mailbox_id AND third.source_hash = ${known}.source_hash AND third.id <> ${known}.id
+        AND third.hydration_status = 'complete' AND ${isThird(sql`third`)}
+    )
+    OR ${hasPossibleCopy(known, sql`(other.hydration_status <> 'complete' AND ${isThird(sql`other`)})`)}
+    OR (CASE WHEN ${known}.message_id IS NULL AND ${known}.normalized_subject = '' THEN ${hasUnreadTwin(known, isThird)} ELSE false END)
+  )`;
+};
+
+/**
+ * Whether the mailbox received `known`, which has no mark, before the mail that `waiting` brought.
+ * Mail without a mark has no record of an event: mail from before the mark, and a copy that Mail
+ * found when it read a folder for the first time or caught up on one. Such a copy replaces the event
+ * of a new message only if Mail stored it before the first copy of that message, in whichever folder
+ * that one lies. A copy in All Mail, Trash or Junk received nothing, so it replaces no event. This is
+ * the only place that compares the two, for a text that is stored and for two messages that merge.
+ */
+const wasReceivedEarlier = (known: SqlFragment, waiting: SqlFragment): SqlFragment => sql`(
+  NOT ${known}.receipt_pending AND EXISTS (
+    SELECT 1 FROM (SELECT ${receivedWithoutMarkAt(known)} AS at OFFSET 0) received
+    WHERE received.at IS NOT NULL AND NOT ${mayHaveArrivedBy(waiting, known, sql`received.at`)}
+  )
+)`;
+
+/**
+ * Whether the event of a message has to wait, because what loads next can show that the message is a
+ * copy and merge it away:
+ * - its text is missing, and it loads right now or the received copy still lies where it arrived;
+ * - its whole source is missing, and another message could have the same one. This is a large
+ *   message that appeared with its text, or one that was moved before its text came;
+ * - it is complete, and a message whose event has started could still turn out to be the same.
+ * Mail that is given up on does not wait, and neither does a JMAP message, which is never merged.
+ */
+const hasToWait = (message: SqlFragment): SqlFragment => sql`(
+  NOT ${isJmap(message)} AND EXISTS (
+    SELECT 1 FROM mail.remote_message_refs received
+    WHERE received.message_id = ${message}.id AND received.received_event_started IS FALSE
+      AND received.first_seen_at > now() - ${LONGEST_WAIT}::interval
+  ) AND (
+    (${mayStillLoad(message)} AND (
+      (NOT ${isMessageTextStored(message)} AND (${message}.hydration_status = 'hydrating' OR EXISTS (
+        SELECT 1 FROM mail.remote_message_refs received
+        WHERE received.message_id = ${message}.id AND received.received_event_started IS FALSE AND ${isLiveCopy(sql`received`)}
+      )))
+      OR (
+        ${hasLiveCopy(message)}
+        AND ${hasPossibleCopy(message, sql`(other.hydration_status = 'complete' OR ${mayStillLoad(sql`other`)})`)}
+      )
+    ))
+    OR (
+      ${message}.hydration_status = 'complete'
+      AND ${hasPossibleCopy(message, sql`(${mayStillLoad(sql`other`)} AND ${hasStartedMark(sql`other`)} AND ${hasLiveCopy(sql`other`)})`)}
+    )
+  )
+)`;
+
+/**
+ * After a merge: no copy of a message waits for an event that has started. `earlier`: no mark tells
+ * of that event, so the copy gets none either, see `decideReceivedEvent`.
+ */
+export const settleReceivedEvent = (db: typeof sql, messageId: string, settled: "started" | "earlier") => db`
+  UPDATE mail.remote_message_refs SET received_event_started = ${settled === "started" ? true : null}::boolean
+  WHERE message_id = ${messageId}::uuid AND received_event_started IS FALSE
+`;
+
+/** What a merge has to know about the two messages before their copies become those of one. */
+export const mergedReceivedEvent = (merged: SqlFragment, remaining: SqlFragment) => {
+  const isOneEarlier = sql`(${wasReceivedEarlier(merged, remaining)} OR ${wasReceivedEarlier(remaining, merged)})`;
+  return {
+    /**
+     * One is only in All Mail and still waits for a new copy in another folder. The other one leaves
+     * it that, also in Trash or Junk: there, only a copy that Mail recognizes at once takes the event.
+     */
+    waitsInAllMail: sql`(
+      (${merged}.receipt_pending OR ${remaining}.receipt_pending)
+      AND NOT ${hasReceivedCopy(merged)} AND NOT ${hasReceivedCopy(remaining)} AND NOT ${isOneEarlier}
+    )`,
+    /** The event of one has started, so the one that waits for the other never does. */
+    settled: sql`(CASE
+      WHEN ${hasStartedMark(merged)} OR ${hasStartedMark(remaining)} THEN 'started'
+      WHEN ${isOneEarlier} THEN 'earlier'
+    END)`,
+    /** Only the event of the message that goes away has started, so the remaining one takes its public ID. */
+    namesMerged: sql`(${hasStartedMark(merged)} AND NOT ${hasStartedMark(remaining)} AND NOT ${wasReceivedEarlier(remaining, merged)})`,
+  };
+};
+
+/**
+ * Marks the copy that receives a new message, or notes that the message is only in All Mail. A copy
+ * in Trash or Junk receives nothing.
+ */
+export const receiveNewMessage = async (
+  db: typeof sql,
+  copy: { messageId: string; folderId: string; remoteRefId: string },
+): Promise<void> => {
+  const folder = sql`${copy.folderId}::uuid`;
   await db`
-    UPDATE mail.message_contents SET receipt_pending = true
-    WHERE id = ${messageId}::uuid AND NOT ${isTrashOrJunkFolder(sql`${folderId}::uuid`)}
+    WITH unfiled AS (
+      UPDATE mail.message_contents SET receipt_pending = true WHERE id = ${copy.messageId}::uuid AND ${isAllMailFolder(folder)}
+    )
+    UPDATE mail.remote_message_refs SET received_event_started = false
+    WHERE id = ${copy.remoteRefId}::uuid AND NOT ${isAllMailFolder(folder)} AND NOT ${isTrashOrJunkFolder(folder)}
   `;
 };
 
 /**
- * A copy that starts no event, such as one from older mail or one in Trash, also takes the event a
- * message in All Mail still waited with. It leaves the event of a message that arrives in the same
- * transaction and starts it once its text is stored.
+ * The first copy outside All Mail receives a message that waited there. A copy in Trash or Junk, or one
+ * that is not new mail (`arrives`), takes the event, and none starts.
  */
-export const dropReceivedEventForCopy = async (
+export const receiveWaitingMessage = async (
   db: typeof sql,
-  params: { messageId: string; folderId: string; remoteRefId: string; captureWorkflowTriggers: boolean },
+  copy: { messageId: string; folderId: string; remoteRefId: string; arrives: boolean },
 ): Promise<void> => {
+  const folder = sql`${copy.folderId}::uuid`;
   await db`
-    UPDATE mail.message_contents
-    SET receipt_pending = false
-    WHERE id = ${params.messageId}::uuid AND receipt_pending
-      AND NOT ${isAllMailFolder(sql`${params.folderId}::uuid`)}
-      AND (NOT ${params.captureWorkflowTriggers}::boolean OR ${isTrashOrJunkFolder(sql`${params.folderId}::uuid`)})
-      AND NOT EXISTS (
-        SELECT 1 FROM mail.remote_message_refs other
-        WHERE other.message_id = ${params.messageId}::uuid AND other.id <> ${params.remoteRefId}::uuid
-          AND other.first_seen_at = now() AND ${isReceivingFolder(sql`other.folder_id`)}
-      )
+    WITH taken AS (
+      UPDATE mail.message_contents SET receipt_pending = false
+      WHERE id = ${copy.messageId}::uuid AND receipt_pending AND NOT ${isAllMailFolder(folder)}
+      RETURNING id
+    )
+    UPDATE mail.remote_message_refs received SET received_event_started = false
+    FROM taken
+    WHERE received.id = ${copy.remoteRefId}::uuid AND ${copy.arrives}::boolean AND NOT ${isTrashOrJunkFolder(folder)}
   `;
+};
+
+const isWaiting = (message: SqlFragment): SqlFragment =>
+  sql`EXISTS (SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${message}.id AND copy.received_event_started IS FALSE)`;
+
+/** Whether the event of a possible copy waits for this message. Nothing waits for mail without a mark. */
+const isWaitedFor = (message: SqlFragment): SqlFragment =>
+  sql`(CASE WHEN ${hasReceivedCopy(message)} THEN ${hasPossibleCopy(message, isWaiting(sql`other`))} ELSE false END)`;
+
+/** After a merge: whether `startWaitingReceivedEvents` can find something to start. */
+export const mayStartReceivedEvents = (message: SqlFragment): SqlFragment => sql`(${isWaiting(message)} OR ${isWaitedFor(message)})`;
+
+export type DecidedReceivedEvent = {
+  message: string;
+  mailbox: string;
+  state: "announced" | "earlier" | "waits" | "starts" | null;
+  receipt_id: string | null;
+  look_again: boolean;
+};
+
+/**
+ * Decides on the event of one message and marks its copy, as part of the caller's statement: `found`
+ * reads or updates `mail.message_contents` as `message` and ends with these columns. So a text that
+ * is stored needs no further statement for it. `publishDecidedEvent` starts the event.
+ *
+ * Mail that was received `earlier` has no mark. Its new copy then loses its own instead of getting
+ * `true`, which would say that an event of this release started. An older message that still waits
+ * would take that for its own event.
+ */
+export const decideReceivedEvent = (found: (columns: SqlFragment) => SqlFragment): SqlFragment => {
+  const message = sql`message`;
+  const columns = sql`message.id, message.mailbox_id, message.short_id, ${isWaitedFor(message)} AS waited_for,
+    (CASE WHEN NOT ${isWaiting(message)} THEN NULL
+      WHEN ${holdsForSource(message, hasStartedMark)} THEN 'announced'
+      WHEN ${holdsForSource(message, (known) => wasReceivedEarlier(known, message))} THEN 'earlier'
+      WHEN ${hasToWait(message)} THEN 'waits' ELSE 'starts' END) AS state`;
+  return sql`
+    WITH found AS (${found(columns)}), marked AS (
+      UPDATE mail.remote_message_refs copy SET received_event_started = CASE WHEN found.state <> 'earlier' THEN true END
+      FROM found WHERE found.state IN ('announced', 'earlier', 'starts') AND copy.message_id = found.id AND copy.received_event_started IS FALSE
+      RETURNING copy.id, copy.first_seen_at
+    )
+    SELECT found.short_id AS message, mailbox.short_id AS mailbox, found.state,
+      (SELECT marked.id FROM marked ORDER BY marked.first_seen_at, marked.id LIMIT 1) AS receipt_id,
+      (found.state IS NOT DISTINCT FROM 'waits' OR found.waited_for) AS look_again
+    FROM found JOIN mail.mailboxes mailbox ON mailbox.id = found.mailbox_id
+  `;
+};
+
+/**
+ * Starts the event that `decideReceivedEvent` settled, unless the same mail was received before.
+ * Returns whether the caller has to ask for `startWaitingReceivedEvents` after its commit: this
+ * event still waits, or another one waited for this message. Two messages that load at the same
+ * time do not see each other before that.
+ */
+export const publishDecidedEvent = async (tx: typeof sql, decided: DecidedReceivedEvent | undefined): Promise<boolean> => {
+  if (decided?.receipt_id && decided.state === "starts")
+    await publishMessageReceived(tx, { message: decided.message, mailbox: decided.mailbox, receiptId: decided.receipt_id });
+  return decided?.look_again === true;
+};
+
+/** Starts the event of a message in the caller's transaction, unless none waits or it has to wait longer. */
+export const startReceivedEvent = async (tx: typeof sql, messageId: string): Promise<void> => {
+  const [decided] = await tx<DecidedReceivedEvent[]>`${decideReceivedEvent(
+    (columns) => sql`SELECT ${columns} FROM mail.message_contents message WHERE message.id = ${messageId}::uuid`,
+  )}`;
+  await publishDecidedEvent(tx, decided);
+};
+
+type WaitingMessage = { id: string; mailbox_id: string; source_hash: string | null; received_at: Date; is_candidate: boolean };
+
+/**
+ * One page of the messages whose event waits, in the order of their IDs. `is_candidate` leaves out
+ * most of them at little cost: the text of a message that lies where it arrived is still to come.
+ * `decideReceivedEvent` looks at the others one by one. It is too large a question for many rows:
+ * Postgres then compiles it first, which takes seconds.
+ */
+export const waitingMessagesPage = (after: string | null): SqlFragment => {
+  const message = sql`message`;
+  return sql`
+    SELECT message.id, message.mailbox_id, message.source_hash, waiting.first_seen_at AS received_at,
+      (${isMessageTextStored(message)} OR NOT ${mayStillLoad(message)} OR NOT ${isLiveCopy(sql`waiting`)}
+        OR waiting.first_seen_at <= now() - ${LONGEST_WAIT}::interval) AS is_candidate
+    FROM (
+      SELECT copy.id, copy.message_id, copy.first_seen_at, copy.stale_at FROM mail.remote_message_refs copy
+      WHERE copy.received_event_started IS FALSE AND (${after}::uuid IS NULL OR copy.message_id > ${after}::uuid)
+      ORDER BY copy.message_id LIMIT ${WAITING_PER_PAGE}
+    ) waiting JOIN mail.message_contents message ON message.id = waiting.message_id
+    ORDER BY message.id
+  `;
+};
+
+/**
+ * Starts every event that waits for nothing any more, of one mailbox or of all. What the database
+ * holds is enough to find them: callers ask for it after they committed a text, a failure or a move,
+ * and a regular pass finds what a stopped process or one of an earlier release left. Never throws.
+ */
+export const startWaitingReceivedEvents = async (mailboxId: string | null = null): Promise<void> => {
+  try {
+    const ready = new Map<string, WaitingMessage>();
+    for (let after: string | null = null; ; ) {
+      const page: WaitingMessage[] = await sql<WaitingMessage[]>`${waitingMessagesPage(after)}`;
+      for (const message of page)
+        if (message.is_candidate && (mailboxId === null || message.mailbox_id === mailboxId) && !ready.has(message.id))
+          ready.set(message.id, message);
+      const last: string | undefined = page.at(-1)?.id;
+      if (!last || page.length < WAITING_PER_PAGE) break;
+      after = last;
+    }
+    const inOrder = [...ready.values()].sort((left, right) => left.received_at.getTime() - right.received_at.getTime());
+    for (const { id, mailbox_id, source_hash } of inOrder) {
+      try {
+        await sql.begin(async (tx) => {
+          // In the order of `storeMessageText`, and one message at a time.
+          if (source_hash) await lockMessageSource(tx, mailbox_id, source_hash);
+          const [unchanged] = await tx`
+            SELECT 1 FROM mail.message_contents
+            WHERE id = ${id}::uuid AND source_hash IS NOT DISTINCT FROM ${source_hash}
+            FOR UPDATE
+          `;
+          // Whoever stored another source since then asks again.
+          if (unchanged) await startReceivedEvent(tx, id);
+        });
+      } catch (error) {
+        // One message never holds back the others.
+        log.warn("Mail starts the event of a received message later", { messageId: id, ...databaseErrorFacts(error) });
+      }
+    }
+  } catch (error) {
+    log.warn("Mail starts the events of received messages later", databaseErrorFacts(error));
+  }
 };

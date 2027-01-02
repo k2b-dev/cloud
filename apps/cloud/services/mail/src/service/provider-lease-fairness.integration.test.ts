@@ -80,7 +80,9 @@ const UNREACHABLE_TIMEOUT_MS = 5_000;
 // Both entry points share body hydration: 11 fixed statements per turn, then
 // 26 per body after #5522 bundled blob/projection writes (previously 46).
 // Includes transport fencing, individual commits, conversation state and live invalidation.
-const HYDRATION_SQL_STATEMENTS = { perTurn: 11, perBody: 26 };
+// The text of a new message also starts its received event, which takes the two statements of an
+// app event. Mail that is not new, or whose event has started, costs nothing extra.
+const HYDRATION_SQL_STATEMENTS = { perTurn: 11, perBody: 26, perStartedEvent: 2 };
 
 const connectTimeout = () => Object.assign(new Error("Failed to establish connection in required time"), { code: "CONNECT_TIMEOUT" });
 
@@ -1846,9 +1848,17 @@ suite("mail provider lease fairness", () => {
     }
   }, 30_000);
 
-  test.each([1, 20])("a readable hydration batch of %s bodies keeps its SQL cost pinned", async (count) => {
-    const mailbox = await connect(`hydration-sql-${count}`);
-    await deliverAndSync(mailbox, count, `hydration-sql-${count}`);
+  test.each([
+    [1, "new"],
+    [20, "new"],
+    [20, "old"],
+    [20, "announced"],
+  ] as const)("a readable hydration batch of %s %s bodies keeps its SQL cost pinned", async (count, age) => {
+    const mailbox = await connect(`hydration-sql-${count}-${age}`);
+    await deliverAndSync(mailbox, count, `hydration-sql-${count}-${age}`);
+    if (age !== "new")
+      await sql`UPDATE mail.remote_message_refs copy SET received_event_started = ${age === "old" ? null : true}::boolean
+        FROM mail.message_contents message WHERE message.id = copy.message_id AND message.mailbox_id = ${mailbox.mailboxId}::uuid`;
     // Drain queued command deliveries before the meter rebinds the shared SQL
     // pool: their idle/retry polls are unrelated to this hydration turn.
     await stopCommandWorkers();
@@ -1866,7 +1876,8 @@ suite("mail provider lease fairness", () => {
         });
         console.info("IMAP_HYDRATION_READABLE_STATEMENTS", count, statements.length);
         expect(statements, JSON.stringify(statements)).toHaveLength(
-          HYDRATION_SQL_STATEMENTS.perTurn + HYDRATION_SQL_STATEMENTS.perBody * count,
+          HYDRATION_SQL_STATEMENTS.perTurn +
+            (HYDRATION_SQL_STATEMENTS.perBody + (age === "new" ? HYDRATION_SQL_STATEMENTS.perStartedEvent : 0)) * count,
         );
       } finally {
         await meter.close();
@@ -1894,7 +1905,7 @@ suite("mail provider lease fairness", () => {
         });
         console.info("IMAP_DIRECT_HYDRATION_STATEMENTS", count, statements.length);
         expect(statements, JSON.stringify(statements)).toHaveLength(
-          HYDRATION_SQL_STATEMENTS.perTurn + HYDRATION_SQL_STATEMENTS.perBody * count,
+          HYDRATION_SQL_STATEMENTS.perTurn + (HYDRATION_SQL_STATEMENTS.perBody + HYDRATION_SQL_STATEMENTS.perStartedEvent) * count,
         );
         expect(consumedPerBatch.at(-1)?.count, "the direct request fills its bounded batch").toBe(count);
       } finally {

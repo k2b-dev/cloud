@@ -12,17 +12,17 @@ import { enqueueMailInvalidation } from "./live";
 import {
   hydrationHtmlBytes,
   lockMessageConversations,
-  lockMessageSource,
   type MessageTextContent,
   readFirstText,
   readMessageText,
   storeMessageText,
 } from "./message-hydration";
+import { lockMessageSource } from "./message-source-lock";
 import { isMessageTextStored } from "./message-text-state";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
 import { providerErrorCode } from "./provider-errors";
 import { providerLeaseWaitedForByCommand } from "./provider-operation-lock";
-import { publishOwedReceivedEvent } from "./received-event";
+import { startReceivedEvent } from "./received-event";
 import { endBytes, type FirstTextPlan, LARGE_MESSAGE_BYTES, planFirstText, readWithoutLargeFiles } from "./text-first";
 
 const log = logger("mail:arrival");
@@ -340,8 +340,8 @@ export const storeArrivalTexts = async (
       withoutText.add(id);
     }
   }
-  // A message without its text starts its event as it appears. The others did so when they were projected.
-  for (const { id } of arrived) if (withoutText.has(id)) await publishOwedReceivedEvent(tx, id);
+  // A copy of a message that has its text already starts the event here. The others wait for their text.
+  for (const { id } of arrived) if (withoutText.has(id)) await startReceivedEvent(tx, id);
   // An open conversation reads its messages again only when it is named.
   if (stored.length > 0) {
     const conversations = await tx<{ conversation_id: string }[]>`

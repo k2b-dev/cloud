@@ -59,7 +59,8 @@ executing account can still read the place before it admits a run and again befo
 
 `mail.message.received` fires once per received message, for the first copy
 outside All Mail. Trash, Junk, outgoing mail and the mailbox's own sender do
-not fire. Later moves and labels do not fire again. `event.subject.id` is the
+not fire. Later moves and labels do not fire again. It fires when the text of the
+message is there, or when Mail cannot load it. `event.subject.id` is the
 message ID; `event.data.receiptId` identifies the receipt.
 
 <!-- check: resource mail.mailbox -->

@@ -64,6 +64,7 @@ import {
   releaseProviderLease,
 } from "./provider-operation-lock";
 import { waitForMailProviderSlot } from "./provider-pacer";
+import { startWaitingReceivedEvents } from "./received-event";
 import { decodeRemoteMessageAddress, unsupportedRemoteMessageProtocol } from "./remote-message-ref";
 import { notifySendWaitingForLogin } from "./send-login-notifications";
 import { loadSenderIdentityTransportRuntimeById } from "./sender-identity-transports";
@@ -449,7 +450,8 @@ const updateMutationProjection = async (params: {
   keywords?: string[];
   modseq?: string | null;
 }): Promise<boolean> => {
-  return sql.begin(async (tx) => {
+  const leaves = params.command.kind === "move" || params.command.kind === "delete";
+  const projected = await sql.begin(async (tx) => {
     const [active] = await tx<{ id: string }[]>`
       SELECT id
       FROM mail.commands
@@ -527,7 +529,7 @@ const updateMutationProjection = async (params: {
         }
       }
     }
-    if (params.command.kind === "move" || params.command.kind === "delete") {
+    if (leaves) {
       await tx`
         UPDATE mail.remote_message_refs
         SET stale_at = now(), last_seen_at = now()
@@ -548,6 +550,9 @@ const updateMutationProjection = async (params: {
     }
     return true;
   });
+  // A message that leaves its folder before its text came starts its event now.
+  if (projected && leaves) await startWaitingReceivedEvents(params.command.mailbox_id);
+  return projected;
 };
 
 const storeMutationBaseline = async (command: DbCommandExecution, uids: number[]): Promise<void> => {
@@ -1251,6 +1256,7 @@ const settleMoveSet = async (members: SettledMove[], destination: DbDestinationF
       `;
     });
   });
+  for (const mailboxId of new Set(confirmed.map((command) => command.mailbox_id))) await startWaitingReceivedEvents(mailboxId);
   for (const command of confirmed) {
     try {
       await notifyCommandState(command, "confirmed");

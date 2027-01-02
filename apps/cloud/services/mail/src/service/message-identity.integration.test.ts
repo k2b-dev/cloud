@@ -9,6 +9,7 @@ import type { ConnectorEnvelope } from "./connectors";
 import { createMailbox } from "./mailboxes";
 import { hydrateMessageFromSource } from "./message-hydration";
 import { extractMessageProtocolFacts } from "./message-protocol";
+import { startWaitingReceivedEvents } from "./received-event";
 import { ingestEnvelope } from "./sync-runtime";
 
 const suite = suiteFor("database", "nats");
@@ -119,7 +120,10 @@ suite("mail message identity and threading on generic IMAP", () => {
     return row;
   };
 
+  /** How many events started, once every message has its text. */
   const receivedEvents = async (): Promise<number> => {
+    await sql`UPDATE mail.message_contents SET hydration_status = 'complete' WHERE mailbox_id = ${mailboxId}::uuid AND hydration_status = 'envelope'`;
+    await startWaitingReceivedEvents(mailboxId);
     const [row] = await sql<{ count: number }[]>`
       SELECT COUNT(*)::int AS count FROM events.outbox WHERE app_id = 'mail' AND kind = 'event'
         AND payload->>'type' = 'mail.message.received' AND payload->'place'->>'id' = (SELECT short_id FROM mail.mailboxes WHERE id = ${mailboxId}::uuid)
