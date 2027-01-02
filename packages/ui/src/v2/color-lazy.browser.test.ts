@@ -115,7 +115,8 @@ test("a picker that cannot load says so at the field, and the next press asks ag
       expect(await button(page).getAttribute("aria-busy")).toBeNull();
       expect(await page.locator(".k2-color-pick").count()).toBe(0);
       refused = false;
-      await button(page).click();
+      // with the key: the mouse so soon after its first press would be the second one of a double click
+      await button(page).press("Enter");
       await page.getByRole("slider", { name: "Hue" }).waitFor();
       expect(await alert.count()).toBe(0);
     },

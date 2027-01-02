@@ -1,5 +1,5 @@
 /**
- * The shared table grid replaces a table's source with its own editable cells. These extensions keep the editor's
+ * The shared table grid replaces a table's source with drawn cells and one input field. These extensions keep the editor's
  * caret and its one completion popup working there; `slashMenu` installs both.
  */
 import {
@@ -17,7 +17,7 @@ import type { EditorState, Extension } from "@codemirror/state";
 import { type EditorView, getTooltip, repositionTooltips, showTooltip, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { tableHost, tablesIn } from "@k2b/ui/text-editor";
-import { displayCell, gridLine, rowCount, type Table } from "@k2b/ui/text-editor/model";
+import { gridLine, rowCount, type Table } from "@k2b/ui/text-editor/model";
 
 /** The shared grid and the Markdown presentation use the same document parse. */
 export const tablesOf = tablesIn;
@@ -48,20 +48,6 @@ export const gridCell = (view: EditorView, table: Table, row: number, column: nu
   return null;
 };
 
-const selectText = (element: HTMLElement, anchor: number, head: number) => {
-  const node = element.firstChild;
-  const selection = element.ownerDocument.getSelection();
-  if (!selection) return;
-  const length = node?.textContent?.length ?? 0;
-  const range = element.ownerDocument.createRange();
-  if (node?.nodeType === Node.TEXT_NODE) {
-    range.setStart(node, Math.min(Math.min(anchor, head), length));
-    range.setEnd(node, Math.min(Math.max(anchor, head), length));
-  } else range.selectNodeContents(element);
-  selection.removeAllRanges();
-  selection.addRange(range);
-};
-
 /**
  * A command that places the prose caret inside a table, such as inserting a
  * table, slash commands or undo, continues in that cell of the grid instead of
@@ -72,25 +58,21 @@ export const caretIntoTableCell = ViewPlugin.fromClass(
     update(update: ViewUpdate) {
       const explicit = update.transactions.some((tr) => tr.selection !== undefined);
       if (!(explicit || update.focusChanged) || !update.view.hasFocus) return;
-      const { anchor, head } = update.state.selection.main;
+      const { head } = update.state.selection.main;
       const table = tableAround(update.state, head);
       if (!table || head <= table.from || head >= table.to) return;
       const view = update.view;
       queueMicrotask(() => {
         if (!view.hasFocus || view.state.selection.main.head !== head) return;
-        const hit = cellAt(table, head);
-        const element = hit && gridCell(view, table, hit.row, hit.column);
-        if (!hit || !element) return;
-        const offset = (pos: number) => displayCell(view.state.sliceDoc(hit.from, Math.min(Math.max(pos, hit.from), hit.to))).length;
-        element.focus();
-        selectText(element, offset(anchor), offset(head));
+        // The table's input field goes to the cell with the caret.
+        gridCell(view, table, 0, 0)?.closest(".k2b-ste-table")?.querySelector<HTMLElement>(":scope > .k2b-ste-field")?.focus();
       });
     }
   },
 );
 
 /**
- * Grid cells write to the same CodeMirror state as prose. Reuse its existing
+ * The table's input field writes to the same CodeMirror state as prose. Reuse its existing
  * completion sources and snippet fields, including formula/column/name sources;
  * only DOM keyboard routing and the tooltip anchor differ for a replaced table.
  */
@@ -98,7 +80,9 @@ export const tableCellCompletions: Extension = ViewPlugin.define((view) => {
   let alive = true;
   const currentCell = () => {
     const focused = view.dom.ownerDocument.activeElement;
-    return focused instanceof HTMLElement && focused.matches(".k2b-ste-cell") && view.contentDOM.contains(focused) ? focused : null;
+    // A chosen cell leaves its keys to the table; only one that a person writes in completes.
+    const writes = focused instanceof HTMLElement && focused.matches('.k2b-ste-field:is([data-state="over"], [data-state="open"])');
+    return writes && view.contentDOM.contains(focused) ? focused : null;
   };
   const keydown = (event: KeyboardEvent) => {
     if (isComposingKey(event) || view.state.readOnly || !currentCell()) return;

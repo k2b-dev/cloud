@@ -15,6 +15,7 @@ test("every Grids test file runs in exactly one certification phase", async () =
   expect(phase("files").flags).not.toContain("./apps/cloud/services/grids/scripts/verify-sync-preload.ts");
   for (const candidate of phases) {
     expect(candidate.flags.includes("./apps/cloud/services/grids/test/app-events-preload.ts")).toBe(true);
+    expect(candidate.flags.includes("./apps/cloud/services/grids/src/frontend/v2/_harness/ssr-test-plugin.ts")).toBe(true);
   }
 });
 

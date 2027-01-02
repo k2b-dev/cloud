@@ -9,6 +9,7 @@ import { getK2bPortalRoot } from "../internal/portal";
 import { inheritUiScope } from "../internal/portal-scope";
 import { RenderErrorBoundary } from "../internal/render-error";
 import { suppressTextSelection } from "../internal/text-selection";
+import { hasPopovers, showPopover } from "../internal/top-layer";
 import { showTruncatedTitle } from "../internal/truncated-title";
 import {
   FLOATING_WINDOW_BAR,
@@ -146,12 +147,12 @@ export default function FloatingWindow(props: FloatingWindowProps): JSX.Element 
     host.classList.remove(RAISED);
   };
   const raise = () => {
-    if (!host || typeof host.showPopover !== "function") return;
+    if (!host || !hasPopovers(host)) return;
     const raised = host;
     lower();
     raised.classList.add(RAISED);
     raised.popover = "manual";
-    raised.showPopover();
+    showPopover(raised);
     // Escape is the window's while the focus is in it, and the dialog's below otherwise.
     leave = standAbove(
       raised,

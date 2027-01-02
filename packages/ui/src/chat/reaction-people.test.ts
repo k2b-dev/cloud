@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { chatMessages, checkChatMessages } from "./chat-messages";
-import { type ReactionPeopleInput, reactionPeople } from "./reaction-people";
+import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
+import type { ReactionPeopleInput } from "./reaction-people";
+
+registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
+
+const { chatMessages, checkChatMessages } = await import("./chat-messages");
+const { reactionPeople } = await import("./reaction-people");
 
 const nora = "Nora Brandt";
 const cases: { input: ReactionPeopleInput; en: string; de: string }[] = [

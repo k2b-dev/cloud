@@ -65,7 +65,7 @@ test("Filesv2 integration shards cover each gated file once and leave ordinary s
     expect(suite.command).toEqual(["bun", "run", "test:integration", listed[index]!]);
   }
   const command = await filesIntegrationCommand();
-  expect(command.slice(0, 8)).toEqual([
+  expect(command.slice(0, 10)).toEqual([
     process.execPath,
     "--no-env-file",
     "test",
@@ -74,10 +74,12 @@ test("Filesv2 integration shards cover each gated file once and leave ordinary s
     preload,
     "--preload",
     join(cwd, "test/integration-preload.ts"),
+    "--preload",
+    join(cwd, "test/solid-ssr-preload.ts"),
   ]);
-  expect(command.slice(8).map((file) => relative(cwd, file))).toEqual(expected);
+  expect(command.slice(10).map((file) => relative(cwd, file))).toEqual(expected);
   const file = listed[0]!;
-  expect((await filesIntegrationCommand([file, file])).slice(8)).toEqual([resolve(cwd, file)]);
+  expect((await filesIntegrationCommand([file, file])).slice(10)).toEqual([resolve(cwd, file)]);
   await expect(filesIntegrationCommand(["src/frontend/Search.browser.test.ts"])).rejects.toThrow("not a Filesv2 integration file");
   await expect(filesIntegrationCommand(["../cloud/src/index.ts.test.ts"])).rejects.toThrow("not a Filesv2 integration file");
   await expect(filesIntegrationCommand(["src"])).rejects.toThrow("not a Filesv2 integration file");
@@ -85,7 +87,12 @@ test("Filesv2 integration shards cover each gated file once and leave ordinary s
   const manifest = z.object({ scripts: z.object({ test: z.string() }) }).parse(await Bun.file(join(cwd, "package.json")).json());
   // every ordinary file of test/ (render tests, teardown diagnostics) runs there; behavior and integration files run elsewhere
   expect(manifest.scripts.test).toBe(
-    "bun test --isolate ./src && bun test --isolate --preload ./test/solid-ssr-preload.ts --path-ignore-patterns=**/*.behavior.test.* --path-ignore-patterns=**/*.integration.test.* ./test",
+    "bun test --isolate ./src && bun test --isolate --path-ignore-patterns=**/*.behavior.test.* --path-ignore-patterns=**/*.integration.test.* ./test",
+  );
+  // The render tests of test/ hold JSX of their own, so the package preloads the compiler for every test it runs.
+  const bunfig = z.object({ test: z.object({ preload: z.array(z.string()) }) });
+  expect(bunfig.parse(Bun.TOML.parse(await Bun.file(join(cwd, "bunfig.toml")).text())).test.preload).toContain(
+    "./test/solid-ssr-preload.ts",
   );
   const ordinary = (await listTestFiles(cwd)).filter((file) => file.startsWith("src/") && !listed.includes(file));
   expect(ordinary.length).toBeGreaterThan(0);

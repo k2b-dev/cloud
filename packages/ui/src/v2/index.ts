@@ -215,6 +215,7 @@ export { HeadSearch } from "./head-search";
 // A year of days as a picture: what happened per day, in tones of one colour.
 export { Heat, type HeatDay, type HeatProps } from "./heat";
 export { IconInput, type IconInputProps } from "./icon-input";
+export { IconPicker, type IconPickerProps } from "./icon-picker";
 // a shortcut as keycaps, beside a menu entry, a button's hint or a sentence
 export { Kbd, type KbdProps, type MenuKeys, menuKeys } from "./kbd";
 export {

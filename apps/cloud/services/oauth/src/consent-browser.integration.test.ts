@@ -30,8 +30,10 @@ const pkceChallenge = async () =>
     omitPadding: true,
   });
 
+const root = mkdtempSync(join(tmpdir(), "oauth-consent-browser-"));
+registerSsrTestPlugin({ dev: true, rootDir: root });
+
 suite("OAuth consent in a browser", () => {
-  const root = mkdtempSync(join(tmpdir(), "oauth-consent-browser-"));
   const consentOrigins: string[] = [];
   const deviceOrigins: string[] = [];
   const clientIds: string[] = [];
@@ -46,8 +48,6 @@ suite("OAuth consent in a browser", () => {
   let sessionToken: string;
 
   beforeAll(async () => {
-    registerSsrTestPlugin({ dev: true, rootDir: root });
-
     const { default: pages } = await import("./frontend");
     const app = new Hono<AuthContext>()
       .use("/oauth/consent", async (c, next) => {

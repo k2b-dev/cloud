@@ -3,6 +3,7 @@ import { Portal } from "solid-js/web";
 import { noteTouch, touchedLast } from "../internal/last-touch";
 import type { PartProps } from "./behavior/adapter";
 import { usePopover } from "./behavior/popover";
+import { replaced } from "./behavior/presses";
 import { showStep } from "./behavior/steps";
 import { Icon } from "./icon";
 import { alignTo } from "./menu";
@@ -29,19 +30,28 @@ const firstIn = (panel: HTMLElement) =>
     )) ||
   panel;
 
-/** The picker in the place of what its panel showed. */
-const Step = (props: {
+/** A further choice in the place of what its surface showed, which waits unseen, with the way back above it. */
+export const PickerStep = (props: {
+  /** The button that opened the step and has the focus again after it. */
   button: HTMLElement;
+  /** What the step covers: the panel around the button, unless it is a part of one, such as an icon picker. */
+  surface?: HTMLElement;
   name: string;
+  /** Names the way back; by default it leads back to `name`. */
+  backLabel?: string;
   class: string;
+  /** The step gets the height its surface has, so the window around it stays as it is. */
+  fill?: boolean;
+  ref?: (step: HTMLElement) => void;
   back: () => void;
   /** Gets what leaves the step, to be called before the step goes. */
   shown: (leave: () => void) => void;
   children: JSX.Element;
 }) => {
   const t = useOverlayMessages();
-  const surface = panelOf(props.button);
+  const surface = props.surface ?? panelOf(props.button);
   if (!surface) return;
+  const height = props.fill ? surface.clientHeight : undefined;
   let step!: HTMLDivElement;
   const portal = (
     <Portal
@@ -52,9 +62,16 @@ const Step = (props: {
         step.tabIndex = -1;
         step.setAttribute("role", "group");
         step.setAttribute("aria-label", props.name);
+        if (height) step.style.height = `${height}px`;
+        props.ref?.(element);
       }}
     >
-      <button type="button" class="k2-mi k2-panel-back" aria-label={t().backTo({ name: props.name })} onClick={() => props.back()}>
+      <button
+        type="button"
+        class="k2-mi k2-panel-back"
+        aria-label={props.backLabel ?? t().backTo({ name: props.name })}
+        onClick={() => props.back()}
+      >
         <Icon name="chevron-left" />
         <span class="k2-mi-label">{props.name}</span>
       </button>
@@ -103,6 +120,8 @@ export const usePickerPanel = (options: {
     presentation: options.sheet && phone() ? "sheet" : "popover",
     onOpenChange: (next) => {
       if (!next) return setOpen(false);
+      // at the press, also when the picker still has to load: later it is no longer known which press it was
+      replaced();
       const show = () => {
         find();
         if (options.sheet) setAlign(alignTo(button));
@@ -151,9 +170,9 @@ export const usePickerPanel = (options: {
       </popover.Popup>
       <Show when={open() && step() && button}>
         {(from) => (
-          <Step button={from()} name={options.name()} class={options.class} back={close} shown={(leave) => (leaveStep = leave)}>
+          <PickerStep button={from()} name={options.name()} class={options.class} back={close} shown={(leave) => (leaveStep = leave)}>
             {options.content()}
-          </Step>
+          </PickerStep>
         )}
       </Show>
     </>
