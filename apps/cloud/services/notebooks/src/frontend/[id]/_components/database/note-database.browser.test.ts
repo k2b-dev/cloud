@@ -98,6 +98,7 @@ const chosen = (tab: Page) =>
     const at = document.querySelector<HTMLElement>(".nb-db [data-cur]");
     return at && [at.parentElement!.dataset.note, at.dataset.k];
   });
+const panel = (tab: Page) => tab.locator('[data-k2-part="Popover"]');
 const editing = (tab: Page) => field(tab).evaluate((element) => element.hasAttribute("data-open"));
 const stored = (id: string): Record<string, unknown> | undefined => {
   const found = site.rows().find((other) => other.id === id);
@@ -281,7 +282,7 @@ test("a click chooses, a second one opens, a date opens its calendar, a box turn
 
     await press(tab, "rope01", "due");
     await press(tab, "rope01", "due");
-    const day = tab.getByRole("dialog", { name: "Due" }).getByRole("textbox", { name: "Due" });
+    const day = panel(tab).getByRole("textbox", { name: "Due" });
     await day.fill("+14");
     await day.press("Enter");
     await until(() => stored("rope01")?.due === "2026-12-04");
@@ -315,22 +316,22 @@ test("a click chooses, a second one opens, a date opens its calendar, a box turn
 test("390: a date, a column and a row open as a sheet by finger, one after the other", async () => {
   const { tab, errors, close } = await open(390, { ...orders, text: textWith("due", "status") });
   try {
-    const sheet = (name: string) => tab.getByRole("dialog", { name });
+    const sheet = panel(tab);
     await cell(tab, "rope01", "due").tap();
     await until(async () => (await chosen(tab))?.join() === "rope01,due", "The chosen cell");
-    expect(await sheet("Due").count()).toBe(0);
+    expect(await sheet.count()).toBe(0);
     await cell(tab, "rope01", "due").tap();
-    const day = sheet("Due").getByRole("textbox", { name: "Due" });
+    const day = sheet.getByRole("textbox", { name: "Due" });
     await day.fill("+14");
     await day.press("Enter");
     await until(() => stored("rope01")?.due === "2026-12-04");
-    await sheet("Due").waitFor({ state: "detached" });
+    await sheet.waitFor({ state: "detached" });
     await until(async () => (await chosen(tab))?.join() === "rope01,due", "The chosen cell");
 
     await tab.locator(".cm-content .nb-db th").getByRole("button", { name: "Due" }).tap();
     await tab.getByRole("button", { name: "Move right" }).tap();
     await until(() => site.text().includes(blockOf("status", "due")));
-    await tab.getByRole("button", { name: "Move right" }).waitFor({ state: "detached" });
+    await sheet.waitFor({ state: "detached" });
 
     await tab.locator('.cm-content .nb-db [data-note="sail01"] .nb-db-dots').tap();
     await tab.getByRole("button", { name: "Rename" }).tap();

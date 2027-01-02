@@ -1473,7 +1473,9 @@ test("the assistant reads the rows of a database in parts, and only where it may
   expect(first.data.data).toMatchObject([
     { noteId: "boat01", title: "Boat", locked: false, properties: [{ key: "price", name: "Budget", value: 12.5 }] },
   ]);
-  const second = await ask(first.data.page?.nextCursor ?? undefined);
+  const { page } = first.data;
+  if (!page?.hasMore) throw new Error("Expected a second page");
+  const second = await ask(page.nextCursor);
   if (!second.ok) throw new Error(second.error.message);
   expect(second.data.data).toMatchObject([{ noteId: "sail01", title: "Sail", locked: true, properties: [] }]);
   expect(second.data.page?.hasMore ?? false).toBeFalse();
