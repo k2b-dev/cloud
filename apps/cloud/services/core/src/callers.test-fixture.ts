@@ -62,7 +62,7 @@ export const callersOf = (person: User) => {
       account({
         kind: "resource_bound",
         appId: "example",
-        resourceType: "example.place",
+        resourceType: "place",
         resourceId: "one",
         access: "own",
         owner: resource("example.place", "one"),
@@ -106,7 +106,7 @@ export const callersOf = (person: User) => {
         resourceId: "example",
         access: "own",
         owner: resource("cloud.app", "example"),
-        managedBy: null,
+        managedBy: { appId: "example", for: null },
       }),
       null,
     ),
