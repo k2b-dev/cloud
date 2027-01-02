@@ -1505,6 +1505,12 @@ export const save = async (params: SaveNoteParams): Promise<MutationResult<{ ver
 
 type NoteTextSaved = MutationResult<{ versionId: string | null }>;
 
+// The reason can say "retry", which would write the accepted text twice. So only the log gets it.
+const versionNotStored = (cursor: string, reason: string): MutationResult<never> => {
+  log.error("Could not store the version of an accepted note edit", { cursor, error: reason });
+  return { ok: false, error: notebookServiceMessages.resolve([]).t.persistEditFailed, status: 500, code: NOTE_VERSION_NOT_STORED };
+};
+
 const noteTextFailure = (
   result: Exclude<SharedTextEditResult<NoteTextSaved>, { status: "edited" | "unchanged" }>,
 ): MutationResult<never> => {
@@ -1512,10 +1518,12 @@ const noteTextFailure = (
   const message = result.error instanceof Error ? result.error.message : String(result.error);
   if (result.status === "syncFailed")
     return { ok: false, error: `Failed to synchronize note stream before editing: ${message}`, status: 409 };
-  // The cause can say "Try again", which would write the accepted text twice. So only the log gets it.
-  log.error("Could not store the version of an accepted note edit", { cursor: result.cursor, error: message });
-  return { ok: false, error: notebookServiceMessages.resolve([]).t.persistEditFailed, status: 500, code: NOTE_VERSION_NOT_STORED };
+  return versionNotStored(result.cursor, message);
 };
+
+/** A note that is locked or gone says so. Another refusal comes after the edit was accepted, like a store that failed. */
+const refusedVersion = (cursor: string, saved: Extract<NoteTextSaved, { ok: false }>): MutationResult<never> =>
+  saved.status === 409 ? versionNotStored(cursor, saved.error) : saved;
 
 class NoteTextAbort extends Error {
   constructor(readonly result: Extract<MutationResult<never>, { ok: false }>) {
@@ -1563,7 +1571,7 @@ export const editContent = async (params: {
     throw error;
   }
   if (result.status !== "edited" && result.status !== "unchanged") return noteTextFailure(result);
-  if (result.status === "edited" && !result.saved.ok) return result.saved;
+  if (result.status === "edited" && !result.saved.ok) return refusedVersion(result.cursor, result.saved);
   const note = await get({ id: params.noteId });
   if (!note) return { ok: false, error: "Note not found", status: 404 };
   if (result.status === "unchanged") return { ok: true, data: { ...editResult, note } };
@@ -2508,7 +2516,7 @@ const restoreInPlaceLocked = async (params: {
       ? { ok: true, data: { note, changed: false, previousVersionId: null, versionId: null } }
       : { ok: false, error: "Note not found", status: 404 };
   }
-  if (!result.saved.ok) return result.saved;
+  if (!result.saved.ok) return refusedVersion(result.cursor, result.saved);
   const note = await get({ id: params.noteId });
   return note
     ? { ok: true, data: { note, changed: true, previousVersionId, versionId: result.saved.data.versionId } }

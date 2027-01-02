@@ -361,6 +361,15 @@ if (process.env.NOTEBOOKS_VERSION_RESTORE_CHILD !== "1") {
           });
           expect(await currentText()).toBe(text);
         }
+        // The same when the database does not fail, but refuses the version: the row is left as it was.
+        await sql`CREATE OR REPLACE FUNCTION notebooks.test_unstored_version() RETURNS trigger AS $$ BEGIN
+          RETURN NULL; END $$ LANGUAGE plpgsql`.simple();
+        const refused = await append("en");
+        expect({ status: refused.status, body: await refused.json() }).toEqual({
+          status: 500,
+          body: { message: sentences.en, code: "NOTE_VERSION_NOT_STORED" },
+        });
+        expect(await currentText()).toBe("# Accepted and restored\nen line\n");
         expect((await notebooksService.note.get({ id: unstored.id }))?.contentMd).toBe("# Accepted\n");
       } finally {
         await sql`DROP FUNCTION notebooks.test_unstored_version() CASCADE`;

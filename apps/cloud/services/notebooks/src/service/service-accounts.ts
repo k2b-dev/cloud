@@ -84,7 +84,7 @@ const asInTable = (id: string) => (UUID.test(id) ? id.toLowerCase() : id);
 
 /**
  * Gives every old API key that still works an account of its own. An old account is one from before Cloud made the accounts
- * of a notebook: it carries the internal ID of the notebook.
+ * of a notebook: it carries the internal ID of the notebook, or the public one.
  */
 export const takeOverNotebookAccounts = (capabilities: CapabilityDefinitions): Promise<void> =>
   takeOverServiceAccounts(capabilities, "notebook", {
