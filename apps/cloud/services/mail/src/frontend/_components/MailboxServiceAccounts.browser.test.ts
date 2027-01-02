@@ -430,7 +430,7 @@ describe("the service accounts of a mailbox", () => {
       const manage = await choose(page, REPORT, "Manage");
       await manage.getByText("Whole mailbox", { exact: true }).waitFor();
       await manage.getByRole("button", { name: "Save", exact: true }).click();
-      expect(await line(page, REPORT, "Whole mailbox")).toContain("Can manage · Whole mailbox");
+      expect(await line(page, REPORT, "Can manage")).toContain("Can manage · Whole mailbox");
 
       const edit = await choose(page, REPORT, "Edit");
       await edit.getByText("Whole mailbox").waitFor();

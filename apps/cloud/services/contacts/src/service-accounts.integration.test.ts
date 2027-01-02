@@ -454,7 +454,7 @@ suiteFor(
       /** From now on Mia manages the book only through a group. */
       const manageThroughGroup = async () => {
         const [team] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
-          VALUES (${`contacts-${crypto.randomUUID()}`}, 'Team', 'local') RETURNING id`;
+          VALUES (${`contacts-${crypto.randomUUID()}`}, ${`Team ${name}`}, 'local') RETURNING id`;
         await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${mia.user.id}::uuid, ${team!.id}::uuid)`;
         await share(at, { type: "group", groupId: team!.id }, "admin");
       };
