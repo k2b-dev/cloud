@@ -41,6 +41,24 @@ const until = async (what: string, condition: () => boolean, timeoutMs = 10_000)
     await Bun.sleep(5);
   }
 };
+/** Does one step after the other without a pause, whatever anybody else does, until `stop()`. */
+const keepDoing = (step: (round: number) => Promise<unknown>) => {
+  let on = true;
+  const run = (async () => {
+    for (let round = 0; on; round++) {
+      await step(round);
+      await Bun.sleep(1);
+    }
+  })();
+  return async () => {
+    on = false;
+    await run;
+  };
+};
+/** 0, 1, 2 and so on. */
+const upTo = (count: number) => Array.from({ length: count }, (_, index) => index);
+/** The changes that a page hears of, in their order, and when each was there to read. */
+type Told = { changeId: string; at: number }[];
 const done = async <T extends { ok: boolean }>(run: Promise<T>) => {
   const result = await run;
   if (!result.ok) throw new Error(JSON.stringify(result));
@@ -135,14 +153,14 @@ suiteFor(
       delta: text,
     });
   /** What Core tells everybody whose page shows this chat. */
-  const tell = (key: string, chat: { shortId: string }) =>
+  const tell = (key: string, chat: { shortId: string }, changeId: string = crypto.randomUUID()) =>
     liveTopic("core").publish({
       data: {
         v: 1,
         k: key,
         d: {
           type: "ai.invalidated",
-          changeId: crypto.randomUUID(),
+          changeId,
           conversationId: chat.shortId,
           domains: ["conversation-detail"],
           at: new Date().toISOString(),
@@ -160,11 +178,11 @@ suiteFor(
   const openWindow = async (who: Person, chat?: Chat) => {
     const abort = new AbortController();
     const socket = new BunWebSocket(`${server.url.href.replace("http", "ws")}api/ai/live`, { headers: who.headers });
-    const frames: { t: string; data?: unknown }[] = [];
+    const frames: { t: string; data?: unknown; at: number }[] = [];
     const seen = { answer: "", answerEnded: 0, socketEnded: 0 };
-    socket.onmessage = (message) => void frames.push(JSON.parse(String(message.data)));
+    socket.onmessage = (message) => void frames.push({ ...JSON.parse(String(message.data)), at: performance.now() });
     socket.onclose = () => {
-      seen.socketEnded = Date.now();
+      seen.socketEnded = performance.now();
     };
     socket.onopen = () => socket.send(JSON.stringify({ t: "sub", id: "s", channel: "user", scope: {} }));
     const close = () => {
@@ -182,7 +200,7 @@ suiteFor(
         } catch {
           // An end is an end, however the connection goes.
         }
-        seen.answerEnded = Date.now();
+        seen.answerEnded = performance.now();
       })();
       await until("the answer so far", () => seen.answer.includes("event: state"));
     }
@@ -197,6 +215,26 @@ suiteFor(
         }),
       /** How often the page was told to read everything again. */
       reloads: () => frames.filter(({ t }) => t === "resync").length,
+      /** The pieces of the answer in the order in which they came. */
+      pieces: () => [...seen.answer.matchAll(/piece (\d+)\./g)].map((found) => Number(found[1])),
+      /**
+       * Goes through the news of these changes as they came, and fails when one comes twice or out of order. A change can be
+       * missing only when the page was told after it to read everything again. `last` is the last one that came, and the page
+       * knows all before `known`.
+       */
+      follow: (told: Told) => {
+        let [last, known] = [-1, 0];
+        for (const { t, data, at } of frames) {
+          if (t === "resync") known = Math.max(known, told.filter((change) => change.at <= at).length);
+          const news = t === "event" ? AiInvalidationSchema.safeParse(data) : null;
+          const change = news?.success ? told.findIndex(({ changeId }) => changeId === news.data.changeId) : -1;
+          if (change < 0) continue;
+          if (change <= last || change > known) throw new Error(`Change ${change} came after ${last}, and the page knew ${known}`);
+          last = change;
+          known = Math.max(known, change + 1);
+        }
+        return { last, known };
+      },
     };
   };
 
@@ -296,52 +334,61 @@ suiteFor(
         for (const [person, own] of chats) open.set(person, await openWindow(person, own));
         const davids = await openWindow(david);
         expect((await openStream(david, chat)).status).toBe(404);
-        const say = async (text: string) => {
+        // The answer grows and its news go out all the time: before the loss, while it happens, and after it.
+        const told: Told = [];
+        const stop = keepDoing(async (round) => {
+          const change = { changeId: crypto.randomUUID(), at: performance.now() };
+          told.push(change);
           for (const [person, own] of common ? [[ben, chat] as const] : chats) {
-            await write(own, text);
-            await tell(key(person), own);
+            await write(own, `piece ${round}.`);
+            await tell(key(person), own, change.changeId);
           }
-        };
-
-        // Every connection is open and brings something before the loss.
-        await say("before ");
-        for (const [person, window] of open)
-          await until("the news before the loss", () => {
-            return window.seen.answer.includes("before ") && window.news().includes(chats.get(person)!.shortId);
-          });
+        });
         const bens = open.get(ben)!;
-        const reloads = bens.reloads();
-        expect({ answer: bens.seen.answerEnded, socket: bens.seen.socketEnded }).toEqual({ answer: 0, socket: 0 });
+        let [lossAt, lostBy] = [0, 0];
+        try {
+          for (const window of open.values())
+            await until("the news before the loss", () => window.pieces().length > 2 && window.follow(told).last >= 2);
+          const reloads = bens.reloads();
+          expect({ answer: bens.seen.answerEnded, socket: bens.seen.socketEnded }).toEqual({ answer: 0, socket: 0 });
 
-        await loss.run(scene);
-        await until("the end of the answer", () => bens.seen.answerEnded > 0);
-        // The live updates also carry what else this person has, so they go on unless the sign-in ended.
-        if (loss.ofTheAccount) await until("the end of the live updates", () => bens.seen.socketEnded > 0);
-        else if (common) await until("the live updates without the agent", () => bens.reloads() > reloads);
+          lossAt = performance.now();
+          await loss.run(scene);
+          await until("the end of the answer", () => bens.seen.answerEnded > 0);
+          // The live updates also carry what else this person has, so they go on unless the sign-in ended.
+          if (loss.ofTheAccount) await until("the end of the live updates", () => bens.seen.socketEnded > 0);
+          else if (common) await until("the live updates without the agent", () => bens.reloads() > reloads);
+          lostBy = told.length;
+          await until("what comes after the loss", () => told.length > lostBy + 5);
+        } finally {
+          await stop();
+        }
+        // It went on in the very moment in which Ben lost the agent.
+        expect(told.filter(({ at }) => at > lossAt && at < bens.seen.answerEnded).length).toBeGreaterThan(0);
 
-        /** What a window heard of the chats here. Everybody also hears of their own main chat, which is new. */
-        const newsHere = (window: typeof bens) => window.news().filter((id) => [...chats.values()].some(({ shortId }) => shortId === id));
-        const before = { answer: bens.seen.answer, news: newsHere(bens).length };
-        await say("after ");
         for (const [person, window] of open) {
           if (person === ben || loss.ofTheAgent) continue;
-          await until("the news of those who still may", () => {
-            return window.seen.answer.includes("after ") && window.news().filter((id) => id === chats.get(person)!.shortId).length >= 2;
+          await until("everything for those who still may", () => {
+            return window.pieces().at(-1) === told.length - 1 && window.follow(told).known === told.length;
           });
+          expect(window.pieces()).toEqual(upTo(told.length));
           expect(window.seen.answerEnded).toBe(0);
         }
         if (loss.ofTheAgent) for (const window of open.values()) await until("the end for everybody", () => window.seen.answerEnded > 0);
         // David hears of his own chat, so everything before it has passed his window.
         await tell(`u:${david.id}`, { shortId: "Davids" });
         await until("the own news of David", () => davids.news().includes("Davids"));
+        /** What a window heard of the chats here. Everybody also hears of their own main chat, which is new. */
+        const newsHere = (window: typeof bens) => window.news().filter((id) => [...chats.values()].some(({ shortId }) => shortId === id));
         expect(newsHere(davids)).toEqual([]);
-        expect(bens.seen.answer).toBe(before.answer);
-        expect(bens.seen.answer).not.toContain("after ");
-        if (common) expect(newsHere(bens)).toHaveLength(before.news);
+        // What Ben got before the end has no hole, and nothing follows from after it.
+        expect(bens.pieces()).toEqual(upTo(bens.pieces().length));
+        expect(bens.pieces().length).toBeLessThanOrEqual(lostBy);
+        if (common) expect(bens.follow(told).last).toBeLessThan(lostBy);
 
         const again = await openStream(ben, chat);
         expect([401, 404]).toContain(again.status);
-        expect(await again.text()).not.toContain("before ");
+        expect(await again.text()).not.toContain("piece ");
         for (const window of [...open.values(), davids]) window.close();
       }, 30_000);
     }
@@ -383,30 +430,60 @@ suiteFor(
     const caller = { authority: await inBrowser(anna.id) };
     const give = (who: Person) =>
       done(grantAgentAccess({ shortId: agent.shortId, principal: { type: "user", userId: who.id }, permission: "read" }, caller));
+    const read = (who: Person, before?: number) =>
+      fetch(`${server.url}api/ai/conversations/${chat.shortId}/messages?limit=200${before ? `&before=${before}` : ""}`, {
+        headers: who.headers,
+      });
     const [davids, bens] = [await openWindow(david), await openWindow(ben, chat)];
 
-    await give(david);
-    await until("the new agent", () => davids.reloads() > 0);
-    await tell(`ai.agent:${agent.id}`, chat);
-    await until("the next change", () => davids.news().includes(chat.shortId));
-    expect((await openWindow(david, chat)).seen.answer).toContain("event: state");
-
-    await revoke(scene);
-    await until("the end of the answer", () => bens.seen.answerEnded > 0);
-    await aiConversations.createSessionStore({ conversationId: chat.id }).append({
-      role: "assistant",
-      content: [{ type: "text", text: "Written while Ben was away" }],
+    // The team writes all the time, and nobody waits for a window before the next line.
+    const store = aiConversations.createSessionStore({ conversationId: chat.id });
+    const told: Told = [];
+    const stop = keepDoing(async (round) => {
+      await store.append({ role: "assistant", content: [{ type: "text", text: `Line ${round}.` }] });
+      const change = { changeId: crypto.randomUUID(), at: performance.now() };
+      told.push(change);
+      await tell(`ai.agent:${agent.id}`, chat, change.changeId);
     });
-    const messages = () => fetch(`${server.url}api/ai/conversations/${chat.shortId}/messages`, { headers: ben.headers });
-    expect((await messages()).status).toBe(404);
-    await give(ben);
-    const all = await messages();
-    expect(all.status).toBe(200);
-    expect(await all.text()).toContain("Written while Ben was away");
-    expect((await openWindow(ben, chat)).seen.answer).toContain("event: state");
+    try {
+      await until("the first lines", () => bens.follow(told).last >= 2);
+      expect(davids.follow(told).last).toBe(-1);
+      await give(david);
+      const given = told.length;
+      await until("the next lines for David", () => davids.follow(told).last > given + 2);
+
+      const reloads = bens.reloads();
+      await revoke(scene);
+      await until("the end for Ben", () => bens.seen.answerEnded > 0 && bens.reloads() > reloads);
+      const gone = bens.follow(told).last;
+      const away = told.length;
+      await until("lines without Ben", () => told.length > away + 2);
+      expect((await read(ben)).status).toBe(404);
+      expect(bens.follow(told).last).toBe(gone);
+      await give(ben);
+      const back = told.length;
+      await until("the next lines for Ben", () => bens.follow(told).last > back + 2);
+    } finally {
+      await stop();
+    }
+    for (const [who, window] of [[david, davids] as const, [ben, bens] as const]) {
+      await until("the last line", () => window.follow(told).last === told.length - 1);
+      const lines: number[] = [];
+      for (let before: number | undefined, more = true; more; ) {
+        const response = await read(who, before);
+        expect(response.status).toBe(200);
+        const page = (await response.json()) as { messages: { seq: number; message: unknown }[]; hasMore: boolean };
+        lines.unshift(...[...JSON.stringify(page.messages).matchAll(/Line (\d+)\./g)].map((found) => Number(found[1])));
+        before = page.messages[0]?.seq;
+        more = page.hasMore;
+      }
+      expect(lines).toEqual(upTo(told.length));
+      expect((await openWindow(who, chat)).seen.answer).toContain("event: state");
+    }
   }, 30_000);
 
-  test("one change costs as many queries with 2 open windows as with 50: none", async () => {
+  /** Anna manages the agent, and everybody else of `size` people uses it through one group. */
+  const addAudience = async (size: number) => {
     const anna = await addPerson("Anna Example");
     const group = await addGroup();
     const agent = await agents.addTeam({
@@ -415,13 +492,20 @@ suiteFor(
         { principal: { type: "group", groupId: group }, level: "read" },
       ],
     });
-    const chat = await addChat(anna, agent);
-    const open = [await openWindow(anna, chat)];
-    while (open.length < 50) {
+    const people = [anna];
+    while (people.length < size) {
       const person = await addPerson("Example Person");
       await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${person.id}::uuid, ${group}::uuid)`;
-      open.push(await openWindow(person, chat));
+      people.push(person);
     }
+    return { anna, agent, people };
+  };
+
+  test("one change costs as many queries with 2 open windows as with 50: none", async () => {
+    const { anna, agent, people } = await addAudience(50);
+    const chat = await addChat(anna, agent);
+    const open: Awaited<ReturnType<typeof openWindow>>[] = [];
+    for (const person of people) open.push(await openWindow(person, chat));
     // The pool of the delivery is one of those that the meter binds anew.
     await stopDelivery?.();
     const meter = await meterSql();
@@ -450,4 +534,106 @@ suiteFor(
       for (const window of open) window.close();
     }
   }, 60_000);
+
+  test("all ratings of a page cost one query for each reader, also when an answer ends in 50 open windows", async () => {
+    const { anna, agent, people } = await addAudience(50);
+    /** A running answer of 20 messages, of which Anna has rated the first ones with words. */
+    const addRated = async (rated: number) => {
+      const chat = await addChat(anna, agent);
+      const store = aiConversations.createSessionStore({ conversationId: chat.id, turnId: chat.turnId });
+      for (const part of upTo(20)) await store.append({ role: "assistant", content: [{ type: "text", text: `Part ${part}` }] });
+      const answers = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.messages
+        WHERE conversation_id = ${chat.id}::uuid AND role = 'assistant' ORDER BY seq LIMIT ${rated}`;
+      expect(answers).toHaveLength(rated);
+      for (const { short_id } of answers)
+        await done(
+          aiConversations.setMessageFeedback({
+            conversationId: chat.id,
+            messageShortId: short_id,
+            userId: anna.id,
+            feedback: { rating: "down", reasons: ["incorrect"], comment: "The date is wrong" },
+          }),
+        );
+      return chat;
+    };
+    const [none, one, all] = [await addRated(0), await addRated(1), await addRated(20)];
+    const [noneForTwo, allForTwo] = [await addRated(0), await addRated(20)];
+    const open = new Map<Chat, Awaited<ReturnType<typeof openWindow>>[]>();
+    for (const [chat, size] of [
+      [none, 50],
+      [all, 50],
+      [noneForTwo, 2],
+      [allForTwo, 2],
+    ] as const) {
+      const windows = [];
+      for (const person of people.slice(0, size)) windows.push(await openWindow(person, chat));
+      open.set(chat, windows);
+    }
+    const finish = (chat: Chat) =>
+      publishAiWireEvent({
+        v: 1,
+        type: "turn_finished",
+        conversationId: chat.id,
+        turnId: chat.turnId,
+        attempt: 0,
+        seq: ++chat.written,
+        status: "completed",
+        error: null,
+      });
+    // The pool of the delivery is one of those that the meter binds anew.
+    await stopDelivery?.();
+    const meter = await meterSql();
+    try {
+      const count = (statements: string[]) => ({
+        all: statements.length,
+        ratings: statements.filter((text) => text.startsWith("SELECT message.id FROM ai.messages message")).length,
+      });
+      const page = async (who: Person, chat: Chat) => {
+        const read = () => fetch(`${server.url}api/ai/conversations/${chat.shortId}/messages`, { headers: who.headers });
+        // The first request of a person also fills what the process keeps about them.
+        await (await read()).text();
+        let body = "";
+        const queries = count(
+          await meter.during(async () => {
+            body = await (await read()).text();
+          }),
+        );
+        return { queries, words: body.split("The date is wrong").length - 1 };
+      };
+      const pages = {
+        none: await page(anna, none),
+        one: await page(anna, one),
+        all: await page(anna, all),
+        "all, for somebody else": await page(people[1]!, all),
+      };
+      const end = async (chat: Chat) =>
+        count(
+          await meter.during(async () => {
+            await finish(chat);
+            await until("the end of the answer in every window", () =>
+              open.get(chat)!.every(({ seen }) => seen.answer.includes("event: turn_finished")),
+            );
+          }),
+        );
+      const ends = {
+        "2 windows, none": await end(noneForTwo),
+        "2 windows, all": await end(allForTwo),
+        "50 windows, none": await end(none),
+        "50 windows, all": await end(all),
+      };
+      console.log(`MEASURED queries for ratings: ${JSON.stringify({ pages, ends })}`);
+      expect(Object.values(pages).map(({ queries, words }) => [queries.ratings, words])).toEqual([
+        [0, 0],
+        [1, 1],
+        [1, 20],
+        [1, 0],
+      ]);
+      // Each window reads the ended answer for its own person, as before.
+      expect(Object.values(ends).map(({ ratings }) => ratings)).toEqual([0, 2, 0, 50]);
+    } finally {
+      await meter.close();
+      stopDelivery = await startLiveDelivery("core");
+      for (const windows of open.values()) for (const window of windows) window.close();
+    }
+  }, 120_000);
 });
