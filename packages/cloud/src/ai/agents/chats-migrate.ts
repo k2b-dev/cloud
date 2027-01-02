@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { addColumns, createIndexes, type MigrationIndex, replaceTrigger, withTableLock } from "../../services/migration-ddl";
+import { migrateChatReferenceIndexes } from "./chat-reference-indexes";
 
 /**
  * Whether this installation still has chats from before agents: then a chat names the person who started it. A new database
@@ -122,6 +123,7 @@ export const migrateChats = async (db: SQL): Promise<void> => {
   ]);
   await createFunctions(db);
   for (const [name, definition] of TRIGGERS) await replaceTrigger(db, "ai.conversations", name, `CREATE TRIGGER ${name} ${definition}`);
+  await migrateChatReferenceIndexes(db);
 };
 
 /** An index whose definition changes gets a new name, because only the name decides whether it is missing. */
