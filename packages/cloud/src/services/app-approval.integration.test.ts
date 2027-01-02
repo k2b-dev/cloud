@@ -2794,7 +2794,7 @@ suite("isolated app approval protocol", () => {
         unwatched += 1;
         await service.wakeForAction(waiting.id);
       };
-      const tabs = await Promise.all([1, 2, 3].map(() => watchAiConversation(waiting.conversationId, closed)));
+      const tabs = await Promise.all([1, 2, 3].map(() => watchAiConversation(waiting.conversationId, owner.id, closed)));
       await service.wakeForAction(waiting.id);
       expect(pushes).toHaveLength(start);
       await tabs[0]!.release();
@@ -2811,7 +2811,7 @@ suite("isolated app approval protocol", () => {
 
       // Reopening and closing the chat later does not wake the device again.
       await sql`UPDATE auth.app_devices SET action_wake_at=now()-interval '31 seconds' WHERE id=${phone.id}::uuid`;
-      const reopened = await watchAiConversation(waiting.conversationId, closed);
+      const reopened = await watchAiConversation(waiting.conversationId, owner.id, closed);
       await reopened.release();
       expect(pushes).toHaveLength(start + 1);
 

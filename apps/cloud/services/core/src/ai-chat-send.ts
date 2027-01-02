@@ -3,10 +3,10 @@ import { sql } from "@k2b/cloud";
 import {
   AiQuotaError,
   aiConversationFileManifest,
-  chatCountsForPersonSql,
   isAiSettingsError,
   listAiConversationFiles,
   personalAiModelPolicy,
+  personOfRunSql,
   readAiSettingsState,
   selectAiModelProfile,
   selectAssistantAiModel,
@@ -89,18 +89,19 @@ const result = async (conversationId: string, chatId: string, id: string) => {
  * Review locks Code → Chat, so no path holding Chat may wait for Code. */
 export const lockOwnerCodeChats = (owner: string, db: SQL) =>
   db`SELECT pg_advisory_xact_lock(hashtextextended(${`ai.chat.send.owner:${owner}`},0))`;
-/** This is a limit, so it asks for whom a chat counts and never who may use it.
+/** This is a limit, so it counts for whom something runs, also in the chat of a team, and never asks who may use the chat.
  * A refused automation entry is final and does not count. At start, only messages queued before
  * this one count, so two waiting messages never block each other. */
 export const openOwnerCodeChatWork = async (owner: string, db: SQL, startingMessageId?: string) => {
   const [open] = await db`SELECT 1 FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
-      WHERE ${chatCountsForPersonSql("c")}=${owner}::uuid AND c.archived_at IS NULL
-        AND q.status='pending' AND q.submission->'runConfig' ? 'codeOrigin'
+      WHERE c.archived_at IS NULL AND q.status='pending' AND q.submission->'runConfig' ? 'codeOrigin'
+        AND ${personOfRunSql(sql`(q.submission->'runConfig')`)}=${owner}::uuid
         AND (${startingMessageId ?? null}::uuid IS NULL
           OR q.position < (SELECT position FROM ai.queued_messages WHERE id=${startingMessageId ?? null}::uuid))
-    UNION ALL SELECT 1 FROM ai.turns t JOIN ai.conversations c ON c.id=t.conversation_id
-      WHERE ${chatCountsForPersonSql("c")}=${owner}::uuid AND t.status IN ('queued','running','waiting_for_action')
+    UNION ALL SELECT 1 FROM ai.turns t
+      WHERE t.status IN ('queued','running','waiting_for_action')
         AND NOT COALESCE(t.run_config ? 'background',false) AND t.run_config ? 'codeOrigin'
+        AND ${personOfRunSql(sql`t.run_config`)}=${owner}::uuid
     LIMIT 1`;
   return Boolean(open);
 };

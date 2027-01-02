@@ -1872,7 +1872,7 @@ export const aiRoutes = (() => {
           },
           // Only a signed-in tab shows approvals in the page; other readers, such as `cld`, leave notices and pushes as they are.
           ...(ctx.signedInSession
-            ? { watch: await watchAiConversation(conversation.id, () => notifyAiConversationUnwatched(conversation.id)) }
+            ? { watch: await watchAiConversation(conversation.id, ctx.userId, () => notifyAiConversationUnwatched(conversation.id)) }
             : {}),
           // The actor is a request-time snapshot: re-authenticate its
           // credential first, so a revoked session or API key ends the stream,
