@@ -5,7 +5,7 @@ import { AI_WEBSITE_APPROVAL_TOOL, aiConversations, forgetAiToolApproval, rememb
 import * as capabilityClient from "@k2b/cloud/capabilities/server";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import type { ChatRunInput } from "@k2b/cloud/code/chat-run";
-import { defineCapabilities } from "@k2b/cloud/contracts";
+import { defineCapabilities, type User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { secrets } from "@k2b/cloud/services";
 import { approvalReviewDigest, approvals, migrateApprovals } from "@k2b/cloud/services/approvals";
@@ -51,6 +51,13 @@ function checkConversation(conversationId: string, userId: string) {
     updatedAt: "2026-10-22T00:00:00.000Z",
   };
 }
+
+const chatTurnOf = (user: User) => ({
+  kind: "chat" as const,
+  input: "Run",
+  actor: { kind: "user" as const, user },
+  toolSource: { kind: "none" as const },
+});
 
 databaseSuite()("Assistant chat runner persistence", () => {
   const owner = testIdentity("00000000-0000-4000-8000-000000000001");
@@ -153,11 +160,8 @@ databaseSuite()("Assistant chat runner persistence", () => {
     const getTurn = spyOn(aiConversations, "getTurn").mockImplementation(
       async () => (await aiConversations.getActiveTurn({ conversationId }))?.turn ?? null,
     );
-    const runConfig = spyOn(aiConversations, "getTurnRunConfig").mockResolvedValue({
-      kind: "chat",
-      input: "Run",
-      toolSource: { kind: "none" },
-    });
+    const ofOwner = chatTurnOf(owner.user);
+    const runConfig = spyOn(aiConversations, "getTurnRunConfig").mockResolvedValue(ofOwner);
     const abort = new AbortController();
     const context = { ...owner, conversationId, locale: "en", timeZone: "UTC", signal: abort.signal };
     const call = {
@@ -240,7 +244,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
         const fetchCode = (url: string, init = "{}") =>
           `export default async()=>(await cloud.http.fetch(${JSON.stringify(url)},${init})).status`;
         const website = { toolName: AI_WEBSITE_APPROVAL_TOOL, approvalScope: "https://example.com", always: false };
-        runConfig.mockResolvedValue({ kind: "chat", input: "Run", toolSource: { kind: "none" }, signedInSession: true });
+        runConfig.mockResolvedValue({ ...ofOwner, signedInSession: true });
         const first = await runCode("website-first", fetchCode("https://example.com/data"));
         expect(first.pending).toMatchObject({ remember: website });
         // A read says that it reads, not that it may change data or incur charges.
@@ -304,12 +308,12 @@ databaseSuite()("Assistant chat runner persistence", () => {
         expect(other.pending).toMatchObject({ remember: { ...website, approvalScope: "https://api.example.com" } });
         await decline(other);
         // A turn without a signed-in session (`cld`, an API key, a task) never uses it.
-        runConfig.mockResolvedValue({ kind: "chat", input: "Run", toolSource: { kind: "none" } });
+        runConfig.mockResolvedValue(ofOwner);
         const delegated = await runCode("website-delegated", fetchCode("https://example.com/data"));
         expect(delegated.pending).toMatchObject({ remember: website });
         await decline(delegated);
         // Revoked, the next request asks again.
-        runConfig.mockResolvedValue({ kind: "chat", input: "Run", toolSource: { kind: "none" }, signedInSession: true });
+        runConfig.mockResolvedValue({ ...ofOwner, signedInSession: true });
         await forgetAiToolApproval({ actorUserId: owner.user.id }, { ...website, conversationId });
         const revoked = await runCode("website-revoked", fetchCode("https://example.com/data"));
         expect(revoked.pending).toBeDefined();
@@ -359,6 +363,78 @@ databaseSuite()("Assistant chat runner persistence", () => {
       runConfig.mockRestore();
     }
   }, 120_000);
+
+  test("code of one person ends before the code of the next one starts in a shared chat", async () => {
+    const conversationId = crypto.randomUUID();
+    await sql`INSERT INTO ai.conversations(id) VALUES(${conversationId}::uuid)`;
+    let running = { turnId: "", user: owner.user };
+    const activeTurn = () => ({
+      id: running.turnId,
+      shortId: "abc345",
+      conversationId,
+      status: "running" as const,
+      attempt: 1,
+      modelId: null,
+      createdAt: new Date().toISOString(),
+      completedAt: null,
+      error: null,
+    });
+    const spies = [
+      spyOn(cloudAi, "createCodeCapabilityTransport").mockReturnValue(async () => {
+        throw new Error("Unexpected Core capability dispatch");
+      }),
+      answerForChats((person) => checkConversation(conversationId, person)),
+      spyOn(aiConversations, "getTurn").mockImplementation(async () => activeTurn()),
+      spyOn(aiConversations, "getActiveTurn").mockImplementation(async () => ({
+        turn: activeTurn(),
+        liveBlocks: [],
+        liveSeq: 1,
+        actionWaitMs: 0,
+        waitingSince: null,
+      })),
+      spyOn(aiConversations, "getTurnRunConfig").mockImplementation(async () => chatTurnOf(running.user)),
+    ];
+    // Each host keeps what it started, as a run that goes on after its call has answered.
+    const hosts: { person: () => string | null; closed: boolean }[] = [];
+    const host = createAgentHost({
+      createHost: ({ current }) => {
+        const entry = {
+          person: () => {
+            const { actor } = current().context;
+            return actor.kind === "user" ? actor.user.id : null;
+          },
+          closed: false,
+        };
+        hosts.push(entry);
+        return {
+          execute: async () => ({ status: "running" }),
+          health: async () => {},
+          close: async () => {
+            entry.closed = true;
+          },
+        };
+      },
+    });
+    const runAs = async (person: typeof owner) => {
+      running = { turnId: crypto.randomUUID(), user: person.user };
+      await sql`INSERT INTO ai.turns(id,status,conversation_id) VALUES(${running.turnId}::uuid,'running',${conversationId}::uuid)`;
+      const context = { ...person, conversationId, locale: "en", timeZone: "UTC", signal: new AbortController().signal };
+      await host.call({ turnId: running.turnId, callId: "run", name: "code_run", args: { code: "export default () => 1" } }, context);
+      return hosts.map(({ person, closed }) => [person(), closed]);
+    };
+    try {
+      expect(await runAs(owner)).toEqual([[owner.user.id, false]]);
+      // Her next message goes on with what she started.
+      expect(await runAs(owner)).toEqual([[owner.user.id, false]]);
+      expect(await runAs(stranger)).toEqual([
+        [owner.user.id, true],
+        [stranger.user.id, false],
+      ]);
+    } finally {
+      await host.close();
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
 
   test("retired Studio approvals cannot be admitted", async () => {
     await expect(

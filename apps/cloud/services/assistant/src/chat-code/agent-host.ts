@@ -12,6 +12,7 @@ import {
   parseCodeToolInput,
 } from "@k2b/cloud/ai";
 import type { AiFrontendToolHandler } from "@k2b/cloud/ai/solid";
+import { userFromActor } from "@k2b/cloud/server";
 import { z } from "zod";
 import { codeApprovalMessage } from "./code-approval-message";
 import type { CodeToolContext } from "./context";
@@ -104,6 +105,10 @@ export function createAgentHost(
     if (!context.conversationId) throw new Error("Conversation required");
     await authorizeCodeExecution(context.conversationId, turnId, asker(context));
     const key = context.conversationId;
+    // Code of an earlier turn can still run in the host of the chat, and asks with the rights of whoever holds the host. In a shared
+    // chat the next person never takes it over: it ends, and their code gets a host of its own.
+    const earlier = sessions.get(key);
+    if (earlier && userFromActor(earlier.context.actor)?.id !== context.actor.user.id) await closeSession(earlier);
     const existing = sessions.get(key);
     if (existing) {
       existing.turnId = turnId;
