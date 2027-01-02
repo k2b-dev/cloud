@@ -1199,7 +1199,7 @@ export const aiRoutes = (() => {
         const conversation = await loadConversation(c, ctx);
         if (!conversation) return notFound(c);
         const queue = await listQueuedMessages(conversation.id, {
-          userId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
+          userId: ctx.userId,
           authority: appAccessAuthority(c),
           locale: getLocale(c),
         });

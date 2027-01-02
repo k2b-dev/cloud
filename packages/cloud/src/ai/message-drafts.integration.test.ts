@@ -274,6 +274,24 @@ suiteFor(
     });
   }
 
+  test("the queue names the chat that a waiting message came from to its person, also with a key of theirs", async () => {
+    const [chat, source] = [await chatOf("browser"), await chatOf("browser")];
+    await sql`UPDATE ai.conversations SET title = 'Plans for spring' WHERE id = ${source.id}::uuid`;
+    const origin = { kind: "chat", id: source.shortId, turnId: createAiShortId() };
+    await sql`INSERT INTO ai.queued_messages (id, conversation_id, submission, content, origin)
+      VALUES (${crypto.randomUUID()}::uuid, ${chat.id}::uuid, '{}'::jsonb, '[{"type":"text","text":"Example"}]'::jsonb,
+        ${JSON.stringify(origin)}::text::jsonb)`;
+    const names: Record<string, unknown> = {};
+    for (const way of ["browser", "phone app", "cld and other OAuth programs", "personal API key"] as const)
+      names[way] = (await ask(way, "GET", `/conversations/${chat.shortId}/queue`)).json()[0]?.origin.name;
+    expect(names).toEqual({
+      browser: "Plans for spring",
+      "phone app": "Plans for spring",
+      "cld and other OAuth programs": "Plans for spring",
+      "personal API key": "Plans for spring",
+    });
+  });
+
   for (const way of NAMES) {
     const { inPerson } = WAYS[way];
     test(`${way}: ${inPerson ? "uploads, lists, reads and deletes a file of the draft" : "learns nothing about the files of the draft"}`, async () => {
