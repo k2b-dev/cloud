@@ -319,6 +319,17 @@ describe("stale and forged intents cannot retarget surviving neighbours", () => 
     }
   });
 
+  test.each(["- Paper\n", "> Paper\n"])("a table that became text of %j rejects, also with the same table below it", (start) => {
+    const bare = "| A | B |\n| --- | --- |\n| x | y |";
+    for (const action of ["rowBelow", "deleteRow", "colRight", "deleteCol", "alignRight", "toggleHeader", "deleteTable"] as const) {
+      const { text } = document(`${start}\n${bare}\n\n${bare}\n`);
+      const intent = capture(text, action);
+      text.delete(start.length, 1);
+      expect(T.findTables(text.toString())).toHaveLength(1);
+      rejected(text, intent);
+    }
+  });
+
   test("mixed tables, mixed row boundaries and mixed column edges reject", () => {
     const { text } = document(`${source}\n\n${source}`);
     const first = capture(text, "deleteCol"),

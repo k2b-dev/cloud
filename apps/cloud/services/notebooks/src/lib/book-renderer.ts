@@ -10,6 +10,7 @@ import { dates, highlight, text } from "@k2b/stdlib";
 import {
   type MarkdownReference,
   markdownLinkReference,
+  markdownTokenizer,
   markStandaloneLinks,
   renderMarkdownInfoBlock,
   renderMarkdownLink,
@@ -474,7 +475,7 @@ export const renderNotebookBook = (
       (cell, formula: string) => omission("invalid_block", "formula", plainText(formula)) + cell,
     );
   };
-  const marked = new Marked({ gfm: true, breaks: true, renderer });
+  const marked = new Marked({ gfm: true, breaks: true, renderer }).setOptions({ tokenizer: markdownTokenizer() });
   marked.use({
     extensions: [
       {

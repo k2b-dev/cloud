@@ -392,6 +392,33 @@ describe("Info blocks in the form of a quote", () => {
     }
   });
 
+  test("a line without a sign that looks like an underline or a part of a table goes on with the text of the block", () => {
+    for (const line of ["===", "---|---"]) {
+      const bodyHtml = `<p>First words\n${line}\nlast line</p>\n`;
+      expect(renderSafeMarkdown(`> [!note]\n> First words\n${line}\nlast line`), line).toBe(
+        renderMarkdownInfoBlock({ type: "note", word: "note", bodyHtml }),
+      );
+    }
+  });
+
+  test.each([
+    ["-- \nAnna", "<p>-- \nAnna</p>\n"],
+    ["|  |  |\n|---|---|\n| 1 | 2 |", "<p>|  |  |\n|---|---|\n| 1 | 2 |</p>\n"],
+    ["===\n===", "<p>===\n===</p>\n"],
+    [">     code\n===", "<pre><code>code\n</code></pre>\n<p>===</p>\n"],
+  ])("lines without a sign directly below the title start the text of the block: %j", (lines, bodyHtml) => {
+    expect(renderSafeMarkdown(`> [!note] Box\n${lines}`)).toBe(
+      renderMarkdownInfoBlock({ type: "note", word: "note", title: "Box", bodyHtml }),
+    );
+  });
+
+  test.each([":::\n    see https://example.org/v4", "-- \n[a]: https://example.org/v4"])(
+    "a link below such a line stays a link: %j",
+    (lines) => {
+      expect(renderSafeMarkdown(`> [!note] Box\n${lines}`)).toContain('href="https://example.org/v4"');
+    },
+  );
+
   test("a word or a title adds no HTML, whatever it holds", () => {
     const hostile = [
       '"><img src=x onerror=alert(1)>',

@@ -1,3 +1,4 @@
+import { markdownTokenizer } from "@k2b/ui";
 import { HTTPException } from "hono/http-exception";
 import { Lexer, type Token } from "marked";
 import { z } from "zod";
@@ -36,7 +37,7 @@ export type WebReaderResult = z.infer<typeof WebReaderResultSchema>;
 /** Preserve Markdown and normal links; raw HTML is data, never markup for the reader. */
 export const stripWebReaderImages = (markdown: string): string => {
   markdown = markdown.replace(/<img\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gi, "");
-  const lexer = new Lexer();
+  const lexer = new Lexer({ gfm: true, tokenizer: markdownTokenizer() });
   // Collect reference definitions before parsing inline and reference-style images.
   lexer.lex(markdown);
   const clean = (tokens: Token[]): string =>
@@ -126,7 +127,10 @@ export const readWebPageForPerson = async (
       signal.throwIfAborted();
       const cleaned = stripWebReaderImages(output.content).trim();
       const markdown = cleaned.slice(0, WEB_EXTRACT_MAX_CONTENT_CHARS);
-      if (!markdown || !Lexer.lex(markdown).some((token) => token.type !== "space" && token.type !== "def"))
+      if (
+        !markdown ||
+        !Lexer.lex(markdown, { gfm: true, tokenizer: markdownTokenizer() }).some((token) => token.type !== "space" && token.type !== "def")
+      )
         return { status: "unreadable", url, reason: "empty" };
       // Only an explicit, otherwise empty interstitial counts. Do not infer readability from article keywords.
       if (/^(?:please )?(?:enable javascript(?: to continue)?|sign in to continue|log in to continue)[.!]?$/i.test(markdown))

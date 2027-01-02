@@ -42,6 +42,14 @@ describe("notebook chart mapping", () => {
     }
   });
 
+  test.each(["- Item", "> Quote", "> [!note] Box"])("a named table below %j needs a blank line above its name", (above) => {
+    expect(parseNotebookChartBlocks(`${above}\n${table}${chart(named)}`, notebookChartOptions)).toMatchObject({
+      blocks: [],
+      diagnostics: [{ code: "unknown-block", params: { name: "umsatz" } }],
+    });
+    expect(input(`${above}\n\n${table}${chart(named)}`)).toEqual(input(table + chart(named)));
+  });
+
   test("uses evaluated table cells and excludes totals from every series", () => {
     expect(input(table + chart(named))).toEqual({
       kind: "line",

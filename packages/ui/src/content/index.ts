@@ -199,6 +199,7 @@ export {
   markStandaloneLinks,
   renderMarkdownLink,
 } from "./markdown-links";
+export { markdownTokenizer } from "./markdown-signs";
 export { Pagination, type PaginationProps } from "./Pagination";
 export { PdfThumbnails, type PdfThumbnailsProps } from "./PdfThumbnails";
 export type { PdfViewerProps, PdfViewerRequest } from "./PdfViewer";

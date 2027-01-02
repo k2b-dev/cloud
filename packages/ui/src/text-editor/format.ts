@@ -1,6 +1,7 @@
 /** Toolbar and keyboard commands. Each one is a plain Markdown edit of the selection. */
 import { type ChangeSpec, EditorSelection, type EditorState, Facet, type Line, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { findTables } from "./markdown-table";
 
 /** Insertion text follows the editor's inherited locale, including keyboard commands. */
 export const formatLabels = Facet.define<
@@ -9,6 +10,13 @@ export const formatLabels = Facet.define<
 >({
   combine: (values) => values[0] ?? { link: "Link", column: (column) => `Column ${column}` },
 });
+
+/** The line breaks before a table inserted at the end of `line`: right under a list item, a quote or a box it would be text of it. */
+export const tableLead = (state: EditorState, line: Line): string => {
+  if (/[^ \t]/.test(line.text)) return "\n\n";
+  const before = state.sliceDoc(0, line.to);
+  return findTables(`${before}|a|\n|-|`).at(-1)?.from === line.to ? "" : "\n";
+};
 
 /** Named Markdown marks or an app's single-line paired delimiter (for example Notebook's `==`). */
 export type InlineFormat = "bold" | "italic" | "code" | "strike" | "link" | { marker: string };
@@ -119,7 +127,7 @@ const heading = (level: number) => {
 
 const insertTable = command((state) => {
   const line = state.doc.lineAt(state.selection.main.from);
-  const lead = line.length ? "\n\n" : "";
+  const lead = tableLead(state, line);
   const labels = state.facet(formatLabels);
   const first = labels.column(1);
   const anchor = line.to + lead.length + 2;

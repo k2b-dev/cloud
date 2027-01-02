@@ -60,7 +60,7 @@ export const applyPageTemplate = (view: EditorView, contentMd: string): void => 
   const line = state.doc.lineAt(from);
   // A blank line always separates the sections from the text above, so they never join its paragraph.
   const lineAbove = line.number > 1 ? state.doc.line(line.number - 1).text : "";
-  const before = from !== line.from ? "\n\n" : line.text.trim() || lineAbove.trim() ? "\n" : "";
+  const before = from !== line.from ? "\n\n" : /[^ \t]/.test(line.text + lineAbove) ? "\n" : "";
   const after = to === state.doc.lineAt(to).to && to === state.doc.length ? "\n" : "\n\n";
   const insert = `${before}${body}${after}`;
   view.dispatch({

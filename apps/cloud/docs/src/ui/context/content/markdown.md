@@ -22,6 +22,7 @@ import {
   findMarkdownInfoBlocks,
   MARKDOWN_CALLOUT_CLASSES,
   markdownInfoBlocks,
+  markdownTokenizer,
   renderMarkdownInfoBlock,
   scanMarkdownInfoBlock,
 } from "@k2b/ui";
@@ -131,6 +132,11 @@ renderer built on the exports below produce the same blocks. A renderer may be
 stricter about one case and mark a block without its closing line as invalid,
 so the author sees what to fix.
 
+Our own rule for the signs of lists and quotes reads the same text as the one
+in the new version. It is part of `markdownInfoBlocks`; a renderer without info
+blocks calls `marked.setOptions({ tokenizer: markdownTokenizer() })` on its own
+instance.
+
 A renderer with its own `marked` instance adds `markdownInfoBlocks({ locale })`;
 its body still runs through that instance's renderer and sanitizer. Locales
 that share a UI message catalog get the same extension object, so a server
@@ -143,8 +149,10 @@ for the markup. Pass `word` on: it decides the look of a quote's block, whose
 returns every block of a whole document with its offset `from`; use it when only
 the document can tell whether a quote stands at the top level. Both accept any
 line endings; `from` and `length` count the source as given, and `body` uses
-`\n` and has no `>`. `bodyHtml` crosses a trust boundary: the caller
-sanitizes it. `renderSafeMarkdown(source, { locale })` names untitled blocks
+`\n` and has no `>`. In `body`, a line of a quote that had no `>` may stand
+further right, so that it stays text; a view that shows the lines as written
+takes such a line from the source. `bodyHtml` crosses a trust boundary: the
+caller sanitizes it. `renderSafeMarkdown(source, { locale })` names untitled blocks
 in that locale; `MarkdownView` passes the inherited render locale.
 
 `MARKDOWN_CALLOUT_CLASSES` exports `root: "k2b-callout"` and

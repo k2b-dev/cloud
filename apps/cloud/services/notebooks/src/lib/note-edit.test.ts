@@ -43,6 +43,21 @@ describe("note edit", () => {
     expect(result.content).toContain("@ideas\n| Idea | Status |\n|---|---|\n| Robust CLI | done |\n\n@tasks");
   });
 
+  test.each(["- Item", "- Item\nmore words", "1. Item", "> Quote", "> [!note] Box"])(
+    "a table with a name right below %j is no named block, and no edit finds it",
+    (above) => {
+      const ideas = "@ideas\n| Idea | Status |\n|---|---|\n| CLI | open |";
+      const kinds = ["replace-block", "append-block", "prepend-block"] as const;
+      const edit = (content: string, kind: (typeof kinds)[number]) =>
+        applyNoteEdits(content, [{ kind, name: "ideas", content: "| Mail | done |" }]);
+      expect(summarizeNoteEditBlocks(`${above}\n${ideas}`)).toEqual([]);
+      for (const kind of kinds) {
+        expect(() => edit(`${above}\n${ideas}`, kind)).toThrow("Named block @ideas was not found.");
+        expect(edit(`${above}\n\n${ideas}`, kind).changed).toBe(true);
+      }
+    },
+  );
+
   test("appends to a named section", () => {
     const result = applyNoteEdits(source, [{ kind: "append-block", name: "log", type: "section", content: "New entry" }]);
     expect(result.content).toContain("Old entry\n\nNew entry");

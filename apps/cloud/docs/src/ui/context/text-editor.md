@@ -45,6 +45,10 @@ set through `mode="source"` or opened by **Check Markdown**, shows a switch
 back to the formatted view. Neither view rewrites the document.
 `mode="plain"` shows unformatted text.
 
+A table directly under a list item, a quote or a box (`> [!note]`) needs a blank
+line above it. Without one, its lines are text of it, as in `MarkdownView`.
+The toolbar adds the blank line when it inserts a table there.
+
 One click selects a table cell, and typing replaces its content. A second
 click, a double click, Enter or F2 opens the cell with the caret in its text.
 These keys work in a table:
@@ -157,7 +161,8 @@ authorize structural source changes; ordinary cell edits use its text binding.
 
 Text next to a table stays text: when a person types, pastes or deletes there,
 the editor keeps an empty line between the text and the table. That includes a
-line that begins with `|`.
+line that begins with `|`, and text right above a table that becomes a list or a
+quote.
 `host.tabMovesFocus()` lets a host preserve a personal Tab-for-focus preference.
 
 Paste tab-separated cells from a spreadsheet or an HTML table. The first row
@@ -325,12 +330,15 @@ same cell editing implementation as the component. `tableGridHtml()` returns
 the same grid as an HTML string for a server, and `tableCheck()` the text of
 the bar that asks for a look at a damaged table. While a document opens, set
 `settling` on the host: the grid keeps the room of its controls although the
-text cannot be edited yet.
+text cannot be edited yet. A command of your own that inserts a table puts
+`tableLead(state, line)` before it, the line breaks that keep it a table.
 
 The optional `@k2b/ui/text-editor/model` entry point contains pure table
 parsing and minimal text operations for a server action. It does not import
 browser UI. Its changes use original source offsets; apply them in one
-transaction and reparse before another operation.
+transaction and reparse before another operation. It also exports `gfm`, the
+`@lezer/markdown` extensions of the editor. A parser of your own that uses them
+instead of `GFM` finds the same tables.
 
 ## Loading and access
 

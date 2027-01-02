@@ -217,6 +217,15 @@ describe("Markdown dividers", () => {
     expect(result.text).toBe(`${body.includes("a\nb") ? "a\nb" : "a"}\n\n${divider}\n\n${body.endsWith("c") ? "c" : "b"}`);
   });
 
+  test.each(["-", "--", "---", "-----"])("%j never makes a heading of two lines, also when the second starts with a number", (dashes) => {
+    for (const quote of ["", "> "]) {
+      const { html, text } = content(["We need", "2. Chairs", dashes].map((line) => quote + line).join("\n"));
+      expect(html).not.toMatch(/<h[1-6]\b/);
+      expect(html.includes("<hr")).toBe(dashes.length > 2);
+      for (const line of ["We need", "2. Chairs"]) expect(text).toContain(line);
+    }
+  });
+
   test.each(["a\n-", "a\n--", "a\n-\nb", "a\n--\nb", "Thanks\n-- \nAda", "a\n  --\nb"])(
     "keeps short dash underlines as text: %j",
     (body) => {
@@ -449,7 +458,7 @@ describe("Markdown blank lines", () => {
 
   test("preserves trailing code newlines in a quote with an unclosed fence", () => {
     const result = content("> a\n>\n>\n> ```\n> code\n>\n>\n>");
-    expect(result.html).toMatch(/<pre\b[^>]*>code\n\n<\/pre>/);
+    expect(result.html).toMatch(/<pre\b[^>]*>code\n\n\n<\/pre>/);
     expect(spacers(result.html)).toHaveLength(1);
   });
 

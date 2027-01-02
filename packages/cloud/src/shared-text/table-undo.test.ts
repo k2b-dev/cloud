@@ -279,6 +279,19 @@ describe("another person has written in between", () => {
     }
   });
 
+  for (const action of ["rowBelow", "colRight", "deleteRow"] as const)
+    test(`undo of ${action} refuses and changes nothing where the table became text of a list item`, async () => {
+      const f = createStructuralFixture(`- Paper\n\n${table}\n\n${table}`, moveTableFormulas);
+      try {
+        await perform(f, f.own, { action, row: 1 });
+        await write(f, f.peer, () => f.peer.text.delete("- Paper\n".length, 1));
+        expect(T.findTables(f.own.text.toString())).toHaveLength(1);
+        await refused(f);
+      } finally {
+        f.destroy();
+      }
+    });
+
   test("undo refuses to take a row out of a sum that they wrote", async () => {
     const f = createStructuralFixture(source, moveTableFormulas);
     try {

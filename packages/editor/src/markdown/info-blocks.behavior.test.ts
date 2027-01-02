@@ -136,6 +136,19 @@ describe("editor notice blocks", () => {
     expect(editor.root.querySelector(".k2b-notice-card__body")?.textContent).toBe("first #tag  second #foodlazy #end");
   });
 
+  test("a line without a sign starts in the card where the person wrote it", async () => {
+    for (const [first, below] of [
+      ["> Text", ["| Room | Count |", "| --- | --- |", "| Hall | 3 |"]],
+      ["> - Item", ["===", "more"]],
+      ["> - Item", ["--- | ---", ":::"]],
+    ] as const) {
+      const source = ["Intro\n", "> [!note] Box", first, ...below].join("\n");
+      using editor = await mount(0, source);
+      const body = editor.root.querySelector(".k2b-notice-card__body")!;
+      expect(body.innerHTML.split("<br>").map((line) => line.replace(/<[^>]*>/g, ""))).toEqual([first.slice(2), ...below]);
+    }
+  });
+
   test("a word or a title with HTML adds no element", async () => {
     const name = `"><img src=x onerror=alert(1)><svg class="k2b-callout__icon"><path d="M0 0"/></svg>`;
     using editor = await mount(0, `Intro\n\n> [!recipe] ${name}\n> ${name}\n\n> [!${name}] Title\n> Text\n\nOutro`);

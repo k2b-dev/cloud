@@ -43,7 +43,9 @@ actor, actionId, receiptCursor, restoreRevision, maxLength, context?, signal?,
 validate? })` to reverse one of that actor's structural actions. `receiptCursor`
 identifies its retained event. The service checks the actor, document revision,
 surviving targets and publication head. An expired receipt or changed target
-rejects without changing content. Redo reverses the receipt produced by Undo.
+rejects without changing content. So does a table that became text since, for
+example because somebody removed the blank line between it and a list item.
+Redo reverses the receipt produced by Undo.
 
 When the document, or at least the table, reads again as the action left it, the
 inverse puts back exactly the text from before. For one person alone this holds

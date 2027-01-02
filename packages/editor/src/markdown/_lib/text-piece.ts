@@ -1,6 +1,7 @@
 /** Cuts out of a long text the small piece around one place that shows there what the whole text shows. */
+import { gfmTables } from "@k2b/ui/text-editor/model";
 import type { SyntaxNode } from "@lezer/common";
-import { parser, Table } from "@lezer/markdown";
+import { parser } from "@lezer/markdown";
 import { noticesIn } from "../info-blocks";
 import { blockMathPattern } from "./math-syntax";
 
@@ -16,7 +17,7 @@ export type TextPiece = {
 
 /** The blocks of a text alone: it reads no line for its links and marks, which takes most of the time. */
 const blockReader = parser.configure([
-  Table,
+  gfmTables,
   { remove: ["Escape", "Entity", "InlineCode", "HTMLTag", "Emphasis", "HardBreak", "Link", "Image", "LinkEnd"] },
 ]);
 const CONTAINERS = new Set(["Blockquote", "BulletList", "OrderedList", "ListItem"]);

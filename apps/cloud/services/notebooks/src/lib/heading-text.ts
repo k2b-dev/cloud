@@ -1,4 +1,5 @@
 import { parseSizedMarkdownImage } from "@k2b/editor/markdown/lib/markdown-image";
+import { markdownTokenizer } from "@k2b/ui";
 import { Marked, type Token, type TokenizerExtension } from "marked";
 
 /** Where code that begins in the first `length` signs of `source` ends, as the last such place; 0 without one. */
@@ -116,7 +117,7 @@ const words = (tokens: readonly Token[]): string =>
 /** The words of a drawn heading: without the marks of Markdown and the address of a link, and with every sign it shows. */
 export const headingText = (tokens: readonly Token[]): string => words(tokens).replace(/\s+/g, " ").trim();
 
-const marked = new Marked({ gfm: true, breaks: true });
+const marked = new Marked({ gfm: true, breaks: true }).setOptions({ tokenizer: markdownTokenizer() });
 marked.use({ extensions: [inlineMathSyntax, inlineMarksSyntax, sizedImageSyntax] });
 
 /**

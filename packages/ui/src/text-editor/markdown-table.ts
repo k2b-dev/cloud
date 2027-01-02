@@ -8,6 +8,7 @@ import { appendCells, type Change, escapeCell, normalizeBreaks, type Table, widt
 import { planCells, writeCell } from "./table-ops";
 import { scanTables, tableIssues } from "./table-scan";
 
+export { gfm, gfmTables } from "./gfm";
 export {
   type Align,
   addCell,

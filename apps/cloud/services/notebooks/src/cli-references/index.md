@@ -45,7 +45,7 @@ Keep durable knowledge visible in Markdown. Queries and formulas summarize reada
 - A parsed tag is written as `#tag` in note content, with ASCII characters only.
 - A note link is `[Label](note://shortId)`. To open the note at a heading, add the heading's slug: `[Label](note://shortId#backup-restore)` opens the heading "Backup & Restore". A heading the note does not have opens the note at its top.
 - A file link is `[Label](attach://shortId)`; an image is `![Alt](attach://shortId)`.
-- A named block places `@name` on its own line directly above a table, list, data block, or heading section.
+- A named block places `@name` on its own line directly above a table, list, data block, or heading section. Leave a blank line above `@name` when the line above it belongs to a list item, quote, or box.
 
 ````markdown
 @owners

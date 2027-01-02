@@ -1,7 +1,9 @@
 // Code languages load on first use, so hosts that never show a fenced block of a language never download its parser.
-import { markdown as markdownExt, markdownLanguage } from "@codemirror/lang-markdown";
-import { LanguageDescription } from "@codemirror/language";
+import { commonmarkLanguage, markdown as markdownExt } from "@codemirror/lang-markdown";
+import { foldNodeProp, LanguageDescription } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
+import { gfm } from "@k2b/ui/text-editor/model";
+import { Emoji, Subscript, Superscript } from "@lezer/markdown";
 import { codeLanguage, readShown } from "./_lib/read-shown";
 import { sizedImageSyntax } from "./image-syntax";
 import { bracketLinkSyntax, scriptLinkSyntax } from "./link-syntax";
@@ -81,11 +83,20 @@ export const loadCodeLanguages = async (text: string): Promise<void> => {
   await Promise.allSettled([...names].map((name) => LanguageDescription.matchLanguageName(codeLanguages, name, true)?.load()));
 };
 
+/** What `markdownLanguage` of CodeMirror reads, with the tables of the pages that show the text. */
+const language = [
+  gfm,
+  Subscript,
+  Superscript,
+  Emoji,
+  { props: [foldNodeProp.add({ Table: (tree, state) => ({ from: state.doc.lineAt(tree.from).to, to: tree.to }) })] },
+];
+
 export const markdownExtension: () => Extension = () => [
   markdownExt({
-    base: markdownLanguage,
+    base: commonmarkLanguage,
     codeLanguages,
-    extensions: [sizedImageSyntax, bracketLinkSyntax, scriptLinkSyntax],
+    extensions: [...language, sizedImageSyntax, bracketLinkSyntax, scriptLinkSyntax],
   }),
   readShown,
 ];
