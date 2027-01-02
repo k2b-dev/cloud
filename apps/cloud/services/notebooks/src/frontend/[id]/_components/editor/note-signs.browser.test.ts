@@ -237,10 +237,6 @@ const paste = (page: Page, text: string, html = "") =>
 const STEPS: Record<string, (page: Page) => Promise<unknown>> = {
   letters: (page) => page.keyboard.type("ab c"),
   Enter: (page) => page.keyboard.press("Enter"),
-  "Enter twice": async (page) => {
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("Enter");
-  },
   Backspace: (page) => page.keyboard.press("Backspace"),
   Delete: (page) => page.keyboard.press("Delete"),
   "a sign": (page) => page.keyboard.type("> "),
@@ -285,13 +281,19 @@ test.each([1, 2, 3, 4])(
               if (at < table[0] - 1 || at > table[1] + 1) return at;
             }
           };
-          const name = pick(Object.keys(steps));
+          const name = pick([...Object.keys(steps), "Enter twice"]);
           const from = outside();
           const to = next() < 0.3 ? Math.min(now.length, from + Math.floor(next() * 12)) : from;
           const range = to > table[0] - 2 && from < table[1] + 2 ? [from, from] : [from, to];
           const [anchor, head] = await place(formatted, range[0]!, range[1]!);
           await place(markdown, anchor, head);
-          for (const page of pages) await steps[name]!(page);
+          for (const page of pages) await (steps[name] ?? steps.Enter!)(page);
+          if (!steps[name]) {
+            // In the Markdown view the caret also stands between the sign of a list entry and the one of a quote.
+            const { anchor, head } = await formatted.evaluate(() => window.noteHarness.blocks());
+            await place(markdown, anchor, head);
+            for (const page of pages) await steps.Enter!(page);
+          }
           done.push(`${name} at ${anchor}${head === anchor ? "" : `–${head}`}`);
           const [here, there] = [await text(formatted), await text(markdown)];
           expect(here, `${done.slice(-3).join(", ")} in ${JSON.stringify(now)}`).toBe(there);
