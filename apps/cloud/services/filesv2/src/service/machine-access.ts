@@ -91,8 +91,8 @@ export const filesAuditActor = (actor: FilesActor) => {
 };
 export const storageBaseId = (binding: Binding) => `${binding.area}:${binding.kind}:${binding.identity_id}`;
 type Account = NonNullable<Awaited<ReturnType<typeof serviceAccounts.get>>>;
-/** Only an account of the organization and that of a Code use what an administrator shares with them. */
-const usesStorageGrants = (account: Account) => isOrganizationAccount(account) || isCodeAccount(account);
+/** Only an account of the organization, that of a shared agent and that of a Code use what an administrator shares with them. */
+const usesStorageGrants = (account: Account) => isOrganizationAccount(account) || isSharedAgentAccount(account) || isCodeAccount(account);
 /** A program with rights of its own that can use a storage. */
 export const machineActor = (actor: FilesActor) => {
   const account = storedAccount(actor.authority);
@@ -103,17 +103,16 @@ export async function requireShareable(serviceAccountId: string) {
   const account = await serviceAccounts.get({ id: serviceAccountId });
   // A storage or template is managed by administering Cloud, never through a share, so no person can answer for this one.
   if (account && isOwnAccountOfPerson(account)) throw new FilesError("account_owner_does_not_manage", 403);
-  // People give rights to the account of a shared agent as to one of the organization.
-  if (!account || account.status !== "active" || !(usesStorageGrants(account) || isSharedAgentAccount(account)))
-    throw new FilesError("account_not_shareable", 403);
+  if (!account || account.status !== "active" || !usesStorageGrants(account)) throw new FilesError("account_not_shareable", 403);
 }
 export function filesScope(actor: FilesActor): PermissionLevel {
   return actorCredentialScopeCeiling(actor.authority, "filesv2");
 }
 /**
  * Files stores nothing for an object or an app: no storage, favorites, recent files, shares or templates. Its key may
- * sign in, but gets nothing here. Code of an object is no key: it uses what was shared with it. The account of a person
- * with rights of its own gets nothing either, and nor does an account that does not say who owns it.
+ * sign in, but gets nothing here. Code of an object is no key: it uses what was shared with it, and so does a shared agent,
+ * which owns its account. The account of a person with rights of its own gets nothing either, and nor does an account that
+ * does not say who owns it.
  */
 export const hasNoStorage = (authority: RequestAuthority): boolean => {
   const account = storedAccount(authority);
@@ -122,9 +121,16 @@ export const hasNoStorage = (authority: RequestAuthority): boolean => {
 const accountHasNoStorage = (account: Account): boolean => {
   const { owner, managedBy } = account;
   if (managedBy?.appId === "core" && managedBy.for?.type === "core.code") return false;
+  if (isSharedAgentAccount(account)) return false;
   if (isOwnAccountOfPerson(account)) return true;
   return owner?.kind !== "person" && owner?.kind !== "organization";
 };
+
+/**
+ * The platform passes over every entry of an account that belongs to an object, unless the rule says that it counts. Of these
+ * accounts only that of a shared agent has a storage or a template here, and only through its entries.
+ */
+export const countsEntries = (authority: RequestAuthority): boolean => !hasNoStorage(authority);
 
 /** The key, sign-in or account behind a request or a link has ended. It names neither the account nor the storage. */
 export const keyEnded = () => new FilesError("key_ended", 403);
@@ -325,6 +331,7 @@ const storagePath = grantRule({
     if (!baseId.success || id[36] !== "/") return null;
     return baseId.data.toLowerCase() + "/" + relativePath(id.slice(37));
   },
+  binding: countsEntries,
   accessIds: (id) => {
     const path = id.slice(37);
     return sql`SELECT access_id FROM filesv2.storage_access

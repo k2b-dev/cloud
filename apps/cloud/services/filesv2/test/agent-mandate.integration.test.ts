@@ -4,7 +4,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, CapabilityRegistryEntry, CapabilityStream, SignInLimit } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, createAccess, type RequestActor, requireInvocation } from "@k2b/cloud/server";
+import { type AuthContext, auth, type Principal, type RequestActor, requireInvocation } from "@k2b/cloud/server";
 import { accounts, coreSettings, secrets, serviceAccountCredentials } from "@k2b/cloud/services";
 import { Filegate } from "@k2b/filegate";
 import { Hono } from "hono";
@@ -160,8 +160,11 @@ suiteFor(
   const bytes = (url: string, range: string) => part(url, { headers: { range: `bytes=${range}` } });
 
   type Storage = { id: string; baseId: string; grantId: string; file: string };
+  /** A personal agent reaches what its person reaches. A shared agent gets its own share. */
+  const receiverOf = (agent: Agent): Principal =>
+    agent.ownerUserId ? { type: "user", userId: agent.ownerUserId } : { type: "service_account", serviceAccountId: agent.accountId };
   /** A storage of the organization with one file, shared with the person of a personal agent, or with a shared agent. */
-  const share = async (agent: Agent): Promise<Storage> => {
+  const share = async (agent: Agent, permission: "read" | "write" = "write"): Promise<Storage> => {
     const owner = valueOf(
       await serviceAccountCredentials.createServiceAccountWithKey({
         owner: { type: "organization", actor: admin.user },
@@ -180,17 +183,8 @@ suiteFor(
     });
     expect((await put(session.url!, 0, TEXT)).status).toBe(200);
     await service.commitUpload(testCall(admin), { baseId, id: session.id });
-    // The dialog of Files offers no shared agent yet. So this writes the access itself, as Files does for a person.
-    const access = valueOf(
-      await createAccess({
-        principal: agent.ownerUserId
-          ? { type: "user", userId: agent.ownerUserId }
-          : { type: "service_account", serviceAccountId: agent.accountId },
-        permission: "write",
-      }),
-    );
-    await sql`INSERT INTO filesv2.storage_access (base_id, path, access_id) VALUES (${id}::uuid, '', ${access.id}::uuid)`;
-    return { id, baseId, grantId: access.id, file: await entryRef(baseId, { path: "report.txt" }) };
+    const grant = await service.grantStorage(testCall(admin), id, { path: "", principal: receiverOf(agent), permission });
+    return { id, baseId, grantId: grant.id, file: await entryRef(baseId, { path: "report.txt" }) };
   };
   const addAgent = async () => {
     const person = await agents.addPerson("Anna Berger");
@@ -330,9 +324,18 @@ suiteFor(
     "its access to the storage was taken away": (_agent, storage) => service.revokeStorage(testCall(admin), storage.id, storage.grantId),
   };
 
-  for (const [what, end] of Object.entries(ends))
-    test(`the next part of a transfer is refused after the agent ended: ${what}`, async () => {
-      const agent = await addAgent();
+  // Nobody owns a shared agent, so nothing about a person stops its mandate.
+  const endsShared = new Set(["it was deleted", "its account was disabled", "its access to the storage was taken away"]);
+  const ended = Object.entries(ends).flatMap(([what, end]) => [
+    { sort: "personal", what, end, add: addAgent },
+    ...(endsShared.has(what) ? [{ sort: "shared", what, end, add: () => agents.addTeam() }] : []),
+  ]);
+  test("three of these ends are checked for a shared agent too", () => {
+    expect(ended.filter(({ sort }) => sort === "shared")).toHaveLength(endsShared.size);
+  });
+  for (const { sort, what, end, add } of ended)
+    test(`the next part of a transfer is refused after the ${sort} agent ended: ${what}`, async () => {
+      const agent = await add();
       const storage = await share(agent);
       const mandate = await underMandate(agent);
       const content = new Uint8Array(8 * 1024 * 1024 + 17);
@@ -487,9 +490,40 @@ suiteFor(
   }, 60_000);
 
   for (const kind of ["addTeam", "addPrivateChats"] as const)
-    test(`${kind}: until Files lets shared agents in, it refuses them in all four ways, also with access to the storage`, async () => {
+    test(`${kind}: a shared agent reaches only the storage that was shared with it, in all four ways, until the share ends`, async () => {
       const agent = await agents[kind]();
       const storage = await share(agent);
+      const ofAnother = await share(await agents[kind]());
+      expect(await reaches(agent, storage.file)).toEqual(every(true));
+      expect(await reaches(agent, ofAnother.file)).toEqual(every(false));
+      await service.revokeStorage(testCall(admin), storage.id, storage.grantId);
       expect(await reaches(agent, storage.file)).toEqual(every(false));
     }, 60_000);
+
+  test("a shared agent that may only read downloads through a link and uploads nothing until somebody lets it edit", async () => {
+    const agent = await agents.addTeam();
+    const storage = await share(agent, "read");
+    const mandate = await underMandate(agent);
+    const url = await openDownload(mandate, storage);
+    expect(await (await bytes(url, "0-")).text()).toBe(TEXT);
+    await during(mandate, storage.file, async (context) => {
+      await expect(
+        service.upload(capabilityCall(context), {
+          baseId: storage.baseId,
+          path: "letter.txt",
+          size: 3,
+          onConflict: "error",
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ).rejects.toMatchObject({ status: 403 });
+    });
+    const raised = await service.grantStorage(testCall(admin), storage.id, { path: "", principal: receiverOf(agent), permission: "write" });
+    expect(raised.id).toBe(storage.grantId);
+    const session = await openUpload(mandate, storage, 3);
+    expect((await put(session.url, 0, "abc")).status).toBe(200);
+    // "Read, write and share" would let it give the files to everybody.
+    await expect(
+      service.grantStorage(testCall(admin), storage.id, { path: "", principal: receiverOf(agent), permission: "admin" }),
+    ).rejects.toMatchObject({ code: "grant_refused", status: 400 });
+  }, 60_000);
 });

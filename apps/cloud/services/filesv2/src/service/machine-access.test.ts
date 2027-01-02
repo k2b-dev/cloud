@@ -19,7 +19,7 @@ const itself = { type: "service_account", serviceAccountId: ACCOUNT } as const;
 const asPerson = { principalType: "user", principalId: person.id } as const;
 const asAccount = { principalType: "service_account", principalId: ACCOUNT, serviceAccountId: ACCOUNT, delegatedUserId: null } as const;
 
-/** What each caller got before Files asked `requestCaller`. `grants`: the account uses what was shared with it. */
+/** What each caller gets. `grants`: the account uses what was shared with it. */
 const answers: Record<
   CallerName,
   { person: boolean; grants: boolean; refused: boolean; subject: AccessSubject; stored: ReturnType<typeof principalMetadata> }
@@ -48,6 +48,7 @@ const answers: Record<
   "a person's own account": { person: false, grants: false, refused: true, subject: itself, stored: asAccount },
   "an account of an object": { person: false, grants: false, refused: true, subject: itself, stored: asAccount },
   Code: { person: false, grants: true, refused: false, subject: itself, stored: asAccount },
+  "a shared agent": { person: false, grants: true, refused: false, subject: itself, stored: asAccount },
   "an account of the organization": { person: false, grants: true, refused: false, subject: itself, stored: asAccount },
   "the account with which an app signs in": { person: false, grants: false, refused: true, subject: itself, stored: asAccount },
 };

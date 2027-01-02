@@ -20,7 +20,16 @@ import { TEMPLATE_LIMIT } from "../document-assets";
 import type { FileTemplate, TemplatePage } from "../template-contracts";
 import { FilesError, filesService } from ".";
 import type { UserFilesCall } from "./activity";
-import { actingPerson, currentMachine, type FilesActor, filesScope, filesSubject, machineActor, requireShareable } from "./machine-access";
+import {
+  actingPerson,
+  countsEntries,
+  currentMachine,
+  type FilesActor,
+  filesScope,
+  filesSubject,
+  machineActor,
+  requireShareable,
+} from "./machine-access";
 
 type Row = { id: string; name: string; description: string; filename: string; size: number; updated_at: Date };
 type AdminRow = Row & { access_names: string[] | string | null; access_count: number };
@@ -78,6 +87,7 @@ const access = {
 };
 const template = grantRule({
   name: "filesv2.template",
+  binding: countsEntries,
   accessIds: (id) => sql`SELECT access_id FROM filesv2.template_access WHERE template_id=${id}::uuid`,
 });
 type TemplateCall = UserFilesCall & { permissions: PermissionContext };

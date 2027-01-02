@@ -5,12 +5,20 @@ import { createCoreApiRouter } from "@k2b/cloud/api";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { CreatePersonServiceAccountResponseSchema } from "@k2b/cloud/contracts/person-service-accounts";
 import { DEFAULT_LINUX_IDENTITY_CONFIGURATION } from "@k2b/cloud/contracts/posix";
-import { type AuthContext, auth, type Principal, type RequestActor, type RequestAuthority } from "@k2b/cloud/server";
+import {
+  type AuthContext,
+  auth,
+  createPermissionContext,
+  type Principal,
+  type RequestActor,
+  type RequestAuthority,
+} from "@k2b/cloud/server";
 import { accounts, coreSettings, type ServiceAccount, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { Filegate, FilegateError } from "@k2b/filegate";
 import { Hono } from "hono";
+import { prepareAgents } from "../../../../../../scripts/fixtures/agents";
 import { useTestAppRegistry } from "../../../../../../scripts/fixtures/app-registry";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
@@ -378,6 +386,34 @@ suite("what each sort of account gets from Files", () => {
     });
     await expect(share(storage, programPrincipal(id), "admin")).rejects.toMatchObject({ code: "grant_refused", status: 400 });
     await expect(newStorage(id)).rejects.toMatchObject({ status: 403 });
+  }, 60_000);
+
+  test("a shared agent gets what was shared with its account, also a template, and never manages or owns a storage", async () => {
+    const agents = prepareAgents();
+    try {
+      for (const { accountId } of [await agents.addTeam(), await agents.addPrivateChats()]) {
+        const agent = (await serviceAccounts.get({ id: accountId }))!;
+        const principal = programPrincipal(accountId);
+        expect(await atEachLevel(principal, () => reachInside(agent, { scopes: ["read", "write"] }), ["none", "read", "write"])).toEqual({
+          none: HIDDEN,
+          read: READ,
+          write: WRITE,
+        });
+        await expect(share(storage, principal, "admin")).rejects.toMatchObject({ code: "grant_refused", status: 400 });
+        await expect(newStorage(accountId)).rejects.toMatchObject({ status: 403 });
+
+        const inside = testCall({ kind: "service_account", serviceAccount: agent, delegatedUser: null, scopes: ["read", "write"] });
+        const open = (id: string) =>
+          statusOf(() =>
+            templateService.get({ ...inside, permissions: createPermissionContext(inside.actor.authority, { app: "filesv2" }) }, id),
+          );
+        const [mine, everyones] = [await template(principal), await template({ type: "authenticated" })];
+        expect([await open(mine), await open(everyones)]).toEqual([200, 403]);
+        expect((await templateService.list(inside, { q: "" })).items.map(({ id }) => id)).toEqual([mine]);
+      }
+    } finally {
+      await agents.cleanUp();
+    }
   }, 60_000);
 
   test("an account with rights of its own gets nothing, whoever owns it and whatever is stored for it", async () => {

@@ -25,9 +25,10 @@ The owner of a service account and the rights it uses decide what it gets in Fil
 | --- | --- |
 | Uses the rights of a person, such as a personal API key | The personal folder, folders of groups, storages, templates, favorites and recent files of the person. Through a capability it cannot read the file history |
 | Owned by the organization | The storages, folders and templates shared with it. It can also own a storage |
+| Of a [shared agent](/en/docs/identity/service-accounts#the-account-of-a-shared-agent) | The storages, folders and templates shared with it, with **Read** or **Read and write** |
 | Managed by Core for Code | The storages and folders shared with it, with **View** or **Edit**, and the templates shared with it |
 | Owned by a person, with [rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Nothing |
-| Owned by an object, or with which an app itself signs in | Nothing |
+| Owned by any other object, or with which an app itself signs in | Nothing |
 
 An account of a person with rights of its own gets neither the folder of its person nor the folder of a group.
 It gets its access from somebody who manages the target, and nobody manages a storage as a person: the

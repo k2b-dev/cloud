@@ -71,6 +71,22 @@ export const callers = {
     credentialExpiresAt: "2031-01-01T00:00:00.000Z",
     delegation: mandate,
   },
+  "a shared agent": {
+    kind: "service_account",
+    serviceAccount: account({
+      kind: "resource_bound",
+      owner: { kind: "resource", ref: { type: "core.agent", id: "desk" } },
+      access: "own",
+      managedBy: { appId: "core", for: { type: "core.agent", id: "desk" } },
+      appId: "core",
+      resourceType: "agent",
+      resourceId: "desk",
+    }),
+    delegatedUser: null,
+    scopes: ["read", "write"],
+    credentialExpiresAt: "2031-01-01T00:00:00.000Z",
+    delegation: mandate,
+  },
   "an account of the organization": program(account({ kind: "agent", owner: { kind: "organization" }, access: "own", managedBy: null })),
   "the account with which an app signs in": program(
     account({

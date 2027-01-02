@@ -101,6 +101,25 @@ const facts: [name: string, facts: Partial<ServiceAccount>, refused: boolean][] 
     { owner: { kind: "resource", ref: thing }, access: "own", managedBy: { appId: "core", for: { type: "core.code", id: "code" } } },
     false,
   ],
+  [
+    "a shared agent",
+    {
+      owner: { kind: "resource", ref: { type: "core.agent", id: "desk" } },
+      access: "own",
+      managedBy: { appId: "core", for: { type: "core.agent", id: "desk" } },
+    },
+    false,
+  ],
+  [
+    "something else that Core keeps for an object",
+    { owner: { kind: "resource", ref: thing }, access: "own", managedBy: { appId: "core", for: { type: "core.other", id: "desk" } } },
+    true,
+  ],
+  [
+    "an agent of another app",
+    { owner: { kind: "resource", ref: thing }, access: "own", managedBy: { appId: "contacts", for: { type: "core.agent", id: "desk" } } },
+    true,
+  ],
   ["an account of a person with rights of its own", { owner: { kind: "person", userId: "person" }, access: "own", managedBy: null }, true],
   ["the key of an object", { owner: { kind: "resource", ref: thing }, access: "own", managedBy: null }, true],
   [
