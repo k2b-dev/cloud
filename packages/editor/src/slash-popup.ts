@@ -24,12 +24,12 @@ type Menu = {
   tooltip: Tooltip | null;
   /** Where the popup stands, kept while the rows change, so a shorter list does not jump to the other side. */
   place: { above: boolean };
-  /** Joins all undo steps since the `/`, in an editor whose history can. */
-  joinSteps?: () => void;
+  /** The state that the `/` was typed into, which `stepsSinceSlash` knows. */
+  since: EditorState;
 };
 
 const setMenu = StateEffect.define<Partial<Pick<Menu, "closed" | "step" | "selected">> | null>();
-/** What joins the steps since a `/`, by the state it was typed into. */
+/** What joins the undo steps since a `/`, by the state it was typed into, in an editor whose history can. */
 const stepsSinceSlash = new WeakMap<EditorState, () => void>();
 /**
  * A typed `/` starts an undo step before it reaches the history, so that an entry can join what was typed to find it with
@@ -93,7 +93,7 @@ const menuField = (entries: readonly SlashEntry[]) => {
     if (!menu || tr.changes.mapPos(menu.from, 1) !== from) {
       if (!opens || inCode(state, to)) return null;
       const rows = matchSlash(entries, typed, state);
-      return withPopup({ from, to, typed, closed: false, step: null, rows, selected: 0, place: { above: false } });
+      return withPopup({ from, to, typed, closed: false, step: null, rows, selected: 0, place: { above: false }, since: tr.startState });
     }
     if (menu.closed) return { ...menu, from, to, typed };
     const at = menu.step && tr.changes.mapPos(menu.step.at, -1);
@@ -122,8 +122,7 @@ const menuField = (entries: readonly SlashEntry[]) => {
       for (const effect of tr.effects) {
         if (effect.is(setMenu)) next = effect.value && next ? change(next, effect.value, tr.state) : null;
       }
-      const joinSteps = tr.docChanged && stepsSinceSlash.get(tr.startState);
-      return next && joinSteps ? { ...next, joinSteps } : next;
+      return next;
     },
     provide: (field) => [
       currentMenu.from(field),
@@ -176,7 +175,7 @@ const pick = (view: EditorView, menu: Menu, index: number) => {
   const freshLine = !entry.inline && line.text.slice(0, from - line.from).trim().length > 0;
   // One step takes back the action together with the typed `/name`, so the line is as it was before the `/`. What an
   // action does later, such as after a file was chosen, is a step of its own.
-  const joinSteps = menu.joinSteps ?? view.state.facet(tableHost)?.groupUndo?.();
+  const joinSteps = stepsSinceSlash.get(menu.since) ?? view.state.facet(tableHost)?.groupUndo?.();
   try {
     withdraw(view, from, to, null);
     void asUndoStep(view, () => {
