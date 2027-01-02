@@ -443,6 +443,7 @@ GRANT USAGE ON SCHEMA auth TO application_role;
 GRANT SELECT ON auth.service_accounts TO application_role;
 GRANT SELECT ON auth.deleted_service_accounts TO application_role;
 GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
+GRANT SELECT (id, subject_service_account_id, owner_app_id, workload_type, workload_id, state, revision, confirmed_at, expires_at) ON auth.mandates TO application_role;
 GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
 GRANT USAGE ON SCHEMA code TO application_role;
 GRANT SELECT (id, code_id, created_at, started_at) ON code.runs TO application_role;
@@ -477,6 +478,11 @@ Each table is needed for something else:
 - **`auth.changeover_disabled_accounts`** is new and lists the accounts that the
   changeover disabled. Without the grant, an application cannot find or create the
   account for the keys of an object.
+- **`auth.mandates`** exists already and holds the permissions for
+  [work in the background](/en/docs/identity/background-mandates). When a service account with all
+  rights of its person calls an application in the background, the application now checks the
+  mandate itself. Without the grant, it refuses such a call, and its log names the command that is
+  missing. Everybody else works as before. Grant only these columns.
 - **`auth.ended_resources`** is new and lists the objects that are deleted, so that
   nobody can add a service account or Code to them. It holds only the type and the ID of
   each object. Without the grant, Contacts, Grids, Mail, Notebooks, Pulse, Spaces, Venue
