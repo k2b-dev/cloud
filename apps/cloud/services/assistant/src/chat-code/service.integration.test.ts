@@ -1055,6 +1055,60 @@ databaseSuite()("Assistant chat runner persistence", () => {
     }
   });
 
+  test.each([
+    { action: "code.label.set", given: { status: "approval" }, rows: 1 },
+    { action: "code.secret.set", given: { code: "ACCESS_DENIED" }, rows: 0 },
+  ] as const)("a value that code passes to $action in the chat of a team is stored $rows times", async ({ action, given, rows }) => {
+    const [agentId, conversationId, id] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const value = `example-${crypto.randomUUID()}`;
+    await sql`INSERT INTO ai.agents(id,private_chats) VALUES(${agentId}::uuid,false)`;
+    await sql`INSERT INTO ai.conversations(id,agent_id) VALUES(${conversationId}::uuid,${agentId}::uuid)`;
+    const manifest = compileCapabilityManifest(
+      "core",
+      defineCapabilities({
+        protocolVersion: 2,
+        actions: {
+          [action]: {
+            title: "Set a value",
+            description: "Set a value",
+            input: z.object({ value: z.string().describe("Value") }).strict(),
+            data: z.unknown(),
+            approval: "none",
+            idempotency: "required",
+            destructive: false,
+            openWorld: false,
+            run: async () => ok({ data: {} }),
+          },
+        },
+      }),
+    );
+    const spies = [
+      spyOn(capabilityClient, "getCapabilityCatalogApp").mockResolvedValue({
+        ok: true,
+        data: { appId: "core", appName: "Core", appDescription: "", appIcon: "ti ti-app-window", manifest },
+      }),
+      spyOn(capabilityClient, "getCapabilityActionWording").mockResolvedValue(null),
+      answerForChats((person, chat) => checkConversation(chat, person)),
+    ];
+    const execute = spyOn(capabilityClient, "invokeCapability").mockResolvedValue({ ok: true, data: { data: {} } });
+    try {
+      const answer = await runtimeCapabilities
+        .prepare({ id, name: `core.${action}`, input: { value }, conversationId }, owner, {})
+        .catch((error: unknown) => error);
+      expect(answer).toMatchObject(given);
+      expect(execute).not.toHaveBeenCalled();
+      const [stored] = await sql<{ calls: number; approvals: number }[]>`SELECT
+        (SELECT count(*)::int FROM assistant.code_capability_calls AS call WHERE call::text LIKE ${`%${value}%`}) AS calls,
+        (SELECT count(*)::int FROM approvals.requests AS request WHERE request::text LIKE ${`%${value}%`}) AS approvals`;
+      expect(stored).toEqual({ calls: rows, approvals: rows });
+    } finally {
+      execute.mockRestore();
+      for (const spy of spies) spy.mockRestore();
+      await sql`DELETE FROM ai.conversations WHERE id=${conversationId}::uuid`;
+      await sql`DELETE FROM ai.agents WHERE id=${agentId}::uuid`;
+    }
+  });
+
   test("binary streams require this user's completed consent and fresh resource access", async () => {
     const conversationId = crypto.randomUUID();
     await sql`INSERT INTO ai.conversations(id) VALUES(${conversationId}::uuid)`;

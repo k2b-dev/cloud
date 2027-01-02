@@ -3,9 +3,13 @@ import type { Provider } from "@k2b/nessi";
 import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
+import { ok } from "@k2b/stdlib";
+import { z } from "zod";
+import { compileCapabilities } from "../_internal/capabilities";
 import { reviewFixture } from "../_internal/capability-review.test-fixture";
 import * as registry from "../_internal/registry";
 import { type BoundBlockView, BoundBlockViewSchema } from "../blocks/schema";
+import { defineCapabilities } from "../contracts/capabilities";
 import type { CapabilityActionPolicy, CapabilityAskReason } from "../contracts/capability-calls";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services/accounts";
@@ -14,6 +18,7 @@ import { useRegisteredTestApp } from "../services/identity/application.test-fixt
 import { prepareAgents } from "./agents/agents.test-fixture";
 import { addChat, inBrowser } from "./agents/chat-access.test-fixture";
 import { AI_WEBSITE_APPROVAL_TOOL, rememberAiToolApproval } from "./approvals";
+import { buildAiCapabilityHistoryCatalog } from "./capabilities";
 import * as execution from "./capability-execution";
 import { AiTurnExecutor } from "./executor";
 import { authorizeWebRead } from "./firecrawl-tools";
@@ -501,6 +506,51 @@ suite("what may run without a card, in each kind of chat", () => {
       userMessage: { role: "user", content: [{ type: "text", text: "Save it" }] },
     });
 
+  /** Runs a turn in which the model calls the Action once, unless a form already did, and then answers. */
+  const turnRunner = (f: Awaited<ReturnType<typeof fixture>>, call: { name: string; args: object } | null) => {
+    const profile = aiModelFixture({ id: "mock", modelId: "mock" });
+    const settings = aiSettingsFixture({ profiles: [profile] });
+    if (!settings.ok) throw new Error("Missing settings");
+    let next = call;
+    const provider: Provider = {
+      name: "cards",
+      family: "openai-compatible",
+      model: "mock",
+      contextWindow: 32_000,
+      capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: false },
+      stream: async function* () {
+        if (next) {
+          const block = { type: "tool_call" as const, id: "save", ...next };
+          next = null;
+          yield { type: "block_end", blockId: "save", index: 0, block };
+          yield { type: "usage", usage: { input: 1, output: 1, total: 2 }, finishReason: "tool_use" };
+          return;
+        }
+        yield { type: "block_end", blockId: "answer", index: 0, block: { type: "text", text: "Done" } };
+        yield { type: "usage", usage: { input: 1, output: 1, total: 2 }, finishReason: "stop" };
+      },
+    };
+    return async (turnId: string, from: "queue" | "waiting") => {
+      const target = { conversationId: f.conversation.id, turnId };
+      const claim = await aiConversations.claimTurn({
+        ...target,
+        leaseOwner: "card-executor",
+        leaseMs: 30_000,
+        from,
+        maxAttempts: 3,
+        runBudgetMs: 60_000,
+      });
+      if (!claim) throw new Error("Expected a claimed turn");
+      await new AiTurnExecutor({
+        leaseOwner: "card-executor",
+        heartbeatMs: 5_000,
+        enqueueContinuation: async () => {},
+        validateTurn: async () => ({ settings, resolved: { model: { id: "mock" }, profile, provider } }),
+      }).run({ ...target, claim, signal: new AbortController().signal });
+      return (await aiConversations.getTurn(target))?.status;
+    };
+  };
+
   test.each(Object.entries(WITHOUT_A_CARD).flatMap(([reason, way]) => KINDS.map((kind) => [reason, kind, way as WithoutACard] as const)))(
     "an Action where %s, in %s",
     async (_reason, kind, way) => {
@@ -531,52 +581,7 @@ suite("what may run without a card, in each kind of chat", () => {
         spyOn(aiModelAccess, "assertAllowed").mockResolvedValue(),
       ];
       const execute = spyOn(execution, "executeAiCapability").mockResolvedValue({ data: {} });
-      const profile = aiModelFixture({ id: "mock", modelId: "mock" });
-      const settings = aiSettingsFixture({ profiles: [profile] });
-      if (!settings.ok) throw new Error("Missing settings");
-      const args = { title: "New", count: 1, revision: 3 };
-      // Without a form the model calls the Action itself.
-      let calls = form ? 1 : 0;
-      const provider: Provider = {
-        name: "cards",
-        family: "openai-compatible",
-        model: "mock",
-        contextWindow: 32_000,
-        capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: false },
-        stream: async function* () {
-          if (calls++ === 0) {
-            yield {
-              type: "block_end",
-              blockId: "save",
-              index: 0,
-              block: { type: "tool_call", id: "save", name: "art__action__save", args },
-            };
-            yield { type: "usage", usage: { input: 1, output: 1, total: 2 }, finishReason: "tool_use" };
-            return;
-          }
-          yield { type: "block_end", blockId: "answer", index: 0, block: { type: "text", text: "Done" } };
-          yield { type: "usage", usage: { input: 1, output: 1, total: 2 }, finishReason: "stop" };
-        },
-      };
-      const run = async (turnId: string, from: "queue" | "waiting") => {
-        const target = { conversationId: f.conversation.id, turnId };
-        const claim = await aiConversations.claimTurn({
-          ...target,
-          leaseOwner: "card-executor",
-          leaseMs: 30_000,
-          from,
-          maxAttempts: 3,
-          runBudgetMs: 60_000,
-        });
-        if (!claim) throw new Error("Expected a claimed turn");
-        await new AiTurnExecutor({
-          leaseOwner: "card-executor",
-          heartbeatMs: 5_000,
-          enqueueContinuation: async () => {},
-          validateTurn: async () => ({ settings, resolved: { model: { id: "mock" }, profile, provider } }),
-        }).run({ ...target, claim, signal: new AbortController().signal });
-        return (await aiConversations.getTurn(target))?.status;
-      };
+      const run = turnRunner(f, form ? null : { name: "art__action__save", args: { title: "New", count: 1, revision: 3 } });
       try {
         await aiConversations.loadTools({ conversationId: f.conversation.id, names: ["art.save"] });
         const { turn } = form ? await f.submit(undefined, undefined, await inBrowser(f.user.id)) : await say(f);
@@ -608,6 +613,64 @@ suite("what may run without a card, in each kind of chat", () => {
       }
     },
   );
+
+  test.each([
+    { action: "code.label.set", kind: "the chat of a team", cards: 1 },
+    { action: "code.secret.set", kind: "the chat of a team", cards: 0 },
+    { action: "code.secret.set", kind: "a chat of their own agent", cards: 0 },
+  ] as const)("a value that the model passes to $action, in $kind, is in $cards cards", async ({ action, kind, cards }) => {
+    const f = await prepare(kind, false);
+    const value = `example-${crypto.randomUUID()}`;
+    const core = {
+      ...formApp,
+      appId: "core",
+      appName: "Core",
+      manifest: compileCapabilities(
+        "core",
+        defineCapabilities({
+          protocolVersion: 2,
+          actions: {
+            [action]: {
+              title: "Set a value",
+              description: "Set a value",
+              input: z.strictObject({ value: z.string().describe("Value") }),
+              data: z.object({}),
+              openWorld: false,
+              destructive: false,
+              approval: "none",
+              idempotency: "required",
+              run: async () => ok({ data: {} }),
+            },
+          },
+        }),
+      ).manifest,
+    };
+    const spies = [
+      spyOn(registry, "listCapabilities").mockResolvedValue([core]),
+      spyOn(aiModelAccess, "assertAllowed").mockResolvedValue(),
+    ];
+    const execute = spyOn(execution, "executeAiCapability").mockResolvedValue({ data: {} });
+    try {
+      await aiConversations.loadTools({ conversationId: f.conversation.id, names: [`core.${action}`] });
+      const [called] = buildAiCapabilityHistoryCatalog([core]).filter((entry) => entry.name === `core.${action}`);
+      if (!called) throw new Error("The catalog of the history misses the Action");
+      const { turn } = await say(f);
+      const status = await turnRunner(f, { name: called.providerName, args: { value } })(turn.id, "queue");
+      expect(status).toBe(cards ? "waiting_for_action" : "completed");
+      expect(execute).not.toHaveBeenCalled();
+      const [stored] = await sql<{ calls: number; cards: number; approvals: number }[]>`SELECT
+        (SELECT count(*)::int FROM ai.messages WHERE loop_id = ${turn.id} AND role = 'assistant' AND message::text LIKE ${`%${value}%`}) AS calls,
+        (SELECT count(*)::int FROM ai.pending_actions AS card WHERE turn_id = ${turn.id}::uuid AND card::text LIKE ${`%${value}%`}) AS cards,
+        (SELECT count(*)::int FROM approvals.requests AS request
+          WHERE requester_ref LIKE ${`${turn.id}/%`} AND request::text LIKE ${`%${value}%`}) AS approvals`;
+      // The model did pass it.
+      expect(stored).toEqual({ calls: 1, cards, approvals: cards });
+    } finally {
+      execute.mockRestore();
+      for (const spy of spies) spy.mockRestore();
+      await f.cleanup();
+    }
+  });
 
   test.each([...KINDS])("a website that the person allowed in this chat, in %s", async (kind) => {
     const f = await prepare(kind, false);

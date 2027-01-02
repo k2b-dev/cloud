@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Tool, ToolContext, ToolResolver } from "@k2b/nessi";
 import { z } from "zod";
 import {
+  isChatCapabilityAction,
   isPersonVisibleCapabilityAction,
   isPersonVisibleCapabilityQuery,
   resolveCapabilityActionWording,
@@ -194,6 +195,7 @@ const buildCapabilityCatalog = (
       return [
         ...app.manifest.actions
           .filter(isPersonVisibleCapabilityAction)
+          .filter((action) => history || isChatCapabilityAction(app.appId, action.localId))
           .filter(
             (action) =>
               history ||
