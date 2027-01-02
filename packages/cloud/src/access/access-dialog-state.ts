@@ -507,6 +507,11 @@ export function createAccessDialogState(
   const kindLine = (row: DraftRow, options?: { grouped: boolean }) => {
     const yours = isYours(row);
     const resting = row.entry?.atRest && !row.renewed ? true : undefined;
+    // Where every account is the viewer's own, whose it is says nothing: the app's detail comes first.
+    if (props.ownAccounts === "only" && row.entry && !resting) {
+      const detail = props.entryDetail?.(row.entry);
+      if (detail) return detail;
+    }
     const owned = ownerAndPauseLine({ serviceAccountOwnerName: row.display.serviceAccountOwnerName, atRest: resting }, access(), { yours });
     if (owned) return owned;
     // A service account of an object always reads as the server describes it, with its level.

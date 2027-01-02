@@ -5,7 +5,7 @@ section: Work
 order: 101
 description: Draft a reply in a private chat, check sources, and choose what to share with a Project.
 tags: [assistant, gustav, guide, chats, files, projects, skills]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Work with Gustav
@@ -206,6 +206,30 @@ whether saved memories inform future answers. **Learn from private chats**
 controls whether Gustav learns from your own messages, including private
 Project chats. Turn off both to stop using and learning memories. Review,
 edit, or delete existing entries under **Memories**.
+
+## Use your AI models in other programs
+
+Other programs can use your AI models, for example a dictation app. Open
+**Personalize → AI gateway**. The tab is there if an administrator turned the gateway on.
+
+1. Copy the address and the ID of a model into the program.
+2. Under **Access**, select the field and choose **New service account**, one for each program.
+   You can make its key at the same time. Copy the key right away, because Cloud shows it only
+   once. You can also choose an account that you have already.
+3. Choose **Save**, and enter the key in the program.
+
+Access here opens your models only: no chats, no files, and nothing Gustav remembers. An
+account that you also use elsewhere keeps what it has there. What a program uses counts toward
+your limit.
+
+Each account shows when its key was last used. Cloud records this with a short delay. If
+an account is paused, its row says so there instead.
+
+To stop a program, remove its account under **Access** and save. This takes only the models
+away. The account and its key stay, and so does everything else the account may use.
+
+A service account that may do everything you may do is not in this list. Its key can use the
+address at once.
 
 ## Image upload privacy
 

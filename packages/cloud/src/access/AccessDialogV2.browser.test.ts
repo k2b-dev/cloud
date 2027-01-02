@@ -975,6 +975,24 @@ describe("own service accounts in the access dialog", () => {
     }
   });
 
+  test("after Retry the list stands there, and a press in the field still offers the own accounts", async () => {
+    const { context, tab, dialog, errors } = await open(views[0]!, "?embedded&own=3&ownOnly&loadFailsOnce");
+    try {
+      await dialog.getByRole("tab", { name: "Access" }).click();
+      await dialog.getByRole("button", { name: "Retry" }).click();
+      await dialog.getByText("No service account yet.").waitFor();
+      // the field has the focus, and the list is still there
+      await tab.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
+      await settled(tab);
+      expect(await offer(dialog).count()).toBe(0);
+      await dialog.getByRole("searchbox").click();
+      await offer(dialog).getByText("Gießplan").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
   test("a paused entry is added again, and a refused change stands at its row while the others are saved", async () => {
     const { context, tab, dialog } = await open(views[0]!, "?own=2&resting&refused");
     try {
@@ -1051,6 +1069,10 @@ describe("own service accounts in the access dialog", () => {
         .getByRole("button", { name: /Gießplan/ })
         .click();
       await row(dialog, "Gießplan").getByText("New").waitFor();
+      // beside other entries an account keeps its owner and the menu with its level
+      expect(await row(dialog, "Gießplan").innerText()).toContain("You");
+      expect(await levelButton(dialog, "Gießplan").getAttribute("aria-haspopup")).toBe("menu");
+      expect(await dialog.getByRole("button", { name: /^Remove / }).count()).toBe(0);
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await dialog.getByRole("button", { name: "Close", exact: true }).last().waitFor();
       expect(await calls(tab)).toMatchObject([{ permission: "read" }]);
@@ -1077,6 +1099,51 @@ describe("own service accounts in the access dialog", () => {
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await dialog.getByRole("button", { name: "Close", exact: true }).last().waitFor();
       expect(await calls(tab)).toMatchObject([{ grant: { type: "service_account" }, permission: "read" }]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("an own account at the one level is added and removed with a button, also by keyboard", async () => {
+    const { context, tab, dialog, errors } = await open(views[0]!, "?embedded&own=3&ownOnly&lastUsed");
+    try {
+      await dialog.getByRole("tab", { name: "Access" }).click();
+      await dialog.getByRole("searchbox").click();
+      const offered = offer(dialog).getByRole("button", { name: "Gießplan" });
+      await offered.waitFor();
+      expect(await row(offer(dialog), "Gießplan").innerText()).toContain("Add");
+      await offered.press("Enter");
+      const added = row(dialog, "Gießplan");
+      const remove = added.getByRole("button", { name: "Remove Gießplan", exact: true });
+      await remove.waitFor();
+      expect(await added.getByRole("button").count()).toBe(1);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      // once it is in the list, the app says what it knows of the account, and nobody is told whose it is
+      await added.getByText("Never used").waitFor();
+      expect(await added.innerText()).not.toContain("Belongs to");
+
+      const focused = () => tab.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent);
+      await remove.press("Enter");
+      await added.getByText("Will be removed").waitFor();
+      expect(await focused()).toBe("Undo");
+      await tab.keyboard.press("Enter");
+      await added.getByText("Will be removed").waitFor({ state: "detached" });
+      expect(await focused()).toBe("Remove Gießplan");
+      expect(await calls(tab)).toMatchObject([{ grant: { type: "service_account" }, permission: "read" }]);
+
+      // a row that was not saved goes with its button: the focus goes to the next row, or to the field, and opens nothing
+      const addAndRemove = async () => {
+        await dialog.getByRole("searchbox").click();
+        await offer(dialog).getByRole("button", { name: "Mähroboter" }).press("Enter");
+        await row(dialog, "Mähroboter").getByRole("button", { name: "Remove Mähroboter", exact: true }).press("Enter");
+        await row(dialog, "Mähroboter").waitFor({ state: "detached" });
+      };
+      await addAndRemove();
+      expect(await focused()).toBe("Remove Gießplan");
+      await remove.press("Enter");
+      await addAndRemove();
+      expect(await focused()).toBe("Undo");
+      expect(errors).toEqual([]);
     } finally {
       await context.close();
     }

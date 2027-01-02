@@ -24,6 +24,7 @@ export {
 } from "../../packages/cloud/src/ai/message-queue";
 export { aiModelCatalog } from "../../packages/cloud/src/ai/model-catalog";
 export { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "../../packages/cloud/src/ai/model-fixture";
+export { createAiOpenAiRoutes } from "../../packages/cloud/src/ai/openai-api";
 export { aiQuotas } from "../../packages/cloud/src/ai/quotas";
 export { aiRoutes } from "../../packages/cloud/src/ai/routes";
 export * as aiModelSettings from "../../packages/cloud/src/ai/settings";
