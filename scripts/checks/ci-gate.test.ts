@@ -206,9 +206,11 @@ const webkitFor = (event: object, selected: string) =>
 
 test("the merge queue of main starts no WebKit job and its gate accepts that; every other run that needs WebKit requires it", async () => {
   const condition = String(workflow.jobs.webkit?.if);
-  const starts = (eventName: string, event: object, webkit: string) =>
-    new Function("github", "needs", `return (${condition})`)({ event_name: eventName, event }, { changes: { outputs: { webkit } } }) ===
-    true;
+  const starts = (eventName: string, webkit: string) =>
+    new Function("github", "needs", `return (${condition})`)(
+      { event_name: eventName, event: { pull_request: {} } },
+      { changes: { outputs: { webkit } } },
+    ) === true;
   const red = { code: 1, stderr: "Jobs that did not pass: webkit (skipped)" };
   for (const [name, eventName, event, runs] of [
     ["queue of main", "merge_group", { merge_group: { base_ref: "refs/heads/main" } }, false],
@@ -219,7 +221,7 @@ test("the merge queue of main starts no WebKit job and its gate accepts that; ev
     ["run by hand", "workflow_dispatch", {}, true],
   ] as const) {
     const webkit = webkitFor(event, "true");
-    expect({ name, webkit, starts: starts(eventName, event, webkit) }).toEqual({ name, webkit: String(runs), starts: runs });
+    expect({ name, webkit, starts: starts(eventName, webkit) }).toEqual({ name, webkit: String(runs), starts: runs });
     const outputs = { ...outputsFor([]), webkit };
     expect({ name, ...(await gate({ webkit: "skipped" }, false, eventName, outputs)) }).toEqual({
       name,
