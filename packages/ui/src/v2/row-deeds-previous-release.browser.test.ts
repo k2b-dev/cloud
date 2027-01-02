@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { shippedV2Css } from "../../scripts/v2-island-css";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { tableWithDeeds } from "../../test/row-deeds-previous-release-fixture";
 
 // The "…" and the actions of a table's row have had another markup since #7612. An application on an older release than Core
@@ -44,6 +44,8 @@ const look = (page: Page, control: string) =>
         pen.fillRect(0, 0, 1, 1);
         return [...pen.getImageData(0, 0, 1, 1).data.slice(0, 3)].join(" ");
       };
+      // the ring of the focus is a shadow, and it lies over the cells beside the control only where that is positioned
+      const ring = /^(.*\)) (.*)$/.exec(style.boxShadow);
       return {
         size: `${round(box.width)} ${round(box.height)}`,
         middle: middle(box),
@@ -51,10 +53,7 @@ const look = (page: Page, control: string) =>
         corners: style.borderRadius,
         ink: shown(getComputedStyle(symbol).color),
         ground: shown(style.backgroundColor),
-        ring:
-          style.outlineStyle === "none"
-            ? ""
-            : `${style.outlineWidth} ${style.outlineOffset} ${shown(style.outlineColor)} ${style.position}`,
+        ring: ring ? `${shown(ring[1]!)} ${ring[2]} ${style.position}` : "",
       };
     });
 
@@ -71,23 +70,27 @@ const before: Record<
   { rest: Seen; focus: Partial<Seen>; hover: Partial<Seen>; pressed: Partial<Seen>; open?: Partial<Seen> }
 > = {
   more: {
-    rest: { size: "43 39", middle: "22.5 19.5", symbol: "22.5 19.5", corners: "0px", ink: "98 102 111", ground: "255 255 255" },
+    rest: { size: "43 39", middle: "22.5 19.5", symbol: "22.5 19.5", corners: "0px", ink: "98 102 111", ground: "255 255 255", ring: "" },
+    focus: { ring: "216 227 251 0px 0px 0px 3px relative" },
     hover: { ink: "27 30 36", ground: "221 236 235" },
     pressed: { ink: "27 30 36", ground: "198 222 220" },
     open: { ink: "27 30 36", ground: "221 236 235" },
   },
   approve: {
-    rest: { size: "120 39", middle: "61 19.5", symbol: "20 19.5", corners: "0px", ink: "18 69 67", ground: "255 255 255" },
+    rest: { size: "120 39", middle: "61 19.5", symbol: "20 19.5", corners: "0px", ink: "18 69 67", ground: "255 255 255", ring: "" },
+    focus: { ground: "221 236 235", ring: "37 99 235 0px 0px 0px 2px inset static" },
     hover: { ground: "221 236 235" },
     pressed: { ink: "27 30 36", ground: "198 222 220" },
   },
   reject: {
-    rest: { size: "119 39", middle: "180.5 19.5", symbol: "141 19.5", corners: "0px", ink: "138 29 30", ground: "255 255 255" },
+    rest: { size: "119 39", middle: "180.5 19.5", symbol: "141 19.5", corners: "0px", ink: "138 29 30", ground: "255 255 255", ring: "" },
+    focus: { ground: "245 223 223", ring: "37 99 235 0px 0px 0px 2px inset static" },
     hover: { ground: "245 223 223" },
     pressed: { ink: "27 30 36", ground: "238 201 201" },
   },
   keep: {
-    rest: { size: "44 39", middle: "23 19.5", symbol: "23 19.5", corners: "0px", ink: "98 102 111", ground: "255 255 255" },
+    rest: { size: "44 39", middle: "23 19.5", symbol: "23 19.5", corners: "0px", ink: "98 102 111", ground: "255 255 255", ring: "" },
+    focus: { ink: "27 30 36", ground: "221 236 235", ring: "37 99 235 0px 0px 0px 2px inset static" },
     hover: { ink: "18 69 67", ground: "221 236 235" },
     pressed: { ink: "27 30 36", ground: "198 222 220" },
   },
@@ -111,7 +114,7 @@ test.each(Object.keys(controls) as (keyof typeof controls)[])(
       await settled(page);
       expect(await look(page, controls[name])).toEqual({ ...rest, ...focus });
       await control.blur();
-      await control.hover();
+      await hoverInPlace(control);
       await settled(page);
       expect(await look(page, controls[name])).toEqual({ ...rest, ...hover });
       await page.mouse.down();
