@@ -158,7 +158,8 @@ suite("AI conversation stream repair", () => {
       frontendMode: "client",
     });
     const blocks = ["local_bash", "local_read", "local_upload", "survey"].map(waits);
-    const statuses = (shown: readonly AiTurnBlock[] = []) => shown.map((block) => (block.kind === "tool" ? block.status : block.kind));
+    const statuses = (shown: readonly AiTurnBlock[] = []): string[] =>
+      shown.map((block) => (block.kind === "tool" ? block.status : block.kind));
     const readers = [
       { userId: anna.id, sees: ["awaiting_client", "awaiting_client", "awaiting_client", "awaiting_client"] },
       { userId: crypto.randomUUID(), sees: ["running", "running", "running", "awaiting_client"] },
