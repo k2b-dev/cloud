@@ -3796,12 +3796,12 @@
   border-bottom: 0;
 }
 .k2-ui .k2-group .k2-row {
-  min-height: 0;
+  min-height: var(--k2-row-fixed, 0);
   padding-block: 0;
 }
 /* without padding a one-line row stands on its face, which gives the line no height of its own (below) */
 .k2-ui .k2-group .k2-row[data-avatar][data-lines="1"] {
-  min-height: var(--k2-lead, 24px);
+  min-height: var(--k2-row-fixed, var(--k2-lead, 24px));
 }
 .k2-ui .k2-group .k2-table {
   --k2-table-head: 20px;
@@ -3884,17 +3884,25 @@
   --k2-row-corner: initial;
   --k2-row-face-icon: initial;
   --k2-row-face-type: initial;
+  /* set where the list decides: the face of a person among things, and a height that comes before every other one */
+  --k2-row-person: initial;
+  --k2-row-fixed: initial;
   /* the ink of the quiet line under the row; a marked row and the one before it draw none (below) */
   --k2-row-edge: var(--k2-line-subtle);
   /* in a long list the marked row covers the line above it in this colour instead (below) */
   --k2-row-cover: transparent;
+  /* whether a row without a lead keeps the place of one, as its list says (below) */
+  --k2-row-bare: initial;
+  --k2-row-led: ;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: "lead l1 time" "lead l2 end" "lead l3 marks";
+  --k2-row-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: var(--k2-row-columns);
+  --k2-row-areas: "lead l1 time" "lead l2 end" "lead l3 marks";
+  grid-template-areas: var(--k2-row-areas);
   column-gap: 8px;
   align-content: center;
   align-items: first baseline;
-  min-height: var(--k2-h-row);
+  min-height: var(--k2-row-fixed, var(--k2-h-row));
   padding: 8px var(--k2-edge);
   border-bottom: 1px solid var(--k2-row-edge);
   min-width: 0;
@@ -3962,11 +3970,27 @@
   min-width: var(--k2-lead-min, 16px);
 }
 /* A row without a symbol, a person or a dot has no lead: its text starts on the text edge. In a list where another
-   row has a lead, the empty lead keeps its place, so the text of all rows starts in one line (Mail). */
-.k2-ui .k2-row:not([data-digest]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "l1 time" "l2 end" "l3 marks";
-  --k2-lead-layout: none;
+   row has a lead, the empty lead keeps its place, so the text of all rows starts in one line (Mail).
+   The list finds out and hands the answer to its own rows, and each of them reads it. Of the two names one is always empty
+   and the other unset: `var(--k2-row-bare, A) var(--k2-row-led, B)` is A in a row without the place of a lead, else B.
+   A rule that asked the list and then named its rows (`.k2-list:has(…) > .k2-row`) would make Chromium style every row
+   again whenever one comes or goes (#7758). The class stands there five times to keep the weight of that question. */
+.k2-ui .k2-list {
+  --k2-list-bare: initial;
+  --k2-list-led: ;
+}
+.k2-ui .k2-list:has(> .k2-row[data-lead]) {
+  --k2-list-bare: ;
+  --k2-list-led: initial;
+}
+.k2-ui .k2-list > .k2-row {
+  --k2-row-bare: var(--k2-list-bare);
+  --k2-row-led: var(--k2-list-led);
+}
+.k2-ui .k2-row.k2-row.k2-row.k2-row.k2-row:not([data-digest]):not([data-lead]) {
+  grid-template-columns: var(--k2-row-bare, minmax(0, 1fr) auto) var(--k2-row-led, var(--k2-row-columns));
+  grid-template-areas: var(--k2-row-bare, "l1 time" "l2 end" "l3 marks") var(--k2-row-led, var(--k2-row-areas));
+  --k2-lead-layout: var(--k2-row-bare, none) var(--k2-row-led, grid);
 }
 /* One line beside a mark or a person: the sign stands in the middle of the line, so it gives the line no height of its
    own (a line set on its baseline starts at the top of a taller sign: 2 px above its middle, 10 px on the phone). The
@@ -4080,8 +4104,10 @@
       --k2-flush-lead-icon: 14px;
     }
     .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) :is(.k2-list, .k2-virtual-item) > .k2-row[data-lines="3"] {
-      grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px minmax(92px, max-content);
-      grid-template-areas: "lead l1 l2 l3 marks time";
+      --k2-row-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px minmax(92px, max-content);
+      grid-template-columns: var(--k2-row-columns);
+      --k2-row-areas: "lead l1 l2 l3 marks time";
+      grid-template-areas: var(--k2-row-areas);
       align-items: center;
       column-gap: 14px;
       padding-block: 0;
@@ -4091,8 +4117,10 @@
       height: auto;
     }
     .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) :is(.k2-list, .k2-virtual-item) > .k2-row[data-lines="3"][data-end] {
-      grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px minmax(92px, max-content) auto;
-      grid-template-areas: "lead l1 l2 l3 marks time end";
+      --k2-row-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px minmax(92px, max-content) auto;
+      grid-template-columns: var(--k2-row-columns);
+      --k2-row-areas: "lead l1 l2 l3 marks time end";
+      grid-template-areas: var(--k2-row-areas);
     }
     .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) :is(.k2-list, .k2-virtual-item) > .k2-row[data-lines="3"] > .k2-row-l1 {
       grid-area: l1;
@@ -4152,8 +4180,10 @@
    of the line and the deed after it, in a column of its own (Valentin 27.11.: no row taller than its neighbours for its
    deed). On the phone the one-line row's deed takes the row under the text. */
 .k2-ui .k2-row[data-lines="1"][data-time][data-end] {
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  grid-template-areas: "lead l1 time end";
+  --k2-row-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: var(--k2-row-columns);
+  --k2-row-areas: "lead l1 time end";
+  grid-template-areas: var(--k2-row-areas);
 }
 .k2-ui .k2-row[data-lines="1"][data-time][data-end] > .k2-row-end {
   grid-area: end;
@@ -4232,10 +4262,10 @@
   font-size: 9px;
 }
 .k2-ui .k2-row[data-lines="2"] {
-  min-height: var(--k2-h-row2);
+  min-height: var(--k2-row-fixed, var(--k2-h-row2));
 }
 .k2-ui .k2-row[data-lines="3"] {
-  min-height: var(--k2-h-row3);
+  min-height: var(--k2-row-fixed, var(--k2-h-row3));
 }
 .k2-ui .k2-row[data-lines="3"] > .k2-row-lead {
   align-self: start;
@@ -4259,13 +4289,13 @@
   --k2-tree-mid: 50%;
   --k2-tree-ink: linear-gradient(var(--k2-line), var(--k2-line));
   background-repeat: no-repeat;
-  min-height: var(--k2-h-dense);
+  min-height: var(--k2-row-fixed, var(--k2-h-dense));
   padding-block: 6px;
   border-bottom: 0;
 }
 @media (any-pointer: coarse) {
   .k2-ui .k2-list[data-tree-lines] > .k2-row {
-    min-height: 44px;
+    min-height: var(--k2-row-fixed, 44px);
   }
 }
 /* an outline's elbow meets the first line; beside an arrow it meets the arrow, in the middle of the row */
@@ -4434,8 +4464,19 @@
 .k2-ui .k2-row[data-select] > .k2-row-lead > :not(.k2-mark) {
   opacity: calc(1 - var(--k2-box, 0));
 }
-.k2-ui .k2-row[data-select]:is([data-selecting], [data-selected], :has(:focus-visible)),
-.k2-ui .k2-list:has(> .k2-row[data-selected]) > .k2-row[data-select] {
+.k2-ui .k2-list {
+  --k2-list-box: initial;
+  --k2-list-box-press: initial;
+}
+.k2-ui .k2-list:has(> .k2-row[data-selected]) {
+  --k2-list-box: 1;
+  --k2-list-box-press: auto;
+}
+.k2-ui :where(.k2-list) > .k2-row:where([data-select]) {
+  --k2-box: var(--k2-list-box);
+  --k2-box-press: var(--k2-list-box-press);
+}
+.k2-ui .k2-row[data-select]:is([data-selecting], [data-selected], :has(:focus-visible)) {
   --k2-box: 1;
   --k2-box-press: auto;
 }
@@ -4501,7 +4542,7 @@
    pointer is over the row, the focus is in it or its menu is open; a touch screen does not draw it (the row's deeds are
    a long press away) */
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open], :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end {
+  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open]) > .k2-row-end:not(:has([aria-expanded="true"])) {
     opacity: 0;
   }
 }
@@ -4726,8 +4767,10 @@
 .k2-ui :is(.k2-list, .k2-virtual-item) > .k2-row[data-message] {
   --k2-read-width: 28px;
   --k2-message-gap: 10px;
-  grid-template-columns: calc(var(--k2-read-width) - var(--k2-message-gap)) 32px minmax(0, 1fr) fit-content(44%);
-  grid-template-areas: "read lead l1 time" "read lead l2 l2" "read lead l3 marks";
+  --k2-row-columns: calc(var(--k2-read-width) - var(--k2-message-gap)) 32px minmax(0, 1fr) fit-content(44%);
+  grid-template-columns: var(--k2-row-columns);
+  --k2-row-areas: "read lead l1 time" "read lead l2 l2" "read lead l3 marks";
+  grid-template-areas: var(--k2-row-areas);
   grid-template-rows: repeat(3, 20px);
   column-gap: var(--k2-message-gap);
   --k2-message-pad: 6px;
@@ -4963,9 +5006,11 @@
       --k2-flush-lead-type: 11px;
       --k2-read-width: inherit;
       --k2-message-gap: inherit;
-      grid-template-columns: subgrid;
+      --k2-row-columns: subgrid;
+      grid-template-columns: var(--k2-row-columns);
       grid-template-rows: 1fr;
-      grid-template-areas: "read lead l1 snippet marks time";
+      --k2-row-areas: "read lead l1 snippet marks time";
+      grid-template-areas: var(--k2-row-areas);
       grid-column: 1 / -1;
       font-size: var(--k2-message-wide-font, 13px);
       padding: 0 16px 0 0;
@@ -5023,12 +5068,14 @@
    two-line rows without a time keep the approved phone deed under their text. A two-line row that asks for its deed
    beside its text (`actionBeside`) has that column as well. */
 .k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"]:is([data-time], [data-beside])) {
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  grid-template-areas: "lead l1 time end" "lead l2 spare end" "lead l3 marks end";
+  --k2-row-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: var(--k2-row-columns);
+  --k2-row-areas: "lead l1 time end" "lead l2 spare end" "lead l3 marks end";
+  grid-template-areas: var(--k2-row-areas);
 }
-.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"]:is([data-time], [data-beside])):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas: "l1 time end" "l2 spare end" "l3 marks end";
+.k2-ui .k2-row.k2-row.k2-row.k2-row.k2-row[data-action]:is([data-lines="3"], [data-lines="2"]:is([data-time], [data-beside])):not([data-lead]) {
+  grid-template-columns: var(--k2-row-bare, minmax(0, 1fr) auto auto) var(--k2-row-led, var(--k2-row-columns));
+  grid-template-areas: var(--k2-row-bare, "l1 time end" "l2 spare end" "l3 marks end") var(--k2-row-led, var(--k2-row-areas));
 }
 .k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"]:is([data-time], [data-beside])) > .k2-row-end {
   grid-area: end;
@@ -5037,10 +5084,11 @@
 /* Marks of a two-line row stand on its second line, as without an action, so the row keeps its two lines; line 2
    then ends before them. */
 .k2-ui .k2-row[data-action][data-lines="2"]:is([data-time], [data-beside]) {
-  grid-template-areas: "lead l1 time end" "lead l2 marks end";
+  --k2-row-areas: "lead l1 time end" "lead l2 marks end";
+  grid-template-areas: var(--k2-row-areas);
 }
-.k2-ui .k2-row[data-action][data-lines="2"]:is([data-time], [data-beside]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
-  grid-template-areas: "l1 time end" "l2 marks end";
+.k2-ui .k2-row.k2-row.k2-row.k2-row.k2-row[data-action][data-lines="2"]:is([data-time], [data-beside]):not([data-lead]) {
+  grid-template-areas: var(--k2-row-bare, "l1 time end" "l2 marks end") var(--k2-row-led, var(--k2-row-areas));
 }
 .k2-ui .k2-row[data-action][data-lines="2"]:is([data-time], [data-beside]) > .k2-row-marks {
   align-self: center; /* symbols have no text baseline to share; they would push the second line down */
@@ -5065,18 +5113,21 @@
 /* Where less than 160 px would stay for the name (row-deed.ts), the deed leaves its column and goes below the text;
    the amount stays beside the name. A finger hits 44 px of it, as on the phone. */
 .k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]) {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: "lead l1 time" "lead l2 marks" "lead end end";
+  --k2-row-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: var(--k2-row-columns);
+  --k2-row-areas: "lead l1 time" "lead l2 marks" "lead end end";
+  grid-template-areas: var(--k2-row-areas);
 }
-.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "l1 time" "l2 marks" "end end";
+.k2-ui .k2-row.k2-row.k2-row.k2-row.k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]):not([data-lead]) {
+  grid-template-columns: var(--k2-row-bare, minmax(0, 1fr) auto) var(--k2-row-led, var(--k2-row-columns));
+  grid-template-areas: var(--k2-row-bare, "l1 time" "l2 marks" "end end") var(--k2-row-led, var(--k2-row-areas));
 }
 .k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]) {
-  grid-template-areas: "lead l1 time" "lead l2 spare" "lead l3 marks" "lead end end";
+  --k2-row-areas: "lead l1 time" "lead l2 spare" "lead l3 marks" "lead end end";
+  grid-template-areas: var(--k2-row-areas);
 }
-.k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
-  grid-template-areas: "l1 time" "l2 spare" "l3 marks" "end end";
+.k2-ui .k2-row.k2-row.k2-row.k2-row.k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]):not([data-lead]) {
+  grid-template-areas: var(--k2-row-bare, "l1 time" "l2 spare" "l3 marks" "end end") var(--k2-row-led, var(--k2-row-areas));
 }
 .k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]) > .k2-row-end {
   grid-area: end;
@@ -5990,7 +6041,7 @@
 }
 .k2-ui .k2-virtual-end .k2-row {
   height: var(--k2-virtual-row);
-  min-height: var(--k2-virtual-row);
+  min-height: var(--k2-row-fixed, var(--k2-virtual-row));
 }
 @media not all and (min-width: 1024px) {
   .k2-ui .k2-virtual[data-marked][data-lines="1"],
@@ -6002,7 +6053,7 @@
    details keep theirs. */
 .k2-ui .k2-table-phone[data-virtual] .k2-row {
   height: var(--k2-phone-row, 56px);
-  min-height: var(--k2-phone-row, 56px);
+  min-height: var(--k2-row-fixed, var(--k2-phone-row, 56px));
 }
 .k2-ui .k2-table-phone[data-virtual] .k2-row-detail-item {
   --k2-phone-row: initial;
@@ -6053,7 +6104,7 @@
 }
 .k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row {
   height: var(--k2-virtual-row);
-  min-height: var(--k2-virtual-row);
+  min-height: var(--k2-row-fixed, var(--k2-virtual-row));
 }
 .k2-ui .k2-list > .k2-list-group:nth-child(1 of :not(.k2-hidden-text)) {
   padding-top: 12px;
@@ -6085,8 +6136,14 @@
   height: 18px;
 }
 /* in a list of tasks every lead is as wide as the tick, so the titles of tasks and dates start in one line */
-.k2-ui .k2-list:has(> .k2-row > .k2-row-lead > .k2-tick) > .k2-row {
-  --k2-lead-min: 18px;
+.k2-ui .k2-list {
+  --k2-list-lead-min: 16px;
+}
+.k2-ui .k2-list:has(> .k2-row > .k2-row-lead > .k2-tick) {
+  --k2-list-lead-min: 18px;
+}
+.k2-ui .k2-list > .k2-row {
+  --k2-lead-min: var(--k2-list-lead-min);
 }
 .k2-ui .k2-row[data-open] .k2-tick {
   z-index: 1;
@@ -7506,12 +7563,14 @@
 }
 /* The two lines of a phone row share one shortcut column, after both the time and the marks. */
 .k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end]:not([data-end-hover]) {
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  grid-template-areas: "lead l1 time end" "lead l2 marks end";
+  --k2-row-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: var(--k2-row-columns);
+  --k2-row-areas: "lead l1 time end" "lead l2 marks end";
+  grid-template-areas: var(--k2-row-areas);
 }
-.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end]:not([data-end-hover]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas: "l1 time end" "l2 marks end";
+.k2-ui .k2-table-phone .k2-row.k2-row.k2-row.k2-row.k2-row[data-lines="2"][data-end]:not([data-end-hover]):not([data-lead]) {
+  grid-template-columns: var(--k2-row-bare, minmax(0, 1fr) auto auto) var(--k2-row-led, var(--k2-row-columns));
+  grid-template-areas: var(--k2-row-bare, "l1 time end" "l2 marks end") var(--k2-row-led, var(--k2-row-areas));
 }
 .k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end]:not([data-end-hover]) > .k2-row-end {
   grid-area: end;
@@ -7524,9 +7583,10 @@
 /* A worded deed among the marks ("Restore") is taller than one line. Without a time above it, the marks of the row
    stand beside both lines, so the deed covers neither. */
 .k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) {
-  grid-template-areas: "lead l1 marks" "lead l2 marks";
+  --k2-row-areas: "lead l1 marks" "lead l2 marks";
+  grid-template-areas: var(--k2-row-areas);
 }
-.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) > .k2-row-marks {
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]) > .k2-row-marks:has(> .k2-tools) {
   grid-area: marks;
 }
 /* a tap on a shortcut draws no box, as the pointer draws none in the table; the symbol alone stands there */
@@ -9659,7 +9719,7 @@
    and 32 in a list that shows pictures of its things (a thumbnail or a type such as PDF: the mockup's lists of files
    and folders), its other marks such as folders with them (the phone gives every mark of a row 40, below) */
 .k2-ui .k2-row[data-mark][data-lines="1"] {
-  min-height: var(--k2-h-row-mark);
+  min-height: var(--k2-row-fixed, var(--k2-h-row-mark));
   padding-block: 6px;
 }
 .k2-ui .k2-list:has(> .k2-row > .k2-row-lead > .k2-mk[data-preview]),
@@ -9689,8 +9749,19 @@
 }
 /* a person among things (an owner in a list of files, who shares a file beside a team): in a list or section whose
    rows lead with marks the person takes the marks' size, so every name starts on one edge (12 px after every lead) */
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] {
-  --k2-row-face: var(--k2-flush-lead, var(--k2-lead, 24px));
+.k2-ui .k2-list,
+.k2-ui .k2-sec {
+  --k2-list-things: initial;
+  --k2-list-dense: initial;
+  --k2-list-loose: ;
+}
+.k2-ui .k2-list:has(> .k2-row[data-mark]),
+.k2-ui .k2-sec:has(> .k2-row[data-mark]) {
+  --k2-list-things: ;
+}
+.k2-ui :is(.k2-list, .k2-sec) > .k2-row[data-avatar] {
+  --k2-row-person: var(--k2-list-things) var(--k2-flush-lead, var(--k2-lead, 24px));
+  --k2-row-face: var(--k2-row-person);
 }
 /* on a tile: 36 */
 .k2-ui .k2-tiles[data-variant="card"] .k2-mk {
@@ -16021,10 +16092,12 @@
   color: inherit;
 }
 .k2-ui .k2-row[data-digest] {
-  grid-template-columns: 16px 56px 176px minmax(0, 1fr) auto;
-  grid-template-areas: "lead l0 l1 l2 go" "lead l0 l3 l2 go";
+  --k2-row-columns: 16px 56px 176px minmax(0, 1fr) auto;
+  grid-template-columns: var(--k2-row-columns);
+  --k2-row-areas: "lead l0 l1 l2 go" "lead l0 l3 l2 go";
+  grid-template-areas: var(--k2-row-areas);
   align-items: start;
-  min-height: var(--k2-h-row2);
+  min-height: var(--k2-row-fixed, var(--k2-h-row2));
   column-gap: 12px;
 }
 .k2-ui .k2-row[data-digest] > .k2-row-lead {
@@ -22425,7 +22498,10 @@
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
   --k2-selbar-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px);
 }
-.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):not(:has(> .k2-scroll > :is(.k2-table-scroll[data-virtual], .k2-table-scroll[data-grid]))) > .k2-scroll {
+/* The scroller asks for what stands in it, not its pane: a pane that asks and then names a part makes Chromium style that
+   part, and the buttons and lines of every row, again whenever one row comes or goes (#7758). Its class stands there more
+   than once to keep the weight of the pane's question. */
+.k2-ui .k2-pane > .k2-scroll.k2-scroll.k2-scroll:has(> .k2-selbar):not(:has(> .k2-table-scroll[data-virtual], > .k2-table-scroll[data-grid])) {
   padding-bottom: var(--k2-selbar-room);
 }
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) > .k2-scroll > .k2-table-scroll[data-virtual],
@@ -22453,12 +22529,8 @@
 .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-unsaved) {
   --k2-unsaved-under: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px);
 }
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(
-    > .k2-scroll > .k2-selbar,
-    > .k2-scroll > .k2-unsaved,
-    > .k2-scroll[data-k2-unsaved-rest]
-  )
-  > .k2-scroll {
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane)
+  > .k2-scroll.k2-scroll:is(:has(> .k2-selbar, > .k2-unsaved), [data-k2-unsaved-rest]) {
   flex: 1 0 auto;
   overflow: visible;
   padding-bottom: 0;
@@ -22546,7 +22618,7 @@
     --k2-selbar-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + 12px + env(safe-area-inset-bottom, 0px));
   }
   /* a grid table gives way to its rows of two lines on the phone, which stand in the pane's own scroll */
-  .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):has(> .k2-scroll > .k2-table-scroll[data-grid]) > .k2-scroll {
+  .k2-ui .k2-pane > .k2-scroll.k2-scroll.k2-scroll:has(> .k2-selbar):has(> .k2-table-scroll[data-grid]) {
     padding-bottom: var(--k2-selbar-room);
   }
   /* a failure keeps its whole reason: the bar grows upwards, over the list's room, and moves nothing */
@@ -22583,7 +22655,7 @@
     flex: 1 0 auto;
     position: static;
   }
-  .k2-ui .k2-scroll[data-split-only] > .k2-split > .k2-pane:has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+  .k2-ui .k2-scroll[data-split-only] > .k2-split > .k2-pane > .k2-scroll.k2-scroll:has(> .k2-selbar) {
     flex: 1 0 auto;
     overflow: visible;
     padding-bottom: 0;
@@ -22599,7 +22671,7 @@
     right: auto;
     margin: auto 0 calc(16px + env(safe-area-inset-bottom, 0px));
   }
-  .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+  .k2-ui .k2-split > .k2-pane:not([data-detail]) > .k2-scroll.k2-scroll:has(> .k2-selbar) {
     padding-bottom: 0;
   }
   .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
@@ -23609,7 +23681,7 @@
   }
   /* ... but never more than the split: the room inside counts only its 240 px, not the drawing's content (a calendar
      of many days), so the pane keeps the split's height and its drawing scrolls inside it (W3) */
-  .k2-ui .k2-split > .k2-pane:has(> .k2-scroll > .k2-canvas[data-fill]) > .k2-scroll {
+  .k2-ui .k2-split > .k2-pane > .k2-scroll.k2-scroll:has(> .k2-canvas[data-fill]) {
     overflow-y: auto;
     contain: size;
     min-height: 240px;
@@ -23983,14 +24055,15 @@
   }
   .k2-ui .k2-row,
   .k2-ui .k2-row[data-mark][data-lines="1"] {
-    min-height: 60px;
+    min-height: var(--k2-row-fixed, 60px);
   }
   /* Worded marks (chips) leave no room beside three lines on the phone, so they stand under the lines, whole. */
   .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip) {
-    grid-template-areas: "lead l1 time end" "lead l2 spare end" "lead l3 l3 end" "lead marks marks marks";
+    --k2-row-areas: "lead l1 time end" "lead l2 spare end" "lead l3 l3 end" "lead marks marks marks";
+    grid-template-areas: var(--k2-row-areas);
   }
-  .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
-    grid-template-areas: "l1 time end" "l2 spare end" "l3 l3 end" "marks marks marks";
+  .k2-ui .k2-row.k2-row.k2-row.k2-row.k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip):not([data-lead]) {
+    grid-template-areas: var(--k2-row-bare, "l1 time end" "l2 spare end" "l3 l3 end" "marks marks marks") var(--k2-row-led, var(--k2-row-areas));
   }
   .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-marks:has(> .k2-chip) {
     flex-wrap: wrap;
@@ -24002,18 +24075,21 @@
     margin-block: 0;
   }
   .k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]):has(> .k2-row-marks > .k2-chip) {
-    grid-template-areas: "lead l1 time" "lead l2 spare" "lead l3 l3" "lead marks marks" "lead end end";
+    --k2-row-areas: "lead l1 time" "lead l2 spare" "lead l3 l3" "lead marks marks" "lead end end";
+    grid-template-areas: var(--k2-row-areas);
   }
-  .k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]):has(> .k2-row-marks > .k2-chip):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
-    grid-template-areas: "l1 time" "l2 spare" "l3 l3" "marks marks" "end end";
+  .k2-ui .k2-row.k2-row.k2-row.k2-row.k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]):has(> .k2-row-marks > .k2-chip):not([data-lead]) {
+    grid-template-areas: var(--k2-row-bare, "l1 time" "l2 spare" "l3 l3" "marks marks" "end end") var(--k2-row-led, var(--k2-row-areas));
   }
   .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time], [data-beside])) {
-    grid-template-areas: "lead l1" "lead l2" "lead time";
-    grid-template-columns: auto minmax(0, 1fr);
+    --k2-row-areas: "lead l1" "lead l2" "lead time";
+    grid-template-areas: var(--k2-row-areas);
+    --k2-row-columns: auto minmax(0, 1fr);
+    grid-template-columns: var(--k2-row-columns);
   }
-  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time], [data-beside])):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
-    grid-template-areas: "l1" "l2" "time";
-    grid-template-columns: minmax(0, 1fr);
+  .k2-ui .k2-row.k2-row.k2-row.k2-row.k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time], [data-beside])):not([data-lead]) {
+    grid-template-areas: var(--k2-row-bare, "l1" "l2" "time") var(--k2-row-led, var(--k2-row-areas));
+    grid-template-columns: var(--k2-row-bare, minmax(0, 1fr)) var(--k2-row-led, var(--k2-row-columns));
   }
   .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time], [data-beside])) > .k2-row-end {
     grid-area: time;
@@ -24022,12 +24098,14 @@
   }
   /* The one-line phone row keeps its time top right and its deed under the text. */
   .k2-ui .k2-row[data-action][data-lines="1"][data-time][data-end] {
-    grid-template-areas: "lead l1 time" "lead l2 l2" "lead end end";
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    --k2-row-areas: "lead l1 time" "lead l2 l2" "lead end end";
+    grid-template-areas: var(--k2-row-areas);
+    --k2-row-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: var(--k2-row-columns);
   }
-  .k2-ui .k2-row[data-action][data-lines="1"][data-time][data-end]:not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
-    grid-template-areas: "l1 time" "l2 l2" "end end";
-    grid-template-columns: minmax(0, 1fr) auto;
+  .k2-ui .k2-row.k2-row.k2-row.k2-row.k2-row[data-action][data-lines="1"][data-time][data-end]:not([data-lead]) {
+    grid-template-areas: var(--k2-row-bare, "l1 time" "l2 l2" "end end") var(--k2-row-led, var(--k2-row-areas));
+    grid-template-columns: var(--k2-row-bare, minmax(0, 1fr) auto) var(--k2-row-led, var(--k2-row-columns));
   }
   .k2-ui .k2-row[data-action][data-lines="1"][data-time][data-end] > .k2-row-end {
     grid-area: end;
@@ -24349,7 +24427,7 @@
 @media not all and (min-width: 1024px) {
   .k2-ui .k2-row[data-mark],
   .k2-ui .k2-row[data-mark][data-lines="1"] {
-    min-height: 56px;
+    min-height: var(--k2-row-fixed, 56px);
     padding-block: 8px;
   }
   .k2-ui .k2-row[data-mark] > .k2-row-lead > .k2-mk {
@@ -24359,11 +24437,11 @@
     font-size: var(--k2-row-face-icon, var(--k2-flush-lead-icon, 22px));
   }
   /* a person among things takes the marks' 40 here too */
-  .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] {
-    --k2-row-face: var(--k2-flush-lead, 40px);
+  .k2-ui :is(.k2-list, .k2-sec) > .k2-row[data-avatar] {
+    --k2-row-person: var(--k2-list-things) var(--k2-flush-lead, 40px);
   }
-  .k2-ui .k2-group :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar][data-lines="1"] {
-    min-height: 40px;
+  .k2-ui .k2-group :is(.k2-list, .k2-sec) > .k2-row[data-avatar][data-lines="1"] {
+    --k2-row-fixed: var(--k2-list-things) 40px;
   }
 }
 /* Dense rows: the face follows the density of the list, at every width. A list whose rows with a face all have two or
@@ -24373,18 +24451,27 @@
    things alone keeps its marks above, and a list with a row of one line keeps the person among things at the marks'
    size: in one list a mark and a person are always the same size. The loading rows at the end of a table's phone
    form keep the 20 px face of its rows (`.k2-table-phone .k2-row[data-avatar]`), so they have their shape. */
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar])[data-lines="2"] {
-  min-height: var(--k2-h-row2);
+.k2-ui .k2-list:has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])),
+.k2-ui .k2-sec:has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) {
+  --k2-list-dense: ;
+  --k2-list-loose: initial;
 }
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar])[data-lines="3"] {
-  min-height: var(--k2-h-row3);
+.k2-ui :is(.k2-list, .k2-sec) > .k2-row:is([data-mark], [data-avatar])[data-lines="2"] {
+  --k2-row-fixed: var(--k2-list-dense) var(--k2-h-row2);
 }
-.k2-ui :is(.k2-list, .k2-sec):not(.k2-table-phone .k2-virtual-end .k2-loading):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]),
+.k2-ui :is(.k2-list, .k2-sec) > .k2-row:is([data-mark], [data-avatar])[data-lines="3"] {
+  --k2-row-fixed: var(--k2-list-dense) var(--k2-h-row3);
+}
+.k2-ui :is(.k2-list, .k2-sec):not(.k2-table-phone .k2-virtual-end .k2-loading) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) {
+  --k2-row-face: var(--k2-list-loose, var(--k2-flush-lead, 32px)) var(--k2-list-dense, var(--k2-row-person));
+}
+.k2-ui :is(.k2-list, .k2-sec) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) {
+  --k2-row-corner: var(--k2-list-dense) calc(var(--k2-flush-lead, 32px) / 4);
+  --k2-row-face-icon: var(--k2-list-dense) var(--k2-flush-lead-icon, 18px);
+  --k2-row-face-type: var(--k2-list-dense) var(--k2-flush-lead-type, 12px);
+}
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) {
   --k2-row-face: var(--k2-flush-lead, 32px);
-}
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]),
-.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) {
   --k2-row-corner: calc(var(--k2-flush-lead, 32px) / 4);
   --k2-row-face-icon: var(--k2-flush-lead-icon, 18px);
   --k2-row-face-type: var(--k2-flush-lead-type, 12px);
@@ -24427,8 +24514,10 @@
      break after every word (akte.html at 1024 px, where the record's main column is 400 px). The query is the pane's,
      so a digest finds its narrow form inside a `Pane`. */
   .k2-ui .k2-row[data-digest] {
-    grid-template-columns: 16px minmax(0, 1fr) auto;
-    grid-template-areas: "lead l0 go" "lead l1 go" "lead l3 go" "lead l2 go";
+    --k2-row-columns: 16px minmax(0, 1fr) auto;
+    grid-template-columns: var(--k2-row-columns);
+    --k2-row-areas: "lead l0 go" "lead l1 go" "lead l3 go" "lead l2 go";
+    grid-template-areas: var(--k2-row-areas);
   }
   /* a large table becomes rows of two lines (rule 7: columns drop, they do not shrink); a table with `phone` writes the
      same phone-form rules for a pane narrower than its columns (`fitRule`, content.tsx), so change both together */
@@ -27890,7 +27979,7 @@
   --k2-flush-lead: 28px;
   --k2-flush-lead-icon: 16px;
   column-gap: 10px;
-  min-height: 42px;
+  min-height: var(--k2-row-fixed, 42px);
 }
 .k2-ui .k2-settings-panel .k2-list > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
   width: 28px;
@@ -27922,10 +28011,12 @@
 /* A role menu reserves its longest label. In a narrow panel give it its own line below the name. */
 @container k2-pane (width < 340px) {
   .k2-ui .k2-settings-panel .k2-row:is([data-avatar], [data-mark])[data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas: "lead l1" "lead l2" ". time";
+    --k2-row-columns: auto minmax(0, 1fr);
+    grid-template-columns: var(--k2-row-columns);
+    --k2-row-areas: "lead l1" "lead l2" ". time";
+    grid-template-areas: var(--k2-row-areas);
   }
-  .k2-ui .k2-settings-panel .k2-row:is([data-avatar], [data-mark])[data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) > .k2-row-end {
+  .k2-ui .k2-settings-panel .k2-row:is([data-avatar], [data-mark])[data-lines="2"]:not([data-time], [data-action]) > .k2-row-end:has(> .k2-btn[data-menu]:not([data-icon-only])) {
     justify-content: flex-end;
     margin-block: 0;
     padding: 4px 0 0;
@@ -28298,13 +28389,56 @@
 .k2-ui .k2-row[data-select-row]:dir(rtl) {
   --k2-press-rtl: 1;
 }
-.k2-ui .k2-row[data-select-row] > .k2-row-l1,
+/* Above and below a control the area ends at a line that holds a control too. The row finds these lines and hands the
+   answer down. A rule that asked the row and then named its lines (`.k2-row:has(…) > .k2-row-l2`) would make Chromium
+   style the content of every row again whenever one comes or goes (#7758). */
+.k2-ui .k2-row[data-select-row] {
+  --k2-press-l1: initial;
+  --k2-press-l2: initial;
+  --k2-press-l3: initial;
+  --k2-press-time: initial;
+  --k2-press-marks: initial;
+  --k2-press-end: initial;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 a, > .k2-row-l1 button, > .k2-row-l1 label, > .k2-row-l1 .k2-mark) {
+  --k2-press-l1: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) {
+  --k2-press-l2: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l3 a, > .k2-row-l3 button, > .k2-row-l3 label, > .k2-row-l3 .k2-mark) {
+  --k2-press-l3: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) {
+  --k2-press-time: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-marks a, > .k2-row-marks button, > .k2-row-marks label, > .k2-row-marks .k2-mark) {
+  --k2-press-marks: 0px;
+}
+.k2-ui .k2-row[data-select-row]:not([data-lines="1"]):has(> .k2-row-end a, > .k2-row-end button, > .k2-row-end label, > .k2-row-end .k2-mark) {
+  --k2-press-end: 0px;
+}
+.k2-ui .k2-row[data-select-row] > .k2-row-l1 {
+  --k2-press-above: -8px;
+  --k2-press-below: var(--k2-press-l2);
+}
 .k2-ui .k2-row[data-select-row] > .k2-row-time {
   --k2-press-above: -8px;
+  --k2-press-below: var(--k2-press-l2, var(--k2-press-marks, var(--k2-press-end)));
 }
-.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row] > .k2-row-l3,
+.k2-ui .k2-row[data-select-row] > .k2-row-l2 {
+  --k2-press-above: var(--k2-press-l1, var(--k2-press-time));
+  --k2-press-below: var(--k2-press-l3);
+}
+.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2 {
+  --k2-press-below: var(--k2-press-l3, -8px);
+}
+.k2-ui .k2-row[data-select-row] > .k2-row-l3 {
+  --k2-press-above: var(--k2-press-l2);
+  --k2-press-below: -8px;
+}
 .k2-ui .k2-row[data-select-row] > .k2-row-marks {
+  --k2-press-above: var(--k2-press-time);
   --k2-press-below: -8px;
 }
 /* a button, a chip or a box with its label is higher than its line, so it stands nearer to the row's edge */
@@ -28356,19 +28490,6 @@
 .k2-ui .k2-row[data-select-row] .k2-mark ~ .k2-mark {
   --k2-press-before: 0px;
 }
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 a, > .k2-row-l1 button, > .k2-row-l1 label, > .k2-row-l1 .k2-mark) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l3,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-marks {
-  --k2-press-above: 0px;
-}
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l1,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-time,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l3 a, > .k2-row-l3 button, > .k2-row-l3 label, > .k2-row-l3 .k2-mark) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-marks a, > .k2-row-marks button, > .k2-row-marks label, > .k2-row-marks .k2-mark) > .k2-row-time,
-.k2-ui .k2-row[data-select-row]:not([data-lines="1"]):has(> .k2-row-end a, > .k2-row-end button, > .k2-row-end label, > .k2-row-end .k2-mark) > .k2-row-time {
-  --k2-press-below: 0px;
-}
 /* A button that is off is dimmed as a whole, and its area with it, so that area ends before its neighbors. It does
    nothing: a tap beside the button chooses no row (WebKit looks around a finger for something to press). At the end above
    a button of the marks it keeps its own size. */
@@ -28411,7 +28532,7 @@
   margin-inline: var(--k2-link-before) var(--k2-link-after);
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-list > .k2-row {
-  min-height: 64px;
+  min-height: var(--k2-row-fixed, 64px);
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row] > .k2-row-end,
 .k2-ui .k2-ws[data-k2-touch] .k2-row:not([data-time], [data-marks], [data-action]) > .k2-row-end:has(> .k2-btn) {
@@ -28419,11 +28540,14 @@
 }
 /* That end is as high as the row, so it stands after the time and the marks, never over them. */
 .k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row][data-end]:is([data-time], [data-marks]):not([data-lines="1"]) {
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  grid-template-areas: "lead l1 time end" "lead l2 marks end";
+  --k2-row-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: var(--k2-row-columns);
+  --k2-row-areas: "lead l1 time end" "lead l2 marks end";
+  grid-template-areas: var(--k2-row-areas);
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row][data-end][data-lines="3"]:is([data-time], [data-marks]) {
-  grid-template-areas: "lead l1 time end" "lead l2 . end" "lead l3 marks end";
+  --k2-row-areas: "lead l1 time end" "lead l2 . end" "lead l3 marks end";
+  grid-template-areas: var(--k2-row-areas);
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row][data-end]:is([data-time], [data-marks]):not([data-lines="1"]) > .k2-row-end {
   grid-area: end;
@@ -28673,7 +28797,7 @@
 }
 .k2-ui .k2-table-phone[data-virtual] .k2-row[data-select-row] {
   height: var(--k2-phone-row, 68px);
-  min-height: var(--k2-phone-row, 68px);
+  min-height: var(--k2-row-fixed, var(--k2-phone-row, 68px));
   padding-block: 0;
 }
 /* `phoneRowHeight="auto"`: the slot is as high as its row's lines, and the row fills it (a grid's one track stretches to
