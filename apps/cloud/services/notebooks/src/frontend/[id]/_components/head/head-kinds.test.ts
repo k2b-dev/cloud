@@ -105,7 +105,9 @@ test("a fact that stands as a property is missing in the line, and cannot be cha
   for (const key of ["made", "changed", "from", "to", "papers", "steps"]) expect(rowOf(html, key)).not.toContain("data-nb-value");
   expect(words(rowOf(html, "steps"))).toContain("1 of 3");
   expect(words(rowOf(html, "papers"))).toContain("bed.pdf");
-  expect(words(rowOf(html, "changed"))).toContain("Ada Renz");
+  // The name of the property says "last changed" already.
+  expect(words(rowOf(html, "changed"))).toContain("|Ada Renz · Nov 19, 13:00|");
+  expect(printedValues(state(), options).facts.get("changed")).toBe("Ada Renz · Nov 19, 13:00");
   const only = noteHeadHtml(state([{ key: "steps", name: "Steps", kind: "tasks" }]), options);
   const line = /<div class="nb-title-meta"[^>]*>([\s\S]*?)<\/div>/.exec(only)![1]!;
   expect(line).toContain('data-nb-part="links"');

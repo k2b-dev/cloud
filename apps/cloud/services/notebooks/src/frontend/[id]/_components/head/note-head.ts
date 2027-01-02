@@ -168,7 +168,7 @@ export const headState = (data: NoteHeadData): NoteHeadState => ({
   expanded: false,
 });
 
-const initials = (name: string) =>
+export const initials = (name: string) =>
   name
     .split(/\s+/)
     .filter(Boolean)
@@ -203,21 +203,22 @@ type HeadOptions = {
 
 const authorOf = (change: LastChange) => (change.by && change.by.kind !== "system" ? change.by : null);
 
-/** Who changed the note last and when, in the words of the line. */
-const changeText = (change: LastChange, options: Pick<HeadOptions, "now" | "timeZone" | "locale">): string => {
+/** Who changed the note last and when, in the words of the line; as a property, whose name says the rest, without them. */
+const changeText = (change: LastChange, options: Pick<HeadOptions, "now" | "timeZone" | "locale">, named = false): string => {
   if (!change.at) return "";
   const t = notebookWorkspaceMessages.resolve([options.locale]).t;
   // `now` only decides whether the year is told.
   const when = dayAndTime(change.at, { base: options.now, timeZone: options.timeZone, locale: options.locale });
   const by = authorOf(change);
+  if (named) return by ? `${by.displayName} · ${when}` : when;
   return by ? t.titleMeta({ name: by.displayName, when }) : t.titleMetaAt({ when });
 };
 
-const changeHtml = (change: LastChange, options: HeadOptions): string => {
+const changeHtml = (change: LastChange, options: HeadOptions, named = false): string => {
   if (!change.at) return "";
   const by = authorOf(change);
   const src = by?.kind === "user" ? avatarOf(by) : undefined;
-  return partHtml("change", by ? faceHtml({ name: by.displayName, src }) : icon("ti ti-history"), changeText(change, options));
+  return partHtml("change", by ? faceHtml({ name: by.displayName, src }) : icon("ti ti-history"), changeText(change, options, named));
 };
 
 const headingHtml = (heading: HeadHeading, locale: string) => {
@@ -404,7 +405,7 @@ const titles = (links: readonly Backlink[], total: number, locale: string): stri
 const factText = (kind: FactKind, state: FactState, options: FactOptions): string => {
   const t = notebookWorkspaceMessages.resolve([options.locale]).t;
   if (kind === "created") return dates.formatDate(state.createdAt, { locale: options.locale, timeZone: options.timeZone });
-  if (kind === "updated") return changeText(state.change, options);
+  if (kind === "updated") return changeText(state.change, options, true);
   if (kind === "backlinks") return titles(state.backlinks, state.backlinksTotal, options.locale);
   if (kind === "links") return titles(state.outgoing, state.outgoing.length, options.locale);
   if (kind === "files") return state.fileNames.length === 0 ? t.fileCount({ count: state.files }) : state.fileNames.join(", ");
@@ -425,7 +426,7 @@ const factHtml = (kind: FactKind, state: NoteHeadState, options: HeadOptions): s
   if (!hasFact(state, kind))
     return `<span class="nb-prop-empty">${highlight.escape(notePropertyMessages.resolve([options.locale]).t.none)}</span>`;
   if (kind === "created") return `<span class="nb-prop-text">${highlight.escape(factText(kind, state, options))}</span>`;
-  if (kind === "updated") return changeHtml(state.change, options);
+  if (kind === "updated") return changeHtml(state.change, options, true);
   if (kind === "backlinks") return linksHtml(state.backlinks, state.backlinksTotal, options);
   if (kind === "links") return linksHtml(state.outgoing, state.outgoing.length, options);
   if (kind === "files")

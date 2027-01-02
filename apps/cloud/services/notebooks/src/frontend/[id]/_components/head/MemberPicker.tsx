@@ -13,7 +13,7 @@ import { TagLabel } from "../../../lib/TagLabel";
 import { notebookWorkspaceMessages } from "../../messages";
 import { findPeople } from "./find-people";
 import type { NoteHeadStore } from "./head-store";
-import type { HeadProperty } from "./note-head";
+import { type HeadProperty, initials } from "./note-head";
 import { notePropertyMessages } from "./property-messages";
 
 /** Rows the list draws; whoever looks for another one types more letters. */
@@ -206,7 +206,7 @@ export function MemberPicker(props: { head: NoteHeadStore; property: HeadPropert
                     when={row.person?.avatarHash ? row.person : undefined}
                     fallback={
                       <span class="nb-title-face" aria-hidden="true" style={{ background: personColor(row.label) }}>
-                        {Array.from(row.label)[0]?.toUpperCase()}
+                        {initials(row.label)}
                       </span>
                     }
                   >
