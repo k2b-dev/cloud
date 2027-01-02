@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { AiStoredMessage } from "@k2b/cloud/ai";
 import type { AiInvalidation } from "@k2b/cloud/ai/live-events";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
@@ -324,6 +325,8 @@ type Scene = {
   results?: boolean;
   /** The open chat has an alarm set and one it missed. */
   alarms?: boolean;
+  /** The open chat's messages, in place of the usual two questions. */
+  messages?: AiStoredMessage[];
   /** How the person left the side panel (its cookie, read on the server). */
   panel?: { width: number; collapsed: boolean };
   /** Gustav works on a plan of five tasks, and two messages wait in the queue (mockup v2-assistant-panel-tabs, busy). */
@@ -363,7 +366,7 @@ const messagesOf = (scene: Scene) =>
               meta: { ...entry.meta, turnError: { code: "interrupted" as const } },
             },
       )
-    : FIXTURE_MESSAGES;
+    : (scene.messages ?? FIXTURE_MESSAGES);
 
 /** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
 const FIXTURE_TODO_PLAN = {
@@ -1015,6 +1018,8 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
         return route.fulfill({ status: 201, json: { turn: { id: "turn9", status: "completed" }, message: FIXTURE_MESSAGES[0] } });
       }
       if (suffix === "/archive" && method === "POST") return route.fulfill({ status: 204 });
+      if (/^\/messages\/\w+\/retry$/.test(suffix) && method === "POST")
+        return route.fulfill({ status: 201, json: { turn: { id: "turn9", status: "completed" }, message: FIXTURE_MESSAGES[0] } });
       if (suffix === "" && method === "GET" && openChat) {
         // After a message went out, the chat holds it and Gustav's finished answer: the stream has ended.
         const answered = sent.length > 0;

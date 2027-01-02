@@ -758,7 +758,7 @@ export function createSharedTextRoom<
       maxLength: config.maxLength,
       validateState: config.validateState ? (state) => config.validateState!(state, ctx) : undefined,
       observedHead: session.head,
-      applied: (snapshot, previousCursor) => {
+      applied: (snapshot, previousCursor, update) => {
         // A publication may outlive admission and this connection's document.
         // Its result belongs only to the exact stream and base that submitted it.
         if (streamAbort?.signal.aborted || session.streamAbort !== streamAbort || session.base !== base || ctx.docId !== docId) return;
