@@ -153,20 +153,8 @@ export const captureTableSource = (text: Y.Text, target: TableTarget, expected: 
 /** A move changes column identity. Reissue both raw cell spans, including their
  * padding/separator identities, so stale fixed witnesses cannot target the
  * neighbor whose contents the pure text model moved into that physical slot. */
-const moveColumns = (source: string, table: T.Table, column: number, to: number): SharedTextChange[] => {
-  const changes = T.moveColumn(table, column, to);
-  if (!changes.length) return [];
-  const first = Math.min(column, to),
-    last = Math.max(column, to);
-  return table.lines.map((line) => {
-    const from = line.leadingPipe ? line.pipes[first]! + 1 : first === 0 ? line.from : line.pipes[first - 1]! + 1;
-    const end = (line.leadingPipe ? line.pipes[last + 1] : line.pipes[last]) ?? line.to;
-    const edits = changes
-      .filter((change) => change.from >= from && change.to <= end)
-      .map((change) => ({ ...change, from: change.from - from, to: change.to - from }));
-    return { from, to: end, insert: T.applyChanges(source.slice(from, end), edits), recreate: true as const };
-  });
-};
+const moveColumns = (source: string, table: T.Table, column: number, to: number): SharedTextChange[] =>
+  T.moveWholeColumn(source, table, column, to).map((change) => ({ ...change, recreate: true as const }));
 
 /**
  * Reparse a reconstructed Y.Text and plan disjoint model edits without mutation.
