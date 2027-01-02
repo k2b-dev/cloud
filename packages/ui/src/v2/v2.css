@@ -22365,7 +22365,8 @@
   font: var(--k2-t-row);
 }
 /* there too the words give way to the number, never the buttons */
-.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved > :is(.k2-unsaved-text, .k2-unsaved-show),
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved > .k2-unsaved-text,
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved > .k2-unsaved-show,
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved > .k2-unsaved-show > .k2-unsaved-text {
   flex: 1 1 0;
   min-width: min-content;
