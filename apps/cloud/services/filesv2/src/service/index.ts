@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { type CloudResourceReaderView, DISCUSSION_PAGE_LIMIT } from "@k2b/cloud/contracts";
-import { type Principal, REQUEST_IDLE_TIMEOUT_SECONDS, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import { type Principal, REQUEST_IDLE_TIMEOUT_SECONDS, requestCaller, resolveDisplayNames } from "@k2b/cloud/server";
 import {
   AccountIdentityError,
   type AccountIdentityGroup,
@@ -103,11 +103,13 @@ import { createHomeProvisioning } from "./home-provisioning";
 import { createDirectoryLifecycle, shownEntry } from "./lifecycle";
 import { createListingFactsReader } from "./listing-facts";
 import {
+  accountActor,
   actingPerson,
   checkStorage,
   currentLinkActor,
   currentMachine,
   currentMandateActor,
+  type FilesActor,
   filesAuditActor,
   filesRequestActor,
   filesScope,
@@ -116,17 +118,18 @@ import {
   forVisitor,
   grantStorage,
   keyEnded,
+  linkCredential,
   linkMandate,
   listMachineStorage,
   lookupStorageCandidates,
   machineActor,
   machineOwner,
+  personActor,
   principalMetadata,
   readableStoragePaths,
   readTransferTicket,
   revokeStorage,
   type StorageGrantAccounts,
-  signInEnd,
   storageBaseId,
   storageCandidates,
   storageGrants,
@@ -333,7 +336,7 @@ export function createFilesService(
   const deniedHistoryContact = (error: unknown) =>
     (error instanceof FilesError || error instanceof FilegateError || error instanceof AccountIdentityError) &&
     [403, 404].includes(error.status);
-  async function allGroups(actor: RequestActor, budget?: ActivityReadBudget): Promise<Group[]> {
+  async function allGroups(actor: FilesActor, budget?: ActivityReadBudget): Promise<Group[]> {
     const result: Group[] = [];
     const deadline = Date.now() + 10_000;
     let after: string | undefined;
@@ -365,7 +368,7 @@ export function createFilesService(
     item: Candidate,
     info: FilesRootInfo,
     serverUrl: string,
-    actor: RequestActor,
+    actor: FilesActor,
     adopt = false,
     call?: UserFilesCall,
     readOnly = false,
@@ -443,12 +446,12 @@ export function createFilesService(
     if (existing.length !== 1 || !sameBinding(existing[0]!, item)) return result("conflict", "binding_conflict");
     return result("existing", null, existing[0]!);
   }
-  async function currentUser(actor: RequestActor, budget?: ActivityReadBudget) {
+  async function currentUser(actor: FilesActor, budget?: ActivityReadBudget) {
     const self = await readStep(budget, () => deps.identities.self(actor));
     if (self.user.profile !== "user") throw new FilesError("forbidden", 403);
     return self;
   }
-  async function context(actor: RequestActor, budget?: ActivityReadBudget, lookupBaseIds?: string[]) {
+  async function context(actor: FilesActor, budget?: ActivityReadBudget, lookupBaseIds?: string[]) {
     if (machineActor(actor)) {
       const account = await currentMachine(actor);
       if (filesScope(actor) === "none") throw new FilesError("forbidden", 403);
@@ -548,7 +551,7 @@ export function createFilesService(
   }
   /** Granted storage and the actor's existing Cloud bindings, read together. */
   async function grantedStorage(
-    actor: RequestActor,
+    actor: FilesActor,
     config: Config,
     lookupBaseIds?: string[],
     ownIdentityIds: readonly string[] = [],
@@ -584,7 +587,7 @@ export function createFilesService(
   }
   function guardedRoot(
     root: FilesRoot,
-    actor: RequestActor,
+    actor: FilesActor,
     item: Candidate,
     config: Config,
     shareId?: string,
@@ -672,7 +675,7 @@ export function createFilesService(
   }
   /** The actor's base, usable and bound, before any path in it is looked at. */
   async function authorizedBase(
-    actor: RequestActor,
+    actor: FilesActor,
     baseId: string,
     snapshot?: Awaited<ReturnType<typeof context>>,
     readOnly = false,
@@ -747,7 +750,7 @@ export function createFilesService(
     return { root, inspection, target, relative, state, node, info };
   }
   async function authorized(
-    actor: RequestActor,
+    actor: FilesActor,
     baseId: string,
     path: string,
     directory?: boolean,
@@ -770,7 +773,7 @@ export function createFilesService(
   }
   /** Parent folder of a new entry: authorized for reading, writable, and never inside trash. */
   async function writableParent(
-    actor: RequestActor,
+    actor: FilesActor,
     baseId: string,
     path: string,
     base?: Awaited<ReturnType<typeof authorizedBase>>,
@@ -969,7 +972,7 @@ export function createFilesService(
     };
   }
   /** An existing entry the user may remove from its folder: readable itself, parent writable, never trash. */
-  async function movable(actor: RequestActor, baseId: string, path: string) {
+  async function movable(actor: FilesActor, baseId: string, path: string) {
     const current = await authorized(actor, baseId, path);
     if (!current.relative) throw new FilesError("invalid_path");
     const parts = current.relative.split("/");
@@ -991,7 +994,7 @@ export function createFilesService(
     comment: typeof version.metadata?.comment === "string" ? version.metadata.comment : null,
     author: typeof version.metadata?.author === "string" ? version.metadata.author : null,
   });
-  async function versionFile(actor: RequestActor, baseId: string, path: string, write: boolean) {
+  async function versionFile(actor: FilesActor, baseId: string, path: string, write: boolean) {
     const current = write ? await movable(actor, baseId, path) : await authorized(actor, baseId, path, false);
     if (current.node.directory) throw new FilesError("not_file");
     if (write && current.inspection.candidate.area === "freeipa") await checkUnix(current.root, current.target, current.state.unix, 2);
@@ -999,7 +1002,7 @@ export function createFilesService(
     return current;
   }
   /** A file Collabora can open, with the write decision the editor and every WOPI call share. */
-  async function editableFile(actor: RequestActor, baseId: string, path: string) {
+  async function editableFile(actor: FilesActor, baseId: string, path: string) {
     const current = await authorized(actor, baseId, path, false);
     const extension = editableExtension(current.relative.split("/").at(-1)!);
     if (!extension) throw new FilesError("editor_unsupported", 400);
@@ -1206,7 +1209,7 @@ export function createFilesService(
     if (!config.collabora.url) throw new FilesError("editor_disabled", 403);
     return config.collabora;
   };
-  async function entry(actor: RequestActor, input: { baseId: string; path: string }): Promise<EntryResult> {
+  async function entry(actor: FilesActor, input: { baseId: string; path: string }): Promise<EntryResult> {
     if (!input.path) throw new FilesError("invalid_path");
     const base = await authorizedBase(actor, input.baseId);
     let current: Awaited<ReturnType<typeof authorizedPath>>;
@@ -1253,7 +1256,7 @@ export function createFilesService(
    * Every failure to resolve it is `not_found`; storage outages stay outages. After the usual path checks, the entry
    * must still be the same file.
    */
-  async function located(actor: RequestActor, id: string, directory?: boolean, signal?: AbortSignal) {
+  async function located(actor: FilesActor, id: string, directory?: boolean, signal?: AbortSignal) {
     const stable = parseStableEntryRefId(id);
     if (!stable) {
       const ref = await resolveEntryRefId(id);
@@ -1286,7 +1289,7 @@ export function createFilesService(
     }
   }
   /** A storage that a program lost answers like a missing one. Whoever holds its link learns that the key stopped working here. */
-  const forLink = <T>(actor: RequestActor, baseId: string, run: () => Promise<T>): Promise<T> =>
+  const forLink = <T>(actor: FilesActor, baseId: string, run: () => Promise<T>): Promise<T> =>
     forKeyHolder(async () => {
       try {
         return await run();
@@ -1305,22 +1308,22 @@ export function createFilesService(
     return payload.machine ? forKeyHolder(open) : open();
   }
   async function openedFile(payload: NonNullable<ReturnType<typeof verifyEditorToken>>, requestId: string | null) {
-    let actor: RequestActor;
+    let actor: FilesActor;
     if (payload.mandate) {
       actor = await currentMandateActor(payload.mandate);
     } else if (payload.machine) {
       const account = await serviceAccounts.get({ id: payload.userId });
       if (!account) throw new FilesError("forbidden", 403);
       const { delegatedUserId, ...credential } = payload.machine;
-      const delegatedUser = delegatedUserId ? await deps.userById(delegatedUserId) : null;
-      if (delegatedUserId && !delegatedUser) throw new FilesError("forbidden", 403);
-      actor = await currentLinkActor({ kind: "service_account", serviceAccount: account, delegatedUser, ...credential });
+      const person = delegatedUserId ? await deps.userById(delegatedUserId) : null;
+      if (delegatedUserId && !person) throw new FilesError("forbidden", 403);
+      actor = await currentLinkActor(account, person, credential);
     } else {
       const user = await deps.userById(payload.userId);
       if (!user) throw new FilesError("forbidden", 403);
-      actor = { kind: "user", user };
+      actor = personActor(user);
     }
-    actor = filesRequestActor(actor, requestId);
+    actor = filesRequestActor(actor.authority, requestId);
     const find = () => editableFile(actor, payload.baseId, payload.path);
     const current = await (payload.machine ? forLink(actor, payload.baseId, find) : find());
     editorConfig(current.state.config);
@@ -1351,7 +1354,7 @@ export function createFilesService(
     (error instanceof FilesError && [403, 404, 409].includes(error.status)) ||
     (error instanceof FilegateError && [403, 404].includes(error.status));
   async function markedEntries(
-    actor: RequestActor,
+    actor: FilesActor,
     rows: { base_id: string; path: string; name: string; directory: boolean; marked_at: Date; kind?: RecentKind }[],
     /** Stop once this many entries are authorized; a preview never checks the whole list. */
     limit = Number.POSITIVE_INFINITY,
@@ -1508,7 +1511,7 @@ export function createFilesService(
     return result;
   }
   /** Sessions are bound to the user that opened them; commit re-checks the target before Filegate publishes. */
-  async function uploadRow(actor: RequestActor, baseId: string, id: string) {
+  async function uploadRow(actor: FilesActor, baseId: string, id: string) {
     const state = await context(actor);
     let row = await uploads.get(id, state.self.user.id);
     if (!row || row.share_id) throw new FilesError("not_found", 404);
@@ -1592,7 +1595,7 @@ export function createFilesService(
     if (existing?.directory) throw new FilesError("not_file", 409);
     if (existing && current.inspection.candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, 2);
   }
-  async function requireAdmin(actor: RequestActor) {
+  async function requireAdmin(actor: FilesActor) {
     // The public inventory contract performs the canonical admin check.
     await deps.identities.inventory(actor, { kind: "groups", provider: "local" });
     return deps.identities.self(actor);
@@ -1646,7 +1649,7 @@ export function createFilesService(
    * reused, and only that exact folder's proof is (local Cloud children have no per-item Unix checks).
    */
   async function historyRequestContext(
-    actor: RequestActor,
+    actor: FilesActor,
     budget: ActivityReadBudget,
     page?: Awaited<ReturnType<typeof authorized>>,
   ): ReturnType<ActivityReaderDependencies["requestContext"]> {
@@ -1803,14 +1806,14 @@ export function createFilesService(
     creatorActor: async (id, kind) => {
       const account = kind === "service_account" ? await serviceAccounts.get({ id }) : null;
       if (account) {
-        const actor: RequestActor = { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["admin"] };
+        const actor = accountActor(account, null, { scopes: ["admin"] });
         await currentMachine(actor);
         return actor;
       }
       if (kind === "service_account") throw new FilesError("not_found", 404);
       const user = await deps.userById(id);
       if (!user) throw new FilesError("not_found", 404);
-      const actor: RequestActor = { kind: "user", user };
+      const actor = personActor(user);
       await deps.identities.self(actor);
       return actor;
     },
@@ -3049,6 +3052,7 @@ export function createFilesService(
       void rememberRecent(current, "opened");
       const wopiSrc = `${collabora.wopiOrigin || (await deps.publicOrigin())}/api/filesv2/wopi/files/${id}`;
       const expiresAt = Date.now() + EDITOR_TOKEN_TTL_MS;
+      const { account, person } = requestCaller(actor.authority);
       return {
         base: current.inspection.summary,
         entry: {
@@ -3057,22 +3061,12 @@ export function createFilesService(
         },
         action: withWopiSrc(action, wopiSrc),
         token: signEditorToken({
-          userId: actor.kind === "service_account" ? actor.serviceAccount.id : current.state.self.user.id,
+          userId: account.kind === "service_account" ? account.id : current.state.self.user.id,
           baseId: input.baseId,
           path: current.relative,
           expiresAt,
           canWrite,
-          ...(actor.kind === "service_account"
-            ? {
-                machine: {
-                  scopes: actor.scopes,
-                  credentialId: actor.credentialId ?? null,
-                  oauthClientId: actor.oauthClientId ?? null,
-                  credentialExpiresAt: signInEnd(actor),
-                  delegatedUserId: actingPerson(actor)?.id ?? null,
-                },
-              }
-            : {}),
+          ...(account.kind === "service_account" ? { machine: { ...linkCredential(actor), delegatedUserId: person?.id ?? null } } : {}),
           mandate: linkMandate(actor),
         }),
         tokenTtl: expiresAt,
@@ -3609,7 +3603,7 @@ export function createFilesService(
           if (!token) return actor;
           const { ticket, actor: caller } = await readTransferTicket(token);
           // The link does not store what limits the sign-in of a person, such as the scopes of OAuth. The call knows it.
-          return ticket.principal_kind === "user" && !caller.delegation ? actor : filesRequestActor(caller, call.requestId);
+          return ticket.principal_kind === "user" && !caller.delegation ? actor : filesRequestActor(caller.authority, call.requestId);
         };
         if (current.root.s3 && sessionId) {
           // S3 sessions belong to this process, so their segments need neither the browser's lease nor a Filegate client.

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "@k2b/cloud";
-import type { AccessSubject, RequestActor } from "@k2b/cloud/server";
+import type { AccessSubject } from "@k2b/cloud/server";
 import { logger, startRuntimeHeartbeat } from "@k2b/cloud/services";
 import { type DirectoryOptions, FilegateError, type TransferOptions, type WriteOptions } from "@k2b/filegate";
 import { deepEquals, type TransactionSQL } from "bun";
@@ -12,6 +12,7 @@ import { sameUploadExecution, sameUploadOptions, type Upload, uploadSessionId, u
 import type { readConfiguration } from "./configuration";
 import { FilesError } from "./errors";
 import type { FilesFilegate, FilesRoot } from "./filegate-facade";
+import type { FilesActor } from "./machine-access";
 import { storageServer } from "./s3-root";
 import { sameTrashNode } from "./trash-evidence";
 
@@ -19,7 +20,7 @@ export type Via = "web" | "app" | "api" | "cli" | "office" | "agent" | "link" | 
 export type FilesCall =
   | {
       kind: "user";
-      actor: RequestActor;
+      actor: FilesActor;
       accessSubject: AccessSubject;
       via: Via;
       requestId: string | null;

@@ -1,5 +1,6 @@
 import { sql, storage } from "@k2b/cloud";
-import type { RequestActor } from "@k2b/cloud/server";
+import type { User } from "@k2b/cloud/contracts";
+import { requestCaller } from "@k2b/cloud/server";
 import { purposeSecretCipher, serviceAccounts } from "@k2b/cloud/services";
 import { makeZip, predictLength } from "client-zip";
 import { z } from "zod";
@@ -8,14 +9,15 @@ import { type ArchiveDownload, BATCH_LIMIT } from "../contracts";
 import type { Binding } from "../data/bases";
 import { FilesError } from "./errors";
 import {
-  actingPerson,
   currentLinkActor,
   currentMandateActor,
+  type FilesActor,
   forKeyHolder,
   forVisitor,
   LinkMandate,
+  linkCredential,
   linkMandate,
-  signInEnd,
+  personActor,
   storageBaseId,
 } from "./machine-access";
 import { joinPath, userPath } from "./paths";
@@ -70,12 +72,12 @@ function nameKey(name: string) {
 /** Local homes and groups grant read access to the whole bound tree. Check all selected leaves together. */
 export async function s3ArchiveLease(
   origin: string,
-  actor: RequestActor,
+  actor: FilesActor,
   binding: Binding,
   paths: string[],
   shareId?: string,
 ): Promise<ArchiveDownload> {
-  const user = actingPerson(actor);
+  const { account, person: user } = requestCaller(actor.authority);
   if (!user || binding.root !== S3_ROOT || binding.lifecycle !== "active") throw new FilesError("forbidden", 403);
   if (!paths.length || paths.length > BATCH_LIMIT) throw new FilesError("invalid_selection");
   const keys = paths.map((path) => `${nameKey(path)}/`).sort();
@@ -93,16 +95,7 @@ export async function s3ArchiveLease(
   const claims: Claims = {
     until,
     userId: user.id,
-    delegated:
-      actor.kind === "service_account"
-        ? {
-            id: actor.serviceAccount.id,
-            scopes: actor.scopes,
-            credentialId: actor.credentialId,
-            credentialExpiresAt: signInEnd(actor),
-            oauthClientId: actor.oauthClientId,
-          }
-        : undefined,
+    delegated: account.kind === "service_account" ? { id: account.id, ...linkCredential(actor) } : undefined,
     mandate: linkMandate(actor),
     baseId: storageBaseId(binding),
     bindingId: binding.id,
@@ -229,8 +222,8 @@ function archivePipe(shareId: string | undefined, length: bigint) {
 
 export async function s3ArchiveTransfer(
   request: Request,
-  userById: (id: string) => Promise<Extract<RequestActor, { kind: "user" }>["user"] | null>,
-  authorize: (actor: RequestActor, claims: Claims) => Promise<void>,
+  userById: (id: string) => Promise<User | null>,
+  authorize: (actor: FilesActor, claims: Claims) => Promise<void>,
 ) {
   const claims = await openArchive(request);
   const send = () => sendArchive(request, claims, userById, authorize);
@@ -247,13 +240,13 @@ async function sendArchive(
   try {
     const user = await userById(claims.userId);
     if (!user) throw new FilesError("forbidden", 403);
-    let actor: RequestActor = { kind: "user", user };
+    let actor = personActor(user);
     if (claims.mandate) actor = await currentMandateActor(claims.mandate);
     else if (claims.delegated) {
       const { id, ...credential } = claims.delegated;
       const serviceAccount = await serviceAccounts.get({ id });
       if (!serviceAccount) throw new FilesError("forbidden", 403);
-      actor = await currentLinkActor({ kind: "service_account", serviceAccount, delegatedUser: user, ...credential });
+      actor = await currentLinkActor(serviceAccount, user, credential);
     }
     request.signal.throwIfAborted();
     await authorize(actor, claims);

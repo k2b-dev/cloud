@@ -20,6 +20,7 @@ import { assertPrivateDatabase } from "../../test/private-database";
 import { bindings } from "../data/bases";
 import { entryRef } from "../data/references";
 import { fileActions } from "../file-capabilities";
+import { capabilityCall } from "../files-call";
 import { migrate } from "../migrate";
 import { publicApi } from "../public";
 import { filesService as service } from ".";
@@ -80,9 +81,10 @@ suiteFor(
     if (!authority) throw new Error("The caller is not current");
     return authority;
   };
-  const contextOf = ({ actor, accessSubject }: ResolvedInvocationAuthority): CapabilityExecutionContext => ({
-    actor,
-    accessSubject,
+  const contextOf = (authority: ResolvedInvocationAuthority): CapabilityExecutionContext => ({
+    authority,
+    actor: authority.actor,
+    accessSubject: authority.accessSubject,
     user: null,
     locale: "en",
     origin: "http",
@@ -224,7 +226,7 @@ suiteFor(
   });
   /** One call begins each of the four. What comes back asks them how they go on now. */
   const begin = async ({ claims, baseId }: Caller): Promise<() => Promise<Begun>> => {
-    const by = testCall((await relay(claims)).actor);
+    const by = capabilityCall(contextOf(await relay(claims)));
     const report = await service.upload(by, newUpload(baseId, "report.odt", 6));
     expect((await send(report.url!, { method: "PUT", body: "abcdef" }, "?segment=0")).status).toBe(200);
     await service.commitUpload(by, { baseId, id: report.id });
@@ -429,7 +431,7 @@ suiteFor(
     );
     const mandate = await workOf({ type: "service_account", id: account.id }, user.id);
     const begun = async (claims: Claims) => {
-      const { actor } = await relay(claims);
+      const { actor } = capabilityCall(contextOf(await relay(claims)));
       const lease = await s3ArchiveLease("https://cloud.example.test", actor, binding, ["Empty"]);
       return () =>
         statusOf(async () => {

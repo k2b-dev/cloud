@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { type ProcessSync, redis, sql, startProcessSync } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { type AccessSubject, type AuthContext, auth, type RequestActor, type RequestAuthority, requireInvocation } from "@k2b/cloud/server";
+import { type AuthContext, auth, type RequestActor, type RequestAuthority, requireInvocation } from "@k2b/cloud/server";
 import { requireAppAccess } from "@k2b/cloud/server/middleware/app-access";
 import { accounts, coreSettings, mandates, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { invocationAuthorityFromMandate, resolveInvocationAuthority } from "@k2b/cloud/services/identity";
@@ -98,14 +98,15 @@ suite("Files machine storage through actual API tokens", () => {
   }
   const capture = new Hono<AuthContext>()
     .use(auth.requireRole("authenticated"))
-    .get("/", (c) => c.json({ actor: c.get("actor"), subject: c.get("accessSubject"), authority: auth.getAuthority(c) }));
+    .get("/", (c) => c.json({ actor: c.get("actor"), authority: auth.getAuthority(c) }));
   async function capabilityContext(key: string): Promise<CapabilityExecutionContext> {
-    const identity = await data<{ actor: RequestActor; subject: AccessSubject }>(
+    const { authority } = await data<{ authority: RequestAuthority }>(
       await capture.request("/", { headers: { authorization: `Bearer ${key}` } }),
     );
     return {
-      actor: identity.actor,
-      accessSubject: identity.subject,
+      authority,
+      actor: authority.actor,
+      accessSubject: authority.accessSubject,
       user: null,
       locale: "en",
       origin: "http",
@@ -658,9 +659,7 @@ suite("Files machine storage through actual API tokens", () => {
     ] as const) {
       const created = await serviceAccounts.createResourceBound({ name: "Contacts key", appId: "contacts", resourceType, resourceId });
       if (!created.ok) throw new Error(created.error.message);
-      const serviceAccount = created.data;
-      const stored = { kind: "service_account" as const, serviceAccount, delegatedUser: null, scopes: [] };
-      await expect(currentLinkActor(stored)).rejects.toMatchObject({ status: 403 });
+      await expect(currentLinkActor(created.data, null, { scopes: [] })).rejects.toMatchObject({ status: 403 });
     }
   });
   test("links and editor sessions of an agent's key without scopes work, and an empty list still allows nothing", async () => {
@@ -752,9 +751,10 @@ suite("Files machine storage through actual API tokens", () => {
           authority,
         }),
       );
-    const contextOf = (actor: RequestActor, accessSubject: AccessSubject): CapabilityExecutionContext => ({
-      actor,
-      accessSubject,
+    const contextOf = (authority: RequestAuthority): CapabilityExecutionContext => ({
+      authority,
+      actor: authority.actor,
+      accessSubject: authority.accessSubject,
       user: null,
       locale: "en",
       origin: "http",
@@ -774,7 +774,7 @@ suite("Files machine storage through actual API tokens", () => {
         exp: Math.floor(Date.now() / 1000) + 30,
       });
       if (!authority) throw new Error("The mandate is not current");
-      return contextOf(authority.actor, authority.accessSubject);
+      return contextOf(authority);
     };
     const link = async (context: CapabilityExecutionContext) => {
       const result = await fileQueries["content.download"].run({ id }, context);
