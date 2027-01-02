@@ -28,6 +28,7 @@ import {
 } from "./editor-actions";
 import { InsertMenu, TextStyleMenu } from "./editor-controls";
 import { CONNECT_SETTLE_MS } from "./sync-state";
+import { headingNames, listNames, textStyleNames } from "./text-style-names";
 
 type Props = {
   connected: boolean;
@@ -165,19 +166,16 @@ export default function EditorToolbar(props: Props) {
       },
       { shortcut, isActive: () => props.format.list === kind, isEnabled: () => !inCell() },
     );
-  const headingNames = () => [t().normalText, t().heading1, t().heading2, t().heading3, t().heading4, t().heading5, t().heading6];
-  const listNames = () => ({ bullet: t().bulletList, ordered: t().numberedList, task: t().checklist });
   const listKind = () => LIST_KINDS.find((kind) => kind === props.format.list);
   /** What the caret's line is, in the words its tool has. */
   const style = () => {
     const { heading, quote, codeBlock } = props.format;
     const list = listKind();
     if (codeBlock) return t().codeBlock;
-    if (heading) return headingNames()[heading]!;
-    if (list) return listNames()[list];
+    if (heading) return headingNames(t())[heading]!;
+    if (list) return listNames(t())[list];
     return quote ? t().quote : t().normalText;
   };
-  const styleLabels = () => [...headingNames(), ...Object.values(listNames()), t().quote, t().codeBlock];
   const [showDisconnected, setShowDisconnected] = createSignal(false);
   let disconnectedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -245,34 +243,36 @@ export default function EditorToolbar(props: Props) {
     kind: "custom",
     id: "text-style",
     render: () => (
-      <TextStyleMenu
-        title={t().textStyle}
-        headingsDisabled={inCell() || props.format.codeBlock}
-        actions={textActions()}
-        current={style()}
-        labels={styleLabels()}
-        choice={style() === headingNames()[props.format.heading] ? String(props.format.heading) : ""}
-        onChoose={(value) => {
-          if (inCell()) return;
-          const level = headingLevels.find((one) => String(one) === value) ?? 0;
-          const { heading, quote } = props.format;
-          const list = listKind();
-          void props.editor.run(
-            action(`heading${level}`, "", "", (view) => {
-              // normal text takes away what the line is, as the tool that set it does
-              if (level || heading) return setHeadingLevel(view, level);
-              if (list) setListKind(list)(view);
-              else if (quote) toggleQuote(view);
-            }),
-          );
-        }}
-        options={headingLevels.map((level) => ({
-          value: String(level),
-          label: headingNames()[level]!,
-          // macOS takes ⇧⌘3 for screenshots, so Mac users pick Heading 3 here.
-          keys: level && !(level === 3 && isApple()) ? keys(`Mod-Shift-${level}`) : undefined,
-        }))}
-      />
+      <span class="nb-style">
+        <TextStyleMenu
+          title={t().textStyle}
+          headingsDisabled={inCell() || props.format.codeBlock}
+          actions={textActions()}
+          current={style()}
+          labels={textStyleNames(t())}
+          choice={style() === headingNames(t())[props.format.heading] ? String(props.format.heading) : ""}
+          onChoose={(value) => {
+            if (inCell()) return;
+            const level = headingLevels.find((one) => String(one) === value) ?? 0;
+            const { heading, quote } = props.format;
+            const list = listKind();
+            void props.editor.run(
+              action(`heading${level}`, "", "", (view) => {
+                // normal text takes away what the line is, as the tool that set it does
+                if (level || heading) return setHeadingLevel(view, level);
+                if (list) setListKind(list)(view);
+                else if (quote) toggleQuote(view);
+              }),
+            );
+          }}
+          options={headingLevels.map((level) => ({
+            value: String(level),
+            label: headingNames(t())[level]!,
+            // macOS takes ⇧⌘3 for screenshots, so Mac users pick Heading 3 here.
+            keys: level && !(level === 3 && isApple()) ? keys(`Mod-Shift-${level}`) : undefined,
+          }))}
+        />
+      </span>
     ),
   };
   // Opened from "+" and the slash command; it has no button of its own in the bar.

@@ -201,18 +201,23 @@
   padding: 0 9px 0 13px;
   font-weight: 500;
 }
-/* The text style stands on its own width, whatever it says now, so the caret moves none of the tools: room for its
-   longest word ("Nummerierte Liste"), and in a narrow note for "Normaler Text" and the headings. */
-.nb-note :is(.nb-room-style, .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve])) {
-  box-sizing: border-box;
+/* The text style is as wide as the longest word it can say, so the caret moves none of the tools; a narrow note bounds it
+   (below), and only a longer word than "Normaler Text" is cut there. */
+.nb-note .nb-style {
+  display: grid;
   flex: none;
-  width: 168px;
+  grid-template-columns: minmax(0, 1fr);
 }
-.nb-note .nb-pill-group .k2-btn-label[data-reserve] {
-  flex: 1;
+.nb-note .nb-room-words {
+  display: inline-grid;
+}
+.nb-note .nb-room-words > span {
+  grid-area: 1 / 1;
+}
+.nb-note .nb-room-words > span:not(:first-child) {
+  visibility: hidden;
 }
 .nb-note .nb-room-style i {
-  margin-left: auto;
   font-size: 16px;
   color: var(--k2-muted);
 }
@@ -272,9 +277,8 @@
   .nb-note .nb-pill-group button:has(.ti-code) {
     display: none;
   }
-  .nb-note :is(.nb-room-style, .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve])) {
-    width: 138px;
-    padding-inline: 8px;
+  .nb-note .nb-style {
+    max-width: 142px;
   }
 }
 @container notebook-surface (max-width: 420px) {
@@ -283,18 +287,16 @@
   }
 }
 @container notebook-surface (max-width: 385px) {
-  .nb-note .nb-with-dictation .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve]) {
-    width: 110px;
+  .nb-note .nb-with-dictation .nb-style {
+    max-width: 110px;
   }
-}
-@container notebook-surface (max-width: 365px) {
   .nb-note .nb-pill-group button:has(.ti-list-check) {
     display: none;
   }
 }
-@container notebook-surface (max-width: 345px) {
-  .nb-note :is(.nb-room-style, .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve])) {
-    width: 110px;
+@container notebook-surface (max-width: 355px) {
+  .nb-note .nb-style {
+    max-width: 110px;
   }
 }
 

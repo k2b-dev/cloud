@@ -8,6 +8,7 @@ import { buildNoteUrl } from "../../params";
 import { notebookWorkspaceMessages } from "../messages";
 import { bookMessages } from "./book/messages";
 import { SYNC_STATE_REQUEST_EVENT } from "./detail/events";
+import { headingNames, textStyleNames } from "./editor/text-style-names";
 import { type NotePeople, PeopleButton } from "./NotePeople";
 import NoteViewMenu from "./NoteViewMenu";
 import type { NoteActions } from "./note-actions";
@@ -132,10 +133,7 @@ export default function NotePillRow(props: NotePageProps & { text: string | null
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   /** The style of the note's first line, where the editor's caret stands at first, so the word stays too. */
-  const firstStyle = () =>
-    [t().normalText, t().heading1, t().heading2, t().heading3, t().heading4, t().heading5, t().heading6][
-      /^(#{1,6})(?:\s|$)/.exec(props.text ?? "")?.[1]?.length ?? 0
-    ];
+  const firstStyle = () => headingNames(t())[/^(#{1,6})(?:\s|$)/.exec(props.text ?? "")?.[1]?.length ?? 0]!;
   return (
     <div class="notebooks-editor-toolbar nb-pillrow">
       <div
@@ -148,7 +146,11 @@ export default function NotePillRow(props: NotePageProps & { text: string | null
               shows its whole self at once, as the mockup does; the editor's live tools take their place once it loads. */}
           <span class="nb-pill-tools-room" aria-hidden="true">
             <span class="nb-room-style">
-              {firstStyle()}
+              {/* the other words hold the width, as in the live button */}
+              <span class="nb-room-words">
+                <span>{firstStyle()}</span>
+                <For each={textStyleNames(t())}>{(name) => <span>{name}</span>}</For>
+              </span>
               <i class="ti ti-chevron-down" />
             </span>
             <For each={ROOM_TOOLS}>

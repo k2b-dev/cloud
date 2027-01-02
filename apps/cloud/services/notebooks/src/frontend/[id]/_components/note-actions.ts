@@ -146,6 +146,7 @@ export const createNoteActions = (options: {
       {
         label: options.favorite() ? t().removeFavorite : t().addFavorite,
         icon: options.favorite() ? "star-off" : "star",
+        danger: false, // the note stays, and the same entry brings the favorite back
         onClick: options.toggleFavorite,
       },
       { label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(notebookId, noteId) },

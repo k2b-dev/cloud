@@ -18,6 +18,12 @@ export const printEntry = (label: string): MenuItem => ({
   onClick: () => void setTimeout(() => window.print()),
 });
 
+/** The "⋯" at the end of the note's bar and of Book's. */
+export function MoreMenu(props: { items: MenuEntry[] }) {
+  const locale = useLocale();
+  return <Menu label={notebookWorkspaceMessages.resolve([locale()]).t.moreActions} items={props.items} />;
+}
+
 /**
  * The "⋯" of the note's bar: what the person can do with the note (`note-actions.ts`), how the editor shows its text
  * (Bearbeiten only), what only a phone needs here, and deleting it last. The menu stands from the server's first frame,
@@ -111,5 +117,5 @@ export default function NoteViewMenu(props: {
       ...props.actions.removal(),
     ];
   };
-  return <Menu label={t().moreActions} items={items()} />;
+  return <MoreMenu items={items()} />;
 }

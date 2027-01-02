@@ -1,6 +1,6 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Menu, type MenuEntry } from "@k2b/ui/v2";
+import type { MenuEntry } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import { buildVersionsUrl } from "../../../params";
@@ -10,7 +10,7 @@ import { TOC_SCROLL_EVENT } from "../detail/events";
 import { ContentsButton } from "../head/ContentsButton";
 import { headHeadings } from "../head/note-head";
 import { steadyHeadings } from "../head/steady-headings";
-import { printEntry } from "../NoteViewMenu";
+import { MoreMenu, printEntry } from "../NoteViewMenu";
 import { useCopyNoteLink } from "../note-link";
 import { BookHead } from "./BookHead";
 import { commentsHref } from "./book-comments";
@@ -100,7 +100,7 @@ export default function BookBar(props: BookBarProps) {
           </Show>
           {/* the note's open comments: their sign and number, named in words; the note opens at the first of them */}
           <Show when={openComments() > 0}>
-            <a class="nb-comments" href={commentsHref(shown().href)} aria-label={entry()} title={entry()}>
+            <a class="nb-comments" href={commentsHref(shown().href)} aria-label={entry()} data-k2-tip="">
               <i class="ti ti-message-circle" aria-hidden="true" />
               <span>{String(openComments())}</span>
             </a>
@@ -113,7 +113,7 @@ export default function BookBar(props: BookBarProps) {
               />
             </span>
           </Show>
-          <Menu label={t().moreActions} items={actions()} />
+          <MoreMenu items={actions()} />
         </div>
       </div>
     </>

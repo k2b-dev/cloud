@@ -1,21 +1,19 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
-import { type DateContext, dates } from "@k2b/stdlib";
+import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Button, Canvas, Popover } from "@k2b/ui/v2";
-import { type Accessor, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../messages";
 import {
-  JUMP_TO_PARTICIPANT_EVENT,
   NOTE_SOFT_NAVIGATED_EVENT,
   PRESENCE_EVENT,
   PRESENCE_LOCATIONS_EVENT,
-  PRESENCE_RETRY_EVENT,
   PRESENCE_STATUS_EVENT,
   type PresenceLocationsEventDetail,
   type PresenceStatusEventDetail,
 } from "./detail/events";
 import { PageFaces } from "./NotePageFaces";
+import { PeoplePanel } from "./NotePeoplePanel";
 
 type Seen = { people: NotebookPresenceParticipant[]; at: string | null };
 const NOBODY: Seen = { people: [], at: null };
@@ -99,22 +97,9 @@ export function PeopleButton(props: {
       .join(", ");
     return others().length ? t().hereNowLabel({ names, more: Math.max(0, others().length - 3) }) : t().hereNow;
   };
-  const doing = (person: ReturnType<typeof others>[number]) =>
-    [
-      props.knowsPlaces && !down() ? (person.place?.writing ? t().presenceWriting : t().presenceReading) : "",
-      person.place?.headingText ?? "",
-      person.peerCount > 1 ? t().tabs({ count: person.peerCount }) : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  const jump = (userId: string) => {
-    setOpen(false);
-    // The panel gives the focus back to its button first; the place comes after it.
-    requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(JUMP_TO_PARTICIPANT_EVENT, { detail: { userId } })));
-  };
   return (
     <Show when={others().length > 0 || down() || open()}>
-      <button ref={setButton} type="button" class="nb-people" aria-label={label()} title={label()}>
+      <button ref={setButton} type="button" class="nb-people" aria-label={label()} data-k2-tip="">
         <Show
           when={others().length > 0 && !down()}
           fallback={<i class={`ti ${down() ? "ti-users-minus" : "ti-users"}`} aria-hidden="true" />}
@@ -125,65 +110,7 @@ export function PeopleButton(props: {
         </Show>
       </button>
       <Show when={button()}>
-        {(trigger) => (
-          <Popover
-            trigger={trigger()}
-            label={t().hereNow}
-            open={open()}
-            onOpenChange={setOpen}
-            content={
-              <Canvas label={t().hereNow}>
-                <div class="nb-panel nb-panel-people">
-                  <Show when={down()}>
-                    <p>{t().hereUnknownWhy}</p>
-                    <Button
-                      icon="refresh"
-                      busy={props.people.retrying()}
-                      onClick={() => window.dispatchEvent(new CustomEvent(PRESENCE_RETRY_EVENT))}
-                    >
-                      {t().reconnect}
-                    </Button>
-                    <Show when={others().length > 0 && props.people.seenAt()}>
-                      {(at) => <h3>{t().hereLastSeen({ time: dates.formatTime(at(), props.dateConfig) })}</h3>}
-                    </Show>
-                  </Show>
-                  <Show when={!down() && others().length === 0}>
-                    <p>{t().presenceAlone}</p>
-                  </Show>
-                  <ul>
-                    <For each={others()}>
-                      {(person, index) => {
-                        const row = () => (
-                          <>
-                            <Avatar {...faces()[index()]!} decorative />
-                            <span class="nb-who">
-                              <span class="nb-nm">{person.displayName}</span>
-                              <Show when={doing(person)}>{(words) => <small>{words()}</small>}</Show>
-                            </span>
-                          </>
-                        );
-                        return (
-                          <li>
-                            <Show when={person.place?.writing && !down()} fallback={<span class="nb-person">{row()}</span>}>
-                              <button
-                                type="button"
-                                class="nb-person"
-                                title={t().jumpTo({ name: person.displayName })}
-                                onClick={() => jump(person.userId)}
-                              >
-                                {row()}
-                              </button>
-                            </Show>
-                          </li>
-                        );
-                      }}
-                    </For>
-                  </ul>
-                </div>
-              </Canvas>
-            }
-          />
-        )}
+        {(trigger) => <PeoplePanel {...props} trigger={trigger()} open={open()} onOpenChange={setOpen} faces={faces()} />}
       </Show>
     </Show>
   );

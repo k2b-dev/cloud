@@ -115,14 +115,16 @@ for (const width of [1440, 390])
           ...document.querySelectorAll<HTMLElement>(".nb-pill, .nb-edit, .nb-book-link, .nb-head, .nb-props, .nb-tag, .nb-contents"),
         ];
         // the word of the text style, which the server draws as text beside its sign
-        const words = [".nb-room-style", ".nb-pill .k2-btn-label[data-reserve] > span:not([aria-hidden], .k2-hidden-text)"].flatMap(
-          (selector) =>
-            [...document.querySelectorAll(selector)].map((element) => {
-              const range = document.createRange();
-              range.selectNode([...element.childNodes].find((node) => node instanceof Text)!);
-              const { left, top, width, height } = range.getBoundingClientRect();
-              return { name: "text style", box: [left, top, width, height].map((value) => Math.round(value)) };
-            }),
+        const words = [
+          ".nb-room-words > :first-child",
+          ".nb-pill .k2-btn-label[data-reserve] > span:not([aria-hidden], .k2-hidden-text)",
+        ].flatMap((selector) =>
+          [...document.querySelectorAll(selector)].map((element) => {
+            const range = document.createRange();
+            range.selectNode([...element.childNodes].find((node) => node instanceof Text)!);
+            const { left, top, width, height } = range.getBoundingClientRect();
+            return { name: "text style", box: [left, top, width, height].map((value) => Math.round(value)) };
+          }),
         );
         const shown = [...parts, ...marks]
           .filter((element) => element.checkVisibility({ visibilityProperty: true }) && element.getBoundingClientRect().width > 0)

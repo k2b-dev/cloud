@@ -614,7 +614,7 @@
 .nb-panel-people > p {
   padding: 2px 8px 10px;
 }
-.nb-panel-people > .k2-btn {
+.nb-panel-people > .nb-retry {
   margin: 0 8px 10px;
 }
 .nb-panel-people .nb-person {
