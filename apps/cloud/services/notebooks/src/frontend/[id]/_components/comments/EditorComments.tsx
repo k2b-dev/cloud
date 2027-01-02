@@ -20,6 +20,7 @@ import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { insertLink, toggleInlineMark } from "../editor/editor-actions";
 import { CommentMargin } from "./CommentMargin";
 import { useCommentsToast } from "./comment-controls";
+import { focusComment } from "./comment-focus";
 import { createCommentsStore } from "./comments-store";
 import { CONTEXT_LENGTH, createCommentsUi, isOpen } from "./comments-ui";
 import { commentMessages } from "./messages";
@@ -71,6 +72,14 @@ export const createEditorComments = (options: {
     for (const timer of flashTimers) clearTimeout(timer);
   });
 
+  /** Gives the focus to the text at the cursor. A text for reading has none: there its comment's passage takes the focus. */
+  const focusText = (view: EditorView, id?: string) => {
+    view.focus();
+    if (view.root.activeElement === view.contentDOM) return;
+    const passage = id === undefined ? null : annotations.passage(view, id);
+    (passage ?? view.dom.closest<HTMLElement>("[role=textbox]"))?.focus({ preventScroll: true });
+  };
+
   const ui = createCommentsUi({
     store,
     toast: useCommentsToast(),
@@ -82,7 +91,7 @@ export const createEditorComments = (options: {
       const view = options.view();
       if (!view) return;
       view.dispatch({ selection: EditorSelection.cursor(Math.min(pos, view.state.doc.length)) });
-      view.focus();
+      focusText(view);
     },
     linkTo: (id) => {
       const url = new URL(window.location.href);
@@ -104,6 +113,7 @@ export const createEditorComments = (options: {
   });
 
   const annotations = createAnnotations({
+    readOnly: options.readOnly,
     initial: () => untrack(placed),
     onHover: (id) => ui.setHover(id),
     onActivate: (ids) => ui.activateFrom(ids),
@@ -124,7 +134,7 @@ export const createEditorComments = (options: {
     return ui.visible().map((item): AnnotationMark => {
       const from = map(item.from, 1);
       const to = item.orphan ? from : Math.max(from, map(item.to, -1));
-      const name = item.author.kind === "user" && item.author.id === options.me.id ? t().you : item.author.name;
+      const name = ui.nameOf(item);
       return {
         id: item.id,
         from,
@@ -259,8 +269,8 @@ export const createEditorComments = (options: {
         const mark = pos === undefined ? undefined : annotations.marks(view!.state).find((entry) => entry.from <= pos && pos <= entry.to);
         if (!mark) return false;
         event.preventDefault();
-        ui.setActive(mark.id);
-        requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-annotation-card="${mark.id}"]`)?.focus());
+        ui.open(mark.id);
+        requestAnimationFrame(() => focusComment(mark.id));
         return true;
       },
     }),
@@ -328,27 +338,31 @@ export const createEditorComments = (options: {
     </SelectionToolbar>
   );
 
-  const margin = (
-    host: Accessor<HTMLElement | undefined>,
-    surface: Accessor<HTMLElement | undefined>,
-    onExtent: (bottom: number) => void,
-  ) => (
+  const showPassage = (id: string) => {
+    const view = options.view();
+    const mark = view && annotations.marks(view.state).find((entry) => entry.id === id);
+    if (view && mark) view.dispatch({ effects: EditorView.scrollIntoView(mark.from, { y: "center" }) });
+  };
+
+  const margin = (host: Accessor<HTMLElement | undefined>, onExtent: (bottom: number) => void) => (
     <CommentMargin
       listButton={options.readOnly}
       ui={ui}
       view={options.view}
       host={host}
-      surface={surface}
       marks={marks}
       tick={tick}
       onExtent={onExtent}
       onReturn={(id) => {
         const view = options.view();
+        // A resolved comment leaves the text when it closes, so its place is read first.
         const mark = view && annotations.marks(view.state).find((entry) => entry.id === id);
-        if (!view || !mark) return;
-        view.dispatch({ selection: EditorSelection.cursor(mark.from), scrollIntoView: true });
-        view.focus();
+        ui.close();
+        if (!view) return;
+        if (mark) view.dispatch({ selection: EditorSelection.cursor(mark.from), scrollIntoView: true });
+        focusText(view, id);
       }}
+      onShow={showPassage}
     />
   );
 
@@ -368,12 +382,8 @@ export const createEditorComments = (options: {
           if (requested === "first" && !item) return true;
           if (!item) return false;
           if (!isOpen(item)) ui.setShowResolved(true);
-          ui.setActive(item.id);
-          requestAnimationFrame(() => {
-            const view = options.view();
-            const mark = view && annotations.marks(view.state).find((entry) => entry.id === item.id);
-            if (view && mark) view.dispatch({ effects: EditorView.scrollIntoView(mark.from, { y: "center" }) });
-          });
+          ui.open(item.id);
+          requestAnimationFrame(() => showPassage(item.id));
           return true;
         },
       ),

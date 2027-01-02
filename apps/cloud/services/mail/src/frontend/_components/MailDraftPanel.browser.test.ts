@@ -442,6 +442,9 @@ for (const width of [1440, 390, 320])
         );
         await frame.getByRole("textbox", { name: "Subject", exact: true }).fill("Reviewed offer");
         await saved;
+        // The browser drops its copy of the input after the answer, and the composer says "saved" only after that.
+        // A reload before it would restore the copy, and the notice about it would lie over Send.
+        await frame.locator('.mail-compose-window-status[data-mail-save-status="saved"]').waitFor({ state: "attached" });
         await page.reload();
         await composerReady(page);
         await frame.getByRole("button", { name: "Send", exact: true }).waitFor();

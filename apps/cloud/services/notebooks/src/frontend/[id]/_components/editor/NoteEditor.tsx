@@ -2046,11 +2046,7 @@ function EditorInstance(
           <Show when={props.template && richMode() && !props.readOnly}>
             <PlaceholderPanel view={editorView} author={props.displayName} />
           </Show>
-          {comments.margin(
-            () => commentsHost,
-            () => commentsHost?.closest<HTMLElement>(".notebook-document-surface") ?? undefined,
-            setCommentsExtent,
-          )}
+          {comments.margin(() => commentsHost, setCommentsExtent)}
         </div>
       </ScrollArea>
       {comments.toolbar(() => scrollPort)}

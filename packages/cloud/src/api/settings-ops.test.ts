@@ -141,6 +141,7 @@ test("migration repair rejects settings with custom write paths and carries repl
     key,
     value: "repaired",
     replaceUnreadable: true,
+    locale: "en",
     audit: { action: "settings.update", outcome: "allowed", actor: { userId: user.id }, target: { type: "setting", id: key } },
   });
 });

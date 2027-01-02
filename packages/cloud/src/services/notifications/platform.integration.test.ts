@@ -23,6 +23,47 @@ declare module "../../contracts/notification-types" {
 const suite = databaseSuite();
 
 suite("typed notification delivery integration", () => {
+  testFor("database", "nats")("an email keeps the language of its subject for the words around its text", async () => {
+    const suffix = crypto.randomUUID();
+    const app = defineApp({
+      id: "notification-locale-test",
+      name: "Locale Test",
+      icon: "ti ti-bell",
+      description: "Email language fixture.",
+      baseUrl: "http://notification-locale-test:3000",
+      routes: ["/notification-locale-test"],
+      notifications: {
+        update: notification({
+          recipient: "email",
+          label: "Update",
+          description: "An email in the language of its reader.",
+          delivery: { required: ["email"] },
+          data: z.object({}),
+          render: (_data, { locale }) => ({ title: locale === "de" ? "Betreff" : "Subject" }),
+        }),
+      },
+    });
+    try {
+      for (const [locale, subject, language] of [
+        ["de", "Betreff", "de"],
+        [undefined, "Subject", "en"],
+      ] as const) {
+        const sent = await notifications.send(app.notifications.update, {
+          recipient: { email: `locale-${suffix}@example.test` },
+          data: {},
+          locale,
+          idempotencyKey: `${suffix}:${language}`,
+        });
+        const [delivery] = await sql<{ payload_encrypted: string }[]>`
+          SELECT payload_encrypted FROM notifications.deliveries WHERE event_id = ${sent.id}::uuid AND channel = 'email'
+        `;
+        expect(await decryptSecret(delivery!.payload_encrypted)).toMatchObject({ subject, locale: language });
+      }
+    } finally {
+      await sql`DELETE FROM notifications.events WHERE definition_id = 'notification-locale-test.update'`;
+      await sql`DELETE FROM notifications.definitions WHERE app_id = 'notification-locale-test'`;
+    }
+  });
   testFor("database", "nats")("keeps previews only in encrypted browser deliveries, never events or history", async () => {
     const suffix = crypto.randomUUID();
     const [user] = await sql<{ id: string }[]>`

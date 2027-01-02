@@ -224,7 +224,6 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                     class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col"
                     data-comments=""
                     data-template={view().template ? "" : undefined}
-                    data-comment-cards={view().editor.initialAnnotations?.items.some((item) => item.state === "open") ? "" : undefined}
                   >
                     <Show when={view().template}>
                       {(template) => (

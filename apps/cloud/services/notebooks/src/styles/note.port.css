@@ -676,13 +676,3 @@
   background: var(--k2-surface);
   box-shadow: var(--k2-float);
 }
-/* The free margin alongside the document, before the first comment is written. */
-.nb-bare-margin {
-  position: sticky;
-  top: 4rem;
-  padding: 1rem 0.75rem;
-}
-.nb-bare-margin .notebook-comments__head {
-  position: static;
-  padding: 0;
-}
