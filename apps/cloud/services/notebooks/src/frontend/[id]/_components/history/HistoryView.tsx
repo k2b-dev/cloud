@@ -1,8 +1,7 @@
 import { linkClick } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { toast, useLocale } from "@k2b/ui";
-import { Button, Failed, Loading } from "@k2b/ui/v2";
+import { useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
@@ -16,9 +15,9 @@ import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace
 import { adoptDrawing, type Drawing } from "./drawing";
 import { createDrawnVersions } from "./drawn-versions";
 import { createFigures } from "./figures";
+import { HistoryActions, HistoryFailed, HistoryLoading, HistorySteps } from "./HistoryControls";
 import { daysOf, drawnId, keepRows, nearestRow, rowsOf } from "./history-rows";
 import { findLine, type ReadingLine } from "./reading-line";
-import { noteFromVersion, restoreVersion } from "./restore";
 import { createTurning } from "./turning";
 
 /** What opens in place of the note on the same page. */
@@ -66,7 +65,6 @@ export default function HistoryView(props: HistoryViewProps) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const { notebookId, noteId, initial, opened } = untrack(() => ({ ...props }));
-  const place = { notebookId, noteId };
   const timeZone = () => props.dateConfig.timeZone ?? "UTC";
 
   // ── The rows ──
@@ -403,33 +401,6 @@ export default function HistoryView(props: HistoryViewProps) {
 
   // ── Restore, and as a new note ──
 
-  const [busy, setBusy] = createSignal<"restore" | "copy" | null>(null);
-  const run = async (kind: "restore" | "copy", work: (versionId: string) => Promise<void>, title: string, failed: string) => {
-    const versionId = selected()?.versionId;
-    if (!versionId || busy()) return;
-    setBusy(kind);
-    try {
-      await work(versionId);
-    } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : failed, { title });
-    } finally {
-      setBusy(null);
-    }
-  };
-  const restore = () =>
-    run(
-      "restore",
-      async (id) => props.onRestored((await restoreVersion(place, id, t().restoreFailedHint)).previousVersionId),
-      t().restoreFailed,
-      t().restoreFailedHint,
-    );
-  const copy = () =>
-    run(
-      "copy",
-      async (id) => props.onCopied((await noteFromVersion(place, id, t().copyVersionFailedHint)).id),
-      t().copyVersionFailed,
-      t().copyVersionFailedHint,
-    );
   const notYet = () => (!selected() || !isShown() ? t().versionNotHere : undefined);
   const noCopy = () => notYet() ?? (selected()!.versionId ? undefined : t().stateNotSaved);
   const noRestore = () =>
@@ -471,27 +442,17 @@ export default function HistoryView(props: HistoryViewProps) {
       <aside class="nb-history-side" aria-label={t().versions}>
         <header>
           <h2>{t().history}</h2>
-          <Button
-            variant="ghost"
-            icon="chevron-up"
-            label={t().newerVersion}
-            disabled={!newer()}
-            reason={newer() ? undefined : t().newestReached}
-            onClick={() => turnTo(newer())}
+          <HistorySteps
+            newer={!!newer()}
+            older={!!older()}
+            onNewer={() => turnTo(newer())}
+            onOlder={() => turnTo(older())}
+            onClose={() => props.onClose()}
           />
-          <Button
-            variant="ghost"
-            icon="chevron-down"
-            label={t().olderVersion}
-            disabled={!older()}
-            reason={older() ? undefined : t().oldestReached}
-            onClick={() => turnTo(older())}
-          />
-          <Button variant="ghost" icon="x" label={t().closeHistory} onClick={() => props.onClose()} />
         </header>
         <div ref={rowList} class="nb-history-list" aria-busy={loading() || rows().length === 0}>
           <Show when={rows().length === 0 && !problem()}>
-            <Loading rows={6} lines={2} />
+            <HistoryLoading rows={6} />
           </Show>
           <For each={days().map(({ day }) => day)}>
             {(day) => {
@@ -530,10 +491,10 @@ export default function HistoryView(props: HistoryViewProps) {
             }}
           </For>
           <Show when={list.loadingMore()}>
-            <Loading rows={2} lines={2} />
+            <HistoryLoading rows={2} />
           </Show>
           <Show when={list.error() && failedPart() === "more" && !list.loadingMore()}>
-            <Failed quiet text={t().moreVersionsFailed} onRetry={() => void list.loadMore()} />
+            <HistoryFailed text={t().moreVersionsFailed} onRetry={() => void list.loadMore()} />
           </Show>
           <div ref={endMark} />
         </div>
@@ -542,7 +503,7 @@ export default function HistoryView(props: HistoryViewProps) {
             when={problem()}
             fallback={<Show when={gone() && selected()}>{(row) => <p>{t().versionGone({ when: when(row().at) })}</p>}</Show>}
           >
-            {(failed) => <Failed quiet text={failed().text} onRetry={() => failed().retry()} />}
+            {(failed) => <HistoryFailed text={failed().text} onRetry={() => failed().retry()} />}
           </Show>
           <Show when={loading()}>
             <span class="sr-only">{t().versionLoading}</span>
@@ -550,18 +511,15 @@ export default function HistoryView(props: HistoryViewProps) {
         </div>
         <Show when={newest()?.write}>
           <footer>
-            <Button onClick={() => void copy()} busy={busy() === "copy"} disabled={!!noCopy() || busy() !== null} reason={noCopy()}>
-              {t().restoreAsCopy}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => void restore()}
-              busy={busy() === "restore"}
-              disabled={!!noRestore() || busy() !== null}
-              reason={noRestore()}
-            >
-              {t().restore}
-            </Button>
+            <HistoryActions
+              notebookId={notebookId}
+              noteId={noteId}
+              versionId={selected()?.versionId ?? null}
+              noRestore={noRestore()}
+              noCopy={noCopy()}
+              onRestored={props.onRestored}
+              onCopied={props.onCopied}
+            />
           </footer>
         </Show>
       </aside>

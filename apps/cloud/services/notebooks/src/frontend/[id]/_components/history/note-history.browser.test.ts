@@ -172,15 +172,15 @@ for (const width of [1440, 390])
       expect(back.words).toBe(line.words);
       expect(Math.abs(back.top - line.top)).toBeLessThanOrEqual(1);
       // the caret stands where it stood, and undo goes back through what was typed before
-      if (width < 600) {
-        await tab.locator(".cm-line", { hasText: "crew of pier 9 " }).click();
-        await tab.keyboard.press("End");
-      }
+      // a phone keeps its keyboard away until the person taps the text
+      if (width < 600) await tab.locator(".cm-line", { hasText: "crew of pier 9 " }).click();
       await tab.keyboard.type(" And after.");
-      await tab.locator(".cm-line", { hasText: "Typed just before. And after." }).waitFor();
-      for (let steps = 0; steps < 12 && (await tab.locator(".cm-line", { hasText: "Typed just before." }).count()) > 0; steps++)
+      await tab.locator(".cm-line", { hasText: width < 600 ? "And after." : "Typed just before. And after." }).waitFor();
+      const original = versions()[0]!.text;
+      while (site.text() !== original) {
         await tab.keyboard.press("ControlOrMeta+z");
-      expect(await tab.locator(".cm-line", { hasText: "crew of pier 9 " }).innerText()).toEndWith("before leaving.");
+        await settled(tab);
+      }
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -560,6 +560,20 @@ test("Restore brings a version back for everyone, and Undo the words from before
   }
 }, 60_000);
 
+test("Restore brings a version back in a note that nobody typed in since it opened", async () => {
+  const { tab, errors, close } = await open(1440, harbour(), { history: CHANGES[2]![0] });
+  try {
+    await button(tab, "Restore").click();
+    await view(tab).waitFor({ state: "detached" });
+    await announce(tab);
+    await tab.locator(".cm-line", { hasText: "Bring gloves." }).waitFor();
+    expect(site.text()).toBe(versions()[3]!.text);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 test("a failed restore says so and leaves the note as it is", async () => {
   const { tab, close } = await open(1440, harbour(), { history: CHANGES[1]![0] });
   try {
@@ -571,6 +585,7 @@ test("a failed restore says so and leaves the note as it is", async () => {
     await button(tab, "As new note").click();
     await tab.waitForURL(/\/notes\/copy01$/);
     expect(site.text("copy01")).toBe(versions()[4]!.text);
+    await tab.locator('.cm-content[contenteditable="true"] .nb-head').waitFor();
   } finally {
     await close();
   }
@@ -645,7 +660,7 @@ test("a history that does not load says so, and the note stays as it was", async
     await tab.getByRole("button", { name: "Weitere Aktionen" }).click();
     await tab.getByRole("menuitem", { name: "Versionsverlauf" }).click();
     await view(tab).getByText("Laden des Verlaufs fehlgeschlagen.").waitFor();
-    expect(await tab.locator(".cm-line", { hasText: "Everyone who helps" }).isVisible()).toBe(true);
+    await tab.locator(".cm-line", { hasText: "Everyone who helps" }).waitFor();
     site.answers.failing = null;
     await view(tab).getByRole("button", { name: "Erneut versuchen" }).click();
     await article(tab).locator("h1").waitFor();

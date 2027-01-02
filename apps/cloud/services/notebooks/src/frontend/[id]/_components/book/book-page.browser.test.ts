@@ -9,6 +9,7 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { bookLookHtml } from "../../../../service/book";
+import type { HistoryView } from "../../../../service/note-history";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import { earlyViewOf } from "../editor/early-view.fixture";
 import { headState, noteHeadHtml } from "../head/note-head";
@@ -1467,3 +1468,55 @@ test("of headings with nearly the same words, every list in Book leads to the ri
     }
   }
 }, 90_000);
+
+for (const width of [1440, 390])
+  test(`${width}: a reader opens the history over Book at the line being read, and Back closes it`, async () => {
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&reader=1");
+    try {
+      const row = { versionId: null, people: [LENA], changes: null, first: false };
+      const view: HistoryView = {
+        rows: [
+          { ...row, key: "v2", state: "now-2", at: lastChange.updatedAt, current: true },
+          { ...row, key: "v1", state: "now-1", at: "2026-10-15T09:00:00.000Z", current: false, first: true },
+        ],
+        write: false,
+        locked: false,
+        next: null,
+        shown: { key: "v2", gone: false },
+        drawn: { key: "v2", html: OVERVIEW.html! },
+      };
+      await page.route("**/notes/note01/history?**", (route) => route.fulfill({ json: view }));
+      await page.route("**/notes/note01/history/drawn?**", (route) =>
+        route.fulfill({ json: [{ key: "v1", html: "<h1>Überblick</h1><p>So war es.</p>" }] }),
+      );
+      const firstLine = (port: string) =>
+        page.evaluate((port) => {
+          const box = document.querySelector(port)!.getBoundingClientRect();
+          const line = [...document.querySelectorAll(`${port} article > p`)].find(
+            (one) => one.getBoundingClientRect().bottom > box.top + 30,
+          )!;
+          return { words: line.textContent!.slice(0, 12), top: Math.round(line.getBoundingClientRect().top - box.top) };
+        }, port);
+      await page.locator(main).evaluate((port) => port.scrollTo(0, 1500));
+      await settled(page);
+      const line = await firstLine(main);
+      await page.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Versionsverlauf" }).click();
+      const history = page.locator(".nb-history");
+      await history.locator("article h1").waitFor();
+      await settled(page);
+      const shown = await firstLine(`.nb-history ${main}`);
+      expect(shown.words).toBe(line.words);
+      expect(Math.abs(shown.top - line.top)).toBeLessThanOrEqual(2);
+      expect(await history.locator("footer").count()).toBe(0);
+      await history.locator(".nb-history-list button").nth(1).click();
+      await history.getByText("So war es.").waitFor();
+      await page.goBack();
+      await history.waitFor({ state: "detached" });
+      await settled(page);
+      expect(await firstLine(main)).toEqual(line);
+      expect(await page.evaluate(() => (window as BookWindow).bookPageMarker)).toBe("first load");
+    } finally {
+      await close(page);
+    }
+  }, 60_000);

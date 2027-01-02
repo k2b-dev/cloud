@@ -58,6 +58,8 @@ export default function NoteHistory(props: NoteHistoryProps) {
   };
   /** What had the focus before the history took it. */
   let before: HTMLElement | null = null;
+  /** The text the person wrote in last: the menu that opens the history has the focus by then. */
+  let text: HTMLElement | null = null;
   const here = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
   const write = () => {
@@ -91,7 +93,11 @@ export default function NoteHistory(props: NoteHistoryProps) {
     const view = column()?.querySelector(".notebook-document-surface");
     const line = view ? readLine(view) : null;
     const focused = document.activeElement;
-    if (!open()) before = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+    if (!open()) {
+      // Back in the text a person writes on at once. On a phone it would bring up the keyboard.
+      const writes = text?.isConnected && !window.matchMedia("(pointer: coarse)").matches;
+      before = writes ? text : focused instanceof HTMLElement && focused !== document.body ? focused : null;
+    }
     navigate(withHistory(here(), at), { replace: !!open(), scroll: "manual", viewTransition: false });
     show(at, { line, sent: Promise.allSettled(sent) });
   };
@@ -164,6 +170,9 @@ export default function NoteHistory(props: NoteHistoryProps) {
         void close();
       }
     };
+    const onFocus = ({ target }: FocusEvent) => {
+      if (target instanceof HTMLElement && target.isContentEditable && column()?.contains(target)) text = target;
+    };
     const onWorkspaceEvent = (raw: Event) => {
       const { event } = (raw as CustomEvent<WorkspaceEventDetail>).detail;
       // The note's own view says that it is gone.
@@ -171,11 +180,15 @@ export default function NoteHistory(props: NoteHistoryProps) {
     };
     // Before every other listener of the page: the editor and Book would open the link as a note of its own.
     window.addEventListener("click", onClick, true);
+    window.addEventListener("focusin", onFocus);
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.isContentEditable && column()?.contains(focused)) text = focused;
     window.addEventListener("pagehide", write);
     window.addEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
     const stop = listenPopState(sync);
     onCleanup(() => {
       window.removeEventListener("click", onClick, true);
+      window.removeEventListener("focusin", onFocus);
       window.removeEventListener("pagehide", write);
       window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
       stop();
