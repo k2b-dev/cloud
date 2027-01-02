@@ -150,9 +150,9 @@ export const useSignOutOthers = (props: { onSignedOut: () => void }) => {
       {/* an answer takes the place of the question in the open window, so a screen reader has to be told */}
       <Show when={step()} keyed>
         {(now) => (
-          <div role={now.question ? undefined : "alert"}>
-            <Text>{now.text}</Text>
-          </div>
+          <Text>
+            <span role={now.question ? undefined : "alert"}>{now.text}</span>
+          </Text>
         )}
       </Show>
     </Dialog>

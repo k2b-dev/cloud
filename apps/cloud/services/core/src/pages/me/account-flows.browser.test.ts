@@ -6,7 +6,7 @@ import { APP_BADGES_REFRESH_EVENT } from "@k2b/cloud/browser/app-badges";
 import { APPROVAL_COUNTS_PATH } from "@k2b/cloud/contracts/approval-paths";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, BrowserContext, Page, Request } from "playwright";
+import type { Browser, BrowserContext, Locator, Page, Request } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { person, pinPageClock } from "./account-pages.test-fixture";
@@ -406,6 +406,9 @@ describe("account deeds on v2", () => {
           expect(asked).toBe(1);
           answered.resolve();
           await question(tab).getByRole("alert").getByText(says).waitFor();
+          // the answer stands on the edge of the title
+          const left = async (part: Locator) => Math.round((await part.boundingBox())!.x);
+          expect(await left(question(tab).getByRole("alert"))).toBe(await left(question(tab).getByRole("heading")));
           expect(await dialog(tab).count()).toBe(1);
           // the keys go on from the same button
           expect(
