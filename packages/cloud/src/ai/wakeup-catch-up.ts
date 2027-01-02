@@ -3,7 +3,7 @@ import { enqueueAiChatSend } from "./chat-send";
 import { prepareAiChatTurn, wakeAiMessageQueue } from "./runtime";
 import { AI_WAKEUP_MISSED_DAYS } from "./wakeup-contracts";
 import { type AiWakeupRow, publicAiWakeup, recordAiWakeupEvent } from "./wakeup-store";
-import { type AiWakeupAuthority, AiWakeupError, requireOwnedAiWakeupChat } from "./wakeups";
+import { type AiWakeupAuthority, AiWakeupError, requireOwnAiWakeup, requireOwnedAiWakeupChat } from "./wakeups";
 
 /** Explicit catch-up is the person's message and resumes their held queue through normal send semantics. */
 export async function catchUpAiWakeup(
@@ -19,6 +19,7 @@ export async function catchUpAiWakeup(
   const [row] = await sql<AiWakeupRow[]>`SELECT * FROM ai.wakeups WHERE id=${id}::uuid AND conversation_id=${chat.id}::uuid
       AND status='missed' AND cron IS NULL AND updated_at>${new Date(+now - AI_WAKEUP_MISSED_DAYS * 86_400_000)}`;
   if (!row || row.revision !== revision) throw new AiWakeupError("conflict", "This missed alarm is no longer available.");
+  requireOwnAiWakeup(row, chat.owner);
   const key = crypto.randomUUID();
   const prepared = await prepareAiChatTurn({
     assistantChat: true,

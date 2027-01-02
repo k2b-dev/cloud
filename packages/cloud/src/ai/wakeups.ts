@@ -19,7 +19,7 @@ import { prepareAiWakeupTime } from "./wakeup-time";
 
 export class AiWakeupError extends Error {
   constructor(
-    readonly code: "not_found" | "forbidden" | "limit" | "conflict" | "invalid" | "snooze_limit",
+    readonly code: "not_found" | "forbidden" | "other_person" | "limit" | "conflict" | "invalid" | "snooze_limit",
     message: string,
   ) {
     super(message);
@@ -93,6 +93,14 @@ const note = (input: AiWakeupInput | AiWakeupPatch) => {
 const noteSource = (subject: AiWakeupAuthority, owner: string): AiWakeupNoteSource =>
   subject.turnId ? { kind: "gustav", userId: owner, turnId: subject.turnId } : { kind: "person", userId: owner };
 
+/**
+ * An alarm sends with the rights of the person who set it, so nobody else in a shared chat changes its words or its time, or sends it
+ * for them. Everybody who may write in the chat can delete it, as a waiting message.
+ */
+export function requireOwnAiWakeup(wakeup: Pick<AiWakeupRow, "created_by">, personId: string) {
+  if (wakeup.created_by !== personId) throw new AiWakeupError("other_person", "Only the person who set this alarm may change it.");
+}
+
 /** Same retirement shape as ordinary queue cancellation, including release of queued file bytes. */
 async function cancelPendingAiWakeupMessages(conversationId: string, wakeupId: string, db: SQL) {
   await db`WITH cancelled AS (
@@ -131,6 +139,7 @@ export const aiWakeups = {
       const chat = await requireOwnedAiWakeupChat(chatId, subject, db, true);
       const [row] = await db<AiWakeupRow[]>`SELECT * FROM ai.wakeups WHERE id=${id}::uuid AND conversation_id=${chat.id}::uuid FOR UPDATE`;
       if (!row || row.status === "deleted") throw new AiWakeupError("not_found", "Alarm not found.");
+      requireOwnAiWakeup(row, chat.owner);
       if (row.revision !== input.revision) throw new AiWakeupError("conflict", "The alarm changed. Read it again.");
       const snooze = chat.trigger?.kind === "wakeup";
       if (snooze && (chat.trigger?.id !== id || !input.at || Object.keys(input).some((key) => key !== "at" && key !== "revision")))
