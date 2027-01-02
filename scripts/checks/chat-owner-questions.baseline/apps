@@ -1,4 +1,4 @@
-total | 67
+total | 47
 # Places in the apps that still connect a chat with a person themselves (#7320): <file> | <count>.
 # The numbers only go down; the rule never raises one or adds an entry.
 # `bun scripts/check.ts chat-owner-questions --fix` lowers or removes entries whose places are gone.
@@ -20,15 +20,5 @@ apps/cloud/services/assistant/src/pwa/page.tsx | 5
 apps/cloud/services/assistant/src/search.ts | 3
 apps/cloud/services/assistant/src/sidebar-preview.ts | 1
 apps/cloud/services/assistant/src/sidebar.ts | 5
-apps/cloud/services/core/src/ai-chat-budget.ts | 1
-apps/cloud/services/core/src/ai-chat-queue.ts | 2
-apps/cloud/services/core/src/ai-chat-send.ts | 2
-apps/cloud/services/core/src/ai-code-chat.ts | 2
-apps/cloud/services/core/src/ai-notifications.ts | 2
+apps/cloud/services/core/src/ai-code-chat.ts | 1
 apps/cloud/services/core/src/capabilities.ts | 4
-apps/cloud/services/core/src/code/chat-binding.ts | 2
-apps/cloud/services/core/src/code/chat-pages.ts | 1
-apps/cloud/services/core/src/code/review-chat.ts | 5
-apps/cloud/services/core/src/code/review-notifications.ts | 1
-apps/cloud/services/core/src/code/versions.ts | 1
-apps/cloud/services/core/src/code/waiting.ts | 2
