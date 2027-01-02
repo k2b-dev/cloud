@@ -88,12 +88,11 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
   );
   const t = state.t;
   // ── Foot ──────────────────────────────────────────────────────────────
+  const close = (): JSX.Element => <Button onClick={() => void state.dismiss()}>{t().close}</Button>;
   const foot = (): JSX.Element => (
-    <Show
-      when={state.canEdit() && (state.changes().length > 0 || state.saving())}
-      fallback={<Button onClick={() => void state.dismiss()}>{t().close}</Button>}
-    >
+    <Show when={state.canEdit()} fallback={close()}>
       <UnsavedBar
+        idle={close()}
         changes={{
           count: () => state.changes().length,
           discard: () => state.discardAll(),
