@@ -133,13 +133,15 @@ import { appRuntimeMetadata, buildMetadata } from "./build-metadata";
 import { compileCapabilities, invokeCompiledCapability, reviewCompiledCapability, serializeCapabilityProviderResult } from "./capabilities";
 import { catalogIslandVariants } from "./catalog-variants";
 import { cliPluginRoutePrefixes, createCliPluginRoutes, validateAppCliModules } from "./cli-plugins";
+import { FIRST_STYLES_PATH } from "./first-styles";
+import { firstStylesFile, firstVisitDocument, firstVisitOf, loadOwnFirstStyles, loadSharedFirstStyles } from "./first-styles-catalogs";
 import { FONT_FALLBACK_HEAD, fontPreloadLinks } from "./font-preloads";
 import { createHeartbeat, createRegistryMembership } from "./heartbeat";
 import { createHttpDrain } from "./http-drain";
 import { createInstallableRoutes } from "./installable-assets";
 import { installableHead, installableThemeScript } from "./installable-head";
 import { createPageResponses } from "./page-responses";
-import { pageScopeClass, pageStylesheetLinks } from "./page-stylesheets";
+import { pageScopeClass, pageStylesheetLinks, pageStylesheets, stylesheetLinks } from "./page-stylesheets";
 import { getProcessSync, startProcessSync } from "./process-sync";
 import { readPwaStaticAssets } from "./pwa-assets";
 import { APP_READINESS_PATH, appReadinessResponse } from "./readiness";
@@ -180,6 +182,8 @@ type ResolvedPageOptions = PageOptions & {
   installable?: AppInstallable;
   performanceRoute?: string;
   themePreference?: CloudThemePreference;
+  /** A browser opens this page as its document; which complete styles it holds from an earlier visit. */
+  visit?: { held: string | undefined };
   appAccent?: string;
   /** Both documents carry the app's v2 inks. Only an initial v2 column needs the prepaint script. */
   appUi?: "v2" | "swap";
@@ -609,6 +613,7 @@ export const defineApp = <
       description,
       theme,
       themePreference,
+      visit,
       lang,
       performanceRoute,
       pwa,
@@ -679,7 +684,7 @@ export const defineApp = <
       // shared stylesheet follows the app's own: an app sheet compiles without
       // Cloud's theme, so its `grid-cols-1` would otherwise cancel the shared
       // `md:grid-cols-2` (define-app.css-order.browser.test.ts).
-      return `<!DOCTYPE html>
+      const page = (styles: string, content: string, scripts: string) => `<!DOCTYPE html>
 <html lang="${normalizeLocale(lang)}" class="${resolved ?? "light"}"${fixed ? " data-theme-fixed" : ""}${head.html}>
   <head><meta charset="UTF-8"><meta name="viewport" content="${head.viewport}">
     <meta name="view-transition" content="same-origin">
@@ -690,15 +695,21 @@ export const defineApp = <
     <style data-cloud-css-layers>@layer properties, theme, base, components, utilities;</style>
     ${fontPreloadLinks(body)}
     ${FONT_FALLBACK_HEAD}
-    ${pageStylesheetLinks({ appStylesheet, appVersion, sharedVersion, stylesheets: sheets })}${head.styles}
+    ${styles}${head.styles}
     <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>${appUi === "v2" ? `<script>${foldScript}</script>` : ""}${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}
   </head>
   <body class="k2b-ui${pageScopeClass(sheets)}${accentStyle ? " app-accent-scope" : ""}"${accentStyle ? ` style="${escapeHtml(accentStyle)}"` : ""}${appPrimary === "ai" ? ' data-k2b-primary="ai"' : ""} data-k2b-app-workspace-controller="global">
-    ${body}
+    ${content}
   </body>
   ${scripts}
   ${performanceRoute ? `<script type="module" src="${WEB_VITALS_ASSET_HREF}" data-cloud-web-vitals data-app-id="${escapeHtml(opts.id)}" data-route-template="${escapeHtml(performanceRoute)}"></script>` : ""}
 </html>`;
+      const sheetInput = { appStylesheet, appVersion, sharedVersion, stylesheets: sheets };
+      const { fonts, rest } = pageStylesheets(sheetInput);
+      return (
+        firstVisitDocument({ visit, release: sharedVersion, links: rest, fonts: stylesheetLinks([fonts]), page, content: body, scripts }) ??
+        page(pageStylesheetLinks(sheetInput), body, scripts)
+      );
     },
   });
 
@@ -727,6 +738,7 @@ export const defineApp = <
         registerPageSwap(c, isDevelopment ? String(developmentStamp) : `${buildMetadata.version}:${buildMetadata.release}`, swapScope);
       c.get("page").lang = getLocale(c);
       c.get("page").themePreference = readThemePreferenceFromCookieHeader(c.req.header("Cookie"));
+      c.get("page").visit = firstVisitOf(c);
       const user = c.get("user");
       // A session from before the generation cookie existed gets one now, so its page swaps can compare it.
       if (user && !sessionGeneration(c)) nextGeneration(c);
@@ -1034,6 +1046,10 @@ export const defineApp = <
       // watcher is a module-level singleton, only one runs per process.
       cleanup.push(() => stopRuntimeWatcher());
       await registryStartup.run("read the registered apps", ensureRuntimeWatcher);
+      if (!isDevelopment) {
+        await loadOwnFirstStyles();
+        loadSharedFirstStyles(sharedStylesheetVersion);
+      }
 
       // Build Hono server. Framework owns these mounts (registered first so
       // they take precedence over any catch-all in the user's fetch):
@@ -1076,6 +1092,12 @@ export const defineApp = <
             pwaAssets = undefined;
             throw error;
           }
+        })
+        .get(FIRST_STYLES_PATH, async (c) => {
+          const catalog = Bun.file(firstStylesFile());
+          return isDevelopment || !(await catalog.exists())
+            ? c.notFound()
+            : new Response(catalog, { headers: { "Cache-Control": "no-store" } });
         })
         .route(ssrMountPath, routes(config))
         .all(`${ssrMountPath}/*`, (c) => c.notFound())
