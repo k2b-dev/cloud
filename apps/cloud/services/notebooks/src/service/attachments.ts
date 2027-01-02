@@ -16,11 +16,11 @@
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { stripImageMetadata } from "@k2b/cloud/services/image-metadata";
-import { fileIcons } from "@k2b/stdlib";
+import { crypto, fileIcons } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import { type ImageSize, readImageSize } from "../lib/image-size";
 import type { NoteLook } from "../lib/note-appearance";
-import { generateAttachmentShortIds, generateUniqueShortId } from "../lib/short-id";
+import { generateUniqueShortId, MAX_ATTEMPTS, SHORT_ID_LEN } from "../lib/short-id";
 import { liveAttachment, liveNotes } from "./live-notes";
 
 export type AttachmentKind = "image" | "file";
@@ -276,6 +276,19 @@ export const extractIds = (md: string | null): string[] => {
   return Array.from(ids);
 };
 
+/** Several new IDs for attachments with one query: a template may show a hundred pictures. */
+const newAttachmentIds = async (count: number): Promise<string[]> => {
+  const ids = new Set<string>();
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    while (ids.size < count) ids.add(crypto.common.readableId(SHORT_ID_LEN));
+    const taken = await sql<{ short_id: string }[]>`
+      SELECT short_id FROM notebooks.attachments WHERE short_id = ANY(${toPgTextArray([...ids])}::text[])`;
+    if (taken.length === 0) return [...ids];
+    for (const row of taken) ids.delete(row.short_id);
+  }
+  throw new Error(`Failed to generate ${count} unique attachment IDs after ${MAX_ATTEMPTS} attempts`);
+};
+
 /** The copies a note needs of its files: old public IDs to new ones, and the text and look that name the new ones. */
 export type FileCopies = { ids: ReadonlyMap<string, string>; contentMd: string; look: NoteLook };
 
@@ -289,7 +302,7 @@ export const planCopies = async (params: { notebookId: string; contentMd: string
     SELECT short_id FROM notebooks.attachments
     WHERE notebook_id = ${params.notebookId}::uuid AND short_id = ANY(${toPgTextArray([...named])}::text[])`;
   if (found.length === 0) return { ids: new Map(), contentMd, look };
-  const fresh = await generateAttachmentShortIds(found.length);
+  const fresh = await newAttachmentIds(found.length);
   const ids = new Map(found.map((row, index) => [row.short_id, fresh[index]!]));
   return {
     ids,

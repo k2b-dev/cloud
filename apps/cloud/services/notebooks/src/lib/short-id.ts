@@ -19,15 +19,14 @@
  */
 
 import { sql } from "@k2b/cloud";
-import { toPgTextArray } from "@k2b/cloud/services";
 import { crypto } from "@k2b/stdlib";
 
 /** Length of the generated readable ID. */
-const SHORT_ID_LEN = 6;
+export const SHORT_ID_LEN = 6;
 
 /** Cap on retries before giving up — pure paranoia, in practice the
  *  loop never exits past attempt 0 because the keyspace is huge. */
-const MAX_ATTEMPTS = 10;
+export const MAX_ATTEMPTS = 10;
 
 /** Anchored public short-id format. */
 export const SHORT_ID_REGEX = /^[0-9a-zA-Z]{6}$/;
@@ -58,19 +57,6 @@ export const generateUniqueShortId = async (table: ShortIdTable): Promise<string
     if (!taken) return candidate;
   }
   throw new Error(`Failed to generate a unique short_id for ${table} after ${MAX_ATTEMPTS} attempts`);
-};
-
-/** Several new IDs for attachments with one query: a template may show a hundred pictures. */
-export const generateAttachmentShortIds = async (count: number): Promise<string[]> => {
-  const ids = new Set<string>();
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    while (ids.size < count) ids.add(crypto.common.readableId(SHORT_ID_LEN));
-    const taken = await sql<{ short_id: string }[]>`
-      SELECT short_id FROM notebooks.attachments WHERE short_id = ANY(${toPgTextArray([...ids])}::text[])`;
-    if (taken.length === 0) return [...ids];
-    for (const row of taken) ids.delete(row.short_id);
-  }
-  throw new Error(`Failed to generate ${count} unique attachment IDs after ${MAX_ATTEMPTS} attempts`);
 };
 
 const isShortIdTaken = async (table: ShortIdTable, candidate: string): Promise<boolean> => {

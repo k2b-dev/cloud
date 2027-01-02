@@ -134,7 +134,12 @@ test("nothing moves when the editor takes over from the first view", async () =>
     });
     await page.goto(address, { waitUntil: "commit" });
     await page.locator(".notebook-note-preview .nb-placeholder").first().waitFor();
-    await settled(page);
+    // `settled` would wait for `document.fonts.ready`, which WebKit gives only once the held script has run.
+    await page.waitForFunction(
+      () => document.fonts.status === "loaded" && [...document.fonts].some((font) => font.status === "loaded"),
+      undefined,
+      { polling: 50 },
+    );
     const places = (root: string) =>
       page.locator(`${root} .nb-placeholder`).evaluateAll((all) =>
         all.map((label) => {
