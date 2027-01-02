@@ -40,8 +40,27 @@
   margin-block: var(--nb-above) var(--nb-below);
   scroll-margin-top: 1.5rem;
 }
+/* below the title's quiet line, whose own room counts (`nb-after-head` in the editor); on paper the line is left out */
+@media screen {
+  .notebook-book-content > .nb-head + :is(h1, h2, h3, h4, h5, h6) {
+    --nb-before: 18px;
+    margin-top: max(0px, var(--nb-above) - var(--nb-before));
+  }
+  .notebook-book-content > .nb-head:has(.nb-contents) + :is(h1, h2, h3, h4, h5, h6) {
+    --nb-before: 22px;
+  }
+  @container k2b-app-area (max-width: 880px) {
+    .notebook-book-content > .nb-head:has(.nb-contents) + :is(h1, h2, h3, h4, h5, h6) {
+      --nb-before: 18px;
+    }
+  }
+}
 .notebook-book-content :is(li, blockquote) > :is(h1, h2, h3, h4, h5, h6) {
   margin-block: 0;
+}
+/* The empty images that CodeMirror sets beside a hidden sign are as high as the letters and would make the line higher. */
+.nb-note :is(.nb-title-line, .nb-heading-line) .cm-widgetBuffer {
+  vertical-align: top;
 }
 /* The editor draws lines, and an empty line between two blocks is one of them. So a heading has only the room that this
    line does not give yet (`room` in note-signs.ts), and the one empty line below it is as low as the room there. */
@@ -69,6 +88,11 @@
 }
 .nb-after-contents {
   --nb-before: 22px;
+}
+@container k2b-app-area (max-width: 880px) {
+  .nb-after-contents {
+    --nb-before: 18px;
+  }
 }
 .nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-gap-1 {
   line-height: var(--nb-h1-below);

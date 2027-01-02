@@ -304,7 +304,8 @@ const drawn = (page: Page) =>
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const at = node.textContent!.indexOf(words);
-        if (at < 0) continue;
+        // The contents under the title name the headings, too.
+        if (at < 0 || node.parentElement!.closest(".nb-head")) continue;
         const range = new Range();
         range.setStart(node, at);
         range.setEnd(node, at + words.length);
@@ -400,7 +401,7 @@ for (const [width, theme] of [
     // have their scroll bar.
     const pages = await Promise.all(
       ["", "&book"].map(async (view) => {
-        const page = await browser.newPage({ viewport: { width, height: 1600 }, isMobile: width === 390, hasTouch: width === 390 });
+        const page = await browser.newPage({ viewport: { width, height: 2200 }, isMobile: width === 390, hasTouch: width === 390 });
         await page.goto(`${server.url}?parity&head${view}${theme === "dark" ? "&dark" : ""}`);
         return page;
       }),

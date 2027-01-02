@@ -419,6 +419,7 @@ function Harness() {
       },
       mounts: () => editorMounts,
       uploads: () => [...uploads],
+      canUndo: () => undoManager.undoStack.length > 0,
       undo: async () => {
         await actions.undo();
       },

@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
 import { CASES, EDITS, play, THEIRS } from "./drawn-blocks.fixture";
 import { DRAWN_BLOCKS, drawingsOf } from "./every-kind.fixture";
 import { openNote } from "./long-note.browser";
@@ -74,6 +74,10 @@ const LIKE_MAIN: Record<string, readonly string[]> = {
   "list, below": [...DELETES_FORWARD, ...BROWSER_DELETES_BACK],
   "list, end": ["the browser deletes"],
   "nested list, below": [...DELETES_FORWARD, ...BROWSER_DELETES_BACK],
+  // A browser that deletes on its own, which no key does, meets the sign of the quote that is not shown.
+  "quote, above": browserName === "webkit" ? ["the browser deletes"] : [],
+  "quote, below": ["the browser deletes back"],
+  "quote, end": ["the browser deletes"],
   "sections, below": ["the browser deletes"],
   "table, above": [...BROWSER_DELETES_BACK, "Backspace held", ...BESIDE_A_TABLE],
   "table, below": ["the browser deletes"],
@@ -214,22 +218,24 @@ test("a word that replaces the end of an open source and closes it", async () =>
     ["- ```math", "  c\n ] ```\n- More"],
   ]) {
     const marked = `First $n$\n\n${first}\n[${last}\n\nEnd`;
-    const [from, to] = [marked.indexOf("["), marked.indexOf("]") - 1];
-    const [drawn, plain] = await Promise.all(
-      [rich, source].map(async (page) => {
-        await page.evaluate(
-          async ([note, from, to]) => {
-            window.noteHarness.reset(note);
-            window.noteHarness.caret(from, to);
-            await window.noteHarness.drawn();
-          },
-          [marked.replace("[", "").replace("]", ""), from, to] as const,
-        );
-        await write(page);
-        return page.evaluate(() => window.noteHarness.drawn().then(() => window.noteHarness.editorText()));
-      }),
-    );
-    expect(drawn, first).toBe(plain!);
+    let selected = [marked.indexOf("["), marked.indexOf("]") - 1] as const;
+    const texts: string[] = [];
+    for (const page of [rich, source]) {
+      // In the source view the same is selected as in the formatted text, where no selection ends in a hidden sign.
+      selected = await page.evaluate(
+        async ([note, [from, to]]) => {
+          window.noteHarness.reset(note);
+          window.noteHarness.caret(from, to);
+          await window.noteHarness.drawn();
+          const { anchor, head } = window.noteHarness.blocks();
+          return [anchor, head] as const;
+        },
+        [marked.replace("[", "").replace("]", ""), selected] as const,
+      );
+      await write(page);
+      texts.push(await page.evaluate(() => window.noteHarness.drawn().then(() => window.noteHarness.editorText())));
+    }
+    expect(texts[0], first).toBe(texts[1]!);
   }
 }, 20_000);
 

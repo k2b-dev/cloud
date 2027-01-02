@@ -366,7 +366,7 @@ const WALKS: Record<string, { note: string; from: [text: string, offset: number]
       note: "# Title\n\nCosts $n$\n\n> A quote\n> ```math\n> a + b\n> ```\n> More words",
       from: ["A quote", 7],
       keys: [
-        ["ArrowRight", "|> More words"],
+        ["ArrowRight", "> |More words"],
         ["ArrowLeft", "> A quote|"],
         ["ArrowUp", "|"],
         ["ArrowDown", "> A quote|"],

@@ -7,6 +7,7 @@ import { syntaxTree } from "@codemirror/language";
 import { type ChangeSet, type ChangeSpec, type EditorState, Facet } from "@codemirror/state";
 import type { Tree } from "@lezer/common";
 import { mergeMarkdownSpans } from "./changed-blocks";
+import { docText } from "./doc-text";
 
 export type ListItemKind = "bullet" | "ordered" | "task";
 export type ListItem = {
@@ -48,7 +49,7 @@ export const listExcludedRanges = Facet.define<NonNullable<MarkdownRangeOptions[
 
 /** Full source scan; callers cache these spans independently of parser progress. */
 export const excludedSpans = (state: EditorState): ExcludedSpan[] =>
-  state.facet(listExcludedRanges).flatMap((ranges) => ranges(state.doc.toString()).map(({ from, to }) => ({ from, to })));
+  state.facet(listExcludedRanges).flatMap((ranges) => ranges(docText(state.doc)).map(({ from, to }) => ({ from, to })));
 
 /** Items outside quotes, data blocks and directives. Optional ranges cover whole top-level list blocks; exclusions are read only when a list exists. */
 export const listStructure = (

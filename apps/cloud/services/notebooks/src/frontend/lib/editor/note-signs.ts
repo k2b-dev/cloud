@@ -21,6 +21,7 @@ import {
 import { type Command, Decoration, type DecorationSet, Direction, EditorView, keymap } from "@codemirror/view";
 import {
   changedMarkdownBlocks,
+  docText,
   exclusionsChanged,
   HtmlWidget,
   intersectsMarkdownSpans,
@@ -28,6 +29,7 @@ import {
   mergeMarkdownSpans,
   noticeQuotes,
   noticesIn,
+  pastDrawnBlocks,
   treeOrDocChanged,
 } from "@k2b/editor/markdown";
 import type { Tree } from "@lezer/common";
@@ -60,14 +62,14 @@ const titleOf = (doc: Text) => titleLines(doc.line(1).text, doc.lines > 1 ? doc.
 
 /** The source of these blocks stays as it is written. Notes without one are not read. */
 export const literalSpans = (doc: Text): readonly MarkdownSpan[] => {
-  const text = doc.toString();
+  const text = docText(doc);
   if (!text.includes(":::")) return [];
   return mergeMarkdownSpans([...notebookExcludedRanges(text), ...noticesIn(text).map(({ from, to }) => ({ from, to }))]);
 };
 const NOTICE_START = /^ {0,3}>[ \t]*\[!/;
 const isNotice = (doc: Text, from: number) => {
   const line = doc.lineAt(from);
-  return NOTICE_START.test(line.text) && noticeQuotes(doc.toString()).has(line.from);
+  return NOTICE_START.test(line.text) && noticeQuotes(docText(doc)).has(line.from);
 };
 
 /** Reads the signs of the lines between two places. */
@@ -317,8 +319,8 @@ const signField = StateField.define<Signs>({
   update(value, tr) {
     if (!treeOrDocChanged(tr)) return value;
     // A `:::` that comes or goes decides about everything below it.
-    const blocks = tr.docChanged && (tr.startState.doc.toString().includes(":::") || tr.newDoc.toString().includes(":::"));
-    return blocks && exclusionsChanged(tr) ? drawAll(tr.state) : redraw(value, tr);
+    const all = tr.docChanged && exclusionsChanged(tr) && (!!value.literal?.length || docText(tr.newDoc).includes(":::"));
+    return all ? drawAll(tr.state) : redraw(value, tr);
   },
   provide: (field) => [
     EditorView.decorations.from(field, ({ lines }) => lines),
@@ -360,6 +362,11 @@ const settledRange = (doc: Text, hidden: DecorationSet, range: SelectionRange, p
   const endsLines = to === doc.lineAt(to).from || to === doc.length;
   // Whole lines go with their signs, as a command selects them.
   if (startsLine && endsLines && !pointer) return range;
+  // From the start of a line without signs to the next quote: the lines above it, and the quote keeps its sign.
+  if (!startsLine && from === doc.lineAt(from).from && from < to) {
+    if (pointer && signsBefore(hidden, to) === doc.lineAt(to).from) to = doc.lineAt(to).from;
+    if (to === doc.lineAt(to).from) return range.anchor <= range.head ? EditorSelection.range(from, to) : EditorSelection.range(to, from);
+  }
   from = wordsAt(hidden, from);
   // Three quick clicks choose a line with its end. Its words are meant, not the sign of the next line.
   to = startsLine && endsLines && to < doc.length && to > doc.lineAt(from).to ? to - 1 : wordsAt(hidden, to);
@@ -383,9 +390,8 @@ const caretBehindSigns = EditorState.transactionFilter.of((tr) => {
 });
 
 /** From the first letter of a line, one step back leads over the signs to the end of the line above. */
-const stepBack =
-  (key: "left" | "right", by: "moveByChar" | "moveByGroup", extend: boolean): Command =>
-  (view) => {
+const stepBack = (key: "left" | "right", by: "moveByChar" | "moveByGroup", extend: boolean): Command =>
+  pastDrawnBlocks((view) => {
     const { state } = view;
     const range = state.selection.main;
     if (state.selection.ranges.length > 1 || (!extend && !range.empty)) return false;
@@ -395,13 +401,15 @@ const stepBack =
     const line = state.doc.lineAt(signs);
     const start = EditorSelection.cursor(signs);
     const head = signs > line.from || by === "moveByGroup" ? view[by](start, false).head : line.number > 1 ? line.from - 1 : range.head;
-    view.dispatch({
-      selection: extend ? EditorSelection.range(range.anchor, head) : EditorSelection.cursor(head),
-      scrollIntoView: true,
-      userEvent: "select",
-    });
+    view.dispatch(
+      state.update({
+        selection: extend ? EditorSelection.range(range.anchor, head) : EditorSelection.cursor(head),
+        scrollIntoView: true,
+        userEvent: "select",
+      }),
+    );
     return true;
-  };
+  }, extend);
 const stepKeys = (["left", "right"] as const).flatMap((key) => {
   const arrow = key === "left" ? "ArrowLeft" : "ArrowRight";
   return [

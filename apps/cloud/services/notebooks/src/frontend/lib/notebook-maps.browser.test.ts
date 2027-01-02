@@ -236,7 +236,8 @@ for (const width of [1440, 820, 390]) {
         article.querySelectorAll("figure.notebook-map").forEach((map) => map.remove());
         return ["h1", "h2", "p"].map((selector) => getComputedStyle(article.querySelector(selector)!).fontSize);
       });
-      expect(ordinary).toEqual(["32px", "19px", "16px"]);
+      // The title is smaller on the phone.
+      expect(ordinary).toEqual([width === 390 ? "26px" : "32px", "19px", "16px"]);
     } finally {
       await context.close();
     }

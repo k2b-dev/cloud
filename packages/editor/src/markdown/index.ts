@@ -1,5 +1,7 @@
 export * from "./_lib/changed-blocks";
 export * from "./_lib/cursor-zone-field";
+export * from "./_lib/doc-text";
+export { pastDrawnBlocks } from "./_lib/drawn-blocks";
 export * from "./_lib/html-widget";
 export * from "./_lib/inline-syntax";
 export * from "./_lib/link-opener";

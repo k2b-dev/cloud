@@ -407,11 +407,6 @@
   .nb-note .nb-title-meta-block:has(.nb-contents) + .nb-title-gap {
     line-height: 18px;
   }
-  .nb-after-contents {
-    --nb-before: 18px;
-  }
-}
-@container k2b-app-area (max-width: 600px) {
 }
 
 /* ── the bar of a stopped sync (sync-ended.tsx), which takes the writing tools' place ── */
