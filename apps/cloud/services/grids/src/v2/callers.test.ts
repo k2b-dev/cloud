@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { InvocationProvenance, RequestActor, RequestAuthority } from "@k2b/cloud/server";
+import { type InvocationProvenance, type RequestActor, type RequestAuthority, requestCaller } from "@k2b/cloud/server";
 import type { ServiceAccount } from "@k2b/cloud/services";
 import { baseCaller } from "./access";
 import { getBaseBackupUsage } from "./bases";
@@ -10,6 +10,7 @@ import { accountInAudit, actorIdOf } from "./people";
 const ANNA = "11111111-1111-4111-8111-111111111111";
 const ACCOUNT = "22222222-2222-4222-8222-222222222222";
 const APP_KEY = "33333333-3333-4333-8333-333333333333";
+const MANDATE = "55555555-5555-4555-8555-555555555555";
 
 type Actor = Extract<RequestActor, { kind: "user" }>;
 const anna: Actor["user"] = {
@@ -39,6 +40,9 @@ const passedOn = (credentialKind: InvocationProvenance["credentialKind"]): Invoc
   credentialKind,
   invocationId: "44444444-4444-4444-8444-444444444444",
   requestId: null,
+  ...(credentialKind === "mandate"
+    ? { mandateId: MANDATE, mandateRevision: 1, workloadType: "code.version", workloadId: "66666666-6666-4666-8666-666666666666" }
+    : {}),
 });
 const person = (credentialKind: RequestAuthority["credentialKind"], actor: Partial<Actor> = {}): RequestAuthority => ({
   actor: { kind: "user", user: anna, ...actor },
@@ -143,6 +147,9 @@ const callers: [string, RequestAuthority, { stored: string; backups: boolean }][
 
 for (const [who, authority, expected] of callers)
   test(`${who} is stored as the account that acts, and ${expected.backups ? "reads" : "does not read"} the storage of a base`, async () => {
+    // A call under a mandate says so and names no key, like a real one.
+    if (authority.actor.delegation?.credentialKind === "mandate")
+      expect(requestCaller(authority)).toMatchObject({ mandate: { id: MANDATE, revision: 1 }, credential: null });
     const caller = baseCaller(authority);
     expect(actorIdOf(caller)).toBe(expected.stored);
     // An audit entry names a service account beside the person whose rights apply.
