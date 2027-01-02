@@ -235,9 +235,12 @@ test.each([
     const before = await boxes();
     for (let r = 0; r < 3; r++)
       for (let c = 0; c < 4; c++) {
-        await hoverInPlace(cell(page, r, c), { x: 4, y: 4 });
-        await settled(page);
-        expect([r, c, "hovered", ...(await boxes())]).toEqual([r, c, "hovered", ...before]);
+        // A finger points at nothing before it taps.
+        if (options !== phone) {
+          await hoverInPlace(cell(page, r, c), { x: 4, y: 4 });
+          await settled(page);
+          expect([r, c, "hovered", ...(await boxes())]).toEqual([r, c, "hovered", ...before]);
+        }
         await cell(page, r, c).click({ position: { x: 4, y: 4 } });
         await settled(page);
         expect([r, c, "chosen", ...(await boxes())]).toEqual([r, c, "chosen", ...before]);
