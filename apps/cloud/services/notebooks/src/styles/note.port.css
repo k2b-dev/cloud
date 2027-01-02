@@ -468,11 +468,6 @@
   line-height: 42px;
   letter-spacing: -0.6px;
 }
-/* The empty images that CodeMirror sets around that span would let a word longer than the line begin below them, under an
-   empty line. */
-.nb-note .nb-title-line :is(span:empty + .cm-widgetBuffer, .cm-widgetBuffer:has(+ span:empty)) {
-  position: absolute;
-}
 /* A blank line under the title is the note's own gap to its text: it takes the place of the room below the line, or below the tags and contents. */
 .nb-title-meta-block[data-blank-after] :is(.nb-head:not(:has(.nb-props, .nb-contents)) .nb-title-meta, .nb-props, .nb-contents) {
   margin-bottom: 0;

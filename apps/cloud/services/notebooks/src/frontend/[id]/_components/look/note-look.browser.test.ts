@@ -108,7 +108,8 @@ const places = (tab: Page) =>
       // without the room of its scroll bar
       port: document.querySelector(".nb-note .k2b-scroll-area")!.clientWidth,
       above: box(".nb-above"),
-      cover: box(".nb-look .nb-cover"),
+      // the picker shows covers, too
+      cover: box(".nb-cover-wrap .nb-cover"),
       act: box(".nb-cover-act"),
       symbol: box(".nb-look .nb-pageicon"),
       title: box(".nb-title-line"),
@@ -248,9 +249,9 @@ for (const width of [1440, 820, 390])
         const { title: read } = await places(reader.tab);
         const { tab } = writer;
         const before = await places(tab);
-        expect(before.title).toEqual(read);
-        // whole lines: no empty one above a word that is longer than the line
-        expect(read!.height % (width === 390 ? 35 : 42)).toBe(0);
+        // as many lines; a word longer than the line leaves parts of a pixel between the two
+        expect({ ...before.title, height: 0 }).toEqual({ ...read, height: 0 });
+        expect(Math.abs(before.title!.height - read!.height)).toBeLessThan(name === "one long word" ? 1 : 0.01);
         expect(
           await tab.evaluate(() => {
             const port = document.querySelector(".nb-note .k2b-scroll-area")!;

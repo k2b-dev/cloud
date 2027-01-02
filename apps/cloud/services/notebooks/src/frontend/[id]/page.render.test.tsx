@@ -706,7 +706,7 @@ test("the way to the note above is a link with its symbol and name, for writers 
     expect(above?.attributes.href).toStartWith("/app/notebooks/book01/notes/note02");
     expect(above?.attributes["aria-label"]).toContain("Übergeordnete Notiz: ");
     expect(above?.text).toContain("🏠");
-    expect(html).not.toContain("Lager <Nord>");
+    expect(above?.text).toContain("Lager &lt;Nord>");
   }
 });
 
