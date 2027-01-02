@@ -25,21 +25,18 @@ const isShown = () => sql`(r.user_id IS NOT NULL
   OR EXISTS (SELECT 1 FROM auth.deleted_service_accounts gone WHERE gone.id = r.service_account_id))`;
 
 type ReactorRow = { id: string; kind: SpaceAccount["kind"]; holder: SpaceAccount };
+type ReactionRow = { item_id: string; emoji: string; count: number; own: boolean; reactors: ReactorRow[] };
 
 /**
  * One query for the whole page; only the first three other reactors enter the payload. A person and the programs with
  * all their rights count once for an emoji, also where rows from before name both.
  */
-export const getReactionsByItemIds = async (
-  itemIds: string[],
-  viewer: ReactionViewer,
-  db: typeof sql = sql,
-): Promise<Map<string, SpaceItemReaction[]>> => {
-  if (!itemIds.length) return new Map();
+const readReactions = async (itemIds: string[], viewer: ReactionViewer, db: typeof sql = sql): Promise<ReactionRow[]> => {
+  if (!itemIds.length) return [];
   const reactor = sql`COALESCE(r.user_id, r.service_account_id)`;
   const reactorKind = sql`(CASE WHEN r.user_id IS NOT NULL THEN 'user' ELSE 'service_account' END)`;
   const me = await holderOf(viewer, db);
-  const rows = await db<{ item_id: string; emoji: string; count: number; own: boolean; reactors: ReactorRow[] }[]>`
+  return db<ReactionRow[]>`
     WITH reactors AS (
       SELECT DISTINCT ON (r.item_id, r.emoji, holder.kind, holder.id) r.item_id, r.emoji, r.created_at, r.id AS position_id,
         ${reactor} AS id, ${reactorKind} AS kind, holder.kind AS holder_kind, holder.id AS holder_id,
@@ -56,9 +53,13 @@ export const getReactionsByItemIds = async (
         ORDER BY created_at, position_id) FILTER (WHERE NOT own AND position <= 3), '[]'::jsonb) AS reactors
     FROM ranked GROUP BY item_id, emoji ORDER BY min(created_at), emoji
   `;
+};
+
+/** The names take a connection of their own, so never call this in a transaction. */
+const nameReactions = async (rows: readonly ReactionRow[], locale: ReactionViewer["locale"]): Promise<Map<string, SpaceItemReaction[]>> => {
   const names = await nameAccounts(
     rows.flatMap((row) => row.reactors.map(({ kind, id }) => ({ kind, id }))),
-    viewer.locale,
+    locale,
   );
   const summaries = new Map<string, SpaceItemReaction[]>();
   let shown = 0;
@@ -71,8 +72,11 @@ export const getReactionsByItemIds = async (
   return summaries;
 };
 
-export const listForItem = async (itemId: string, viewer: ReactionViewer, db: typeof sql = sql): Promise<SpaceItemReaction[]> =>
-  (await getReactionsByItemIds([itemId], viewer, db)).get(itemId) ?? [];
+export const getReactionsByItemIds = async (itemIds: string[], viewer: ReactionViewer): Promise<Map<string, SpaceItemReaction[]>> =>
+  nameReactions(await readReactions(itemIds, viewer), viewer.locale);
+
+export const listForItem = async (itemId: string, viewer: ReactionViewer): Promise<SpaceItemReaction[]> =>
+  (await getReactionsByItemIds([itemId], viewer)).get(itemId) ?? [];
 
 const mutate = async (
   operation: "add" | "remove",
@@ -82,7 +86,7 @@ const mutate = async (
   // A reaction belongs to the person in the browser and in every program with all their rights.
   const own = sql`(CASE WHEN user_id IS NOT NULL THEN 'user' ELSE 'service_account' END, COALESCE(user_id, service_account_id))
     IN ${serviceAccounts.ownActorsSql(actor)}`;
-  const result = await sql.begin(async (tx): Promise<Result<ReactionsResponse & { changed: boolean }>> => {
+  const result = await sql.begin(async (tx): Promise<Result<{ changed: boolean; rows: ReactionRow[] }>> => {
     // Item first, then reactions: also compatible with comments' FOR SHARE and item.move. The Space is the one the
     // caller was authorized for; an item moved to another Space since then is not found here.
     const [item] = await tx<{ space_id: string }[]>`
@@ -94,7 +98,7 @@ const mutate = async (
       const [existing] = await tx<{ id: string }[]>`
         SELECT id FROM spaces.item_reactions WHERE item_id = ${itemId} AND emoji = ${emoji} AND ${own}
       `;
-      if (existing) return ok({ changed: false, reactions: await listForItem(itemId, reader, tx) });
+      if (existing) return ok({ changed: false, rows: await readReactions([itemId], reader, tx) });
       const [limit] = await tx<{ count: number; present: boolean }[]>`
         SELECT count(DISTINCT r.emoji)::int AS count, COALESCE(bool_or(r.emoji = ${emoji}), false) AS present
         FROM spaces.item_reactions r WHERE r.item_id = ${itemId} AND ${isShown()}
@@ -119,11 +123,11 @@ const mutate = async (
       changed = deleted.length > 0;
     }
     if (changed) await publishSpaceChange(tx, { type: "item.updated", spaceId: item.space_id, itemId });
-    return ok({ changed, reactions: await listForItem(itemId, reader, tx) });
+    return ok({ changed, rows: await readReactions([itemId], reader, tx) });
   });
   if (!result.ok) return result;
   if (result.data.changed) spacesLive.wake();
-  return ok({ reactions: result.data.reactions });
+  return ok({ reactions: (await nameReactions(result.data.rows, reader.locale)).get(itemId) ?? [] });
 };
 
 export const add = (params: ReactionIntent) => mutate("add", params);
