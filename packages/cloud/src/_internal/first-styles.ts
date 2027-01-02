@@ -208,7 +208,8 @@ const unpack = (packed: string, size: number, complete: string, limit: number, u
     );
     const hold = document.createElement("style");
     hold.setAttribute("data-cloud-hold", "");
-    hold.textContent = "body{visibility:hidden}";
+    // Every element, because one that is visible on its own would show in a hidden page.
+    hold.textContent = "body,body *{visibility:hidden!important}";
     document.currentScript!.replaceWith(style, hold);
     setTimeout(() => {
       if (!hold.isConnected || !document.body) return hold.remove();

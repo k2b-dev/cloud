@@ -87,7 +87,7 @@ const markup = `
  * The title goes when a workspace follows, as in Cloud's shell on a phone. WebKit draws an unfinished page only when it
  * has enough to read.
  */
-const inPieces = `<main><p class="probe-title">Title</p><p id="read">${"A line of text to read. ".repeat(40)}</p><input autofocus aria-label="Name"><hr>
+const inPieces = `<main><p class="probe-title">Title</p><p id="read">${"A line of text to read. ".repeat(40)}</p><input autofocus aria-label="Name" style="visibility:visible"><hr>
   <div class="probe-workspace">Workspace</div></main><solid-island data-id="probe"></solid-island>`;
 const show = (innerHTML: string) => () => createComponent(Dynamic, { component: "div", innerHTML });
 const documents = new Hono().get("/app/first-probe/pieces", ...app.ssr(() => show(inPieces))).get("/*", ...app.ssr(() => show(markup)));
@@ -343,7 +343,10 @@ test("a page that arrives in pieces appears once, when nothing in it moves any m
     await watchPieces(page);
     await page.goto(`${address}/pieces`, { waitUntil: "commit" });
     await waitInPageAsync(page, "the start of the page arrived", async () => document.querySelector("#read") !== null);
-    expect(await page.evaluate(() => getComputedStyle(document.querySelector("#read")!).visibility)).toBe("hidden");
+    const visibilities = await page.evaluate(() =>
+      [...document.querySelectorAll("main *")].map((element) => getComputedStyle(element).visibility),
+    );
+    expect(new Set(visibilities)).toEqual(new Set(["hidden"]));
     gate.resolve();
     await shown(page);
     expect(await page.evaluate(() => document.activeElement?.localName)).toBe("input");
