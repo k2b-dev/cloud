@@ -51,7 +51,7 @@ export const actorWorkload = (actor: RequestActor | undefined): { type: string; 
 export const getUserBackedActor = <T extends AuthContext>(c: Context<T>): ActingUser | null =>
   userFromActor(c.get("actor") as RequestActor | undefined);
 
-/** What every route for people answers an account that has no person behind it, with status `403`. */
+/** What `auth.requireUser()` and {@link expectUserBackedActor} answer an account without a person, with status `403`. */
 export const PERSON_REQUIRED = { message: "Self-service endpoints require a user-backed actor", code: "FORBIDDEN" } as const;
 
 /** The acting user. An account without one gets {@link PERSON_REQUIRED}, as from `auth.requireUser()`. */

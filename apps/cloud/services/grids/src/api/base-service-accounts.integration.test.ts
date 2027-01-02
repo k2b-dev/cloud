@@ -548,16 +548,23 @@ describe("The service accounts of a base", () => {
       const account = await create(anna, own, "Scale", "read");
       const annas = { headers: { authorization: `Bearer ${await keyOf(await ownOf(anna, "Night script"))}` } as Headers };
       await read(await share(anna, base, { type: "public" }, "read"));
+      // A query that fails answers 200 too, so the value counts.
+      const value = async (by: { headers: Headers }, query: string) => {
+        const { outcome, rows } = await read<{ outcome: string; rows?: unknown[][] }>(
+          await send(by.headers, "POST", `/bases/${base}/sql`, { sql: query }),
+        );
+        return outcome === "rows" ? String(rows?.[0]?.[0]) : outcome;
+      };
       const answers = async (by: { headers: Headers }) => [
-        (await send(by.headers, "POST", `/bases/${base}/sql`, { sql: "SELECT 42" })).status,
-        (await send(by.headers, "POST", `/bases/${base}/sql`, { sql: "SELECT body FROM entry" })).status,
+        await value(by, "SELECT 42"),
+        await value(by, "SELECT body FROM entry"),
         (await send(by.headers, "GET", `/bases/${base}/sql/runs`)).status,
         (await send(by.headers, "GET", `/bases/${base}/sql/saved`)).status,
       ];
       expect([await answers(ben), await answers(account), await answers(annas)]).toEqual([
-        [200, 200, 404, 404],
-        [200, 200, 404, 404],
-        [200, 200, 404, 404],
+        ["42", "Kept", 404, 404],
+        ["42", "Kept", 404, 404],
+        ["42", "Kept", 404, 404],
       ]);
       // An entry that names Ben opens the list, with the runs from before.
       await read(await share(anna, base, { type: "user", userId: ben.id }, "read"));
