@@ -56,9 +56,10 @@ suiteFor(
   }, 60_000);
   afterAll(() => agents.cleanUp());
 
-  /** A message that works with the rights of Ben and waits. */
-  const queue = async (origin: Origin, conversationId = chat.id) => {
-    const asker = await inBrowser(people.ben);
+  /** A message that works with the rights of Ben and waits. He queued it in the browser or in the app on his phone. */
+  const queue = async (origin: Origin, conversationId = chat.id, device: "browser" | "phone" = "browser") => {
+    const browser = await inBrowser(people.ben);
+    const asker = device === "browser" ? browser : { ...browser, actor: { ...browser.actor, sessionKind: "app" as const } };
     const id = crypto.randomUUID();
     const content = [{ type: "text" as const, text: "Quote for linen" }];
     await enqueueChatMessage(
@@ -178,6 +179,36 @@ suiteFor(
       await clear();
     }
   });
+
+  test("the list offers to send ahead on each device exactly what the routes send there", async () => {
+    const own = await aiConversations.createConversation({ asker: await inBrowser(people.ben) });
+    const chats = { "of a team": chat, "of one person": own };
+    const clearBoth = () => sql`DELETE FROM ai.queued_messages WHERE conversation_id IN (${chat.id}::uuid, ${own.id}::uuid)`;
+    for (const [kind, { id: chatId, shortId }] of Object.entries(chats))
+      for (const [name, origin] of Object.entries(ORIGINS))
+        for (const queuedIn of ["browser", "phone"] as const)
+          for (const who of ["ben", "ben's phone", "ben's API key", ...(kind === "of a team" ? ["clara", "clara's phone"] : [])]) {
+            const id = await queue(origin(), chatId, queuedIn);
+            const offered = (await listed(who, shortId)).map((entry) => entry.maySend);
+            // Each way gets a message of its own, because one that is sent waits no more.
+            const sent = (await act(who, "send now", id, shortId)).status;
+            await clearBoth();
+            const retried = (await act(who, "try again", await queue(origin(), chatId, queuedIn), shortId)).status;
+            await clearBoth();
+            // The app sends only what was queued in the app. Nobody sends ahead what Code wrote for a team.
+            const theirs = who.startsWith("ben") && (name !== "of Code" || kind === "of one person");
+            const allowed = theirs && (who !== "ben's phone" || queuedIn === "phone");
+            expect({ kind, name, queuedIn, who, offered, sent, retryRefused: retried === 403 }).toEqual({
+              kind,
+              name,
+              queuedIn,
+              who,
+              offered: [allowed],
+              sent: allowed ? 200 : 403,
+              retryRefused: !allowed,
+            });
+          }
+  }, 120_000);
 
   test("in the chat of one person, the page and every route agree on each message, and what Code wrote never becomes their words", async () => {
     const own = await aiConversations.createConversation({ asker: await inBrowser(people.ben) });

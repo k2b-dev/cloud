@@ -11,7 +11,7 @@ import { messageDraftMessages } from "./message-draft-messages";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import { AiQueuedMessageTooLarge, takeBackQueuedMessage } from "./message-queue";
 import { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";
-import { isQueuedMessageOfOthers } from "./queued-message-rights";
+import { queuedMessageRefusal } from "./queued-message-rights";
 import { wakeAiMessageQueue } from "./runtime";
 import { AI_SHORT_ID_PATTERN } from "./short-id";
 
@@ -98,8 +98,7 @@ export const aiMessageDraftRoutes = new Hono<AuthContext>()
     const params = c.req.valid("param");
     const conversationId = await chatId(params.conversationId);
     try {
-      if (await isQueuedMessageOfOthers({ asker: authority, conversationId, id: params.messageId }, "mayEdit"))
-        return refuseQueuedMessage(c);
+      if (await queuedMessageRefusal({ asker: authority, conversationId, id: params.messageId }, "mayEdit")) return refuseQueuedMessage(c);
       const returned = await takeBackQueuedMessage({ authority, conversationId, id: params.messageId });
       if (!returned) return respond(c, fail(err.notFound("Queued message")));
       wakeAiMessageQueue(conversationId);

@@ -1,7 +1,7 @@
 import type { Message } from "@k2b/nessi";
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
-import type { RequestActor, RequestAuthority, UserRequestActor } from "../server";
+import type { RequestAuthority, UserRequestActor } from "../server";
 import { logger } from "../services/logging";
 import { toPgTextArray } from "../services/postgres";
 import { coreSettings } from "../services/settings/api";
@@ -322,18 +322,6 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
     await tx`UPDATE ai.conversations SET last_used_at = now(), done = CASE WHEN done IS TRUE THEN NULL ELSE done END, queue_held_at = CASE WHEN ${origin.kind === "person"} THEN NULL ELSE queue_held_at END WHERE id = ${input.conversationId}::uuid`;
   };
   return inTransaction(db, enqueue);
-};
-
-/**
- * Whether `writer` may retry or send now the queued entry `id`. The entry runs as the actor that queued it, so only this
- * person may, and a session of the Cloud app only for entries queued in the app. A missing entry passes, so the change itself
- * answers that it is gone. Removing an entry adds no text and needs no such check. Whose message it is, and who may remove it,
- * decides `./queued-message-rights` before.
- */
-export const mayChangeQueuedMessage = async (conversationId: string, id: string, writer: RequestActor): Promise<boolean> => {
-  const [row] = await sql<{ actor: RequestActor | null }[]>`SELECT submission#>'{runConfig,actor}' AS actor FROM ai.queued_messages
-    WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid`;
-  return !row || mayWriteIntoAiTurn(writer, row.actor ?? undefined);
 };
 
 /** Retires a waiting entry and its files, which `rescue` can take before. The caller has locked the chat. */

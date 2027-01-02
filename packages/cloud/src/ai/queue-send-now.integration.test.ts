@@ -10,7 +10,6 @@ import {
   editQueuedMessage,
   enqueueChatMessage,
   listQueuedMessages,
-  mayChangeQueuedMessage,
   migrateAiMessageQueue,
   queuedMessageReceipt,
   readQueuedTurnInterruption,
@@ -19,6 +18,7 @@ import {
   updateQueuedMessage,
 } from "./message-queue";
 import type { AiStoredMessageOrigin } from "./queue-contracts";
+import { queuedMessageRefusal } from "./queued-message-rights";
 import { AiQuotaError, aiQuotas } from "./quotas";
 import { userResourceContext } from "./resource-context.test-fixture";
 import { aiConversations } from "./store";
@@ -85,8 +85,11 @@ integration("one FIFO combines people, automations and chats; only the person's 
     expect(await editQueuedMessage(f.chat.id, person, "Edited", { signedInSession: true, author: f.author })).toBe("edited");
     // An automation entry runs as its owner, so a phone app session may not retry it or send it now.
     await sql`UPDATE ai.queued_messages SET submission=jsonb_set(submission,'{runConfig,actor}',(${JSON.stringify(f.author)}::text)::jsonb) WHERE id=${automation}::uuid`;
-    expect(await mayChangeQueuedMessage(f.chat.id, automation, { ...f.author, sessionKind: "app" })).toBe(false);
-    expect(await mayChangeQueuedMessage(f.chat.id, automation, f.author)).toBe(true);
+    const asker = await inBrowser(f.userId);
+    const onPhone = { ...asker, actor: { ...f.author, sessionKind: "app" as const } };
+    const entry = { conversationId: f.chat.id, id: automation };
+    expect(await queuedMessageRefusal({ ...entry, asker: onPhone }, "maySend")).toBe("started_elsewhere");
+    expect(await queuedMessageRefusal({ ...entry, asker }, "maySend")).toBeNull();
     expect(await updateQueuedMessage(f.chat.id, automation, "cancel")).toBe(true);
     const jobs: Array<{ conversationId: string; turnId: string }> = [];
     await drainQueuedMessages(async (job) => {

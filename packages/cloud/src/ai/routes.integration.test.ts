@@ -538,6 +538,14 @@ suite("global AI conversation boundaries", () => {
 
       // Retrying and sending now follow the same rule, automation entries included. Removing adds no text, so it stays open.
       const automationQueued = await enqueue(browserActor, "code-1");
+      // The list promises on each device exactly what the two ways allow there.
+      const maySend = async (headers: Record<string, string>) => {
+        const response = await aiRoutes.request(`/conversations/${chat.shortId}/queue`, { headers });
+        const entries = (await response.json()) as { id: string; maySend: boolean }[];
+        return Object.fromEntries(entries.map((entry) => [entry.id, entry.maySend]));
+      };
+      expect(await maySend(phone)).toEqual({ [browserQueued]: false, [appQueued]: true, [automationQueued]: false });
+      expect(await maySend(web)).toEqual({ [browserQueued]: true, [appQueued]: true, [automationQueued]: true });
       for (const id of [browserQueued, automationQueued])
         for (const action of ["retry", "send-now"] as const) {
           const refused = await change(id, phone, action);

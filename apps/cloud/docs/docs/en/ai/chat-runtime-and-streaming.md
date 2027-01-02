@@ -360,9 +360,9 @@ The owner-authorized queue API provides:
   plus `error` (a stable code such as `dispatch_failed`, or `null`) and
   `retrying` (`true` while Cloud starts the entry again by itself; `state` then
   reads `failed`). `mayEdit` says whether the caller can take this entry back to
-  change it, `maySend` whether they can send it now, and `mayRemove` whether they can
-  remove it. Offer only what these three allow. `AiQueuedMessageSchema` parses all of
-  these fields.
+  change it, `maySend` whether they can send it now or try it again on this device,
+  and `mayRemove` whether they can remove it. Offer only what these three allow.
+  `AiQueuedMessageSchema` parses all of these fields.
   Send the header `x-cloud-ai-draft: separate` to get a file that comes with the
   message as the part `upload`. Without it, the part is `file` with a path that is
   not in the chat yet, for pages from before this part existed.

@@ -48,7 +48,7 @@ export const AiQueuedMessageSchema = /* @__PURE__ */ (() =>
     authorIsViewer: z.boolean(),
     /** Whether the viewer may edit the entry, which takes it back into their draft. Only what a person wrote, or a program for them. */
     mayEdit: z.boolean(),
-    /** Whether the viewer may send the entry now or try it again. Everybody else gets a refusal. */
+    /** Whether the viewer may send the entry now or try it again, in the session that asks: the app sends only what was queued in the app. */
     maySend: z.boolean(),
     /** Whether the viewer may remove the entry: the person whose message it is, and whoever manages the agent. */
     mayRemove: z.boolean(),

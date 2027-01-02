@@ -103,7 +103,6 @@ import {
   editQueuedMessage,
   enqueueChatMessage,
   listQueuedMessages,
-  mayChangeQueuedMessage,
   queuedMessageReceipt,
   updateQueuedMessage,
 } from "./message-queue";
@@ -133,7 +132,7 @@ import {
 import type { AiResourceContext } from "./projects-authorization";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
 import { publicAiToolInput } from "./public-tool-input";
-import { isQueuedMessageOfOthers, queuedMessageRights } from "./queued-message-rights";
+import { queuedMessageRefusal, queuedMessageRights } from "./queued-message-rights";
 import { aiQuoteModelText } from "./quote-markers";
 import { AiQuoteError, type AiQuoteErrorReason, resolveAiQuotes } from "./quote-sources";
 import { AiRecentResourceSchema, listAiRecentResources } from "./recent-resources";
@@ -1219,7 +1218,7 @@ export const aiRoutes = (() => {
           if (conversation instanceof Response) return conversation;
           if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
           if (
-            await isQueuedMessageOfOthers(
+            await queuedMessageRefusal(
               { asker: ctx.authority, conversationId: conversation.id, id: c.req.param("messageId") ?? "" },
               "mayEdit",
             )
@@ -1267,17 +1266,12 @@ export const aiRoutes = (() => {
         const conversation = await loadUsableConversation(c, ctx);
         if (conversation instanceof Response) return conversation;
         if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
-        if (
-          await isQueuedMessageOfOthers(
-            { asker: ctx.authority, conversationId: conversation.id, id: c.req.param("messageId") ?? "" },
-            "maySend",
-          )
-        )
-          return refuseQueuedMessage(c);
-        if (!(await mayChangeQueuedMessage(conversation.id, c.req.param("messageId") ?? "", ctx.actor)))
-          return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
+        const id = c.req.param("messageId") ?? "";
+        const refused = await queuedMessageRefusal({ asker: ctx.authority, conversationId: conversation.id, id }, "maySend");
+        if (refused === "of_others") return refuseQueuedMessage(c);
+        if (refused) return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
         const retried = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
-          updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "retry", tx),
+          updateQueuedMessage(conversation.id, id, "retry", tx),
         );
         if (!retried) return notFound(c);
         wakeAiMessageQueue(conversation.id);
@@ -1290,10 +1284,9 @@ export const aiRoutes = (() => {
         const id = c.req.param("messageId") ?? "";
         if (conversation instanceof Response) return conversation;
         if (!z.uuid().safeParse(id).success) return notFound(c);
-        if (await isQueuedMessageOfOthers({ asker: ctx.authority, conversationId: conversation.id, id }, "maySend"))
-          return refuseQueuedMessage(c);
-        if (!(await mayChangeQueuedMessage(conversation.id, id, ctx.actor)))
-          return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
+        const refused = await queuedMessageRefusal({ asker: ctx.authority, conversationId: conversation.id, id }, "maySend");
+        if (refused === "of_others") return refuseQueuedMessage(c);
+        if (refused) return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
         try {
           const receipt = await sendQueuedAiChatMessageNow(conversation.id, id, ctx.authority);
           return receipt ? respond(c, ok(receipt)) : notFound(c);
