@@ -13,7 +13,7 @@ import { createAiConversationArtifact, createAiConversationView, writeAiConversa
 import { beginAiCall } from "./inference-calls";
 import { mapFixture } from "./map.test-fixture";
 import { aiMaps } from "./map-store";
-import { lockDraftPerson } from "./message-drafts";
+import { AiMessageDraftError, lockDraftPerson, saveMessageDraft } from "./message-drafts";
 import { loadAiMessageOrigins } from "./message-origin";
 import { aiSettingsFixture } from "./model-fixture";
 import { countAiOpenQuestions } from "./open-questions";
@@ -291,15 +291,47 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
     expect(await seen()).toEqual(before);
   });
 
-  test("who writes a draft, and that they are still there, is one question to the database", async () => {
+  test("who writes a draft waits for their own account first, and asks with one question after that", async () => {
     const authority = await inBrowser(member);
     const meter = await meterSql();
     try {
       const statements = await sql.begin((tx) => meter.during(() => lockDraftPerson(authority, chats.team, tx)));
-      expect(statements).toEqual([expect.stringContaining("SELECT")]);
+      expect(statements).toEqual([expect.stringContaining("FOR KEY SHARE"), expect.stringContaining("ai.conversations")]);
     } finally {
       await meter.close();
     }
+  });
+
+  test.each(["locked", "expired"] as const)("a draft that waits while the account of its person is %s is not saved", async (state) => {
+    const authority = await inBrowser(member);
+    const content = [{ type: "text" as const, text: `Example for ${state}` }];
+    const save = () =>
+      sql
+        .begin((tx) => saveMessageDraft(tx, { authority, conversationId: chats.team, expectedRevision: 0, content }))
+        .then(
+          () => "saved",
+          (error: unknown) => (error instanceof AiMessageDraftError ? error.reason : String(error)),
+        );
+    const drafts = () => sql`SELECT 1 FROM ai.message_drafts WHERE conversation_id = ${chats.team}::uuid AND user_id = ${member}::uuid`;
+    await sql`DELETE FROM ai.message_drafts WHERE conversation_id = ${chats.team}::uuid AND user_id = ${member}::uuid`;
+    try {
+      // The fixture goes on only once the draft waits, and the account changes in the transaction that it waits for.
+      const [answer] = await inLockOrder(
+        async (holder) => {
+          await holder`SELECT 1 FROM auth.users WHERE id = ${member}::uuid FOR UPDATE`;
+          if (state === "locked") await holder`UPDATE auth.users SET status = 'locked' WHERE id = ${member}::uuid`;
+          else await holder`UPDATE auth.users SET account_expires = '2020-01-01T00:00:00Z' WHERE id = ${member}::uuid`;
+        },
+        [save],
+      );
+      expect(answer).toBe("not_found");
+      expect(await drafts()).toHaveLength(0);
+    } finally {
+      await sql`UPDATE auth.users SET status = 'active', account_expires = NULL WHERE id = ${member}::uuid`;
+    }
+    // The same draft is saved once the account counts again.
+    expect(await save()).toBe("saved");
+    await sql`DELETE FROM ai.message_drafts WHERE conversation_id = ${chats.team}::uuid AND user_id = ${member}::uuid`;
   });
 
   test("an answer is rated only by the person for whom it ran", async () => {

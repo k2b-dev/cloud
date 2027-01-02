@@ -209,8 +209,8 @@ const reachesSql = (asker: Asker, atLeast: ReachableLevel, column: (name: string
  * is asked today (`hasCredentialScope`). Whether Cloud admits this kind of account is decided at the sign-in, because the
  * setting is not readable in SQL.
  *
- * With `holdPerson` the person of the request also stays until the transaction ends. Somebody who is being removed at this
- * moment gets `none`. Lock the chat before, because the removal of a person takes the chats first.
+ * With `holdPerson` the person of the request also stays until the transaction ends. Somebody who is being removed, locked
+ * or expires at this moment gets `none`. Lock the chat before, because the removal of a person takes the chats first.
  */
 export const chatAccess = async (
   authority: RequestAuthority | null,
@@ -220,11 +220,12 @@ export const chatAccess = async (
   const asker = askerOf(authority);
   if (!asker) return { level: "none", reason: null };
   const cases = chatCases(asker, columnsOf("chat"));
-  const held = holdPerson && asker.subject.type === "user" ? asker.subject.userId : null;
+  // A statement of its own, before the question: that one has to see what happened to the account while this one waited.
+  if (holdPerson && asker.subject.type === "user")
+    await db`SELECT 1 FROM auth.users WHERE id = ${asker.subject.userId}::uuid FOR KEY SHARE`;
   const [chat] = await db<{ position: number | null }[]>`
     SELECT ${firstCase(cases, (_, position) => sql`${position}::int`, sql`NULL::int`)} AS position
-    FROM ai.conversations chat ${held ? sql`JOIN auth.users held ON held.id = ${held}::uuid` : sql``}
-    WHERE chat.id = ${chatId}::uuid AND ${askerCounts(asker)} ${held ? sql`FOR KEY SHARE OF held` : sql``}`;
+    FROM ai.conversations chat WHERE chat.id = ${chatId}::uuid AND ${askerCounts(asker)}`;
   const match = chat && chat.position !== null ? cases[chat.position] : undefined;
   return match ? { level: match.level, reason: match.reason } : { level: "none", reason: null };
 };
