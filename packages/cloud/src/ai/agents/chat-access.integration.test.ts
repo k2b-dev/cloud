@@ -314,6 +314,7 @@ databaseSuite()("who may use a chat", () => {
         principal: { type: "service_account", serviceAccountId: account.data.id },
         permission: "read",
         resourceAccess: { own: [bases[index]!], inherited: null },
+        requestedBy: { type: "user", userId: mia },
       });
       if (!access.ok) throw new Error(access.error.message);
       await sql`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${id}::uuid, ${access.data.id}::uuid, ${createAiShortId()})`;
