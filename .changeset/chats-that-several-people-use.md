@@ -7,4 +7,4 @@ Several people can use the chats of a shared agent. Everybody who may use the ag
 
 The administration of AI shows no title, no text, and no link of a private chat. The reason and the comment of a feedback stay.
 
-If your application uses `@k2b/cloud/ai`: `personOfRunSql()` names in a query the person for whom a turn or a waiting message runs. `aiConversations.archiveConversation()` throws for a main chat, which cannot be archived. `chatMaySkipCards()` says whether an Action may run in a chat without its card. `core.ai.chat.read` leaves out `message.origin` when the message came from a chat that the reader may not read.
+If your application uses `@k2b/cloud/ai`: `personOfRunSql()` names in a query the person for whom a turn or a waiting message runs. `aiConversations.archiveConversation()` throws for a main chat, which cannot be archived. `chatMaySkipCards()` says whether an Action may run in a chat without its card.
