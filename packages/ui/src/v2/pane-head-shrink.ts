@@ -1,14 +1,16 @@
 /**
- * A record's head over a large table (`RecordHead` as a pane's head, a `Table virtual` or `Table sticky` as its column,
- * which scrolls itself): on a wide screen the head gives way to the rows as they scroll, pixel for pixel, down to one line of 60 px
- * with its sign, its name and its deeds. Its tabs, the pane's status and the table's column head stand under it.
+ * A record's head over a large table (`RecordHead` as a pane's head, a `Table virtual` or `Table sticky` in its
+ * column that scrolls itself, pane-table-share.ts): on a wide screen the head gives way to the rows as they
+ * scroll, pixel for pixel, down to one line of 60 px with its sign, its name and its deeds. Its tabs, the pane's status
+ * and the table's column head stand under it.
  *
  * The rows go with the finger and nothing jumps: the column reaches up under the head by as much as stands above it
  * (`--k2-shrink-stack`) and the table starts that far down, so every row stands where it stood. As the rows scroll by
- * `c`, the head is `c` lower (`--k2-shrink-c`) and the column reaches up `c` less, so the column stays where it is. The
- * server draws the page as it was; this module measures the head once it is at the top and marks the pane
- * (`data-head-shrinks`, `data-head-shrunk` while the head gives way). Where a person asks for less motion, and in a
- * narrow pane that shows the phone's list, nothing changes; on the phone `pane-head-away.ts` takes over.
+ * `c`, the head is `c` lower (`--k2-shrink-c`) and the column reaches up `c` less, so the column stays where it is, and
+ * content above the table goes up with the head's lower edge. The server draws the page as it was; this module measures
+ * the head once it is at the top and marks the pane (`data-head-shrinks`, `data-head-shrunk` while the head gives way).
+ * Where a person asks for less motion, and in a narrow pane that shows the phone's list, nothing changes; on the phone
+ * `pane-head-away.ts` takes over.
  */
 
 /** The head's least height: its line of sign, name and deeds. */

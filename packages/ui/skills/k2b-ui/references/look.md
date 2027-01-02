@@ -74,13 +74,49 @@ for `Figures` and 12 px for `Band`.
 ### Content links
 
 Every value that points to something (a person, contract, place, document
-or address) is a quiet underlined link: `Text href` keeps the text's ink
-and draws the underline. Link the value, not its label; do not turn it blue
-or give it a button frame. A value with no destination stays text.
+or address) is a link: `Text href` keeps the text's ink. Link the value, not
+its label; do not turn it blue or give it a button frame. A value with no
+destination stays text.
 
-When the whole entry opens, `Row` (`href` or `onOpen`) underlines its title
-for you. The line strengthens on hover and keyboard focus, as it does on
-`Text href`. Completed tasks stay struck through.
+This is the one rule for the line under a link:
+
+- **Alone:** a link that is the whole value has no line at rest. The line
+  comes under the pointer and with the keyboard's focus, and nothing moves.
+  This holds for a value or the end of `Facts`, the quiet line, facts and
+  identifiers of a `RecordHead`, a table cell, a line, the time or the end of
+  a `Row`, the start and end of a `Bar`, the shortcut of a `FilterBar`, the
+  foot of a `Board`, the name and the sums of a group of rows, and the quiet
+  line of a step.
+  A symbol, a mark, an avatar, a dot, a chip or a button beside the link does
+  not count, and neither does the comma between two links.
+- **In a sentence:** a link with words beside it keeps its quiet line, also in
+  the places above ("Felix Thal · today, 09:42"). Any other part or element
+  beside the link counts as words, whatever it holds, because its words can
+  come later (`<Text muted>Order by</Text>`, `<span>·</span>`). So do links in
+  Markdown, notices, empty states and hints.
+- **In a `Text` or an `Inline`:** the place around it decides. In a fact
+  `<Inline><Avatar … /><Text href …>` is alone; the same `Inline` inside a
+  notice belongs to its sentence. Two links in two such parts, or one in it
+  and one beside it, keep their lines.
+- **Anywhere else:** a link whose place no part of the design system knows,
+  such as an element of the application or a column, keeps its line.
+- **A row that opens:** the title of a `Row` with `href` or `onOpen` has no line
+  at rest. It shows while the pointer is where a press opens the row, and with
+  the keyboard's focus. Completed tasks stay struck through and get no second
+  line.
+- **Without a mouse:** where the main pointer cannot hover, a link alone keeps
+  its quiet line, because no pointer can bring it. A row that opens still has
+  none: the whole row is the target. The device decides, not the width. A
+  laptop with a touch screen counts as a mouse.
+- **Forced colours:** every link and every title that opens has its line at
+  rest.
+
+The parts decide this. An application adds no line and hides none in its CSS:
+put `Text href` straight into the place. Only ported markup, whose elements
+no part knows, says it itself: put `data-link-alone` on the element that holds
+the link when the link is its whole value, such as
+`<dd data-link-alone=""><Text href={url}>{name}</Text></dd>`. Never put it on an
+element that holds words.
 
 The first column of a `Table` is the name of the row. The table sets it in
 weight 500, also where the rows open nothing, and the first line of the phone
@@ -488,7 +524,7 @@ starting 20 px from the left. Done: n500 fill and edge, a white 12 px
 tick. Now: a 2 px blue edge and an 8 px blue centre. Partial: n500 edge,
 its left half n500, its right half the surface. Ended: a 2 px n600 edge
 and an 8 px n600 square (1 px corners), its reason in words under it.
-A meta with `href` is a link with the link underline.
+A meta with `href` is a link ([content links](#content-links)).
 
 The label uses `--k2-t-row`, with 8 px top margin in addition to the gap;
 future labels are subtle, done and now use normal ink, now in 600.

@@ -53,9 +53,10 @@ const dress = (target: Tree, nodes: readonly SelectorNode[]): Tree[] => {
     }
     // what is not the last or not the only child has something after it
     if (node.type === "pseudo" && /^:not\(:(?:last|only)-child\)$/.test(String(node).trim())) after.push(element());
-    // and what is not the last of some siblings has one of them after it
-    const among = node.type === "pseudo" && node.value === ":not" ? node.nodes[0]?.first : undefined;
-    if (among?.type === "pseudo" && among.value === ":nth-last-child") {
+    // and what is not the last, or not the only one, of some siblings has one of them after it
+    const not = node.type === "pseudo" && node.value === ":not" ? node.nodes[0]?.nodes : undefined;
+    const among = not?.find((each) => each.type === "pseudo" && each.value === ":nth-last-child");
+    if (among?.type === "pseudo") {
       const later = element();
       after.push(later, ...dress(later, compounds(pick(among.nodes)).at(-1)!.nodes));
     }
