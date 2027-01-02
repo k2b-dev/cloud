@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { z } from "zod";
@@ -69,9 +69,10 @@ test("Unicode patternProperties validate both values and additional-property mem
   expect(reconstructed.safeParse({ "123": true }).success).toBe(false);
 });
 
-test("every registered capability pattern keeps its Unicode semantics after JSON registry transport", async () => {
-  const failures: string[] = [];
-  let patterns = 0;
+const manifests: { appId: string; manifest: ReturnType<typeof compileCapabilities>["manifest"] }[] = [];
+
+// Waits for the capabilities of every application to load and compile: seconds on a busy machine, and a test has 5 s.
+beforeAll(async () => {
   for (const appId of packageIds(workspaceRoot)) {
     const declaration = declarationOf(join(workspaceRoot, packageDir(appId), "src"));
     if (!declaration) continue;
@@ -79,7 +80,14 @@ test("every registered capability pattern keeps its Unicode semantics after JSON
     const loaded: Record<string, CapabilityDefinitions | undefined> = await import(declaration.file);
     const definitions = loaded[declaration.exportName];
     if (!definitions) throw new Error(`${declaration.file}: missing ${declaration.exportName}`);
-    const { manifest } = compileCapabilities(appId, definitions);
+    manifests.push({ appId, manifest: compileCapabilities(appId, definitions).manifest });
+  }
+}, 30_000);
+
+test("every registered capability pattern keeps its Unicode semantics after JSON registry transport", () => {
+  const failures: string[] = [];
+  let patterns = 0;
+  for (const { appId, manifest } of manifests) {
     const visit = (value: unknown, path: string): void => {
       if (Array.isArray(value)) {
         value.forEach((child, index) => visit(child, `${path}[${index}]`));

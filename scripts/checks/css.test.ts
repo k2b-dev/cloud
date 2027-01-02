@@ -83,14 +83,21 @@ test("CSS check lets only Cloud's shared stylesheets read the tokens of @k2b/ui 
 });
 
 // The mockup-port standard maps a screen's values to the v2 tokens in its own `<screen>.port.css`: reading them there is
-// the point. An unknown token stays a finding, and the app's own app.css still reads none.
-test("CSS check lets a ported screen's *.port.css read the v2 tokens, and still names one that does not exist", async () => {
+// the point. An unknown token stays a finding, and the app's own app.css still reads none. Each run of the check reads
+// all styles of the repository, so each has a test of its own.
+test("CSS check lets a ported screen's *.port.css read the v2 tokens", async () => {
   const port = ".ov { color: var(--k2-text); padding: 0 var(--k2-edge); border-top: var(--k2-hairline); }";
   expect(await check("--k2b-surface-muted", "", {}, "", port)).toEqual([]);
+});
+
+test("CSS check still names a v2 token in a *.port.css that does not exist", async () => {
   expect(await check("--k2b-surface-muted", "", {}, "", ".ov { color: var(--k2-txet); }")).toEqual([
     "--k2-txet is referenced but has no CSS or documented runtime owner",
   ]);
-  // app.css is no port: its reader learns where the port's CSS goes
+});
+
+// app.css is no port: its reader learns where the port's CSS goes
+test("CSS check sends an app.css that reads a v2 token to a ported screen's *.port.css", async () => {
   expect(await check("--k2-surface")).toEqual([
     "--k2-surface is a @k2b/ui v2 token; only Cloud's shared stylesheets and a ported screen's *.port.css read it, an app uses the v2 primitives",
   ]);

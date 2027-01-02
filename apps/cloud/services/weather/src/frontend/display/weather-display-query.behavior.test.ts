@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
@@ -44,6 +44,15 @@ describe("Weather display query", () => {
     test.skip("runs with browser export conditions", () => {});
     return;
   }
+
+  // Waits for the display and all that it imports to compile: seconds on a busy machine, and a test has 5 s.
+  let PublicWeatherDisplay: typeof import("./PublicWeatherDisplay.island").default;
+  beforeAll(async () => {
+    // the island's module needs a document while it loads
+    const dom = createDomTestHarness();
+    ({ default: PublicWeatherDisplay } = await import("./PublicWeatherDisplay.island"));
+    dom.cleanup();
+  }, 30_000);
 
   test("keeps SSR last-good data across failure, recovers, and aborts on disposal", async () => {
     const dom = createDomTestHarness();
@@ -122,7 +131,6 @@ describe("Weather display query", () => {
 
   test("starts the display clock on mount and stops it on disposal", async () => {
     const dom = createDomTestHarness();
-    const { default: PublicWeatherDisplay } = await import("./PublicWeatherDisplay.island");
     const originalSetInterval = globalThis.setInterval;
     const originalClearInterval = globalThis.clearInterval;
     let clockTick: (() => void) | undefined;
