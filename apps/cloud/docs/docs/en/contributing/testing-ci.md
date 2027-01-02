@@ -88,6 +88,8 @@ WebKit. Set the label `full-tests` when it can change more.
 A pull request to a branch `line/<name>` follows the same rows. The merge queue of
 a line selects its tests as a pull request does, in Chromium and in WebKit. It runs
 everything for the same reasons, for example when the entry changes a critical path.
+The label `full-tests` is the exception: it counts only for the run of the pull
+request itself, not in the queue of the line.
 A pull request from a line to `main` always runs everything. The release pull request
 changes `bun.lock`, so it runs everything, also all of WebKit.
 
@@ -135,7 +137,8 @@ git commit --allow-empty -m "ci: run all tests"
 ```
 
 Setting the label starts no run of its own, because that run would cancel one
-that may already do everything. Removing it also counts from the next push.
+that may already do everything. Removing it also counts from the next push. The label
+counts only for the run of the pull request, not in a merge queue.
 
 #### Planned test times in a pull request
 
