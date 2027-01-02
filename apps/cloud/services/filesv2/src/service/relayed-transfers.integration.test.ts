@@ -59,6 +59,7 @@ suiteFor(
   let gateway: ReturnType<typeof Bun.serve> | undefined;
   let admin: Extract<RequestActor, { kind: "user" }>;
   let start = 0;
+  let visitors = 0;
 
   /** Moves the clock of Cloud to this many seconds after the call. */
   const at = (seconds: number) => setSystemTime(start + seconds * 1000);
@@ -227,6 +228,8 @@ suiteFor(
   /** One call begins each of the four. What comes back asks them how they go on now. */
   const begin = async ({ claims, baseId }: Caller): Promise<() => Promise<Begun>> => {
     const by = capabilityCall(contextOf(await relay(claims)));
+    // The public routes limit the requests of one address in a minute, and the clock stands still here.
+    visitors++;
     const report = await service.upload(by, newUpload(baseId, "report.odt", 6));
     expect((await send(report.url!, { method: "PUT", body: "abcdef" }, "?segment=0")).status).toBe(200);
     await service.commitUpload(by, { baseId, id: report.id });
@@ -279,7 +282,10 @@ suiteFor(
     gateway = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch: (request, server) => proxyRequest(request, routes, stats, () => {}, null, server.timeout.bind(server)),
+      fetch: (request, server) => {
+        const address = `203.0.113.${visitors}`;
+        return proxyRequest(request, routes, stats, () => {}, { address, forwardedFor: address }, server.timeout.bind(server));
+      },
     });
     admin = await person("Ada", true);
     const area = { root: "cloud", prefix, homes: "users", groups: "groups", archive: "archive", autoCreate: false };
@@ -369,10 +375,11 @@ suiteFor(
   });
 
   test.each([
-    ["content.create", "key", "the access"],
-    ["provider.save", "key", "the account"],
-    ["content.create", "code", "the mandate"],
-  ] as const)("the stream of %s by %s outlives the call, and ends with %s", async (action, by, what) => {
+    // Without its access, the account does not find the storage any more when it publishes.
+    ["content.create", "key", "the access", 404],
+    ["provider.save", "key", "the account", 403],
+    ["content.create", "code", "the mandate", 403],
+  ] as const)("the stream of %s by %s outlives the call, and ends with %s", async (action, by, what, unpublished) => {
     const newCaller = () => (by === "key" ? program("key") : code());
     /** Sends a file in two parts. `second` runs before the second part, and `last` between this part and the publishing. */
     const write = async (caller: Caller, name: string, second: () => unknown, last: () => unknown = () => {}) => {
@@ -414,7 +421,7 @@ suiteFor(
     expect(await published(caller)).toEqual(whole);
 
     const late = await newCaller();
-    await expect(write(late, "late.bin", () => at(31), late.end[what]!)).rejects.toMatchObject({ status: 403 });
+    await expect(write(late, "late.bin", () => at(31), late.end[what]!)).rejects.toMatchObject({ status: unpublished });
     expect(await published(late)).toEqual([]);
   });
 
