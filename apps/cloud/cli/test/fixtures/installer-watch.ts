@@ -57,7 +57,8 @@ exit "$status"
     const now = descendants();
     const sockets = port && Bun.which("ss") ? read(["ss", "-tan", `( sport = :${port} or dport = :${port} )`]) : "";
     const text = async (name: string) => readFile(join(traces, name), "utf8").catch(() => "");
-    const curlTraces = (await readdir(traces)).filter((name) => name.endsWith(".trace")).sort();
+    // After a timeout the test has already removed its directory when the installer ends.
+    const curlTraces = (await readdir(traces).catch((): string[] => [])).filter((name) => name.endsWith(".trace")).sort();
     return [
       describe(reason),
       `requests that reached the server on port ${port}:`,
