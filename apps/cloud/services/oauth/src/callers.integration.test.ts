@@ -6,6 +6,7 @@ import { sql } from "@k2b/cloud";
 import { PWA_COOKIES } from "@k2b/cloud/contracts";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { prepareIdentitySigner } from "@k2b/cloud/services/identity/key-ring";
+import { getIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { createTestAppSession, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { Hono } from "hono";
@@ -85,9 +86,10 @@ suiteFor(
   };
   const token = async (claims: Record<string, unknown>, subject: string): Promise<Headers> => {
     const signer = await prepareIdentitySigner("oauth");
+    const { issuer } = await getIdentityRuntimeConfig();
     const signed = await new SignJWT({ token_use: "access", client_id: "cloud-cli", scope: "read write admin", ...claims })
       .setProtectedHeader({ alg: "RS256", kid: signer.kid, typ: "JWT" })
-      .setIssuer(ORIGIN)
+      .setIssuer(issuer)
       .setAudience("cloud")
       .setSubject(subject)
       .setIssuedAt()
