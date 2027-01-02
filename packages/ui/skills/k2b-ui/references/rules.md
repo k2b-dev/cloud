@@ -164,6 +164,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | --- | --- | --- |
 | an app's frame: sidebar, head, columns | `Workspace` with `sidebar`, `head`, `primary` | all |
 | the app's sections in the sidebar | `Nav`; fold rare entries with `items`, unique names; one short entry `hint`; no group description, `action` icon + tooltip only ([long nav](look.md#long-navigation)) | `list-detail.tsx` |
+| places that a person picks from on the phone too, such as agents | `Nav phone="groups"`; `empty` and `loading` of a group, `sign` for what is special about an entry | – |
 | folders or pages in levels: in the sidebar; as rows (a folder's content); a choice in levels (a category) | a `Nav` group with `tree` (`load`, `loadMore` for what opens); `Table` with `rowKey` and `tree`; `List` with `selection` (`createCollectionSelection`), `onExpandedChange` and `Row value`, `level`, `expanded`, no controls in its rows | `tree.tsx`, `list-keys.tsx` |
 | conversations in the sidebar and a chat thread (bubbles, events, day divider, internal note, anchored history, composer slot) | `Nav list phone="page"`; `Canvas` drawing with `Avatar`, `Text`, `Notice`, `Input` (thread/bubble/composer gaps) | `conversations.tsx` |
 | views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs go in `links` (after the views, behind one quiet line) with `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else); see [primitives](primitives.md) | `mail.tsx`, `record.tsx` |

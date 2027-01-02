@@ -3,6 +3,7 @@ import * as ai from "@k2b/cloud/ai";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
+import { answerForChats } from "./chats.test-fixture";
 import { chatCodeToolRoutes } from "./code-tool-routes";
 import { testIdentity } from "./test-identity";
 
@@ -11,12 +12,10 @@ afterEach(() => mock.restore());
 const identity = testIdentity("11111111-1111-4111-8111-111111111111");
 const chatId = "22222222-2222-4222-8222-222222222222";
 function fixture() {
-  const conversation = spyOn(ai.aiConversations, "getConversation").mockResolvedValue({
-    id: chatId,
-    createdByUserId: identity.user.id,
-    title: "Source",
-    archivedAt: null,
-  } as Awaited<ReturnType<typeof ai.aiConversations.getConversation>>);
+  let gone = false;
+  answerForChats((person) =>
+    gone || person !== identity.user.id ? null : ({ id: chatId, title: "Source", archivedAt: null } as ai.AiConversation),
+  );
   for (const name of ["code_files", "code_file_stat", "code_file_copy"]) {
     const invocation = chatCodeToolRoutes.routes.filter((route) => route.path === `/${name}`)[1];
     if (!invocation) throw new Error("Missing signed invocation middleware");
@@ -25,13 +24,16 @@ function fixture() {
   }
   const router = new Hono<AuthContext>()
     .use("*", async (c, next) => {
+      c.set("credentialKind", "session");
       c.set("actor", identity.actor);
       c.set("accessSubject", identity.accessSubject);
       await next();
     })
     .route("/tools", chatCodeToolRoutes);
   return {
-    conversation,
+    remove: () => {
+      gone = true;
+    },
     request: (name: string, input: unknown, review = false) =>
       router.request(`/tools/${name}`, {
         method: "POST",
@@ -59,7 +61,7 @@ test("chat file routes list bounded metadata, stat exact versions and reject ret
   const stat = await (await f.request("code_file_stat", { file: { scope: "chat", id: chatId, path: "/input.csv" } })).json();
   expect(stat).toMatchObject({ ok: true, data: { data: { exists: true, size: 3, reference: { version: expect.any(String) } } } });
   expect((await f.request("code_files", { scope: "app", id: "App234" })).status).toBe(400);
-  f.conversation.mockResolvedValue(null);
+  f.remove();
   expect((await f.request("code_files", { scope: "chat", id: chatId })).status).toBe(403);
   expect(list).toHaveBeenCalledTimes(1);
 });

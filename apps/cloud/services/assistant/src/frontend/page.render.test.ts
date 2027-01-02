@@ -172,6 +172,13 @@ const request = (href: string) => {
   return app.request(href);
 };
 
+/** The page asks for chats with the request itself, and not only with the ID of the person. */
+const asker = expect.objectContaining({
+  credentialKind: "session",
+  accessSubject: { type: "user", userId: user.id },
+  actor: expect.objectContaining({ kind: "user", sessionKind: "app" }),
+});
+
 const chat = {
   id: "chat1",
   shortId: "chat1",
@@ -602,7 +609,7 @@ test("an existing chat still loads at its old address under the name Gustav", as
   const response = await request("https://cloud.example.test/app/assistant?conversation=chat1");
   // Same address, no redirect: links and bookmarks to old chats keep working.
   expect(response.status).toBe(200);
-  expect(lookup).toHaveBeenCalledWith({ shortId: "chat1", ownerUserId: user.id });
+  expect(lookup).toHaveBeenCalledWith({ shortId: "chat1", asker });
   const html = await response.text();
   expect(html).toContain("<title>Gustav</title>");
   expect(html).toContain(chat.title);
@@ -690,7 +697,7 @@ test("a panel conversation selector does not bypass ownership or fall back to an
   spies.push(lookup);
   const response = await request("https://cloud.example.test/app/assistant/panel?conversation=foreign");
   expect(response.status).toBe(404);
-  expect(lookup).toHaveBeenCalledWith({ shortId: "foreign", ownerUserId: user.id });
+  expect(lookup).toHaveBeenCalledWith({ shortId: "foreign", asker });
   expect(await response.text()).not.toContain(chat.title);
 });
 

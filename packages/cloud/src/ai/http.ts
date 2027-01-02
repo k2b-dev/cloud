@@ -7,6 +7,7 @@ import { type AuthContext, err, fail, respond } from "../server";
 import { AiModelRequestSchema } from "../shared/ai-models";
 import { aiAttachmentMarker } from "./attachments";
 import { CODE_RUNTIME_TOOL_NAMES } from "./browser-code-contracts";
+import { AiChatGone } from "./chat-asker";
 import { hasAiChoiceProvenance } from "./choices";
 import { AiCurrentViewSchema } from "./current-view";
 import { hasAiFormProvenance } from "./forms";
@@ -333,6 +334,7 @@ export const AiApiErrorSchema = z.object({
 const conflict = (message: string) => ({ code: "CONFLICT" as const, message, status: 409 as const });
 
 export const toAiErrorResponse = (c: Context<AuthContext>, error: unknown) => {
+  if (error instanceof AiChatGone) return respond(c, fail(err.notFound("Conversation")));
   if (error instanceof AiQuotaError) return c.json({ ok: false, error: error.message, message: error.message, code: error.code }, 429);
   if (isAiSettingsError(error)) {
     return c.json(

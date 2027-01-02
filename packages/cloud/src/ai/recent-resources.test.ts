@@ -12,7 +12,6 @@ const sent = (id: string, type = "demo.item") => ({
 });
 const run = (dependencies: AiRecentResourceDependencies, signal = new AbortController().signal) =>
   listAiRecentResources({
-    ownerUserId: "owner",
     authority: recentTestAuthority,
     locale: "de-DE",
     signal,

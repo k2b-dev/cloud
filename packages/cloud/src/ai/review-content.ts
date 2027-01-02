@@ -7,7 +7,8 @@ import { CAPABILITY_MAX_REVIEW_CONTENT_BYTES, type CapabilityActionReviewPresent
 import { CAPABILITY_MAX_REVIEW_BYTES } from "../contracts/capability-limits";
 import { sql } from "../runtime/clients";
 import type { AiStoredActionReview } from "./action-review";
-import { storedPersonChatAccessSql } from "./agents/chat-access";
+import { chatsOfAskerSql } from "./chat-asker";
+import type { AiChatAsker } from "./types";
 
 export type ReviewContentLocation = { conversationId: string; turnId: string; callId: string };
 
@@ -76,8 +77,8 @@ export const compactReviewMetaSql = (meta: SQL.Query<unknown>) => sql`CASE
   WHEN ${meta} ? 'toolReviews' THEN jsonb_set(${meta}, '{toolReviews}', ${compactReviewMapSql(sql`${meta}->'toolReviews'`)})
   ELSE ${meta} END`;
 
-/** Caller has already authorized this conversation. Read one exact persisted call from either existing message store. */
-export const readReviewContent = async (location: ReviewContentLocation, digest: string, ownerUserId: string, signal?: AbortSignal) => {
+/** `read`. One exact persisted call from either existing message store. */
+export const readReviewContent = async (location: ReviewContentLocation, digest: string, asker: AiChatAsker, signal?: AbortSignal) => {
   signal?.throwIfAborted();
   const query = sql<{ content: unknown }[]>`
     SELECT meta->'toolReviews'->${location.callId} AS content
@@ -88,7 +89,7 @@ export const readReviewContent = async (location: ReviewContentLocation, digest:
     ) messages
     WHERE conversation_id=${location.conversationId}::uuid AND loop_id=${location.turnId} AND role='assistant'
       AND EXISTS (SELECT 1 FROM ai.conversations c WHERE c.id=messages.conversation_id
-        AND ${storedPersonChatAccessSql(ownerUserId, { atLeast: "read", alias: "c" })} AND c.archived_at IS NULL)
+        AND ${chatsOfAskerSql(asker, { atLeast: "read", alias: "c" })} AND c.archived_at IS NULL)
       AND meta->'toolReviews'->${location.callId}->'contentRef'->>'digest'=${digest}
       AND octet_length((meta->'toolReviews'->${location.callId})::text) <= ${2 * CAPABILITY_MAX_REVIEW_CONTENT_BYTES + 65536}
     ORDER BY seq DESC LIMIT 1`;

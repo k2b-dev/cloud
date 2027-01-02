@@ -77,8 +77,8 @@ export default ssr<AuthContext>(async (c) => {
   const owner = { kind: "person" as const, userId: user.id };
   const panelScope = panelContext?.scope;
   const subject = { type: "user" as const, userId: user.id };
-  const catalog = catalogPerApp(locale, auth.getAuthority(c));
-  const identity = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const asker = auth.getAuthority(c);
+  const catalog = catalogPerApp(locale, asker);
   // Gustav › Code: the person's own Code and the Code of places they manage side by side, then the runs and failures of
   // every listed Code in one read each (Core's overview: managed, days, failures once per picture). Null: unreadable.
   const loadCodeList = async () => {
@@ -109,7 +109,7 @@ export default ssr<AuthContext>(async (c) => {
   // A chat the address names is read with everything else; without one, the page picks it from the sidebar below.
   const namedConversation =
     requestedConversationId && !approvalsOpen && !codeOpen && !prefsTab
-      ? aiConversations.getConversationByShortId({ shortId: requestedConversationId, ownerUserId: user.id })
+      ? aiConversations.getConversationByShortId({ shortId: requestedConversationId, asker })
       : null;
   // One stage for everything the first view needs that does not depend on another read (page audit 27.11.: six
   // stages one after another before).
@@ -140,11 +140,7 @@ export default ssr<AuthContext>(async (c) => {
     Promise.all([
       assistantAiSettingsState(subject),
       getLiveDictationStatus(c.get("accessSubject")),
-      loadAssistantSidebarSnapshot(
-        { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
-        { locale, timeZone, caller: openQuestionsCaller(c) },
-        placeAppsFromCatalog(catalog),
-      ),
+      loadAssistantSidebarSnapshot(asker, { locale, timeZone, caller: openQuestionsCaller(c) }, placeAppsFromCatalog(catalog)),
       coreSettings.get<string>("app.url"),
       getAiChatQuotas(subject).catch(() => null),
       // Only for the view; the sidebar counts what waits from the open questions, like the row above the field.
@@ -210,7 +206,7 @@ export default ssr<AuthContext>(async (c) => {
   const resolvedActiveConversation = selectedConversationId
     ? selectedConversationId === requestedConversationId && namedConversation
       ? namedChat
-      : await aiConversations.getConversationByShortId({ shortId: selectedConversationId, ownerUserId: user.id })
+      : await aiConversations.getConversationByShortId({ shortId: selectedConversationId, asker })
     : null;
   if (requestedConversationId && !resolvedActiveConversation) return ssr.error(c, 404);
   if (requestedConversationId && resolvedActiveConversation?.shortId !== requestedConversationId) {
@@ -223,20 +219,23 @@ export default ssr<AuthContext>(async (c) => {
   const initialConversations = conversations.map((conversation) =>
     conversation.id === activeConversation?.shortId ? { ...conversation, unreadCompletion: false } : conversation,
   );
+  // This request has read the chat above, so the views of it need not ask again.
+  const readChat = resolvedActiveConversation ? { chat: resolvedActiveConversation, readBy: asker } : undefined;
   // The open chat's views and the mark that the person saw it, in one stage.
   const [initialDetail, initialTimeline, initialContext, initialTabs, initialDraft] = activeConversation
     ? await Promise.all([
         loadAiStreamState(activeConversation, c.get("actor").kind === "user" ? user.id : null, { locale, userId: user.id }),
         aiConversations.listConversationTimeline({ conversationId: activeConversation.id }),
-        // The chat was read above with this person as its owner; the views take it instead of reading it again.
-        loadAssistantChatContextSnapshot(identity, activeConversation.shortId, {
+        loadAssistantChatContextSnapshot(asker, activeConversation.shortId, {
           timeZone,
           locale,
-          conversation: resolvedActiveConversation ?? undefined,
-        }),
-        loadAssistantChatWorkspace(identity, activeConversation.shortId, activeConversation),
+          conversation: readChat,
+          caller: codeCaller,
+          // Without the recordings the page loads the whole view itself.
+        }).then((context) => (context?.recordings ? context : null)),
+        loadAssistantChatWorkspace(asker, activeConversation.shortId, readChat),
         readDraftOnOpen(activeConversation.shortId, codeCaller),
-        aiConversations.markConversationViewed({ conversationId: activeConversation.id, ownerUserId: user.id }),
+        aiConversations.markConversationViewed({ conversationId: activeConversation.id, asker }),
       ])
     : [null, [], null, null, null];
 

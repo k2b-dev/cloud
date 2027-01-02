@@ -17,3 +17,6 @@ export const installTestMicrophone = () => {
     },
   });
 };
+
+/** A recording as Core lists it and answers its upload: only the address of the one recording has the text. */
+export const withoutText = <T extends { text: unknown }>({ text: _text, ...recording }: T): Omit<T, "text"> => recording;

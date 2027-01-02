@@ -89,7 +89,7 @@ databaseSuite()("enrichment store (integration)", () => {
       // Exactly clean — the millisecond-truncated ISO value would leave it dirty forever.
       expect(await candidateIds()).not.toContain(conversation.id);
 
-      const updated = await aiConversations.getConversation({ conversationId: conversation.id });
+      const updated = await aiConversations.getConversationUnchecked({ conversationId: conversation.id });
       expect(updated?.title).toBe("Greeting chat");
       expect(updated?.titleSource).toBe("auto");
       expect(updated?.description).toBe("A greeting.");

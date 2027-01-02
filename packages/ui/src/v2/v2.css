@@ -13724,9 +13724,17 @@
   font: var(--k2-t-row);
   color: var(--k2-subtle);
 }
+/* what is special about the place (`sign`), such as a lock: quiet, in the box of a symbol, before the count */
+.k2-ui .k2-ni-sign {
+  flex: none;
+  width: 16px;
+  font-size: 14px;
+  text-align: center;
+  color: var(--k2-subtle);
+}
 .k2-ui .k2-ni[data-hint] {
   display: grid;
-  grid-template-columns: var(--k2-ni-icon, 16px) minmax(0, 1fr) auto auto;
+  grid-template-columns: var(--k2-ni-icon, 16px) minmax(0, 1fr) auto auto auto;
   gap: 0;
   height: auto;
   min-height: var(--k2-h-dense);
@@ -13745,8 +13753,12 @@
   grid-area: 1 / 3;
   margin-left: var(--k2-ni-gap, 10px);
 }
-.k2-ui .k2-ni[data-hint] > .k2-ni-count {
+.k2-ui .k2-ni[data-hint] > .k2-ni-sign {
   grid-area: 1 / 4;
+  margin-left: var(--k2-ni-gap, 10px);
+}
+.k2-ui .k2-ni[data-hint] > .k2-ni-count {
+  grid-area: 1 / 5;
   margin-left: var(--k2-ni-gap, 10px);
 }
 .k2-ui .k2-ni-hint {
@@ -13766,6 +13778,7 @@
   font-weight: 500;
 }
 .k2-ui .k2-ni[aria-current] > .k2-icon,
+.k2-ui .k2-ni[aria-current] > .k2-ni-sign,
 .k2-ui .k2-ni[aria-current] > .k2-ni-count,
 .k2-ui .k2-ni[data-holds-current][aria-expanded="false"] > .k2-icon,
 .k2-ui .k2-ni[data-holds-current][aria-expanded="false"] > .k2-ni-count {
@@ -13792,8 +13805,8 @@
   padding-left: calc(10px + 2 * var(--k2-ni-icon, 16px));
 }
 /* An entry with its own deeds: its "…" stands over the end of the entry, where the count is. It shows under the pointer,
-   while the entry or the "…" has the keyboard's focus (not after a click) and while its menu is open; the count gives
-   way meanwhile and the name ends before it. Tab always reaches it. Nothing moves. Without a pointer that hovers it
+   while the entry or the "…" has the keyboard's focus (not after a click) and while its menu is open; the count and the
+   sign give way meanwhile and the name ends before it. Tab always reaches it. Nothing moves. Without a pointer that hovers it
    always shows, with a target of 28 px. */
 .k2-ui .k2-ni-row {
   position: relative;
@@ -13825,11 +13838,11 @@
     padding-right: 32px;
   }
 }
-.k2-ui .k2-ni-row:is(:has(:focus-visible), :has(> .k2-btn[aria-expanded="true"])) > .k2-ni > .k2-ni-count {
+.k2-ui .k2-ni-row:is(:has(:focus-visible), :has(> .k2-btn[aria-expanded="true"])) > .k2-ni > :is(.k2-ni-count, .k2-ni-sign) {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-ni-row:hover > .k2-ni > .k2-ni-count {
+  .k2-ui .k2-ni-row:hover > .k2-ni > :is(.k2-ni-count, .k2-ni-sign) {
     display: none;
   }
 }
@@ -13861,6 +13874,32 @@
 .k2-ui .k2-ni:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+/* A group without entries: its quiet line (`empty`), or a bar per entry on its way (`loading`), each as high as an entry
+   and on the edge of the symbols, so nothing above moves when the entries come */
+.k2-ui .k2-nav-empty {
+  display: flex;
+  align-items: center;
+  min-height: var(--k2-h-dense);
+  margin: 0;
+  padding: 0 10px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-nav-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k2-ni-pitch, 2px);
+  padding: 0 10px;
+}
+.k2-ui .k2-nav-loading > .k2-skel {
+  flex: none;
+  height: var(--k2-h-dense);
+}
+.k2-ui .k2-nav-loading > .k2-skel:nth-child(3) {
+  width: 45%;
+}
+.k2-ui .k2-nav-loading > .k2-skel:nth-child(4) {
+  width: 70%;
 }
 /* The container the page works in (`Nav switcher`) stands under the app's name, 12 px under its mark, and 8 px over the
    first entry, across the entries' width */
@@ -13993,6 +14032,14 @@
 .k2-ui .k2-nav-list > .k2-state {
   margin-block: auto;
 }
+/* A notice in the list's place, such as "Agents could not be refreshed", always shows whole: the groups above it give way
+   and scroll. */
+.k2-ui .k2-nav-groups:has(~ .k2-nav-list > .k2-notice) {
+  flex-shrink: 1;
+}
+.k2-ui .k2-nav-list:has(> .k2-notice) {
+  flex: none;
+}
 .k2-ui .k2-nav-foot {
   margin-top: auto;
   padding-top: 8px;
@@ -14103,6 +14150,7 @@
   }
   /* the words stay in the page for everyone who hears them */
   .k2-ui .k2-ni > .k2-ni-name,
+  .k2-ui .k2-ni > .k2-ni-sign,
   .k2-ui .k2-ni > .k2-ni-count {
     position: absolute;
     width: 1px;
@@ -14118,6 +14166,7 @@
   .k2-ui .k2-nav-fold,
   .k2-ui .k2-ni-row > .k2-btn,
   .k2-ui .k2-nav-label > .k2-btn,
+  .k2-ui .k2-nav-empty,
   .k2-ui .k2-nav-quota {
     display: none;
   }
@@ -22464,7 +22513,11 @@
   /* A nav whose list is the phone's page (`Nav` `list` with `phone: "page"`): while the main column holds no pane
      (only the place of a detail that is not open), the sidebar is the page after the workspace's head, its search over
      its list; the title, the groups and the foot are in the platform's menu, and the main action floats. Any pane in
-     the main column, an open detail or a page of its own, is the page in its place. */
+     the main column, an open detail or a page of its own, is the page in its place. With `phone: "groups"` the entries
+     are that page. */
+  .k2-ui
+    .k2-ws:has(> .k2-ws-side > .k2-ws-side-body > .k2-nav[data-phone="groups"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
+    > .k2-ws-side,
   .k2-ui
     .k2-ws:has(> .k2-ws-side > .k2-ws-side-body > .k2-nav > .k2-nav-list[data-phone="page"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
     > .k2-ws-side {
@@ -22474,6 +22527,9 @@
     width: auto;
     min-width: 0;
   }
+  .k2-ui
+    .k2-ws:has(> .k2-ws-side > .k2-ws-side-body > .k2-nav[data-phone="groups"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
+    > .k2-ws-main,
   .k2-ui
     .k2-ws:has(> .k2-ws-side > .k2-ws-side-body > .k2-nav > .k2-nav-list[data-phone="page"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
     > .k2-ws-main {
@@ -22506,6 +22562,31 @@
   .k2-ui .k2-ws-side > .k2-ws-side-body > .k2-nav > .k2-nav-list[data-phone="page"] {
     flex: 1;
     margin: 0;
+  }
+  /* the entries as the page: rows for a finger, 48 px high, with marks and faces of 30 px on the place of the symbol */
+  .k2-ui .k2-ws-side > .k2-ws-side-body > .k2-nav[data-phone="groups"] {
+    --k2-ni-icon: 30px;
+    --k2-ni-gap: 8px;
+    --k2-ni-pitch: 0px;
+    padding: 8px 8px 0;
+  }
+  .k2-ui .k2-ws-side > .k2-ws-side-body > .k2-nav[data-phone="groups"] > .k2-nav-title,
+  .k2-ui .k2-ws-side > .k2-ws-side-body > .k2-nav[data-phone="groups"] > .k2-nav-foot {
+    display: none;
+  }
+  .k2-ui .k2-nav[data-phone="groups"] .k2-ni,
+  .k2-ui .k2-nav[data-phone="groups"] .k2-nav-empty,
+  .k2-ui .k2-nav[data-phone="groups"] .k2-nav-loading > .k2-skel {
+    min-height: 48px;
+  }
+  .k2-ui .k2-nav[data-phone="groups"] .k2-ni > .k2-mk,
+  .k2-ui .k2-nav[data-phone="groups"] .k2-ni > .k2-av {
+    width: 30px;
+    height: 30px;
+    margin-inline: 0;
+  }
+  .k2-ui .k2-nav[data-phone="groups"] .k2-ni-row > .k2-btn {
+    top: 10px;
   }
   .k2-ui .k2-split {
     flex-direction: column;

@@ -1,10 +1,18 @@
+import type { SQL } from "bun";
 import { coreUserEventPublisher } from "../../events/core-user-created";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
-import { deletePerson } from "../account-lifecycle/delete-person";
+import { deletePerson, lockPersonBeforeEnd } from "../account-lifecycle/delete-person";
+import { transactionOverPeople } from "../account-lifecycle/lock-people";
 import { calculateIpaProfileFromGroupNames, parseIpaAccountTransitionPolicy, parseIpaMatchMode } from "../account-model";
-import { listUsableAdmins, lockAdmins, losesAdminInvariant, withAccountAdminTransaction } from "../accounts/admin-guard";
+import {
+  listUsableAdmins,
+  lockAdmins,
+  losesAdminInvariant,
+  withAccountAdminTransaction,
+  withAdminTransaction,
+} from "../accounts/admin-guard";
 import { ordinaryAccountIdentity } from "../accounts/identity";
 import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-admins";
 import { applyIpaAccountTransitionPolicy } from "../accounts/switching";
@@ -140,17 +148,20 @@ const upsertUserIpaData = async (
 };
 
 /**
- * Locks the account row and returns its stored directory entry ID; undefined when the account no longer exists.
+ * Locks the account row and returns its username and stored directory entry ID; undefined when the account no longer exists.
  * A match from an earlier read must be checked again here: a concurrent sign-in may have bound the account meanwhile.
+ * Somebody who stays can go on writing in chats meanwhile: a message needs only that the account does not go away.
  */
-const lockAccountIdentity = async (db: typeof sql, userId: string): Promise<{ entryId: string | null } | undefined> => {
-  const [account] = await db`SELECT id FROM auth.users WHERE id = ${userId}::uuid AND provider = 'ipa' FOR UPDATE`;
+const lockAccountIdentity = async (db: typeof sql, userId: string): Promise<{ uid: string; entryId: string | null } | undefined> => {
+  const [account] = await db<
+    { uid: string }[]
+  >`SELECT uid FROM auth.users WHERE id = ${userId}::uuid AND provider = 'ipa' FOR NO KEY UPDATE`;
   if (!account) return undefined;
   // A separate statement after the lock: it sees a binding that the previous lock holder committed.
   const [mirror] = await db<{ ipa_entry_id: string | null }[]>`
     SELECT ipa_entry_id FROM auth.user_ipa_data WHERE user_id = ${userId}::uuid
   `;
-  return { entryId: mirror?.ipa_entry_id ?? null };
+  return { uid: account.uid, entryId: mirror?.ipa_entry_id ?? null };
 };
 
 /** Stores the directory entry ID of an account that has none yet, unless another account already holds it. */
@@ -473,6 +484,10 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
     outOfScopeLocked.push(row);
     return false;
   });
+  const renamed = activeUsers.flatMap((user) => {
+    const row = currentRowForRemoteUser(user);
+    return row && row.uid !== user.uid ? [row.id] : [];
+  });
   const newlyLocked = new Set<string>();
   const affectedUserIds = new Set(staleLocalUsers.map((row) => row.id));
   for (const user of activeUsers) {
@@ -509,10 +524,13 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   await runCheckpoint(true);
   const transactionStartedAt = Date.now();
   const adminsBeforeSync = await listUsableAdmins(sql);
-  const { syncedUserIdByUid, groupSnapshotAt } = await sql.begin(async (tx) => {
+  const { syncedUserIdByUid, groupSnapshotAt } = await transactionOverPeople(async (tx, lockPeople) => {
     // The ownership fence's shared source lock: an application's switch waits for this sync, or this sync stops.
     const [source] = await tx<{ owned: boolean }[]>`SELECT auth.account_source_owned('freeipa') AS owned`;
     if (source?.owned) throw new Error("The FreeIPA application owns the source; Core's sync stops.");
+    // It runs again when somebody is busy, so the sync can also stop here.
+    await runCheckpoint();
+    await lockPeople({ leaving: transitionPolicy === "delete" ? staleLocalUsers.map((row) => row.id) : [], renamed });
     // 1. Upsert active IPA users by directory identity (entry ID, else username for an unbound account).
     //    Email never selects an account: a shared or reused address is reported as a conflict instead.
     const claimedRowIds = new Set<string>();
@@ -582,7 +600,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
         }
         await tx`
           UPDATE auth.users SET
-            ${ordinaryAccountIdentity({ uid: u.uid, source, profile })}, admin = false,
+            ${ordinaryAccountIdentity({ uid: current.uid === u.uid ? undefined : u.uid, source, profile })}, admin = false,
             given_name = ${u.givenname}, sn = ${u.sn}, display_name = ${u.displayName},
             mail = ${keepMail ? row.mail : u.mail},
             account_expires = CASE WHEN account_expires_observed_at < ${observedAt}::timestamptz
@@ -995,45 +1013,20 @@ const reconcileOutOfScopeUser = async (params: {
 }): Promise<void> => {
   const transitionPolicy = parseIpaAccountTransitionPolicy(await settings.get<string | null>("freeipa.account_transition_policy"));
 
-  await withAccountAdminTransaction(
-    params.userId,
-    { action: "accounts.source.sync", forced: true, target: { type: "user", id: params.userId } },
-    async (tx) => {
-      // A lock seen after this read keeps the account as a locked FreeIPA account.
-      if (await transitionSuperseded(tx, params.userId, params.observedAt)) return;
-      if (
-        params.reason.startsWith("ipa_expired") &&
-        (
-          await tx`SELECT 1 FROM auth.users WHERE id=${params.userId}::uuid
-      AND account_expires_observed_at>${params.observedAt}::timestamptz`
-        ).length
-      )
-        return;
-      await session.revokeAllForUserInTransaction(tx, params.userId);
-      if (transitionPolicy === "delete") {
-        await writeDeletedAccountAudit({
-          db: tx,
-          userId: params.userId,
-          uid: params.uid,
-          mail: params.mail,
-          displayName: params.displayName,
-          previousProvider: "ipa",
-          previousProfile: params.previousProfile,
-          reason: params.reason.endsWith("_demoted")
-            ? (params.reason.replace("_demoted", "_deleted") as typeof params.reason)
-            : params.reason,
-          meta: params.meta ?? {},
-        });
-        await deletePerson(tx, params.userId);
-        return;
-      }
-
-      const target = await applyIpaAccountTransitionPolicy({
-        userId: params.userId,
-        currentProfile: params.previousProfile,
-        policy: transitionPolicy,
-        db: tx,
-      });
+  const change = { action: "accounts.source.sync", forced: true, target: { type: "user", id: params.userId } };
+  const reconcile = async (tx: SQL): Promise<void> => {
+    // A lock seen after this read keeps the account as a locked FreeIPA account.
+    if (await transitionSuperseded(tx, params.userId, params.observedAt)) return;
+    if (
+      params.reason.startsWith("ipa_expired") &&
+      (
+        await tx`SELECT 1 FROM auth.users WHERE id=${params.userId}::uuid
+    AND account_expires_observed_at>${params.observedAt}::timestamptz`
+      ).length
+    )
+      return;
+    await session.revokeAllForUserInTransaction(tx, params.userId);
+    if (transitionPolicy === "delete") {
       await writeDeletedAccountAudit({
         db: tx,
         userId: params.userId,
@@ -1042,15 +1035,44 @@ const reconcileOutOfScopeUser = async (params: {
         displayName: params.displayName,
         previousProvider: "ipa",
         previousProfile: params.previousProfile,
-        reason: params.reason,
-        meta: {
-          ...(params.meta ?? {}),
-          accountExpiresAt: target.accountExpires?.toISOString() ?? null,
-          targetProfile: target.targetProfile,
-        },
+        reason: params.reason.endsWith("_demoted")
+          ? (params.reason.replace("_demoted", "_deleted") as typeof params.reason)
+          : params.reason,
+        meta: params.meta ?? {},
       });
-    },
-  );
+      await deletePerson(tx, params.userId);
+      return;
+    }
+
+    const target = await applyIpaAccountTransitionPolicy({
+      userId: params.userId,
+      currentProfile: params.previousProfile,
+      policy: transitionPolicy,
+      db: tx,
+    });
+    await writeDeletedAccountAudit({
+      db: tx,
+      userId: params.userId,
+      uid: params.uid,
+      mail: params.mail,
+      displayName: params.displayName,
+      previousProvider: "ipa",
+      previousProfile: params.previousProfile,
+      reason: params.reason,
+      meta: {
+        ...(params.meta ?? {}),
+        accountExpiresAt: target.accountExpires?.toISOString() ?? null,
+        targetProfile: target.targetProfile,
+      },
+    });
+  };
+  // A removal starts with its own locks, and `withAccountAdminTransaction()` would have the account before them.
+  if (transitionPolicy === "delete")
+    await withAdminTransaction(change, async (tx) => {
+      await lockPersonBeforeEnd(tx, params.userId);
+      await reconcile(tx);
+    });
+  else await withAccountAdminTransaction(params.userId, change, reconcile);
 };
 
 /**

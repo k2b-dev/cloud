@@ -80,6 +80,12 @@ type NavEntryBase = {
    * sync), a small turning mark in the place of the dot that says "Läuft".
    */
   dot?: Status | "running";
+  /**
+   * What is special about the place, as a quiet sign at the end before the count, such as a lock for "Chats stay
+   * private". `label` is its tip, and a screen reader hears it with the entry (say it in `spokenLabel` too, where the
+   * entry has one).
+   */
+  sign?: { icon: string; label: string };
 };
 
 /**
@@ -154,6 +160,13 @@ export type NavGroup = {
   | {
       /** The entries of the group. */
       items: readonly NavItem[];
+      /** What a group without entries says in their place, as a quiet line such as "None yet". */
+      empty?: string;
+      /**
+       * The entries are on their way: bars stand in their place while there are none, and a screen reader hears these
+       * words, such as "Loading agents". Entries that are there stay.
+       */
+      loading?: string;
       tree?: undefined;
     }
   | {
@@ -163,6 +176,8 @@ export type NavGroup = {
        */
       tree: NavTreeGroup;
       items?: undefined;
+      empty?: undefined;
+      loading?: undefined;
     }
 );
 
@@ -212,8 +227,11 @@ export type NavProps = {
    * `"page"`: on the phone the `list`, under the `search`, is the page while no pane is open beside it; an open pane
    * is the page in its place. The title, the groups and the foot are in the platform's menu there, and the main
    * action floats (`Workspace` `primary`). Without it the list stays in the sidebar, away on the phone.
+   *
+   * `"groups"`: the entries themselves are that page, 48 px high with marks and faces of 30 px, for an app whose places
+   * are what a person picks from, such as agents. The title and the foot are in the platform's menu there.
    */
-  phone?: "page";
+  phone?: "page" | "groups";
   /** Entries at the foot, such as "Hidden (2)". */
   foot?: readonly NavItem[];
   /**
@@ -276,6 +294,13 @@ const NavEnd = (props: { item: NavItem; hintId?: string }) => {
           {(dot) => <Dot status={dot() === "ok" ? "new" : dot()} />}
         </Show>
       </Show>
+      <Show when={props.item.sign}>
+        {(sign) => (
+          <span class="k2-ni-sign" role="img" aria-label={sign().label} data-k2-tip={tipText()}>
+            <Icon name={sign().icon} />
+          </span>
+        )}
+      </Show>
       <Show when={props.item.count !== undefined}>
         <span class="k2-ni-count" style={digitsRoom(countIn(props.item.count ?? "", locale()))}>
           {countIn(props.item.count ?? "", locale())}
@@ -298,6 +323,23 @@ const NavRunning = (props: { label: string }) => (
   <span class="k2-ni-running" role="img" aria-label={props.label}>
     <Icon name="loader-2" />
   </span>
+);
+
+/** What stands in a group without entries: bars while they are on their way, otherwise its quiet line. */
+const NavBlank = (props: { loading?: string; empty?: string }) => (
+  <Show when={props.loading} fallback={<Show when={props.empty}>{(empty) => <p class="k2-nav-empty">{empty()}</p>}</Show>}>
+    {(words) => (
+      <div class="k2-nav-loading">
+        <span class="k2-hidden-text" role="status">
+          {words()}
+        </span>
+        <span class="k2-skel" aria-hidden="true" />
+        <span class="k2-skel" aria-hidden="true" />
+        <span class="k2-skel" aria-hidden="true" />
+        <span class="k2-skel" aria-hidden="true" />
+      </div>
+    )}
+  </Show>
 );
 
 const NavEntry = (props: { item: NavItem; level?: number }): JSX.Element => (
@@ -468,7 +510,13 @@ export const Nav = (props: NavProps) => {
   const release = useContext(RailContext)?.claim(props, () => list() || switcher());
   if (release) onCleanup(release);
   return (
-    <nav class="k2-nav" data-k2-part="Nav" data-primary={props.primary ? "" : undefined} aria-label={props.title}>
+    <nav
+      class="k2-nav"
+      data-k2-part="Nav"
+      data-primary={props.primary ? "" : undefined}
+      data-phone={props.phone === "groups" ? "groups" : undefined}
+      aria-label={props.title}
+    >
       <NavTitle title={props.title} icon={props.icon} actions={props.actions} primary={props.primary} />
       <Show when={props.search}>
         {(search) => (
@@ -500,7 +548,14 @@ export const Nav = (props: NavProps) => {
                   <Show when={groupDeed(group().action)}>{(action) => <ActionButton action={action()} variant="ghost" iconOnly />}</Show>
                 </div>
               </Show>
-              <Show when={group().tree} fallback={<Index each={group().items}>{(item) => <NavEntry item={item()} />}</Index>}>
+              <Show
+                when={group().tree}
+                fallback={
+                  <Index each={group().items} fallback={<NavBlank loading={group().loading} empty={group().empty} />}>
+                    {(item) => <NavEntry item={item()} />}
+                  </Index>
+                }
+              >
                 {(tree) => <Dynamic component={tree().view} {...tree()} />}
               </Show>
             </>
@@ -508,7 +563,7 @@ export const Nav = (props: NavProps) => {
         </Index>
       </div>
       <Show when={list()}>
-        <div class="k2-nav-list" data-phone={props.phone}>
+        <div class="k2-nav-list" data-phone={props.phone === "page" ? "page" : undefined}>
           {list()}
         </div>
       </Show>

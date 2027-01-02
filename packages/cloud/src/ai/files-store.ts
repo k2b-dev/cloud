@@ -3,11 +3,13 @@ import { bindView } from "../blocks/bind";
 import { blocksSummary } from "../blocks/text";
 import { sql } from "../runtime/clients";
 import { stripImageMetadata } from "../services/image-metadata";
+import { askerIn, chatsOfAskerSql } from "./chat-asker";
 import { aiConversationFileBytes, aiConversationStoredBytes, assertAiConversationStorage, freeAiFilePaths } from "./conversation-storage";
 import { AiFileVersionConflict, AiFileWriteError, aiFileContentVersion } from "./file-content-version";
 import { isAiImage } from "./file-media-type";
 import { checkGustavView, gustavViewHeading } from "./gustav-views";
 import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT, AI_FILES_MAX_FILE_BYTES_DEFAULT } from "./limits";
+import type { AiChatAsker, AiChatAskerInput } from "./types";
 import {
   CLOUD_AI_VIEW_MAX_BYTES,
   CLOUD_AI_VIEW_SUFFIX,
@@ -66,19 +68,15 @@ const toStat = (row: FileRow): AiFileStat => ({
 });
 const toContent = (row: FileContentRow): AiFileContent => ({ ...toStat(row), bytes: row.bytes });
 
-export const createUniqueAiFileInTransaction = async (
-  tx: SQL,
-  input: {
-    conversationId: string;
-    path: string;
-    bytes: Uint8Array;
-    mediaType?: string;
-    origin: "user" | "assistant";
-    dictationRecordedAt?: string;
-    maxFileBytes?: number;
-    maxConversationBytes?: number;
-  },
-): Promise<AiFileStat> => {
+const createUniqueAiFile = async (input: {
+  conversationId: string;
+  path: string;
+  bytes: Uint8Array;
+  mediaType?: string;
+  origin: "user" | "assistant";
+  maxFileBytes?: number;
+  maxConversationBytes?: number;
+}): Promise<AiFileStat> => {
   const maxFile = input.maxFileBytes ?? AI_FILES_MAX_FILE_BYTES_DEFAULT;
   const maxConversation = input.maxConversationBytes ?? AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT;
   if (input.bytes.byteLength > maxFile) {
@@ -87,19 +85,18 @@ export const createUniqueAiFileInTransaction = async (
 
   const bytes = isAiImage(input.path, input.mediaType ?? "application/octet-stream") ? stripImageMetadata(input.bytes) : input.bytes;
 
-  await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE`;
-  await assertAiConversationStorage(tx, input.conversationId, bytes.byteLength, maxConversation);
-  const [path] = await freeAiFilePaths(tx, input.conversationId, [input.path]);
-  const [row] = await tx<FileRow[]>`
-      INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, dictation_recorded_at, updated_at)
-      VALUES (${input.conversationId}, ${path!}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, ${input.origin}, ${input.dictationRecordedAt ?? null}, now())
+  return sql.begin(async (tx) => {
+    await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE`;
+    await assertAiConversationStorage(tx, input.conversationId, bytes.byteLength, maxConversation);
+    const [path] = await freeAiFilePaths(tx, input.conversationId, [input.path]);
+    const [row] = await tx<FileRow[]>`
+      INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, updated_at)
+      VALUES (${input.conversationId}, ${path!}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, ${input.origin}, now())
       RETURNING path, size, media_type, origin, dictation_recorded_at, updated_at, version
     `;
-  return toStat(row!);
+    return toStat(row!);
+  });
 };
-
-const createUniqueAiFile = (input: Parameters<typeof createUniqueAiFileInTransaction>[1]) =>
-  sql.begin((tx) => createUniqueAiFileInTransaction(tx, input));
 
 /**
  * Normalize a VFS path: absolute, no `.`/`..` segments, no trailing slash, and
@@ -161,6 +158,91 @@ export const decodeAiFileContent = (content: string, encoding: "utf8" | "base64"
   const bytes = Buffer.from(content, "base64");
   if (bytes.toString("base64") !== content) throw new Error("Invalid base64 file content.");
   return new Uint8Array(bytes);
+};
+
+type AiFileWrite = {
+  conversationId: string;
+  path: string;
+  bytes: Uint8Array;
+  mediaType?: string;
+  origin?: "user" | "assistant";
+  allowUserOverwrite?: boolean;
+  expectedVersion?: string | null;
+  maxFileBytes?: number;
+  maxConversationBytes?: number;
+};
+
+/**
+ * Upsert one file. Enforces the per-file and per-conversation caps, here in the store so no command or tool can bypass them.
+ * An `asker` needs `use`; `null` is for a chat that the caller already holds.
+ */
+const writeAiFile = async (input: AiFileWrite, asker: AiChatAsker | null): Promise<AiFileStat> => {
+  const maxFile = input.maxFileBytes ?? AI_FILES_MAX_FILE_BYTES_DEFAULT;
+  const maxConversation = input.maxConversationBytes ?? AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT;
+  if (input.bytes.byteLength > maxFile) {
+    throw new AiFileWriteError("STORAGE_FULL", `File exceeds the per-file limit of ${Math.floor(maxFile / (1024 * 1024))} MB.`);
+  }
+
+  const bytes = isAiImage(input.path, input.mediaType ?? "application/octet-stream") ? stripImageMetadata(input.bytes) : input.bytes;
+
+  return sql.begin(async (tx) => {
+    const [conversation] = await tx<{ id: string }[]>`
+      SELECT id FROM ai.conversations chat WHERE id = ${input.conversationId}
+        ${asker ? sql`AND archived_at IS NULL AND ${chatsOfAskerSql(asker, { atLeast: "use", alias: "chat" })}` : sql``}
+      FOR UPDATE`;
+    if (asker && !conversation) throw new Error("Conversation access denied");
+    const path = await storedAiFilePath(tx, input.conversationId, input.path);
+    if (input.expectedVersion !== undefined) {
+      const [existing] = await tx<
+        FileContentRow[]
+      >`SELECT path,size,media_type,origin,updated_at,version,bytes FROM ai.files WHERE conversation_id=${input.conversationId} AND path=${path}`;
+      const version = existing
+        ? aiFileContentVersion({ ...toContent(existing), id: `${input.conversationId}:${path}:${existing.version}` })
+        : null;
+      if (version !== input.expectedVersion) throw new AiFileVersionConflict();
+    }
+    const otherBytes = await aiConversationStoredBytes(tx, input.conversationId, path);
+    if (otherBytes + bytes.byteLength > maxConversation) {
+      throw new AiFileWriteError(
+        "STORAGE_FULL",
+        `Conversation storage limit of ${Math.floor(maxConversation / (1024 * 1024))} MB exceeded.`,
+      );
+    }
+    if (input.origin === "user") {
+      if (input.allowUserOverwrite) {
+        const written = await tx<{ id: string }[]>`
+          UPDATE ai.files
+          SET dictation_recorded_at = NULL, bytes = ${bytes}, media_type = ${input.mediaType ?? "application/octet-stream"}, size = ${bytes.byteLength}, updated_at = now(), version = version + 1
+          WHERE conversation_id = ${input.conversationId} AND path = ${path} AND origin = 'user'
+          RETURNING id
+        `;
+        if (!written[0]) throw new Error(`User-uploaded file does not exist: ${path}.`);
+      } else {
+        await tx`
+          INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, updated_at)
+          VALUES (${input.conversationId}, ${path}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, 'user', now())
+        `;
+      }
+    } else {
+      const written = await tx<{ id: string }[]>`
+        INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, updated_at)
+        VALUES (${input.conversationId}, ${path}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, 'assistant', now())
+        ON CONFLICT (conversation_id, path) DO UPDATE SET
+          bytes = EXCLUDED.bytes,
+          media_type = EXCLUDED.media_type,
+          size = EXCLUDED.size,
+          updated_at = now(),
+          version = ai.files.version + 1
+        WHERE ai.files.origin = 'assistant'
+        RETURNING id
+      `;
+      if (!written[0]) throw new Error(`Cannot overwrite user-uploaded file ${path}.`);
+    }
+    const [written] = await tx<
+      FileRow[]
+    >`SELECT path,size,media_type,origin,dictation_recorded_at,updated_at,version FROM ai.files WHERE conversation_id=${input.conversationId} AND path=${path}`;
+    return toStat(written!);
+  });
 };
 
 /**
@@ -332,92 +414,8 @@ export const aiFileStore = {
     return new Uint8Array(rows[0].bytes ?? []);
   },
 
-  /**
-   * Upsert one file. Enforces the per-file and per-conversation caps —
-   * here in the store so no command or tool can bypass them.
-   */
-  async write(input: {
-    conversationId: string;
-    path: string;
-    bytes: Uint8Array;
-    mediaType?: string;
-    origin?: "user" | "assistant";
-    allowUserOverwrite?: boolean;
-    expectedVersion?: string | null;
-    ownerUserId?: string;
-    maxFileBytes?: number;
-    maxConversationBytes?: number;
-  }): Promise<AiFileStat> {
-    const maxFile = input.maxFileBytes ?? AI_FILES_MAX_FILE_BYTES_DEFAULT;
-    const maxConversation = input.maxConversationBytes ?? AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT;
-    if (input.bytes.byteLength > maxFile) {
-      throw new AiFileWriteError("STORAGE_FULL", `File exceeds the per-file limit of ${Math.floor(maxFile / (1024 * 1024))} MB.`);
-    }
-
-    const bytes = isAiImage(input.path, input.mediaType ?? "application/octet-stream") ? stripImageMetadata(input.bytes) : input.bytes;
-
-    return sql.begin(async (tx) => {
-      const [conversation] = await tx<
-        { id: string; created_by_user_id: string; archived_at: Date | null }[]
-      >`SELECT id,created_by_user_id,archived_at FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE`;
-      if (
-        input.ownerUserId !== undefined &&
-        (!conversation || conversation.created_by_user_id !== input.ownerUserId || conversation.archived_at)
-      )
-        throw new Error("Conversation access denied");
-      const path = await storedAiFilePath(tx, input.conversationId, input.path);
-      if (input.expectedVersion !== undefined) {
-        const [existing] = await tx<
-          FileContentRow[]
-        >`SELECT path,size,media_type,origin,updated_at,version,bytes FROM ai.files WHERE conversation_id=${input.conversationId} AND path=${path}`;
-        const version = existing
-          ? aiFileContentVersion({ ...toContent(existing), id: `${input.conversationId}:${path}:${existing.version}` })
-          : null;
-        if (version !== input.expectedVersion) throw new AiFileVersionConflict();
-      }
-      const otherBytes = await aiConversationStoredBytes(tx, input.conversationId, path);
-      if (otherBytes + bytes.byteLength > maxConversation) {
-        throw new AiFileWriteError(
-          "STORAGE_FULL",
-          `Conversation storage limit of ${Math.floor(maxConversation / (1024 * 1024))} MB exceeded.`,
-        );
-      }
-      if (input.origin === "user") {
-        if (input.allowUserOverwrite) {
-          const written = await tx<{ id: string }[]>`
-            UPDATE ai.files
-            SET dictation_recorded_at = NULL, bytes = ${bytes}, media_type = ${input.mediaType ?? "application/octet-stream"}, size = ${bytes.byteLength}, updated_at = now(), version = version + 1
-            WHERE conversation_id = ${input.conversationId} AND path = ${path} AND origin = 'user'
-            RETURNING id
-          `;
-          if (!written[0]) throw new Error(`User-uploaded file does not exist: ${path}.`);
-        } else {
-          await tx`
-            INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, updated_at)
-            VALUES (${input.conversationId}, ${path}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, 'user', now())
-          `;
-        }
-      } else {
-        const written = await tx<{ id: string }[]>`
-          INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, updated_at)
-          VALUES (${input.conversationId}, ${path}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, 'assistant', now())
-          ON CONFLICT (conversation_id, path) DO UPDATE SET
-            bytes = EXCLUDED.bytes,
-            media_type = EXCLUDED.media_type,
-            size = EXCLUDED.size,
-            updated_at = now(),
-            version = ai.files.version + 1
-          WHERE ai.files.origin = 'assistant'
-          RETURNING id
-        `;
-        if (!written[0]) throw new Error(`Cannot overwrite user-uploaded file ${path}.`);
-      }
-      const [written] = await tx<
-        FileRow[]
-      >`SELECT path,size,media_type,origin,dictation_recorded_at,updated_at,version FROM ai.files WHERE conversation_id=${input.conversationId} AND path=${path}`;
-      return toStat(written!);
-    });
-  },
+  /** Upsert one file of a chat that the caller already holds. It asks nobody; `writeAiConversationFile` does. */
+  write: (input: AiFileWrite): Promise<AiFileStat> => writeAiFile(input, null),
 
   async append(input: {
     conversationId: string;
@@ -572,7 +570,7 @@ export type AiConversationFileOverview = {
 /**
  * A bounded view of a conversation's files for interfaces: files outside the working folder by name, working files
  * as groups with counts. Load the files of a group with `listAiConversationFiles` and its folder as prefix.
- * Authorized services may expose this after resolving the conversation owner.
+ * It asks nothing: call it only with a chat that the asker may read.
  */
 export const loadAiConversationFileOverview = async (
   conversationId: string,
@@ -649,70 +647,79 @@ export const loadAiConversationFileOverview = async (
   };
 };
 
-/** Authorized services may expose this read after resolving the conversation owner. */
+/** It asks nothing: call it only with a chat that the asker may read. */
 export const listAiConversationFiles = (
   conversationId: string,
   prefix?: string,
   page?: { after?: string; limit: number },
 ): Promise<AiFileStat[]> => aiFileStore.list({ conversationId, prefix, ...page });
 
-/** Authorized metadata-only lookup before issuing a bounded file continuation. */
-export async function statAiConversationFile(input: {
-  conversationId: string;
-  ownerUserId: string;
-  path: string;
-}): Promise<AiFileStat | null> {
+/** `read`. Metadata-only lookup before issuing a bounded file continuation. */
+export async function statAiConversationFile(
+  input: AiChatAskerInput & {
+    conversationId: string;
+    path: string;
+  },
+): Promise<AiFileStat | null> {
   const { aiConversations } = await import("./store");
-  const conversation = await aiConversations.getConversation({ conversationId: input.conversationId, ownerUserId: input.ownerUserId });
+  const conversation = await aiConversations.getConversation({ conversationId: input.conversationId, asker: askerIn(input) });
   if (!conversation || conversation.archivedAt) return null;
   return aiFileStore.stat(input);
 }
 
-/** Authorized byte-preserving read for app-owned artifact importers. */
-export async function readAiConversationFile(input: {
-  conversationId: string;
-  ownerUserId: string;
-  path: string;
-  version?: number;
-  /** Refuse oversized revisions in SQL before loading bytes. */
-  maxBytes?: number;
-}): Promise<AiFileContent | null> {
+/** `read`. Byte-preserving read for app-owned artifact importers. */
+export async function readAiConversationFile(
+  input: AiChatAskerInput & {
+    conversationId: string;
+    path: string;
+    version?: number;
+    /** Refuse oversized revisions in SQL before loading bytes. */
+    maxBytes?: number;
+  },
+): Promise<AiFileContent | null> {
   const { aiConversations } = await import("./store");
-  const conversation = await aiConversations.getConversation({ conversationId: input.conversationId, ownerUserId: input.ownerUserId });
+  const conversation = await aiConversations.getConversation({ conversationId: input.conversationId, asker: askerIn(input) });
   if (!conversation || conversation.archivedAt) return null;
   const file = await aiFileStore.read(input);
   return input.version === undefined || file?.version === input.version ? file : null;
 }
 
-/** Save one agent-produced file without overwriting an existing or user-edited file. */
-export async function createAiConversationArtifact(input: {
-  conversationId: string;
-  ownerUserId: string;
-  path: string;
-  bytes: Uint8Array;
-  mediaType: string;
-  producerCallKey: string;
-}): Promise<AiFileStat> {
+/** Who may use the chat may add files. An archived chat takes none. */
+const requireUsableChat = async (input: AiChatAskerInput & { conversationId: string }): Promise<void> => {
   const { aiConversations } = await import("./store");
-  const conversation = await aiConversations.getConversation({ conversationId: input.conversationId, ownerUserId: input.ownerUserId });
-  if (!conversation || conversation.archivedAt) throw new Error("Conversation access denied");
+  const found = await aiConversations.getConversationToUse({ conversationId: input.conversationId, asker: askerIn(input) });
+  if (!found.ok || found.conversation.archivedAt) throw new Error("Conversation access denied");
+};
+
+/** `use`. Save one agent-produced file without overwriting an existing or user-edited file. */
+export async function createAiConversationArtifact(
+  input: AiChatAskerInput & {
+    conversationId: string;
+    path: string;
+    bytes: Uint8Array;
+    mediaType: string;
+    producerCallKey: string;
+  },
+): Promise<AiFileStat> {
+  await requireUsableChat(input);
   assertAiModelWritablePath(input.path);
   return aiFileStore.createToolArtifact(input);
 }
 
-/** Explicit, revision-checked file replacement for authorized transfer services. */
-export async function writeAiConversationFile(input: {
-  conversationId: string;
-  ownerUserId: string;
-  path: string;
-  bytes: Uint8Array;
-  mediaType: string;
-  expectedVersion: string | null;
-}): Promise<AiFileStat> {
+/** `use`, asked while the chat is locked. Explicit, revision-checked file replacement for transfer services. */
+export async function writeAiConversationFile(
+  input: AiChatAskerInput & {
+    conversationId: string;
+    path: string;
+    bytes: Uint8Array;
+    mediaType: string;
+    expectedVersion: string | null;
+  },
+): Promise<AiFileStat> {
   if (normalizeAiFilePath(input.path) !== input.path) throw new Error("Invalid file path");
   assertAiModelWritablePath(input.path);
   const current = await aiFileStore.stat(input);
-  return aiFileStore.write({ ...input, origin: current?.origin ?? "assistant", allowUserOverwrite: current?.origin === "user" });
+  return writeAiFile({ ...input, origin: current?.origin ?? "assistant", allowUserOverwrite: current?.origin === "user" }, askerIn(input));
 }
 
 export function assertAiModelWritablePath(path: string): void {
@@ -727,21 +734,20 @@ export class AiViewInvalidError extends Error {
 }
 
 /**
- * Run-produced views use the same ownership, budget and retry rules as other chat artifacts. A view is the blocks an
+ * `use`. Run-produced views use the same access, budget and retry rules as other chat artifacts. A view is the blocks an
  * app's result uses (`{ version: 1, blocks }`, checked by `checkGustavView`); an explorer keeps its own format until
  * the shared blocks hold one.
  */
-export async function createAiConversationView(input: {
-  conversationId: string;
-  ownerUserId: string;
-  turnId: string;
-  runId: string;
-  index: number;
-  view: unknown;
-}): Promise<{ path: string } & ({ title?: string; summary: string } | CloudAiViewSummary)> {
-  const { aiConversations } = await import("./store");
-  const conversation = await aiConversations.getConversation({ conversationId: input.conversationId, ownerUserId: input.ownerUserId });
-  if (!conversation || conversation.archivedAt) throw new Error("Conversation access denied");
+export async function createAiConversationView(
+  input: AiChatAskerInput & {
+    conversationId: string;
+    turnId: string;
+    runId: string;
+    index: number;
+    view: unknown;
+  },
+): Promise<{ path: string } & ({ title?: string; summary: string } | CloudAiViewSummary)> {
+  await requireUsableChat(input);
   const explorer = Reflect.get(Object(input.view), "view") === "explorer";
   const checked = explorer ? checkCloudAiView(input.view) : checkGustavView(input.view);
   if ("issues" in checked) throw new AiViewInvalidError(checked.issues);

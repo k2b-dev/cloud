@@ -65,6 +65,7 @@ import { aiToolAudit } from "./tool-audit";
 import { finishAiTurnAbort } from "./turn-abort";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
 import type {
+  AiChatAsker,
   AiChatTurnRunConfig,
   AiClientToolId,
   AiCompactionTurnRunConfig,
@@ -145,6 +146,8 @@ export type SubmitAiChatTurnInput = {
   /** Only a handler that saw a signed-in session (browser or Cloud app) sets this server-owned marker; see `AiChatTurnRunConfig`. */
   signedInSession?: true;
   conversationId: string;
+  /** Who sends, asked again when the message goes into the chat; see `submitChatTurn`. */
+  asker?: AiChatAsker;
   /** Stable public ID exposed as runtime context, not instructions. */
   chatId?: string;
   input: Input;
@@ -286,6 +289,7 @@ export const prepareAiChatTurn = async (input: SubmitAiChatTurnInput) => {
 
   return {
     conversationId: input.conversationId,
+    ...(input.asker ? { asker: input.asker } : {}),
     modelId: resolved.profile.id,
     runConfig,
     userMessage,

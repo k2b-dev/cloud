@@ -61,14 +61,22 @@ export const compareAiOpenQuestions = (a: AiOpenQuestionsCursor, b: AiOpenQuesti
   return left.length - right.length;
 };
 
-/** Sources retain at most one lookahead item beyond the public page size. */
-export const aiOpenQuestionsPage = (items: AiOpenQuestion[], count: number, hasMore = false): AiOpenQuestions => {
+/** Sources retain at most one lookahead item beyond the public page size. `agents` holds one entry for each source. */
+export const aiOpenQuestionsPage = (
+  items: AiOpenQuestion[],
+  count: number,
+  hasMore = false,
+  agents: readonly AiOpenQuestions["agents"][] = [],
+): AiOpenQuestions => {
   const sorted = items.sort(compareAiOpenQuestions);
   const page = sorted.slice(0, APPROVALS_PAGE_SIZE);
   const last = page.at(-1);
+  const byAgent: Record<string, number> = {};
+  for (const counts of agents) for (const [id, waiting] of Object.entries(counts ?? {})) byAgent[id] = (byAgent[id] ?? 0) + waiting;
   return {
     count,
     items: page,
+    ...(Object.keys(byAgent).length > 0 ? { agents: byAgent } : {}),
     ...(last && (hasMore || sorted.length > APPROVALS_PAGE_SIZE) ? { nextCursor: { createdAt: last.createdAt, id: last.id } } : {}),
   };
 };
@@ -77,12 +85,18 @@ export type AiOpenQuestions = {
   items: AiOpenQuestion[];
   /** All open questions of the person, across pages. */
   count: number;
+  /**
+   * How many of `count` wait in the chats of each agent, by the short ID of the agent. What waits without an agent, such as in a
+   * chat from before the agents or at Code without a chat, is only in `count`.
+   */
+  agents?: Record<string, number>;
   /** Present while another page is available; pass unchanged as `cursor`. */
   nextCursor?: AiOpenQuestionsCursor;
 };
 
 export const AiOpenQuestionsSchema = z.object({
   count: z.number().int().nonnegative(),
+  agents: z.record(z.string(), z.number().int().positive()).optional(),
   nextCursor: AiOpenQuestionsCursorSchema.optional(),
   items: z
     .array(

@@ -652,7 +652,7 @@ suite("AI conversation store integration", () => {
       expect(pending?.approvalId).toBeDefined();
       const record = await approvals.get(pending!.approvalId!);
       // The first message titles the chat; the request keeps the title the chat has when the migration runs.
-      const current = await aiConversations.getConversation({ conversationId: chat.id });
+      const current = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
       expect(record).toMatchObject({
         appId: "demo",
         action: "item.write",
@@ -835,11 +835,11 @@ suite("AI conversation store integration", () => {
           userMessage: userMessage("First message"),
         });
       }
-      expect(await aiConversations.getConversation({ conversationId: defaultChat.id })).toMatchObject({
+      expect(await aiConversations.getConversationUnchecked({ conversationId: defaultChat.id })).toMatchObject({
         title: "First message",
         titleSource: "default",
       });
-      expect(await aiConversations.getConversation({ conversationId: renamedChat.id })).toMatchObject({
+      expect(await aiConversations.getConversationUnchecked({ conversationId: renamedChat.id })).toMatchObject({
         title: "Research",
         titleSource: "user",
       });
@@ -990,10 +990,10 @@ suite("AI conversation store integration", () => {
       });
       if (!("contentRef" in compact) || !compact.contentRef) throw new Error("Missing content reference");
       const digest = compact.contentRef.digest;
-      expect(await readReviewContent(location, digest, userId)).toEqual(content);
-      expect(await readReviewContent(location, digest, strangerId)).toBeNull();
-      expect(await readReviewContent(location, "0".repeat(64), userId)).toBeNull();
-      expect(await readReviewContent({ ...location, callId: "other" }, digest, userId)).toBeNull();
+      expect(await readReviewContent(location, digest, { storedPersonId: userId })).toEqual(content);
+      expect(await readReviewContent(location, digest, { storedPersonId: strangerId })).toBeNull();
+      expect(await readReviewContent(location, "0".repeat(64), { storedPersonId: userId })).toBeNull();
+      expect(await readReviewContent({ ...location, callId: "other" }, digest, { storedPersonId: userId })).toBeNull();
       await aiConversations.savePendingTurnAction({
         ...location,
         kind: "approval",
@@ -1017,9 +1017,9 @@ suite("AI conversation store integration", () => {
       const fork = await aiConversations.forkConversation({ sourceConversationId: source.id, ownerUserId: userId, throughSeq: last!.seq });
       conversationIds.push(fork.id);
       await sql`DELETE FROM ai.conversations WHERE id=${source.id}::uuid`;
-      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, userId)).toEqual(content);
+      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, { storedPersonId: userId })).toEqual(content);
       await sql`UPDATE ai.conversations SET archived_at=now() WHERE id=${fork.id}::uuid`;
-      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, userId)).toBeNull();
+      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, { storedPersonId: userId })).toBeNull();
     } finally {
       await cleanupFixture({ userId, conversationIds });
       await sql`DELETE FROM auth.users WHERE id=${strangerId}::uuid`;
@@ -1135,20 +1135,20 @@ suite("AI conversation store integration", () => {
         await sql`UPDATE ai.conversations SET last_used_at = now() - interval '8 days' WHERE id = ${chat.id}`;
       };
       await age();
-      expect(await aiConversations.getConversation({ conversationId: chat.id })).toMatchObject({ done: null, isDone: true });
+      expect(await aiConversations.getConversationUnchecked({ conversationId: chat.id })).toMatchObject({ done: null, isDone: true });
       expect(
         await aiConversations.listConversationsPage({ ownerUserId: userId, done: true, search: "Age", page: 1, perPage: 10 }),
       ).toMatchObject({ total: 1 });
       await aiConversations.updateConversationMetadata({ conversationId: chat.id, ownerUserId: userId, title: "New metadata" });
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.isDone).toBe(true);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.isDone).toBe(true);
       await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: userId, done: false });
-      expect(await aiConversations.getConversation({ conversationId: chat.id })).toMatchObject({ done: false, isDone: false });
+      expect(await aiConversations.getConversationUnchecked({ conversationId: chat.id })).toMatchObject({ done: false, isDone: false });
       await age();
       await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: userId, done: null });
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.isDone).toBe(true);
-      const beforeViewing = await aiConversations.getConversation({ conversationId: chat.id });
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.isDone).toBe(true);
+      const beforeViewing = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
       await aiConversations.markConversationViewed({ conversationId: chat.id, ownerUserId: userId });
-      expect(await aiConversations.getConversation({ conversationId: chat.id })).toMatchObject({
+      expect(await aiConversations.getConversationUnchecked({ conversationId: chat.id })).toMatchObject({
         isDone: true,
         lastUsedAt: beforeViewing!.lastUsedAt,
       });
@@ -1158,17 +1158,17 @@ suite("AI conversation store integration", () => {
         runConfig,
         userMessage: userMessage("Working"),
       });
-      const afterMessage = await aiConversations.getConversation({ conversationId: chat.id });
+      const afterMessage = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
       expect(afterMessage?.isDone).toBe(false);
       expect(new Date(afterMessage!.lastUsedAt).getTime()).toBeGreaterThan(new Date(beforeViewing!.lastUsedAt).getTime());
       await age();
       for (const status of ["queued", "running", "waiting_for_action"]) {
         await sql`UPDATE ai.turns SET status = ${status} WHERE id = ${turn.id}`;
-        expect((await aiConversations.getConversation({ conversationId: chat.id }))?.isDone).toBe(false);
+        expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.isDone).toBe(false);
         expect(await aiConversations.listSidebarConversations({ ownerUserId: userId })).toHaveLength(1);
       }
       await sql`UPDATE ai.turns SET status = 'completed' WHERE id = ${turn.id}`;
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.isDone).toBe(true);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.isDone).toBe(true);
       await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: userId, done: false });
       const more = await Promise.all(Array.from({ length: 20 }, () => aiConversations.createConversation({ ownerUserId: userId })));
       conversationIds.push(...more.map((item) => item.id));
@@ -1181,7 +1181,7 @@ suite("AI conversation store integration", () => {
         runConfig,
         userMessage: userMessage("Keep active"),
       });
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.done).toBe(false);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.done).toBe(false);
     } finally {
       await cleanupFixture({ userId, conversationIds });
     }
@@ -1239,7 +1239,7 @@ suite("AI conversation store integration", () => {
         runConfig,
         userMessage: userMessage("Continue"),
       });
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.isDone).toBe(false);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.isDone).toBe(false);
       expect(await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: userId, done: true })).toEqual({
         ok: false,
         reason: "active_turn",
@@ -1258,7 +1258,7 @@ suite("AI conversation store integration", () => {
       for (const allowedTools of [undefined, [], ["grids.gql.execute", "grids.view.create"]]) {
         const source = await aiConversations.createConversation({ ownerUserId: userId, allowedTools });
         conversationIds.push(source.id);
-        expect((await aiConversations.getConversation({ conversationId: source.id }))?.allowedTools).toEqual(allowedTools ?? null);
+        expect((await aiConversations.getConversationUnchecked({ conversationId: source.id }))?.allowedTools).toEqual(allowedTools ?? null);
         const fork = await aiConversations.forkConversation({ sourceConversationId: source.id, ownerUserId: userId, throughSeq: 0 });
         conversationIds.push(fork.id);
         expect(fork.allowedTools).toEqual(allowedTools ?? null);
@@ -1618,7 +1618,7 @@ suite("AI conversation store integration", () => {
       expect(storedConfig).toEqual({ kind: "chat", json_type: "object" });
 
       // Conversation title derives from the first user message.
-      const detail = await aiConversations.getConversation({ conversationId: conversation.id });
+      const detail = await aiConversations.getConversationUnchecked({ conversationId: conversation.id });
       expect(detail?.title).toBe("Hello turn");
 
       // A second active turn for the same conversation must be rejected (partial unique index).
@@ -3226,24 +3226,24 @@ suite("AI conversation store integration", () => {
       expect(browserPage.total).toBe(2);
       expect(browserPage.items.find((item) => item.id === browser.id)?.runStatus).toBe("waiting_for_browser");
       await sql`UPDATE ai.turns SET live_blocks = live_blocks || (${JSON.stringify([{ kind: "tool", status: "awaiting_approval", callId: "human-call" }])}::text)::jsonb WHERE conversation_id = ${browser.id}::uuid`;
-      expect((await aiConversations.getConversation({ conversationId: browser.id }))?.runStatus).toBe("needs_attention");
+      expect((await aiConversations.getConversationUnchecked({ conversationId: browser.id }))?.runStatus).toBe("needs_attention");
       expect(await aiConversations.listConversations({ ownerUserId: userId, status: "needs_attention" })).toHaveLength(2);
       expect(await aiConversations.archiveConversation({ conversationId: running.id, ownerUserId: userId })).toBe(false);
 
       expect(await aiConversations.markConversationViewed({ conversationId: done.id, ownerUserId: userId })).toBe(true);
-      expect((await aiConversations.getConversation({ conversationId: done.id }))?.unreadCompletion).toBe(false);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: done.id }))?.unreadCompletion).toBe(false);
       await aiConversations.updateConversationMetadata({
         conversationId: done.id,
         ownerUserId: userId,
         title: "Done renamed",
         description: done.description,
       });
-      expect((await aiConversations.getConversation({ conversationId: done.id }))?.unreadCompletion).toBe(false);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: done.id }))?.unreadCompletion).toBe(false);
 
       expect(await aiConversations.archiveConversation({ conversationId: pinned.id, ownerUserId: userId })).toEqual({
         discardedQueuedMessages: 0,
       });
-      expect(await aiConversations.getConversation({ conversationId: pinned.id })).toBeNull();
+      expect(await aiConversations.getConversationUnchecked({ conversationId: pinned.id })).toBeNull();
       expect(await aiConversations.listConversations({ ownerUserId: userId, archived: true })).toHaveLength(1);
       expect(await aiConversations.restoreConversation({ conversationId: pinned.id, ownerUserId: userId })).toMatchObject({
         id: pinned.id,
@@ -3253,7 +3253,7 @@ suite("AI conversation store integration", () => {
         lastUsedAt: expect.any(String),
         archivedAt: null,
       });
-      expect(await aiConversations.getConversation({ conversationId: normal.id })).toMatchObject({ runStatus: "idle" });
+      expect(await aiConversations.getConversationUnchecked({ conversationId: normal.id })).toMatchObject({ runStatus: "idle" });
     } finally {
       await cleanupFixture({ userId, conversationIds });
     }
@@ -3302,7 +3302,9 @@ suite("AI conversation store integration", () => {
         dirtyAsOf: dirtyAsOf!,
       });
       expect(await aiConversations.listConversations({ ownerUserId: userId, search: "heliotrope" })).toHaveLength(1);
-      expect((await aiConversations.getConversation({ conversationId: conversation.id }))?.description).toBe("User-written description");
+      expect((await aiConversations.getConversationUnchecked({ conversationId: conversation.id }))?.description).toBe(
+        "User-written description",
+      );
     } finally {
       await cleanupFixture({ userId, conversationIds });
     }

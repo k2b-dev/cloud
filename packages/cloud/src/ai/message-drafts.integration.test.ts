@@ -23,11 +23,15 @@ import * as platformSettings from "../services/settings";
 import { publicCloudOrigin } from "../shared/app-url";
 import { prepareAgents } from "./agents/agents.test-fixture";
 import { addChat, asAccount, inBrowser, passedOn } from "./agents/chat-access.test-fixture";
+import { allowAudioModel, audioModel, record as recordIn, spoken } from "./dictations.test-fixture";
+import { aiFileStore, loadAiConversationFileOverview } from "./files-store";
 import { aiLive, aiLiveChannels } from "./live";
 import { aiMessageDraftFileRoutes } from "./message-draft-file-routes";
 import { aiMessageDraftRoutes } from "./message-draft-routes";
 import { attach, draftOf, fileForm, writeDraft } from "./message-drafts.test-fixture";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
+import { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";
+import { aiRecordingRoutes } from "./recording-routes";
 import { aiRoutes } from "./routes";
 import * as aiSettings from "./settings";
 import { createAiShortId } from "./short-id";
@@ -153,11 +157,15 @@ suiteFor(
       INSERT INTO ai.model_access (model_id, access_id) SELECT 'mock-drafts', id FROM entry`;
     await sql`WITH entry AS (INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, 'read') RETURNING id)
       INSERT INTO ai.model_access (model_id, access_id) SELECT 'mock-drafts', id FROM entry`;
+    await allowAudioModel("mock-audio");
     spies.push(
       spyOn(aiSettings, "readAiSettingsState").mockImplementation(async () =>
         aiSettingsFixture({
-          profiles: [aiModelFixture({ id: "mock-drafts", modelId: "mock-drafts", providerId: "mock-drafts", model: "mock-drafts" })],
-          assignments: [aiAssignmentFixture("balanced", "mock-drafts")],
+          profiles: [
+            aiModelFixture({ id: "mock-drafts", modelId: "mock-drafts", providerId: "mock-drafts", model: "mock-drafts" }),
+            audioModel("mock-audio"),
+          ],
+          assignments: [aiAssignmentFixture("balanced", "mock-drafts"), aiAssignmentFixture("audio", "mock-audio")],
         }),
       ),
     );
@@ -188,7 +196,8 @@ suiteFor(
         await next();
       })
       .route("/conversations", aiMessageDraftRoutes)
-      .route("/conversations", aiMessageDraftFileRoutes);
+      .route("/conversations", aiMessageDraftFileRoutes)
+      .route("/conversations", aiRecordingRoutes);
   const ask = async (way: Way, method: string, path: string, body?: unknown) => {
     const sent = headers.get(way);
     const init = {
@@ -209,7 +218,7 @@ suiteFor(
   const chatOf = async (way: Way) => {
     const authority = authorities.get(way)!;
     const id = await addChat(authority.accessSubject.type === "service_account" ? { accountId } : { userId: anna });
-    return (await aiConversations.getConversation({ conversationId: id }))!;
+    return (await aiConversations.getConversationUnchecked({ conversationId: id }))!;
   };
   const stored = async (conversationId: string) => [
     ...(await sql`SELECT user_id, revision::int, content, updated_at FROM ai.message_drafts WHERE conversation_id = ${conversationId}::uuid`),
@@ -300,6 +309,95 @@ suiteFor(
     });
   }
 
+  const record = (conversationId: string, more: { mark?: number; done?: string } = {}) =>
+    recordIn(conversationId, anna, { modelId: "mock-audio", ...more });
+  const recordingsOf = async (conversationId: string) => [
+    ...(await sql`SELECT short_id, user_id, status, disposition, keeps_sound, updated_at FROM ai.dictations
+      WHERE conversation_id = ${conversationId}::uuid ORDER BY created_at, id`),
+  ];
+  const recordingForm = (operationId: string, mark = 0) => {
+    const form = new FormData();
+    form.append("operationId", operationId);
+    form.append("file", new File([spoken(mark)], "dictation.wav", { type: "audio/wav" }));
+    return form;
+  };
+  for (const way of NAMES) {
+    const { inPerson } = WAYS[way];
+    test(`${way}: ${inPerson ? "makes, lists, reads, saves and deletes a recording" : "learns nothing about a recording and cannot make one"}`, async () => {
+      const chat = await chatOf(way);
+      const recorded = chat.createdByUserId ? await record(chat.id, { done: SECRET }) : null;
+      const before = await recordingsOf(chat.id);
+      /** Every route of a recording, for one that is there and one that is not. */
+      const calls = async (shortId: string, id: string, operationId: string) => {
+        const [dictations, recordings] = [`/conversations/${shortId}/dictations`, `/conversations/${shortId}/recordings`];
+        return {
+          "GET /dictations": await ask(way, "GET", dictations),
+          "GET /dictations/:dictationId": await ask(way, "GET", `${dictations}/${id}`),
+          "POST /dictations/:dictationId/apply": await ask(way, "POST", `${dictations}/${id}/apply`, { expectedRevision: 0, content: [] }),
+          "POST /dictations/:dictationId/action": await ask(way, "POST", `${dictations}/${id}/action`, { action: "retry" }),
+          "POST /dictations/discard": await ask(way, "POST", `${dictations}/discard`, { operationId }),
+          "POST /dictations": await ask(way, "POST", dictations, recordingForm(crypto.randomUUID(), 1)),
+          "GET /recordings": await ask(way, "GET", recordings),
+          "GET /recordings/:recordingId/content": await ask(way, "GET", `${recordings}/${id}/content`),
+          "DELETE /recordings/:recordingId": await ask(way, "DELETE", `${recordings}/${id}`),
+        };
+      };
+      const answers = await calls(chat.shortId, recorded?.id ?? createAiShortId(), recorded?.operationId ?? crypto.randomUUID());
+      // A new route of a recording fails here until somebody decides who may use it.
+      const prefix = "/conversations/:conversationId";
+      const routes = aiRoutes.routes.filter(({ method, path }) => method !== "ALL" && /\/(dictations|recordings)\b/.test(path));
+      expect([...new Set(routes.map(({ method, path }) => `${method} ${path.slice(prefix.length)}`))].sort()).toEqual(
+        Object.keys(answers).sort(),
+      );
+      if (inPerson) {
+        expect(Object.entries(answers).filter(([, answer]) => answer.status !== 200)).toEqual([]);
+        const made = answers["POST /dictations"].json();
+        expect(answers["GET /dictations"].json().items).toMatchObject([{ id: recorded!.id, status: "succeeded", disposition: "pending" }]);
+        expect(answers["GET /dictations/:dictationId"].json()).toMatchObject({ text: SECRET });
+        expect(answers["POST /dictations/:dictationId/apply"].json()).toMatchObject({
+          disposition: "applied",
+          draft: { content: [{ type: "text", text: SECRET }], revision: 1 },
+        });
+        expect(answers["POST /dictations/discard"].json()).toEqual({ disposition: "applied" });
+        expect(answers["GET /recordings"].json().recordings).toMatchObject([{ id: made.id }, { id: recorded!.id, size: 44 }]);
+        expect(answers["GET /recordings/:recordingId/content"].text).toBe(new TextDecoder().decode(spoken()));
+        expect(await recordingsOf(chat.id)).toMatchObject([
+          { short_id: recorded!.id, keeps_sound: false },
+          { short_id: made.id, keeps_sound: true },
+        ]);
+        return;
+      }
+      // The same words for every one of them: whether there is a chat or a recording makes no difference.
+      const nowhere = await calls(createAiShortId(), createAiShortId(), crypto.randomUUID());
+      const words = (list: typeof answers) => Object.values(list).map((answer) => `${answer.status} ${answer.text}`);
+      expect(words(answers)).toEqual(words(nowhere));
+      for (const [route, answer] of Object.entries(answers)) {
+        expect([route, answer.status]).toEqual([route, 403]);
+        if (route.startsWith("GET")) expect(answer.json()).toMatchObject({ code: "draft_only_in_person" });
+      }
+      expect(await recordingsOf(chat.id)).toEqual(before);
+    });
+  }
+  test("a page that is open since before the update gets the text with its answer, because it hears no news of it", async () => {
+    const chat = await chatOf("browser");
+    const recorded = await record(chat.id);
+    const path = `/conversations/${chat.shortId}/dictations`;
+    const sent = { origin, ...headers.get("browser") };
+    const read = (more: Record<string, string> = {}) =>
+      aiRoutes.request(path, { headers: { "x-forwarded-for": uniqueCallerAddress(), ...sent, ...more } });
+    const status = async (answer: Response) => ((await answer.json()) as { items: { status: string }[] }).items.map((item) => item.status);
+    // The page of today asks again when it hears the news.
+    expect(await status(await read(AI_SEPARATE_DRAFT_HEADERS))).toEqual(["queued"]);
+    let answered = false;
+    const waiting = Promise.resolve(read()).finally(() => {
+      answered = true;
+    });
+    await Bun.sleep(300);
+    expect(answered).toBe(false);
+    await sql`UPDATE ai.dictations SET status = 'succeeded', result = 'Memo' WHERE id = ${recorded.rowId}::uuid`;
+    expect(await status(await waiting)).toEqual(["succeeded"]);
+  });
+
   for (const way of NAMES.filter((name) => WAYS[name].kind !== null)) {
     const { inPerson } = WAYS[way];
     test(`${way}: ${inPerson ? "sends the draft" : "cannot send the draft"}, and a message of its own leaves the draft alone`, async () => {
@@ -367,15 +465,22 @@ suiteFor(
   };
   test("no answer that contains a chat contains its draft, except the person's own at a single chat", async () => {
     const reads = [...new Set(aiRoutes.routes.filter((route) => route.method === "GET").map((route) => route.path))].filter(
-      (path) => !path.includes("*") && !path.includes("/draft"),
+      (path) => !path.includes("*") && !/\/(draft|dictations|recordings)\b/.test(path),
     );
-    expect(reads.length).toBeGreaterThan(30);
+    expect(reads.length).toBeGreaterThan(25);
     for (const [way, sent] of headers) {
       const chat = await chatOf(way);
       await sql`UPDATE ai.conversations SET title = 'Linen quote' WHERE id = ${chat.id}::uuid`;
       if (chat.createdByUserId) {
         await attach(chat.id, anna, "walnut.txt", SECRET);
         await writeDraft(chat.id, anna, SECRET);
+      }
+      // The text of this one waits, and that of the other was inserted.
+      const recordings: { id: string }[] = [];
+      if (chat.createdByUserId) {
+        recordings.push(await record(chat.id, { done: SECRET }));
+        await sql`UPDATE ai.dictations SET disposition = 'applied' WHERE conversation_id = ${chat.id}::uuid`;
+        recordings.push(await record(chat.id, { mark: 1, done: SECRET }));
       }
       const named: string[] = [];
       const look = async (label: string, path: string, init: RequestInit = {}) => {
@@ -398,6 +503,8 @@ suiteFor(
           return;
         }
         expect(text, `${way}: ${label}`).not.toContain("walnut");
+        // Not even the person gets a recording with the files of the chat: its own routes give it to them.
+        for (const { id } of recordings) expect(text, `${way}: ${label}`).not.toContain(id);
         expect(text, `${way}: ${label}`).not.toContain("draftRevision");
         for (const draft of drafts) expect(draft, `${way}: ${label}`).toEqual(EMPTY);
         if (text.includes(chat.shortId)) named.push(label);
@@ -428,17 +535,21 @@ suiteFor(
     }
   }, 120_000);
 
-  test("the text for the model and the export of a chat do not contain the draft", async () => {
+  test("the text for the model and the export of a chat do not contain the draft or a recording", async () => {
     const chat = await chatOf("browser");
     await addMessage(chat.id, "Which table fits?");
     await writeDraft(chat.id, anna, SECRET);
+    const recorded = await record(chat.id, { done: SECRET });
     const seen = JSON.stringify([
-      await aiConversations.getConversation({ conversationId: chat.id }),
+      await aiFileStore.list({ conversationId: chat.id }),
+      await loadAiConversationFileOverview(chat.id, { files: 100, groups: 100, looseWorkingFiles: 100 }),
+      await aiConversations.getConversationUnchecked({ conversationId: chat.id }),
       await aiConversations.listMessages({ conversationId: chat.id }),
       await aiConversations.createSessionStore({ conversationId: chat.id }).load(),
     ]);
     expect(seen).toContain("Which table fits?");
     expect(seen).not.toContain("walnut");
+    expect(seen).not.toContain(recorded.id);
   });
 
   // ---- live updates
@@ -465,7 +576,7 @@ suiteFor(
     await until(() => ["draft", "user"].every((id) => frames.some((frame) => frame.id === id)));
     return { socket, frames, until };
   };
-  test("only the person's own sessions hear that a draft changed, on every way to the live connection", async () => {
+  test("only the person's own sessions hear that a draft or a recording changed, on every way to the live connection", async () => {
     // What the other tests changed is no news here.
     await sql`DELETE FROM events.outbox WHERE kind = 'live' AND app_id = 'core'`;
     const chat = await chatOf("browser");
@@ -485,6 +596,11 @@ suiteFor(
     for (const way of ["browser", "phone app"] as const) await connected.get(way)!.until(() => news(way, "draft").length > 0);
     for (const way of ["browser", "phone app"] as const)
       expect(news(way, "draft")).toEqual([{ type: "ai.draft_changed", conversationId: chat.shortId, revision: 1 }]);
+    await record(chat.id);
+    aiLive.wake();
+    for (const way of ["browser", "phone app"] as const) await connected.get(way)!.until(() => news(way, "draft").length > 1);
+    for (const way of ["browser", "phone app"] as const)
+      expect(news(way, "draft").slice(1)).toEqual([{ type: "ai.recordings_changed", conversationId: chat.shortId }]);
     // Something that everybody hears comes after it, so the others would have heard the draft by now.
     await sql`UPDATE ai.conversations SET title = 'Linen quote' WHERE id = ${chat.id}::uuid`;
     aiLive.wake();
@@ -492,7 +608,7 @@ suiteFor(
       if (way === "service account with a key of its own") {
         expect(JSON.stringify(frames)).not.toContain(chat.shortId);
       } else await until(() => news(way, "user").length > 0);
-      if (!WAYS[way].inPerson) expect(JSON.stringify(frames)).not.toContain("draft_changed");
+      if (!WAYS[way].inPerson) expect(JSON.stringify(frames)).not.toMatch(/draft_changed|recordings_changed/);
       // The draft is no change of the chat: no list reads itself again for it.
       expect(news(way, "user").length).toBeLessThanOrEqual(1);
       expect(JSON.stringify(frames)).not.toContain("walnut");
@@ -516,7 +632,8 @@ suiteFor(
     const team = await agents.addTeam({
       grants: [anna, ben].map((userId) => ({ principal: { type: "user", userId }, level: "read" })),
     });
-    const chatWith = async (agentId: string) => (await aiConversations.getConversation({ conversationId: await addChat({ agentId }) }))!;
+    const chatWith = async (agentId: string) =>
+      (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId }) }))!;
     const closed = await chatWith((await agents.addTeam()).id);
     expect((await ask("browser", "GET", `/conversations/${closed.shortId}/draft`)).status).toBe(404);
     const chat = await chatWith(team.id);
@@ -537,7 +654,7 @@ suiteFor(
 
   test("a chat that a person may not open answers like one that does not exist, on every route of a chat", async () => {
     const ben = await agents.addPerson("Ben Example");
-    const foreign = (await aiConversations.getConversation({ conversationId: await addChat({ userId: ben }) }))!;
+    const foreign = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ userId: ben }) }))!;
     await addMessage(foreign.id, "Which table fits?");
     await writeDraft(foreign.id, ben, SECRET);
     const [message] = await aiConversations.listMessages({ conversationId: foreign.id });
@@ -590,7 +707,7 @@ suiteFor(
         const need = needs[route];
         const target = path
           .replace("/messages/:messageId", `/messages/${message!.shortId}`)
-          .replace(/:(turnId|dictationId)/, turnId)
+          .replace(/:(turnId|dictationId|recordingId)/, turnId)
           .replace(/:\w+/g, uuid);
         const ask = async (chat: string) => {
           const response = await aiRoutes.request(`/conversations/${chat}${target}${typeof need === "string" ? need : ""}`, {
@@ -650,10 +767,17 @@ suiteFor(
       const { id, draft } = answer.json().conversation;
       if (WAYS[way].inPerson) expect(draft).toMatchObject({ content: [{ type: "text", text: SECRET }], revision: 1 });
       else expect(draft).toEqual(EMPTY);
-      return stored((await aiConversations.getConversationByShortId({ shortId: id, ownerUserId: anna }))!.id);
+      const copied = (await aiConversations.getConversationByShortId({ shortId: id, ownerUserId: anna }))!.id;
+      expect([await recordingsOf(copied), await aiFileStore.list({ conversationId: copied })]).toEqual([[], []]);
+      return stored(copied);
     };
+    // An open recording and an inserted one stay behind, whoever copies the chat.
+    const inserted = await record(chat.id, { done: "Inserted" });
+    await sql`UPDATE ai.dictations SET disposition = 'applied' WHERE id = ${inserted.rowId}::uuid`;
+    await record(chat.id, { mark: 1 });
     expect(await copy("browser")).toMatchObject([{ user_id: anna, revision: 1, content: [{ type: "text", text: SECRET }] }]);
     expect(await copy("cld and other OAuth programs")).toEqual([]);
     expect(await stored(chat.id)).toHaveLength(2);
+    expect(await recordingsOf(chat.id)).toHaveLength(2);
   });
 });

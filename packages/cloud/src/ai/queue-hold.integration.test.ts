@@ -220,7 +220,7 @@ integration("archive rechecks a promotion committed while it waited for the chat
       [() => aiConversations.archiveConversation({ conversationId: f.chat.id, ownerUserId: f.userId })],
     );
     expect(archived).toBe(false);
-    expect(await aiConversations.getConversation({ conversationId: f.chat.id })).not.toBeNull();
+    expect(await aiConversations.getConversationUnchecked({ conversationId: f.chat.id })).not.toBeNull();
     expect((await listQueuedMessages(f.chat.id)).map(({ id }) => id)).toEqual([f.automation]);
   } finally {
     await f.close();

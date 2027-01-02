@@ -112,7 +112,7 @@ suite("AI live updates in the platform outbox", () => {
       }),
     ).rejects.toThrow("rollback");
     expect(await updatesFor(ownerId)).toHaveLength(before);
-    expect((await aiConversations.getConversation({ conversationId: conversation.id }))?.title).toBe("New chat");
+    expect((await aiConversations.getConversationUnchecked({ conversationId: conversation.id }))?.title).toBe("New chat");
   });
 
   test("an older Core that starts again writes to the previous table until the next current Core migrates", async () => {

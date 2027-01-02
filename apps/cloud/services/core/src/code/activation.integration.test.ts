@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as cloudRuntime from "@k2b/cloud";
 import { sql, startProcessSync } from "@k2b/cloud";
-import { migrateCloudAi } from "@k2b/cloud/ai";
+import { migrateCloudAgents, migrateCloudAi } from "@k2b/cloud/ai";
 import * as provider from "@k2b/cloud/capabilities/server";
 import { migrateCloudCapabilities } from "@k2b/cloud/capabilities/store";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
@@ -806,6 +806,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
   });
   beforeAll(async () => {
     await migrateCloudAi();
+    await migrateCloudAgents();
     await migrateCloudCapabilities();
   });
   beforeEach(() => {

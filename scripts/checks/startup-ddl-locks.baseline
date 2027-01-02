@@ -7,7 +7,7 @@
 2 packages/cloud/src/_internal/setup-lock.test-fixture.ts
 2 packages/cloud/src/ai/capability-targets-migrate.ts
 1 packages/cloud/src/ai/map-store.ts
-22 packages/cloud/src/ai/message-queue.ts
+22 packages/cloud/src/ai/message-queue-migrate.ts
 197 packages/cloud/src/ai/migrate.ts
 3 packages/cloud/src/ai/next-message-store.ts
 1 packages/cloud/src/ai/quotas-migrate.ts

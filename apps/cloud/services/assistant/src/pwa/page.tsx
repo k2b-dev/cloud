@@ -2,7 +2,7 @@ import { aiConversations, assistantAiSettingsState, getLiveDictationStatus, load
 import { aiLive } from "@k2b/cloud/ai/live";
 import { giveAgentOnOpen, readDraftOnOpen } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
-import { type AuthContext, expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { type AuthContext, auth, expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { getLocalizedRuntimeContext, PwaLayout } from "@k2b/cloud/ssr";
 import type { Context } from "hono";
 import type { CodeQueryInvoke } from "../code-summary";
@@ -27,7 +27,7 @@ const render = async <E extends AuthContext>(c: Context<E>, address: PwaAddress)
   const timeZone = getTimeZone(c);
   const t = pwaMessages.resolve([locale]).t;
   const user = expectUserBackedActor(c);
-  const identity = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const asker = auth.getAuthority(c);
   const part = presentation(c);
   const caller = {
     cookie: c.req.header("cookie"),
@@ -42,18 +42,17 @@ const render = async <E extends AuthContext>(c: Context<E>, address: PwaAddress)
     assistantAiSettingsState({ type: "user", userId: user.id }),
     getLiveDictationStatus(c.get("accessSubject")),
     // A list that fails to load leaves the rest of the part usable; the island offers to try again.
-    loadAssistantSidebarSnapshot(identity, { locale, timeZone, caller: openQuestionsCaller(c) }).catch(() => null),
+    loadAssistantSidebarSnapshot(asker, { locale, timeZone, caller: openQuestionsCaller(c) }).catch(() => null),
     aiConversations
-      .listConversationsPage({ ownerUserId: user.id, page: 1, perPage: 1 })
+      .listConversationsPage({ asker, page: 1, perPage: 1 })
       .then((page) => page.total)
       .catch(() => null),
     // Somebody who opens the Assistant for the first time gets their agent. The view shows nothing of it.
     giveAgentOnOpen(user.id, caller),
   ]);
   // A chat that does not exist and one of another person read the same: the address names no chat.
-  const record =
-    address.level === "chat" ? await aiConversations.getConversationByShortId({ shortId: address.id, ownerUserId: user.id }) : null;
-  if (record) await aiConversations.markConversationViewed({ conversationId: record.id, ownerUserId: user.id });
+  const record = address.level === "chat" ? await aiConversations.getConversationByShortId({ shortId: address.id, asker }) : null;
+  if (record) await aiConversations.markConversationViewed({ conversationId: record.id, asker });
   const conversation = record ? { ...record, unreadCompletion: false } : null;
   const [detail, timeline, initialDraft] = conversation
     ? await Promise.all([
@@ -63,13 +62,13 @@ const render = async <E extends AuthContext>(c: Context<E>, address: PwaAddress)
       ])
     : [null, [], null];
   if (address.level === "chat" && !conversation) c.status(404);
-  // Every chat or the archive: its first page and the archive's size, read with the same owner rule as the web list.
+  // Every chat or the archive: its first page and the archive's size, asked with the same rule as the web list.
   const all =
     address.level === "all"
       ? await Promise.all([
           aiConversations
             .listConversationsPage({
-              ownerUserId: user.id,
+              asker,
               search: address.query || undefined,
               archived: address.archived,
               page: 1,
@@ -80,7 +79,7 @@ const render = async <E extends AuthContext>(c: Context<E>, address: PwaAddress)
           address.archived
             ? Promise.resolve(null)
             : aiConversations
-                .listConversationsPage({ ownerUserId: user.id, archived: true, page: 1, perPage: 1 })
+                .listConversationsPage({ asker, archived: true, page: 1, perPage: 1 })
                 .then((page) => page.total)
                 .catch(() => null),
         ]).then(([page, archived]) => ({ query: address.query, page, archived }))
@@ -155,5 +154,5 @@ export const allChatsPage = ssr<AuthContext>((c) => {
   return render(c, address?.level === "all" ? address : { level: "all", archived: false, query: "" });
 });
 
-/** `/pwa/assistant/c/<chat>`: one of the person's chats, read with the same owner rule as the web. */
+/** `/pwa/assistant/c/<chat>`: one of the person's chats, asked with the same rule as on the web. */
 export const chatPage = ssr<AuthContext>((c) => render(c, { level: "chat", id: c.req.param("chat") ?? "" }));

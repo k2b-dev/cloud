@@ -6,7 +6,7 @@ export {
   type CreateAiChatControllerOptions,
   createAiChatController,
 } from "./client/controller";
-export { type ConversationFileSource, conversationFileSource } from "./client/file-source";
+export { aiRecordingPath, type ConversationFileSource, conversationFileSource } from "./client/file-source";
 export {
   type AiActiveTurn,
   type AiChatProjection,

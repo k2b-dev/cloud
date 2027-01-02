@@ -4,7 +4,17 @@ import { z } from "zod";
 import { listCapabilities } from "../_internal/registry";
 import { ErrorResponseSchema } from "../contracts";
 import type { CapabilityRegistryEntry } from "../contracts/registry";
-import { type AuthContext, auth, expectUserBackedActor, getLocale, jsonResponse, rateLimit, requiresAuth, v } from "../server";
+import {
+  type AuthContext,
+  auth,
+  expectUserBackedActor,
+  getLocale,
+  jsonResponse,
+  type RequestAuthority,
+  rateLimit,
+  requiresAuth,
+  v,
+} from "../server";
 import {
   AI_WEBSITE_APPROVAL_TOOL,
   type AiToolApprovalPreference,
@@ -58,14 +68,14 @@ type AiApprovalRouteDependencies = {
   listPreferences?: (actorUserId: string, options: { conversationId?: string }) => Promise<AiToolApprovalPreference[]>;
   revokePreference?: typeof revokeAiToolApprovalPreference;
   listCapabilities?: () => Promise<CapabilityRegistryEntry[]>;
-  /** Resolves a chat the user owns by its ID or short ID. */
-  findConversation?: (ownerUserId: string, conversation: string) => Promise<{ id: string } | null>;
+  /** Finds a chat that the caller may read, by its ID or short ID. */
+  findConversation?: (asker: RequestAuthority, conversation: string) => Promise<{ id: string } | null>;
 };
 
-const findOwnConversation = async (ownerUserId: string, conversation: string) =>
+const findReadableConversation = async (asker: RequestAuthority, conversation: string) =>
   z.uuid().safeParse(conversation).success
-    ? aiConversations.getConversation({ conversationId: conversation, ownerUserId })
-    : aiConversations.getConversationByShortId({ shortId: conversation, ownerUserId });
+    ? aiConversations.getConversation({ conversationId: conversation, asker })
+    : aiConversations.getConversationByShortId({ shortId: conversation, asker });
 
 const fallbackTitle = (toolName: string): string => {
   const label = toolName
@@ -80,7 +90,7 @@ export const createAiApprovalPreferenceRoutes = (dependencies: AiApprovalRouteDe
   const listPreferences = dependencies.listPreferences ?? listAiToolApprovalPreferences;
   const revokePreference = dependencies.revokePreference ?? revokeAiToolApprovalPreference;
   const registry = dependencies.listCapabilities ?? listCapabilities;
-  const findConversation = dependencies.findConversation ?? findOwnConversation;
+  const findConversation = dependencies.findConversation ?? findReadableConversation;
 
   return new Hono<AuthContext>()
     .use(dependencies.limit ?? rateLimit())
@@ -104,7 +114,7 @@ export const createAiApprovalPreferenceRoutes = (dependencies: AiApprovalRouteDe
       async (c) => {
         const user = expectUserBackedActor(c);
         const requested = c.req.valid("query").conversation;
-        const conversation = requested ? await findConversation(user.id, requested) : null;
+        const conversation = requested ? await findConversation(auth.getAuthority(c), requested) : null;
         if (requested && !conversation) return c.json({ message: "Chat not found", code: "NOT_FOUND" }, 404);
         const [preferences, capabilities] = await Promise.all([
           listPreferences(user.id, conversation ? { conversationId: conversation.id } : {}),

@@ -190,6 +190,8 @@ export const migrateAgentJobs = async (db: SQL): Promise<void> => {
     },
     // Also finds the jobs that have not ended, whose time is empty.
     { name: "idx_ai_agent_jobs_chat", definition: "(conversation_id, finished_at)" },
+    // Which agents work right now, without the jobs that have ended.
+    { name: "idx_ai_agent_jobs_running", definition: "(agent_id) WHERE state = 'running'" },
   ]);
   await createFunctions(db);
   for (const [table, name, definition] of TRIGGERS) await replaceTrigger(db, table, name, `CREATE TRIGGER ${name} ${definition}`);

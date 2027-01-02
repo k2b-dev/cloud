@@ -1,3 +1,4 @@
+import type { SQL } from "bun";
 import type { BaseGroup, GroupMember, MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
@@ -10,6 +11,8 @@ import { updateProfileForAffectedUsers, updateUserIpaProfile } from "./profile";
 import { ipaEntryId } from "./reactivation";
 
 type DbRow = Record<string, unknown>;
+
+const USER_NOT_FOUND: MutationResult<void> = { ok: false, error: "IPA user not found", status: 404 };
 
 type IpaGroupRow = {
   id: string;
@@ -460,6 +463,18 @@ export const makePosix = async (params: { ipaSession: string; id: string }): Pro
   return { ok: true, data: { gidnumber } };
 };
 
+/**
+ * A sync that has the account writes its groups again from what it read before, so this writes after that sync. The lock is
+ * a statement of its own, because a statement that waits still sees the rows from before. False: the account is gone.
+ */
+const writeForUser = (userId: string, write: (tx: SQL) => Promise<unknown>): Promise<boolean> =>
+  sql.begin(async (tx) => {
+    const [user] = await tx`SELECT 1 FROM auth.users WHERE id = ${userId}::uuid AND provider = 'ipa' FOR NO KEY UPDATE`;
+    if (!user) return false;
+    await write(tx);
+    return true;
+  });
+
 export const addMember = async (params: {
   ipaSession: string;
   id: string;
@@ -474,7 +489,7 @@ export const addMember = async (params: {
   let userUid: string | undefined;
   if (params.user) {
     const [userRow] = await sql<DbRow[]>`SELECT uid FROM auth.users WHERE id = ${params.user} AND provider = 'ipa'`;
-    if (!userRow) return { ok: false, error: "IPA user not found", status: 404 };
+    if (!userRow) return USER_NOT_FOUND;
     userUid = userRow.uid as string;
   }
 
@@ -501,15 +516,20 @@ export const addMember = async (params: {
   const userError = userUid ? membershipError(failed?.user, "This entry is already a member", "Failed to add user to group") : null;
   const groupError = childGroup ? membershipError(failed?.group, "This entry is already a member", "Failed to add group to group") : null;
 
+  let userGone = false;
   if (params.user && !userError) {
-    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${params.user}, ${group.id}) ON CONFLICT DO NOTHING`;
-    await updateUserIpaProfile(params.user);
+    userGone = !(await writeForUser(
+      params.user,
+      (tx) => tx`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${params.user}, ${group.id}) ON CONFLICT DO NOTHING`,
+    ));
+    if (!userGone) await updateUserIpaProfile(params.user);
   }
   if (childGroup && !groupError) {
     await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${group.id}, ${childGroup.id}) ON CONFLICT DO NOTHING`;
     await updateProfileForAffectedUsers(childGroup.id);
   }
 
+  if (userGone) return USER_NOT_FOUND;
   const error = userError ?? groupError;
   return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
 };
@@ -529,7 +549,7 @@ export const removeMember = async (params: {
   let userUid: string | undefined;
   if (params.user) {
     const [userRow] = await sql<DbRow[]>`SELECT uid FROM auth.users WHERE id = ${params.user} AND provider = 'ipa'`;
-    if (!userRow) return { ok: false, error: "IPA user not found", status: 404 };
+    if (!userRow) return USER_NOT_FOUND;
     userUid = userRow.uid as string;
   }
 
@@ -562,9 +582,13 @@ export const removeMember = async (params: {
   const userError = userUid ? membershipError(failed?.user, "This entry is not a member", "Failed to remove user from group") : null;
   const groupError = childGroup ? membershipError(failed?.group, "This entry is not a member", "Failed to remove group from group") : null;
 
+  let userGone = false;
   if (params.user && !userError) {
-    await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${params.user} AND group_id = ${group.id}`;
-    await updateUserIpaProfile(params.user);
+    userGone = !(await writeForUser(
+      params.user,
+      (tx) => tx`DELETE FROM auth.user_groups_v2 WHERE user_id = ${params.user} AND group_id = ${group.id}`,
+    ));
+    if (!userGone) await updateUserIpaProfile(params.user);
   }
   if (childGroup && !groupError) {
     const affectedUsers = await sql<DbRow[]>`
@@ -586,6 +610,7 @@ export const removeMember = async (params: {
     }
   }
 
+  if (userGone) return USER_NOT_FOUND;
   const error = userError ?? groupError;
   return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
 };
@@ -604,7 +629,7 @@ export const addManager = async (params: {
   let userUid: string | undefined;
   if (params.user) {
     const [userRow] = await sql<DbRow[]>`SELECT uid FROM auth.users WHERE id = ${params.user} AND provider = 'ipa'`;
-    if (!userRow) return { ok: false, error: "IPA user not found", status: 404 };
+    if (!userRow) return USER_NOT_FOUND;
     userUid = userRow.uid as string;
   }
 
@@ -633,13 +658,18 @@ export const addManager = async (params: {
     ? membershipError(failed?.group, "This entry is already a member", "Failed to add group as manager")
     : null;
 
+  let userGone = false;
   if (params.user && !userError) {
-    await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${group.id}, ${params.user}) ON CONFLICT DO NOTHING`;
+    userGone = !(await writeForUser(
+      params.user,
+      (tx) => tx`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${group.id}, ${params.user}) ON CONFLICT DO NOTHING`,
+    ));
   }
   if (managerGroup && !groupError) {
     await sql`INSERT INTO auth.group_manager_groups_v2 (group_id, manager_group_id) VALUES (${group.id}, ${managerGroup.id}) ON CONFLICT DO NOTHING`;
   }
 
+  if (userGone) return USER_NOT_FOUND;
   const error = userError ?? groupError;
   return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
 };
@@ -658,7 +688,7 @@ export const removeManager = async (params: {
   let userUid: string | undefined;
   if (params.user) {
     const [userRow] = await sql<DbRow[]>`SELECT uid FROM auth.users WHERE id = ${params.user} AND provider = 'ipa'`;
-    if (!userRow) return { ok: false, error: "IPA user not found", status: 404 };
+    if (!userRow) return USER_NOT_FOUND;
     userUid = userRow.uid as string;
   }
 
@@ -687,13 +717,18 @@ export const removeManager = async (params: {
     ? membershipError(failed?.group, "This entry is not a member", "Failed to remove group as manager")
     : null;
 
+  let userGone = false;
   if (params.user && !userError) {
-    await sql`DELETE FROM auth.group_manager_users_v2 WHERE group_id = ${group.id} AND user_id = ${params.user}`;
+    userGone = !(await writeForUser(
+      params.user,
+      (tx) => tx`DELETE FROM auth.group_manager_users_v2 WHERE group_id = ${group.id} AND user_id = ${params.user}`,
+    ));
   }
   if (managerGroup && !groupError) {
     await sql`DELETE FROM auth.group_manager_groups_v2 WHERE group_id = ${group.id} AND manager_group_id = ${managerGroup.id}`;
   }
 
+  if (userGone) return USER_NOT_FOUND;
   const error = userError ?? groupError;
   return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
 };

@@ -82,7 +82,7 @@ suiteFor(
   });
 
   const newChat = async (userId = anna): Promise<AiConversation> =>
-    (await aiConversations.getConversation({ conversationId: await addChat({ userId }) }))!;
+    (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ userId }) }))!;
   const ask = async (method: string, path: string, body?: unknown, person = anna, more: Record<string, string> = {}) => {
     const response = await aiRoutes.request(`/conversations${path}`, {
       method,
@@ -593,10 +593,10 @@ suiteFor(
     };
     const [small, large] = [new Uint8Array(1), new Uint8Array(AI_FILES_MAX_FILE_BYTES_DEFAULT + 1)];
     expect(await refusal("en", small)).toBe(
-      "Not enough space in this chat. Its files can take up 250 MB together. Files that are not sent yet count too.",
+      "Not enough space in this chat. Its files can take up 250 MB together. Recordings and files that are not sent yet count too.",
     );
     expect(await refusal("de", small)).toBe(
-      "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch nicht gesendete Dateien zählen mit.",
+      "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch Aufnahmen und nicht gesendete Dateien zählen mit.",
     );
     expect(await refusal("en", large)).toBe("This file is too large. A file can take up 50 MB.");
     expect(await refusal("de", large)).toBe("Diese Datei ist zu groß. Eine Datei darf 50 MB groß sein.");
@@ -762,7 +762,7 @@ suiteFor(
       browser.mockRestore();
     }
     expect(await draftOf(before.id, anna)).toEqual(written);
-    expect((await aiConversations.getConversation({ conversationId: before.id }))?.archivedAt).toBeNull();
+    expect((await aiConversations.getConversationUnchecked({ conversationId: before.id }))?.archivedAt).toBeNull();
   });
 
   test("an application with a database role of its own saves files into a chat with exactly the grant from the update notes", async () => {
@@ -870,6 +870,106 @@ suiteFor(
         expect(await sql`SELECT 1 FROM ai.message_draft_files WHERE user_id = ${person}::uuid`).toHaveLength(0);
       });
 
+  /** An agent that Anna and Ben share, a chat with it, and the end of Anna's right while somebody else holds that chat. */
+  const sharedChat = async () => {
+    const team = await agents.addTeam({ grants: [anna, ben].map((userId) => ({ principal: { type: "user", userId }, level: "read" })) });
+    const chat = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId: team.id, userId: ben }) }))!;
+    const loses = (db: typeof sql) =>
+      db`DELETE FROM auth.access WHERE user_id = ${anna}::uuid AND id IN (SELECT access_id FROM ai.agent_access WHERE agent_id = ${team.id}::uuid)`;
+    return { chat, loses };
+  };
+  const startTurn = (chat: AiConversation) =>
+    sql`INSERT INTO ai.turns (short_id, conversation_id, model_profile_id, status, run_config)
+      VALUES (${createAiShortId()}, ${chat.id}::uuid, 'mock-files', 'running', '{"kind":"chat"}'::jsonb)`;
+  const chatLock = (chat: AiConversation, db: typeof sql) => db`SELECT id FROM ai.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
+  const userTexts = async (chat: AiConversation) => {
+    const rows = await sql<{ text: string }[]>`
+      SELECT message->'content'->0->>'text' AS text FROM ai.messages WHERE conversation_id = ${chat.id}::uuid AND role = 'user'
+      UNION ALL SELECT content->0->>'text' FROM ai.queued_messages WHERE conversation_id = ${chat.id}::uuid`;
+    return rows.map((row) => row.text);
+  };
+  for (const what of ["a message", "a draft", "a draft with a file", "a message with a file"] as const)
+    for (const queue of [undefined, true])
+      test(`somebody loses the chat while they send ${what}${queue ? " into the queue" : ""}: like a missing chat, and the next person goes on`, async () => {
+        const { chat, loses } = await sharedChat();
+        if (queue) await startTurn(chat);
+        const said = [words("Pay this"), ...(what.endsWith("file") ? [await pdf(chat, "kept")] : [])];
+        const { revision } = await writeDraft(chat.id, anna, said);
+        const body = { key: crypto.randomUUID(), queue, ...(what.startsWith("a draft") ? { draftRevision: revision } : { content: said }) };
+        const stored = () => sql`SELECT draft.content, draft.revision, (SELECT array_agg(file.id) FROM ai.message_draft_files file
+          WHERE file.conversation_id = draft.conversation_id AND file.user_id = draft.user_id) AS files
+          FROM ai.message_drafts draft WHERE draft.conversation_id = ${chat.id}::uuid AND draft.user_id = ${anna}::uuid`;
+        const before = [...(await stored())];
+
+        // Her right ends with the commit that both of them wait for, so without the wait her message would still be taken.
+        const [refused, taken] = await inLockOrder(
+          async (holder) => {
+            await chatLock(chat, holder);
+            await loses(holder);
+          },
+          [
+            () => ask("POST", `/${chat.shortId}/turns`, body),
+            () => ask("POST", `/${chat.shortId}/turns`, { key: crypto.randomUUID(), queue, content: [words("And this")] }, ben),
+          ],
+        );
+        const nowhere = await ask("POST", `/${createAiShortId()}/turns`, body);
+        expect([refused!.status, refused!.text]).toEqual([404, nowhere.text]);
+        expect(taken!.status, taken!.text).toBe(queue ? 200 : 201);
+        expect(await userTexts(chat)).toEqual(["And this"]);
+        expect([...(await stored())]).toEqual(before);
+      });
+
+  test("whoever lost the chat does not learn what became of a message from before", async () => {
+    const { chat, loses } = await sharedChat();
+    const body = { key: crypto.randomUUID(), content: [words("Pay this")] };
+    expect((await ask("POST", `/${chat.shortId}/turns`, body)).status).toBe(201);
+    expect((await ask("POST", `/${chat.shortId}/turns`, body)).status).toBe(200);
+    await loses(sql);
+    const nowhere = await ask("POST", `/${createAiShortId()}/turns`, body);
+    const again = await ask("POST", `/${chat.shortId}/turns`, body);
+    expect([again.status, again.text]).toEqual([404, nowhere.text]);
+    expect(await userTexts(chat)).toEqual(["Pay this"]);
+  });
+
+  for (const state of ["locked", "expired"] as const)
+    test(`a waiting message stays while the account of its person is ${state}, and starts when they are back`, async () => {
+      const clara = await agents.addPerson("Clara Example");
+      sessions.set(clara, await createTestSession(clara));
+      const chat = await newChat(clara);
+      await startTurn(chat);
+      const queued = await ask(
+        "POST",
+        `/${chat.shortId}/turns`,
+        { key: crypto.randomUUID(), queue: true, content: [words("Later")] },
+        clara,
+      );
+      expect(queued.status, queued.text).toBe(200);
+      await endTurn(chat);
+      const rests = (db: typeof sql) =>
+        state === "locked"
+          ? db`UPDATE auth.users SET status = 'locked' WHERE id = ${clara}::uuid`
+          : db`UPDATE auth.users SET account_expires = now() - interval '1 minute' WHERE id = ${clara}::uuid`;
+      const waiting = async () =>
+        (await sql`SELECT status, error, submitted_turn_id FROM ai.queued_messages WHERE id = ${queued.json().id}::uuid`)[0];
+
+      // The dispatcher has chosen the chat already and waits for it, and then the account does not count any more.
+      await inLockOrder(
+        async (holder) => {
+          await chatLock(chat, holder);
+          await rests(holder);
+        },
+        [() => next(chat).then((turnId) => expect(turnId).toBeNull())],
+      );
+      expect(await next(chat)).toBeNull();
+      expect(await waiting()).toEqual({ status: "pending", error: null, submitted_turn_id: null });
+
+      await sql`UPDATE auth.users SET status = 'active', account_expires = NULL WHERE id = ${clara}::uuid`;
+      const turnId = await next(chat);
+      expect(turnId).toBeString();
+      expect(await waiting()).toEqual({ status: "submitted", error: null, submitted_turn_id: turnId });
+      expect(await next(chat)).toBeNull();
+    });
+
   // The first message of somebody without an agent creates it (#7540), and for that it holds the person for a moment.
   for (const place of ["person", "chat"] as const)
     for (const first of ["message", "removal"] as const)
@@ -955,9 +1055,7 @@ suiteFor(
       const results = await Promise.allSettled([actions[first]!(now), actions[second]!(now)]);
       for (const [index, result] of results.entries()) {
         const status = result.status === "fulfilled" ? (result.value as { status?: number } | undefined)?.status : undefined;
-        // Who is removed while their message is on its way gets a refusal, as with every message.
-        const gone = result.status === "fulfilled" && JSON.stringify(result.value ?? "").includes("Only the owning person");
-        if (!gone && (result.status === "rejected" || (status ?? 200) >= 500))
+        if (result.status === "rejected" || (status ?? 200) >= 500)
           failed.push(
             `${first} + ${second}: ${[first, second][index]} ${result.status === "rejected" ? result.reason : JSON.stringify(result.value)}`,
           );

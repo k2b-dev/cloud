@@ -76,7 +76,7 @@ export const createDeviceActions = (appName: (appId: string, locale: string) => 
         });
         return result.ok;
       }
-      const pending = await aiConversations.findPendingTurnActionByApproval({ approvalId: actionId, ownerUserId: userId });
+      const pending = await aiConversations.findPendingTurnActionByApproval({ approvalId: actionId, asker: { storedPersonId: userId } });
       if (!pending) return false;
       const result = await submitAiTurnAction({
         conversationId: pending.conversationId,
