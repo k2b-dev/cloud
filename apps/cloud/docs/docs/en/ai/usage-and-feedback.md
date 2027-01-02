@@ -287,10 +287,9 @@ Use `user`/`userId`, `group`/`groupId`, or `service_account`/`serviceAccountId` 
 specific identities. Group membership follows the normal permission rules.
 Exported grants also carry `displayName`. Cloud resolves it again on
 every read, so the rule table shows a service account the same way
-as the principal picker, and editing it changes nothing. A grant that you send may also
-carry `serviceAccountOwner`. An export does not contain it, because an older `cld` would refuse
-the file. A file from an older `cld` can still contain `serviceAccountKind`; Cloud accepts the
-file and ignores this field.
+as the principal picker, and editing it changes nothing. A file from an older `cld` can still
+contain `serviceAccountKind`. Cloud accepts `serviceAccountKind` and `serviceAccountOwner` in a grant
+and ignores both.
 
 Resets are idempotent by request UUID. Reuse the UUID after an uncertain response;
 a new intentional reset needs a new UUID. Quote `*` to avoid shell expansion.

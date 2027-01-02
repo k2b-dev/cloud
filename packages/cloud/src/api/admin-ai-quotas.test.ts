@@ -46,18 +46,16 @@ test("reject invalid quota values, duplicate scopes and public grants", () => {
   ])
     expect(AiQuotaConfigSchema.safeParse({ ...config, rules }).success).toBe(false);
 });
-test("a grant may say whose account it is, as the picker hands it over", () => {
+test("a grant that says whose account it is, or its kind, is accepted without the word", () => {
   const principal = { type: "service_account", serviceAccountId: "11111111-1111-4111-8111-111111111111" };
   const grant = (display: object) => ({
     enabled: false,
     revision: 0,
     rules: [{ scope: "*", hours: 24, anchor: "2026-09-16T00:00:00Z", grants: [{ principal, limit: 1, ...display }] }],
   });
-  for (const display of [{}, { serviceAccountOwner: "organization" }])
-    expect(AiQuotaConfigSchema.parse(grant(display)).rules[0]?.grants).toEqual([{ principal, limit: 1, ...display }]);
-  expect(AiQuotaConfigSchema.safeParse(grant({ serviceAccountOwner: "app" })).success).toBe(false);
-  // A file that `cld` 0.103 exported still has the older word. It is read, and the word is not kept.
-  expect(AiQuotaConfigSchema.parse(grant({ serviceAccountKind: "agent" })).rules[0]?.grants).toEqual([{ principal, limit: 1 }]);
+  for (const sent of [{}, { serviceAccountKind: "agent" }, { serviceAccountOwner: "organization" }])
+    expect(AiQuotaConfigSchema.parse(grant(sent)).rules[0]?.grants).toEqual([{ principal, limit: 1 }]);
+  expect(AiQuotaConfigSchema.safeParse(grant({ somethingElse: "agent" })).success).toBe(false);
 });
 test("`cld` 0.103 accepts the limits that the server sends now", async () => {
   // What `cld` 0.103 checks before it saves an exported file, copied from that version. It refuses every field it does not know.
