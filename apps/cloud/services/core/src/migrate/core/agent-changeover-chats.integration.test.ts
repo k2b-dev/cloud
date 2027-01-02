@@ -2,6 +2,7 @@
 
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { migrateCloudAi } from "@k2b/cloud/ai";
 import { serviceAccounts } from "@k2b/cloud/services";
 import type { SQL } from "bun";
 import { prepareAgents } from "../../../../../../../scripts/fixtures/agents";
@@ -10,6 +11,7 @@ import {
   addOldChat,
   asBeforeAgents,
   everythingOfChats,
+  fillManyOldChats,
   fillOldChat,
   oldRows,
   ownersOf,
@@ -196,6 +198,47 @@ databaseSuite()("the conversion makes every chat a thread of an agent", () => {
     expect(await everythingOfChats()).toEqual(before);
   });
 
+  test("the history of the former routines stops nothing and stays as it is, also that of a chat that goes away", async () => {
+    const [anna, david] = [await agents.addPerson("Anna"), await agents.addPerson("David")];
+    // As the last release with routines left it. The next start of Core makes the history read-only and cuts it off from the chats.
+    await sql`DROP TRIGGER ai_routine_archive_read_only ON ai.task_messages;
+      DROP TRIGGER ai_retired_routine_turn ON ai.turns;
+      ALTER TABLE ai.task_messages ADD FOREIGN KEY (conversation_id) REFERENCES ai.conversations(id) ON DELETE CASCADE;
+      CREATE TABLE ai.chat_tasks (id UUID PRIMARY KEY, conversation_id UUID REFERENCES ai.conversations(id) ON DELETE CASCADE,
+        sponsor_user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, mandate_id UUID REFERENCES auth.mandates(id) ON DELETE SET NULL);
+      CREATE TABLE ai.chat_task_occurrences (id UUID PRIMARY KEY, task_id UUID REFERENCES ai.chat_tasks(id) ON DELETE CASCADE,
+        turn_id UUID REFERENCES ai.turns(id) ON DELETE SET NULL)`.simple();
+    try {
+      for (const person of [anna, david]) {
+        const chat = await addOldChat({ person });
+        for (const turn of [await oldRows.turn(chat, person), await oldRows.turn(chat, person, "running")]) {
+          const task = crypto.randomUUID();
+          await sql`UPDATE ai.turns SET run_config = run_config || '{"background":{"taskId":"Task01"}}' WHERE id = ${turn}::uuid`;
+          await sql`INSERT INTO ai.chat_tasks VALUES (${task}::uuid, ${chat}::uuid, ${person}::uuid, NULL)`;
+          await sql`INSERT INTO ai.chat_task_occurrences VALUES (gen_random_uuid(), ${task}::uuid, ${turn}::uuid)`;
+          await sql`INSERT INTO ai.task_messages (id, short_id, conversation_id, seq, role, message, loop_id)
+            VALUES (gen_random_uuid(), ${task}, ${chat}::uuid, 1, 'assistant', '{"role":"assistant","content":[]}', ${turn})`;
+        }
+      }
+      await migrateCloudAi();
+      await removePerson(david);
+      const history = async () => {
+        const rows = await everythingOfChats();
+        return ["ai.chat_tasks", "ai.chat_task_occurrences", "ai.task_messages"].map((table) => rows[table]);
+      };
+      const before = await history();
+      expect(before.map((rows) => rows?.length)).toEqual([4, 4, 4]);
+      expect((await convert()).at(-1)).toBe("  ✓ agents: chats, threads 1, removed with their person 1");
+      expect(await history()).toEqual(before);
+      await expect(sql`DELETE FROM ai.task_messages`.execute()).rejects.toThrow("read-only");
+    } finally {
+      await sql`DROP TABLE ai.chat_task_occurrences, ai.chat_tasks;
+        ALTER TABLE ai.task_messages DISABLE TRIGGER ai_routine_archive_read_only;
+        DELETE FROM ai.task_messages;
+        ALTER TABLE ai.task_messages ENABLE TRIGGER ai_routine_archive_read_only`.simple();
+    }
+  });
+
   test("the step for what was learned has to run before it", async () => {
     const [ben, david] = [await agents.addPerson("Ben"), await agents.addPerson("David")];
     const gone = await addOldChat({ person: david });
@@ -372,6 +415,46 @@ databaseSuite()("the conversion makes every chat a thread of an agent", () => {
     // From now on people hear of a change again.
     await sql`UPDATE ai.conversations SET title = 'New' WHERE NOT is_main`;
     expect(await news()).toBeGreaterThan(before);
+  });
+
+  test("it does not read whole tables for every chat that goes away", async () => {
+    const size = await fillManyOldChats({ people: 40, chats: 400 });
+    try {
+      const read = async (tx: SQL) =>
+        new Map(
+          (
+            await tx<{ name: string; rows: number; read: number }[]>`SELECT relid::regclass::text AS name, reltuples::float8 AS rows,
+              seq_tup_read::float8 AS read FROM pg_stat_xact_user_tables JOIN pg_class ON pg_class.oid = relid`
+          ).map((table) => [table.name, table]),
+        );
+      let before = new Map<string, { read: number }>();
+      let times: [table: string, times: number][] = [];
+      const measured = [
+        {
+          name: "before",
+          run: async (tx: SQL) => {
+            before = await read(tx);
+          },
+        },
+        chatsStep,
+        {
+          name: "after",
+          run: async (tx: SQL) => {
+            // PostgreSQL rightly reads a small table instead of its index.
+            const large = [...(await read(tx)).values()].filter(({ rows }) => rows >= 1000);
+            times = large.map((table) => [table.name, Math.round((table.read - (before.get(table.name)?.read ?? 0)) / table.rows)]);
+          },
+        },
+      ];
+      const lines = await convert(AGENT_CHANGEOVER_STEPS.flatMap((step) => (step === chatsStep ? measured : [step])));
+      expect(lines.at(-2)).toBe(`  ✓ agents: chats, threads ${size.kept}, removed with their person ${size.withoutPerson}`);
+      expect(size.withoutPerson).toBe(20);
+      expect(times.map(([table]) => table)).toContain("ai.structured_runs");
+      // Their 200 messages and 100 responses would lead to a hundred and more.
+      expect(times.filter(([, count]) => count > 10)).toEqual([]);
+    } finally {
+      await sql`DELETE FROM auth.users WHERE uid LIKE 'many-%'`;
+    }
   });
 
   test("an older Core that starts by mistake ends at its first index of the chats and changes nothing", async () => {

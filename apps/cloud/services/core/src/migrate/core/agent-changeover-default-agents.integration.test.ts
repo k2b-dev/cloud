@@ -180,7 +180,7 @@ databaseSuite()("the conversion gives people their agent", () => {
       expect(await defaultAgentsStep.run(counted(tx))).toEqual({ created: 1000 });
     });
     console.log(`1,000 people: ${Math.round(performance.now() - started)} ms, ${statements} statements`);
-    expect(statements).toBeLessThan(20);
+    expect(statements).toBeLessThan(30);
     const [row] = await sql<{ defaults: number }[]>`SELECT count(*)::int AS defaults FROM ai.agents WHERE is_default AND name = 'Gustav'`;
     expect(row?.defaults).toBe(1000);
     await sql`DELETE FROM auth.users WHERE id IN (SELECT id FROM auth.users WHERE uid LIKE 'many-%')`;

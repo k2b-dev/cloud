@@ -107,8 +107,6 @@ export const fillOldChat = async (chat: string, person: string, other: string): 
   await oldRows.waitingMessage(chat, person);
   for (const path of ["/input/plan.pdf", "/result.pdf"]) await oldRows.file(chat, path);
   await sql`UPDATE ai.messages SET loop_id = ${turn}, feedback_rating = 1, feedback_updated_at = ${at(3)}::timestamptz WHERE id = ${answer}::uuid`;
-  await sql`INSERT INTO ai.task_messages (id, short_id, conversation_id, seq, role, message, loop_id)
-    VALUES (gen_random_uuid(), ${shortId()}, ${chat}::uuid, 1, 'assistant', ${json({ role: "assistant", content: [] })}::text::jsonb, ${turn})`;
   await sql`INSERT INTO ai.turn_files (turn_id, path, bytes, media_type, size, origin, updated_at, version)
     VALUES (${turn}::uuid, '/input/plan.pdf', ${Buffer.from("plan")}, 'application/pdf', 4, 'user', ${at(2)}::timestamptz, 1)`;
   await sql`INSERT INTO ai.turn_steers (conversation_id, turn_id, seq, client_request_id, text, status, message_id)
