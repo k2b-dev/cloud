@@ -19,7 +19,7 @@ import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import * as identity from "@k2b/cloud/services/identity/issue-invocation";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { z } from "zod";
-import * as internalRegistry from "../../../../../../packages/cloud/src/_internal/registry";
+import { spyOnRegisteredCapability } from "../../../../../../scripts/fixtures/app-registry";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
 import { asCore } from "../../../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
@@ -2167,7 +2167,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
       await app.says(code, "yes");
       await sql`INSERT INTO core.known_apps(id,name) VALUES('example','Example')`;
       catalogSpy.mockImplementation(getCapabilityCatalogApp);
-      const capability = spyOn(internalRegistry, "getCapability").mockResolvedValue({
+      const capability = spyOnRegisteredCapability({
         appId: "example",
         appName: "Example",
         appIcon: exampleApp.icon,
