@@ -93,6 +93,7 @@ import * as annotationStore from "./service/annotations";
 import * as bookStore from "./service/book";
 import * as commentStore from "./service/comments";
 import * as noteLinks from "./service/links";
+import * as databaseStore from "./service/note-database";
 import * as propertyStore from "./service/note-property-definitions";
 import * as notebookStore from "./service/notebooks";
 import * as noteStore from "./service/notes";
@@ -1443,6 +1444,47 @@ test("the assistant reads the properties of a note by name and sets one by its n
   // What the notebook does not have, or what does not fit, writes nothing.
   for (const refused of [await set("Mood", "good"), await set("Opens on", "2027-02-30")]) expect(refused.ok).toBeFalse();
   expect(edit).toHaveBeenCalledTimes(2);
+});
+
+test("the assistant reads the rows of a database in parts, and only where it may read", async () => {
+  const properties = [
+    { key: "status", name: "State", kind: "text" as const },
+    { key: "price", name: "Budget", kind: "euro" as const },
+  ];
+  const rows = [
+    { id: "boat01", title: "Boat", icon: null, locked: false, values: [{ key: "price", value: 12.5 }] },
+    { id: "sail01", title: "Sail", icon: null, locked: true, values: [] },
+  ];
+  const read = trackedSpy(spyOn(databaseStore, "readUnchecked")).mockImplementation(async (_, { offset = 0, limit = 100 }) => ({
+    title: note.title,
+    properties,
+    rows: rows.slice(offset, offset + limit),
+    total: rows.length,
+    offset,
+  }));
+  trackedSpy(spyOn(noteStore, "getByShortId")).mockResolvedValue(note);
+  trackedSpy(spyOn(notebookStore, "get")).mockResolvedValue(notebook);
+  const permission = trackedSpy(spyOn(notebookStore, "getPermission")).mockResolvedValue("read");
+  const query = notebooksCapabilities.queries["note.rows"];
+  const ask = (cursor?: string) => query.run(query.input.parse({ noteId: note.shortId, limit: 1, cursor }), userContext);
+  const first = await ask();
+  if (!first.ok) throw new Error(first.error.message);
+  expect(capabilityResultSchema(query.data).safeParse(first.data).success).toBeTrue();
+  expect(first.data.data).toMatchObject([
+    { noteId: "boat01", title: "Boat", locked: false, properties: [{ key: "price", name: "Budget", value: 12.5 }] },
+  ]);
+  const second = await ask(first.data.page?.nextCursor ?? undefined);
+  if (!second.ok) throw new Error(second.error.message);
+  expect(second.data.data).toMatchObject([{ noteId: "sail01", title: "Sail", locked: true, properties: [] }]);
+  expect(second.data.page?.hasMore ?? false).toBeFalse();
+  expect(read.mock.calls.map(([id, { notes }]) => [id, notes])).toEqual([
+    [notebook.id, { below: note.id }],
+    [notebook.id, { below: note.id }],
+  ]);
+
+  permission.mockResolvedValue("none");
+  expect((await ask()).ok).toBeFalse();
+  expect(read).toHaveBeenCalledTimes(2);
 });
 
 test("notebook.activity bounds escaped actor labels and resumes without dropping bucket positions", async () => {
