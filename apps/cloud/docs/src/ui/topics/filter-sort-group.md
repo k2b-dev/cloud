@@ -80,7 +80,7 @@ A page shows its tabs first, then notices, figures and charts, then the search w
 
 Nothing stands between the search and the column headings: no count, no sort control, no notice and no heading. Hand such parts to `above`, or to `status` for a `StatusRow`. The pane draws everything where you put it, so the content begins with the list.
 
-A filter can change the figures above it, such as a period. Once a word or a filter changes, the pane keeps the room above the search, so the search and the first row stay where they are when a figure gets shorter or goes. The room closes when nobody sees it: after the person has scrolled past it. Keep a chart or figures without data in place and say so in one short sentence, such as "No job matches these filters." Give each figure its room before its value is there, also while it loads and after it failed. What replaces the list, such as its own failure, belongs in the content.
+A filter can change the figures above it, such as a period. Once a word or a filter changes, the pane keeps the room above the search, so the search and the first row stay where they are when a figure gets shorter or goes. The room closes when nobody sees it: after the person has scrolled past it. A chart without data can go, because its room stays. When the list says that nothing matches, do not say it again above the search. Give each figure its room before its value is there, also while it loads and after it failed. What replaces the list, such as its own failure, belongs in the content.
 
 A view whose filters change several tables, or only figures and charts, has no single list. Put its `FilterBar` into `status`, above all of them.
 

@@ -51,9 +51,10 @@ alone.
 
 A filter often changes the figures above it, such as a period. Once a word or a
 filter changes, the pane keeps the room above the bar, so neither the bar nor
-the first row moves when a figure gets shorter or goes. Keep a chart or figures
-without data in place and say so in one short sentence. Give each figure its
-room before its value is there, also while it loads and after it failed.
+the first row moves when a figure gets shorter or goes. A chart without data
+can go, because its room stays. When the list says that nothing matches, do not
+say it again above the bar. Give each figure its room before its value is there,
+also while it loads and after it failed.
 
 A list that offers a search alone uses a query with `fields: {}`. The bar then
 shows no "+ Filter".

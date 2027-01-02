@@ -258,7 +258,7 @@ for (const [name, { path, word }] of Object.entries(pages))
         }
       });
 
-// The chart of the prefixes is drawn from the result. Without a match it keeps its place and says so.
+// The chart of the prefixes is drawn from the result. Without a match it goes: its room stays, and only the list says why.
 for (const width of [390, 1440])
   test(`${width}: Valkey: a word without a match moves the search neither while it is used nor after`, async () => {
     const page = await app.browser.newPage({ viewport: { width, height: 1100 }, reducedMotion: "reduce" });
@@ -278,6 +278,7 @@ for (const width of [390, 1440])
       const typed = await top(page);
       await answered(page, "Enter");
       expect(await top(page)).toBe(typed);
+      expect(await page.getByText("No matching Redis prefixes").count()).toBe(1);
       await elsewhere();
       expect(await top(page)).toBe(typed);
       await field(page).click();

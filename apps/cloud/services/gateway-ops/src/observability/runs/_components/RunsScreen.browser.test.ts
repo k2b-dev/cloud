@@ -549,7 +549,8 @@ describe("the runs list on v2", () => {
           await tab.waitForFunction(() => !window.document.querySelector('.gw-rn-listhead[aria-busy="true"]'));
           places.push(await top());
           expect(places).toEqual([before, before, before]);
-          if (status === 200) await tab.getByText("No job matches these filters.").waitFor({ state: "attached" });
+          // the room of the job lanes stays empty: nothing in it says what the list says, and no heading stands there alone
+          expect(await tab.locator(".gw-rn-cs").count()).toBe(0);
           expect(errors).toEqual([]);
         } finally {
           held.resolve();

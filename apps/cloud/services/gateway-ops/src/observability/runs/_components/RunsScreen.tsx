@@ -634,56 +634,51 @@ export default function RunsScreen(props: RunsScreenProps) {
                 )}
               </Show>
 
-              {/* the job lanes while no run is open beside them: a lane opens its source, a tick its run */}
-              <Show when={!failedSource() && !props.run && (shownTimeline() || changed())}>
-                <section class="gw-rn-cs" aria-label={t().timelineTitle}>
-                  <div class="gw-rn-cshead">
-                    <h2>{t().timelineTitle}</h2>
-                    <Show when={shownTimeline()}>
-                      {(shown) => <em>{t().timelineNote({ shown: number(shown().shown), total: number(shown().total) })}</em>}
-                    </Show>
-                  </div>
-                  {/* a filter that leaves no job keeps the place of the lanes and says so */}
-                  <Show when={shownTimeline()} fallback={<Empty quiet text={t().noJobsInFilter} />}>
-                    {(shown) => (
-                      <Show when={shown().rows.length > 0} fallback={<Empty quiet text={t().noTimeline} />}>
-                        <div class="gw-rn-lanes">
-                          <For each={lanes()}>
-                            {(lane) => (
-                              <>
-                                <a class="gw-rn-ln" href={lane.href} title={lane.source}>
-                                  <span class="gw-mark" style={{ "--gw-c": lane.color }} aria-hidden="true">
-                                    <Icon name={lane.icon} />
-                                  </span>
-                                  <span>{lane.label}</span>
-                                </a>
-                                <span class="gw-rn-tk" style={{ "--gw-c": lane.color }}>
-                                  <For each={lane.ticks}>
-                                    {(tick) =>
-                                      tick.href ? (
-                                        <a href={tick.href} title={tick.title} data-state={tick.state}>
-                                          <span class="gw-sr">{tick.title}</span>
-                                        </a>
-                                      ) : (
-                                        <i data-state="none" />
-                                      )
-                                    }
-                                  </For>
+              {/* the job lanes while only jobs show and no run is open beside them: a lane opens its source, a tick its run */}
+              <Show when={!failedSource() && !props.run && shownTimeline()}>
+                {(shown) => (
+                  <section class="gw-rn-cs" aria-label={t().timelineTitle}>
+                    <div class="gw-rn-cshead">
+                      <h2>{t().timelineTitle}</h2>
+                      <em>{t().timelineNote({ shown: number(shown().shown), total: number(shown().total) })}</em>
+                    </div>
+                    <Show when={shown().rows.length > 0} fallback={<Empty quiet text={t().noTimeline} />}>
+                      <div class="gw-rn-lanes">
+                        <For each={lanes()}>
+                          {(lane) => (
+                            <>
+                              <a class="gw-rn-ln" href={lane.href} title={lane.source}>
+                                <span class="gw-mark" style={{ "--gw-c": lane.color }} aria-hidden="true">
+                                  <Icon name={lane.icon} />
                                 </span>
-                                <span class="gw-rn-n">{number(lane.count)}</span>
-                              </>
-                            )}
-                          </For>
-                          <span />
-                          <span class="gw-rn-axis" aria-hidden="true">
-                            <For each={axis()}>{(label) => <span>{label}</span>}</For>
-                          </span>
-                          <span />
-                        </div>
-                      </Show>
-                    )}
-                  </Show>
-                </section>
+                                <span>{lane.label}</span>
+                              </a>
+                              <span class="gw-rn-tk" style={{ "--gw-c": lane.color }}>
+                                <For each={lane.ticks}>
+                                  {(tick) =>
+                                    tick.href ? (
+                                      <a href={tick.href} title={tick.title} data-state={tick.state}>
+                                        <span class="gw-sr">{tick.title}</span>
+                                      </a>
+                                    ) : (
+                                      <i data-state="none" />
+                                    )
+                                  }
+                                </For>
+                              </span>
+                              <span class="gw-rn-n">{number(lane.count)}</span>
+                            </>
+                          )}
+                        </For>
+                        <span />
+                        <span class="gw-rn-axis" aria-hidden="true">
+                          <For each={axis()}>{(label) => <span>{label}</span>}</For>
+                        </span>
+                        <span />
+                      </div>
+                    </Show>
+                  </section>
+                )}
               </Show>
 
               {/* A run opens beside the list; loaded groups keep their places while another result is read. */}
