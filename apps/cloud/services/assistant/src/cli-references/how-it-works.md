@@ -266,7 +266,9 @@ request, and `cld` can approve such a request once but cannot allow the
 website.
 
 In print mode, pass `--approve <exact-tool-name>` only for operations the user
-authorized. An unresolved approval exits with status `2`; resolve it with
+authorized. In a chat that several people use, the Action then runs without
+anybody seeing a card first. Cloud accepts the answer only from the person for
+whom the assistant answers. An unresolved approval exits with status `2`; resolve it with
 `cld assistant actions list|approve|reject`. `actions approve --always`
 remembers a rememberable approval, so use it only when the user asked for that.
 
