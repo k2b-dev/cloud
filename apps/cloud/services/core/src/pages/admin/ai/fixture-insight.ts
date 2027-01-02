@@ -71,6 +71,8 @@ const run = (index: number, worst: boolean): AiUsageRun => {
     createdAt: new Date(UNTIL - index * 3_400_000).toISOString(),
     userId: index % 9 === 4 ? null : uuid("11111111", index % 8),
     userLabel: index % 9 === 4 ? null : person,
+    serviceAccountId: null,
+    serviceAccountName: null,
     modelId: model,
     providerModel,
     appId: ["core", "mail", "workflows", "assistant"][index % 4]!,

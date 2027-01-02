@@ -3,9 +3,9 @@ title: OpenAI-compatible API
 navTitle: OpenAI-compatible API
 section: AI
 order: 1025
-description: Use your allowed Assistant models in external text clients that have a models-only API key. No new keys of this kind can be created.
+description: Use your allowed Assistant models in external text clients with the API key of a service account.
 tags: [ai, models, api, authentication, streaming]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # OpenAI-compatible API
@@ -22,11 +22,17 @@ An administrator must enable **OpenAI-compatible API** in AI settings
 (`ai.openai_api_enabled`, off by default). You also need
 [access to a chat model](/en/docs/ai/models-and-providers#add-models-and-variants).
 
-This API accepts only a key with the access **AI models only**. Nobody can create such a
-key any more, neither on the page **Service accounts** nor with `cld`, and the
-[changeover to one account for each API key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
-ended the older ones. Until the API accepts the keys of service accounts, no new client
-can connect.
+You also need the API key of one of [your service accounts](/en/docs/identity/service-accounts).
+What the account may do decides whether its key opens this API, and which models it finds there:
+
+| Service account | Opens the API | With the models and the limit of |
+| --- | --- | --- |
+| Yours, with **Everything I may do** | At once | You |
+| Yours, with **Only where I add it** | After you [let it use your AI models](#let-an-account-use-your-ai-models) | You |
+| Of the organization | At once, but it finds only the models that are [shared with it](#connect-a-machine-account), and none without a share | The account itself |
+
+Prefer an account with **Only where I add it**. Its key then opens your models and what else
+you add it to. A key with **Everything I may do** also opens all your data in Cloud.
 
 **Assistant settings → API access** shows the base URL and your model IDs.
 Configure the client with:
@@ -34,11 +40,13 @@ Configure the client with:
 | Field | Value |
 | --- | --- |
 | Base URL | `https://<your-cloud>/api/ai/openai/v1` |
-| API key | Your models-only key |
+| API key | The API key of the service account |
 | Model | A variant ID or `cloud/balanced` from `GET /models` |
 
-Send the key as `Authorization: Bearer <key>`. Full-access personal keys,
-sessions and OAuth tokens are refused here. Listing models returns only allowed
+Send the key as `Authorization: Bearer <key>`. Sessions and OAuth tokens are refused here,
+and so are Code and the keys of an object, such as a Space, or of an application.
+
+Listing models returns only allowed
 chat variants and assigned classes (`cloud/fast`, `cloud/balanced`,
 `cloud/thorough`, `cloud/maximum`), with `id`, `object: "model"`, `created: 0` and
 `owned_by: "cloud"`. Transcription models, prices, provider details and data
@@ -56,11 +64,55 @@ Authorization: Bearer $CLOUD_MODELS_KEY
 EOF
 ```
 
+## Let an account use your AI models
+
+An account with **Only where I add it** starts without access to your models. Add it to
+your AI gateway, the list of the service accounts that you added:
+
+```bash
+curl 'https://<your-cloud>/api/ai/gateway/access' \
+  -H @- \
+  -H "Content-Type: application/json" \
+  -d '{"principal":{"type":"service_account","serviceAccountId":"ACCOUNT_ID"},"permission":"read"}' <<EOF
+Authorization: Bearer $CLOUD_FULL_KEY
+EOF
+```
+
+`CLOUD_FULL_KEY` is the key of one of your accounts with **Everything I may do**.
+`cld account service-accounts list` shows the ID of the account that you add.
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/ai/gateway/access` | `200` with `access`, the list of the accounts that you added |
+| `POST /api/ai/gateway/access` | `201` with the new entry in `access`, or `200` with the entry that was there already |
+| `DELETE /api/ai/gateway/access/{accessId}` | `200`, or `404` if you have no such entry |
+
+Only you can see and change this list: signed in yourself, which includes your paired Cloud
+app on the phone, with a key that may do everything you may do, or through a program that you
+signed in to with the scope `admin`. Everybody else who is signed in gets `403`. `read` is the
+only level.
+
+You can add only your own service accounts with **Only where I add it**. For every account
+that does not exist, is disabled, or belongs to somebody else, the answer is `403` with
+`ACCOUNT_NOT_AVAILABLE`. For your account with **Everything I may do**, it is `403` with
+`ACCOUNT_USES_RIGHTS_OF_ITS_PERSON`, because it can use your models already. A `409` means that
+access was changed at the same moment: send the request again.
+
+An entry with `atRest: true` is [at rest](/en/docs/identity/service-accounts#show-what-is-at-rest):
+it stays in the list, but the key of its account gets `401` until the entry counts again.
+
+The entry opens your models and nothing more. What is shared with the account elsewhere counts
+on its own.
+
 ## Connect a machine account
 
-The administration does not create keys only for AI models for a [service account of the organization](/en/docs/identity/service-accounts), and a
-usual key or an OAuth access token of such an account cannot call this API. The changeover to
-one account for each API key has ended the older ones; they stay in the list of keys as ended.
+A program without a person uses a
+[service account of the organization](/en/docs/identity/service-accounts). An administrator
+opens the provider and the model in **Admin > AI** and adds the account under
+**Access in Assistant**. A usual key of the account then opens the API with exactly these
+models. A model for all signed-in people is not enough, because they are people. Without a
+model, the key still opens the API: `GET /models` answers `200` with an empty list, and a
+completion returns `404 model_not_found`.
 
 ## Request fields
 
@@ -136,11 +188,17 @@ normal inference accounting.
 
 ## Limits and usage
 
-Requests use the authenticated account's model grants and chat allowance.
-Personal keys also retain account category and expiry checks. Machine usage
-belongs to the service account, across all its keys. The inference ledger
-records the credential ID and attributes each call to task `openai-api`.
+Requests of a person's service account use the current models of the person and count toward
+the one chat allowance of the person, together with Assistant and all their other accounts.
+If the person loses a model, reaches the limit, is locked or expires, the next request fails.
+A service account of the organization has its own models and its own allowance, across all
+its keys. The inference ledger attributes each call to task `openai-api` and records which
+service account and which key asked. Administrators see the account in
+[Usage and feedback](/en/docs/ai/usage-and-feedback#http-and-server-interfaces).
 No request or response content is stored in the inference ledger.
+
+An allowance is checked before each request. Requests that already run when it is
+used up finish and count, so several at the same moment can go over it.
 
 - **Output:** the requested output limit is capped by the model profile's
   `maxOutputTokens` and the remaining priced chat budget.
@@ -151,7 +209,8 @@ No request or response content is stored in the inference ledger.
   1,000,000 tokens, the largest supported adapter default.
 - **Rate:** the existing `security.rate_limit_per_second` limit applies per IP.
 - **Concurrency:** `ai.openai_api_max_concurrent_requests` defaults to four
-  simultaneous requests per account across all instances. Typical clients use
+  simultaneous requests for each person, across all their service accounts and all instances,
+  and for each account of the organization. Typical clients use
   one or two connections. Four leaves room for a second client while limiting
   scripts that would crowd out other accounts. A Cloud process runs up to eight
   queued chat turns; these synchronous requests bypass that queue. Operators
@@ -194,23 +253,19 @@ turns AI off during the request.
 
 ## Key isolation and revocation
 
-Models-only keys carry the reserved `ai:inference` purpose. No page, route or command
-creates a key with it any more. The Models API accepts exactly that purpose, with
-no other scopes. Resource-bound credentials cannot receive it.
-Central authentication rejects it on every other Cloud surface; only this
-endpoint authenticates it directly. Other scopes alongside it do not bypass
-the rejection. Its secret is stored with a separate hash, so applications on
-an older `@k2b/cloud` version, which do not know the scope, reject the key
-instead of granting full access.
+To stop a program, end its key, delete its account, or take only the models away from an account
+with **Only where I add it** (`DELETE /api/ai/gateway/access/{accessId}`). In a terminal,
+`cld account service-accounts remove-key <account-id> --yes` ends the key. For an account of the
+organization, an administrator ends the key, disables the account, or removes it from the model.
 
-Delete the key like any other key on the page **Service accounts**. In a terminal,
-`cld account service-accounts list` shows the account of the key, and
-`cld account service-accounts remove-key <account-id> --yes` ends the key.
-For machines, revoke the key in Accounts or disable its service account.
-Credential revocation, expiry, account disable, and model grant removal affect
-the next request. Cloud rechecks the credential and model grant immediately
-before provider dispatch. A rejected dispatch incurs no charge. When the
-allowance is exhausted the API responds with HTTP 429.
+Each of these changes affects the next request, and a request that Cloud has accepted but not
+sent to the provider yet: Cloud checks the key, the account and the model again before it sends.
+Such a request fails and incurs no charge. When its person or account was deleted, it gets
+`401 invalid_api_key`, like the next one.
+
+Older keys that were only for AI models (scope `ai:inference`) do not work any more, here or
+anywhere else. The [changeover to one account for each API key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+ended them. Nobody can create such a key.
 
 Turning off `ai.openai_api_enabled` stops new requests with existing keys too.
 It does not cancel provider calls already running.

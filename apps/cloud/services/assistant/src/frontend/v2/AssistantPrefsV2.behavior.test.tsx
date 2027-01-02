@@ -368,8 +368,8 @@ test("API access shows only while the operator offers the OpenAI-compatible API"
   await waitFor(() => shown.text().includes("https://cloud.example/api/ai/openai/v1"));
   expect(tabs()).toContain("API access");
   expect(shown.text()).toContain("flash");
-  // Nobody can create such a key any more, so the page says that and leads nowhere.
-  expect(shown.text()).toContain("New keys with this access can no longer be created.");
+  expect(shown.text()).toContain("From one of your service accounts");
+  expect(shown.text()).toContain("Any other service account first needs permission to use your AI models.");
   expect(shown.root.querySelector('a[href^="/me/"]')).toBeNull();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 

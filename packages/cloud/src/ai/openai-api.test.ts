@@ -120,7 +120,7 @@ function fixture(
       options.authenticate ??
       (async (token) =>
         token === "models-key" && options.auth !== false
-          ? { subject: { type: "user", userId: user.id }, credentialId: "credential" }
+          ? { subject: { type: "user", userId: user.id }, serviceAccountId: "account", credentialId: "credential" }
           : null),
     assertModelAccess: options.assertModelAccess ?? (async () => {}),
     listModels: async (subject) => {
@@ -151,6 +151,7 @@ function fixture(
         kind: "chat",
         task: "openai-api",
         subject: { type: "user", userId: user.id },
+        askingAccountId: "account",
         credentialId: "credential",
         modelRef: { id: profile.id },
       });
@@ -167,7 +168,7 @@ function fixture(
   return { app, call, requests, released, releases: () => releases, acquisitions: () => acquisitions };
 }
 
-describe("models-only OpenAI-compatible API", () => {
+describe("OpenAI-compatible API", () => {
   for (const stream of [false, true])
     for (const denial of ["credential", "model-access"] as const)
       test(`dispatch admission keeps status and zero usage: ${denial}, stream=${stream}`, async () => {
@@ -178,7 +179,9 @@ describe("models-only OpenAI-compatible API", () => {
         const f = fixture({
           wrap: a.wrap,
           authenticate: async () =>
-            reserved && denial === "credential" ? null : { subject: { type: "user", userId: user.id }, credentialId: "credential" },
+            reserved && denial === "credential"
+              ? null
+              : { subject: { type: "user", userId: user.id }, serviceAccountId: "account", credentialId: "credential" },
           assertModelAccess: async () => {
             if (reserved && denial === "model-access")
               throw Object.assign(new Error("Model access revoked"), {

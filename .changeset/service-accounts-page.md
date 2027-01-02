@@ -7,7 +7,7 @@
 
 Before you create a key for an account that may do everything you may do, the dialog says so. If you have to sign in again first, what you entered is still there afterwards. The forms for a passkey and for your contact details also keep it when you cancel that question.
 
-Nobody can create a key only for AI models any more, and a new key for an account whose last key was one opens everything the account may do. Until the OpenAI-compatible API accepts keys of service accounts, no new program can connect to it.
+Nobody can create a key only for AI models any more, and a new key for an account whose last key was one opens everything the account may do.
 
 The routes under `/api/me/api-keys` are gone. They answer `410` and name the page, so an older account plugin of `cld` tells people where to go and how to update it. Use `/api/me/service-accounts`. `@k2b/cloud/contracts` no longer exports `CreateUserApiKeySchema`, `CreateUserApiKeyResponseSchema` and their types.
 

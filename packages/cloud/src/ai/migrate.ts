@@ -7,6 +7,7 @@ import { addColumns, createIndexes, replaceTrigger, withTableLock } from "../ser
 import { migrateAiCapabilityTargets } from "./capability-targets-migrate";
 import { AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX, AI_CONVERSATION_SIDEBAR_INDEX } from "./conversation-indexes";
 import { migrateAiConversationOwners } from "./conversation-owners-migrate";
+import { migrateAiGateways } from "./gateway-migrate";
 import { migrateAiMaps } from "./map-store";
 import { migrateAiMessageQueue } from "./message-queue";
 import { migrateAiModelAccess } from "./model-access-migrate";
@@ -2453,6 +2454,7 @@ export const migrateCloudAi = async (): Promise<void> => {
   await sql`ALTER TABLE ai.files ADD COLUMN IF NOT EXISTS producer_call_key TEXT`.simple();
 
   await migrateAiModelAccess();
+  await migrateAiGateways();
   await migrateAiQuotas();
   await migrateAiModelClasses();
 
