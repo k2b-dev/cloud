@@ -13,8 +13,9 @@ import {
   tableRules,
   tableWidths,
   type Widths,
+  widestWidth,
 } from "./table-distribution";
-import { type AnyLayoutColumn, breakpoint, type TableLayout } from "./table-layout";
+import { type AnyLayoutColumn, type TableLayout, widthRange } from "./table-layout";
 import { columnPx, type Width } from "./types";
 
 type Heads = { left: HTMLTableCellElement; right: HTMLTableCellElement };
@@ -88,12 +89,21 @@ export function createTableColumns<T>(
 ) {
   const columns = createMemo(() => {
     const model = layout();
-    return model ? model.columns().filter((column) => model.visible(column, Number.POSITIVE_INFINITY)) : list();
+    // every column the person did not hide, also one that shows only where the table is narrow
+    return model ? model.columns().filter((column) => model.from(column.id) !== undefined) : list();
   });
   /** The width below which a column leaves, by the rule of its own. A `drop` outside a personal layout has no such rule. */
   const from = (column: TableColumn<T>) => {
     const model = layout();
-    return model ? model.from(column.id ?? "") || undefined : column.from;
+    if (model) return model.from(column.id ?? "") || undefined;
+    // With `below`, the table's own rules show the column again in a narrow pane, so they also take over its `drop`.
+    const range = widthRange(column);
+    return (range.below === undefined ? column.from : range.from) || undefined;
+  };
+  /** The width from which a column is gone again (`Column.below`). */
+  const below = (column: TableColumn<T>) => {
+    const model = layout();
+    return model ? model.below(column.id ?? "") : widthRange(column).below;
   };
   const sized = createMemo((): SizedColumn[] => {
     const model = layout();
@@ -105,7 +115,8 @@ export function createTableColumns<T>(
       width: widthOf(column),
       rest: column === named,
       exact: holdsActions(column),
-      from: (model ? from(column) : breakpoint(column)) || undefined,
+      from: (model ? from(column) : widthRange(column).from) || undefined,
+      below: below(column),
     }));
   });
   /** Read only when the widths are: the cells, which say where two texts stand, come after the columns. */
@@ -152,7 +163,7 @@ export function createTableColumns<T>(
             },
           });
         }
-        if (!right?.from) break;
+        if (!right?.from && !right?.below) break;
       }
     });
     return { pairs, after };
@@ -161,13 +172,11 @@ export function createTableColumns<T>(
     columns,
     sized,
     from,
+    below,
     /** Whether the widths need rules of their own, because columns leave with the width. */
     ruled: () => layout() !== undefined || hasSteps(sized()),
     /** The room the table asks for by itself, where it measures its own width. */
-    shared: () =>
-      sharesRoom(sized()) || twoTexts()
-        ? `${reserved() + sized().reduce((sum, { width }) => sum + columnPx(width ?? OPEN_WIDTH), 0)}px`
-        : undefined,
+    shared: () => (sharesRoom(sized()) || twoTexts() ? `${reserved() + widestWidth(sized())}px` : undefined),
     rules: (id: string) => tableRules(id, filled(), widths(), reserved(), layout() !== undefined),
     widths: () => tableWidths(filled(), widths(), reserved()),
     pair: (i: number) => pairs().pairs.get(i),
@@ -186,9 +195,22 @@ export function columnGrip(pair: Accessor<Pair>) {
   // the pair as a press found it: columns that come or go during the drag change neither who moves nor by how much
   let pressed: (Heads & { both: number; now: number; touch: boolean; x: number; moving: boolean }) | undefined;
   let element: HTMLElement | undefined;
-  let preview: HTMLTableColElement[] = [];
+  let preview: { col: HTMLTableColElement; px: number }[] = [];
+  /**
+   * The width of a column while its line moves. The heads of groups with sums lay out the same columns, so each gets it too;
+   * on the table it would cost a new style for every cell with each step.
+   */
+  const draw = (col: HTMLTableColElement, px: number | undefined) => {
+    const width = px === undefined ? null : `${px}px`;
+    col.style.setProperty("--k2-preview", width);
+    const table = col.closest("table");
+    if (!table?.hasAttribute("data-sums")) return;
+    const index = [...table.querySelectorAll(":scope > colgroup > [data-column]")].indexOf(col);
+    for (const head of table.querySelectorAll<HTMLElement>(":scope > tbody > tr[data-group] > td[data-sums]"))
+      head.style.setProperty(`--k2-preview-${index}`, width);
+  };
   const clear = () => {
-    for (const col of preview) col.style.removeProperty("--k2-preview");
+    for (const { col } of preview) draw(col, undefined);
     preview = [];
   };
   onCleanup(clear);
@@ -220,9 +242,11 @@ export function columnGrip(pair: Accessor<Pair>) {
       const a = cols?.[pressed.left.cellIndex];
       const b = cols?.[pressed.right.cellIndex];
       if (!a || !b) return;
-      preview = [a, b];
-      a.style.setProperty("--k2-preview", `${px}px`);
-      b.style.setProperty("--k2-preview", `${pressed.both - px}px`);
+      preview = [
+        { col: a, px },
+        { col: b, px: pressed.both - px },
+      ];
+      for (const { col, px } of preview) draw(col, px);
     },
     onChange: (px) => {
       const drag = pressed;
@@ -245,9 +269,21 @@ export function columnGrip(pair: Accessor<Pair>) {
     const reach = () => {
       if (table) line.style.setProperty("--k2-grip-line", `${table.getBoundingClientRect().bottom - line.getBoundingClientRect().top}px`);
     };
+    // a long list draws further heads of groups while it scrolls, before this frame is painted
+    let frame = 0;
+    const scroll = () => {
+      reach();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        for (const { col, px } of preview) draw(col, px);
+      });
+    };
     reach();
-    document.addEventListener("scroll", reach, { capture: true, passive: true });
-    onCleanup(() => document.removeEventListener("scroll", reach, true));
+    document.addEventListener("scroll", scroll, { capture: true, passive: true });
+    onCleanup(() => {
+      document.removeEventListener("scroll", scroll, true);
+      cancelAnimationFrame(frame);
+    });
   });
   // A finger's target is wider than the line, so it covers a part of both headings. Beyond the line itself a tap goes to
   // what lies under it, such as the heading that sorts; a drag from anywhere in the target moves the line.

@@ -209,7 +209,7 @@ An account has one key at most.
 - **Create** answers `409` if the account has a valid key already. Replace that one.
 
 A new key opens everything that `access` allows, also when the last key of the
-account was only for AI models.
+account was one from before with a limit.
 
 The next request with an old key is refused, and its live connections close. One thing goes
 on for up to 5 minutes: in Files, a link that the program already has to a file in the folder of a
@@ -219,9 +219,11 @@ person or a group. See [Links outside a machine storage](/en/docs/identity/files
 that acts with an `owner` account does not use the key, so replacing or removing the key does
 not stop it. To stop it, delete the account or revoke the mandate.
 
-**Scheduled emails are not sent.** Mail checks the key again before it sends an email that a
-program scheduled with it. If this key was replaced or removed or has expired, Mail does not
-send the email. When the email is due, it goes back to the drafts, and nobody gets a message.
+**Scheduled emails are not sent.** Before a stored command of a program runs, Mail checks its
+key, its account and the access to the mailbox. If this key was replaced or removed or has
+expired, Mail does not send an email that the program scheduled with it. When the email is due,
+it goes back to the drafts with its attachments, and nobody gets a message. The mailbox shows
+the reason at the email.
 A new key does not change this. Before you end a key, look in Mail for scheduled emails of
 the program, and schedule them again afterwards.
 
@@ -385,6 +387,11 @@ that no longer count. For a query over accounts instead of one caller, such as
 "who can be assigned here", use `buildAccessServiceAccountCondition()` from
 `@k2b/cloud/server`.
 
+If your rule depends on whose account it is, do not compare `kind`. For a query that
+calls `auth.service_accounts` `sa`, `@k2b/cloud/server` has one condition for each
+sort: `organizationAccountSql()`, `ownAccountOfPersonSql()`, `accountOfObjectSql()`
+and `signInAccountOfAppSql()`. The account of a Code is none of these.
+
 Whether the owner's kind of account is disabled is a setting that the database
 cannot read. A sign-in checks it. For work that you stored for an account and run
 without a sign-in, ask `serviceAccounts.isActive({ id })` from
@@ -481,7 +488,7 @@ These rules hold for every new API key:
   the account with which an application itself signs in, `cloud.app/<appId>`. Its
   keys keep their scopes, and a new one can overlap with the old one. The
   database refuses a key at any other managed account too.
-- A personal key only for AI models keeps the scope `ai:inference`.
+- No new key can have the scope `ai:inference`, which older keys only for AI models carried.
 
 Two functions of `serviceAccountCredentials` in `@k2b/cloud/services` create and
 replace keys. [Resource API keys](/en/docs/identity/resource-api-keys) shows them
@@ -528,14 +535,23 @@ covers:
   the same idempotency key. The stream reference of the first sign-in does not work in another one
 - favorites and recent files in Files, and uploads that are sent again in the same way with the same
   idempotency key, see [What each account can use](/en/docs/identity/files-machine-storage#what-each-account-can-use)
-- drafts and comments in Mail, the lock on a draft, sent messages that count as
-  their own, and the events that concern them
+- comments in Mail, the lock on a draft, sent messages that count as their own, and the
+  events that concern them. Drafts and scheduled emails belong to everybody who may edit
+  the mailbox. An account with rights of its own can save a draft that a person began in the
+  browser. It gets `409` (`DRAFT_ADOPTED`) for one that a program with all rights of a person
+  began, and for one that a service account began and a person took over
+- attachments that an Action in Mail has not uploaded completely yet. To go on, send the request
+  again with the same idempotency key. Over the HTTP API of a draft, everybody who may edit the
+  draft can go on with an upload by its ID
+- Undo of a move in Mail. The sign-in that asks for Undo decides whether it is allowed, and the
+  history names it beside the one that moved the message
 - comments on notes
-- claimed tasks in Spaces
+- in Spaces: "My tasks", tasks that one of them took over, comments, and reactions. A task
+  that a personal key takes over is assigned to its person
 - a running SQL query in Pulse, which any of them can cancel
 
 The history still names who acted: the person or the key. An account with rights
-of its own, such as one of the organization, keeps its things to itself, also when it belongs to
+of its own, such as one of the organization, stands for itself here, also when it belongs to
 a person.
 
 "Own" gives nobody a right. An application first checks whether the caller may read
@@ -543,10 +559,6 @@ or change the object, and only then asks whose entry it is.
 
 Some things do not follow this rule yet:
 
-- Undo of a move in Mail works across the keys of a person. The browser and the
-  keys cannot undo each other's moves.
-- In Spaces, the browser asks before a person goes on with a task that their key
-  claimed, and a person cannot edit a comment that their key wrote.
 - A repeated request that saves an alert rule in Pulse is found across the keys,
   but not between the browser and a key.
 
@@ -705,7 +717,7 @@ The same holds when an application answers `access.readable`. A Code account
 never counts as a resource manager and cannot receive `admin`, including through
 direct storage writes or account reclassification.
 
-Code accounts cannot receive API keys, including models-only keys, OAuth clients or
+Code accounts cannot receive API keys, OAuth clients or
 OAuth tokens. App keys belong only to a `resource_bound` account for
 `cloud.app/<appId>`, never to a Code account. The ordinary account creation
 and credential APIs remain limited to their existing kinds.
@@ -749,9 +761,20 @@ person, for a key that uses the rights of a person, and for an account of the
 organization that was created by hand. An account of a person with rights of its
 own gets no.
 
-Deleting the person recorded as creator clears the account's `createdBy` and
-the mandate's `createdByUserId`; it does not delete either record. This is
-separate from deleting the resource or application that owns the Code.
+A Code holds the id of its account, and the account names `core` and this Code as its
+manager. Find the account only by these two. Its technical `name` is no key, and people
+see the name from `codeAccountPresenter()`.
+
+When the person who wrote the Code or switched it on is locked, reaches their end date or
+loses access, the account and its mandate stay as they are. Deleting that person clears
+the account's `createdBy` and the mandate's `createdByUserId`; it does not delete either
+record.
+
+The account ends when the Code or the resource that owns it is deleted. Removing an
+application from the application list does not end it. If the application is still missing
+at the next run, its Code and the Code of its resources pause, and the account stays
+active and keeps its shares. Remove those shares yourself if they are no longer needed. See
+[Code owner lifecycle](/en/docs/platform/code-lifecycle).
 
 ## Show who acted in a history
 
@@ -811,7 +834,8 @@ export const madeBy = (actor: HistoryActorNames, locale: string) => historyActor
 ```
 
 `resolveHistoryActors` takes one query for the accounts and one for the people,
-however long the list is. It answers in the order of the entries, with null for an
+however long the list is. Inside a transaction, pass its connection as the third
+argument. It answers in the order of the entries, with null for an
 entry that names nobody. An entry that has only a `personId` shows that person.
 
 The title of an object that owns Code is only for people who manage that object. When
@@ -906,10 +930,9 @@ count. It can also enter applications that are open to every signed-in account, 
 resources where the account is eligible. The API refuses `access` and `scopes` with `400`.
 A new key never changes an existing one.
 
-A key of the organization does not work with the
-[OpenAI-compatible API](/en/docs/ai/openai-compatible-api), which accepts only keys that are
-limited to AI models. Nobody can create such a key any more, neither for an account of the
-organization nor for one of a person.
+A key of the organization also opens the
+[OpenAI-compatible API](/en/docs/ai/openai-compatible-api#connect-a-machine-account), with the
+AI models that are shared with its account.
 
 ## See every key and its owner
 
@@ -1048,8 +1071,11 @@ Two limits apply to every request, and the lower one wins:
 Scopes never add access to an existing resource, and there is no resource
 binding to widen or narrow. [Choose the credential](#choose-the-credential) lists
 the actions that need no grant.
-In Spaces an account of the organization lists the Spaces it was granted, reads and changes items,
-claims tasks, reports progress, and comments under its own name. In Notebooks
+In Spaces every account with rights of its own, such as one of the organization or an API
+key at a Space, lists the Spaces that are shared with it and those that are public. With
+`write` it changes items, takes over tasks, reports progress, comments, and reacts under
+its own name. It has its own "My tasks", and it can edit and delete its own comments for
+10 minutes, like a person. In Notebooks
 it lists its notebooks, reads notes, and writes notes with a `write` grant. In
 Contacts it lists, searches, and resolves its contact books and contacts, and
 creates or changes contacts with a `write` grant. In Mail it lists and works in
@@ -1069,8 +1095,7 @@ cannot create bases. In Venue it lists the venues it was granted, reads their
 dashboards, and with an `admin` grant changes them.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
 person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, managing Pulse source tokens, personal
-views such as favorites and the Spaces work overview, editing or deleting
-comments (and, in Notebooks, writing comments), writing contact notes, and
+views such as favorites, writing comments in Notebooks, writing contact notes, and
 signing up for or cancelling Venue shifts. Managing access in Spaces, Notebooks, and Contacts follows the admin grant
 and credential scope, also for service accounts. Listing
 API keys stays user-only in those applications.
@@ -1087,11 +1112,16 @@ belongs to, except for
 [the account with which an app signs in](#the-account-with-which-an-app-signs-in).
 New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
+In an ordinary chat a service account needs an entry in the chat: **View** to read and
+**Edit** to write. Only an account
+[with all rights of its person](#an-account-with-all-rights-of-its-person) uses the
+entries of this person instead; see
+[Service accounts in ordinary chats](/en/docs/operations/chat-system-chats#service-accounts-in-ordinary-chats).
 An API key at a resource belongs to that resource and ends with it. Whether its account can
 also use other resources that somebody shares with it is
 [decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
-in Grids, Mail, Notebooks and Venue it can. In these as elsewhere, it cannot create a resource at
-the top level. Only in Mail does it have personal views of its own.
+in Chat, Grids, Mail, Notebooks and Venue it can. In these as elsewhere, it cannot create a resource at
+the top level. Only in Mail and Chat does it have personal views of its own.
 
 Mail asks only for access entries, also for the account of a mailbox and for an
 [account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).

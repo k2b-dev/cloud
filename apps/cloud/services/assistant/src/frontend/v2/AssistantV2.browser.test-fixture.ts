@@ -334,7 +334,36 @@ type Scene = {
   apps?: import("../code-overview.fixture").AppsState;
   /** The Code list's further page of own Code does not load. */
   codeMoreFails?: boolean;
+  /** The page as the server draws it, with the code the build splits (`AssistantV2.served.test-fixture.ts`). */
+  served?: ServedPage;
+  /** The language of the page and its browser; German by default. */
+  locale?: "de" | "en";
+  /** Gustav's last answer was interrupted. */
+  interrupted?: boolean;
+  /** The queued messages in place of the scene's own. */
+  queue?: readonly unknown[];
 };
+export type ServedPage = {
+  document: (props: ReturnType<typeof propsOf>, url: URL, head: { theme: string; colors: string }) => Promise<string>;
+  /** Answers a request for the page's code. */
+  code: (route: Route, path: string) => Promise<void>;
+};
+
+/** The chat's messages; with `interrupted`, the last answer was interrupted and its first words are kept. */
+const messagesOf = (scene: Scene) =>
+  scene.interrupted
+    ? FIXTURE_MESSAGES.map((entry, index) =>
+        index < FIXTURE_MESSAGES.length - 1
+          ? entry
+          : {
+              ...entry,
+              message: { role: "assistant" as const, content: [{ type: "text" as const, text: "Gern, hier ist der Entwurf:" }] },
+              stopReason: null,
+              loopDoneReason: "error" as const,
+              meta: { ...entry.meta, turnError: { code: "interrupted" as const } },
+            },
+      )
+    : FIXTURE_MESSAGES;
 
 /** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
 const FIXTURE_TODO_PLAN = {
@@ -626,7 +655,7 @@ const propsOf = (scene: Scene, url: URL) => {
               ? FIXTURE_WORST_MESSAGES
               : scene.results
                 ? RESULT_MESSAGES
-                : FIXTURE_MESSAGES
+                : messagesOf(scene)
           ).map((entry) => ({
             ...entry,
             conversationId: open.id,
@@ -742,7 +771,9 @@ beforeAll(async () => {
     }),
   );
   const fonts = ["onest.css", "tabler.css"]
-    .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
+    .map((file) =>
+      readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!["']?(?:data:|https?:))/g, "url($1/ui/"),
+    )
     .join("\n");
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
   css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs, v2Css].join("\n");
@@ -767,7 +798,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
     hasTouch: view.touch,
     reducedMotion: "reduce",
     colorScheme: scene.theme ?? "light",
-    locale: "de",
+    locale: scene.locale ?? "de",
     timezoneId: "Europe/Berlin",
   });
   if (scene.recording) await context.addInitScript(installTestMicrophone);
@@ -790,12 +821,17 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
       ["/app/assistant", "/app/assistant/panel", "/app/assistant/code"].includes(url.pathname) ||
       url.pathname.startsWith("/app/assistant/code/")
     ) {
-      const harness = { locale: "de", props: propsOf(scene, url) };
+      const harness = { locale: scene.locale ?? "de", props: propsOf(scene, url) };
       const colors = [appAccentStyle(plum), appV2InkStyle(plum)].filter(Boolean).join(";");
+      if (scene.served)
+        return route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: await scene.served.document(harness.props, url, { theme: scene.theme ?? "light", colors }),
+        });
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
         body:
-          `<!doctype html><html lang="de" class="${scene.theme ?? "light"}"><head><meta charset="utf-8">` +
+          `<!doctype html><html lang="${scene.locale ?? "de"}" class="${scene.theme ?? "light"}"><head><meta charset="utf-8">` +
           `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/harness.css"></head>` +
           `<body class="k2b-ui app-accent-scope" data-k2b-primary="ai" style="margin:0;${colors}"><div id="root"></div>` +
           `<script>window.assistantV2Harness = ${JSON.stringify(harness).replace(/</g, "\\u003c")};</script>` +
@@ -804,6 +840,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
     }
     const pdfAsset = /^\/pdf-viewer-(engine|worker)(?:-[a-zA-Z0-9]+)?\.js$/.exec(url.pathname);
     if (pdfAsset) return route.fulfill({ path: resolve(ui, `dist/browser/content/pdf-viewer-${pdfAsset[1]}.js`) });
+    if (scene.served && url.pathname.startsWith("/_ssr/")) return scene.served.code(route, url.pathname);
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/harness.css") return route.fulfill({ contentType: "text/css; charset=utf-8", body: css });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
@@ -965,7 +1002,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
       if (suffix === "/stream") return; // stays open like a quiet stream
       if (suffix === "/viewed") return route.fulfill({ json: {} });
       if (suffix === "/dictations") return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (suffix === "/queue") return route.fulfill({ json: scene.busy ? FIXTURE_QUEUE : [] });
+      if (suffix === "/queue") return route.fulfill({ json: scene.queue ?? (scene.busy ? FIXTURE_QUEUE : []) });
       if (suffix === "/timeline") return route.fulfill({ json: scene.chapters ? chaptersOf(scene.chapters).timeline : [] });
       const openChat = conversations.find((conversation) => conversation.id === chat[1]) ?? null;
       if (suffix === "/draft" && method === "PUT") {
@@ -989,7 +1026,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
               draft: { content: [], revision: answered ? 9 : 0, updatedAt: FIXTURE_NOW },
             },
             messages: [
-              ...(scene.chapters ? chaptersOf(scene.chapters).messages : FIXTURE_MESSAGES).map((entry) => ({
+              ...(scene.chapters ? chaptersOf(scene.chapters).messages : messagesOf(scene)).map((entry) => ({
                 ...entry,
                 conversationId: openChat.id,
               })),
@@ -1122,10 +1159,16 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
     unanswered.push(`${method} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
-  await page.goto(`${ORIGIN}${address}`);
-  await page.waitForSelector('body[data-ready="true"]');
-  await page.evaluate(() => document.fonts.ready);
-  await settled(page);
+  if (scene.served) {
+    // The live channel opens and stays quiet; a test decides what of the page it waits for.
+    await page.routeWebSocket(/.*/, () => {});
+    await page.goto(`${ORIGIN}${address}`, { waitUntil: "commit" });
+  } else {
+    await page.goto(`${ORIGIN}${address}`);
+    await page.waitForSelector('body[data-ready="true"]');
+    await page.evaluate(() => document.fonts.ready);
+    await settled(page);
+  }
   return {
     context,
     page,

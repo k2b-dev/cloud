@@ -1,4 +1,4 @@
-import { AccessEditor, accessMessages } from "@k2b/cloud/access/v2";
+import { AccessEditor, AccessList } from "@k2b/cloud/access/v2";
 import type { AiSkill, AiSkillAccess, AiSkillExtraFrontmatter, AiSkillReferenceInput } from "@k2b/cloud/ai";
 import { isAiSkillManualOnly } from "@k2b/cloud/ai/browser";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
@@ -434,8 +434,11 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
     else set("references", [...references, next]);
   };
   const references = () => form()?.references ?? skill()?.references ?? [];
-  const permissionWord = (entry: AiSkillAccess) =>
-    text(entry.permission === "admin" ? "Can manage" : entry.permission === "write" ? "Can edit" : "Can view");
+  const accessLevels = () => [
+    { level: "read" as const, label: text("Can view") },
+    { level: "write" as const, label: text("Can edit") },
+    { level: "admin" as const, label: text("Can manage") },
+  ];
   return (
     <div class="gs" data-port="">
       <Show
@@ -591,7 +594,7 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                 <ul class="gs-rows">
                   <For each={references()}>
                     {(reference) => (
-                      <li class="gs-r">
+                      <li class="gs-r" data-virtual-key={reference.path}>
                         <span class="gs-mark" aria-hidden="true">
                           <i class="ti ti-file-text" />
                         </span>
@@ -670,19 +673,11 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                 )}
               </Show>
               <Show when={!editingAccess()}>
-                <For each={e.current()?.access ?? []}>
-                  {(entry) => (
-                    <li class="gs-r">
-                      <span class="gs-mark" aria-hidden="true">
-                        <i class={entry.principal.type === "group" ? "ti ti-users" : "ti ti-user"} />
-                      </span>
-                      <span class="gs-main" classList={{ "gs-main--line": !entry.atRest }}>
-                        <span class="gs-nm">{entry.displayName ?? text("Unknown")}</span>
-                        <span class="gs-meta">{entry.atRest ? accessMessages.resolve([locale()]).t.atRest : permissionWord(entry)}</span>
-                      </span>
-                    </li>
-                  )}
-                </For>
+                <Show when={e.current()?.access?.length}>
+                  <li class="gs-list">
+                    <AccessList entries={e.current()?.access ?? []} allowedLevels={accessLevels()} label={text("Access")} objectAccounts />
+                  </li>
+                </Show>
                 <For each={e.current()?.projects ?? []}>
                   {(project) => (
                     <li class="gs-r">

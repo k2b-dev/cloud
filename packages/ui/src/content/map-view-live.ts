@@ -3,6 +3,7 @@ import { addProtocol, LngLat, Map, type MapOptions, removeProtocol, setWorkerUrl
 // The build points this at a copy named map-view-worker.js, because @k2b/ssr serves only .js files.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs" with { type: "file" };
 
+import { anySignal } from "../internal/any-signal";
 import { validateMapGlyphs } from "./map-view-glyphs";
 
 let resourceProtocolId = 0;
@@ -15,7 +16,7 @@ export function createMap(options: MapOptions, resourceFailed: () => void): Map 
   const protocol = `k2b-map-resource-${++resourceProtocolId}`;
   const lifetime = new AbortController();
   addProtocol(protocol, async (request, cancellation) => {
-    const signal = AbortSignal.any([lifetime.signal, cancellation.signal]);
+    const signal = anySignal([lifetime.signal, cancellation.signal]);
     try {
       const path = request.url.slice(protocol.length + 3);
       const separator = path.indexOf("/");

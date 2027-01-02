@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { z } from "zod";
+import { giveOldCodeAccountName } from "../../../../scripts/fixtures/code-account";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { CloudResourceReaderViewSchema } from "../contracts/capabilities";
 import { bindAppEvents } from "../events/app-events";
@@ -29,6 +30,9 @@ databaseSuite()("Code owner title updates", () => {
     const ref = { type: `${appId}.item`, id: "Title1" };
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
       VALUES(${`code:${ref.type}:${ref.id}`},'code','code-7k2q9m4xwt','Old title') RETURNING id`;
+    await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id)
+      VALUES('c_ownertitle','resource',${ref.type},${ref.id},'Code',${account!.id}::uuid)`;
+    await giveOldCodeAccountName(account!.id);
     try {
       await sql.begin((tx) => codeOwnerTitleChanged(tx, ref, "New title"));
       expect((await sql`SELECT title,handle FROM auth.service_accounts WHERE id=${account!.id}::uuid`)[0]).toEqual({
@@ -49,7 +53,7 @@ databaseSuite()("Code owner title updates", () => {
         "Code owner must belong",
       );
     } finally {
-      await sql`DELETE FROM auth.service_accounts WHERE id=${account!.id}::uuid`;
+      await sql`DELETE FROM code.codes WHERE id='c_ownertitle'`;
     }
   });
 });

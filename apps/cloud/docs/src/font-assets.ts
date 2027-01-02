@@ -15,12 +15,15 @@ const generated = join(import.meta.dir, process.env.NODE_ENV === "production" ? 
 
 const preload = (href: string) => `<link rel="preload" href="${href}" as="font" type="font/woff2" crossorigin>`;
 
-// The asset build names the icon font after its content.
+// The asset build names each part of the icon font after its content. The core part holds the most common icons and the
+// line metrics of every icon; a browser loads the others when a page shows one of their icons.
 let iconFontFiles: string[] | undefined;
 
 /** Without it the icons load last, and Chromium can leave them unpainted until the next repaint. */
 export const renderIconFontPreload = (assets: string) => {
-  iconFontFiles ??= existsSync(generated) ? readdirSync(generated).filter((file) => /^tabler-icons-.*\.woff2$/.test(file)) : [];
+  iconFontFiles ??= existsSync(generated)
+    ? readdirSync(generated).filter((file) => /^tabler-icons-outline-core-.*\.woff2$/.test(file))
+    : [];
   return iconFontFiles.map((file) => preload(`${assets}/generated/${file}`)).join("\n    ");
 };
 

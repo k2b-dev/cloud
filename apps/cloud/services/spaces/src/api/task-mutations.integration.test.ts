@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
+import type { SpaceItem } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import spacesApi from ".";
 
@@ -115,6 +116,73 @@ suite("Spaces task mutation routes", () => {
         await sql`DELETE FROM auth.access WHERE service_account_id = ${id}::uuid`;
         await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
       }
+    }
+  });
+
+  test("answers with a claimed task name who holds it in the language of the request", async () => {
+    const accounts: string[] = [];
+    const [space] = await sql<{ id: string; short_id: string }[]>`
+      INSERT INTO spaces.spaces (short_id, name) VALUES (${newShortId()}, 'Languages') RETURNING id, short_id`;
+    const [person] = await sql<{ id: string }[]>`
+      INSERT INTO auth.users (uid, provider, profile, display_name)
+      VALUES (${`language-${crypto.randomUUID()}`}, 'local', 'user', 'Ben Test') RETURNING id`;
+    try {
+      const [column] = await sql<{ id: string; short_id: string }[]>`
+        INSERT INTO spaces.columns (short_id, space_id, name, rank) VALUES (${newShortId()}, ${space!.id}::uuid, 'Open', 1024) RETURNING id, short_id`;
+      const [item] = await sql<{ id: string; short_id: string }[]>`
+        INSERT INTO spaces.items (short_id, space_id, column_id, title)
+        VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Held') RETURNING id, short_id`;
+      const [script] = await sql<{ id: string }[]>`
+        INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
+        VALUES ('Backup script', 'user_delegated', ${person!.id}::uuid) RETURNING id`;
+      const [account] = await sql<{ id: string }[]>`
+        INSERT INTO auth.service_accounts (name, kind) VALUES (${`Languages ${newShortId()}`}, 'agent') RETURNING id`;
+      accounts.push(script!.id, account!.id);
+      const claim = { id: crypto.randomUUID(), actor: { kind: "service_account", id: script!.id }, claimedAt: "2026-10-01T08:00:00.000Z" };
+      await sql`INSERT INTO spaces.task_work (item_id, claim) VALUES (${item!.id}::uuid, ${claim}::jsonb)`;
+      const [access] = await sql<{ id: string }[]>`
+        INSERT INTO auth.access (service_account_id, permission) VALUES (${account!.id}::uuid, 'write') RETURNING id`;
+      await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${access!.id}::uuid)`;
+      const credential = await serviceAccountCredentials.createApiToken({
+        serviceAccountId: account!.id,
+        name: "languages",
+        scopes: ["read", "write"],
+      });
+      if (!credential.ok) throw new Error(credential.error.message);
+      const path = `/${space!.short_id}/items/${item!.short_id}`;
+      for (const [locale, name] of [
+        ["en", "Ben Test via Backup script"],
+        ["de", "Ben Test über Backup script"],
+      ] as const)
+        for (const [method, address, body] of [
+          ["GET", path],
+          ["GET", `/items/${item!.short_id}`],
+          ["PATCH", path, { priority: "high" }],
+          ["POST", `${path}/move`, { columnId: column!.short_id }],
+          ["POST", `${path}/completed`, { completed: false }],
+        ] as const) {
+          const response = await spacesApi.request(address, {
+            method,
+            headers: {
+              authorization: `Bearer ${credential.data.token}`,
+              "accept-language": locale,
+              "content-type": "application/json",
+              "x-forwarded-for": crypto.randomUUID(),
+            },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          });
+          expect(response.status, await response.clone().text()).toBe(200);
+          const { claim: held } = (await response.json()) as SpaceItem;
+          expect({ method, address, name: held?.displayName }).toEqual({ method, address, name });
+        }
+    } finally {
+      await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
+      for (const id of accounts) {
+        await sql`DELETE FROM auth.service_account_credentials WHERE service_account_id = ${id}::uuid`;
+        await sql`DELETE FROM auth.access WHERE service_account_id = ${id}::uuid`;
+        await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+      }
+      await sql`DELETE FROM auth.users WHERE id = ${person!.id}::uuid`;
     }
   });
 });

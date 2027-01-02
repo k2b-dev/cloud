@@ -104,7 +104,14 @@ accounts with their keys. `/me/security?view=keys` and `/me/developer` lead ther
   [Commands for your own service accounts](#commands-for-your-own-service-accounts).
 - **Nobody can create a key only for AI models any more.** `POST /api/me/service-accounts` has
   no such choice. A new key for an account whose last key was only for AI models opens
-  everything that the account may do.
+  everything that the account may do. For a program that needs only the models, create an account
+  with rights of its own and [let it use your AI models](/en/docs/ai/openai-compatible-api#let-an-account-use-your-ai-models).
+- **`createUserApiToken()` and `createStandaloneApiToken()`** of `serviceAccountCredentials` in
+  `@k2b/cloud/services` no longer take `access`. Both functions refuse a call that still passes `access`.
+  Leave the parameter out. A key of
+  `createUserApiToken()` then opens everything that the person may do. For a program that needs
+  only AI models, use `createStandaloneApiToken()` for an account of the organization, and
+  [share the model with this account](/en/docs/ai/openai-compatible-api#connect-a-machine-account).
 - **`@k2b/cloud/contracts`** no longer exports `CreateUserApiKeySchema`, `CreateUserApiKey`,
   `CreateUserApiKeyResponseSchema` and `CreateUserApiKeyResponse`. Use
   `CreatePersonServiceAccountSchema` and `CreatePersonServiceAccountResponseSchema`.

@@ -1,5 +1,4 @@
 import type { AccessSubject, AuthContext, RequestCredentialKind } from "@k2b/cloud/server";
-import { userFromActor } from "@k2b/cloud/server";
 
 export type ArtifactIdentity = {
   credentialKind?: RequestCredentialKind;
@@ -30,9 +29,8 @@ export class ArtifactError extends Error {
   }
 }
 
-export function user(identity: ArtifactIdentity) {
-  const actor = userFromActor(identity.actor);
-  if (!actor || identity.accessSubject.type !== "user" || identity.accessSubject.userId !== actor.id)
-    throw new ArtifactError("ACCESS_DENIED");
-  return actor;
+/** The person whose rights apply, in the browser and in a program with all their rights. An account with own rights has none. */
+export function user(identity: Pick<ArtifactIdentity, "accessSubject">): { id: string } {
+  if (identity.accessSubject.type !== "user") throw new ArtifactError("ACCESS_DENIED");
+  return { id: identity.accessSubject.userId };
 }

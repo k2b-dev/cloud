@@ -19,6 +19,7 @@ import type { Principal } from "../../src/contracts/shared";
 import type { AuthContext } from "../../src/server";
 import { createAccess } from "../../src/server/services/access";
 import { accounts } from "../../src/services/accounts";
+import { makeModelsOnlyKey } from "../../src/services/models-only-key.test-fixture";
 import { serviceAccountCredentials } from "../../src/services/service-account-credentials";
 import { serviceAccounts } from "../../src/services/service-accounts";
 import { createTestBrowserSignIn } from "../../src/services/session/session.test-fixture";
@@ -61,11 +62,11 @@ const unusedNotification = async () => {
   throw new Error("No notifications in this fixture");
 };
 
-suite("models-only API identity and inference boundaries", () => {
+suite("OpenAI-compatible API identity and inference boundaries", () => {
   beforeAll(async () => {
     await coreSettings.set("security.rate_limit_per_second", 1000);
   });
-  test("real personal keys fail on Cloud routers, enter only models inference and book usage", async () => {
+  test("a key from before that was only for AI models opens nothing, a personal key opens the API and books usage", async () => {
     const id = crypto.randomUUID();
     const enabled = await coreSettings.get<boolean>("ai.openai_api_enabled");
     await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${id}::uuid,${`models-${id}`},'local','user')`;
@@ -77,7 +78,6 @@ suite("models-only API identity and inference boundaries", () => {
         browserSignIn: await createTestBrowserSignIn(user.id),
         user,
         name: "Models only",
-        access: "models",
       });
       const full = await serviceAccountCredentials.createUserApiToken({
         browserSignIn: await createTestBrowserSignIn(user.id),
@@ -85,7 +85,7 @@ suite("models-only API identity and inference boundaries", () => {
         name: "Full",
       });
       if (!models.ok || !full.ok) throw new Error("Key fixtures failed");
-      expect(models.data.credential.scopes).toEqual(["ai:inference"]);
+      await makeModelsOnlyKey(models.data);
       expect(full.data.credential.scopes).toBeNull();
       for (const key of [models.data, full.data]) {
         const secret = key.token.split("_")[2];
@@ -96,15 +96,9 @@ suite("models-only API identity and inference boundaries", () => {
         const oldPlatformHash = `sha256:${createHash("sha256").update(secret).digest("hex")}`;
         // An older platform knows only its own form and refuses the others.
         expect(stored.secret_hash).not.toBe(oldPlatformHash);
-        if (key === models.data) {
-          expect(stored.secret_hash).toBe(`sha256:${createHash("sha256").update(`ai:inference:${secret}`).digest("hex")}`);
-        } else expect(stored.secret_hash).toBe(`unscoped:${oldPlatformHash}`);
+        if (key === full.data) expect(stored.secret_hash).toBe(`unscoped:${oldPlatformHash}`);
         expect((await serviceAccountCredentials.authenticateApiToken(key.token))?.credential.id).toBe(key.credential.id);
       }
-      const auditRows = await sql<{ access: string }[]>`
-        SELECT metadata->>'access' AS access FROM audit.events
-        WHERE action='service_account_credential.create' AND target_id=${models.data.credential.id}`;
-      expect(auditRows).toEqual([{ access: "models" }]);
       const { api } = createCoreApiRouter({
         notifications: {
           sendMagicLink: unusedNotification,
@@ -125,6 +119,7 @@ suite("models-only API identity and inference boundaries", () => {
         ["POST", "/api/mcp/v1"],
         ["POST", "/api/capabilities/v1/streams/read"],
         ["GET", "/api/search"],
+        ["GET", "/api/ai/openai/v1/models"],
       ] as const) {
         const response = await router.request(path, {
           method,
@@ -133,11 +128,9 @@ suite("models-only API identity and inference boundaries", () => {
         });
         expect(response.status).toBe(401);
       }
-      expect((await router.request("/api/me", { headers: { authorization: `Bearer ${full.data.token}` } })).status).toBe(200);
-      expect((await router.request("/api/ai/openai/v1/models", { headers })).status).toBe(200);
-      expect((await router.request("/api/ai/openai/v1/models", { headers: { authorization: `Bearer ${full.data.token}` } })).status).toBe(
-        401,
-      );
+      const fullHeaders = { ...headers, authorization: `Bearer ${full.data.token}` };
+      for (const path of ["/api/me", "/api/ai/openai/v1/models"])
+        expect((await router.request(path, { headers: fullHeaders })).status, path).toBe(200);
 
       // Live uses a protocol refusal after upgrade, rather than an HTTP authentication error.
       const server = Bun.serve({ hostname: "127.0.0.1", port: 0, websocket, fetch: router.fetch });
@@ -178,7 +171,7 @@ suite("models-only API identity and inference boundaries", () => {
       });
       const completed = await inference.request("/chat/completions", {
         method: "POST",
-        headers,
+        headers: fullHeaders,
         body: JSON.stringify({ model: profile.id, messages: [{ role: "user", content: "Hi" }] }),
       });
       expect(completed.status).toBe(200);
@@ -187,7 +180,7 @@ suite("models-only API identity and inference boundaries", () => {
         SELECT kind,task,user_id,input::int AS input,output::int AS output FROM ai.inference_calls WHERE user_id=${id}::uuid AND task='openai-api'`;
       expect(rows).toEqual([{ kind: "chat", task: "openai-api", user_id: id, input: 10, output: 2 }]);
       await coreSettings.set("ai.openai_api_enabled", false);
-      const stopped = await router.request("/api/ai/openai/v1/models", { headers });
+      const stopped = await router.request("/api/ai/openai/v1/models", { headers: fullHeaders });
       expect(stopped.status).toBe(403);
       expect((await stopped.json()).error.code).toBe("openai_api_disabled");
     } finally {
@@ -199,7 +192,7 @@ suite("models-only API identity and inference boundaries", () => {
 });
 
 for (const kind of ["standalone", "agent"] as const) {
-  suite(`${kind} models-only machine tokens`, () => {
+  suite(`keys of the organization (${kind})`, () => {
     test("real keys enforce grants, purpose, dispatch revalidation, quotas, revoke and disable", async () => {
       const ownerId = crypto.randomUUID();
       const enabled = await coreSettings.get<boolean>("ai.openai_api_enabled");
@@ -238,28 +231,15 @@ for (const kind of ["standalone", "agent"] as const) {
           serviceAccountId: machineId,
           actor,
           name: "Models",
-          access: "models",
         });
         const second = await serviceAccountCredentials.createStandaloneApiToken({
           serviceAccountId: machineId,
           actor,
           name: "Second model key",
-          access: "models",
         });
-        const full = await serviceAccountCredentials.createStandaloneApiToken({ serviceAccountId: machineId, actor, name: "Cloud" });
-        if (!key.ok || !full.ok || !second.ok) throw new Error("Missing token fixtures");
-        const [stored] = await sql<
-          { secret_hash: string }[]
-        >`SELECT secret_hash FROM auth.service_account_credentials WHERE id=${key.data.credential.id}::uuid`;
-        expect(stored?.secret_hash).toBe(
-          `sha256:${createHash("sha256")
-            .update(`ai:inference:${key.data.token.split("_")[2]}`)
-            .digest("hex")}`,
-        );
-        const [creation] = await sql<
-          { access: string }[]
-        >`SELECT metadata->>'access' AS access FROM audit.events WHERE action='service_account_credential.create' AND target_id=${key.data.credential.id}`;
-        expect(creation?.access).toBe("models");
+        const former = await serviceAccountCredentials.createStandaloneApiToken({ serviceAccountId: machineId, actor, name: "Former" });
+        if (!key.ok || !former.ok || !second.ok) throw new Error("Missing token fixtures");
+        await makeModelsOnlyKey(former.data);
         const headers = { authorization: `Bearer ${key.data.token}`, "content-type": "application/json" };
         const machineSubject = { type: "service_account", serviceAccountId: machineId } as const;
         const app = (beforeResolve?: () => Promise<void>) =>
@@ -302,17 +282,8 @@ for (const kind of ["standalone", "agent"] as const) {
         await grant(model.id, { type: "service_account", serviceAccountId: machineId });
         expect((await call()).status).toBe(200);
         expect(dispatches).toBe(1);
-        expect((await call(app(), full.data.token)).status).toBe(401);
+        expect((await call(app(), former.data.token)).status).toBe(401);
         expect((await call(app(), key.data.token, otherModel)).status).toBe(404);
-        const { api } = createCoreApiRouter({
-          notifications: {
-            sendMagicLink: unusedNotification,
-            sendIpaLoginHint: unusedNotification,
-            sendPasswordReset: unusedNotification,
-            sendNewBrowserSignIn: async () => {},
-          },
-        });
-        for (const path of ["/me", "/ai/status", "/search"]) expect((await api.request(path, { headers })).status).toBe(401);
         // Fresh dispatch check must still run after a successful model-list snapshot.
         for (const stream of [false, true]) {
           const response = await call(

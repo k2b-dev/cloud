@@ -456,6 +456,8 @@ export const MemberSchema = z.object({
   avatarHash: z.string().nullable().optional(),
   guest: z.boolean(),
   deactivated: z.boolean(),
+  /** A paused account of a person: it reads nothing until that person manages the chat again. */
+  atRest: z.literal(true).optional(),
   groupSize: z.number().int().nonnegative().nullable(),
   permission: PermissionSchema,
   addedAt: z.string(),

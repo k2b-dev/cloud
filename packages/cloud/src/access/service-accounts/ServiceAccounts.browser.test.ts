@@ -6,6 +6,7 @@ import { describeV2Page, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page, Request, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../ui/test/icon-font";
 import type { Account } from "./api";
 
 // The section "Service accounts" in a real browser, against a small server of this file: every state of the list, a key
@@ -66,15 +67,9 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 /** The fonts that Cloud ships, so the pictures and the lines of a key have the widths that people see. */
 const fontsPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 beforeAll(async () => {
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const [script, styles, started] = await Promise.all([
     buildHarness(),
     Bun.build({ entrypoints: [resolve(cloud, "src/styles/global.css")], plugins: [tailwind] }),
@@ -126,9 +121,8 @@ const usual = (): Account[] => [
   }),
 ];
 
-const hasEnded = (expiresAt: string | null) => expiresAt !== null && Date.parse(expiresAt) <= NOW.getTime();
-const stateOf = ({ status, key: known }: Account) => {
-  if (hasEnded(known?.expiresAt ?? null)) return "expired";
+const stateOf = ({ status, key: known }: Account, now: Date) => {
+  if (known?.expiresAt && Date.parse(known.expiresAt) <= now.getTime()) return "expired";
   return status === "active" ? "active" : status === "disabled" ? "account_disabled" : "account_waiting";
 };
 
@@ -147,6 +141,8 @@ class Server {
   /** Does what is asked, and then the answer gets lost on its way: the connection ends, or the gateway answers for the app. */
   loseAnswer: "connection" | "gateway" | undefined;
   private keys = 0;
+  /** What the clock of the server says. */
+  now = NOW;
   constructor(
     public accounts: Account[],
     readonly objectId = "harbour 1",
@@ -167,7 +163,7 @@ class Server {
         ? route.fulfill({ status: refusal.status, contentType: "text/html", body: "<h1>Bad gateway</h1>" })
         : route.fulfill({ status: refusal.status, json: { code: refusal.code, message: "Refused" } });
     // The clock of the server decides whether a key works, whatever the device of the person says.
-    this.accounts = this.accounts.map((entry) => ({ ...entry, key: entry.key && { ...entry.key, state: stateOf(entry) } }));
+    this.accounts = this.accounts.map((entry) => ({ ...entry, key: entry.key && { ...entry.key, state: stateOf(entry, this.now) } }));
     const [status, json] = this.handle(method, url, body);
     if (this.loseAnswer === "connection" && method !== "GET") return route.abort("connectionreset");
     if (this.loseAnswer && method !== "GET")
@@ -175,7 +171,7 @@ class Server {
     return route.fulfill({ status, json });
   }
   private newKey(expiresAt: string | null) {
-    return { ...key(100 + ++this.keys, expiresAt), token: tokenOf(this.keys) };
+    return { ...key(100 + ++this.keys, expiresAt), createdAt: this.now.toISOString(), token: tokenOf(this.keys) };
   }
   private handle(method: string, url: URL, body: Record<string, unknown> = {}): [number, unknown] {
     if (url.pathname === this.offerPath) return [200, { path: this.path, levels: this.levels }];
@@ -214,7 +210,8 @@ class Server {
       if (known.key?.id !== keyId) return [409, { message: "The key changed" }];
       const keeps = keyId && !("expiresAt" in body);
       const expiresAt = keeps ? (known.key?.expiresAt ?? null) : (body.expiresAt as string | null);
-      if (hasEnded(expiresAt)) return [400, { code: "API_KEY_END_IN_PAST", message: "Expiry must be in the future" }];
+      if (expiresAt !== null && Date.parse(expiresAt) <= this.now.getTime())
+        return [400, { code: "API_KEY_END_IN_PAST", message: "Expiry must be in the future" }];
       const { token, ...made } = this.newKey(expiresAt);
       return [201, { account: change({ key: made }), key: { id: made.id, expiresAt, token } }];
     }
@@ -295,8 +292,8 @@ const withPage = async (
       if (pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
       if (pathname === "/fonts.css") return route.fulfill({ path: fontsPath });
       if (pathname.startsWith("/fonts/")) return route.fulfill({ path: join(dirname(fontsPath), "fonts", basename(pathname)) });
-      if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-      if (pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+      if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+      if (pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(pathname) });
       if (pathname.startsWith("/api/accounts/users/"))
         return route.fulfill({ contentType: "image/svg+xml", body: robot(pathname.split("/")[4] ?? "") });
       const ofSecond = second && pathname.startsWith(`${second.path}/${encodeURIComponent(second.objectId)}`);
@@ -1657,7 +1654,7 @@ describe("an account", () => {
         await tab.getByRole("option", { name: "30 days" }).click();
         await step.getByRole("button", { name: "Create an API key" }).click();
         await step
-          .getByText("The key would have ended already. Choose another end. If that does not help, check the date of your device.")
+          .getByText("The key would have ended already. Choose another end. If that does not help, check the date and time of your device.")
           .waitFor();
         await clean(tab);
       });
@@ -2067,6 +2064,360 @@ describe("an account", () => {
       expect(await tab.evaluate(() => document.activeElement?.closest("[data-k2-part='Row']")?.textContent ?? "")).toContain(
         "Website form",
       );
+    });
+  });
+});
+
+describe("how long a key works", () => {
+  const openStep = async (tab: Page, name: string) => {
+    await row(tab, name).first().click();
+    const opened = dialog(tab, "Service account");
+    await opened.getByRole("button", { name: /^(Replace|Create)$/ }).click();
+  };
+  const startNew = async (tab: Page) => {
+    await section(tab).getByRole("button", { name: "New service account" }).click();
+    const create = dialog(tab, "New service account");
+    await create.waitFor();
+    await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+    return create;
+  };
+  const choose = async (tab: Page, frame: Locator, option: string) => {
+    await frame.getByRole("combobox", { name: "Valid for" }).click();
+    await tab.getByRole("option", { name: option, exact: true }).click();
+  };
+  const sent = (server: Server) => server.changes().map(({ body }) => body as { key?: { expiresAt: string }; expiresAt?: string });
+
+  test.each([desktop, phone])("$name: the choices of a new key, in their order, with 90 days chosen", async (view) => {
+    await withPage(new Server(usual()), { view }, async (tab) => {
+      const create = await startNew(tab);
+      const field = create.getByRole("combobox", { name: "Valid for" });
+      await field.getByText("90 days").waitFor();
+      await field.click();
+      await tab.getByRole("option", { name: "No end" }).waitFor();
+      expect((await tab.getByRole("option").allInnerTexts()).map((text) => text.trim())).toEqual([
+        "15 minutes",
+        "1 hour",
+        "30 days",
+        "90 days",
+        "1 year",
+        "Until a day",
+        "No end",
+      ]);
+      await picture(tab, `validity-choices-object-${view.name}`);
+    });
+  });
+
+  test.each([desktop, phone])("$name: a key for a quarter of an hour says its time wherever its end is named", async (view) => {
+    const server = new Server(usual());
+    await withPage(server, { view }, async (tab) => {
+      const create = await startNew(tab);
+      await choose(tab, create, "15 minutes");
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.getByText("Key until Mar 10, 2027, 11:15").waitFor();
+      expect(sent(server)[0]?.key).toEqual({ expiresAt: "2027-03-10T10:15:00.000Z" });
+      await clean(tab);
+      await picture(tab, `validity-short-key-object-${view.name}`);
+      await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      await row(tab, "Harbour scale").first().waitFor();
+      expect(await line(tab, "Harbour scale")).toContain("Key until Mar 10, 2027, 11:15");
+      expect(await line(tab, "Harbour scale")).toContain("Ends today");
+      await picture(tab, `validity-short-key-list-object-${view.name}`);
+
+      await openStep(tab, "Harbour scale");
+      const replace = dialog(tab, "Replace the API key?");
+      await replace.getByRole("combobox", { name: "Valid for" }).getByText("As before, until Mar 10, 2027, 11:15").waitFor();
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await dialog(tab, "New API key").getByText("Key until Mar 10, 2027, 11:15").waitFor();
+      expect(sent(server)[1]).toEqual({});
+    });
+  });
+
+  test("a key for a long time shows no line of its end with the key", async () => {
+    await withPage(new Server(usual()), {}, async (tab) => {
+      const create = await startNew(tab);
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.waitFor();
+      expect(await ready.getByText(/Key until/).count()).toBe(0);
+    });
+  });
+
+  test.each([desktop, phone])("$name: a missing or past day is refused at the field, and the rest stays", async (view) => {
+    const server = new Server(usual());
+    await withPage(server, { view, timeZone: "America/New_York" }, async (tab) => {
+      const create = await startNew(tab);
+      await create.getByRole("radio", { name: /Manage/ }).check();
+      await choose(tab, create, "Until a day");
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      await create.getByText("The key works until the end of the selected day (America/New_York).").waitFor();
+      const press = create.getByRole("button", { name: "Create", exact: true });
+      for (const typed of ["", "2027-03-09"]) {
+        await day.fill(typed);
+        await day.press("Tab");
+        await press.click();
+        await create.getByRole("alert").getByText("Choose today or a later day.").waitFor();
+        expect(await day.getAttribute("aria-invalid")).toBe("true");
+        const described = await day.getAttribute("aria-describedby");
+        expect(await tab.locator(`[id="${described}"]`).innerText()).toContain("Choose today or a later day.");
+        expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+      }
+      expect(server.changes()).toEqual([]);
+      expect(await create.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Harbour scale");
+      expect(await create.getByRole("radio", { name: /Manage/ }).isChecked()).toBe(true);
+      await create.getByRole("combobox", { name: "Valid for" }).getByText("Until a day").waitFor();
+      await clean(tab);
+      await picture(tab, `validity-day-error-object-${view.name}`);
+
+      // Without a key no day is asked for, and with it again the day field is back.
+      const withKey = create.getByRole("checkbox", { name: "Create an API key" });
+      await withKey.uncheck();
+      await day.waitFor({ state: "hidden" });
+      await withKey.check();
+      await day.waitFor();
+
+      await day.fill("2027-03-12");
+      await day.press("Tab");
+      await press.click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.waitFor();
+      expect(sent(server)[0]?.key).toEqual({ expiresAt: "2027-03-13T04:59:59.999Z" });
+      await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      await row(tab, "Harbour scale").first().waitFor();
+      expect(await line(tab, "Harbour scale")).toContain("Key until Mar 12, 2027");
+    });
+  });
+
+  test("a new key in place of another one asks for its day too", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      await openStep(tab, "Website form");
+      const replace = dialog(tab, "Replace the API key?");
+      await choose(tab, replace, "Until a day");
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await replace.getByRole("alert").getByText("Choose today or a later day.").waitFor();
+      expect(server.changes()).toEqual([]);
+      const day = replace.getByRole("textbox", { name: "Expires on" });
+      // Today works until its last moment in the zone of the person.
+      await day.fill("2027-03-10");
+      await day.press("Tab");
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await dialog(tab, "New API key").getByText("Key until Mar 10, 2027, 23:59").waitFor();
+      expect(sent(server)).toEqual([{ expiresAt: "2027-03-10T22:59:59.999Z" }]);
+    });
+  });
+
+  test("an old end that passes while the dialog is open is offered no more", async () => {
+    const server = new Server([account(1, "Harbour gate", { key: key(8, "2027-03-10T10:00:02Z") })]);
+    await withPage(server, {}, async (tab) => {
+      await openStep(tab, "Harbour gate");
+      const replace = dialog(tab, "Replace the API key?");
+      const field = replace.getByRole("combobox", { name: "Valid for" });
+      await field.getByText(/As before/).waitFor();
+      server.now = new Date("2027-03-10T10:00:03Z");
+      await field.getByText("90 days").waitFor();
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await dialog(tab, "New API key").waitFor();
+      expect(sent(server)).toEqual([{ expiresAt: "2027-06-08T10:00:00.000Z" }]);
+    });
+  });
+
+  /** Both clocks go on to `at`: the page's own, which stands still otherwise, and the server's. */
+  const goTo = async (tab: Page, server: Server, at: string) => {
+    server.now = new Date(at);
+    await tab.evaluate(pinPageClock, Date.parse(at));
+  };
+
+  test.each([
+    ["in ten minutes", "2027-03-10T10:10:00Z", "2027-03-10T10:10:00.000Z", "2027-06-08T10:10:00.000Z"],
+    ["after more than a day", "2027-03-11T10:01:00Z", "2027-03-11T11:00:00.000Z", "2027-06-09T11:00:00.000Z"],
+  ])("a press on As before when the old end has just passed, %s, leaves the end to the server", async (_, end, at, sent90) => {
+    const server = new Server([account(1, "Harbour gate", { key: key(8, end) })]);
+    await withPage(server, {}, async (tab) => {
+      await openStep(tab, "Harbour gate");
+      const replace = dialog(tab, "Replace the API key?");
+      const field = replace.getByRole("combobox", { name: "Valid for" });
+      await field.getByText(/As before/).waitFor();
+      // No timer has fired: the field still offers what the person sees, and the request says just that.
+      await goTo(tab, server, at);
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await field.getByText("90 days").waitFor({ timeout: 3000 });
+      await replace.getByText(/would have ended already/).waitFor();
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await dialog(tab, "New API key").waitFor();
+      expect(sent(server)).toEqual([{}, { expiresAt: sent90 }]);
+    });
+  });
+
+  test("an old end more than a day ahead that passes in an open dialog leaves the choice", async () => {
+    const server = new Server([account(1, "Harbour gate", { key: key(8, "2027-03-11T10:01:00Z") })]);
+    await withPage(server, {}, async (tab) => {
+      // The long timers of the page, so the test can let a day pass.
+      await tab.evaluate(() => {
+        const later: (() => void)[] = [];
+        const real = window.setTimeout.bind(window);
+        Object.assign(window, { later });
+        window.setTimeout = ((run: () => void, wait?: number) => {
+          if ((wait ?? 0) < 3_600_000) return real(run, wait);
+          later.push(run);
+          return 0;
+        }) as typeof window.setTimeout;
+      });
+      await openStep(tab, "Harbour gate");
+      const field = dialog(tab, "Replace the API key?").getByRole("combobox", { name: "Valid for" });
+      await field.getByText(/As before/).waitFor();
+      await goTo(tab, server, "2027-03-11T11:00:00Z");
+      await tab.evaluate(() => {
+        for (const run of Reflect.get(window, "later") as (() => void)[]) run();
+      });
+      await field.getByText("90 days").waitFor();
+      expect(server.changes()).toEqual([]);
+    });
+  });
+
+  test("a day that passes while the form is open is refused at the field", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const create = await startNew(tab);
+      await choose(tab, create, "Until a day");
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      const press = create.getByRole("button", { name: "Create", exact: true });
+      await press.click();
+      await create.getByRole("alert").waitFor();
+      await day.fill("2027-03-10");
+      await day.press("Tab");
+      await create.getByRole("alert").waitFor({ state: "detached" });
+      // Past midnight in Berlin.
+      await goTo(tab, server, "2027-03-10T23:30:00Z");
+      await press.click();
+      await create.getByRole("alert").getByText("Choose today or a later day.").waitFor({ timeout: 3000 });
+      expect(await day.getAttribute("aria-invalid")).toBe("true");
+      expect(server.changes()).toEqual([]);
+    });
+  });
+
+  test("a day in the past is refused before a key is requested", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const create = await startNew(tab);
+      await choose(tab, create, "Until a day");
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      for (const typed of ["12/31/0001", "0027-03-12"]) {
+        await day.fill(typed);
+        await day.press("Tab");
+        await create.getByRole("button", { name: "Create", exact: true }).click();
+        await create.getByRole("alert").getByText("Choose today or a later day.").waitFor({ timeout: 3000 });
+      }
+      expect(server.changes()).toEqual([]);
+    });
+  });
+
+  test("a chosen day that the server finds over is refused at the field", async () => {
+    const server = new Server([account(1, "Harbour gate", { key: key(8, null) })]);
+    await withPage(server, {}, async (tab) => {
+      await openStep(tab, "Harbour gate");
+      const replace = dialog(tab, "Replace the API key?");
+      await choose(tab, replace, "Until a day");
+      const day = replace.getByRole("textbox", { name: "Expires on" });
+      await day.fill("2027-03-10");
+      await day.press("Tab");
+      // Past midnight at the server, and not yet on the device.
+      server.now = new Date("2027-03-10T23:30:00Z");
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await replace.getByRole("alert").getByText("Choose today or a later day.").waitFor({ timeout: 3000 });
+      expect(await day.getAttribute("aria-invalid")).toBe("true");
+      expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+      expect(await replace.getByText(/would have ended already/).count()).toBe(0);
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      expect(sent(server)).toHaveLength(1);
+    });
+  });
+
+  test.each(["can", "cannot"])(
+    "an old end that the server finds over leaves the choice, also if the account %s be read again",
+    async (read) => {
+      const server = new Server([account(1, "Harbour gate", { key: key(8, "2027-03-10T10:10:00Z") })]);
+      await withPage(server, {}, async (tab) => {
+        await openStep(tab, "Harbour gate");
+        const replace = dialog(tab, "Replace the API key?");
+        const field = replace.getByRole("combobox", { name: "Valid for" });
+        await field.getByText(/As before/).waitFor();
+        // The clock of the device is behind the one of the server.
+        server.now = new Date("2027-03-10T10:11:00Z");
+        if (read === "cannot") server.refuse = (method) => (method === "GET" ? { status: 500 } : undefined);
+        await replace.getByRole("button", { name: "Replace key" }).click();
+        await field.getByText("90 days").waitFor({ timeout: 3000 });
+        // The notice stands once the failed reading has come back, so no later reading can stand in for it.
+        if (read === "cannot") await replace.getByText("This service account may be out of date").waitFor();
+        server.refuse = undefined;
+        await replace.getByRole("button", { name: "Replace key" }).click();
+        await dialog(tab, "New API key").waitFor();
+        expect(sent(server)).toEqual([{}, { expiresAt: "2027-06-08T10:00:00.000Z" }]);
+      });
+    },
+  );
+
+  test("a day too far ahead for an end is refused at the field", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const create = await startNew(tab);
+      await choose(tab, create, "Until a day");
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      await day.fill("9999-12-31");
+      await day.press("Tab");
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await create.getByRole("alert").getByText("Choose an earlier day.").waitFor({ timeout: 3000 });
+      expect(server.changes()).toEqual([]);
+    });
+  });
+
+  test("the day stays as it is while the request is on its way", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const create = await startNew(tab);
+      await choose(tab, create, "Until a day");
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      await day.fill("2027-03-12");
+      await day.press("Tab");
+      const calendar = create.getByRole("button", { name: /calendar/i });
+      expect(await day.isEnabled()).toBe(true);
+      const answer = Promise.withResolvers<void>();
+      server.hold = answer.promise;
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await create.locator("[data-k2-part='DateInput'][data-disabled]").waitFor({ timeout: 3000 });
+      expect([await day.isEnabled(), await calendar.isEnabled()]).toEqual([false, false]);
+      answer.resolve();
+      await dialog(tab, "Harbour scale is ready").waitFor();
+      expect(sent(server)[0]?.key).toEqual({ expiresAt: "2027-03-12T22:59:59.999Z" });
+    });
+  });
+
+  test.each([desktop, phone])("$name: the whole error of the day is in sight, in German", async (view) => {
+    await withPage(new Server(usual()), { view, locale: "de" }, async (tab) => {
+      await section(tab).getByRole("button", { name: "Neues Dienstkonto" }).click();
+      const create = dialog(tab, "Neues Dienstkonto");
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      await create.getByRole("combobox", { name: "Gültig" }).click();
+      await tab.getByRole("option", { name: "Bis zu einem bestimmten Tag" }).click();
+      const day = create.getByRole("textbox", { name: "Läuft ab am" });
+      await day.fill("09.03.2027");
+      await day.press("Tab");
+      await create.getByRole("button", { name: "Erstellen", exact: true }).click();
+      const error = create.getByRole("alert");
+      await error.waitFor();
+      await settled(tab);
+      await picture(tab, `validity-day-error-de-object-${view.name}`);
+      // How far the error reaches under the end of what scrolls in the dialog.
+      const cut = await error.evaluate((element) => {
+        let scroller = element.parentElement;
+        while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+        return scroller ? element.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom : Number.NaN;
+      });
+      expect(cut).toBeLessThanOrEqual(0.5);
     });
   });
 });

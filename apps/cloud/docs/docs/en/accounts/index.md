@@ -33,10 +33,13 @@ recovery pages. The choice also applies after sign-in and is saved in this brows
 ## My account
 
 Open **Profile settings** from your avatar menu. Use the search button in the
-sidebar to find a setting by name or by topic.
+sidebar to find a setting by name or by topic. While approvals wait for you,
+their number stands beside **Activity** on every page. It follows your own
+decisions at once, and decisions from another tab or device within about a
+minute.
 
-- **Profile** (`/me`) shows your details, groups, and the first two requests
-  awaiting review. Change your picture here. If your account uses FreeIPA,
+- **Profile** (`/me`) shows your picture, your names and details, groups, and
+  the first two requests awaiting review. Change your picture here. If your account uses FreeIPA,
   edits to your name and contact details go to FreeIPA while the connection
   is enabled. You can still change your picture when it is disabled.
 - **Sign-in and devices** (`/me/security`) lists sign-in methods, paired
@@ -45,8 +48,8 @@ sidebar to find a setting by name or by topic.
 - **Notifications** (`/me/notifications`) lets you search by topic, filter
   by app, choose channels and set quiet hours in your time zone.
 - **Activity** (`/me/activity`) opens on pending approvals. Choose **History**
-  to review sign-ins and account changes or notification deliveries.
-  Search covers the current page. Select a row to see details.
+  to review sign-ins and account changes, or **Notifications** to review
+  deliveries. Search covers the current page. Select a row to see details.
 - **Service accounts** (`/me/service-accounts`) holds the accounts of the
   programs that work for you, each with its API key. See
   [Let a program work for you](#let-a-program-work-for-you).
@@ -69,8 +72,11 @@ later see until when its key works and when it was last used.
      add it to, and what is public.
    - **Everything I may do:** the account sees and changes the same as you,
      everywhere. Choose this only for a program you trust.
-3. Keep **Create an API key** checked and choose how long the key is valid. The dialog
-   starts with 90 days.
+3. Keep **Create an API key** checked and choose how long the key is valid: 15 minutes,
+   1 hour, 30 days, 90 days, 1 year, until a day, or no end. The dialog starts with 90 days.
+   A key until a day works through that day in your time zone. The time counts from the
+   moment you create the key, and for a key that ends within a day Cloud shows the time of
+   day.
 4. Choose **Create**. If you signed in more than ten minutes ago, Cloud asks you
    to sign in again. What you entered is still there afterwards, also when you
    cancel.

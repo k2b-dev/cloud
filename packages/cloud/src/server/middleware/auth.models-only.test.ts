@@ -7,7 +7,6 @@ import meRoutes from "../../api/me";
 import { AI_INFERENCE_SCOPE } from "../../contracts/shared";
 import { redis } from "../../runtime/clients";
 import { stubConnections } from "../../runtime/connections.test-fixture";
-import { authenticateModelsOnlyCredential } from "../../services/identity/models-only-auth";
 import { authenticateWorkloadCredential } from "../../services/identity/workload-auth";
 import { type AuthenticatedServiceAccountCredential, serviceAccountCredentials } from "../../services/service-account-credentials";
 import { buildProjectedUser } from "../../services/session/user";
@@ -53,7 +52,7 @@ const authenticated: AuthenticatedServiceAccountCredential = {
   },
   delegatedUser: user,
 };
-describe("models-only credential boundary", () => {
+describe("a key from before that was only for AI models", () => {
   for (const guard of [auth.requireRole("authenticated"), auth.requireUser()]) {
     test("models-only user keys fail normal auth while unscoped keys keep access", async () => {
       const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue(authenticated);
@@ -156,58 +155,6 @@ describe("models-only credential boundary", () => {
         credential: { ...authenticated.credential, scopes: [AI_INFERENCE_SCOPE, "identity:invoke"] },
       });
       expect(await authenticateWorkloadCredential({ token, appId: "core", scope: "identity:invoke" })).toBeNull();
-    } finally {
-      lookup.mockRestore();
-    }
-  });
-  for (const kind of ["standalone", "agent"] as const) {
-    test(`${kind} authenticates as its own principal, without the creator`, async () => {
-      const machine = {
-        ...authenticated,
-        delegatedUser: null,
-        serviceAccount: { ...authenticated.serviceAccount, kind, delegatedUserId: null, access: "own" as const },
-      };
-      const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue(machine);
-      try {
-        expect(await authenticateModelsOnlyCredential(token)).toEqual({
-          subject: { type: "service_account", serviceAccountId: machine.serviceAccount.id },
-          credentialId: machine.credential.id,
-        });
-        const app = new Hono<AuthContext>().use(auth.requireRole("authenticated")).get("/", (c) => c.text("ok"));
-        expect((await app.request("/", { headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
-      } finally {
-        lookup.mockRestore();
-      }
-    });
-  }
-  test("the dedicated authenticator accepts only the exact active delegated identity", async () => {
-    const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue(authenticated);
-    try {
-      expect(await authenticateModelsOnlyCredential(token)).toEqual({
-        subject: { type: "user", userId: user.id },
-        credentialId: authenticated.credential.id,
-      });
-      for (const invalid of [
-        null,
-        { ...authenticated, credential: { ...authenticated.credential, scopes: null } },
-        { ...authenticated, credential: { ...authenticated.credential, status: "revoked" as const } },
-        { ...authenticated, credential: { ...authenticated.credential, serviceAccountId: user.id } },
-        { ...authenticated, serviceAccount: { ...authenticated.serviceAccount, status: "disabled" as const } },
-        { ...authenticated, serviceAccount: { ...authenticated.serviceAccount, access: "own" as const } },
-        { ...authenticated, credential: { ...authenticated.credential, scopes: [AI_INFERENCE_SCOPE, "files:read"] } },
-        {
-          ...authenticated,
-          serviceAccount: { ...authenticated.serviceAccount, owner: { kind: "person" as const, userId: "another-user" } },
-        },
-        { ...authenticated, delegatedUser: null },
-        { ...authenticated, delegatedUser: { ...user, accountExpires: "2000-01-01T00:00:00Z" } },
-      ]) {
-        lookup.mockResolvedValue(invalid);
-        expect(await authenticateModelsOnlyCredential(token)).toBeNull();
-      }
-      lookup.mockClear();
-      for (const invalid of [null, "session-token", "ey.invalid.oauth"]) expect(await authenticateModelsOnlyCredential(invalid)).toBeNull();
-      expect(lookup).not.toHaveBeenCalled();
     } finally {
       lookup.mockRestore();
     }

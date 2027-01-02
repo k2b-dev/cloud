@@ -4,7 +4,6 @@ import { toPgUuidArray } from "@k2b/cloud/services";
 import type { TransactionSQL } from "bun";
 import type { z } from "zod";
 import {
-  boundConversation,
   type ChatContext,
   type ConversationContext,
   type ConversationRow,
@@ -72,9 +71,7 @@ const preview = async (
 ) => {
   const admission = input.conversationId === undefined ? null : await conversationAccess(input, "admin");
   if (admission && !admission.ok) return admission;
-  const bound = boundConversation(input.actor, input.locale);
-  if (!bound.ok || (bound.data !== null && !admission) || capPermission("read", input.actor) === "none")
-    return fail(err.forbidden(messages(input).forbidden));
+  if (capPermission("read", input.actor) === "none") return fail(err.forbidden(messages(input).forbidden));
   if (!admission && input.accessSubject.type !== "user") return fail(err.badInput(messages(input).personalAccountRequired));
   const parsed = DiscoveryEntriesSchema.safeParse(input.input);
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
@@ -184,8 +181,6 @@ const browse = async (input: ChatContext & { query?: unknown }) => {
   const parsed = ChannelQuerySchema.safeParse(input.query ?? {});
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
   const cursor = parsed.data.cursor;
-  const bound = boundConversation(input.actor, input.locale);
-  if (!bound.ok) return bound;
   if (capPermission("read", input.actor) === "none") return ok({ items: [], nextCursor: null });
   const allow = await discoveryAllowed();
   const pattern = parsed.data.q ? `%${parsed.data.q.replace(/[\\%_]/g, (c) => "\\" + c)}%` : null;
@@ -198,7 +193,6 @@ const browse = async (input: ChatContext & { query?: unknown }) => {
       WHERE EXISTS(SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
         WHERE ca.conversation_id = c.id AND ca.role = 'discoverable' AND ${principalCondition(input.accessSubject, db)} AND (ca.role = 'member' OR ${discoveryGroupCondition(input.accessSubject, db)})
           AND a.permission IN ('read', 'write') AND (NOT a.authenticated_only OR ${allow}))
-        AND ${bound.data ? db`c.short_id = ${bound.data}` : db`true`}
         AND ${pattern ? db`(c.name ILIKE ${pattern} OR c.purpose ILIKE ${pattern})` : db`true`}
         AND ${cursor ? db`(lower(c.name) COLLATE "C", c.id) > (${cursor.name}, ${cursor.id}::uuid)` : db`true`}
       ORDER BY lower(c.name) COLLATE "C", c.id LIMIT ${CONVERSATION_PAGE_SIZE + 1}`;

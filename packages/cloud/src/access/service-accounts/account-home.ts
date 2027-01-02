@@ -22,7 +22,8 @@ export type AccountDraft = {
   name: string | null;
   access: string | null;
   withKey: boolean;
-  wanted: { validity: ValidityChoice | null; endless: boolean };
+  /** The choice and the day, never the moment: that is counted when the request goes out. */
+  wanted: { validity: ValidityChoice | null; endless: boolean; day?: string };
   picture?: ProfilePictureState;
 };
 

@@ -1,5 +1,5 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
+import { type AuthContext, auth, contentDisposition, jsonResponse, respond } from "@k2b/cloud/server";
 import { err, fail } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -142,12 +142,11 @@ const v2TransfersApi = new Hono<AuthContext>()
     async (c) => {
       const result = await downloadTransfer(c.req.valid("param").transfer, baseCaller(auth.getAuthority(c)), c.req.raw.signal);
       if (!result.ok) return respond(c, result);
-      const fallback = result.data.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
       return new Response(result.data.body, {
         headers: {
           "Content-Type": "application/vnd.sqlite3",
           "Content-Length": String(result.data.bytes),
-          "Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(result.data.fileName.toWellFormed())}`,
+          "Content-Disposition": contentDisposition(result.data.fileName, "attachment"),
           "Cache-Control": "private, no-store",
         },
       });

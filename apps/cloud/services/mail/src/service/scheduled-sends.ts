@@ -11,9 +11,10 @@ import type {
   ScheduledSendPage,
 } from "../contracts";
 import { draftVisibleTo, type MailboxAccess, messageVisibleTo, requireMailboxAccess } from "./access";
-import { auditActorFromRequest, type MailRequestContext } from "./auth";
+import { actingAccount, auditActorFromRequest, type MailRequestContext } from "./auth";
 import { commandVisibleTo } from "./command-authorization";
 import { enqueueDraftProjectionSnapshot, queueDraftProjectionInTransaction } from "./draft-provider-projection";
+import { nameHistoryAccounts } from "./history-names";
 import { mailLive } from "./live";
 import { OUTBOX_MAILBOX_AUTH_REQUIRED } from "./outbound-delivery";
 import { removeUnsentOutboundMessage } from "./outbound-message-projection";
@@ -43,6 +44,7 @@ type ScheduledRow = {
   last_error_code: string | null;
   last_error_message: string | null;
   actor_kind: ScheduledSend["scheduledBy"]["kind"];
+  actor_id: string | null;
   actor_display_name: string;
   created_at: Date | string;
 };
@@ -79,8 +81,16 @@ const decodeCursor = (value?: string): Result<ScheduledCursor | null> => {
 const bodyPreview = (snapshot: ScheduledSnapshot): string =>
   (snapshot.renderedText || snapshot.body).replace(/\s+/gu, " ").trim().slice(0, 280);
 
-const mapRows = (rows: ScheduledRow[]): ScheduledSend[] =>
-  rows.map((row) => {
+/** The names of the accounts take a query of their own, so call it outside the transaction. */
+const mapRows = async (
+  rows: ScheduledRow[],
+  viewer: { mailboxId: string; access: MailboxAccess; locale?: string },
+): Promise<ScheduledSend[]> => {
+  const orderedBy = await nameHistoryAccounts(
+    rows.map((row) => ({ kind: row.actor_kind, id: row.actor_id, displayName: row.actor_display_name })),
+    { locale: viewer.locale, managedMailboxId: viewer.access.permission === "admin" ? viewer.mailboxId : null },
+  );
+  return rows.map((row, index) => {
     const parsed = snapshotSchema.safeParse(row.draft_snapshot);
     if (!parsed.success) throw new Error(`Invalid scheduled-send snapshot for ${row.id}`);
     return {
@@ -104,10 +114,11 @@ const mapRows = (rows: ScheduledRow[]): ScheduledSend[] =>
       attempt: Number(row.attempt),
       lastErrorCode: row.last_error_code,
       lastError: row.last_error_message,
-      scheduledBy: { kind: row.actor_kind, displayName: row.actor_display_name },
+      scheduledBy: { kind: row.actor_kind, displayName: orderedBy[index]?.displayName ?? row.actor_display_name },
       createdAt: toIso(row.created_at),
     };
   });
+};
 
 /**
  * Whether the scheduled send `outbox` of draft `draft` is visible: its draft, and the outgoing message
@@ -163,7 +174,7 @@ export const listScheduledSends = async (params: {
   if (!cursor.ok) return cursor;
   const limit = Math.min(Math.max(Math.floor(params.limit ?? 50), 1), 100);
   try {
-    return await sql.begin(async (tx) => {
+    const page = await sql.begin(async (tx) => {
       const currentPermission = await requireMailboxAccess(params.context, params.mailboxId, "read", tx);
       if (!currentPermission.ok) return currentPermission;
       const rows = await tx<(ScheduledRow & { cursor_requested_at: string })[]>`
@@ -182,10 +193,10 @@ export const listScheduledSends = async (params: {
           outbox.last_error_code,
           outbox.last_error_message,
           command.actor_kind,
+          command.actor_id,
           COALESCE(
             NULLIF(actor_user.display_name, ''),
             actor_user.uid,
-            actor_service.name,
             CASE command.actor_kind
               WHEN 'workflow' THEN 'Workflow'
               WHEN 'system' THEN 'System'
@@ -198,8 +209,6 @@ export const listScheduledSends = async (params: {
         JOIN mail.commands command ON command.id = outbox.command_id
         JOIN mail.drafts draft ON draft.id = outbox.draft_id
         LEFT JOIN auth.users actor_user ON command.actor_kind = 'user' AND actor_user.id = command.actor_id
-        LEFT JOIN auth.service_accounts actor_service
-          ON command.actor_kind = 'service_account' AND actor_service.id = command.actor_id
         WHERE ${scheduledSendVisibleTo(currentPermission.data)}
           AND outbox.mailbox_id = ${params.mailboxId}::uuid
           AND outbox.state IN ('scheduled', 'undo_window')
@@ -217,14 +226,17 @@ export const listScheduledSends = async (params: {
       const total = await scheduledCount(params.mailboxId, currentPermission.data, tx);
       const hasMore = rows.length > limit;
       const pageRows = hasMore ? rows.slice(0, limit) : rows;
-      const items = mapRows(pageRows);
       const last = pageRows.at(-1);
       return ok({
-        items,
+        pageRows,
+        access: currentPermission.data,
         nextCursor: hasMore && last ? encodeCursor({ version: 1, scheduledAt: last.cursor_requested_at, id: last.id }) : null,
         total,
       });
     });
+    if (!page.ok) return page;
+    const { pageRows, access, nextCursor, total } = page.data;
+    return ok({ items: await mapRows(pageRows, { ...params, access, locale: params.context.locale }), nextCursor, total });
   } catch {
     return fail(err.internal("Failed to list scheduled messages"));
   }
@@ -238,7 +250,7 @@ export const getScheduledSend = async (params: {
   const allowed = await requireMailboxAccess(params.context, params.mailboxId, "read");
   if (!allowed.ok) return allowed;
   try {
-    return await sql.begin(async (tx) => {
+    const found = await sql.begin(async (tx) => {
       const currentPermission = await requireMailboxAccess(params.context, params.mailboxId, "read", tx);
       if (!currentPermission.ok) return currentPermission;
       const [row] = await tx<ScheduledRow[]>`
@@ -256,10 +268,10 @@ export const getScheduledSend = async (params: {
           outbox.last_error_code,
           outbox.last_error_message,
           command.actor_kind,
+          command.actor_id,
           COALESCE(
             NULLIF(actor_user.display_name, ''),
             actor_user.uid,
-            actor_service.name,
             CASE command.actor_kind
               WHEN 'workflow' THEN 'Workflow'
               WHEN 'system' THEN 'System'
@@ -272,8 +284,6 @@ export const getScheduledSend = async (params: {
         JOIN mail.commands command ON command.id = outbox.command_id
         JOIN mail.drafts draft ON draft.id = outbox.draft_id
         LEFT JOIN auth.users actor_user ON command.actor_kind = 'user' AND actor_user.id = command.actor_id
-        LEFT JOIN auth.service_accounts actor_service
-          ON command.actor_kind = 'service_account' AND actor_service.id = command.actor_id
         WHERE ${scheduledSendVisibleTo(currentPermission.data)}
           AND outbox.mailbox_id = ${params.mailboxId}::uuid
           AND outbox.id = ${params.scheduledSendId}::uuid
@@ -283,8 +293,11 @@ export const getScheduledSend = async (params: {
             OR (outbox.state = 'scheduled' AND (outbox.undo_until IS NULL OR outbox.undo_until <= now()))
             OR (outbox.state = 'undo_window' AND GREATEST(outbox.scheduled_at, COALESCE(outbox.undo_until, outbox.scheduled_at)) <= now()))
       `;
-      return row ? ok(mapRows([row])[0]!) : fail(err.notFound("Scheduled message not found"));
+      return row ? ok({ row, access: currentPermission.data }) : fail(err.notFound("Scheduled message not found"));
     });
+    if (!found.ok) return found;
+    const [item] = await mapRows([found.data.row], { ...params, access: found.data.access, locale: params.context.locale });
+    return item ? ok(item) : fail(err.notFound("Scheduled message not found"));
   } catch {
     return fail(err.internal("Failed to load scheduled message"));
   }
@@ -349,12 +362,6 @@ export const countScheduledSends = async (params: { context: MailRequestContext;
   }
 };
 
-const actorIdentity = (context: MailRequestContext): { kind: "user" | "service_account"; id: string } => {
-  return context.actor.kind === "user"
-    ? { kind: "user", id: context.actor.user.id }
-    : { kind: "service_account", id: context.actor.serviceAccount.id };
-};
-
 const cancelScheduledSendBy = async (params: {
   context: MailRequestContext;
   mailboxId: string;
@@ -408,7 +415,7 @@ const cancelScheduledSendBy = async (params: {
       if (!["scheduled", "undo_window"].includes(outbox.state) || outbox.command_state !== "queued") {
         return fail(err.conflict("The message is already being processed and can no longer be cancelled"));
       }
-      const actor = actorIdentity(params.context);
+      const actor = actingAccount(params.context);
       const draftState = params.input.disposition === "draft" ? "draft" : "discarded";
       await tx`
         UPDATE mail.outbox_submissions

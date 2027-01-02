@@ -389,7 +389,7 @@ suite("conversation HTTP admission parity", () => {
       expect(response.status, `${method} ${path}`).toBe(404);
       expect(await response.json()).toMatchObject({ code: "NOT_FOUND" });
     }
-    expect((await f.request(headers, `/${foreign.shortId}`)).status).toBe(403);
+    expect((await f.request(headers, `/${foreign.shortId}`)).status).toBe(404);
   });
 
   test("message mutations keep fixed statement budgets (DATA-13)", async () => {

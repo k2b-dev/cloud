@@ -15,7 +15,7 @@ afterAll(async () => {
 const suite = databaseSuite();
 
 suite("spaces current resource readers", () => {
-  test("resolves current users and accounts, groups, wildcards and bindings without credential ceilings", async () => {
+  test("resolves current users and accounts, groups and wildcards without credential ceilings", async () => {
     const containerId = crypto.randomUUID();
     const otherId = crypto.randomUUID();
     const columnId = crypto.randomUUID();
@@ -124,7 +124,8 @@ suite("spaces current resource readers", () => {
       await sql`UPDATE auth.users SET account_expires = NULL WHERE id = ${userId}::uuid`;
       expect(await check([])).toEqual([]);
       await sql`UPDATE auth.service_accounts SET resource_id = ${otherId} WHERE id = ${boundId}::uuid`;
-      expect(await check()).toEqual([user, account, delegated]);
+      // The access of a Space decides, not the Space an account belongs to.
+      expect(await check()).toEqual([user, account, bound, delegated]);
       await sql`DELETE FROM auth.access WHERE id = ANY(${toPgUuidArray(grants)}::uuid[])`;
       await sql`INSERT INTO auth.groups (id, provider, name, cn) VALUES (${groupId}::uuid, 'local', ${groupId}, ${groupId}), (${parentGroupId}::uuid, 'local', ${parentGroupId}, ${parentGroupId})`;
       await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${parentGroupId}::uuid, ${groupId}::uuid)`;
@@ -147,8 +148,8 @@ suite("spaces current resource readers", () => {
         grants.push(grant.id);
         await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${containerId}::uuid, ${grant.id}::uuid)`;
         // Expired, disabled and deleted principals stay excluded even for public grants. All signed-in people
-        // are people: a personal key counts as its person, an agent needs its own right. Code reads what is public.
-        const readers = authenticated ? [user, delegated] : [user, account, code, delegated];
+        // are people: a personal key counts as its person, every other account needs its own right. What is public they all read.
+        const readers = authenticated ? [user, delegated] : [user, account, code, bound, delegated];
         expect(await check()).toEqual(readers);
         expect(await checkContainer()).toEqual(readers);
         await sql`DELETE FROM auth.access WHERE id = ${grant.id}::uuid`;

@@ -36,16 +36,19 @@ suite("Spaces comment pagination", () => {
         VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Review policy', 1024)
         RETURNING id
       `;
+      const self = { kind: "user" as const, id: user!.id, locale: "en" };
+      const other = { kind: "user" as const, id: otherUser!.id, locale: "en" };
       const input = {
         requestId: crypto.randomUUID(),
         itemId: item!.id,
-        author: { kind: "user" as const, id: user!.id },
+        author: self,
+        reader: self,
         content: "Initial context",
       };
       const [created, retry] = await Promise.all([createComment(input), createComment(input)]);
       expect(created.ok && retry.ok && created.data.id === retry.data.id).toBe(true);
       expect(await createComment({ ...input, content: "Different request" })).toMatchObject({ ok: false, status: 409 });
-      expect(await createComment({ ...input, author: { kind: "user", id: otherUser!.id } })).toMatchObject({ ok: false, status: 409 });
+      expect(await createComment({ ...input, author: other, reader: other })).toMatchObject({ ok: false, status: 409 });
       expect(created).toMatchObject({ ok: true, data: { canEdit: true, canDelete: true } });
       if (!created.ok) return;
       // Nothing publishes in this process, so the update waits in the outbox, written with the comment.
@@ -54,30 +57,33 @@ suite("Spaces comment pagination", () => {
       `;
       expect(pending.map((row) => row.payload.d)).toEqual([{ type: "item.updated", itemId: expect.any(String) }]);
 
-      const otherView = await list({ itemId: item!.id, viewerUserId: otherUser!.id });
+      const otherView = await list({ itemId: item!.id, reader: other });
       expect(otherView.items[0]).toMatchObject({ canEdit: false, canDelete: false });
-      expect(await updateComment({ id: created.data.id, content: "Overwrite", userId: otherUser!.id })).toMatchObject({
+      expect(await updateComment({ id: created.data.id, content: "Overwrite", author: other, reader: other })).toMatchObject({
         ok: false,
         status: 403,
       });
-      expect(await updateComment({ id: created.data.id, content: "Corrected context", userId: user!.id })).toMatchObject({ ok: true });
+      expect(await updateComment({ id: created.data.id, content: "Corrected context", author: self, reader: self })).toMatchObject({
+        ok: true,
+      });
 
       await sql`
         UPDATE spaces.comments
         SET created_at = now() - interval '11 minutes'
         WHERE id = ${created.data.id}::uuid
       `;
-      const expiredView = await list({ itemId: item!.id, viewerUserId: user!.id });
+      const expiredView = await list({ itemId: item!.id, reader: self });
       expect(expiredView.items[0]).toMatchObject({ canEdit: false, canDelete: false });
-      expect(await updateComment({ id: created.data.id, content: "Too late", userId: user!.id })).toMatchObject({
+      expect(await updateComment({ id: created.data.id, content: "Too late", author: self, reader: self })).toMatchObject({
         ok: false,
         status: 403,
       });
-      expect(await removeComment({ id: created.data.id, userId: user!.id })).toMatchObject({ ok: false, status: 403 });
+      expect(await removeComment({ id: created.data.id, author: self, reader: self })).toMatchObject({ ok: false, status: 403 });
 
-      const removable = await createComment({ itemId: item!.id, author: { kind: "user", id: user!.id }, content: "Remove promptly" });
+      const removable = await createComment({ itemId: item!.id, author: self, reader: self, content: "Remove promptly" });
       expect(removable.ok).toBe(true);
-      if (removable.ok) expect(await removeComment({ id: removable.data.id, userId: user!.id })).toEqual({ ok: true, data: undefined });
+      if (removable.ok)
+        expect(await removeComment({ id: removable.data.id, author: self, reader: self })).toEqual({ ok: true, data: undefined });
     } finally {
       await sql`DELETE FROM events.outbox WHERE app_id = 'spaces' AND ordering_key = ${space!.id}`;
       await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
@@ -128,12 +134,12 @@ suite("Spaces comment pagination", () => {
         FROM unnest(${commentShortIds}::text[]) WITH ORDINALITY AS generated(short_id, entry)
       `;
 
-      const first = await list({ itemId: item!.id, pagination: { page: 1, perPage: 20 } });
+      const first = await list({ itemId: item!.id, reader: null, pagination: { page: 1, perPage: 20 } });
       expect(first.total).toBe(55);
       expect(first.hasNext).toBe(true);
       expect(first.items.map((entry) => entry.content)).toEqual(Array.from({ length: 20 }, (_, index) => `Comment ${index + 36}`));
 
-      const last = await list({ itemId: item!.id, pagination: { page: 3, perPage: 20 } });
+      const last = await list({ itemId: item!.id, reader: null, pagination: { page: 3, perPage: 20 } });
       expect(last.hasNext).toBe(false);
       expect(last.items.map((entry) => entry.content)).toEqual(Array.from({ length: 15 }, (_, index) => `Comment ${index + 1}`));
 
@@ -175,9 +181,9 @@ suite("Spaces comment pagination", () => {
           (${newShortId()}, ${item!.id}::uuid, ${secondOccurrence}::timestamptz, NULL, 'Second occurrence')
       `;
 
-      const series = await list({ itemId: item!.id });
+      const series = await list({ itemId: item!.id, reader: null });
       expect(series.total).toBe(55);
-      const occurrence = await list({ itemId: item!.id, recurrenceId: firstOccurrence });
+      const occurrence = await list({ itemId: item!.id, reader: null, recurrenceId: firstOccurrence });
       expect(occurrence.items.map((entry) => [entry.content, entry.recurrenceId])).toEqual([["First occurrence", firstOccurrence]]);
 
       const [override] = await sql<{ id: string }[]>`
@@ -212,7 +218,7 @@ suite("Spaces comment pagination", () => {
       `;
       expect(shiftedOverride?.recurrence_id.toISOString()).toBe("2026-07-17T10:00:00.000Z");
       expect(shiftedOverride?.starts_at.toISOString()).toBe("2026-07-17T11:00:00.000Z");
-      const shiftedOccurrence = await list({ itemId: item!.id, recurrenceId: "2026-07-17T10:00:00.000Z" });
+      const shiftedOccurrence = await list({ itemId: item!.id, reader: null, recurrenceId: "2026-07-17T10:00:00.000Z" });
       expect(shiftedOccurrence.items.map((entry) => entry.content)).toEqual(["First occurrence"]);
 
       const splitRecurrenceId = "2026-07-18T10:00:00.000Z";
@@ -258,9 +264,9 @@ suite("Spaces comment pagination", () => {
       expect(movedOverride?.recurring_event_id).toBe(split.data.id);
       expect(movedOverride?.recurrence_id.toISOString()).toBe("2026-07-18T12:00:00.000Z");
       expect(movedOverride?.starts_at.toISOString()).toBe("2026-07-18T15:00:00.000Z");
-      const movedComment = await list({ itemId: split.data.id, recurrenceId: "2026-07-18T12:00:00.000Z" });
+      const movedComment = await list({ itemId: split.data.id, reader: null, recurrenceId: "2026-07-18T12:00:00.000Z" });
       expect(movedComment.items.map((entry) => entry.content)).toEqual(["Second occurrence"]);
-      expect((await list({ itemId: item!.id, recurrenceId: splitRecurrenceId })).total).toBe(0);
+      expect((await list({ itemId: item!.id, reader: null, recurrenceId: splitRecurrenceId })).total).toBe(0);
       const [splitReference] = await sql<{ count: number }[]>`
         SELECT COUNT(*)::int AS count
         FROM spaces.item_resource_refs
@@ -296,7 +302,9 @@ suite("Spaces comment pagination", () => {
           AND recurrence_rrule IS NOT NULL
       `;
       expect(seriesAfter?.count).toBe(seriesBefore?.count);
-      expect((await list({ itemId: split.data.id, recurrenceId: "2026-07-18T14:00:00.000Z" })).items[0]?.content).toBe("Second occurrence");
+      expect((await list({ itemId: split.data.id, reader: null, recurrenceId: "2026-07-18T14:00:00.000Z" })).items[0]?.content).toBe(
+        "Second occurrence",
+      );
     } finally {
       await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
     }

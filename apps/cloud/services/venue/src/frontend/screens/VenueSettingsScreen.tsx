@@ -1,6 +1,6 @@
-import { principalLabel } from "@k2b/cloud/access/ui";
-import { openAccessDialog, ServiceAccounts } from "@k2b/cloud/access/v2";
-import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
+import { principalKey } from "@k2b/cloud/access/ui";
+import { AccessList, openAccessDialog, ServiceAccounts } from "@k2b/cloud/access/v2";
+import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
@@ -27,11 +27,12 @@ import {
   Section,
   Select,
   Setting,
+  SettingsCategory,
   Text,
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, type JSX, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import { openStateAt } from "../../availability";
 import type { DateOverride, OpeningRule, ShiftTemplate, Venue, VenueDashboard } from "../../contracts";
@@ -333,7 +334,7 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
   };
   return (
     <>
-      <Section icon="id" title={t().identity}>
+      <SettingsCategory title={t().identity}>
         <Setting name="name" label={t().name} hint={t().nameDescription} error={nameError()} was={was("name", (value) => value)}>
           <Input value={draft().name} onInput={(value) => set("name", value)} />
         </Setting>
@@ -348,8 +349,8 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
         >
           <Input multiline value={draft().description} onInput={(value) => set("description", value)} />
         </Setting>
-      </Section>
-      <Section icon="calendar-time" title={t().scheduleRules}>
+      </SettingsCategory>
+      <SettingsCategory title={t().scheduleRules}>
         <Setting
           name="openMode"
           label={t().publicOpeningLogic}
@@ -377,8 +378,8 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
         <Setting name="timezone" label={t().timezone} hint={t().timezoneDescription} was={was("timezone", (value) => value)}>
           <Select options={zones()} value={draft().timezone} onChange={(value) => set("timezone", value)} />
         </Setting>
-      </Section>
-      <Section icon="world" title={words().visibility}>
+      </SettingsCategory>
+      <SettingsCategory title={words().visibility}>
         <Setting name="publicEnabled" label={t().publicPageOn} hint={t().publicPageOnDescription} was={was("publicEnabled", onOff)}>
           <Check
             switch
@@ -400,8 +401,8 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
             onChange={(value) => set("feedbackEnabled", value)}
           />
         </Setting>
-      </Section>
-      <Section icon="palette" title={t().publicBranding}>
+      </SettingsCategory>
+      <SettingsCategory title={t().publicBranding}>
         {/* k2b-ui gap: no icon picker in v2; a selection of the curated icons by name. */}
         <Setting name="icon" label={t().icon} hint={t().iconDescription} was={was("icon", iconLabel)}>
           <Select
@@ -419,7 +420,7 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
         <Setting name="banner" label={t().bannerImage} was={was("bannerBase64", (value) => (value ? words().otherImage : words().noImage))}>
           <ImageInput value={draft().bannerBase64} onChange={(value) => set("bannerBase64", value)} transform={bannerTransform} />
         </Setting>
-      </Section>
+      </SettingsCategory>
       <Bar
         end={
           <>
@@ -446,7 +447,6 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
 /** Who works with the venue (people and groups through the access dialog) and the venue's own service accounts. */
 function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; reread: (success?: string) => Promise<void> }) {
   const { t, words } = useVenueWords();
-  const locale = useLocale();
   const toast = useToast();
   const [editing, setEditing] = createSignal(false);
   // the share entry names its target by `currentVenue()`, where the shared resource-sharing test reads it
@@ -454,7 +454,13 @@ function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; r
   const venueId = () => currentVenue().id;
   // the server leaves out the service accounts of the venue itself, which have their own section
   const people = () => props.settings.accessEntries;
-  const level = (permission: PermissionLevel) => (permission === "admin" ? t().admin : permission === "write" ? t().staff : t().read);
+  // as many as `AccessList` has rows: one per principal, without denials
+  const count = () =>
+    new Set(
+      people()
+        .filter((entry) => entry.permission !== "none")
+        .map((entry) => principalKey(entry.principal)),
+    ).size;
   const levels = [
     { level: "read" as const, label: t().read },
     { level: "write" as const, label: t().staff },
@@ -504,27 +510,12 @@ function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; r
       <Section
         icon="users"
         title={t().peopleAndGroups}
-        count={people().length}
+        count={count()}
         summary={t().peopleAndGroupsDescription}
         actions={[{ label: t().editAccess, icon: "lock-access", disabled: props.blocked || editing(), onClick: () => void edit() }]}
       >
-        <Show when={people().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={words().nobodyHasAccess} />}>
-          <List label={t().peopleAndGroups}>
-            <For each={people()}>
-              {(entry) => (
-                <Row
-                  // a person shows a face, a group the group's symbol (never the initial of its name)
-                  {...(entry.principal.type === "group"
-                    ? { mark: { icon: "users-group", color: "var(--k2-muted)" } }
-                    : { avatar: { name: principalLabel(entry, locale()) } })}
-                  lines={[
-                    principalLabel(entry, locale()),
-                    entry.atRest ? `${level(entry.permission)} · ${t().accessPaused}` : level(entry.permission),
-                  ]}
-                />
-              )}
-            </For>
-          </List>
+        <Show when={count() > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={words().nobodyHasAccess} />}>
+          <AccessList entries={people()} allowedLevels={levels} label={t().peopleAndGroups} objectAccounts />
         </Show>
       </Section>
       <ServiceAccounts

@@ -659,20 +659,21 @@ export const CORE_SETTINGS = {
     label: "OpenAI-compatible API",
     default: false,
     description:
-      "Let external programs use AI models with a key that is only for AI models. Nobody can create such a key at the moment. A key uses only models granted to its person. Checked on every request: turning this off stops existing keys too. Models without reference prices have no usage limit; only the rate limit and the concurrent request limit protect them.",
+      "Let external programs use AI models with the API key of a service account. A service account of a person uses the models and the usage limit of the person, one of the organization uses the models that are shared with it. Checked on every request: turning this off stops existing keys too. Models without reference prices have no usage limit; only the rate limit and the concurrent request limit protect them.",
   },
   // Default 4: one process runs at most 8 chat turns at once (AI_TURN_WORKER_CONCURRENCY in ai/runtime.ts), and this
-  // synchronous API bypasses that queue, so one account may hold at most half of it. Typical clients need 1-2 (one
+  // synchronous API bypasses that queue, so one person, or one account of the organization, may hold at most half of it. Typical clients need 1-2 (one
   // request after another plus a connection test); 4 leaves room for a second client without letting a script in a
   // loop crowd out everyone else. Operators with more provider capacity raise it.
   "ai.openai_api_max_concurrent_requests": {
     kind: "number",
-    label: "OpenAI API concurrent requests per account",
+    label: "OpenAI API concurrent requests",
     integer: true,
     min: 1,
     max: 64,
     default: 4,
-    description: "Maximum simultaneous OpenAI-compatible API requests per account across all Cloud instances.",
+    description:
+      "Maximum simultaneous OpenAI-compatible API requests across all Cloud instances: for each person with all their service accounts, and for each service account of the organization.",
   },
   // ── PDF rendering ─────────────────────────────────────────────────────
   "gotenberg.url": {

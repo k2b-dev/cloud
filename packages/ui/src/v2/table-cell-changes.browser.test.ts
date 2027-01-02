@@ -219,6 +219,18 @@ for (const [label, rows] of [
       }
     }));
 
+for (const drawn of ["browser", "server"] as const)
+  test(`cells with signs, drawn by the ${drawn}: a cell follows its row through every change`, () =>
+    withPage({ virtual: false, count: 12, first: "element", signs: true }, drawn, 1440, async (page) => {
+      let round = 0;
+      for (const state of way) {
+        round += 1;
+        await change(page, 2, { ...states[state], name: `Renamed ${round}`, state: `Changed ${round}` });
+        await compare(page, `${round}: ${state}`);
+        expect(await page.locator(".k2-table tbody tr").nth(2).locator(".k2-cell-sign").count()).toBe(4);
+      }
+    }));
+
 for (const personFirst of [false, true])
   for (const virtual of [false, true])
     test(`the focus stays on the link of a ${personFirst ? "led " : ""}cell while the rest of the cell changes, virtual=${virtual}`, () =>
@@ -244,14 +256,19 @@ for (const personFirst of [false, true])
       }));
 
 for (const first of [undefined, "element", "parts"] as const)
-  test(`a cell keeps its texts when the row gets or loses its link, the first text is ${first ?? "words"}`, () =>
-    withPage({ virtual: false, count: 12, first }, "browser", 1440, async (page) => {
-      for (const state of ["one", "two", "led two", "led one"] as const) {
-        await change(page, 2, states[state]);
-        for (const on of [false, true]) {
-          await page.evaluate((on) => window.__cells.link(on), on);
-          await compare(page, `${state}, link=${on}`);
-          expect(await page.locator('.k2-table a[href="#E-2"]').count()).toBe(on ? 1 : 0);
+  for (const signs of [false, true])
+    test(`a cell keeps its texts when the row gets or loses its link, the first text is ${first ?? "words"}${signs ? " after a sign" : ""}`, () =>
+      withPage({ virtual: false, count: 12, first, signs }, "browser", 1440, async (page) => {
+        for (const state of ["one", "two", "led two", "led one"] as const) {
+          await change(page, 2, states[state]);
+          for (const on of [false, true, false, true]) {
+            await page.evaluate((on) => window.__cells.link(on), on);
+            await compare(page, `${state}, link=${on}`);
+            expect(await page.locator('.k2-table a[href="#E-2"]').count()).toBe(on ? 1 : 0);
+            // one sign in each column that asks for one, before the words
+            const row = page.locator(".k2-table tbody tr").nth(2);
+            expect(await row.locator(".k2-cell-line > .k2-cell-sign:first-child").count()).toBe(signs ? 4 : 0);
+            expect(await row.locator("td:first-child .k2-dot, td:first-child .k2-strong").count()).toBe(first ? 1 : 0);
+          }
         }
-      }
-    }));
+      }));

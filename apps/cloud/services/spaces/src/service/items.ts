@@ -1,11 +1,10 @@
 import { sql } from "@k2b/cloud";
-import { isAgentServiceAccountKind } from "@k2b/cloud/contracts";
+import type { ServiceAccountKind } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
   type AccessUser,
   authorizedId,
   buildAccessServiceAccountCondition,
-  createPermissionContext,
   listUsersWithAccess,
   type RequestAuthority,
   recursiveServiceAccountGroupIdsSubquery,
@@ -37,12 +36,12 @@ import type {
 import { INACTIVE_ITEM_DAYS, ItemRequestKeySchema, validAssigneeDelta } from "@/contracts";
 import { itemEventState, publishItemEvent, publishItemUpdated } from "../app-events";
 import { newShortId, withShortId, withShortIdRetry } from "../lib/short-id";
-import { spaceRule } from "../permissions";
+import { spaceObjects, spacePermissions, spaceRule } from "../permissions";
 import { descriptionPreview } from "../presentation/description-preview";
 import { repetitionOf, sameRecurrence, sameSeries } from "../presentation/recurrence";
 import type { RecurrenceRemoval, RemoveRecurrence } from "../recurrence-contracts";
 import { CompletionInputSchema, type TaskWork } from "../work-contracts";
-import { buildSpacePermission, buildSpacePrincipalCondition, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
+import { buildSpacePermission, buildSpacePrincipalCondition } from "./access";
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
 import { assigneeChange, hasChanges, itemChangeMetadata, listDifference, tagChange } from "./activity-metadata";
@@ -50,6 +49,7 @@ import { cutCalendarSourcePage } from "./calendar-source-page";
 import { publishDependentsChange } from "./item-dependencies";
 import { insertMany as insertItemResourceReferences } from "./item-resource-references";
 import { publishSpaceChange, spacesLive } from "./live";
+import { accountOf, assignedItemIds, holderSql, nameAccounts, type SpaceAccount, type SpaceReader, subjectOf } from "./people";
 import { projectItems } from "./public-resources";
 import { rank } from "./rank";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
@@ -487,7 +487,10 @@ const assignableUserDescription = (user: AccessUser): string => {
 
 const uniqueIds = (ids: string[] | undefined): string[] => [...new Set(ids ?? [])];
 
-/** Accounts need a readable direct or local-group grant; broad audiences never make them assignable. */
+/**
+ * The accounts of the organization and of this Space that hold a readable grant, directly or through a local group; broad
+ * audiences never make them assignable. The account of a person is offered to nobody, also not to that person.
+ */
 export const listServiceAccountsWithAccess = async (params: {
   spaceId: string;
   search?: string;
@@ -504,8 +507,11 @@ export const listServiceAccountsWithAccess = async (params: {
   const pattern = query ? `%${escapeLikePattern(query)}%` : null;
   // Match the people directory's existing query budget.
   const limit = Math.min(Math.max(params.limit ?? (ids.length || 20), 1), 500);
-  const rows = await db<{ id: string; name: string; kind: "standalone" | "agent" | "resource_bound"; source: string }[]>`
-    SELECT account.id, account.name, account.kind,
+  const [found] = await db<{ shortId: string }[]>`SELECT short_id AS "shortId" FROM spaces.spaces WHERE id = ${params.spaceId}::uuid`;
+  if (!found) return [];
+  const [space, internal] = spaceObjects({ id: params.spaceId, shortId: found.shortId });
+  const rows = await db<{ id: string; name: string; kind: ServiceAccountKind | null; of_space: boolean; source: string }[]>`
+    SELECT account.id, account.name, account.kind, account.owned_by_type IS NOT NULL AS of_space,
       CASE WHEN bool_or(access.service_account_id = account.id) THEN 'direct access'
         ELSE 'via ' || min(COALESCE(NULLIF(g.name, ''), g.cn)) END AS source
     FROM auth.service_accounts account
@@ -524,10 +530,11 @@ export const listServiceAccountsWithAccess = async (params: {
       AND access.permission IN ('read', 'write', 'admin')
       AND account.status = 'active'
       AND (
-        account.kind IN ('standalone', 'agent')
-        OR (account.kind = 'resource_bound' AND account.app_id = ${SPACES_APP_ID}
-          AND account.resource_type = ${SPACE_RESOURCE_TYPE} AND account.resource_id = ${params.spaceId})
+        (account.owned_by_user_id IS NULL AND account.owned_by_type IS NULL AND account.managed_by_app IS NULL)
+        OR (account.owned_by_type = ${space.type} AND account.owned_by_id IN (${space.id}, ${internal.id}))
       )
+      -- Only the kind still names the account of a Code that is gone.
+      AND account.kind IS DISTINCT FROM 'code'
       AND (${params.ids === undefined} OR account.id = ANY(${toPgUuidArray(ids)}::uuid[]))
       AND account.id <> ALL(${toPgUuidArray(excluded)}::uuid[])
     GROUP BY account.id
@@ -538,20 +545,12 @@ export const listServiceAccountsWithAccess = async (params: {
   `;
   return rows.map((row) => ({
     kind: "service_account",
-    serviceAccountKind: row.kind,
+    ...(row.kind ? { serviceAccountKind: row.kind } : {}),
     id: row.id,
     displayName: row.name,
     avatarHash: null,
     uid: row.name,
-    description: `${
-      isAgentServiceAccountKind(row.kind)
-        ? "agent"
-        : row.kind === "resource_bound"
-          ? "Space API key"
-          : row.kind === "user_delegated"
-            ? "personal API key"
-            : "service account"
-    } · ${row.source}`,
+    description: `${row.of_space ? "Space API key" : "agent"} · ${row.source}`,
   }));
 };
 
@@ -942,42 +941,47 @@ const getLastActivityByItemIds = async (itemIds: string[]): Promise<Map<string, 
 /** Open tasks with an active work claim (`activity: "claimed"`). */
 const claimedMatch = () => sql`EXISTS (SELECT 1 FROM spaces.task_work tw WHERE tw.item_id = i.id AND tw.claim IS NOT NULL)`;
 
-const getClaimsByItemIds = async (itemIds: string[], db: SqlExecutor = sql): Promise<Map<string, SpaceItemClaim>> => {
-  if (itemIds.length === 0) return new Map();
-  const rows = await db<
-    {
-      item_id: string;
-      claim: TaskWork["claim"];
-      service_account_kind: SpaceItemAssignee["serviceAccountKind"] | null;
-      display_name: string;
-      avatar_hash: string | null;
-    }[]
-  >`
-    SELECT tw.item_id, tw.claim,
-      COALESCE(NULLIF(u.display_name, ''), u.uid, sa.name,
-        CASE tw.claim->'actor'->>'kind' WHEN 'user' THEN 'Former user' ELSE 'Former service account' END) AS display_name,
-      u.avatar_hash, sa.kind AS service_account_kind
-    FROM spaces.task_work tw
-    LEFT JOIN auth.users u ON tw.claim->'actor'->>'kind' = 'user' AND u.id = (tw.claim->'actor'->>'id')::uuid
-    LEFT JOIN auth.service_accounts sa ON tw.claim->'actor'->>'kind' = 'service_account' AND sa.id = (tw.claim->'actor'->>'id')::uuid
+/** Who holds a claim, for a query of `spaces.task_work tw`: the account that took it, and whom it works for. */
+const claimAccount = () => sql`(tw.claim->'actor'->>'id')::uuid`;
+const claimHolder = () => holderSql(sql`(tw.claim->'actor'->>'kind')`, claimAccount());
+
+type DbClaim = {
+  item_id: string;
+  claim: NonNullable<TaskWork["claim"]>;
+  holder: SpaceAccount;
+  service_account_kind: SpaceItemAssignee["serviceAccountKind"] | null;
+};
+
+const readClaims = async (itemIds: string[], db: SqlExecutor = sql): Promise<DbClaim[]> =>
+  itemIds.length === 0
+    ? []
+    : db<DbClaim[]>`
+    SELECT tw.item_id, tw.claim, jsonb_build_object('kind', holder.kind, 'id', holder.id) AS holder, sa.kind AS service_account_kind
+    FROM spaces.task_work tw CROSS JOIN ${claimHolder()} holder
+    LEFT JOIN auth.service_accounts sa ON holder.kind = 'service_account' AND sa.id = holder.id
     WHERE tw.item_id = ANY(${toPgUuidArray(itemIds)}::uuid[]) AND tw.claim IS NOT NULL
   `;
+
+/**
+ * Claims as readers see them: a task that a program with all rights of a person took over is held by this person, and
+ * the name says through which program. The names take a connection of their own, so never call this in a transaction.
+ */
+const nameClaims = async (rows: readonly DbClaim[], locale: string | null): Promise<Map<string, SpaceItemClaim>> => {
+  const names = await nameAccounts(
+    rows.map((row) => row.claim.actor),
+    locale,
+  );
   return new Map(
-    rows.flatMap((row) =>
-      row.claim
-        ? [
-            [
-              row.item_id,
-              {
-                ...row.claim,
-                serviceAccountKind: row.service_account_kind ?? undefined,
-                displayName: row.display_name,
-                avatarHash: row.avatar_hash,
-              },
-            ] satisfies [string, SpaceItemClaim],
-          ]
-        : [],
-    ),
+    rows.map((row, index) => [
+      row.item_id,
+      {
+        ...row.claim,
+        actor: row.holder,
+        serviceAccountKind: row.service_account_kind ?? undefined,
+        displayName: names[index]!.label,
+        avatarHash: names[index]?.avatarHash ?? null,
+      },
+    ]),
   );
 };
 
@@ -991,7 +995,7 @@ const hydrateRelations = async (items: SpaceItem[], viewer?: ReactionViewer): Pr
       getTagsByItemIds(itemIds),
       getActiveBlockerCountsByItemIds(itemIds),
       getLastActivityByItemIds(itemIds),
-      getClaimsByItemIds(itemIds),
+      readClaims(itemIds).then((claims) => nameClaims(claims, viewer?.locale ?? null)),
       viewer ? getReactionsByItemIds(itemIds, viewer) : null,
     ]);
   for (const item of items) {
@@ -1050,20 +1054,20 @@ const upcomingMatch = (dateConfig?: DateContext) => {
  */
 export type WorkKinds = "tasks" | "work";
 
-const assignedOpenTaskMatch = (userId: string, kinds: WorkKinds = "tasks", dateConfig?: DateContext) =>
+const assignedOpenTaskMatch = (reader: SpaceAccount, kinds: WorkKinds = "tasks", dateConfig?: DateContext) =>
   sql`(i.completed_at IS NULL AND c.is_done = false
     AND ${kinds === "work" ? sql`((i.starts_at IS NULL OR i.ends_at IS NULL) OR i.ends_at > ${deadlineWindow(dateConfig).todayStart}::timestamptz)` : sql`(i.starts_at IS NULL OR i.ends_at IS NULL)`}
-    AND EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${userId}::uuid))`;
+    AND i.id IN ${assignedItemIds(reader)})`;
 
 /** The web sidebar needs just one count. Start with the reader's assignments instead of computing the
  * dashboard's other five totals and date buckets for every item in every reachable Space. */
-export async function countMyWork(userId: string, spaceIds: ReachableSpaceIds, dateConfig?: DateContext) {
+export async function countMyWork(reader: SpaceAccount, spaceIds: ReachableSpaceIds, dateConfig?: DateContext) {
   const [row] = await sql<{ count: number }[]>`
     SELECT COUNT(*)::int AS count
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     WHERE i.space_id = ANY(${toPgUuidArray(reachableIdsForSql(spaceIds))}::uuid[])
-      AND ${assignedOpenTaskMatch(userId, "work", dateConfig)}
+      AND ${assignedOpenTaskMatch(reader, "work", dateConfig)}
   `;
   return row?.count ?? 0;
 }
@@ -1082,6 +1086,16 @@ export async function countMyWork(userId: string, spaceIds: ReachableSpaceIds, d
 export type RowPerson = { id: string; name: string; avatarHash: string | null };
 /** The claim on a row as the reader saw it: its id, and the holder's name when it is someone else. */
 export type RowClaim = { id: string; by: string | null };
+/** The claim as the row's statement reads it, before the holder has a name. */
+type DbRowClaim = { id: string; actor: SpaceAccount; own: boolean };
+
+const nameRowClaims = async (claims: readonly (DbRowClaim | null)[], reader: SpaceReader): Promise<(RowClaim | null)[]> => {
+  const others = await nameAccounts(
+    claims.map((claim) => (claim && !claim.own ? claim.actor : null)),
+    reader.locale,
+  );
+  return claims.map((claim, index) => claim && { id: claim.id, by: claim.own ? null : others[index]!.label });
+};
 /** How many people a row shows in its stack before "+n" counts the rest. */
 const ROW_PEOPLE = 3;
 /** How many tags a row names after its status (mockup v6, "Planned · offsite"). */
@@ -1091,7 +1105,7 @@ const ROW_TAGS = 2;
  * the row's own statement: bounded correlated reads on the assignees' and tags' primary keys, never a statement per row.
  * Needs `i` and `c` in scope.
  */
-const rowFacts = (userId: string) => sql`
+const rowFacts = (reader: SpaceReader) => sql`
   c.name AS status_name,
   (
     SELECT COALESCE(json_agg(json_build_object('id', p.id, 'name', p.name, 'avatarHash', p.avatar_hash) ORDER BY p.name, p.id), '[]'::json)
@@ -1112,14 +1126,10 @@ const rowFacts = (userId: string) => sql`
   (
     SELECT json_build_object(
       'id', tw.claim->>'id',
-      'by', CASE
-        WHEN tw.claim->'actor'->>'kind' = 'user' AND tw.claim->'actor'->>'id' = ${userId} THEN NULL
-        ELSE COALESCE(NULLIF(u.display_name, ''), u.uid, sa.name,
-          CASE tw.claim->'actor'->>'kind' WHEN 'user' THEN 'Former user' ELSE 'Former service account' END)
-      END)
-    FROM spaces.task_work tw
-    LEFT JOIN auth.users u ON tw.claim->'actor'->>'kind' = 'user' AND u.id = (tw.claim->'actor'->>'id')::uuid
-    LEFT JOIN auth.service_accounts sa ON tw.claim->'actor'->>'kind' = 'service_account' AND sa.id = (tw.claim->'actor'->>'id')::uuid
+      'actor', tw.claim->'actor',
+      'own', holder.kind = ${reader.kind} AND holder.id = ${reader.id}::uuid
+    )
+    FROM spaces.task_work tw CROSS JOIN ${claimHolder()} holder
     WHERE tw.item_id = i.id AND tw.claim IS NOT NULL
   ) AS claim`;
 
@@ -1148,7 +1158,7 @@ export type DashboardItem = {
 };
 
 export const dashboardSnapshot = async (params: {
-  userId: string;
+  reader: SpaceReader;
   /** What the reader's own count counts; tasks only by default. */
   kinds?: WorkKinds;
   todoLimit: number;
@@ -1177,7 +1187,7 @@ export const dashboardSnapshot = async (params: {
   events: DashboardItem[];
   todos: DashboardItem[];
 }> => {
-  const subject = { type: "user" as const, userId: params.userId };
+  const subject = subjectOf(params.reader);
   // A read across Spaces filters by the reachable ids, so it stays on the space_id indexes. A read of one Space (a
   // widget for it) checks that Space's grants once in the same statement and needs no resolution.
   const reach =
@@ -1202,10 +1212,10 @@ export const dashboardSnapshot = async (params: {
   >`
     SELECT
       COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false)::int AS open_count,
-      COUNT(*) FILTER (WHERE ${assignedOpenTaskMatch(params.userId, params.kinds, params.dateConfig)})::int AS assigned_count,
+      COUNT(*) FILTER (WHERE ${assignedOpenTaskMatch(params.reader, params.kinds, params.dateConfig)})::int AS assigned_count,
       COUNT(*) FILTER (
         WHERE i.completed_at IS NULL AND c.is_done = false AND ${overdueMatch(params.dateConfig)}
-          AND EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${params.userId}::uuid)
+          AND i.id IN ${assignedItemIds(params.reader)}
       )::int AS assigned_overdue_count,
       COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false AND i.priority = 'urgent')::int AS urgent_count,
       COUNT(*) FILTER (
@@ -1242,7 +1252,7 @@ export const dashboardSnapshot = async (params: {
     people_count: number;
     location: string | null;
     tags: string[];
-    claim: RowClaim | null;
+    claim: DbRowClaim | null;
   };
 
   // Today's events: overlaps today's window OR deadline within today.
@@ -1253,7 +1263,7 @@ export const dashboardSnapshot = async (params: {
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
            i.title, i.priority,
            i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.all_day, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
-           ${rowFacts(params.userId)}
+           ${rowFacts(params.reader)}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON s.id = i.space_id
@@ -1276,7 +1286,7 @@ export const dashboardSnapshot = async (params: {
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
            i.title, i.priority,
            i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.all_day, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
-           ${rowFacts(params.userId)}
+           ${rowFacts(params.reader)}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON s.id = i.space_id
@@ -1289,7 +1299,11 @@ export const dashboardSnapshot = async (params: {
     LIMIT ${params.todoLimit} OFFSET ${params.offset ?? 0}
   `;
 
-  const map = (r: DbWidget): DashboardItem => ({
+  const rowClaims = await nameRowClaims(
+    [...eventRows, ...todoRows].map((row) => row.claim),
+    params.reader,
+  );
+  const map = (r: DbWidget, claim: RowClaim | null): DashboardItem => ({
     id: r.id,
     shortId: r.short_id,
     spaceId: r.space_id,
@@ -1309,7 +1323,7 @@ export const dashboardSnapshot = async (params: {
     peopleCount: r.people_count,
     location: r.location,
     tags: r.tags,
-    claim: r.claim,
+    claim,
   });
 
   return {
@@ -1320,8 +1334,8 @@ export const dashboardSnapshot = async (params: {
     todayCount: agg?.today_count ?? 0,
     upcomingCount: agg?.upcoming_count ?? 0,
     // Postgres arrays arrive as typed arrays, which JSON would write as objects; the contract carries plain numbers.
-    events: eventRows.map(map),
-    todos: todoRows.map(map),
+    events: eventRows.map((row, index) => map(row, rowClaims[index] ?? null)),
+    todos: todoRows.map((row, index) => map(row, rowClaims[eventRows.length + index] ?? null)),
   };
 };
 
@@ -1365,13 +1379,12 @@ type ItemListParams = {
   spaceId: string;
   filter: ItemFilter;
   viewer?: ReactionViewer;
-  currentUserId?: string;
   dateConfig?: DateContext;
 };
 
 /** The WHERE and ORDER BY of one filtered list, shared by a single list and the board's columns read together. */
-const itemListSql = (params: Omit<ItemListParams, "viewer">) => {
-  const { spaceId, filter, currentUserId } = params;
+const itemListSql = (params: ItemListParams) => {
+  const { spaceId, filter, viewer } = params;
   const {
     itemIds,
     type,
@@ -1488,11 +1501,8 @@ const itemListSql = (params: Omit<ItemListParams, "viewer">) => {
       SELECT 1 FROM spaces.item_assignees ia
       WHERE ia.item_id = i.id
     )`;
-  } else if (assignedTo === "me" && currentUserId) {
-    conditions = sql`${conditions} AND EXISTS (
-      SELECT 1 FROM spaces.item_assignees ia
-      WHERE ia.item_id = i.id AND ia.user_id = ${currentUserId}
-    )`;
+  } else if (assignedTo === "me" && viewer) {
+    conditions = sql`${conditions} AND i.id IN ${assignedItemIds(viewer)}`;
   } else if (assignedTo === "unassigned") {
     conditions = sql`${conditions} AND NOT EXISTS (
       SELECT 1 FROM spaces.item_assignees ia
@@ -1666,11 +1676,10 @@ export const listFilteredBatch = async (params: {
   spaceId: string;
   lists: { filter: ItemFilter; unfiltered?: ItemFilter }[];
   viewer?: ReactionViewer;
-  currentUserId?: string;
   dateConfig?: DateContext;
 }): Promise<{ result: ItemListResult; unfilteredTotal?: number }[]> => {
   if (params.lists.length === 0) return [];
-  const context = { spaceId: params.spaceId, currentUserId: params.currentUserId, dateConfig: params.dateConfig };
+  const context = { spaceId: params.spaceId, viewer: params.viewer, dateConfig: params.dateConfig };
   const lists = params.lists.map((list) => ({
     filter: list.filter,
     query: itemListSql({ ...context, filter: list.filter }),
@@ -1849,7 +1858,6 @@ const expandedToCalendarItem = (event: ExpandedRecurringEvent & { calendarItem?:
 
 export const searchAcross = async (params: {
   subject: AccessSubject;
-  boundSpaceId?: string | null;
   query: string;
   shortIds?: string[];
   kinds: ItemAcrossKind;
@@ -1866,10 +1874,7 @@ export const searchAcross = async (params: {
   blocked?: boolean;
 }): Promise<ItemAcrossResult[]> => {
   const { query, kinds, limit } = params;
-  if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return [];
   const principalMatch = buildSpacePrincipalCondition(params.subject);
-  const bindingMatch =
-    params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   const trimmed = query.trim();
   // Empty query is valid — used by tag-only searches like `#task` or `#event`.
   // Pattern becomes `%%` which ILIKE-matches every row; the title-match
@@ -1941,7 +1946,6 @@ export const searchAcross = async (params: {
       WHERE sa.space_id = s.id
         AND ${permissionCondition}
         AND ${principalMatch}
-        AND ${bindingMatch}
     )
       AND ${kindCondition}
       AND ${params.shortIds ? sql`i.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`}
@@ -1985,7 +1989,13 @@ export const findByTitle = async (params: { spaceId: string; title: string; limi
     LIMIT ${params.limit}
   `;
 
-export const get = async (params: { id: string; viewer?: ReactionViewer }, db: SqlExecutor = sql): Promise<SpaceItem | null> => {
+/** An item to read: for a viewer with their reactions, or with the name of the claim in a language. */
+export type ItemReading = { viewer: ReactionViewer; locale?: undefined } | { viewer?: undefined; locale: string | null };
+
+/** An item before the account in its claim has a name. A transaction reads this, and `named()` follows after it. */
+type UnnamedItem = { item: SpaceItem; claims: DbClaim[] };
+
+const read = async (id: string, db: SqlExecutor = sql): Promise<UnnamedItem | null> => {
   const [row] = await db<DbItem[]>`
     SELECT
       i.id,
@@ -2013,25 +2023,36 @@ export const get = async (params: { id: string; viewer?: ReactionViewer }, db: S
       i.created_at,
       i.updated_at
     FROM spaces.items i
-    WHERE i.id = ${params.id}
+    WHERE i.id = ${id}
   `;
 
   if (!row) return null;
 
   const item = mapToItem(row);
-  const [assignees, tags, blockerCounts, claims, reactions] = await Promise.all([
+  const [assignees, tags, blockerCounts, claims] = await Promise.all([
     getAssignees(item.id, db),
     getTags(item.id, db),
     getActiveBlockerCountsByItemIds([item.id], db),
-    getClaimsByItemIds([item.id], db),
-    params.viewer ? getReactionsByItemIds([item.id], params.viewer) : null,
+    readClaims([item.id], db),
   ]);
   item.assignees = assignees;
   item.tags = tags;
   item.activeBlockerCount = blockerCounts.get(item.id) ?? 0;
-  item.claim = claims.get(item.id) ?? null;
-  if (reactions) item.reactions = reactions.get(item.id) ?? [];
+  item.claim = null;
+  return { item, claims };
+};
 
+const named = async ({ item, claims }: UnnamedItem, locale: string | null): Promise<SpaceItem> => ({
+  ...item,
+  claim: (await nameClaims(claims, locale)).get(item.id) ?? null,
+});
+
+/** Without a viewer and a language the item is only checked, and nobody reads the name in its claim. */
+export const get = async (params: { id: string } & Partial<ItemReading>): Promise<SpaceItem | null> => {
+  const [found, reactions] = await Promise.all([read(params.id), params.viewer ? getReactionsByItemIds([params.id], params.viewer) : null]);
+  if (!found) return null;
+  const item = await named(found, params.viewer?.locale ?? params.locale ?? null);
+  if (reactions) item.reactions = reactions.get(item.id) ?? [];
   return item;
 };
 
@@ -2048,23 +2069,23 @@ export const seriesOfOverride = async (params: { id: string; recurrenceId: strin
   return series ? storedRepetition(series) : null;
 };
 
-export const getRecurringOverride = async (params: {
-  recurringEventId: string;
-  recurrenceId: string;
-  viewer?: ReactionViewer;
-}): Promise<SpaceItem | null> => {
+export const getRecurringOverride = async ({
+  recurringEventId,
+  recurrenceId,
+  ...reading
+}: { recurringEventId: string; recurrenceId: string } & ItemReading): Promise<SpaceItem | null> => {
   const [row] = await sql<{ id: string }[]>`
     SELECT id
     FROM spaces.items
-    WHERE recurring_event_id = ${params.recurringEventId}
-      AND recurrence_id = ${params.recurrenceId}::timestamptz
+    WHERE recurring_event_id = ${recurringEventId}
+      AND recurrence_id = ${recurrenceId}::timestamptz
   `;
-  return row ? get({ id: row.id, viewer: params.viewer }) : null;
+  return row ? get({ id: row.id, ...reading }) : null;
 };
 
 const writableSpaceId = async (tx: SqlExecutor, id: string, authority?: RequestAuthority) => {
   if (!authority) return id; // Trusted internal callers.
-  const access = await createPermissionContext(authority, { db: tx }).require(spaceRule, id, "write");
+  const access = await spacePermissions(authority, { db: tx }).require(spaceRule, id, "write");
   return access.ok ? authorizedId(access.data, spaceRule, "write") : null;
 };
 
@@ -2295,7 +2316,8 @@ export const create = async (params: {
       await publishItemEvent(tx, "item.created", created.id, spaceId);
       await publishSpaceChange(tx, { type: "item.created", spaceId, itemId: created.id });
 
-      const item = await get({ id: created.id }, tx);
+      // Nobody holds a claim on a new item, so it needs no name.
+      const item = (await read(created.id, tx))?.item;
       if (!item) throw new Error("Failed to load created item");
       const publicItem = requestKey !== undefined || params.publicRequest ? (await projectItems([item], tx))[0]! : null;
       if (requestKey !== undefined)
@@ -2333,6 +2355,8 @@ export const update = async (params: {
   actor?: SpaceActivityIdentity;
   access?: RequestAuthority;
   expectedSpaceId?: string;
+  /** The language of the name in the claim of the returned item. */
+  locale?: string;
 }): Promise<MutationResult<SpaceItem>> => {
   const { id, data } = params;
 
@@ -2342,7 +2366,7 @@ export const update = async (params: {
   }
   // Before the transaction: on a cold cache the setting would take a second connection.
   const zones = await seriesZones(params.dateConfig);
-  const result = await sql.begin(async (tx): Promise<MutationResult<SpaceItem>> => {
+  const result = await sql.begin(async (tx): Promise<MutationResult<UnnamedItem>> => {
     if (data.columnId !== undefined) await lockDependencies(tx, existing.spaceId);
     // Leaving a series takes the series' lock before the event's row, as removing one of its events does.
     const leaving =
@@ -2397,10 +2421,7 @@ export const update = async (params: {
     const nextAssignees =
       assigneeIds === undefined ? undefined : await resolveAssigneePrincipals(locked.space_id, assigneeIds, tx, currentAssignees);
     const dropsClaimHolder =
-      claim !== null &&
-      nextAssignees !== undefined &&
-      currentAssignees.some((principal) => principal.kind === claim.actor.kind && principal.id === claim.actor.id) &&
-      !nextAssignees.some((principal) => principal.kind === claim.actor.kind && principal.id === claim.actor.id);
+      claim !== null && nextAssignees !== undefined && (await taskWork.unassignsHolder(claim, currentAssignees, nextAssignees, tx));
     let takenOver: Awaited<ReturnType<typeof taskWork.checkClaim>> | null = null;
     if (dropsClaimHolder) {
       takenOver = await taskWork.checkClaim(id, params.actor ?? systemActor, data.claimId, tx, data.force);
@@ -2675,12 +2696,14 @@ export const update = async (params: {
     await publishSpaceChange(tx, { type: completes ? "item.completed" : "item.updated", spaceId: current.spaceId, itemId: id });
     if (completes) await publishDependentsChange(tx, { spaceId: current.spaceId, blockerItemId: id });
     // The answer is what this change left, before anyone else can go on from it.
-    const item = await get({ id: updated.id }, tx);
+    const item = await read(updated.id, tx);
     if (!item) throw new Error("Failed to load updated item");
     return { ok: true, data: item };
   });
-  if (result.ok) spacesLive.wake();
-  return result;
+  if (!result.ok) return result;
+
+  spacesLive.wake();
+  return { ok: true, data: await named(result.data, params.locale ?? null) };
 };
 
 /**
@@ -2698,7 +2721,8 @@ export const splitRecurring = async (params: {
     sql.begin(async (tx): Promise<MutationResult<SpaceItem>> => {
       // The answer is what this change left, before anyone else can go on from it.
       const load = async (id: string): Promise<MutationResult<SpaceItem>> => {
-        const item = await get({ id }, tx);
+        // An event never has a claim, so it needs no name.
+        const item = (await read(id, tx))?.item;
         if (!item) throw new Error("Failed to load split series");
         return { ok: true, data: item };
       };
@@ -3322,6 +3346,8 @@ export const move = async (params: {
   /** Takes over the claim given as `claimId` from another account; any writer may. */
   force?: boolean;
   actor?: SpaceActivityIdentity;
+  /** The language of the name in the claim of the returned item. */
+  locale?: string;
 }): Promise<MutationResult<SpaceItem>> => {
   const { id, columnId, afterItemId, beforeItemId } = params;
   if (afterItemId !== undefined && beforeItemId !== undefined)
@@ -3449,7 +3475,7 @@ export const move = async (params: {
   });
   if (!result.ok) return result;
 
-  const item = await get({ id: result.data.id });
+  const item = await get({ id: result.data.id, locale: params.locale ?? null });
   if (!item) {
     return { ok: false, error: "Failed to load moved item", status: 500 };
   }
@@ -3471,6 +3497,8 @@ export const setCompleted = async (params: {
   /** Takes over the claim given as `claimId` from another account; any writer may. */
   force?: boolean;
   actor?: SpaceActivityIdentity;
+  /** The language of the name in the claim of the returned item. */
+  locale?: string;
 }): Promise<MutationResult<SpaceItem>> => {
   const input = CompletionInputSchema.safeParse(params);
   if (!input.success) return { ok: false, error: input.error.issues[0]!.message, status: 400 };
@@ -3594,7 +3622,7 @@ export const setCompleted = async (params: {
   });
   if (!result.ok) return result;
 
-  const item = await get({ id: result.data.id });
+  const item = await get({ id: result.data.id, locale: params.locale ?? null });
   if (!item) {
     return { ok: false, error: "Failed to load item", status: 500 };
   }
@@ -3632,11 +3660,7 @@ export const setAssignees = async (params: {
     if (!assigneeCheck.ok) return assigneeCheck;
     const { claim } = await taskWork.read(id, tx);
     const nextAssignees = await resolveAssigneePrincipals(current.space_id, userIds, tx, currentAssignees);
-    if (
-      claim &&
-      currentAssignees.some((principal) => principal.kind === claim.actor.kind && principal.id === claim.actor.id) &&
-      !nextAssignees.some((principal) => principal.kind === claim.actor.kind && principal.id === claim.actor.id)
-    ) {
+    if (claim && (await taskWork.unassignsHolder(claim, currentAssignees, nextAssignees, tx))) {
       const check = await taskWork.checkClaim(id, params.actor ?? systemActor, params.claimId, tx, params.force);
       if (!check.ok) return check;
       await taskWork.finish(id, undefined, undefined, params.actor ?? systemActor, tx);
@@ -3714,7 +3738,6 @@ export const setTags = async (params: { id: string; tagIds: string[]; actor?: Sp
 
 type CalendarAccessParams = {
   subject: AccessSubject;
-  boundSpaceId?: string | null;
   spaceId?: string;
   type?: ItemType;
   assignedTo?: AssignedToFilter;
@@ -3749,12 +3772,7 @@ const calendarAssignmentMatch = (assignedTo: AssignedToFilter | undefined, subje
   if (assignedTo === "assigned") return sql`EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id)`;
   if (assignedTo === "unassigned") return sql`NOT EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id)`;
   if (assignedTo === "me") {
-    return subject.type === "user"
-      ? sql`EXISTS (
-          SELECT 1 FROM spaces.item_assignees ia
-          WHERE ia.item_id = i.id AND ia.user_id = ${subject.userId}::uuid
-        )`
-      : sql`false`;
+    return sql`i.id IN ${assignedItemIds(accountOf(subject))}`;
   }
   return sql`true`;
 };
@@ -3811,7 +3829,6 @@ const expandCalendarRows = (
 
 /**
  * List calendar items across all spaces reachable by the actor.
- * Resource-bound service accounts pass `boundSpaceId` to stay scoped to their bound space.
  */
 export const listCalendar = async (
   params: CalendarAccessParams & {
@@ -3829,10 +3846,7 @@ export const listCalendar = async (
   },
 ): Promise<CalendarItem[]> => {
   const { from, to } = params;
-  if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return [];
   const principalMatch = buildSpacePrincipalCondition(params.subject);
-  const bindingMatch =
-    params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   const requestedSpaceMatch = params.spaceId ? sql`s.id = ${params.spaceId}::uuid` : sql`true`;
   const typeMatch = calendarTypeMatch(params.type);
   const priorityMatch = calendarPriorityMatch(params.priorities);
@@ -3855,7 +3869,6 @@ export const listCalendar = async (
       JOIN auth.access a ON sa.access_id = a.id
       WHERE a.permission <> 'none'
         AND ${principalMatch}
-        AND ${bindingMatch}
         AND ${requestedSpaceMatch}
     )
     SELECT i.id, i.space_id, i.column_id, s.name as space_name, s.color as space_color,
@@ -3977,7 +3990,6 @@ type DbCalendarSourceRow = Omit<
  */
 export const readCalendarSourcePage = async (params: {
   subject: AccessSubject;
-  boundSpaceId?: string | null;
   dateConfig: DateContext;
   /** Public Space short IDs the caller selected; unknown and unreadable ones read nothing. */
   spaceIds: string[];
@@ -3991,12 +4003,10 @@ export const readCalendarSourcePage = async (params: {
   series: Array<{ item: CalendarItem; updatedAt: Date; rule: string | null }>;
 }> => {
   const empty = { singles: [], more: false, series: [] };
-  if (params.spaceIds.length === 0 || !(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return empty;
+  if (params.spaceIds.length === 0) return empty;
   const { from, to } = params;
   const timeZone = params.dateConfig.timeZone ?? "UTC";
   const principalMatch = buildSpacePrincipalCondition(params.subject);
-  const bindingMatch =
-    params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   // Match dates.zonedDateTimeToInstant(..., { disambiguation: "compatible" }): probe offsets one day either side
   // of the naive UTC date, and take the first instant that maps back to midnight. PostgreSQL alone chooses the
   // later midnight in an overlap (Havana 2025-11-02); for a gap its default shifts forward, as compatible does.
@@ -4043,7 +4053,6 @@ export const readCalendarSourcePage = async (params: {
       JOIN auth.access a ON sa.access_id = a.id
       WHERE a.permission <> 'none'
         AND ${principalMatch}
-        AND ${bindingMatch}
         AND s.short_id = ANY(${toPgTextArray(params.spaceIds)}::text[])
     ),
     running AS MATERIALIZED (
@@ -4184,10 +4193,7 @@ export const countCalendarOverdue = async (
   params: CalendarAccessParams & { dateConfig?: DateContext },
 ): Promise<{ total: number; firstTitle: string | null } | null> => {
   if (params.type === "event") return null;
-  if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return { total: 0, firstTitle: null };
   const principalMatch = buildSpacePrincipalCondition(params.subject);
-  const bindingMatch =
-    params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   const spaceMatch = params.spaceId ? sql`i.space_id = ${params.spaceId}::uuid` : sql`true`;
   const [row] = await sql<{ title: string; total: number }[]>`
     SELECT i.title, count(*) OVER ()::int AS total
@@ -4195,7 +4201,7 @@ export const countCalendarOverdue = async (
     JOIN spaces.spaces s ON s.id = i.space_id
     WHERE EXISTS (
         SELECT 1 FROM spaces.space_access sa JOIN auth.access a ON a.id = sa.access_id
-        WHERE sa.space_id = s.id AND a.permission <> 'none' AND ${principalMatch} AND ${bindingMatch}
+        WHERE sa.space_id = s.id AND a.permission <> 'none' AND ${principalMatch}
       )
       AND ${spaceMatch}
       AND i.completed_at IS NULL
@@ -4220,10 +4226,7 @@ export const listCalendarSourcePage = async (
     afterRootId?: string;
   },
 ): Promise<{ items: CalendarItem[]; nextRootId?: string }> => {
-  if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return { items: [] };
   const principalMatch = buildSpacePrincipalCondition(params.subject);
-  const bindingMatch =
-    params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   const spaceMatch = params.spaceId ? sql`s.id = ${params.spaceId}::uuid` : sql`true`;
   const afterMatch = params.afterRootId ? sql`COALESCE(i.recurring_event_id, i.id) > ${params.afterRootId}::uuid` : sql`true`;
   const assignmentMatch = calendarAssignmentMatch(params.assignedTo, params.subject);
@@ -4232,7 +4235,7 @@ export const listCalendarSourcePage = async (
     FROM spaces.items i JOIN spaces.spaces s ON s.id = i.space_id
     WHERE EXISTS (
       SELECT 1 FROM spaces.space_access sa JOIN auth.access a ON a.id = sa.access_id
-      WHERE sa.space_id = s.id AND a.permission <> 'none' AND ${principalMatch} AND ${bindingMatch}
+      WHERE sa.space_id = s.id AND a.permission <> 'none' AND ${principalMatch}
     ) AND ${spaceMatch} AND ${afterMatch} AND ${assignmentMatch}
       AND i.completed_at IS NULL AND i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL
       AND ((i.recurrence_rrule IS NOT NULL AND i.recurring_event_id IS NULL)
@@ -4276,11 +4279,11 @@ export type TaskItem = {
 };
 
 /**
- * List the open tasks assigned to a specific user (across all spaces they have access to), with `kinds: "work"` also
+ * List the open tasks assigned to the reader (across all Spaces they have access to), with `kinds: "work"` also
  * their events that have not ended: the rows the overview's For me count counts.
  */
 export const listMyTasks = async (params: {
-  userId: string;
+  reader: SpaceReader;
   /** Tasks only (the default), or the reader's work: tasks and their events that have not ended. */
   kinds?: WorkKinds;
   minPriority?: Priority;
@@ -4291,8 +4294,8 @@ export const listMyTasks = async (params: {
   /** The Spaces the user reaches, when the request resolved them already; omitted, they are resolved here. */
   spaceIds?: ReachableSpaceIds;
 }): Promise<TaskItem[]> => {
-  const { userId, minPriority, limit = 20 } = params;
-  const reachable = toPgUuidArray(reachableIdsForSql(params.spaceIds ?? (await listReachableSpaceIds({ type: "user", userId }))));
+  const { reader, minPriority, limit = 20 } = params;
+  const reachable = toPgUuidArray(reachableIdsForSql(params.spaceIds ?? (await listReachableSpaceIds(subjectOf(reader)))));
 
   // Build priority filter
   let priorityCondition = sql``;
@@ -4325,17 +4328,17 @@ export const listMyTasks = async (params: {
       people_count: number;
       location: string | null;
       tags: string[];
-      claim: RowClaim | null;
+      claim: DbRowClaim | null;
     }[]
   >`
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name as space_name, s.color as space_color,
            i.title, i.deadline, i.deadline_date::text AS deadline_date, i.priority, i.starts_at, i.ends_at, i.all_day,
-           ${rowFacts(userId)}
+           ${rowFacts(reader)}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON i.space_id = s.id
     WHERE i.space_id = ANY(${reachable}::uuid[])
-      AND ${assignedOpenTaskMatch(userId, params.kinds, params.dateConfig)}
+      AND ${assignedOpenTaskMatch(reader, params.kinds, params.dateConfig)}
       ${priorityCondition}
     ORDER BY
       CASE i.priority
@@ -4351,7 +4354,11 @@ export const listMyTasks = async (params: {
     LIMIT ${limit} OFFSET ${params.offset ?? 0}
   `;
 
-  return rows.map((r) => ({
+  const claims = await nameRowClaims(
+    rows.map((row) => row.claim),
+    reader,
+  );
+  return rows.map((r, index) => ({
     id: r.id,
     shortId: r.short_id,
     spaceId: r.space_id,
@@ -4370,7 +4377,7 @@ export const listMyTasks = async (params: {
     peopleCount: r.people_count,
     location: r.location,
     tags: r.tags,
-    claim: r.claim,
+    claim: claims[index] ?? null,
   }));
 };
 
@@ -4385,10 +4392,7 @@ export const checkOverlap = async (
   },
 ): Promise<OverlapItem[]> => {
   const { from, to, excludeItemId } = params;
-  if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return [];
   const principalMatch = buildSpacePrincipalCondition(params.subject);
-  const bindingMatch =
-    params.subject.type === "service_account" && params.boundSpaceId ? sql`i.space_id = ${params.boundSpaceId}::uuid` : sql`true`;
 
   const rows = await sql<DbOverlapItem[]>`
     SELECT i.id AS item_id, i.space_id, s.name AS space_name, i.title, i.starts_at, i.ends_at
@@ -4399,7 +4403,6 @@ export const checkOverlap = async (
       AND i.starts_at < ${to}::timestamptz
       AND i.ends_at > ${from}::timestamptz
       AND (${excludeItemId ?? null}::uuid IS NULL OR i.id <> ${excludeItemId ?? null}::uuid)
-      AND ${bindingMatch}
       AND EXISTS (
         SELECT 1
         FROM spaces.space_access sa

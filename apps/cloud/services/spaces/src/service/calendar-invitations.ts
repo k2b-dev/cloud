@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
-import { authorizedId, createPermissionContext } from "@k2b/cloud/server";
+import { authorizedId } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type ICAL from "ical.js";
 import { publishItemEvent } from "../app-events";
@@ -22,7 +22,7 @@ import {
   MAX_PREPARED_EVENT_INVITATION_CALENDAR_LENGTH,
 } from "../integration";
 import { withShortId } from "../lib/short-id";
-import { type SpaceRequest, spaceRule } from "../permissions";
+import { type SpaceRequest, spacePermissions, spaceRule } from "../permissions";
 import { buildSpaceCalendarUid, buildSpaceItemHref } from "../routes";
 import { addText, calendarFile } from "./calendar-file";
 import { calendarDateInTimeZone } from "./calendar-timezones";
@@ -383,7 +383,7 @@ export const getCalendarResponseCommitContext = async (params: {
 // A Mail lookup or a wait for a worker may separate the entry check from this write.
 const writableInTransaction = async (tx: SqlExecutor, request: SpaceRequest, lockedSpaceId: string, expectedSpaceId: string) => {
   if (lockedSpaceId !== expectedSpaceId) return false;
-  const grant = await createPermissionContext(request.authority, { db: tx }).require(spaceRule, lockedSpaceId, "write");
+  const grant = await spacePermissions(request.authority, { db: tx }).require(spaceRule, lockedSpaceId, "write");
   return grant.ok && authorizedId(grant.data, spaceRule, "write") === expectedSpaceId;
 };
 
@@ -460,7 +460,7 @@ const importParsedCalendarInvitation = async (params: {
           if (!current || current.itemId !== existing.itemId) return fail(err.conflict("Calendar invitation linkage changed concurrently"));
           existing = current;
         }
-        const access = await createPermissionContext(params.requestAccess.authority, { db: tx }).require(spaceRule, requestedId, "write");
+        const access = await spacePermissions(params.requestAccess.authority, { db: tx }).require(spaceRule, requestedId, "write");
         if (!access.ok) return fail(err.forbidden("Write access to the destination Space is required"));
         const spaceId = authorizedId(access.data, spaceRule, "write");
 
@@ -912,7 +912,7 @@ export const getEventInvitationContext = async (params: {
   if (!item.ok) return item;
   const mailboxes = await listInvitationMailboxes(params.request);
   if (!mailboxes.ok) return fail(err.internal(mailboxes.message));
-  const current = await createPermissionContext(params.requestAccess.authority).require(spaceRule, item.data.spaceId, "write");
+  const current = await spacePermissions(params.requestAccess.authority).require(spaceRule, item.data.spaceId, "write");
   if (!current.ok) return fail(err.forbidden("Write access to this Space is required"));
   const [source] = await sql<{ attendees: CalendarAddress[] | string; method: string }[]>`
     SELECT attendees, method FROM spaces.calendar_invitation_sources WHERE item_id = ${item.data.id}::uuid
@@ -967,7 +967,7 @@ export const createEventInvitationDraft = async (params: {
   const item = await requireWritableEvent(params);
   if (!item.ok) return item;
   const mailboxes = await listInvitationMailboxes(params.request);
-  const current = await createPermissionContext(params.requestAccess.authority).require(spaceRule, item.data.spaceId, "write");
+  const current = await spacePermissions(params.requestAccess.authority).require(spaceRule, item.data.spaceId, "write");
   if (!current.ok) return fail(err.forbidden("Write access to this Space is required"));
   if (!mailboxes.ok) return fail(err.internal(mailboxes.message));
   const spaceId = authorizedId(current.data, spaceRule, "write");

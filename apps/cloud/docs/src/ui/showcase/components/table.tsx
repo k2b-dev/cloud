@@ -2,7 +2,15 @@ import { Button, Dot, Input, Table, Text } from "@k2b/ui/v2";
 import { createSelector, createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
-type Invoice = { id: string; customer: string; due: string; status: "Open" | "Part paid" | "Paid"; amount: number; note: string };
+type Invoice = {
+  id: string;
+  customer: string;
+  due: string;
+  status: "Open" | "Part paid" | "Paid";
+  amount: number;
+  note: string;
+  pay?: true;
+};
 
 const invoices: Invoice[] = [
   {
@@ -13,7 +21,15 @@ const invoices: Invoice[] = [
     amount: 1240,
     note: "Delivery to the back entrance, please ring twice",
   },
-  { id: "IN-1839", customer: "Galerie Spree", due: "14 Dec", status: "Part paid", amount: 389.5, note: "Second half due in January" },
+  {
+    id: "IN-1839",
+    customer: "Galerie Spree",
+    due: "14 Dec",
+    status: "Part paid",
+    amount: 389.5,
+    pay: true,
+    note: "Second half due in January",
+  },
   {
     id: "IN-1838",
     customer: "Henrik Vogel",
@@ -31,11 +47,21 @@ const invoices: Invoice[] = [
     amount: 907.5,
     note: "Four rooms on the second floor, one bill for all of them",
   },
-  { id: "IN-1833", customer: "Jonas Roth", due: "21 Dec", status: "Paid", amount: 89, note: "Paid in cash" },
+  { id: "IN-1833", customer: "Jonas Roth", due: "21 Dec", status: "Paid", amount: 89, note: "Paid in cash", pay: true },
   { id: "IN-1831", customer: "Clara Brandt", due: "23 Dec", status: "Part paid", amount: 1884, note: "Pays in three parts" },
 ];
 const tones = { Open: "warn", "Part paid": "app", Paid: "new" } as const;
 const euro = (amount: number) => amount.toLocaleString("en-GB", { style: "currency", currency: "EUR" });
+const states = { Open: "Offen", "Part paid": "Teilweise bezahlt", Paid: "Bezahlt" } as const;
+/** The sums of a group come from the application, as finished text: what we receive, what we pay, and both together. */
+const sums = (status: Invoice["status"]) => {
+  const total = (pay: boolean) =>
+    invoices.reduce((sum, invoice) => (invoice.status === status && !!invoice.pay === pay ? sum + invoice.amount : sum), 0);
+  const [receive, pay] = [total(false), total(true)];
+  return { amount: euro(receive - pay), receive: receive ? euro(receive) : "", pay: pay ? euro(pay) : "" };
+};
+/** One amount for both directions: what we pay counts as less than nothing. */
+const signed = ({ pay, amount }: Invoice) => (pay ? -amount : amount);
 const person = (invoice: Invoice) => ({ name: invoice.customer });
 
 export default showcase(Table<Invoice>, {
@@ -52,6 +78,9 @@ export default showcase(Table<Invoice>, {
     head: true,
     notes: false,
     edit: false,
+    split: false,
+    sums: false,
+    german: false,
   },
   options: [
     { name: "content", values: { rows: "Rows", loading: "Loading", empty: "Empty" } },
@@ -65,6 +94,9 @@ export default showcase(Table<Invoice>, {
     { name: "head", label: "Column heads" },
     { name: "notes", label: "Notes that wrap on the phone" },
     { name: "edit", label: "Amounts to type" },
+    { name: "split", label: "Two amounts where there is room" },
+    { name: "sums", label: "Sums of the groups" },
+    { name: "german", label: "German headings" },
   ],
   variants: {
     Standard: {},
@@ -74,6 +106,9 @@ export default showcase(Table<Invoice>, {
     Selection: { select: true },
     "Notes on the phone": { notes: true },
     "Amounts to type": { edit: true },
+    "Two amounts where there is room": { split: true, avatar: false, status: false },
+    "Sums below their columns": { split: true, groups: true, sums: true, avatar: false, status: false },
+    "Sums with German headings": { split: true, groups: true, sums: true, german: true, avatar: false, status: false },
     Loading: { content: "loading" },
     Empty: { content: "empty" },
   },
@@ -105,12 +140,17 @@ export default showcase(Table<Invoice>, {
     const byStatus = () => invoices.toSorted((a, b) => a.status.localeCompare(b.status));
     return (
       <Table
-        label="Invoices"
+        label={p.german ? "Rechnungen" : "Invoices"}
         columns={[
-          { title: "Customer", cell: (invoice) => invoice.customer, avatar: p.avatar ? person : undefined, rest: true },
-          { title: "Invoice", cell: (invoice) => invoice.id },
           {
-            title: "Due",
+            title: p.german ? "Kunde" : "Customer",
+            cell: (invoice) => invoice.customer,
+            avatar: p.avatar ? person : undefined,
+            rest: true,
+          },
+          { title: p.german ? "Rechnung" : "Invoice", cell: (invoice) => invoice.id },
+          {
+            title: p.german ? "Fällig" : "Due",
             cell: (invoice) => invoice.due,
             sort: p.sort ? { direction: order(), onSort: turn } : undefined,
           },
@@ -126,21 +166,51 @@ export default showcase(Table<Invoice>, {
                 },
               ]
             : []),
-          {
-            title: "Amount",
-            align: "end",
-            // The callback reads only whether the input is shown.
-            cell: p.edit
-              ? (invoice) =>
-                  isEditing(invoice.id) ? (
-                    <AmountInput id={invoice.id} />
-                  ) : (
-                    <Button variant="ghost" onClick={() => setEditing(invoice.id)}>
-                      {euro(amounts().get(invoice.id) ?? 0)}
-                    </Button>
-                  )
-              : (invoice) => euro(invoice.amount),
-          },
+          // One amount where the pane is narrow, and from 720 px on one column for each direction in its place.
+          ...(p.split
+            ? [
+                {
+                  id: "amount",
+                  title: p.german ? "Betrag" : "Amount",
+                  align: "end" as const,
+                  below: 720,
+                  cell: (invoice: Invoice) => euro(p.sums ? signed(invoice) : invoice.amount),
+                },
+                {
+                  id: "receive",
+                  title: p.german ? "Wir bekommen" : "We receive",
+                  align: "end" as const,
+                  from: 720,
+                  cell: (invoice: Invoice) => (invoice.pay ? "" : euro(invoice.amount)),
+                },
+                {
+                  id: "pay",
+                  title: p.german ? "Wir zahlen" : "We pay",
+                  align: "end" as const,
+                  from: 720,
+                  cell: (invoice: Invoice) => (invoice.pay ? euro(invoice.amount) : ""),
+                },
+              ]
+            : []),
+          ...(p.split
+            ? []
+            : [
+                {
+                  title: "Amount",
+                  align: "end" as const,
+                  // The callback reads only whether the input is shown.
+                  cell: p.edit
+                    ? (invoice: Invoice) =>
+                        isEditing(invoice.id) ? (
+                          <AmountInput id={invoice.id} />
+                        ) : (
+                          <Button variant="ghost" onClick={() => setEditing(invoice.id)}>
+                            {euro(amounts().get(invoice.id) ?? 0)}
+                          </Button>
+                        )
+                    : (invoice: Invoice) => euro(invoice.amount),
+                },
+              ]),
         ]}
         rows={p.content === "rows" ? (p.groups ? byStatus() : p.sort ? sorted() : invoices) : []}
         rowKey={(invoice) => invoice.id}
@@ -148,7 +218,17 @@ export default showcase(Table<Invoice>, {
         virtual={p.notes ? { phoneRowHeight: "auto" } : undefined}
         loading={p.content === "loading"}
         empty={{ text: "Your first invoice appears here." }}
-        group={p.groups ? (invoice) => ({ key: invoice.status, head: () => invoice.status }) : undefined}
+        group={
+          p.groups
+            ? ({ status }) => ({
+                key: status,
+                head: () => (p.german ? states[status] : status),
+                count: p.sums ? String(invoices.filter((invoice) => invoice.status === status).length) : undefined,
+                sums: p.sums ? sums(status) : undefined,
+                meta: p.sums ? sums(status).amount : undefined,
+              })
+            : undefined
+        }
         groupsFold={p.groupsFold}
         select={
           p.select
@@ -173,7 +253,7 @@ export default showcase(Table<Invoice>, {
         phone={(invoice) => ({
           avatar: p.avatar ? person(invoice) : undefined,
           lines: [invoice.customer, p.notes ? invoice.note : `${invoice.id} · ${invoice.due}`],
-          time: euro(p.edit ? (amounts().get(invoice.id) ?? 0) : invoice.amount),
+          time: euro(p.edit ? (amounts().get(invoice.id) ?? 0) : p.sums ? signed(invoice) : invoice.amount),
           marks: p.status ? <Dot status={tones[invoice.status]} /> : undefined,
         })}
       />

@@ -855,6 +855,7 @@ They go to the model with every message and can steer what it does with your Clo
         }
         const detail = await readApi<{ messages: AiStoredMessage[]; hasMoreMessages: boolean }>(ctx, conversationPath(conversationId));
         let { messages, hasMoreMessages: hasMore } = detail;
+        const newest = messages.findLast((stored) => !stored.meta?.chatDone);
         let message = messages.findLast((stored) => stored.kind === "message" && stored.message.role === "user");
         while (!message && hasMore && messages.length > 0) {
           const before = Math.min(...messages.map((stored) => stored.seq));
@@ -889,6 +890,8 @@ They go to the model with every message and can steer what it does with your Clo
             path: conversationPath(conversationId, `/messages/${encodeURIComponent(message.id)}/retry`),
             body: {
               mode,
+              // If the chat goes on while the person chooses, nothing newer is deleted.
+              newestMessageId: newest?.id,
               ...(model ? { model: parseAiModelChoice(model) } : {}),
               ...clientInput,
             },

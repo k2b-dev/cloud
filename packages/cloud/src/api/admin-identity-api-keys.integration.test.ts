@@ -9,6 +9,7 @@ import { appAccess } from "../contracts/app-access";
 import { sql } from "../runtime/clients";
 import type { AuthContext, RequestAuthority } from "../server/middleware/auth";
 import { canUseApp, usableAppIds } from "../services/app-access";
+import { makeModelsOnlyKey } from "../services/models-only-key.test-fixture";
 import { serviceAccountCredentials } from "../services/service-account-credentials";
 import { serviceAccounts } from "../services/service-accounts";
 import { buildProjectedUser } from "../services/session/user";
@@ -108,7 +109,7 @@ suite("machine API keys from the administrator route", () => {
         expect(await aiProjects.update(project.id, authority, { description: "Allowed" })).not.toBeNull();
 
         // a key from before keeps the limit it was given
-        const former = async (limit: { scopes: string[] } | { access: "models" }) => {
+        const former = async (limit: { scopes?: string[] } = {}) => {
           const key = await serviceAccountCredentials.createStandaloneApiToken({
             serviceAccountId: account.data.id,
             actor,
@@ -136,7 +137,7 @@ suite("machine API keys from the administrator route", () => {
         expect((await serviceAccountCredentials.getOverview({ id: issued.data.credential.id }))?.scopes).toEqual([]);
         expect((await serviceAccountCredentials.getOverview({ id: narrow.credential.id }))?.scopes).toEqual(["read"]);
 
-        const models = await former({ access: "models" });
+        const models = await makeModelsOnlyKey(await former());
         expect(await usableAppIds(await authorityOf(models.token), [signedIn, app])).toEqual(new Set());
       } finally {
         for (const id of projectIds) await aiProjects.admin.delete(id);

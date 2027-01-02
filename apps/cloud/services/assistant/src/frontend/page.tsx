@@ -15,10 +15,11 @@ import { aiLive } from "@k2b/cloud/ai/live";
 import { loadPlaceAssistant } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import type { AuthContext } from "@k2b/cloud/server";
-import { auth, expectUserBackedActor, getLocale, getTimeZone, loadPendingApprovals } from "@k2b/cloud/server";
+import { auth, getLocale, getTimeZone, loadPendingApprovals } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { getLocalizedRuntimeContext, Layout, loadCodePage, PanelLayout, readPanelContext } from "@k2b/cloud/ssr";
+import { codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import { loadAssistantChatContextSnapshot } from "../chat-context";
 import { loadAssistantChatWorkspace } from "../chat-workspace-service";
 import { CODE_STATS_FIRST, loadCodeStats, loadManagedCodeRows } from "../code-list";
@@ -45,7 +46,8 @@ export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const timeZone = getTimeZone(c);
   const { t } = assistantMessages.resolve([locale]);
-  const user = expectUserBackedActor(c);
+  const user = auth.getCaller(c).person;
+  if (!user) return ssr.error(c, 403);
   const url = new URL(c.req.raw.url);
   // v1's list filter "At places" (`?places=1`) is the sidebar's folder "An Orten" on v2: an old address opens the page.
   if (!embedded && url.searchParams.has("places")) {
@@ -260,7 +262,7 @@ export default ssr<AuthContext>(async (c) => {
   // The open chat's views and the mark that the person saw it, in one stage.
   const [initialDetail, initialTimeline, initialContext, initialTabs] = activeConversation
     ? await Promise.all([
-        loadAiStreamState(activeConversation, c.get("actor").kind === "user" ? user.id : null, { locale, userId: user.id }),
+        loadAiStreamState(activeConversation, user.id, { locale, userId: user.id }),
         aiConversations.listConversationTimeline({ conversationId: activeConversation.id }),
         // The chat was read above with this person as its owner; the views take it instead of reading it again.
         loadAssistantChatContextSnapshot(identity, activeConversation.shortId, {
@@ -354,7 +356,9 @@ export default ssr<AuthContext>(async (c) => {
       has: hasCode,
       open: codeOpen,
       ...(codeListRead !== undefined ? { page: codeListRead.own, managed: codeListRead.managed, stats: codeListRead.stats } : {}),
-      ...(codeDetail ? { detail: codeDetail } : {}),
+      ...(codeDetail
+        ? { detail: codeDetail, detailPane: codeProjectPane(codeDetail, { label: t.myCode, href: "/app/assistant?code=1" }, locale) }
+        : {}),
     },
     ...(automations !== undefined ? { initialAutomations: automations } : {}),
     initialCodeBlock: panelScope && codeBlockPage !== undefined ? { ref: panelScope, page: codeBlockPage, place: codePlace } : null,

@@ -1,4 +1,4 @@
-import { type AuthContext, expectUserBackedActor, getDateConfig } from "@k2b/cloud/server";
+import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { PwaLayout } from "@k2b/cloud/ssr";
 import type { Context } from "hono";
 import { accepts } from "hono/accepts";
@@ -31,7 +31,7 @@ const wantsJson = <E extends AuthContext>(c: Context<E>) =>
 
 const readerOf = <E extends AuthContext>(c: Context<E>) => ({
   permissions: spaceRequest(c).permissions,
-  userId: expectUserBackedActor(c).id,
+  viewer: { kind: "user" as const, id: expectUserBackedActor(c).id, locale: getLocale(c) },
   dateConfig: getDateConfig(c),
 });
 
@@ -47,7 +47,12 @@ const render = async <E extends AuthContext>(c: Context<E>, options: { task?: Pw
   // "My tasks" is read on every page: the title's switcher counts it, and the list is there at once after switching.
   // The reachable Spaces' ids are read once for both the work and the switcher's Space list.
   const spaceIds = await listReachableSpaceIds({ type: "user", userId: user.id });
-  const work = await loadOverviewWork({ userId: user.id, view: list.kind === "mine" ? list.view : "mine", dateConfig, spaceIds });
+  const work = await loadOverviewWork({
+    reader: { kind: "user", id: user.id, locale: getLocale(c) },
+    view: list.kind === "mine" ? list.view : "mine",
+    dateConfig,
+    spaceIds,
+  });
   const [entries, space] = await Promise.all([
     loadPwaSpaceEntries({
       userId: user.id,
@@ -133,6 +138,7 @@ export const taskPage = ssr<AuthContext>(async (c) => {
     spaceShortId: c.req.param("space") ?? "",
     taskShortId: c.req.param("task") ?? "",
     permissions: spaceRequest(c).permissions,
+    locale: getLocale(c),
   });
   const json = wantsJson(c);
   if (!task) return json ? c.json({ message: "Not found" }, 404) : ssr.error(c, 404, { layout: "pwa" });

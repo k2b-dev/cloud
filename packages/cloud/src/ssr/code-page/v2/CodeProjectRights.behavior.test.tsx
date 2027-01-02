@@ -5,6 +5,7 @@ import { createDomTestHarness } from "../../../../../ui/test/dom";
 import type { AccessEntry } from "../../../contracts/shared";
 import { type CodePageFixtureState, codePageFixture } from "../code-page.fixture";
 import type { CodePageData, CodePageReady } from "../data";
+import { codePageMessages } from "../messages";
 import type { CodeProjectAccessRequest } from "./CodeProjectRights";
 
 const load = async () => {
@@ -256,4 +257,40 @@ test.skipIf(isServer)("the approval in Rights stands flat: sentence, difference,
   } finally {
     await pending.cleanup();
   }
+});
+
+test.skipIf(isServer)("while an activation waits, the dialog says that it takes longer and blames nothing", async () => {
+  const data = onRights("waiting");
+  if (data.state.kind !== "ready") throw new Error("Expected a ready fixture");
+  const activation = {
+    id: "40000000-0000-4000-8000-000000000001",
+    versionId: data.state.waiting!.id,
+    state: "waiting",
+    failure: { target: null, code: "activation_retry", reason: "Stored for the journal" },
+  };
+  const request = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => Response.json({ data: activation }), { preconnect: () => {} }),
+  );
+  const view = mount(data);
+  try {
+    view.button("Switch on version 5")!.click();
+    const inDialog = <T extends Element>(selector: string) => [...view.dom.document.querySelectorAll<T>(`.cloud-code__dialog ${selector}`)];
+    await waitFor(() => inDialog("button").length > 0, "the dialog");
+    inDialog<HTMLButtonElement>("button")
+      .find((node) => node.textContent?.trim() === "Switch on version 5")!
+      .click();
+    const progress = () => inDialog('[role="status"]')[0]?.textContent?.trim();
+    await waitFor(() => progress()?.includes("longer") ?? false, "the waiting activation");
+    expect(progress()).toBe(
+      `Switching on takes longer than usual. Cloud keeps trying by itself; version ${data.state.active!.number} keeps running meanwhile.`,
+    );
+  } finally {
+    await view.cleanup();
+    request.mockRestore();
+  }
+  const de = codePageMessages.resolve(["de"]).t;
+  expect(de.takesLonger({ running: null })).toBe("Das Einschalten dauert länger als sonst. Cloud versucht es von selbst weiter.");
+  expect(de.takesLonger({ running: 4 })).toBe(
+    "Das Einschalten dauert länger als sonst. Cloud versucht es von selbst weiter; so lange läuft Version 4 weiter.",
+  );
 });

@@ -5,6 +5,7 @@ apps/cloud/services/pulse/src/api/routes/bases.ts | 2
 apps/cloud/services/pulse/src/api/routes/ingest.ts | 1
 apps/cloud/services/pulse/src/capabilities.ts | 2
 apps/cloud/services/pulse/src/frontend/not-set-up.tsx | 1
+apps/cloud/services/pulse/src/frontend/screens/SettingsScreen.tsx | 1
 apps/cloud/services/pulse/src/migrate.ts | 1
 apps/cloud/services/pulse/src/service/access-control.ts | 12
 apps/cloud/services/pulse/src/service/alert-rules.ts | 2

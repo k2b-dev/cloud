@@ -17,30 +17,43 @@
   color:var(--k2-text);
 }
 
-/* The header's button sits over the picture. The initials belong to the picture, outside the button's name. */
-.me-picture {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-}
-.me-picture > * { grid-area: 1 / 1; }
-.me-picture > div {
-  z-index: 1;
-  opacity: 0;
-  background: var(--k2-surface);
-  border-radius: 50%;
-}
-.me-picture:is(:hover, :focus-within) > div { opacity: 1; }
-/* Keep room for the search on narrow panes and put it on its own line on a phone. */
-.me-activity-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px var(--k2-edge);
-}
+/* The search of the open approvals stands where the other tabs have it, as wide as there. */
 .me-activity-search {
-  flex: 1 1 190px;
+  max-width: calc(420px + 2 * var(--k2-edge));
+  padding: 8px var(--k2-edge);
+}
+/* What went wrong stands beside the filters. In a narrow column it takes a row of its own under them, over the table. */
+.me-activity-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.me-activity-filters {
+  flex: 1 1 380px;
   min-width: 0;
+}
+.me-activity-problems {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin-block: 8px;
+  padding-inline: var(--k2-edge);
+}
+.me-activity-problems > span {
+  display: inline-flex;
+  border-radius: 999px;
+}
+/* The number that filters the list now: its state keeps its colour, a dark ring says that it is on. The focus is blue. */
+.me-activity-problems > [data-on] {
+  box-shadow: 0 0 0 2px var(--k2-text);
+}
+@media (any-pointer: coarse) {
+  .me-activity-problems {
+    margin-block-start: 0;
+  }
+  .me-activity-problems > span > button {
+    min-height: 44px;
+  }
 }

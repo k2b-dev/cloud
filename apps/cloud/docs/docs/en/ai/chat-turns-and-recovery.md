@@ -5,7 +5,7 @@ section: AI
 order: 1031
 description: Handle dictation revisions, failed turns, runtime budgets, and transient provider failures.
 tags: [ai, chat, streaming]
-updated: 2026-12-28
+updated: 2027-01-01
 ---
 
 # Chat turns and recovery
@@ -251,9 +251,36 @@ stable and never translated; clients word it in their reader's language:
 | `time_limit` | The turn's run time limit ended it; `limitMinutes` names the limit | yes |
 | `step_limit` | The model profile's `maxToolRounds` is used up, or the model kept calling tools after it was asked to answer | yes |
 | `wait_expired` | An approval or an answer did not arrive before the wait's deadline | yes |
-| `interrupted` | Workers lost the turn repeatedly and it used up its recovery attempts | yes |
+| `interrupted` | Cloud stopped in an orderly way while it worked on the turn, or workers lost the turn repeatedly and it used up its recovery attempts | yes |
+| `sender_refused` | The sender of the message may not go on: the person is locked or expired, or the API key, the OAuth client or the account of the program has ended | no |
 | `not_allowed` | The chat may no longer use its model, project, apps, or background mandate, AI settings offer no usable model, or the background AI budget stopped the run | no |
+| `skill_unavailable` | The person can no longer use a Skill they selected for the message; `skills` holds its name when the message shows one | no |
 | `failed` | Any other cause | yes |
+
+When a worker ends a turn as failed after the person answered a waiting
+question, but before the model received the answer, the answer is saved as the
+result of that step. That includes a turn that ends with `skill_unavailable`. It
+does not include a turn that Cloud ends without a worker, after repeated
+interruptions or past its time limit: there the answer is not saved.
+
+Cloud loads the Skills selected for a message again each time the turn starts or
+resumes. A Skill is gone when it is no longer shared with the person, is
+deleted or turned off, or its app refuses the person. The turn then ends at its
+first attempt with `skill_unavailable`, before any request to the model, and the
+chat asks the person to send the message again without the Skill. When several
+Skills were selected, one that is gone is enough.
+
+An outage is not lost access. When the database, the app registry, or the access
+check of the Skill's app does not answer, the turn is tried again as after any
+other failure. The same applies while the app is away, however long that takes:
+only an app that is running and answers can refuse a person. Cloud cannot tell an
+app that was removed for good, or an app's Skill that a new release no longer
+ships, from an outage. A turn that selected such a Skill is therefore tried again
+too and ends with `interrupted`. Deleting the Skill makes it gone at once.
+
+After `interrupted` and `sender_refused`, the newest answer also offers to answer the same
+message again. Cloud does not start such a turn by itself, so an Action that already ran is not
+repeated without the person.
 
 `AiTurn.error`, `AiConversation.runError`, and the `error` of `turn_finished`
 hold the worded reason for readers without the chat view, such as `cld`: in the

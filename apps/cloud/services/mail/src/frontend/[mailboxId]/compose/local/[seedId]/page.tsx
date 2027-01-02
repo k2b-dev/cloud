@@ -5,6 +5,7 @@ import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../../../config";
 import { requestContext } from "../../../../../request-context";
 import { calendarInvitations, composeTemplates, mailboxAccess, mailboxes, senderIdentities } from "../../../../../service";
+import { personalPrincipal, userBackedActor } from "../../../../../service/auth";
 import { requestContactDirectory } from "../../../../../service/contact-directory";
 import { mailDraftReturnHref } from "../../../../_components/mail-compose-route";
 import { readMailComposerPanesFromCookieHeader } from "../../../../_components/mail-composer-panes";
@@ -19,11 +20,8 @@ export default ssr<AuthContext>(async (c) => {
   const mailboxId = await resolveSsrMailboxId(mailboxShortId);
   if (!mailboxId) return ssr.error(c, 404);
   const context = requestContext(c);
-  const currentUserEmail = (context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser)?.mail ?? null;
-  const currentActor =
-    context.actor.kind === "user"
-      ? { kind: "user" as const, id: context.actor.user.id }
-      : { kind: "service_account" as const, id: context.actor.serviceAccount.id };
+  const currentUserEmail = userBackedActor(context)?.mail ?? null;
+  const currentActor = personalPrincipal(context);
   const [mailbox, access, identities, calendarIntegrationAvailable, signatures, signatureDefaults, liveDictation] = await Promise.all([
     mailboxes.getMailbox(context, mailboxId),
     // Assigned-only writers reply here too; the draft and seed services refuse anything they cannot see.

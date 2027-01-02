@@ -16,6 +16,7 @@ export { objectOfAccount, type RequestCaller, requestCaller } from "./caller";
 export { clientIp, clientIpBucket } from "./client-ip";
 export { CodeOverviewError, codeOverview } from "./code-overview";
 export { type CodeOwnerAccountContext, readCodeOwnerAccount } from "./code-owner-account";
+export { contentDisposition } from "./content-disposition";
 export { actorCredentialScopeCeiling, credentialScopeCeiling, hasCredentialScope } from "./credential-scope";
 export { DBIP_ATTRIBUTION, type IpCountryResult, ipCountry } from "./ip-country";
 export { DEFAULT_LOCALE, getLocale, LOCALE_COOKIE, LOCALE_HEADER, locale, preferredLocale, resolveLocale } from "./locale";
@@ -75,6 +76,7 @@ export {
   AccessMutationBusyError,
   accessAtRest,
   accessRevision,
+  accountOfObjectSql,
   buildAccessPrincipalCondition,
   buildAccessPrincipalPermission,
   buildAccessPrincipalTierConditions,
@@ -101,6 +103,8 @@ export {
   lockAccessMutationAuthority,
   ok,
   okMany,
+  organizationAccountSql,
+  ownAccountOfPersonSql,
   PERMISSION_LEVELS,
   paginate,
   paginateItems,
@@ -108,6 +112,7 @@ export {
   recursiveServiceAccountGroupIdsSubquery,
   renewAccess,
   services,
+  signInAccountOfAppSql,
   tryCatch,
   unwrap,
   updateAccess,

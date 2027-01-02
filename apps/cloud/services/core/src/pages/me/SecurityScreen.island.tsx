@@ -9,7 +9,7 @@ import DevicesSection from "../app-approval/DevicesSection";
 import AccountHistory from "./AccountHistory";
 import AccountWorkspace, { sideWidth, useAccountMessages } from "./AccountWorkspace";
 import { useAppDevices } from "./AppDevicesSection";
-import type { AccountUserView } from "./account-view";
+import { hasFreeIpaSignIn } from "./account-conditions";
 import type { ActivityRow } from "./activity-labels";
 import { useConnectSetup } from "./connect-setup";
 import { ACCOUNT_KINDS } from "./kinds";
@@ -19,7 +19,6 @@ import SignInSection, { type CurrentBrowser, FreeIpaSection } from "./SignInSect
 import { useSecurityMessages } from "./security-messages";
 
 export type SecurityScreenProps = {
-  user: AccountUserView;
   browser?: CurrentBrowser;
   sshKeyCount?: number;
   disabledAppSignIn?: { noDevices: boolean };
@@ -103,7 +102,6 @@ export default function SecurityScreen(props: SecurityScreenProps) {
   const connect = useConnectSetup(props.connect);
   return (
     <AccountWorkspace
-      user={props.user}
       place="security"
       primary={{ label: t().addPasskey, icon: "plus", onClick: passkeys.add }}
       actions={
@@ -119,11 +117,11 @@ export default function SecurityScreen(props: SecurityScreenProps) {
           <Show when={props.disabledAppSignIn}>{(disabled) => <DisabledAppSignIn noDevices={disabled().noDevices} />}</Show>
           <Show when={props.phones}>{(phones) => <Phones userId={props.userId} phones={phones()} />}</Show>
           <FreeIpaSection
-            enabled={props.provider === "ipa" && props.freeIpaEnabled}
+            enabled={hasFreeIpaSignIn(props, props.freeIpaEnabled)}
             password={props.password}
             sshKeyCount={props.sshKeyCount ?? 0}
           />
-          <Section title={words().tools} actions={[{ label: t().connectTool, onClick: connect.open }]}>
+          <Section id="tools" title={words().tools} actions={[{ label: t().connectTool, onClick: connect.open }]}>
             <Row
               mark={ACCOUNT_KINDS.serviceAccount}
               lines={[

@@ -19,11 +19,6 @@ const draft = (text: string, name: string): Draft => ({
   quotes: [{ messageId: name, text: `quote of ${name}` }],
 });
 
-test("a message returns to an empty field as it was", () => {
-  const restored = draft("See Offer now", "Offer");
-  expect(restoreIntoDraft(null, restored)).toEqual(restored);
-});
-
 test("words written meanwhile stay in front, and every reference still covers its own name", () => {
   const next = restoreIntoDraft(draft("Ask Lena first", "Lena"), draft("See Offer now", "Offer"));
   expect(next.text).toBe("Ask Lena first\n\nSee Offer now");

@@ -248,7 +248,8 @@
 }
 /* A finger gets 44 px on every value: the track itself is that high, and a value's area ends at the track's edge. */
 @media (any-pointer:coarse) {
-  .mail-chat-method {height:44px}
+  /* The text below begins at the same pixel. While it fades its edge it is a layer of its own, which would take that pixel. */
+  .mail-chat-method {height:44px;position:relative;z-index:1}
   .mail-rp.thread .mail-chat-method > button {position:relative;height:40px}
   .mail-rp.thread .mail-chat-method > :is(button:first-child, button:not(:first-child)) {min-width:44px}
   .mail-rp.thread .mail-chat-method > button::after {content:"";position:absolute;inset:calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2)}
@@ -320,6 +321,8 @@
 .mail-rp[data-chat] .mail-write .mail-destination {border:0}
 /* The unfocused editor follows the window height. Its margins leave 3px of the vertical inset inside the field. */
 .mail-rp.thread[data-chat] .mail-write .mail-reply-frame-body {height:calc(var(--mail-caret-room) + 3px + clamp(26px, 3.8dvh, 42px));margin-bottom:6px;overflow:auto}
+/* Until the editor stands, its place is as high as the editor at rest with its 36px bar, so nothing jumps when it comes. */
+.mail-rp[data-chat] .reply [data-mail-reply-box="pending"][aria-busy="true"] {height:calc(14px + 3px + clamp(26px, 3.8dvh, 42px) + 6px + 36px);overflow:hidden}
 /* The mode switch, toolbar, gaps and 5px breathing room take 93px, on touch 105px.
    Opening the addresses adds the rows and their gap above the same editor. */
 .mail-rp.thread[data-chat] .mail-write[data-fields] .mail-addresses:not([hidden]) {margin-top:6px}
@@ -361,6 +364,10 @@
  .mail-write .mail-target {font-size:12px;gap:4px;padding-inline:0}
 }
 @container conversation (max-width:610px) {
+  /* Words for another reply: what they are stands above its two buttons, where it can be read. */
+  .mail-rp.thread .mail-reply-box-line[data-mail-reply-meanwhile] {flex-wrap:wrap;row-gap:0}
+  .mail-rp.thread .mail-reply-box-line[data-mail-reply-meanwhile] > span {flex-basis:calc(100% - 2rem);white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+  .mail-rp.thread .mail-reply-box-line[data-mail-reply-meanwhile] > span + button {margin-inline-start:auto}
   .mail-start {gap:4px}
   .mail-rp.thread .mail-start > button:not(:first-child,:last-child) {padding-inline:6px;gap:5px}
   .mail-rp.thread:not([data-chat]) .msg :is(.body,.att,.mnotes) {margin-inline-start:0}
@@ -414,9 +421,19 @@
   .mail-rp.thread:not([data-chat]) .mail-write[data-fields] .mail-address-toggle {inset-inline-end:calc(var(--mail-inset) + 60px)}
   .mail-rp.thread:not([data-chat]) .mail-write .mail-destination > button:first-child {display:none}
 }
+/* The first words of a reply on a phone, before its editor stands: its text begins where the editor's does, and each line
+   makes it as high as the editor with its signature, so the message below stays where it is. A phone that is turned to
+   the wide layout meanwhile keeps it. */
+.mail-rp.thread .mail-first-words .mail-destination {min-height:45px}
+.mail-rp.thread .mail-first-words textarea {
+  display:block;box-sizing:border-box;width:100%;padding:14px 0 162px;border:0;outline:none;resize:none;
+  field-sizing:content;background:transparent;font:400 14px/23px var(--k2-font);color:var(--k2-text)
+}
+.mail-rp.thread .mail-first-words textarea::placeholder {color:var(--k2-muted);opacity:1}
 @media not all and (min-width:1024px) {
   .mail-rp.thread .mail-write .mail-reply-frame-body {font-size:16px;line-height:26px}
   .mail-rp.thread:not([data-chat]) .mail-write .mail-reply-frame-body {--mail-caret-room:15px}
+  .mail-rp.thread .mail-first-words textarea {padding-block-start:15px;font-size:16px;line-height:26px}
 }
 @media (min-width:1800px){
   .mail-rp.thread[data-port][data-chat]{--mail-inset:15px}

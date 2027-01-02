@@ -19,12 +19,15 @@ export function prompt(title: string, options: PromptOptions = {}): Promise<stri
   const host = document.createElement("div");
   host.className = "k2-ui";
   parent.append(host);
-  const answer = Promise.withResolvers<string | null>();
+  let settle: (value: string | null) => void = () => {};
+  const answer = new Promise<string | null>((resolve) => {
+    settle = resolve;
+  });
   const [value, setValue] = createSignal(options.value ?? "");
   const invalid = () => options.required && !value().trim();
-  const cancel = () => answer.resolve(null);
+  const cancel = () => settle(null);
   const save = () => {
-    if (!invalid()) answer.resolve(value());
+    if (!invalid()) settle(value());
   };
   const dispose = render(
     () => (
@@ -65,7 +68,7 @@ export function prompt(title: string, options: PromptOptions = {}): Promise<stri
     ),
     host,
   );
-  return answer.promise.finally(() => {
+  return answer.finally(() => {
     dispose();
     host.remove();
   });

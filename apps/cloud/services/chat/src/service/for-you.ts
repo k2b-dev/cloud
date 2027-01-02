@@ -5,11 +5,9 @@ import { z } from "zod";
 import { messagePreview } from "../system-messages";
 import {
   type AuthorizedConversation,
-  boundConversation,
   type ChatContext,
   type ConversationRow,
   capPermission,
-  conversationPermission,
   discoveryAllowed,
   messages,
   readableConversationsQuery,
@@ -45,10 +43,7 @@ type Candidate = MessageRow & {
 };
 const position = (row: Candidate): Cursor => ({ v: 1, at: row.cursor_at, id: row.id });
 const encode = (cursor: Cursor) => Buffer.from(JSON.stringify(cursor)).toString("base64url");
-const allowedPersonal = (context: ChatContext) => {
-  const bound = boundConversation(context.actor);
-  return bound.ok && bound.data === null && capPermission("read", context.actor) !== "none";
-};
+const allowedPersonal = (context: ChatContext) => capPermission("read", context.actor) !== "none";
 /** Only recipient-indexed mentions and indexed replies to the subject's messages enter this page. */
 const candidates = (
   db: typeof sql,
@@ -97,10 +92,7 @@ const visible = async (db: typeof sql, context: ChatContext, rows: Candidate[]) 
       bindings,
       async (binding) => {
         const resource = await readResource(context, { type: binding.resource_type, id: binding.resource_id });
-        return [
-          binding.short_id,
-          { resource, permission: conversationPermission(binding.short_id, resource?.permission ?? "none", context.actor) },
-        ] as const;
+        return [binding.short_id, { resource, permission: capPermission(resource?.permission ?? "none", context.actor) }] as const;
       },
       context.caller?.signal,
     ),

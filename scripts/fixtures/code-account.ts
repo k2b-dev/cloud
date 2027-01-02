@@ -21,3 +21,16 @@ export const insertCodeAccount = async (
     await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${id}::uuid, ${options.groupId}::uuid)`;
   return { id };
 };
+
+/**
+ * Leaves the account of a Code as it can come from a very old Cloud: with a technical name that does not say who owns the
+ * Code, so the account has no owner either. Today's triggers refuse to write such a row, so they rest for this one.
+ */
+export const giveOldCodeAccountName = async (id: string): Promise<void> => {
+  await sql.begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`;
+    const renamed = await tx`UPDATE auth.service_accounts SET name = ${`code-before-${id}`}, owned_by_type = NULL, owned_by_id = NULL
+      WHERE id = ${id}::uuid AND managed_for_type = 'core.code' RETURNING id`;
+    if (renamed.length !== 1) throw new Error("The account of a Code is missing");
+  });
+};

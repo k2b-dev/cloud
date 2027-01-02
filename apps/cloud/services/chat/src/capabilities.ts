@@ -38,6 +38,7 @@ import { authorizeDiscussion, checkDiscussionCredentialScope } from "./service/d
 import { changeDiscussionMessage, listDiscussion, postDiscussion, resolveDiscussionMessage, reviewQuotes } from "./service/discussions";
 import { messages } from "./service/messages";
 import { notificationPreferences } from "./service/notification-preferences";
+import { requestClientIds } from "./service/request-keys";
 import { searchConversations } from "./service/search";
 import { threadFollows } from "./service/thread-follows";
 
@@ -257,7 +258,8 @@ export const chatCapabilities = defineCapabilities({
         });
       },
       run: async (input, context) => {
-        if (!context.idempotencyKey) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
+        const { idempotencyKey } = context;
+        if (!idempotencyKey) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
         const scope = checkDiscussionCredentialScope(context, true);
         if (!scope.ok) return scope;
         const admission = await resolveConversation({ ...contextFor(context), conversationId: input.conversation });
@@ -266,21 +268,12 @@ export const chatCapabilities = defineCapabilities({
         const allowed = await loadConversation({ ...bound, required: "write" });
         if (!allowed.ok) return allowed;
         if (allowed.data.kind !== "chat") return fail(err.forbidden(catalog(context).forbidden));
+        const keys = await requestClientIds(context, idempotencyKey, (sender, key) => [sender.id, "message.post", key]);
         const result = await messages.send({
           ...bound,
           replayHash: new Bun.CryptoHasher("sha256").update(input.body).digest("hex"),
-          input: {
-            body: input.body,
-            clientId: new Bun.CryptoHasher("sha256")
-              .update(
-                JSON.stringify([
-                  context.actor.kind === "user" ? context.actor.user.id : context.actor.serviceAccount.id,
-                  "message.post",
-                  context.idempotencyKey,
-                ]),
-              )
-              .digest("hex"),
-          },
+          receiptClientIds: keys.receiptClientIds,
+          input: { body: input.body, clientId: keys.clientId },
         });
         if (!result.ok) {
           if ("retryAfter" in result)

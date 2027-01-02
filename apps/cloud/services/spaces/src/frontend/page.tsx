@@ -5,6 +5,7 @@ import { Layout } from "@k2b/cloud/ssr";
 import { MY_WORK_ACTIVITY_PAGE } from "@/overview-contracts";
 import { spacesService } from "@/service";
 import { loadOverviewWork, loadSpacesSidebar } from "@/service/overview";
+import { readerOf } from "@/service/people";
 import { listReachableSpaceIds } from "@/service/reach";
 import { ssr } from "../config";
 import { parseLastSpaceId } from "./[id]/_components/settings/SpaceSettingsStore";
@@ -27,16 +28,17 @@ export default ssr<AuthContext>(async (c) => {
   const cookieHeader = c.req.raw.headers.get("Cookie") ?? undefined;
 
   const subject = { type: "user" as const, userId: user.id };
+  const reader = readerOf(subject, getLocale(c));
   // One moment for the day's reads and the page's times, so "next" and "in 15 min" agree.
   const now = new Date();
   // The reachable Spaces' ids are read once: work, activity and the sidebar's Spaces all filter by them.
   const spaceIds = listReachableSpaceIds(subject);
   const work = spaceIds.then((ids) =>
-    loadOverviewWork({ userId: user.id, view, kinds: "work", dateConfig: getDateConfig(c), day: { now }, spaceIds: ids }),
+    loadOverviewWork({ reader, view, kinds: "work", dateConfig: getDateConfig(c), day: { now }, spaceIds: ids }),
   );
   const [sidebar, initialWork, activityResult] = await Promise.all([
     loadSpacesSidebar({
-      userId: user.id,
+      reader,
       cookieHeader,
       dateConfig: getDateConfig(c),
       spaceIds,
@@ -44,7 +46,7 @@ export default ssr<AuthContext>(async (c) => {
     }),
     work,
     spaceIds
-      .then((ids) => spacesService.activity.list({ subject, limit: MY_WORK_ACTIVITY_PAGE, spaceIds: ids }))
+      .then((ids) => spacesService.activity.list({ subject, limit: MY_WORK_ACTIVITY_PAGE, spaceIds: ids, locale: reader.locale }))
       .then((page) => ({ page, error: null }))
       .catch((error: unknown) => {
         log.warn("Failed to load Spaces activity", { error });

@@ -106,6 +106,7 @@ export default ssr<AuthContext>(async (c) => {
           historyIncomplete={data.selectedNote?.historyIncomplete ?? false}
           cursor={data.ctx.workspaceCursor}
           openComments={data.bookOpenComments}
+          calloutLooks={data.ctx.calloutLooks}
           head={data.head}
           now={data.now}
           dateConfig={data.dateConfig}

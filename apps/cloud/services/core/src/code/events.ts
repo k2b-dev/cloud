@@ -8,6 +8,7 @@ import { CodeDataError, codePerson } from "./access";
 import { codeEventEntry, codeEventPrincipal } from "./event-access";
 import { CODE_EVENT_CONSUMER } from "./event-subscriptions";
 import { type CodeResourceContext, codeKnownEditor, requireCodeView } from "./permissions";
+import { managedForCode } from "./service-account";
 import { codeSettings } from "./settings";
 import { findCode, insertCodeRun, listCodeRuns, readCode } from "./store";
 import { requireCodeVersionApproval } from "./versions";
@@ -31,7 +32,7 @@ export async function admitCodeEvent(
     const [account] =
       principal.type === "user"
         ? await db`SELECT id FROM auth.users WHERE id=${principal.userId}::uuid FOR SHARE`
-        : await db`SELECT id FROM auth.service_accounts WHERE id=${principal.serviceAccountId}::uuid AND kind='code' AND status='active' FOR SHARE`;
+        : await db`SELECT id FROM auth.service_accounts WHERE id=${principal.serviceAccountId}::uuid AND ${managedForCode(code.id)} AND status='active' FOR SHARE`;
     const [currentMandate] = await db<{ workload_id: string }[]>`SELECT workload_id FROM auth.mandates
       WHERE id=${binding.mandateId}::uuid AND revision=${binding.mandateRevision} AND owner_app_id='runner'
         AND workload_type='code.version' AND state='active' AND confirmed_at IS NOT NULL

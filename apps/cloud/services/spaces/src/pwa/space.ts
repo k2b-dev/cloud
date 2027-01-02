@@ -6,6 +6,7 @@ import { SIDEBAR_SPACES } from "@/frontend/[id]/_components/sidebar/spaces-navig
 import { openSpace } from "@/permissions";
 import { spacesService } from "@/service/index";
 import { loadSpacesSidebar } from "@/service/overview";
+import type { SpaceReader } from "@/service/people";
 import { resolvePublicId, resolveSpacePublicIds, spacesPublicResources } from "@/service/public-resources";
 import type { ReachableSpaceIds } from "@/service/reach";
 import { isTaskOverdue } from "@/task-overdue";
@@ -68,7 +69,7 @@ export const parsePwaGroupPage = (url: URL) => ({
   page: positive.parse(url.searchParams.get("page")),
 });
 
-type Reader = { permissions: PermissionContext; userId: string; dateConfig: DateContext };
+type Reader = { permissions: PermissionContext; viewer: SpaceReader; dateConfig: DateContext };
 type Resolved = { spaceId: string; canWrite: boolean };
 
 /** The Space a public ID names when the reader may read it, with the same permission check as the API; null otherwise. */
@@ -150,8 +151,7 @@ const readGroup = async (params: {
       page: params.pages > 0 ? params.page : 1,
       pageSize: params.pages > 0 ? pageSize : 1,
     }),
-    currentUserId: params.reader.userId,
-    viewer: { kind: "user", id: params.reader.userId },
+    viewer: params.reader.viewer,
     dateConfig: params.reader.dateConfig,
   });
   return {
@@ -279,7 +279,7 @@ export async function loadPwaSpaceEntries(params: {
 }): Promise<PwaSpaceChoices> {
   const subject = { type: "user" as const, userId: params.userId };
   const sidebar = await loadSpacesSidebar({
-    userId: params.userId,
+    reader: { kind: "user", id: params.userId },
     cookieHeader: params.cookieHeader,
     myWorkCount: params.myWorkCount,
     openSpaceId: params.openSpaceId,

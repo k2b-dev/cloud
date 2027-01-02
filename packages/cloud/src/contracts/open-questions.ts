@@ -24,7 +24,10 @@ export type AiOpenQuestion = {
   short: string;
   /** The app the question is about, as the card shows it. */
   app: { name: string; icon: string; accent?: string };
-  /** Why the person's own Code waits (`code_attention` only); "Waiting for you" names the way out by it. */
+  /**
+   * Why the person's own Code waits (`code_attention` only); "Waiting for you" names the way out by it. Absent when
+   * switching on stopped because of the person who started it: `short` says that and what helps.
+   */
   reason?: AiOpenQuestionCodeReason;
   /** The archived chat personal Code still writes to (`chat_missing` only); its owner can restore it in place. */
   archivedChat?: { id: string; title: string };

@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as cloud from "@k2b/cloud";
 import { sql } from "@k2b/cloud";
 import * as catalogProvider from "@k2b/cloud/capabilities/server";
@@ -14,6 +17,7 @@ import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import { ConflictError, createSync, type Queue, type Sync, type Worker } from "@k2b/sync";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from "jose";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { Runner } from "../../../runner/src/runner";
@@ -32,6 +36,7 @@ import { migrate as migrateSettings } from "../migrate/core/settings";
 import { FixtureEngine } from "./acceptance.test-fixture";
 import type { CodeContext } from "./access";
 import { codeRunBudget } from "./ai-budget";
+import { addAuthor, joinObject, LEAVINGS, leave, levelAtObject, share, switchedOnBy } from "./author-leaves.test-fixture";
 import { codeAuthoringServices } from "./authoring";
 import { verifyCodeSubmission } from "./authoring-check";
 import { listCodeAutomations } from "./automations";
@@ -77,9 +82,22 @@ import {
   fetchCodeRuns,
 } from "./scheduling-runtime";
 import { CODE_SETTINGS, codeSettings } from "./settings";
-import { appendCodeCall, codeBundleHash, codeSourceHash, finishCodeCall, insertCodeRun, listCodeRuns, readCodeRun } from "./store";
+import {
+  appendCodeCall,
+  codeBundleHash,
+  codeSourceHash,
+  findCode,
+  finishCodeCall,
+  insertCodeRun,
+  listCodeRuns,
+  readCodeRun,
+} from "./store";
 import { simulateCode, testCode } from "./testing";
 import { setCodePaused } from "./versions";
+
+const ssrRoot = mkdtempSync(join(tmpdir(), "code-file-hosting-"));
+registerSsrTestPlugin({ dev: true, rootDir: ssrRoot });
+process.once("exit", () => rmSync(ssrRoot, { recursive: true, force: true }));
 
 const owner = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
@@ -716,7 +734,8 @@ suiteFor(
       reads: [],
       route: { public: false },
     };
-    const url = await offerCodeDownload(ticket, 100);
+    // Long enough for the four redemptions below on any machine; the offer after them sets the short deadline.
+    const url = await offerCodeDownload(ticket, 60_000);
     const token = url.split("/").at(-1)!;
     expect(await takeCodeDownload(token, code.codeId, codeDownloadBinding("other-session", owner))).toBeNull();
     expect(await takeCodeDownload(token, code.codeId, codeDownloadBinding("owner-session", other))).toBeNull();
@@ -724,15 +743,14 @@ suiteFor(
     expect(await takeCodeDownload(token, code.codeId, ticket.binding)).not.toBeNull();
     expect(await takeCodeDownload(token, code.codeId, ticket.binding)).toBeNull();
     const expired = (await offerCodeDownload(ticket, 100)).split("/").at(-1)!;
-    // Wait beyond the explicit ticket TTL for the owner to cancel a never-pulled file.
-    await Bun.sleep(200);
+    // The owner cancels a file nobody pulled once the ticket time is over, and lets the producer go only after the commit.
+    expect(await part.ended).toEqual({ error: "code_download_expired", state: "cancelled" });
     expect(await takeCodeDownload(expired, code.codeId, ticket.binding)).toBeNull();
     const [run] = await sql<
       { state: string; input: unknown; console_output: unknown }[]
     >`SELECT state,input,console_output FROM code.runs WHERE id=${lease.runId}::uuid`;
     expect(run).toMatchObject({ state: "cancelled", input: null });
     expect(run?.console_output).not.toBeNull();
-    expect(await part.ended).toEqual({ error: "code_download_expired", state: "cancelled" });
   });
 
   test("SQL budget of runner job setup and heartbeat", async () => {
@@ -891,14 +909,8 @@ suiteFor(
     }, 15_000);
   for (const mode of ["complete", "limit", "cancel", "unclaimed"] as const)
     test(`file stream: ${mode}, through SDK, Runner and hosting`, async () => {
-      const { mkdtempSync, rmSync } = await import("node:fs");
-      const { tmpdir } = await import("node:os");
-      const { join } = await import("node:path");
       const { Hono } = await import("hono");
       const server = await import("@k2b/cloud/server");
-      const { registerSsrTestPlugin } = await import("../../../../../../packages/ui/test/ssr-test-plugin");
-      const root = mkdtempSync(join(tmpdir(), "code-file-hosting-"));
-      registerSsrTestPlugin({ dev: true, rootDir: root });
       const { createCodeHostingRoutes } = await import("./hosting");
       const sdk = generateCodeSdk([], { mode: "personal" });
       const bundle =
@@ -1039,7 +1051,6 @@ export const count = () => produced;
         await publisher.stop();
         rate.mockRestore();
         registry.mockRestore();
-        rmSync(root, { recursive: true, force: true });
         setSystemTime(slot);
       }
     }, 30000);
@@ -1437,6 +1448,90 @@ export const count = () => produced;
       expect(await state(runId!)).toMatchObject({ state: "skipped", outcome: "owner_not_found" });
       const [paused] = await sql`SELECT state,pause_reason FROM code.codes WHERE id=${code.codeId}`;
       expect(paused).toMatchObject({ state: "paused", pause_reason: "owner_not_found" });
+    } finally {
+      title.mockRestore();
+      registry.mockRestore();
+    }
+  });
+
+  const exampleApp = () =>
+    spyOn(cloud, "getApp").mockResolvedValue({
+      id: "example",
+      name: "Example",
+      icon: "ti ti-code",
+      description: "Fixture",
+      routes: ["/example"],
+      baseUrl: "http://example.test",
+      access: { kind: "grants" },
+    });
+  const accountOf = async (codeId: string) => {
+    const [account] = await sql`SELECT sa.id,sa.name,sa.handle,sa.status,m.id AS mandate,m.revision,m.state,m.policy
+      FROM code.codes c JOIN auth.service_accounts sa ON sa.id=c.service_account_id
+      JOIN auth.mandates m ON m.workload_id=c.active_version_id::text WHERE c.id=${codeId}`;
+    return account;
+  };
+
+  test.each(LEAVINGS)("Code of an object runs on, idle or running, when its author %s", async (how) => {
+    const author = await addAuthor();
+    const code = await fixture(author, true);
+    await switchedOnBy(code, author);
+    const registry = exampleApp();
+    const object = { type: "example.resource", id: code.codeId };
+    const before = await accountOf(code.codeId);
+    const account = { type: "service_account" as const, serviceAccountId: before.id };
+    await joinObject(object, { type: "user", userId: author });
+    await joinObject(object, account);
+    // The application names the object only to those who may still open it.
+    const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockImplementation(async (ref, serviceAccountId) =>
+      (await levelAtObject(ref, { type: "service_account", serviceAccountId })) === "none" ? null : "Example object",
+    );
+    try {
+      const [running] = await enqueueMany(code, 1);
+      const held = await claims(await take());
+      await leave(how, author);
+      // The run that was going on keeps its lease and ends as usual.
+      await heartbeatCodeRun(held);
+      await completeCodeRun(held, "succeeded");
+      expect(await state(running!)).toMatchObject({ state: "succeeded" });
+      // The next one starts with the same account and the same mandate.
+      const next = await insertCodeRun({ ...code, trigger: "schedule", input: null });
+      const later = await claims(await take());
+      expect(later.runId).toBe(next);
+      await completeCodeRun(later, "succeeded");
+      expect(await state(next)).toMatchObject({ state: "succeeded" });
+      expect(await accountOf(code.codeId)).toEqual(before);
+      expect(await levelAtObject(object, account)).toBe("write");
+      expect(await findCode(code.codeId)).toMatchObject({ state: "active", activeVersionId: code.versionId });
+    } finally {
+      title.mockRestore();
+      registry.mockRestore();
+    }
+  });
+
+  test("the next run stops Code whose object is in the trash; when the object is back, an editor switches it on again with the same account", async () => {
+    const author = await addAuthor();
+    const code = await fixture(author, true);
+    await leave("is deleted", author);
+    await share(code.codeId, other);
+    const editor: CodeContext = {
+      authority: { ...context(other).authority, actor: { kind: "user", user: { ...person(other), roles: ["user"] } } },
+    };
+    const registry = exampleApp();
+    const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockResolvedValue(null);
+    try {
+      const before = await accountOf(code.codeId);
+      const skipped = await insertCodeRun({ ...code, trigger: "schedule", input: null });
+      expect(await codeRunnerLease((await claimCodeRuns(1, await readCodeRunLimits()))[0]!, sign)).toBeNull();
+      expect(await state(skipped)).toMatchObject({ state: "skipped", outcome: "owner_not_found" });
+      expect(await findCode(code.codeId)).toMatchObject({ state: "paused", pauseReason: "owner_not_found" });
+      // The object is back. Nothing starts until a person switches the Code on.
+      title.mockResolvedValue("Example object");
+      const next = await insertCodeRun({ ...code, trigger: "schedule", input: null });
+      expect(await claimCodeRuns(1, await readCodeRunLimits())).toHaveLength(0);
+      expect(await setCodePaused(code.codeId, false, createCodeResourceContext(editor))).toEqual({ state: "active" });
+      expect(await accountOf(code.codeId)).toEqual(before);
+      await completeCodeRun(await claims(await take()), "succeeded");
+      expect(await state(next)).toMatchObject({ state: "succeeded" });
     } finally {
       title.mockRestore();
       registry.mockRestore();

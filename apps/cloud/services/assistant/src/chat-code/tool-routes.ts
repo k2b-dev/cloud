@@ -39,7 +39,6 @@ export function registerCodeTool<S extends z.ZodType>(
         .parse(await c.req.json());
       const input = schema.parse(envelope.input);
       const actor = c.get("actor");
-      if (actor.kind !== "user") return c.json({ ok: false, error: { code: "ACCESS_DENIED", message: "A user is required." } }, 403);
       const conversation = await requireToolChat(envelope.conversationId, { actor, accessSubject: c.get("accessSubject") }, name).catch(
         (error: unknown) => {
           if (error instanceof ArtifactError && error.code === "ACCESS_DENIED") return null;

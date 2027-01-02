@@ -18,6 +18,7 @@ import { accounts } from "../services/accounts";
 import { signInvocationToken } from "../services/identity/invocation-token";
 import { prepareIdentitySigner } from "../services/identity/key-ring";
 import { getIdentityRuntimeConfig } from "../services/identity/runtime-config";
+import { makeModelsOnlyKey } from "../services/models-only-key.test-fixture";
 import { serviceAccountCredentials } from "../services/service-account-credentials";
 import { serviceAccounts } from "../services/service-accounts";
 import { session } from "../services/session";
@@ -604,10 +605,10 @@ suiteFor(
     const scopesOf = async (id: string) => (await serviceAccountCredentials.getOverview({ id }))?.scopes;
     /** The account of such a key, which the changeover disabled and an administrator enabled again. */
     const enabledAgain = async (name: string) => {
-      const models = await serviceAccountCredentials.createUserApiToken({ ...anna, name, access: "models" });
+      const models = await serviceAccountCredentials.createUserApiToken({ ...anna, name });
       if (!models.ok) throw new Error(models.error.message);
-      const { id, serviceAccountId, scopes } = models.data.credential;
-      expect(scopes).toEqual([AI_INFERENCE_SCOPE]);
+      const { id, serviceAccountId } = (await makeModelsOnlyKey(models.data)).credential;
+      expect(await scopesOf(id)).toEqual([AI_INFERENCE_SCOPE]);
       await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${serviceAccountId}::uuid`;
       await sql`INSERT INTO auth.changeover_disabled_accounts (service_account_id) VALUES (${serviceAccountId}::uuid)`;
       expect((await list(anna.token)).some((account) => account.id === serviceAccountId)).toBe(false);

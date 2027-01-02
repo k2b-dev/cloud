@@ -199,7 +199,10 @@ const resolveResourceAccess = async (
     if (getProcessApplicationId() === "core") {
       nextPhase("registry");
       const target = await resourceAccessApp(appId, appAccessRequest(authority));
-      if (!target || target.access?.kind !== "resources" || !isDeepStrictEqual(target.access, rule)) return false;
+      // The app left the registry or came back with another rule, so nobody can be asked. Like the 404 of Core below,
+      // that is no answer.
+      if (!target || target.access?.kind !== "resources" || !isDeepStrictEqual(target.access, rule))
+        throw new Error("Resource app-access target unavailable");
       signal.throwIfAborted();
       nextPhase("signing");
       const token = await signAppAccessProbe({

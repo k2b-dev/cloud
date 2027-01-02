@@ -9,6 +9,7 @@ import type { AiStoredMessage } from "../types";
 import type { AiWakeup } from "../wakeup-contracts";
 import type { AiChatActions } from "./message-actions";
 import {
+  type AiRetryMessageInput,
   copyTextFromMessage,
   resourcesFromMessage,
   textAttachmentSummariesFromMessage,
@@ -167,18 +168,14 @@ export const createAiUserMessageActions = (entry: AiStoredMessage, actions: AiCh
       label: t.actionEditPrompt,
       icon: "ti ti-pencil",
       // The dialog loads with the first press; a chat's first frame never needs it.
-      onSelect: () =>
-        actions.messageDialogs
-          ? actions.messageDialogs.editAndRetry({
-              locale,
-              entry,
-              send: async (input) => {
-                await actions.onRetryMessage!(entry, input);
-              },
-            })
-          : void importOnDemand(() => import("./user-message-retry")).then((dialog) =>
-              dialog?.openModifyRetryDialog(entry, actions.onRetryMessage!, locale),
-            ),
+      onSelect: () => {
+        const newestMessageId = actions.newestMessageId?.();
+        const send = async (input: AiRetryMessageInput) => {
+          await actions.onRetryMessage!(entry, { ...input, newestMessageId });
+        };
+        if (actions.messageDialogs) actions.messageDialogs.editAndRetry({ locale, entry, send });
+        else void importOnDemand(() => import("./user-message-retry")).then((dialog) => dialog?.openModifyRetryDialog(entry, send, locale));
+      },
     });
   }
   return result;

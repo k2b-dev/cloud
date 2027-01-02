@@ -1,4 +1,5 @@
 import { sql } from "../runtime/clients";
+import { resolveHistoryActors } from "../server/services/history-actors";
 
 import { ownAccountOfPersonSql } from "../services/accounts/group-sql";
 import { type AiUsageQuery, AiUsageQuerySchema } from "../shared/ai-usage";
@@ -14,6 +15,13 @@ export type AiUsageRun = {
   createdAt: string;
   userId: string | null;
   userLabel: string | null;
+  /**
+   * The service account that asked for it, also for a call that counts for the person who owns the account. Only a call
+   * through the OpenAI-compatible API still has it after the account was deleted.
+   */
+  serviceAccountId: string | null;
+  /** Its name. `null` without the ID, and once its person is deleted, because that ends the names of all their accounts. */
+  serviceAccountName: string | null;
   modelId: string | null;
   providerModel: string | null;
   appId: string | null;
@@ -119,7 +127,7 @@ const period = (input: Partial<AiUsageQuery>) => {
  */
 const events = (since: Date, until: Date) => sql`
   SELECT c.id::text,c.kind,c.task,CASE WHEN c.status='ok' THEN 'completed' WHEN c.status='running' AND c.lease_expires_at<=now() THEN 'failed' ELSE c.status END AS status,
-    c.started_at AS created_at,COALESCE(c.user_id,c.service_account_id) AS user_id,c.conversation_id,c.turn_id,c.workflow_run_id,c.trace_id,
+    c.started_at AS created_at,COALESCE(c.user_id,c.service_account_id) AS user_id,COALESCE(c.asking_account_id,c.service_account_id) AS account_id,c.conversation_id,c.turn_id,c.workflow_run_id,c.trace_id,
     c.model_profile_id,c.provider_model,c.app_id,(c.input+c.output)::float8 AS tokens,c.cost AS cost,
     c.reported_cost,c.reported_currency,c.cache_read,c.cache_write,c.audio_ms,extract(epoch FROM (c.finished_at-c.started_at))*1000 AS duration_ms,c.error_code,c.error,1 AS attempts,
     c.request_started_at,(extract(epoch FROM (c.finished_at-c.request_started_at))*1000)::float8 AS generation_ms,
@@ -195,7 +203,7 @@ const pageOf = async <T>(projection: ReturnType<typeof events>, q: AiUsageQuery)
   return { items, total, page, perPage: q.perPage };
 };
 const runColumns = () => sql`e.id, e.kind, e.task, e.status, e.created_at::text AS "createdAt", e.user_id::text AS "userId",
-  COALESCE(NULLIF(u.display_name,''),u.uid,sa.name) AS "userLabel",e.model_profile_id AS "modelId",e.provider_model AS "providerModel",
+  COALESCE(NULLIF(u.display_name,''),u.uid,sa.name) AS "userLabel",e.account_id::text AS "serviceAccountId",e.model_profile_id AS "modelId",e.provider_model AS "providerModel",
   e.app_id AS "appId",e.conversation_id::text AS "conversationId",e.turn_id::text AS "turnId",e.workflow_run_id::text AS "workflowRunId",
   e.workflow_id::text AS "workflowId",e.workflow_name AS "workflowName",e.estimated,e.trace_id AS "traceId",e.tokens,e.cost::float8 AS cost,e.duration_ms AS "durationMs",e.audio_ms AS "audioMs",e.error_code AS "errorCode",e.error,e.attempts,
   e.cache_read::float8 AS "cacheRead",e.cache_write::float8 AS "cacheWrite",
@@ -203,6 +211,14 @@ const runColumns = () => sql`e.id, e.kind, e.task, e.status, e.created_at::text 
     THEN jsonb_build_object('amount',e.reported_cost,'currency',e.reported_currency) END AS "reportedCost",
   e.request_started_at::text AS "requestStartedAt",e.generation_ms AS "generationMs",e.headers_ms AS "headersMs",e.first_byte_ms AS "firstByteMs",
   e.first_block_ms AS "firstBlockMs",e.cancelled`;
+
+type StoredRun = Omit<AiUsageRun, "serviceAccountName">;
+const withAccountNames = async (runs: StoredRun[]): Promise<AiUsageRun[]> => {
+  const actors = await resolveHistoryActors(
+    runs.map(({ serviceAccountId: id }) => ({ account: id ? { kind: "service_account" as const, id } : null })),
+  );
+  return runs.map((run, index) => ({ ...run, serviceAccountName: actors[index]?.account?.name ?? null }));
+};
 
 /**
  * The parts of one report for one period and set of filters, each read only when asked for: `aiUsage.report` reads
@@ -265,7 +281,10 @@ const reportParts = (range = "30d", options: AiUsageReportOptions = {}) => {
     summary,
     groups,
     feedback: () => pageOf<AiUsageFeedback>(feedbackRows, q),
-    runs: () => pageOf<AiUsageRun>(runRows, q),
+    runs: async (): Promise<AiUsagePage<AiUsageRun>> => {
+      const page = await pageOf<StoredRun>(runRows, q);
+      return { ...page, items: await withAccountNames(page.items) };
+    },
     /** One point per hour (24 hours) or day of the period, empty steps as zero. */
     timeline: async (): Promise<AiUsagePoint[]> => {
       const timeline = await sql<
@@ -354,9 +373,9 @@ export const aiUsage = {
   parts: reportParts,
   /** Resolve one metadata record only; this never opens another user's chat content. */
   detail: async (kind: AiUsageRun["kind"], id: string): Promise<AiUsageRun | null> => {
-    const [row] = await sql<AiUsageRun[]>`SELECT ${runColumns()} FROM (${events(new Date(0), new Date())}) e
+    const rows = await sql<StoredRun[]>`SELECT ${runColumns()} FROM (${events(new Date(0), new Date())}) e
       LEFT JOIN auth.users u ON u.id=e.user_id LEFT JOIN auth.service_accounts sa ON sa.id=e.user_id WHERE e.kind=${kind} AND e.id=${id}`;
-    return row ?? null;
+    return (await withAccountNames(rows))[0] ?? null;
   },
   facets: async (field: "userId" | "modelId" | "providerModel" | "appId" | "task", search: string, input: Partial<AiUsageQuery>) => {
     const { query, since, until } = period(input);

@@ -4,6 +4,7 @@ import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
   type Authorized,
+  accessAtRest,
   actorCredentialScopeCeiling,
   authorizedId,
   buildAccessPrincipalCondition,
@@ -15,11 +16,13 @@ import {
   getEffectivePermissions,
   hasPermission,
   ok,
+  organizationAccountSql,
   type PermissionContext,
   type PermissionLevel,
   type RequestActor,
   type RequestAuthority,
   type Result,
+  updateAccess,
 } from "@k2b/cloud/server";
 import { toPgTextArray } from "@k2b/cloud/services";
 import type { SQLQuery } from "bun";
@@ -83,13 +86,6 @@ export const capPermission = (granted: PermissionLevel, actor: RequestActor): Pe
   const cap = actorCredentialScopeCeiling(actor, null);
   return hasPermission(granted, cap) ? cap : granted;
 };
-export const boundConversation = (actor: RequestActor, locale?: string): Result<string | null> => {
-  if (actor.kind !== "service_account" || actor.delegatedUser !== null || actor.serviceAccount.kind !== "resource_bound") return ok(null);
-  const account = actor.serviceAccount;
-  return account.appId === "chat" && account.resourceType === "conversation" && account.resourceId
-    ? ok(account.resourceId)
-    : fail(err.forbidden(messages({ locale }).forbidden));
-};
 export const personalChannelKey = (subject: AccessSubject) =>
   subject.type === "user" ? `p:${subject.userId}` : `p:service_account:${subject.serviceAccountId}`;
 // A cache miss must never borrow a second pool connection while this caller owns a transaction.
@@ -111,16 +107,9 @@ export const principalCondition = (subject: AccessSubject, db: typeof sql = sql)
     },
   });
 
-/** Shared binding and scope rules for HTTP reads and live delivery. */
-export const conversationPermission = (conversationId: string, granted: PermissionLevel, actor: RequestActor): PermissionLevel => {
-  const bound = boundConversation(actor);
-  return !bound.ok || (bound.data !== null && bound.data !== conversationId) ? "none" : capPermission(granted, actor);
-};
-
 /** The member-only sidebar filter, shared by list reads and the live collection. */
-export const readableMemberCondition = (subject: AccessSubject, bound: string | null, db: typeof sql = sql) => db`
+export const readableMemberCondition = (subject: AccessSubject, db: typeof sql = sql) => db`
   c.kind = 'chat' AND ca.role = 'member' AND ${principalCondition(subject, db)} AND a.permission IN ('read', 'write', 'admin')
-  AND ${bound ? db`c.short_id = ${bound}` : db`true`}
 `;
 
 export const discoveryGroupCondition = (subject: AccessSubject, db: typeof sql = sql) =>
@@ -134,7 +123,6 @@ export const readableConversationsQuery = (
   input: ChatContext & { conversationIds: readonly string[] },
   allowAuthenticated: boolean,
 ) => {
-  const bound = boundConversation(input.actor);
   const ceiling = capPermission("admin", input.actor);
   return db<AuthorizedConversation[]>`
     SELECT c.*, LEAST(grants.permission, ${ceiling}::auth.permission_level) AS permission
@@ -147,7 +135,7 @@ export const readableConversationsQuery = (
         AND (ca.role = 'member' OR (${discoveryGroupCondition(input.accessSubject, db)} AND (NOT a.authenticated_only OR ${allowAuthenticated})))
     ), 'none'::auth.permission_level) AS permission) grants
     WHERE c.short_id = ANY(${toPgTextArray([...input.conversationIds])}::text[]) AND c.kind = 'chat'
-      AND ${bound.ok && ceiling !== "none"} AND ${bound.ok && bound.data !== null ? db`c.short_id = ${bound.data}` : db`true`}
+      AND ${ceiling !== "none"}
       AND grants.permission <> 'none'
   `;
 };
@@ -163,11 +151,8 @@ const transactionFacts = Symbol("transactionFacts");
 type ConversationEntry = ChatContext & { [transactionFacts]?: { id: string; grants: ConversationFacts } };
 const facts = defineFactLoader<string, ConversationFacts, ConversationEntry>({
   name: "chat.conversation.facts",
-  async load(scope, ids, db, entry) {
-    const bound = boundConversation(scope.actor);
-    const open = ids.filter((id) => bound.ok && (!bound.data || bound.data === id));
+  async load(scope, open, db, entry) {
     const result = new Map<string, ConversationFacts>();
-    if (!open.length) return result;
     const current = entry[transactionFacts];
     if (current) {
       if (open.includes(current.id)) result.set(current.id, current.grants);
@@ -373,15 +358,73 @@ export const coMemberIds = (subject: AccessSubject, db: typeof sql = sql) => db`
   JOIN chat.conversation_access ca ON ca.conversation_id = c.id JOIN auth.access a ON a.id = ca.access_id
   JOIN chat.conversation_access person_ca ON person_ca.conversation_id = c.id AND person_ca.role = 'member'
   JOIN auth.access person_a ON person_a.id = person_ca.access_id
-  WHERE ${readableMemberCondition(subject, null, db)}
+  WHERE ${readableMemberCondition(subject, db)}
     AND person_a.user_id IS NOT NULL AND person_a.permission IN ('read', 'write', 'admin')
 `;
+
+/** The conversation as its own service accounts name it. Only here such an account may get "Manage". */
+export const conversationObject = (row: Pick<ConversationRow, "short_id">) => ({ type: "chat.conversation", id: row.short_id });
+/** Every entry through which someone is a member. Nothing passes entries down to a conversation, and discovery manages nothing. */
+export const conversationMemberAccess = (row: Pick<ConversationRow, "id">, db: typeof sql) => ({
+  own: db`SELECT access_id FROM chat.conversation_access WHERE conversation_id = ${row.id}::uuid AND role = 'member'`,
+  inherited: null,
+});
+/**
+ * The service accounts that are members: the one condition for the number of members, their limit and the list. A paused
+ * account of a person stays one, because it keeps its place and comes back without being added again. The status of an
+ * account does not matter either, as for a person who can no longer sign in.
+ */
+export const memberServices = (conversationId: string | SQLQuery, db: typeof sql = sql) => db`
+  SELECT DISTINCT sa.id FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
+  JOIN auth.service_accounts sa ON sa.id = a.service_account_id
+  WHERE ca.conversation_id = ${conversationId}::uuid AND ca.role = 'member' AND a.permission IN ('read', 'write', 'admin')
+`;
+/**
+ * Who can hold a chat as its manager, for a query with the person `u` and the service account `sa` of an entry: a person or
+ * an account of the organization. An account of a person, an object, an app or a Code ends with its owner, so it never does.
+ */
+export const canHoldConversation = (db: typeof sql = sql) => db`(u.id IS NOT NULL OR (sa.id IS NOT NULL AND ${organizationAccountSql()}))`;
+/**
+ * The same without a person whose account has expired and without an account that is switched off: the number of managers,
+ * the refusal to lose the last one, and the choice of the next one. A person who is locked still counts. Maintenance asks
+ * only `canHoldConversation()`, so it replaces none of them.
+ */
+export const holdsConversation = (db: typeof sql = sql) => db`(${canHoldConversation(db)}
+  AND CASE WHEN u.id IS NOT NULL THEN u.account_expires IS NULL OR u.account_expires > now() ELSE sa.status = 'active' END)`;
+
+/**
+ * Changes the level of a member. Returns the accounts of people, as live updates name them, that pause or come back with it
+ * because their entry rests on this one. An account of an app gets at most Edit, like the account of another object.
+ */
+export const changeLevel = async (
+  db: typeof sql,
+  row: Pick<ConversationRow, "short_id">,
+  accessId: string,
+  permission: PermissionLevel,
+): Promise<Result<string[]>> => {
+  if (permission === "admin") {
+    const [ofApp] = await db`SELECT 1 FROM auth.access a JOIN auth.service_accounts sa ON sa.id = a.service_account_id
+      WHERE a.id = ${accessId}::uuid AND sa.owned_by_type = 'cloud.app' AND sa.managed_by_app IS NULL`;
+    if (ofApp)
+      return fail({
+        code: "ACCOUNT_MANAGES_ONLY_ITS_OBJECT",
+        status: 403,
+        message: "This account belongs to an object, so it can manage only this object. Everywhere else it can edit at most.",
+      });
+  }
+  const resting = () => db<{ id: string; at_rest: boolean }[]>`SELECT a.service_account_id AS id, ${accessAtRest()} AS at_rest
+    FROM auth.access a WHERE a.basis_id = ${accessId}::uuid`;
+  const before = new Map((await resting()).map((account) => [account.id, account.at_rest]));
+  const updated = await updateAccess({ id: accessId, permission, object: conversationObject(row) }, db);
+  if (!updated.ok) return updated;
+  const after = before.size ? await resting() : [];
+  return ok(after.filter((account) => before.get(account.id) !== account.at_rest).map((account) => `service_account:${account.id}`));
+};
 
 export const repairMemberCount = async (conversationId: string, db: typeof sql) => {
   const [row] = await db<{ member_count: number }[]>`
     UPDATE chat.conversations SET member_count = (SELECT COUNT(*)::int FROM (${memberUsers(conversationId, db)}) members)
-      + (SELECT COUNT(DISTINCT a.service_account_id)::int FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
-        JOIN auth.service_accounts sa ON sa.id = a.service_account_id WHERE ca.conversation_id = ${conversationId}::uuid AND ca.role = 'member' AND a.permission IN ('read', 'write', 'admin'))
+      + (SELECT COUNT(*)::int FROM (${memberServices(conversationId, db)}) services)
     WHERE id = ${conversationId}::uuid RETURNING member_count
   `;
   if (!row) throw new Error("Chat member count has no conversation");

@@ -5,7 +5,7 @@ section: Operations
 order: 1155
 description: Configure, scale, and stop the stateless workerd runner for Code.
 tags: [code, runner, scaling, shutdown]
-updated: 2026-12-24
+updated: 2026-12-31
 ---
 
 # Scaling runners
@@ -369,9 +369,12 @@ runtime path; application workflows need their own acceptance cases.
 
 The required `runner-attacks` CI job builds the real runner Dockerfile's test
 target. That target adds probes to the production runtime without replacing
-the supervisor, workerd, entrypoint, or native launcher. The job runs when the
-runner, bridge, fencing, identity transport, dependencies, or its workflow
-changes. The PR gate fails if this job fails, times out, or is cancelled.
+the supervisor, workerd, entrypoint, or native launcher. The job runs in the
+merge queue when the runner, bridge, fencing, identity transport, dependencies,
+deployment files, or its workflow change. A pull request that changes the runner
+runs it too. For the exact conditions, see
+[Which tests run when](/en/docs/contributing/testing-ci#which-tests-run-when).
+The gate fails if this job fails, times out, or is cancelled.
 
 Every organization and trust tier has a unique Unix UID/GID and session.
 Workerd inherits an empty environment and one listening Unix descriptor; it
@@ -692,8 +695,10 @@ keys and may drop that Action's translation. Existing effect snapshots
 without the label use the explicit Action/count fallback.
 
 Version-word replies may include optional `mayDo.items[].target` lookup hints.
-Upgrade applications that validate these replies to the current read-model
-contracts before upgrading Core; older strict validators reject the added field.
+Applications validate these replies strictly. The read model and these hints
+first shipped together in `cloud-v0.83.0`, so no application release refuses
+them and no application has to be updated before Core
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)).
 Names for additional grant targets require independent viewer-authorized reader
 composition at the consuming page. The one-child-Query limit and runner settings
 are unchanged.

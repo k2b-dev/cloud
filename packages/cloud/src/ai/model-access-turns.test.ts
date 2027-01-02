@@ -6,6 +6,7 @@ import { aiModelAccess } from "./model-access";
 import { aiModelFixture, aiSettingsFixture } from "./model-fixture";
 import { userResourceContext } from "./projects.test-fixture";
 import { aiConversations } from "./store";
+import * as storedSender from "./stored-sender";
 import type { AiTurnFailureInfo } from "./turn-failure";
 import type { AiChatTurnRunConfig, AiCompactionTurnRunConfig, AiConversation, AiTurnClaim } from "./types";
 
@@ -46,11 +47,15 @@ const chat: AiConversation = {
 
 let access: ReturnType<typeof spyOn<typeof aiModelAccess, "assertAllowed">>;
 let conversation: ReturnType<typeof spyOn<typeof aiConversations, "getConversation">>;
+let sender: ReturnType<typeof spyOn<typeof storedSender, "currentAiSender">>;
 beforeEach(() => {
+  // The sender may go on here; `message-queue-sender.integration.test.ts` covers the ones who may not.
+  sender = spyOn(storedSender, "currentAiSender").mockResolvedValue(owner.actor);
   access = spyOn(aiModelAccess, "assertAllowed").mockRejectedValue(denied());
   conversation = spyOn(aiConversations, "getConversation").mockResolvedValue(chat);
 });
 afterEach(() => {
+  sender.mockRestore();
   access.mockRestore();
   conversation.mockRestore();
 });

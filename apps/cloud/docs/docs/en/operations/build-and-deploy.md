@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 # Build and deploy
@@ -248,15 +248,28 @@ carry Core's registered release. URLs stay the same across restarts, and all
 applications use the same shared stylesheet URLs. Core's `/branding/favicon`
 keeps its unversioned URL.
 
-Core's icon stylesheet references each Tabler WOFF2 file of the icon preset at
-`/public/fonts/tabler-icons-<sha256>.woff2`: one complete font, or, from
-Tabler 3.50, one file per font face, of which a browser loads only the faces
-whose icons a page shows. Each filename hashes the font bytes; production
+Core's icon stylesheet and the stylesheet of the Code page kit reference each
+Tabler WOFF2 file of the icon preset at
+`/public/fonts/tabler-icons-<sha256>.woff2`. The font is divided into about
+fifty files, and a browser loads only those whose icons a page shows. The
+stylesheet itself holds a small font with empty glyphs, so the place of an icon
+stays empty until its file is there. Each
+filename hashes the font bytes; production
 serves them with immutable cache headers. The existing verified Cloud app asset
 catalog includes these fonts and their SHA-256, so a warm service worker can
-serve them after the HTTP cache is cleared. The unversioned
-`/public/tabler-icons.woff2` alias keeps the complete font for older cached
-CSS; new CSS does not reference it, and the verified catalog excludes it.
+serve them after the HTTP cache is cleared. Once a page of the Cloud app has
+loaded, the service worker also fetches the font files that the page did not
+need, so an icon that a person first meets without a network still appears. A
+page that did not come through the worker, such as the very first one, loads
+these files itself, because WebKit does not ask the worker for its fonts.
+
+`/public/fonts/tabler-icons-complete.woff2` holds the complete font under the
+same address in every version. A browser asks for it only when a versioned file
+fails: a Cloud page or a Code page that stays open across an update may ask for
+a file that the new version no longer has. Styles that a browser kept from an
+older version name `/public/tabler-icons.woff2`, which holds the same font.
+Core serves both with `no-cache` and an ETag, and the verified catalog excludes
+them.
 
 In production, these files use `immutable` only when the requested version
 matches the serving process's version. Other requests use `no-cache` with an
@@ -426,7 +439,7 @@ file.
 | Tag | Meaning | Use |
 | --- | --- | --- |
 | `vX.Y.Z` | One released Cloud version; the same tag on every image in the set | Production |
-| `sha-<12 commit>` | A main-branch build after the pull request gate; not a release | Staging and pre-release verification |
+| `sha-<12 commit>` | A build of a commit on `main`; not a release | Staging and pre-release verification |
 
 `main` and `latest` tags do not exist. The former `cloud-<image>-v*` per-app
 tags are gone; all images of one installation carry the same Cloud version.
@@ -435,11 +448,17 @@ The Cloud platform's production Compose requires one `CLOUD_IMAGE_TAG` for its
 runtime image set. A separately released application uses its own immutable
 image tag while remaining on the same private network.
 
-The pull request gate runs Grids certification before any change reaches
-`main`: the full Grids and shared workflow tests with PostgreSQL, NATS
-JetStream, Valkey and real PDF rendering, plus an unfiltered Grids typecheck.
-This gate does not replace the operator's backup restoration and process
-recovery checks.
+The merge queue runs Grids certification when a change touches Grids or a shared
+path, such as `packages/cloud/`: the full Grids and shared workflow
+tests with PostgreSQL, NATS JetStream, Valkey and real PDF rendering. A change only
+to `packages/ui`, which Grids also uses, does not start it there. The nightly run
+repeats the certification on `main`. A pull request runs it only when it changes
+Grids or needs everything, so a green pull request alone does not prove that the
+certification passed. See
+[Which tests run when](/en/docs/contributing/testing-ci#which-tests-run-when).
+A [fix merged from a security advisory](/en/docs/contributing/release-process#release-a-fix-merged-from-a-security-advisory)
+does not go through the merge queue. The certification does not replace the
+operator's backup restoration and process recovery checks.
 
 See [Release process](/en/docs/contributing/release-process) for how versions
 and tags are produced.
@@ -579,14 +598,7 @@ an array of `{ principal, permission }` entries. A principal is
 `{ type: "group", groupId }` or `{ type: "authenticated" }`; permission is
 `read` or `write`. The audience supports up to 100 distinct entries.
 `GET /api/chat/channels/options` returns `allowAuthenticated`.
-`POST /api/chat/channels/preview` accepts the audience array and returns
-`audienceCount` and `includesAuthenticated`. Pass `?conversation=<ID>` to
-preview an existing channel as its manager.
-Without a conversation ID, preview requires a user-backed account, as does
-creation. Guests cannot preview group audiences. Audience counts include each
-eligible account once, even when groups overlap or contain cycles. Counting
-has a five-second budget; on timeout, preview and discovery settings return
-`AUDIENCE_UNAVAILABLE` (HTTP 503) without a partial count. Retry the request.
+Creation requires a user-backed account, and guests cannot name groups.
 
 `GET /api/chat/channels` accepts a search term `q` and an opaque `cursor`.
 It returns up to 50 channels in name order as `{ items, nextCursor }`.
@@ -790,6 +802,13 @@ strings out of proxy logs and error reports. See the
 [panel context contract](/en/docs/platform/panels#page-context).
 
 ## Roll out a release
+
+Update Core first, then the applications. An application uses `@k2b/cloud` and
+`@k2b/ui` of the release that Core runs, or of an earlier one, never of a later
+one. With a later one, tables and dialogs can lose their shape, and buttons
+cannot be pressed. The file `release.json` of each
+[Cloud release](https://github.com/k2b-dev/cloud/releases) names the package
+versions of that release under `npm`.
 
 Before starting the production runner service, install the matching release's
 AppArmor policy on every runner host and place its seccomp file at the path

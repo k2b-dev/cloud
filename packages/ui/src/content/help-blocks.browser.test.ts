@@ -7,6 +7,7 @@ import typescript from "@babel/preset-typescript";
 import solid from "babel-preset-solid";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 
 // The unit harness compiles without hydration keys. This bundle compiles the
 // components for the server with hydration keys, in a build of its own: a
@@ -68,11 +69,7 @@ const {
   steps: string;
 } = await import(serverModule);
 const css = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8");
-const icons = readFileSync(resolve(import.meta.dir, "../../dist/tabler.css"), "utf8").replace(
-  /url\(\.\/([^)?]+)(?:\?[^)]*)?\)/g,
-  (_match: string, file: string) =>
-    `url(data:font/woff2;base64,${readFileSync(resolve(import.meta.dir, "../../dist", file)).toString("base64")})`,
-);
+const icons = inlineIconSheet();
 const browserEntry = resolve(import.meta.dir, "../../dist/browser/index.js");
 const fixturePath = resolve(import.meta.dir, "help-blocks.fixture.ts");
 const fixture = `
