@@ -283,7 +283,9 @@ before retrying a 429, and offer retry for unavailable or timed-out reads
 ### Read individual Code data
 
 Use these capabilities through the standard capability client. They all
-check current permissions in Core's Code service.
+check current permissions in Core's Code service. When a permission depends on
+the owner's application and it does not answer, they fail with status `503` and
+the code `code_owner_unavailable`; try again when the application responds.
 
 | Query | Input | Result |
 | --- | --- | --- |
