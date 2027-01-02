@@ -17,6 +17,7 @@
  *  - The head of a column, its title or its letter: the whole column. Dragging goes on over whole columns.
  *  - The cell of the formula itself and the line above: they only move the caret.
  *  - Another table, or the text beside the table: the formula closes, and the person goes there.
+ *  - A link or a tag in a cell: the cell, as anywhere else in it. Where no address fits, the click opens it, as always.
  *  - In the middle of a word of an input method: the word goes into the note as it stands. Then the same rules hold.
  *  - A tap on a phone is a click. Dragging a finger scrolls.
  *  - Another person changes the formula meanwhile, for example with a new row: an address just added is still the one that
@@ -132,7 +133,7 @@ const point = (view: EditorView, tools: TableTools, wrap: HTMLElement, formula: 
 /** A pointer that hardly moved still clicks, as on a cell. */
 const DRAGS = 5;
 /** A press on a cell while a formula is open. False when the press means something else. */
-export const pressFormula = (view: EditorView, tools: TableTools, wrap: HTMLElement, event: MouseEvent): boolean => {
+const pressFormula = (view: EditorView, tools: TableTools, wrap: HTMLElement, event: MouseEvent): boolean => {
   const target = event.target as Element;
   const letter = target.closest(".k2b-ste-columnMenu");
   if (event.button || (target.closest("button") && !letter)) return false;
@@ -316,6 +317,9 @@ export const attachFormula = (view: EditorView, tools: TableTools, wrap: HTMLEle
   // Whatever chooses, writes or draws the table anew ends in its field.
   new MutationObserver(draw).observe(field, { attributeFilter: ["data-state"], characterData: true, childList: true, subtree: true });
   wrap.addEventListener("scroll", () => areas.length && place());
+
+  // Before the links in the cells, which keep a press for themselves.
+  block.addEventListener("mousedown", (event) => pressFormula(view, tools, wrap, event) && event.stopPropagation(), true);
 
   const forget = () => void pointed.delete(view);
   for (const name of ["beforeinput", "compositionstart"]) block.addEventListener(name, forget, true);

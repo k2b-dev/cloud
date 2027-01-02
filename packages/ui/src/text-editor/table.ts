@@ -1555,7 +1555,6 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
   const block = blockOf(wrap);
   block.addEventListener("mousedown", (event) => {
     const target = event.target as Element;
-    if (deferredParts()?.pressFormula(view, tableTools, wrap, event)) return;
     if (target.closest(".k2b-ste-grip, .k2b-ste-table-add, .k2b-ste-line-menu")) return event.preventDefault();
     const cell = cellIn(target);
     if (cell && event.button === 0 && !view.state.readOnly) pressCell(view, wrap, cell, event);

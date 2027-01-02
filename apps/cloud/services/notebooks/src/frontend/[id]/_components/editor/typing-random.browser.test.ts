@@ -98,7 +98,8 @@ test.each([1, 2])(
       text: () => caretIn("Write here"),
       cell: async () => {
         await closeSuggestions();
-        await cell().click({ position: { x: 14, y: 12 } });
+        // The cell can be the one that is open, and then the field lies above it and takes the click.
+        await cell().click({ position: { x: 14, y: 12 }, force: true });
       },
       heading: () => page.locator(".cm-line").first().click(),
       list: () => caretIn("- [ ] "),
