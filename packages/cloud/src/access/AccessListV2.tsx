@@ -6,7 +6,7 @@ import { accessDialogMessages } from "./access-dialog-messages";
 import { type AccessSummaryProps, createAccessSummary } from "./access-summary";
 import { principalFace } from "./principal-face";
 import { principalLabel } from "./principal-label";
-import { serviceAccountKindDisplay } from "./service-account-kind";
+import { serviceAccountWord } from "./service-account-kind";
 
 /**
  * Who has access to a resource on v2, one row each: the face, the name, what it is ("Gruppe", "Dienstkonto ·
@@ -27,8 +27,7 @@ export function AccessListV2(props: AccessSummaryProps & { label?: string }) {
     const kind =
       entry.serviceAccountKind === "code"
         ? words().serviceAccount
-        : ((entry.serviceAccountKind && serviceAccountKindDisplay(entry.serviceAccountKind, summary.access()).label) ??
-          words().serviceAccount);
+        : (serviceAccountWord(entry, summary.access()) ?? words().serviceAccount);
     return entry.serviceAccountHandle ? `${kind} · ${entry.serviceAccountHandle}` : kind;
   };
   return (

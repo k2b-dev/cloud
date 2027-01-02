@@ -1,4 +1,4 @@
-import type { ServiceAccountKind } from "../contracts/shared";
+import type { AccessEntry, ServiceAccountKind } from "../contracts/shared";
 import type { accessMessages } from "./messages";
 
 /**
@@ -28,3 +28,22 @@ export const serviceAccountKindDisplay = (
       return { icon: "ti-key" };
   }
 };
+
+/** What the server says about a service account that a list shows. It decides nothing about rights. */
+type ShownServiceAccount = Pick<AccessEntry, "serviceAccountKind" | "serviceAccountDescription" | "serviceAccountManagedByApp">;
+
+/**
+ * What a service account is, for the line under its name: in the words of the server, such as "Agent", or else by its
+ * kind. An account of Code has a line of its own in each list, so this only names its kind.
+ */
+export const serviceAccountWord = (account: ShownServiceAccount, t: ReturnType<typeof accessMessages.resolve>["t"]): string | undefined =>
+  (account.serviceAccountKind !== "code" && account.serviceAccountDescription) ||
+  (account.serviceAccountKind && serviceAccountKindDisplay(account.serviceAccountKind, t).label) ||
+  undefined;
+
+/**
+ * The server never gives this account "Manage", so no list offers it: whoever edits Code would act with that right, and an
+ * account that an app looks after disappears without the rules for the last manager.
+ */
+export const serviceAccountNeverManages = (account: ShownServiceAccount): boolean =>
+  account.serviceAccountKind === "code" || account.serviceAccountManagedByApp === true;

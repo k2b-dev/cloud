@@ -1,3 +1,5 @@
+import { accessMessages } from "../../access/messages";
+import { AGENT_RESOURCE_TYPE } from "../../ai/agents/contracts";
 import { sql } from "../../runtime/clients";
 import { toPgUuidArray } from "../../services/postgres";
 import type { ServiceAccountKind } from "../../services/service-accounts";
@@ -20,7 +22,8 @@ export const namedUsers = async (ids: readonly string[]) => {
 /**
  * Resolve display names for access entries.
  * Missing principals and audiences have no displayName; render with principalLabel.
- * Includes serviceAccountKind for existing service-account principals.
+ * Includes serviceAccountKind for existing service-account principals. It is only for showing the account, never for a
+ * decision about rights: the account of an agent is shown as `agent`, and its stored kind is another one.
  */
 export const resolveDisplayNames = async <
   T extends {
@@ -32,6 +35,7 @@ export const resolveDisplayNames = async <
     serviceAccountHandle?: string;
     serviceAccountDescription?: string;
     serviceAccountHref?: string;
+    serviceAccountManagedByApp?: true;
   },
 >(
   entries: T[],
@@ -46,6 +50,7 @@ export const resolveDisplayNames = async <
     | "serviceAccountHandle"
     | "serviceAccountDescription"
     | "serviceAccountHref"
+    | "serviceAccountManagedByApp"
   > & {
     displayName?: string;
     groupLabel?: string;
@@ -54,6 +59,7 @@ export const resolveDisplayNames = async <
     serviceAccountHandle?: string;
     serviceAccountDescription?: string;
     serviceAccountHref?: string;
+    serviceAccountManagedByApp?: true;
   })[]
 > => {
   const userIds = entries.filter((e) => e.principal.type === "user").map((e) => (e.principal as { type: "user"; userId: string }).userId);
@@ -82,15 +88,20 @@ export const resolveDisplayNames = async <
     }
   }
 
-  const serviceAccountsById = new Map<
-    string,
-    { id: string; name: string; kind: ServiceAccountKind | null; title: string | null; handle: string | null; status: string }
-  >();
+  type AccountRow = {
+    id: string;
+    name: string;
+    kind: ServiceAccountKind | null;
+    title: string | null;
+    handle: string | null;
+    status: string;
+    managed_by_app: string | null;
+    managed_for_type: string | null;
+  };
+  const serviceAccountsById = new Map<string, AccountRow>();
   if (serviceAccountIds.length > 0) {
-    const serviceAccounts = await sql<
-      { id: string; name: string; kind: ServiceAccountKind | null; title: string | null; handle: string | null; status: string }[]
-    >`
-      SELECT id, name, kind, title, handle, status
+    const serviceAccounts = await sql<AccountRow[]>`
+      SELECT id, name, kind, title, handle, status, managed_by_app, managed_for_type
       FROM auth.service_accounts
       WHERE id = ANY(${toPgUuidArray(serviceAccountIds)}::uuid[])
     `;
@@ -100,6 +111,7 @@ export const resolveDisplayNames = async <
   }
 
   const presentCode = codeAccountPresenter(context);
+  const { t } = accessMessages.resolve(context.locale ? [context.locale] : []);
   return Promise.all(
     entries.map(async (entry) => {
       const {
@@ -110,12 +122,15 @@ export const resolveDisplayNames = async <
         serviceAccountHandle: _handle,
         serviceAccountHref: _href,
         serviceAccountDescription: _description,
+        serviceAccountManagedByApp: _managedByApp,
         ...rest
       } = entry;
       let displayName: string | undefined;
       let groupLabel: string | undefined;
       let avatarHash: string | null | undefined;
       let serviceAccountKind: ServiceAccountKind | undefined;
+      let ofAgent = false;
+      let managedByApp = false;
       switch (entry.principal.type) {
         case "user": {
           const user = userNames.get(entry.principal.userId);
@@ -138,8 +153,10 @@ export const resolveDisplayNames = async <
             };
           }
           displayName = serviceAccount?.name;
+          ofAgent = serviceAccount?.managed_for_type === AGENT_RESOURCE_TYPE;
+          managedByApp = typeof serviceAccount?.managed_by_app === "string";
           // An account of a person with rights of its own has no kind to show.
-          serviceAccountKind = serviceAccount?.kind ?? undefined;
+          serviceAccountKind = ofAgent ? "agent" : (serviceAccount?.kind ?? undefined);
           break;
         }
         case "authenticated":
@@ -147,7 +164,15 @@ export const resolveDisplayNames = async <
         case "public":
           break;
       }
-      return { ...rest, displayName, ...(groupLabel !== undefined ? { groupLabel } : {}), avatarHash, serviceAccountKind };
+      return {
+        ...rest,
+        displayName,
+        ...(groupLabel !== undefined ? { groupLabel } : {}),
+        avatarHash,
+        serviceAccountKind,
+        ...(ofAgent ? { serviceAccountDescription: t.agent } : {}),
+        ...(managedByApp ? { serviceAccountManagedByApp: true as const } : {}),
+      };
     }),
   );
 };

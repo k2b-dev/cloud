@@ -26,7 +26,7 @@ import { accessMessages } from "./messages";
 import { levelKey, type ResolvedLevel, resolveAllowedLevels } from "./permission-levels";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
-import { serviceAccountKindDisplay } from "./service-account-kind";
+import { serviceAccountNeverManages, serviceAccountWord } from "./service-account-kind";
 import { serviceAccountLine } from "./service-account-line";
 import { findTargetServiceAccount } from "./service-account-lookup";
 
@@ -91,17 +91,14 @@ export function createAccessDialogState(
   const canEdit = () => props.canEdit !== false;
   const levels = (principal: Principal): ResolvedLevel[] =>
     resolveAllowedLevels(typeof props.allowedLevels === "function" ? props.allowedLevels(principal) : props.allowedLevels, access());
-  // Code's own service account never manages: whoever edits the code would act with that right.
-  const levelsFor = (principal: Principal, kind: ServiceAccountKind | undefined): ResolvedLevel[] =>
-    isCodeAccount(kind) ? levels(principal).filter((level) => level.level !== "admin") : levels(principal);
+  const levelsFor = (principal: Principal, display?: DraftDisplay): ResolvedLevel[] =>
+    display && serviceAccountNeverManages(display) ? levels(principal).filter((level) => level.level !== "admin") : levels(principal);
   const seed = (entries: readonly AccessEntry[]) =>
     seedAccessDraft(
       entries,
       canEdit()
         ? (props.pendingEntries ?? []).filter((entry) =>
-            levelsFor(entry.principal, entry.display.serviceAccountKind).some(
-              (option) => option.level === entry.permission && option.scope === entry.scope,
-            ),
+            levelsFor(entry.principal, entry.display).some((option) => option.level === entry.permission && option.scope === entry.scope),
           )
         : [],
     );
@@ -186,7 +183,7 @@ export function createAccessDialogState(
     });
   const changes = createMemo(() => draftChanges(draft()));
   const lastManagers = createMemo(() => lastManagerKeys(draft(), props.effectiveEntries));
-  const rowLevels = (row: DraftRow) => levelsFor(row.principal, row.display.serviceAccountKind);
+  const rowLevels = (row: DraftRow) => levelsFor(row.principal, row.display);
   const manageLabel = (principal: Principal) => levels(principal).find((level) => level.level === "admin")?.label ?? access().manage;
   const levelLabel = (principal: Principal, level: DraftLevel | null) =>
     !level
@@ -198,9 +195,11 @@ export function createAccessDialogState(
    * The level a new row starts with: the first the resource offers, with its scope. A service account of an object
    * starts with Edit where the resource offers it, as in the approved mockup: its code usually writes.
    */
-  const firstLevel = (principal: Principal, kind?: ServiceAccountKind): DraftLevel => {
-    const options = levelsFor(principal, kind);
-    const option = (isCodeAccount(kind) && options.find((candidate) => candidate.level === "write" && !candidate.scope)) || options[0];
+  const firstLevel = (principal: Principal, display?: DraftDisplay): DraftLevel => {
+    const options = levelsFor(principal, display);
+    const option =
+      (isCodeAccount(display?.serviceAccountKind) && options.find((candidate) => candidate.level === "write" && !candidate.scope)) ||
+      options[0];
     return option ? { permission: option.level, ...(option.scope ? { scope: option.scope } : {}) } : { permission: "read" };
   };
   const nameOf = (row: DraftRow) =>
@@ -389,6 +388,7 @@ export function createAccessDialogState(
               serviceAccountKind: saved.serviceAccountKind ?? display.serviceAccountKind,
               serviceAccountDescription: saved.serviceAccountDescription ?? display.serviceAccountDescription,
               serviceAccountHref: saved.serviceAccountHref ?? display.serviceAccountHref,
+              serviceAccountManagedByApp: saved.serviceAccountManagedByApp ?? display.serviceAccountManagedByApp,
             }),
           );
         } else if (change.kind === "change") {
@@ -439,11 +439,9 @@ export function createAccessDialogState(
     }
     if (row.principal.type === "user") return mails().get(row.principal.userId) ?? (options?.grouped ? "" : t().person);
     if (row.principal.type === "group") return options?.grouped ? "" : t().group;
+    // The accounts of Code are answered above.
     if (row.principal.type === "service_account")
-      return isCodeAccount(row.display.serviceAccountKind)
-        ? t().serviceAccount
-        : ((row.display.serviceAccountKind && serviceAccountKindDisplay(row.display.serviceAccountKind, access()).label) ??
-            (options?.grouped ? "" : t().serviceAccount));
+      return serviceAccountWord(row.display, access()) ?? (options?.grouped ? "" : t().serviceAccount);
     return "";
   };
   /**
@@ -530,11 +528,11 @@ export function createAccessDialogState(
   };
   /**
    * A level the row may take, else its first one: a level chosen before adding (such as Manage) that the principal
-   * cannot have, such as Manage for Code, falls back to the first level offered to it.
+   * cannot have, such as Manage for Code or an agent, falls back to the first level offered to it.
    */
-  const startLevel = (principal: Principal, kind: ServiceAccountKind | undefined, wanted?: string): DraftLevel => {
-    const option = wanted ? levelsFor(principal, kind).find((candidate) => candidate.key === wanted) : undefined;
-    return option ? { permission: option.level, ...(option.scope ? { scope: option.scope } : {}) } : firstLevel(principal, kind);
+  const startLevel = (principal: Principal, display: DraftDisplay, wanted?: string): DraftLevel => {
+    const option = wanted ? levelsFor(principal, display).find((candidate) => candidate.key === wanted) : undefined;
+    return option ? { permission: option.level, ...(option.scope ? { scope: option.scope } : {}) } : firstLevel(principal, display);
   };
   const addFound = (account: FoundServiceAccount, level?: string) => {
     edit((current) =>
@@ -542,16 +540,14 @@ export function createAccessDialogState(
         current,
         account.principal,
         { ...account.display, ...(account.description ? { serviceAccountDescription: account.description } : {}) },
-        startLevel(account.principal, account.display.serviceAccountKind, level),
+        startLevel(account.principal, account.display, level),
       ),
     );
   };
 
   /** Adds a principal with its first level, or with `level` (a level key) where the principal may have it. */
   const addSelected = (principal: Principal, display: DraftDisplay, level?: string) =>
-    edit((current) =>
-      addPrincipal(current, principal, withDescription(principal, display), startLevel(principal, display.serviceAccountKind, level)),
-    );
+    edit((current) => addPrincipal(current, principal, withDescription(principal, display), startLevel(principal, display, level)));
 
   return {
     t,

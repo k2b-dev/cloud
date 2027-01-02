@@ -10,7 +10,7 @@ import { PrincipalPickerV2 } from "./PrincipalPickerV2";
 import { createPermissionEditorState } from "./permission-editor-state";
 import { levelKey, type ResolvedLevel } from "./permission-levels";
 import { principalFace } from "./principal-face";
-import { serviceAccountKindDisplay } from "./service-account-kind";
+import { serviceAccountKindDisplay, serviceAccountWord } from "./service-account-kind";
 
 /** Who receives access through a group, behind its "Members" button, so opening it moves nothing on the page. */
 function GroupMembers(props: { coverage: GroupCoverage; groupName: string; disabled: boolean }) {
@@ -142,8 +142,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
             : entry.principal.type === "service_account"
               ? entry.serviceAccountKind === "code"
                 ? t().codeAccessAuthority
-                : (entry.serviceAccountKind && serviceAccountKindDisplay(entry.serviceAccountKind, t()).label) ||
-                  t().organizationServiceAccount
+                : (serviceAccountWord(entry, t()) ?? t().organizationServiceAccount)
               : "");
 
   const EntryRow = (rowProps: { entry: AccessEntry }): JSX.Element => {
@@ -256,7 +255,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
   // The one principal being added, with its level, until "Hinzufügen" grants it.
   const draftLevels = () => {
     const draft = state.draft();
-    return draft ? state.allowed(draft.principal, draft.display.serviceAccountKind) : [];
+    return draft ? state.allowed(draft.principal, draft.display) : [];
   };
   const addBar = () => (
     <Inline>
@@ -274,7 +273,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
           if (!state.canStart()) return;
           const next = picked[0];
           state.setDraft(next);
-          if (next) state.setDraftLevel(state.allowed(next.principal, next.display.serviceAccountKind)[0]?.key ?? "read");
+          if (next) state.setDraftLevel(state.allowed(next.principal, next.display)[0]?.key ?? "read");
         }}
         target={props.target}
         existing={state.entries.map((entry) => entry.principal)}

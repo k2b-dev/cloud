@@ -35,7 +35,7 @@ import { levelKey } from "./permission-levels";
 import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
-import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search";
+import { type PrincipalSearchEntry, pickedDisplay, searchPrincipals } from "./principal-search";
 
 /** How long typing pauses before the directory is asked, as in v1's combobox. */
 const SEARCH_DEBOUNCE_MS = 200;
@@ -265,16 +265,7 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
       expand(sectionOf(already), true);
       setRevealed(already.key);
     } else {
-      state.addSelected(
-        entry.principal,
-        {
-          displayName: entry.label,
-          groupLabel: entry.groupLabel,
-          avatarHash: entry.avatarHash,
-          serviceAccountKind: entry.serviceAccountKind,
-        },
-        chosenAddLevel(),
-      );
+      state.addSelected(entry.principal, pickedDisplay(entry), chosenAddLevel());
       setRevealed(undefined);
     }
     search("");

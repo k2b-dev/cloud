@@ -2,13 +2,15 @@ import { mutation } from "@k2b/stdlib/solid";
 import { announce } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import type { AccessEntry, Principal, ServiceAccountKind } from "../contracts/shared";
+import type { AccessEntry, Principal } from "../contracts/shared";
+import type { DraftDisplay } from "./access-draft";
 import { isManagerEntry } from "./managers";
 import { accessMessages } from "./messages";
 import type { PermissionEditorProps } from "./PermissionEditor";
 import { type GrantableLevel, type ResolvedLevel, resolveAllowedLevels } from "./permission-levels";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
+import { serviceAccountNeverManages } from "./service-account-kind";
 
 /** What a look of the editor does where the rules need the page: ask, report an error, move the focus. */
 export type PermissionEditorView = {
@@ -30,10 +32,7 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
   const initialEntries = props.initialEntries;
   let appliedCallerEntries = new Map(initialEntries.map((entry) => [entry.id, JSON.stringify(entry)]));
   const [entries, setEntries] = createStore<AccessEntry[]>(initialEntries.map((entry) => ({ ...entry })));
-  type Draft = {
-    principal: Principal;
-    display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
-  };
+  type Draft = { principal: Principal; display: DraftDisplay };
   const [draft, setDraft] = createSignal<Draft>();
   const [draftLevel, setDraftLevel] = createSignal("read");
   const [feedback, setFeedback] = createStore<Record<string, { message: string; retry?: () => void } | undefined>>({});
@@ -54,13 +53,13 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
   const canEdit = () => props.canEdit !== false;
   const allowPublic = () => props.allowPublic === true;
   const allowAuthenticated = () => props.allowAuthenticated !== false;
-  const allowed = (principal: Principal, kind?: ServiceAccountKind) => {
+  const allowed = (principal: Principal, display?: DraftDisplay) => {
     const levels = resolveAllowedLevels(
       typeof props.allowedLevels === "function" ? props.allowedLevels(principal) : props.allowedLevels,
       t(),
     );
-    const accountKind = kind ?? entries.find((entry) => principalKey(entry.principal) === principalKey(principal))?.serviceAccountKind;
-    return accountKind === "code" ? levels.filter((option) => option.level !== "admin") : levels;
+    const account = display ?? entries.find((entry) => principalKey(entry.principal) === principalKey(principal));
+    return account && serviceAccountNeverManages(account) ? levels.filter((option) => option.level !== "admin") : levels;
   };
   const labelOf = (entry: AccessEntry) =>
     entry.principal.type === "authenticated" && props.signedIn ? props.signedIn.label : principalLabel(entry, locale());
@@ -75,11 +74,7 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
     }
   }
 
-  const grant = async (
-    principal: Principal,
-    display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind },
-    choice?: ResolvedLevel,
-  ) => {
+  const grant = async (principal: Principal, display: DraftDisplay, choice?: ResolvedLevel) => {
     if (!canStart()) return;
     const key = principalKey(principal);
     if (entries.some((entry) => principalKey(entry.principal) === key)) {
@@ -91,8 +86,8 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
       }
       return;
     }
-    const first = choice ?? allowed(principal, display.serviceAccountKind)[0];
-    if (display.serviceAccountKind === "code" && first?.level === "admin") return;
+    const first = choice ?? allowed(principal, display)[0];
+    if (serviceAccountNeverManages(display) && first?.level === "admin") return;
     if (!first) return;
     const id = `pending:${key}`;
     let granted = false;
@@ -116,6 +111,8 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
         groupLabel: entry.groupLabel ?? display.groupLabel,
         avatarHash: entry.avatarHash !== undefined ? entry.avatarHash : display.avatarHash,
         serviceAccountKind: entry.serviceAccountKind ?? display.serviceAccountKind,
+        serviceAccountDescription: entry.serviceAccountDescription ?? display.serviceAccountDescription,
+        serviceAccountManagedByApp: entry.serviceAccountManagedByApp ?? display.serviceAccountManagedByApp,
       };
       if (index !== -1) setEntries(index, reconcile(saved));
       announce(t().accessGranted({ name: labelOf(saved) }));
