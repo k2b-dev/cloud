@@ -217,7 +217,7 @@ export type PrettyTableOptions = {
   renderInline?: (raw: string) => string;
   /** The text a person reads in the HTML of `renderInline`, when that HTML is not finished yet. */
   textOf?: (html: string) => string;
-  /** Note references, files and lower-case tags belong to the host's routing. Without an address a file stays source. */
+  /** Note references and files belong to the host's routing. Without an address a file stays source. */
   resolveUrl?: (kind: "note" | "file", ref: string) => string;
   /** The address that a link names by a word, as in `[the plan][p]`. It stands elsewhere in the note, never in a table. */
   named?: NamedAddress;
