@@ -20,9 +20,6 @@ test.each(failures)("#6/#8 POST /api/pulse/ingest carries Retry-After for $code"
     serviceAccount: {
       id: accountId,
       name: "Ingest",
-      owner: { kind: "resource", ref: { type: "pulse.source", id: "Src001" } },
-      access: "own",
-      managedBy: null,
       status: "active",
       appId: "pulse",
       resourceType: "source",

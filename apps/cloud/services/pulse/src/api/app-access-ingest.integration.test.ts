@@ -21,9 +21,6 @@ const credential = (): AuthenticatedServiceAccountCredential => ({
   serviceAccount: {
     id: accountId,
     name: "Ingest",
-    owner: { kind: "resource", ref: { type: "pulse.source", id: "Src001" } },
-    access: "own",
-    managedBy: null,
     status: "active",
     appId: "pulse",
     resourceType: "source",

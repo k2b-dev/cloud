@@ -120,7 +120,7 @@ const serviceAccount = (kind: StoredKind): ServiceAccount => ({
   createdAt: "2026-10-01T09:00:00.000Z",
   owner: ownerOf[kind],
   access: kind === "user_delegated" ? "owner" : "own",
-  managedBy: null,
+  managedBy: kind === "code" ? { appId: "core", for: { type: "core.code", id: "77777777-7777-4777-8777-777777777777" } } : null,
 });
 const objectAccount: AdminServiceAccount = {
   id: ACCOUNT,

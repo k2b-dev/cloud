@@ -49,7 +49,7 @@ suite("Chat batched live authorization", () => {
     return ServiceAccountSchema.parse({
       id,
       name: "Chat live test",
-      ...factsOfSort(kind, { userId: userId }),
+      ...factsOfSort(kind, { userId: userId ?? undefined }),
       status: "active",
       appId: kind === "resource_bound" ? "chat" : null,
       resourceType: kind === "resource_bound" ? "conversation" : null,

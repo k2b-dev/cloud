@@ -44,11 +44,16 @@ export const accountOf = (type: string, id: string) => ({
   access: "own" as const,
   managedBy: { appId: "pulse", for: null },
 });
-export const machineScope = (id: string, kind: StoredSort, scopes: string[], binding?: { resourceType: string; resourceId: string }) => {
+export const machineScope = (
+  id: string,
+  sort: StoredSort | Pick<ServiceAccount, "owner" | "access" | "managedBy">,
+  scopes: string[],
+  binding?: { resourceType: string; resourceId: string },
+) => {
   const serviceAccount: ServiceAccount = {
     id,
     name: "Pulse fixture",
-    ...factsOfSort(kind),
+    ...(typeof sort === "string" ? factsOfSort(sort) : sort),
     status: "active",
     createdAt: "2026-01-01T00:00:00Z",
     createdBy: null,
