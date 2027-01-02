@@ -580,7 +580,7 @@ export default function ArticleTable(props: {
             }
           />
         }
-        status={
+        controls={
           <FilterBar
             statements="below"
             query={declaration}

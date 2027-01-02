@@ -35,7 +35,7 @@ Workspace (sidebar, head) primary "New source"
   head: Bar: Tabs "Views": All (3) ✓, Failing
   Pane.Split
     Pane "Sources" width 320px–400px
-      status: FilterBar
+      FilterBar
       List "Sources": 3 entries
         Row "North source" / "Webhook" · 09:42 opens link
         …

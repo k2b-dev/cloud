@@ -188,7 +188,7 @@ describe("a real table's views", () => {
         const entries = tab.locator(view === wide ? ".gc-week a[href*='/termine/']" : ".gc-agenda .gc-row");
         await entries.first().waitFor({ state: "visible" });
         expect(await entries.count()).toBe(2);
-        const status = tab.locator('.k2-pane [data-slot="status"]');
+        const status = tab.locator(".k2-pane .k2-filters");
         await status.getByText("Lindqvist").filter({ visible: true }).first().waitFor();
         // the days order a calendar: its bar offers no sort
         expect(await status.getByText("ID ↓").count()).toBe(0);
@@ -398,7 +398,7 @@ describe("a real table's views", () => {
       expect(await tab.locator(".gw-count").count()).toBe(0);
       expect(await tab.getByRole("button", { name: "Filter Lagerort entfernen" }).count()).toBe(0);
       // the order stays where it was
-      expect(await tab.locator('.k2-pane [data-slot="status"] .gw-tool').count()).toBe(1);
+      expect(await tab.locator(".k2-pane .k2-filters .gw-tool").count()).toBe(1);
       // again, once the base answers: the records of the state that shows, with their count
       down = false;
       const before = asked;
@@ -428,11 +428,12 @@ describe("a real table's views", () => {
     try {
       await tab.locator("[data-k2-canvas] .gk-grid .gk-card").first().waitFor();
       await shoot(tab, "grids-v2-view-tiles-quiet-light-1440");
-      // nothing set: the head block is one row with the quiet filters in it
-      expect(await tab.locator('.k2-pane > [data-slot="head"]').first().getAttribute("data-block")).toBe("line");
+      // nothing set: the quiet filters stand right above the tiles, not in the head
+      expect(await tab.locator('.k2-pane > [data-slot="head"] .k2-fbar').count()).toBe(0);
+      expect(await tab.locator(".k2-pane .k2-filters .k2-fbar").count()).toBe(1);
       expect(await tab.locator("[data-k2-canvas] .gk-grid .gk-card").count()).toBe(8);
       // no filter is set: no chip, no way back to the view, and the count is the whole table
-      const status = tab.locator('.k2-pane [data-slot="status"]').first();
+      const status = tab.locator(".k2-pane .k2-filters").first();
       expect(await status.getByText("Lagerort").count()).toBe(0);
       expect(await tab.getByText("Zurücksetzen").count()).toBe(0);
       expect(await tab.locator(".gw-count").first().textContent()).toBe("642");

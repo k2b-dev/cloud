@@ -157,8 +157,16 @@ const HUGE: RunRow[] = Array.from({ length: 1000 }, (_, index) => ({
   durationMs: 400 + (index % 9) * 130,
 }));
 
-/** `storefailed`: the deliveries store does not answer; the other kinds still show. */
-export type FixtureData = "normal" | "worst" | "huge" | "storefailed";
+/** The newest 20 job runs come from four sources, all of the window from eight. */
+const LANES: RunRow[] = JOBS.map((job, index) =>
+  index < RUNS_PREVIEW ? job : { ...job, detail: `${job.detail}${index % 8 < 4 ? "" : ":nightly"}` },
+);
+
+/**
+ * `storefailed`: the deliveries store does not answer; the other kinds still show. `lanes`: the job runs alone draw more
+ * lanes than beside the other kinds.
+ */
+export type FixtureData = "normal" | "worst" | "huge" | "storefailed" | "lanes";
 
 const ALL: Record<RunKind, RunRow[]> = { job: JOBS, workflow: WORKFLOWS, delivery: DELIVERIES, deadLetter: DEAD_LETTERS };
 const COUNTED: Record<RunKind, boolean> = { job: true, workflow: false, delivery: true, deadLetter: true };
@@ -171,7 +179,16 @@ export const fixtureParts = (search: string, page = 1, data: FixtureData = "norm
   const limit = kinds.length === 1 ? RUNS_PER_PAGE : RUNS_PREVIEW;
   const offset = kinds.length === 1 ? (page - 1) * RUNS_PER_PAGE : 0;
   return kinds.map((kind) => {
-    const source = data === "worst" ? WORST[kind] : data === "huge" ? (kind === "job" ? HUGE : []) : ALL[kind];
+    const source =
+      data === "worst"
+        ? WORST[kind]
+        : data === "huge"
+          ? kind === "job"
+            ? HUGE
+            : []
+          : data === "lanes" && kind === "job"
+            ? LANES
+            : ALL[kind];
     const all = source.filter(
       (row) =>
         (!state.filters.status || row.status === state.filters.status) &&

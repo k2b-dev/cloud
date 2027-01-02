@@ -325,72 +325,64 @@ export default function ActivityScreen(props: ActivityScreenProps) {
               head={
                 <>
                   <ActivityTabs />
-                  <Show
-                    when={kind !== "open"}
-                    fallback={
-                      <>
-                        <Canvas label={t().filterActivity}>
-                          <div class="me-activity-search" data-port="">
-                            <Search />
-                          </div>
-                        </Canvas>
-                        <Show when={open()}>
-                          {(list) => (
-                            <Bar
-                              start={
-                                <Text type="meta" muted>
-                                  {t().openCount({ count: left(list().approvals.count) })}
-                                </Text>
-                              }
-                              end={
-                                <Button variant="text" href={link({ all: true })}>
-                                  {t().allApprovals}
-                                </Button>
-                              }
-                            />
-                          )}
-                        </Show>
-                      </>
-                    }
-                  >
+                  <Show when={kind === "open"}>
                     <Canvas label={t().filterActivity}>
-                      <div class="me-activity-tools" data-port="">
-                        <div class="me-activity-filters">
-                          <FilterBar
-                            history="manual"
-                            statements="below"
-                            search={<Search />}
-                            query={query}
-                            state={state()}
-                            results={results()}
-                            resultsState={loading() ? "loading" : props.content.failed ? "error" : undefined}
-                            icons={{ status: "send", outcome: "circle-check", activityDays: "calendar" }}
-                            onChange={(next) => change(next)}
-                          />
-                        </div>
-                        <Show when={problems().length > 0}>
-                          <div class="me-activity-problems">
-                            <For each={problems()}>
-                              {(problem) => (
-                                <span data-problem={problem} data-on={pressed(problem) ? "" : undefined}>
-                                  <Chip
-                                    status={problem === "denied" ? "warn" : "bad"}
-                                    pressed={pressed(problem)}
-                                    onClick={() => press(problem)}
-                                  >
-                                    {problem === "denied"
-                                      ? t().deniedAttempts({ count: entries()?.problems.denied ?? 0 })
-                                      : t().failedAttempts({ count: entries()?.problems.failed ?? 0 })}
-                                  </Chip>
-                                </span>
-                              )}
-                            </For>
-                          </div>
-                        </Show>
+                      <div class="me-activity-search" data-port="">
+                        <Search />
                       </div>
                     </Canvas>
+                    <Show when={open()}>
+                      {(list) => (
+                        <Bar
+                          start={
+                            <Text type="meta" muted>
+                              {t().openCount({ count: left(list().approvals.count) })}
+                            </Text>
+                          }
+                          end={
+                            <Button variant="text" href={link({ all: true })}>
+                              {t().allApprovals}
+                            </Button>
+                          }
+                        />
+                      )}
+                    </Show>
                   </Show>
                 </>
+              }
+              above={
+                <Show when={problems().length > 0}>
+                  <Canvas label={t().filterActivity}>
+                    <div class="me-activity-problems" data-port="">
+                      <For each={problems()}>
+                        {(problem) => (
+                          <span data-problem={problem} data-on={pressed(problem) ? "" : undefined}>
+                            <Chip status={problem === "denied" ? "warn" : "bad"} pressed={pressed(problem)} onClick={() => press(problem)}>
+                              {problem === "denied"
+                                ? t().deniedAttempts({ count: entries()?.problems.denied ?? 0 })
+                                : t().failedAttempts({ count: entries()?.problems.failed ?? 0 })}
+                            </Chip>
+                          </span>
+                        )}
+                      </For>
+                    </div>
+                  </Canvas>
+                </Show>
+              }
+              controls={
+                kind === "open" ? undefined : (
+                  <FilterBar
+                    history="manual"
+                    statements="below"
+                    search={<Search />}
+                    query={query}
+                    state={state()}
+                    results={results()}
+                    resultsState={loading() ? "loading" : props.content.failed ? "error" : undefined}
+                    icons={{ status: "send", outcome: "circle-check", activityDays: "calendar" }}
+                    onChange={(next) => change(next)}
+                  />
+                )
               }
             >
               <Show when={kind === "open"} fallback={<Entries />}>

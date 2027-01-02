@@ -15,7 +15,7 @@ import { settingsMessages } from "../settings/_components/messages";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
 import AccountOperations from "./AccountOperations";
 import AdminSource, { type AdminSourceState } from "./AdminSource";
-import { LinuxContent, type LinuxOverview, LinuxStatus, useLinuxIdentities } from "./LinuxIdentities";
+import { LinuxAccounts, LinuxFilters, type LinuxOverview, LinuxSetup, LinuxStatus, useLinuxIdentities } from "./LinuxIdentities";
 import type { LinuxState } from "./linux-query";
 import { signinAreaMessages } from "./messages";
 import SignInLocations from "./SignInLocations";
@@ -92,6 +92,8 @@ function SigninFrame(
     section: SigninSectionId;
     actions?: JSX.Element;
     status?: JSX.Element;
+    above?: JSX.Element;
+    controls?: JSX.Element;
     side?: AreaFrameProps["side"];
     children: JSX.Element;
   },
@@ -99,18 +101,13 @@ function SigninFrame(
   const locale = useLocale();
   const t = () => signinAreaMessages.resolve([locale()]).t;
   return (
+    // `props` as a whole: the frame sees whether the section has a list
     <AreaFrame
-      nav={props.nav}
+      {...props}
       area={{ label: t().area, href: "/admin/signin" }}
       title={t()[props.section]}
       description={t()[`${props.section}Description`]}
-      documentationHref={props.documentationHref}
-      actions={props.actions}
-      status={props.status}
-      side={props.side}
-    >
-      {props.children}
-    </AreaFrame>
+    />
   );
 }
 
@@ -190,8 +187,10 @@ export function LinuxScreen(props: LinuxScreenProps) {
         </Button>
       }
       status={<LinuxStatus linux={linux} />}
+      above={<LinuxSetup linux={linux} />}
+      controls={<LinuxFilters linux={linux} />}
     >
-      <LinuxContent linux={linux} />
+      <LinuxAccounts linux={linux} />
     </SigninFrame>
   );
 }

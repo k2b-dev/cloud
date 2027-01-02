@@ -13,7 +13,7 @@ with shared selection and group links, see `recipes/article-table.tsx`.
 2. **Read** the address on the server with `query.parse(searchParams)`, query
    your own data with your own access checks, and render the first picture
    from that state. Resolve the names of lookup codes there too.
-3. **Show** the controls in `Pane status`. For a searchable list, use
+3. **Show** the bar in `Pane controls`. For a searchable list, use
    `FilterBar` with `search` and `statements="below"`. Sort from the
    table headers. Put grouping and view choices at the end of the bar.
    `ListOrder` and `FilterBar` replace the current address by default.
@@ -24,29 +24,43 @@ with shared selection and group links, see `recipes/article-table.tsx`.
 
 ## Search above a list or table
 
-Put `FilterBar` in `Pane status`. Use `search` and `statements="below"`.
-The search stands directly above its table. Keep this order in every pane:
+Put `FilterBar` in `Pane controls`, with or without a `search`. The pane draws
+it directly above the table, below everything else. Every pane has this order:
 
 | Order | Content | Where |
 | --- | --- | --- |
-| 1 | tabs and actions | `Pane head` |
-| 2 | `Pending`, a `Notice` | `Pane above` |
-| 3 | search and filters | `Pane status` |
-| 4 | the table or list | `children` |
+| 1 | tabs and actions, then one state of the whole list | `Pane head`, `Pane status` |
+| 2 | `Pending`, a `Notice`, figures, charts, the heading of the list | `Pane above` |
+| 3 | search and filters | `Pane controls` |
+| 4 | the table or list, or what replaces it | `children` |
 
 ```tsx
 <Pane
   head={<Bar start={<Tabs label="Views" items={views} />} />}
-  above={<Pending label="Upcoming work" items={pending()} />}
-  status={<FilterBar statements="below" search={search} query={query} state={state()} onChange={change} />}
+  above={<Figures label="Open orders" value={open()} />}
+  controls={<FilterBar statements="below" search={search} query={query} state={state()} onChange={change} />}
 >
   <Table label="Orders" rows={rows()} columns={columns} />
 </Pane>
 ```
 
-One exception: a filter or a search that also changes the figures or the chart
-above the list, such as a period, stands above them, in the same `status`, with
-the figures at the start of `children`.
+Nothing stands between the search and the table: no count, no sort control,
+no notice and no heading. Put them in `above`. The pane draws everything where
+you put it, so the `children` begin with the table, and `controls` holds the bar
+alone.
+
+A filter often changes the figures above it, such as a period. Once a word or a
+filter changes, the pane keeps the room above the bar, so neither the bar nor
+the first row moves when a figure gets shorter or goes. A chart without data
+can go, because its room stays. When the list says that nothing matches, do not
+say it again above the bar. Give each figure its room before its value is there,
+also while it loads and after it failed.
+
+A list that offers a search alone uses a query with `fields: {}`. The bar then
+shows no "+ Filter".
+
+A view whose filters change several tables, or only figures and charts, keeps
+its bar in `Pane status`, above all of them.
 
 `Pane` does the scrolling, so set nothing for it:
 
@@ -61,8 +75,9 @@ the figures at the start of `children`.
 - Late or changing content in `above` never moves the search while somebody
   uses it, and never moves the rows somebody reads.
 
-Put a failure that replaces the list in `children`. `FilterBar` without
-`search` stays with the head. So does `HeadSearch`.
+Put a failure that replaces the list in `children`, and the failure of a figure
+in `above`: the search and the table work without it. `HeadSearch` stays in the
+head.
 
 Keep the search field prominent on phones.
 See [spacing](look.md#6-two-line-weights). While inactive show only a named

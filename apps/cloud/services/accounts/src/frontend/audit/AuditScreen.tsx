@@ -108,80 +108,76 @@ export default function AuditScreen(props: AuditScreenProps) {
         label={t().auditLog}
         scrollKey="accounts-audit"
         above={
-          <Show when={ignored()}>
-            {(text) => (
-              <Notice tone="warn" title={list().ignoredParts} actions={[{ label: list().hide, onClick: () => setIgnored(null) }]}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-        }
-        status={
-          <Canvas label={t().auditLog}>
-            <div class="acp">
-              <div class="acp-tool">
-                <div class="acp-filter">
-                  <FilterBar
-                    history="manual"
-                    statements="below"
-                    search={
-                      <Input
-                        type="search"
-                        icon="search"
-                        name="q"
-                        label={t().searchAudit}
-                        placeholder={t().searchAudit}
-                        value={state().search ?? ""}
-                        // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                        send={{
-                          action: AUDIT_PAGE_PATH,
-                          params: withKind("audit", query().serialize({ ...state(), search: undefined })),
-                          onSearch: search,
-                          clearOnEscape: true,
-                        }}
-                      />
-                    }
-                    resultsState={props.rows ? undefined : "error"}
-                    query={query()}
-                    state={state()}
-                    onChange={change}
-                    icons={{
-                      days: "calendar",
-                      outcome: "circle-check",
-                      action: "bolt",
-                      actor: "user-search",
-                      target: "target",
-                      serviceAccountId: "user-key",
-                      actionGroup: "category",
-                      provider: "building",
-                      automatic: "robot",
-                    }}
-                    names={props.names}
-                    results={results()}
-                  />
-                </div>
+          <>
+            <Show when={ignored()}>
+              {(text) => (
+                <Notice tone="warn" title={list().ignoredParts} actions={[{ label: list().hide, onClick: () => setIgnored(null) }]}>
+                  {text()}
+                </Notice>
+              )}
+            </Show>
+            <Canvas label={t().auditLog}>
+              <div class="acp acp-quick">
                 {/* what needs a look narrows the log in one press; automatic app entries say that they are hidden */}
-                <span class="acp-quick">
-                  <Show when={narrowed("outcome", "failed")}>
-                    {(failed) => (
-                      <a class="acp-q acp-bad" href={failed()} aria-current={state().filters.outcome === "failed" ? "true" : undefined}>
-                        <span class="acp-dot" aria-hidden="true" />
-                        {words().failedOnes}
-                      </a>
-                    )}
-                  </Show>
-                  <Show when={!props.automatic.shown && props.automatic.hidden > 0}>
-                    <Popover tip={words().automaticHiddenHint({ count: counted(props.automatic.hidden) })}>
-                      <a class="acp-q" href={props.automatic.href}>
-                        <Icon name="robot" />
-                        {words().automaticHidden({ count: countedShort(props.automatic.hidden) })}
-                      </a>
-                    </Popover>
-                  </Show>
-                </span>
+                <Show when={narrowed("outcome", "failed")}>
+                  {(failed) => (
+                    <a class="acp-q acp-bad" href={failed()} aria-current={state().filters.outcome === "failed" ? "true" : undefined}>
+                      <span class="acp-dot" aria-hidden="true" />
+                      {words().failedOnes}
+                    </a>
+                  )}
+                </Show>
+                <Show when={!props.automatic.shown && props.automatic.hidden > 0}>
+                  <Popover tip={words().automaticHiddenHint({ count: counted(props.automatic.hidden) })}>
+                    <a class="acp-q" href={props.automatic.href}>
+                      <Icon name="robot" />
+                      {words().automaticHidden({ count: countedShort(props.automatic.hidden) })}
+                    </a>
+                  </Popover>
+                </Show>
               </div>
-            </div>
-          </Canvas>
+            </Canvas>
+          </>
+        }
+        controls={
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={
+              <Input
+                type="search"
+                icon="search"
+                name="q"
+                label={t().searchAudit}
+                placeholder={t().searchAudit}
+                value={state().search ?? ""}
+                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                send={{
+                  action: AUDIT_PAGE_PATH,
+                  params: withKind("audit", query().serialize({ ...state(), search: undefined })),
+                  onSearch: search,
+                  clearOnEscape: true,
+                }}
+              />
+            }
+            resultsState={props.rows ? undefined : "error"}
+            query={query()}
+            state={state()}
+            onChange={change}
+            icons={{
+              days: "calendar",
+              outcome: "circle-check",
+              action: "bolt",
+              actor: "user-search",
+              target: "target",
+              serviceAccountId: "user-key",
+              actionGroup: "category",
+              provider: "building",
+              automatic: "robot",
+            }}
+            names={props.names}
+            results={results()}
+          />
         }
       >
         <Canvas label={t().auditLog}>

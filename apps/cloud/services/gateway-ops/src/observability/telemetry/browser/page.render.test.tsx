@@ -45,6 +45,9 @@ test("Browser SSR distinguishes retained, empty and failed reads and localizes t
         locale === "de" ? "Browser-Messungen konnten nicht geladen werden." : "Could not load browser measurements.",
       );
     }
+    // the list of routes says it with its way back; no chart above it repeats it
+    const unmatched = await (await server.request("/?view=browser&route=/nowhere", { headers: { "Accept-Language": "en" } })).text();
+    expect(unmatched.split("No measurement matches this filter.").length - 1).toBe(1);
     read.mockRejectedValueOnce(new Error("query unavailable"));
     const failed = await (await server.request("/?view=browser")).text();
     expect(failed).toContain("Could not load browser measurements");

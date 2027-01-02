@@ -6,18 +6,24 @@ export const setSearchUsed = (column: Element, on: boolean) => {
   else used.delete(column);
 };
 
+/**
+ * How far the column stands past the search's own place. `view`: where the column begins on the screen, because a line
+ * above it, such as the count, may go or come with the answer. `chosen`: the offset a person scrolled the column to. `kept`: a person changed a word or a filter there, so the room
+ * above the search stays. The word and the filters themselves do not tell: a page may show them before it asks the server.
+ */
+type Place = { past: number; view: number; chosen: number; kept: boolean };
 /** A search in use whose pane goes away. */
-let handed: { name: string; past: number } | undefined;
+let handed: ({ name: string } & Place) | undefined;
 
 /** The same pane before and after the answer of the server: its page and its name. */
 const nameOf = (column: Element) => `${location.pathname}\n${column.closest("[data-k2-column]")?.getAttribute("aria-label") ?? ""}`;
 
 /**
  * A page swap replaces a pane by the same one with the server's answer in it, all in one task. The search that somebody
- * uses hands its place to the new one: `past` is how far the column stands past the search's own place.
+ * uses hands its place to the new one.
  */
-export const handSearch = (column: Element, past: number) => {
-  const mine = { name: nameOf(column), past };
+export const handSearch = (column: Element, place: Place) => {
+  const mine = { name: nameOf(column), ...place };
   handed = mine;
   setTimeout(() => {
     if (handed === mine) handed = undefined;
@@ -25,11 +31,11 @@ export const handSearch = (column: Element, past: number) => {
 };
 
 /** The place the pane before this one handed over. */
-export const takeSearch = (column: Element) => {
+export const takeSearch = (column: Element): Place | undefined => {
   if (handed?.name !== nameOf(column)) return undefined;
-  const { past } = handed;
+  const place = handed;
   handed = undefined;
-  return past;
+  return place;
 };
 
 /** Somebody changes the search above this list. Its rows stay where they are then, also when a place was kept for them. */

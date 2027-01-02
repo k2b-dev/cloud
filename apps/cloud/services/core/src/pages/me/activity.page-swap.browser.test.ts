@@ -847,13 +847,8 @@ test("a decided approval leaves the count of its tab and of the sidebar", async 
   }
 });
 
-test("the numbers stand beside the filters, and in a narrow column in a row of their own over the table", async () => {
-  for (const [view, beside] of [
-    [desktop, true],
-    [{ width: 1024, height: 768 }, true],
-    [phone, false],
-    [{ width: 320, height: 640 }, false],
-  ] as const)
+test("the numbers stand in a row of their own above the search, and the search right above the table", async () => {
+  for (const view of [desktop, { width: 1024, height: 768 }, phone, { width: 320, height: 640 }] as const)
     for (const locale of locales) {
       const { page, close } = await open("?kind=sign-ins", { view, locale });
       try {
@@ -861,19 +856,88 @@ test("the numbers stand beside the filters, and in a narrow column in a row of t
         const search = await box(main(page).getByRole("searchbox", { name: texts[locale].search }));
         const number = await box(button(page, texts[locale].denied));
         const row = await box(rowLinks(page).first());
-        const middle = number.y + number.height / 2;
-        expect(middle > search.y && middle < search.y + search.height).toBe(beside);
-        if (!beside) expect(number.y).toBeGreaterThanOrEqual(search.y + search.height);
-        expect(number.y + number.height).toBeLessThan(row.y);
+        expect(number.y + number.height).toBeLessThanOrEqual(search.y);
+        expect(search.y + search.height).toBeLessThan(row.y);
         // the words are whole, and nothing makes the page wider than the window
         expect(await visibleTexts(main(page).locator("[data-problem]"))).toEqual([texts[locale].denied, texts[locale].failed]);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
-        if (!beside) expect(await missedByFinger(main(page).locator("[data-problem] button"))).toEqual([]);
+        if (view.width < 600) expect(await missedByFinger(main(page).locator("[data-problem] button"))).toEqual([]);
       } finally {
         await close();
       }
     }
 });
+
+for (const view of [desktop, phone])
+  for (const scrolled of [0, 30])
+    test(`${view.width} px, scrolled by ${scrolled}: the search and the first entry keep their place when a filter leaves no number above them`, async () => {
+      // nothing was denied or failed in the last 7 days, so the row with the numbers goes with that filter
+      events = allEvents.map((entry, index) => (index === 5 ? { ...entry, outcome: "allowed" } : entry));
+      for (const answer of ["quick", "slow", "failed"] as const) {
+        const { page, close } = await open("?kind=sign-ins", { view });
+        try {
+          const filters = main(page).locator(".k2-filters");
+          const numbers = main(page).locator("[data-problem]");
+          /** The top of the bar, and where the entries begin below it. */
+          const places = async () => {
+            const bar = (await filters.boundingBox())!;
+            const first = (await rowLinks(page).count()) > 0 ? (await rowLinks(page).first().boundingBox())!.y : undefined;
+            return { bar: bar.y, first: first === undefined ? undefined : first - bar.height };
+          };
+          if (scrolled)
+            await filters.evaluate((element, by) => {
+              let scroller = element.parentElement!;
+              while (!/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement!;
+              scroller.scrollTop = by;
+            }, scrolled);
+          await settled(page);
+          const before = await places();
+          expect(await numbers.count()).toBe(2);
+
+          await press(filters.getByRole("button", { name: /Filter/ }).first(), view);
+          await settled(page);
+          await press(
+            page.getByRole("menuitem", { name: "Time range" }).or(page.locator(".k2-fsheet-row", { hasText: "Time range" })),
+            view,
+          );
+          await settled(page);
+          gate = Promise.withResolvers<void>();
+          broken = answer === "failed";
+          await press(
+            page
+              .getByRole("option", { name: "Last 7 days" })
+              .or(page.getByRole("radio", { name: "Last 7 days" }))
+              .or(page.getByRole("menuitemradio", { name: "Last 7 days" }))
+              .first(),
+            view,
+          );
+          const arrives = async () => {
+            gate?.resolve();
+            gate = undefined;
+            await arrived(page, "?activityDays=7&kind=sign-ins");
+          };
+          // the answer comes while the filter is still open, or long after the person left it
+          if (answer === "quick") await arrives();
+          await settled(page);
+          await page.keyboard.press("Escape");
+          await settled(page);
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await settled(page);
+          if (answer !== "quick") {
+            expect((await places()).bar, `${answer}: while it loads`).toBeCloseTo(before.bar, 0);
+            await arrives();
+          }
+          expect(await numbers.count(), answer).toBe(0);
+          const after = await places();
+          expect(after.bar, answer).toBeCloseTo(before.bar, 0);
+          if (answer === "failed") expect(await words(page)).toContain(texts.en.failure);
+          else expect(after.first, answer).toBeCloseTo(before.first!, 0);
+        } finally {
+          await close();
+        }
+        broken = false;
+      }
+    });
 
 for (const view of [desktop, phone])
   test(`${view.width} px: every tab keeps the rules of the interface and of accessibility`, async () => {

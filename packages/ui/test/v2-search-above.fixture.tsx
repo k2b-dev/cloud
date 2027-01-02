@@ -1,7 +1,24 @@
 import { navigate } from "@k2b/ssr/nav";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
-import { Bar, Canvas, Empty, FilterBar, Input, Notice, Pane, Pending, Row, Section, Table, Tabs, VirtualList, Workspace } from "../src/v2";
+import {
+  Bar,
+  Canvas,
+  Empty,
+  Figures,
+  FilterBar,
+  Input,
+  Notice,
+  Pane,
+  Pending,
+  Row,
+  Section,
+  StatusRow,
+  Table,
+  Tabs,
+  VirtualList,
+  Workspace,
+} from "../src/v2";
 import type { RowsHandle } from "../src/v2/behavior/virtual";
 import { defineListQuery, field } from "../src/v2/list-query";
 
@@ -23,6 +40,24 @@ export type SearchAboveScene = {
   /** The list keeps a place per search and filters, as the applications do. */
   placePerQuery?: boolean;
   rows?: number;
+  /** Where the application hands over the bar: `Pane controls`, or `Pane status` as before there was such a place. */
+  place?: "controls" | "status";
+  /** The bar holds filters alone. */
+  noSearch?: boolean;
+  /** Figures of the filtered orders stand above the bar; they load with every filter (`figures` ends that). */
+  figures?: boolean;
+  /**
+   * What stands above the bar is drawn from the filtered orders: a line per status gets shorter, a chart goes with any
+   * filter, and the goals of one person exist only while that person is set.
+   */
+  drawn?: boolean;
+  /**
+   * The server answers every filter with a new page, as `swapPage` brings it, once the test calls `answer`. The page
+   * shows the filter at once, or only with that answer.
+   */
+  swaps?: "at once" | "with the answer";
+  /** A line with the count stands between the head and the column. A failed answer comes without it, as on some pages. */
+  counted?: boolean;
 };
 
 declare global {
@@ -33,6 +68,8 @@ declare global {
       problem: (on: boolean) => void;
       set: (key: "year" | "owner" | "status", value?: string) => void;
       reveal: (number: string) => boolean;
+      figures: (result: "ready" | "failed") => void;
+      answer: (failed?: boolean) => void;
     };
   }
 }
@@ -65,18 +102,38 @@ const allOrders = Array.from({ length: 5000 }, (_, index) => ({
 const tile = (index: number) => ({ mark: { icon: "tool" }, label: `Task ${index + 1}`, count: index + 2, detail: "In the workshop" });
 
 export function SearchAbove(props: SearchAboveScene) {
+  const [page, setPage] = createSignal({ address: props.address, failed: false });
+  return (
+    <Show when={page()} keyed>
+      {(shown) => (
+        <Orders {...props} address={shown.address} failed={shown.failed} answer={(address, failed) => setPage({ address, failed })} />
+      )}
+    </Show>
+  );
+}
+
+function Orders(props: SearchAboveScene & { failed: boolean; answer: (address: string, failed: boolean) => void }) {
   const orders = allOrders.slice(0, props.rows);
   const base = props.preset ? (query.set(query.reset(), "year", "2026") ?? query.reset()) : undefined;
   const start = new URL(props.address, "https://search.test").searchParams;
   const [state, setState] = createSignal(base && !start.size ? base : query.parse(start).state);
+  /** The filters whose orders the page holds: of the server's last answer, or those that are set. */
+  const answered = state();
+  const listed = () => (props.swaps ? answered : state());
+  let asked = answered;
   const [tiles, setTiles] = createSignal(props.tiles ?? 0);
   const [problem, setProblem] = createSignal(false);
   const rows = () => {
-    const word = state().search?.toLowerCase() ?? "";
-    const status = state().filters.status;
+    const word = listed().search?.toLowerCase() ?? "";
+    const status = listed().filters.status;
     return orders.filter((order) => order.number.toLowerCase().includes(word) && (!status || order.status === status));
   };
-  const change = (next: ReturnType<typeof state>) => setState(next);
+  const [figures, setFigures] = createSignal<"loading" | "ready" | "failed">("ready");
+  const change = (next: ReturnType<typeof state>) => {
+    if (props.figures) setFigures("loading");
+    asked = next;
+    if (props.swaps !== "with the answer") setState(next);
+  };
   // as a filter set in the bar: an entry of the history, so Back takes it away again
   const pressTile = () => {
     const next = query.set(state(), "owner", "mira") ?? state();
@@ -93,10 +150,64 @@ export function SearchAbove(props: SearchAboveScene) {
     window.__searchAbove = {
       tiles: setTiles,
       problem: setProblem,
-      set: (key, value) => setState(value === undefined ? query.clear(state(), key) : (query.set(state(), key, value) ?? state())),
+      figures: setFigures,
+      answer: (failed = false) => props.answer(`/orders?${query.serialize(asked)}`, failed),
+      set: (key, value) => {
+        asked = value === undefined ? query.clear(state(), key) : (query.set(state(), key, value) ?? state());
+        setState(asked);
+      },
       reveal: (number) => handle?.reveal(number) ?? false,
     };
   });
+  const word = (): JSX.Element => (
+    <Input
+      type="search"
+      icon="search"
+      label="Search orders"
+      placeholder="Search orders"
+      value={state().search ?? ""}
+      onInput={(word) => change(query.set(state(), "q", word) ?? state())}
+    />
+  );
+  const bar = (): JSX.Element => (
+    <Show
+      when={props.noSearch}
+      fallback={
+        <FilterBar
+          statements="below"
+          history={props.preset ? "manual" : "push"}
+          query={query}
+          state={state()}
+          base={base}
+          onChange={change}
+          search={word()}
+          results={`${rows().length} orders`}
+        />
+      }
+    >
+      <FilterBar
+        history={props.preset ? "manual" : "push"}
+        query={query}
+        state={state()}
+        base={base}
+        onChange={change}
+        results={`${rows().length} orders`}
+      />
+    </Show>
+  );
+  const old = {
+    get status() {
+      return bar();
+    },
+  };
+  const own = {
+    get status() {
+      return props.counted && !props.failed ? <StatusRow lead={`${rows().length} orders`} /> : undefined;
+    },
+    get controls() {
+      return bar();
+    },
+  };
   return (
     <LocaleProvider locale="en">
       <Workspace>
@@ -108,6 +219,31 @@ export function SearchAbove(props: SearchAboveScene) {
             <>
               <Show when={problem()}>
                 <Notice tone="bad">The totals could not be loaded.</Notice>
+              </Show>
+              <Show when={props.figures}>
+                <Figures
+                  label="Orders"
+                  loading={figures() === "loading"}
+                  value={figures() === "failed" ? "–" : rows().length}
+                  meta={figures() === "failed" ? "The total could not be loaded." : "In all warehouses"}
+                />
+              </Show>
+              <Show when={props.drawn}>
+                <Canvas label="Orders by status">
+                  <For each={[...new Set(rows().map((order) => order.status))]}>
+                    {(status) => <div style={{ height: "90px" }}>{status}</div>}
+                  </For>
+                </Canvas>
+                <Show when={listed().filters.owner === undefined && listed().filters.year === undefined}>
+                  <Canvas label="Orders by day" height={160}>
+                    <div>Chart</div>
+                  </Canvas>
+                </Show>
+                <Show when={listed().filters.owner !== undefined}>
+                  <Canvas label="Goals" height={240}>
+                    <div>Goals</div>
+                  </Canvas>
+                </Show>
               </Show>
               <Pending
                 label="Upcoming work"
@@ -122,29 +258,12 @@ export function SearchAbove(props: SearchAboveScene) {
               />
             </>
           }
-          status={
-            <FilterBar
-              statements="below"
-              history={props.preset ? "manual" : "push"}
-              query={query}
-              state={state()}
-              base={base}
-              onChange={change}
-              search={
-                <Input
-                  type="search"
-                  icon="search"
-                  label="Search orders"
-                  placeholder="Search orders"
-                  value={state().search ?? ""}
-                  onInput={(word) => change(query.set(state(), "q", word) ?? state())}
-                />
-              }
-              results={`${rows().length} orders`}
-            />
-          }
+          {...(props.place === "status" ? old : own)}
         >
-          <Show when={rows().length > 0} fallback={<Empty fill text="No orders match." />}>
+          <Show
+            when={rows().length > 0 && !props.failed}
+            fallback={<Empty fill text={props.failed ? "The orders did not load." : "No orders match."} />}
+          >
             <Show when={props.list === "drawing"}>
               <Canvas label="Orders">
                 <table id="drawing" style={{ "border-spacing": 0 }}>

@@ -153,6 +153,27 @@ describe("Proxy Auth on v2", () => {
         throw new Error("Missing scroll container");
       });
   for (const view of [desktop, phone]) {
+    test(`the search stands right above the clients at ${view.width}px, below the figures, and Enter sends it`, async () => {
+      const { context, tab, errors } = await open(view, "/admin/proxy-auth");
+      try {
+        const places = await tab.evaluate(() =>
+          [".k2-above", '.k2-filters input[type="search"]', ".k2-table-scroll, .k2-table-phone"].map((selector) => {
+            const part = [...window.document.querySelectorAll(selector)].find((each) => each.getClientRects().length > 0)!;
+            return part.getBoundingClientRect().top;
+          }),
+        );
+        expect(places).toEqual([...places].sort((a, b) => a - b));
+        // the list offers no filter, so the bar has no button for one
+        expect(await tab.locator(".k2-filters").getByRole("button").filter({ visible: true }).count()).toBe(0);
+        const search = tab.locator('.k2-filters input[type="search"]');
+        await search.fill("Depot");
+        await Promise.all([tab.waitForURL((url) => url.search === "?search=Depot"), search.press("Enter")]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
     test(`client continuation at ${view.width}px keeps search and reaches a deep link after retry`, async () => {
       const address = "/admin/proxy-auth?search=Depot";
       const { context, tab, errors } = await open(view, address, "large");

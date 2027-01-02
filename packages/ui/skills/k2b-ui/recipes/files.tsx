@@ -337,7 +337,7 @@ export default function Folder(props: Props) {
       <Pane.Split>
         <Pane
           label="Kitchen plans"
-          status={
+          controls={
             <FilterBar
               query={fileQuery}
               history="manual"

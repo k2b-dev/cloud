@@ -644,15 +644,13 @@ export default function ViewScreen(props: ViewScreenProps) {
               },
             }
       }
-      // the calendar's head stands across the main column; the tiles' head joins their filters in the pane, one block
-      // with one line under it (look rule 30), as the mockup's head
+      // the calendar's head stands across the main column; the tiles' head stands in their pane
       head={props.kind === "calendar" ? viewBar() : undefined}
     >
       {props.kind === "tiles" ? (
         <TilesScreen
           head={viewBar()}
-          // count, order and kind at the end of the filters' line, as the table view: a quiet head holds them beside
-          // "+ Filter", and set filters take their row with them
+          // count, order and kind at the end of the filters' line, right above the tiles, as the table view
           tools={{
             // the count of a state that could not be read is not known
             count: failed() === undefined ? { shown: matching(), total: total() ?? 0 } : undefined,

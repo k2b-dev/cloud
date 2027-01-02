@@ -22,23 +22,15 @@
   max-width: calc(420px + 2 * var(--k2-edge));
   padding: 8px var(--k2-edge);
 }
-/* What went wrong stands beside the filters. In a narrow column it takes a row of its own under them, over the table. */
-.me-activity-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-}
-.me-activity-filters {
-  flex: 1 1 380px;
-  min-width: 0;
-}
+/* What went wrong stands in a row of its own above the search. */
 .me-activity-problems {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-height: 36px;
-  margin-block: 8px;
+  /* the search below never covers the edge of a number, which a finger hits */
+  margin-block: 8px 4px;
   padding-inline: var(--k2-edge);
 }
 .me-activity-problems > span {
@@ -50,9 +42,6 @@
   box-shadow: 0 0 0 2px var(--k2-text);
 }
 @media (any-pointer: coarse) {
-  .me-activity-problems {
-    margin-block-start: 0;
-  }
   .me-activity-problems > span > button {
     min-height: 44px;
   }

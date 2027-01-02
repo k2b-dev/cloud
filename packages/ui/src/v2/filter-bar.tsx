@@ -56,7 +56,7 @@ import { phoneQuery, usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import { listenForSearch } from "./search-shortcut";
 import { QuietState } from "./states";
-import { useStatusToolbar } from "./status-toolbar";
+import { ListControlsContext, useStatusToolbar } from "./status-toolbar";
 import { tipText } from "./tips";
 import { useToast } from "./toast";
 
@@ -601,7 +601,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
 
   // The address: one history entry per open editor, one per other change; back and forward lead the state.
   let pushed = false;
+  let hold: FilterHold | undefined;
   const write = (next: ListQueryState<F, S, G>, entry: boolean) => {
+    hold?.changed();
     if (!isServer && props.history !== "manual") {
       const params = props.query.serialize(next, location.search);
       const text = params.toString();
@@ -793,14 +795,22 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const displayed = createMemo(() => [...new Set([...(props.fields ?? []), ...shown()])]);
   // Whether something is set, decided here alone: a word or a filter that differs from the page's own start (`base`).
   // The grouping and the order are neither: they leave no row out, and the list itself shows them.
-  const set = createMemo(
-    () => stateText(props.query, { ...props.state, sort: base().sort, group: base().group }) !== stateText(props.query, base()),
-  );
+  const filterText = createMemo(() => stateText(props.query, { ...props.state, sort: base().sort, group: base().group }));
+  const set = createMemo(() => filterText() !== stateText(props.query, base()));
   // the bar stays in view while something is set, and while somebody uses it (filter-hold.ts)
   const [stays, setStays] = createSignal(false);
   const [box, setBox] = createSignal<JSX.Element>();
   const searchBar = { box, held: () => set() || stays(), block: () => !below() };
-  useStatusToolbar({ quiet, filter: true, ownRow: only, search: () => (search() === undefined ? undefined : searchBar) });
+  // in `Pane controls` it stands in the column, above its list, also without a search
+  const overList = useContext(ListControlsContext);
+  const inColumn = () => overList || search() !== undefined;
+  useStatusToolbar({
+    quiet,
+    filter: true,
+    ownRow: only,
+    field: () => search() !== undefined,
+    search: () => (inColumn() ? searchBar : undefined),
+  });
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
@@ -992,14 +1002,14 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     onCleanup(() => watch.disconnect());
   });
   createEffect(() => {
-    if (search() === undefined || !root) return;
-    let hold: FilterHold | undefined;
+    if (!inColumn() || !root) return;
     let gone = false;
     // once the pane stands around the bar
     queueMicrotask(() => {
       if (gone || !root) return;
       hold = holdFilters(root, {
         set: () => untrack(set),
+        query: () => untrack(filterText),
         editing: () => untrack(() => open() !== undefined || sheet() !== undefined || saving() !== undefined),
         stay: setStays,
       });
@@ -1011,9 +1021,11 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         { defer: true },
       ),
     );
+    createEffect(on(filterText, () => hold?.changed(), { defer: true }));
     onCleanup(() => {
       gone = true;
       hold?.stop();
+      hold = undefined;
     });
   });
   createEffect(
@@ -1270,17 +1282,20 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       >
         <div class="k2-fbar-line">
           <div class="k2-fbar-search">{search()}</div>
-          <span class="k2-fbar-add">
-            <ActionMenu variant="text" icon="filter" items={addEntries()}>
-              {t().addFilter}
-            </ActionMenu>
-          </span>
-          <span class="k2-fbar-fold" data-active={fieldCount() > 0 ? "" : undefined}>
-            <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
-            <Show when={fieldCount() > 0}>
-              <span class="k2-fbar-active" aria-hidden="true" />
-            </Show>
-          </span>
+          {/* a list that offers a search alone has nothing to add */}
+          <Show when={fields().length > 0}>
+            <span class="k2-fbar-add">
+              <ActionMenu variant="text" icon="filter" items={addEntries()}>
+                {t().addFilter}
+              </ActionMenu>
+            </span>
+            <span class="k2-fbar-fold" data-active={fieldCount() > 0 ? "" : undefined}>
+              <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
+              <Show when={fieldCount() > 0}>
+                <span class="k2-fbar-active" aria-hidden="true" />
+              </Show>
+            </span>
+          </Show>
           <Show when={quick()}>
             <span class="k2-fbar-shortcut" data-link-alone={linkAlone(quick())}>
               {quick()}

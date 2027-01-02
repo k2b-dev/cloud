@@ -300,6 +300,29 @@ describe("OAuth on v2", () => {
     300_000,
   );
 
+  for (const view of [desktop, phone])
+    test(`the search stands right above the clients at ${view.width}px, below the figures, and Enter sends it`, async () => {
+      const { context, tab, errors } = await open(view, "/admin/oauth", "normal", { swap: true });
+      try {
+        const places = await tab.evaluate(() =>
+          [".k2-cells", '.k2-filters input[type="search"]', ".k2-table-scroll, .k2-table-phone"].map((selector) => {
+            const part = [...window.document.querySelectorAll(selector)].find((each) => each.getClientRects().length > 0)!;
+            return part.getBoundingClientRect().top;
+          }),
+        );
+        expect(places).toEqual([...places].sort((a, b) => a - b));
+        // the list offers no filter, so the bar has no button for one
+        expect(await tab.locator(".k2-filters").getByRole("button").filter({ visible: true }).count()).toBe(0);
+        const search = tab.locator('.k2-filters input[type="search"]');
+        await search.fill("Standort");
+        await Promise.all([refreshed(tab), search.press("Enter")]);
+        expect(new URL(tab.url()).search).toBe("?search=Standort");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   test("a new client needs a name, sends the contract it sent before, then shows its secret once", async () => {
     const { context, tab, errors, calls, bodies } = await open(desktop, "/admin/oauth", "normal", { swap: true });
     try {
