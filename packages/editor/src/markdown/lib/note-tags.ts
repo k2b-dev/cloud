@@ -1,4 +1,4 @@
-import { markdownLanguage } from "@codemirror/lang-markdown";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import type { Tree } from "@lezer/common";
 import { sizedImageSyntax } from "../image-syntax";
 import { bracketLinkSyntax, scriptLinkSyntax } from "../link-syntax";
@@ -7,7 +7,10 @@ import { extractNotebookDirectiveRanges } from "./query-blocks";
 import { findTags, hashWords, type Tag } from "./tags";
 
 /** The Markdown of a note as the editor reads it, so the index finds the tags that the editor draws. */
-const parser = markdownLanguage.parser.configure([sizedImageSyntax, bracketLinkSyntax, scriptLinkSyntax]);
+const { parser } = markdown({
+  base: markdownLanguage,
+  extensions: [sizedImageSyntax, bracketLinkSyntax, scriptLinkSyntax],
+}).language;
 
 const NO_TAGS_IN = new Set([
   "FencedCode",
@@ -63,6 +66,6 @@ export const tagsIn = (text: string, tree?: Tree): Tag[] => inText(text, findTag
 export const shownHashWords = (text: string): (Tag & { starts: boolean })[] => inText(text, hashWords(text), () => parser.parse(text));
 
 /** The name of each tag of a note, once. */
-export const noteTags = (markdown: string | null | undefined): string[] => [
-  ...new Set(markdown ? tagsIn(markdown).map(({ name }) => name) : []),
+export const noteTags = (note: string | null | undefined): string[] => [
+  ...new Set(note ? tagsIn(note).map(({ name }) => name) : []),
 ];

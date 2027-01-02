@@ -7,6 +7,7 @@
  * last one counts.
  */
 import {
+  autocompletion,
   type Completion,
   type CompletionContext,
   type CompletionResult,
@@ -17,10 +18,10 @@ import {
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { withIcon } from "@k2b/editor/markdown";
 import { tagsHiddenAt, tagsIn } from "@k2b/editor/markdown/lib/note-tags";
 import { isTagName, isTagStart, normalizeTag, tagMayStart } from "@k2b/editor/markdown/lib/tags";
 import { apiClient } from "@/api/client";
+import { tagRowClass } from "../../../lib/tag-label";
 import { notebookWorkspaceMessages } from "../../[id]/messages";
 import { createNotebookFetchCache } from "./_lib/notebook-fetch-cache";
 
@@ -28,6 +29,8 @@ type TagSummary = { tag: string; count: number };
 type CachedTags = { tags: TagSummary[] };
 
 const EMPTY_CACHED: CachedTags = { tags: [] };
+/** Marks the choices that are drawn as tags. */
+const TAG_OPTION = "tag";
 /** More choices than anybody reads; another letter finds the rest. */
 const SHOWN = 50;
 
@@ -86,19 +89,15 @@ const take =
 const choices = (tags: readonly TagSummary[], typed: string, locale: string): Completion[] => {
   const { t } = notebookWorkspaceMessages.resolve([locale]);
   const asked = normalizeTag(typed);
-  const option = (label: string, detail: string, icon: string): Completion => {
-    const completion: Completion = { label, type: "constant", detail, apply: take(label) };
-    withIcon(completion, icon);
-    return completion;
-  };
-  const known = ({ tag, count }: TagSummary) => option(tag, t.noteCount({ count }), "ti-hash");
+  const option = (label: string, detail: string): Completion => ({ label, type: TAG_OPTION, detail, apply: take(label) });
+  const known = ({ tag, count }: TagSummary) => option(tag, t.noteCount({ count }));
   const begin = tags.filter(({ tag }) => tag.startsWith(asked) && tag !== asked);
   const same = tags.filter(({ tag }) => tag === asked);
   const hold = asked ? tags.filter(({ tag }) => tag.includes(asked, 1) && !tag.startsWith(asked)) : [];
   return [
     ...same.map(known),
     ...begin.slice(0, SHOWN).map(known),
-    ...(!same.length && isTagName(asked) ? [option(asked, t.newTag, "ti-plus")] : []),
+    ...(!same.length && isTagName(asked) ? [option(asked, t.newTag)] : []),
     ...hold.slice(0, SHOWN).map(known),
   ];
 };
@@ -140,7 +139,7 @@ export const buildTagCompletionSource = (notebookId: string, locale = "en"): Com
 };
 
 /** Opens the list with the "#" itself: after other signs the editor waits a moment before it asks. */
-export const tagListAtOnce: Extension = EditorView.updateListener.of((update) => {
+const atOnce = EditorView.updateListener.of((update) => {
   if (!update.transactions.some((tr) => tr.isUserEvent("input.type"))) return;
   const { state, view } = update;
   const caret = state.selection.main;
@@ -149,3 +148,9 @@ export const tagListAtOnce: Extension = EditorView.updateListener.of((update) =>
     if (view.hasFocus && view.state.doc === state.doc && view.state.selection.eq(state.selection)) startCompletion(view);
   });
 });
+
+/** What the list needs beside its source: it opens at once, and its choices look like the tags they write. */
+export const tagList: Extension = [
+  atOnce,
+  autocompletion({ optionClass: ({ type, label }) => (type === TAG_OPTION ? tagRowClass(label) : "") }),
+];
