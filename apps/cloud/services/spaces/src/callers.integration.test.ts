@@ -95,7 +95,9 @@ suiteFor(
     [anna, ben] = [await person("Anna Muster", true), await person("Ben Beispiel")];
     const shortId = testShortId();
     space = { id: await insert(sql`INSERT INTO spaces.spaces (short_id, name) VALUES (${shortId}, 'Garden') RETURNING id`), shortId };
-    await sql`INSERT INTO spaces.columns (short_id, space_id, name, rank) VALUES (${testShortId()}, ${space.id}::uuid, 'Open', 1024)`;
+    const column = await insert(sql`INSERT INTO spaces.columns (short_id, space_id, name, rank)
+      VALUES (${testShortId()}, ${space.id}::uuid, 'Open', 1024) RETURNING id`);
+    await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title) VALUES (${testShortId()}, ${space.id}::uuid, ${column}::uuid, 'Plan the beds')`;
     for (const user of [anna, ben]) await share({ user }, "admin");
   }, 60_000);
   afterAll(() => {
@@ -192,14 +194,18 @@ suiteFor(
       const answers = await answersOf(async (headers) => (await send({ ...headers, ...document }, `/app/spaces${page}`)).status);
       expect({ page, answers }).toEqual({ page, answers: web });
     }
+    const onlyThePhone = <T>(opens: T, leaves: T) =>
+      Object.fromEntries(Object.keys(web).map((who) => [who, who === "the phone of Anna" ? opens : leaves]));
     for (const page of ["", `/${space.shortId}`]) {
       const answers = await answersOf(async (headers) => (await send({ ...headers, ...document }, `/pwa/spaces${page}`)).status);
-      const app = Object.fromEntries(Object.keys(web).map((who) => [who, who === "the phone of Anna" ? 200 : 302]));
-      expect({ page, answers }).toEqual({ page, answers: app });
+      expect({ page, answers }).toEqual({ page, answers: onlyThePhone(200, 302) });
     }
     // The page reads its search as JSON.
-    const found = await send({ ...(await phone(anna)), accept: "application/json" }, "/pwa/spaces?q=plan");
-    expect({ status: found.status, found: await found.json() }).toEqual({ status: 200, found: [] });
+    const found = await answersOf(async (headers) => {
+      const answer = await send({ ...headers, accept: "application/json" }, "/pwa/spaces?q=plan");
+      return answer.status === 200 ? ((await answer.json()) as { title: string }[]).map((task) => task.title) : answer.status;
+    });
+    expect(found).toEqual(onlyThePhone<number | string[]>(["Plan the beds"], 302));
   }, 120_000);
 
   test("only the rights of an administrator open the administration, and never on a phone", async () => {
