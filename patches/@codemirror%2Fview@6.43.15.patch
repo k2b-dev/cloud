@@ -1,0 +1,38 @@
+diff --git a/dist/index.js b/dist/index.js
+index bda68ef..4a8813e 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -391,6 +391,7 @@ wrappers at the top of the document. It affects any line or block
+ widget that starts inside its range, including blocks starting
+ directly at `from` but not including `to`.
+ */
++const BlockWrapper = /*@__PURE__*/(() => {
+ class BlockWrapper extends RangeValue {
+     constructor(
+     /**
+@@ -429,6 +430,8 @@ class BlockWrapper extends RangeValue {
+     }
+ }
+ BlockWrapper.prototype.startSide = BlockWrapper.prototype.endSide = -1;
++return BlockWrapper;
++})();
+ 
+ const isElt = (node) => node.nodeType == 1;
+ const isText = (node) => node.nodeType == 3;
+@@ -11406,6 +11409,7 @@ A gutter marker represents a bit of information attached to a line
+ in a specific gutter. Your own custom markers have to extend this
+ class.
+ */
++const GutterMarker = /*@__PURE__*/(() => {
+ class GutterMarker extends RangeValue {
+     /**
+     @internal
+@@ -11428,6 +11432,8 @@ GutterMarker.prototype.toDOM = undefined;
+ GutterMarker.prototype.mapMode = MapMode.TrackBefore;
+ GutterMarker.prototype.startSide = GutterMarker.prototype.endSide = -1;
+ GutterMarker.prototype.point = true;
++return GutterMarker;
++})();
+ /**
+ Facet used to add a class to all gutter elements for a given line.
+ Markers given to this facet should _only_ define an
