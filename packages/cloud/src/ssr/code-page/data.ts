@@ -400,10 +400,10 @@ export type CodePageAutomation = {
 export type CodePageRefusal = {
   /**
    * `target_refused`: the target answered 403 or 404, so either the account lacks the right or the target does not
-   * exist. `policy`: the Cloud admin's policy never allows the call. `approval`: this version needs the Cloud admin's
-   * approval for it.
+   * exist. `chat_of_shared_agent`: Code writes only into chats of its person's own agents. `policy`: the Cloud admin's
+   * policy never allows the call. `approval`: this version needs the Cloud admin's approval for it.
    */
-  kind: Extract<CodeBridgeRefusalKind, "target_refused" | "policy" | "approval">;
+  kind: Extract<CodeBridgeRefusalKind, "target_refused" | "chat_of_shared_agent" | "policy" | "approval">;
   code?: "code_ai_budget_limit" | "code_ai_daily_budget_limit" | "code_ai_owner_daily_budget_limit";
   runId: string;
   versionId: string;

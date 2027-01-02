@@ -1457,6 +1457,46 @@ describe("Code page loader", () => {
     });
   }
 
+  for (const locale of ["de", "en"]) {
+    test(`${locale}: a call into the chat of a shared agent names the rule and no missing right`, async () => {
+      const { data } = await load(
+        "editor",
+        `?tab=runs&run=${RUN}`,
+        { ...failedRun, firstRefusedCallOrdinal: null },
+        {
+          ...policyCall,
+          capability: "core.ai.chat.send",
+          refusalKind: "chat_of_shared_agent",
+          result: { ok: false, error: { code: "chat_of_shared_agent" } },
+        },
+      );
+      if (data.state.kind !== "ready") throw new Error("Expected ready page");
+      expect(data.state.run?.refusal).toMatchObject({ kind: "chat_of_shared_agent" });
+      const markup = renderMarkup(() =>
+        createComponent(LocaleProvider, {
+          locale,
+          get children() {
+            return createComponent(CodePage, { data });
+          },
+        }),
+      );
+      expect(markup).toContain(
+        locale === "de"
+          ? "Der Code darf nicht in den Chat eines geteilten Agenten schreiben."
+          : "The Code may not write into the chat of a shared agent.",
+      );
+      expect(markup).toContain(
+        locale === "de"
+          ? "Code schreibt nur in Chats von Agenten, die dir allein gehören."
+          : "Code writes only into chats of agents that belong to you alone.",
+      );
+      for (const wrong of locale === "de"
+        ? ["Keine Berechtigung", "Kein Zugriff", "Wer das Ziel verwaltet"]
+        : ["No permission", "No access", "manages the target"])
+        expect(markup).not.toContain(wrong);
+    });
+  }
+
   test("an editor reads the refused call once at Core; the page asks no other app and names targets by type and ID", async () => {
     const { data, appCalls, coreCalls, fetches } = await load("editor");
     expect(appCalls).toEqual([]);

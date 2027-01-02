@@ -13,6 +13,10 @@ export const copyHandle = async (handle: string, t: CodePageMessages) => {
   }
 };
 
+/** Why Code may not write into the chat of a shared agent, and which chat to choose. No right changes this. */
+export const sharedAgentChatRule = (t: CodePageMessages, runsAsOther: boolean) =>
+  runsAsOther ? t.sharedAgentChatOwner : t.sharedAgentChatYou;
+
 /**
  * What may happen after a refused call: who can give the right (the viewer of personal Code, else the service account
  * by its handle), and that the next run tries again. Null where nothing can be said, as for readers, who see no call.
@@ -25,7 +29,10 @@ export const refusalNote = (
   /** The service account's handle; null while it is unknown. */
   handle: string | null,
   t: CodePageMessages,
+  /** Personal Code shared with the viewer runs as someone else. */
+  runsAsOther = false,
 ): JSX.Element | null => {
+  if (refusal.kind === "chat_of_shared_agent") return sharedAgentChatRule(t, runsAsOther);
   if (refusal.kind === "approval" && refusal.call) return t.nextRunTries;
   if (refusal.kind !== "target_refused" || refusal.call === null) return null;
   if (!account) return `${t.refusedNoteYou} ${t.nextRunTries}`;
@@ -42,6 +49,7 @@ export const refusalNote = (
 
 const REFUSAL_ICON: Record<CodePageRefusal["kind"], string> = {
   target_refused: "ti ti-lock",
+  chat_of_shared_agent: "ti ti-messages",
   policy: "ti ti-shield-x",
   approval: "ti ti-shield-lock",
 };
@@ -85,6 +93,7 @@ export function CodeRefusalNotice(props: {
     if (props.refusal.code === "code_ai_budget_limit") return t().aiBudgetRefused;
     if (props.refusal.code === "code_ai_daily_budget_limit") return t().aiDailyBudgetRefused;
     if (props.refusal.code === "code_ai_owner_daily_budget_limit") return t().aiOwnerDailyBudgetRefused;
+    if (props.refusal.kind === "chat_of_shared_agent") return t().sharedAgentChatTitle;
     if (props.refusal.kind === "policy") return t().policyRefusedTitle;
     if (props.refusal.kind === "approval") return t().approvalRefusedTitle;
     const current = call();
@@ -120,6 +129,8 @@ export function CodeRefusalNotice(props: {
       if (props.editor) return t().refusedDetailsFailed;
       return [props.account ? t().refusedReaderAccount({ name: props.account }) : "", t().refusedReaderDetail].filter(Boolean).join(" ");
     }
+    // The rule stands below the notice, with the way out.
+    if (props.refusal.kind === "chat_of_shared_agent") return what();
     return (
       <>
         {what()}{" "}
@@ -138,7 +149,7 @@ export function CodeRefusalNotice(props: {
     props.refusal.kind === "approval" && call() !== null && props.cloudAdmin
       ? `/admin/code?sec=approvals&id=${encodeURIComponent(props.refusal.versionId)}`
       : null;
-  const note = () => refusalNote(props.refusal, props.account, props.handle, t());
+  const note = () => refusalNote(props.refusal, props.account, props.handle, t(), props.runsAsOther);
   return (
     <div class="cloud-code__refusal">
       <NoticeCard tone="danger" icon={REFUSAL_ICON[props.refusal.kind]} title={title()} detail={detail()} role="alert" />

@@ -328,7 +328,7 @@ export const presentRefusedCall = async (
 });
 
 /** Refusal kinds the page explains; the others stay a plain failed run. */
-const SHOWN_REFUSALS = new Set<CodePageRefusal["kind"]>(["target_refused", "policy", "approval"]);
+const SHOWN_REFUSALS = new Set<CodePageRefusal["kind"]>(["target_refused", "chat_of_shared_agent", "policy", "approval"]);
 const isShownRefusal = (kind: string | null): kind is CodePageRefusal["kind"] => SHOWN_REFUSALS.has(kind as CodePageRefusal["kind"]);
 
 const loadReady = async (
@@ -503,7 +503,7 @@ const loadReady = async (
   const waitingByTarget = codeTargetsOf(waitingManifest);
   const diffPermissions: { operation: string; target: { type: string; id: string | null } | null }[] = [];
   const ownerRef = ownerRefOf(options.owner);
-  /** The refused call of a failed run: the target refusal Core recorded, else the first policy or approval refusal loaded. */
+  /** The refused call of a failed run: the target refusal Core recorded, else the first other one loaded that the page explains. */
   const refusalOf = (
     run: CodePageRun,
     recorded: { ordinal: number; capability: string; target: { type: string; id: string } | null } | null | undefined,
@@ -522,7 +522,11 @@ const loadReady = async (
     const first =
       (recorded ? { ...recorded, kind: "target_refused" as const } : undefined) ??
       (loaded ?? [])
-        .flatMap((call) => (call.refusal === "policy" || call.refusal === "approval" ? [{ ...call, kind: call.refusal }] : []))
+        .flatMap((call) =>
+          call.refusal === "chat_of_shared_agent" || call.refusal === "policy" || call.refusal === "approval"
+            ? [{ ...call, kind: call.refusal }]
+            : [],
+        )
         .sort((a, b) => a.ordinal - b.ordinal)[0];
     if (first && isShownRefusal(first.kind)) return { run, kind: first.kind, call: first };
     // Readers see no calls, only that a target refused one.

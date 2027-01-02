@@ -1,26 +1,17 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { type AiRuntimeTool, aiConversations, prepareAiTools } from "@k2b/cloud/ai";
+import { type AiRuntimeTool, aiConversations, createAiShortId, prepareAiTools } from "@k2b/cloud/ai";
 import * as catalog from "@k2b/cloud/capabilities/server";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { CODE_CHECK_LIMITS, type CodeCheckRequest, type CodeCheckResult, codeSdkHash } from "@k2b/cloud/code";
 import type { User } from "@k2b/cloud/contracts";
-import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import { memoryStore, nessi, type Provider, type TextBlock, type ToolCallBlock } from "@k2b/nessi";
 import { z } from "zod";
-import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { defaultAgentId } from "../../../../../../scripts/fixtures/agents";
+import { databaseSuite, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { aiDecisionQuery } from "../ai-decision-capability";
 import { aiGenerationQuery } from "../ai-generation-capability";
-import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
-import { migrate as migrateAudit } from "../migrate/core/audit";
-import { migrate as migrateAuth } from "../migrate/core/auth";
-import { migrate as migrateCode } from "../migrate/core/code";
-import { migrate as migrateActivation } from "../migrate/core/code-activation";
 import { migrate as migrateChatDrafts } from "../migrate/core/code-chat-drafts";
-import { migrate as migratePolicy } from "../migrate/core/code-policy";
-import { migrate as migrateSecrets } from "../migrate/core/code-secrets";
-import { migrate as migrateVersions } from "../migrate/core/code-versions";
-import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
 import { type CodeContext, CodeDataError } from "./access";
 import { previewCodeActivation } from "./activation";
@@ -89,26 +80,16 @@ function checked(request: CodeCheckRequest): CodeCheckResult {
   };
 }
 databaseSuite()("Code authoring CLI/chat seam", () => {
-  let database: Awaited<ReturnType<typeof useFreshDatabase>>;
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   let settings: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
   let capabilities: ReturnType<typeof spyOn<typeof catalog, "listCapabilityCatalog">>;
   let runner: ReturnType<typeof spyOn<typeof hosts, "createRunnerCodeCheckHost">>;
   beforeAll(async () => {
     setSystemTime(fixed);
-    database = await useFreshDatabase("core_code_authoring");
-    await migrateAuth();
-    await migrateAppApproval();
-    await migrateSettings();
-    await migrateAudit();
-    await migrateCode();
-    await migrateChatDrafts();
+    database = await useMigratedDatabase("core_code_authoring");
     await migrateChatDrafts(); // The migration is safe to repeat.
-    await migratePolicy();
-    await migrateApprovals();
-    await migrateVersions();
-    await migrateSecrets();
-    await migrateActivation();
     await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${id}::uuid,'authoring','local','user',true)`;
+    await addOwnChat(id);
     settings = spyOn(codeSettings, "get").mockImplementation(async (key) => {
       const definition = Object.entries(CODE_SETTINGS).find(([name]) => name === key)?.[1];
       if (!definition) throw new Error(`Unexpected setting ${key}`);
@@ -119,7 +100,7 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
       data: { protocolVersion: 2, apps: [], page: { hasMore: false } },
     });
     runner = spyOn(hosts, "createRunnerCodeCheckHost").mockReturnValue({ check: async (request) => checked(request) });
-  });
+  }, 30_000);
   afterAll(async () => {
     settings?.mockRestore();
     capabilities?.mockRestore();
@@ -159,9 +140,15 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
       readiness.mockRestore();
     }
   });
+  /** A chat of the person's own agent with the ID of this person. Code that starts there is bound to it. */
+  async function addOwnChat(personId: string) {
+    await sql`INSERT INTO ai.conversations(id,short_id,title,agent_id)
+      VALUES(${personId}::uuid,${createAiShortId()},'Draft authoring',${await defaultAgentId(personId)}::uuid)`;
+  }
   async function withDraftChat(
     run: (invoke: (name: string, input: unknown, conversationId?: string) => Promise<unknown>) => Promise<void>,
     author: CodeContext = context,
+    chatId = id,
   ) {
     const chat = spyOn(aiConversations, "getConversation").mockResolvedValue({
       id,
@@ -188,7 +175,7 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     });
     const tools: AiRuntimeTool[] = createCodeAuthoringChatTools();
     try {
-      await run(async (name, input, conversationId = id) => {
+      await run(async (name, input, conversationId = chatId) => {
         const tool = tools.find((item) => item.def.name === name);
         if (!tool || !("location" in tool) || tool.location !== "server") throw new Error("Expected server tool");
         return tool.run(tool.def.inputSchema.parse(input), {
@@ -222,6 +209,7 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
       },
     };
     await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${memberId}::uuid,'submit_member','local','user',false)`;
+    await addOwnChat(memberId);
     const { policy } = await codeAuthoringServices.policyRead({}, context);
     const updated = await codeAuthoringServices.policyUpdate({ revision: policy.revision, definition: codePolicyPreset("admin") }, context);
     runner.mockReturnValue({
@@ -231,17 +219,21 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
       },
     });
     try {
-      await withDraftChat(async (invoke) => {
-        const project = codeAuthoringContracts.init.data.parse(await invoke("code_init", { title: "Member approval" }));
-        const submitted = codeAuthoringContracts.submit.data.parse(await invoke("code_submit", { codeId: project.config.codeId }));
-        expect(submitted.submission.status).toBe("pending");
-        expect(submitted.nextStep).toEqual({ next: "admin_approval", who: "cloud_admin" });
-        const card = await previewCodeActivation(
-          { codeId: project.config.codeId, versionId: submitted.submission.version.id },
-          createCodeResourceContext(member),
-        );
-        expect(card.readiness).toEqual({ state: "approval_pending" });
-      }, member);
+      await withDraftChat(
+        async (invoke) => {
+          const project = codeAuthoringContracts.init.data.parse(await invoke("code_init", { title: "Member approval" }));
+          const submitted = codeAuthoringContracts.submit.data.parse(await invoke("code_submit", { codeId: project.config.codeId }));
+          expect(submitted.submission.status).toBe("pending");
+          expect(submitted.nextStep).toEqual({ next: "admin_approval", who: "cloud_admin" });
+          const card = await previewCodeActivation(
+            { codeId: project.config.codeId, versionId: submitted.submission.version.id },
+            createCodeResourceContext(member),
+          );
+          expect(card.readiness).toEqual({ state: "approval_pending" });
+        },
+        member,
+        memberId,
+      );
     } finally {
       runner.mockReturnValue({ check: async (request) => checked(request) });
       await codeAuthoringServices.policyUpdate({ revision: updated.policy.revision, definition: policy.definition }, context);
@@ -478,23 +470,18 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     });
   });
 
-  test("the sweep removes drafts of deleted chats once chats exist", async () => {
+  test("the sweep removes drafts of deleted chats", async () => {
     await withDraftChat(async (invoke) => {
       const { codeId } = codeAuthoringContracts.init.data.parse(await invoke("code_init", { title: "Orphan draft" })).config;
       const deleted = "33333333-3333-4333-8333-333333333334";
       await invoke("code_check", { codeId, files: { "code.ts": "export default null;" } }, deleted);
-      // This suite does not migrate AI; stand in its chat table and drop only what the test created.
-      const [existing] = await sql<{ schema: string | null }[]>`SELECT to_regnamespace('ai')::text AS schema`;
-      await sql`CREATE SCHEMA IF NOT EXISTS ai`;
-      await sql`CREATE TABLE IF NOT EXISTS ai.conversations(id UUID PRIMARY KEY)`;
-      try {
-        await sql`INSERT INTO ai.conversations(id) VALUES(${id}::uuid) ON CONFLICT DO NOTHING`;
-        await expireCodeChatDrafts({ now: new Date(), limit: 100 });
-        const rows = await sql<{ conversation_id: string }[]>`SELECT conversation_id FROM code.chat_drafts WHERE code_id=${codeId}`;
-        expect(rows.map((row) => row.conversation_id)).toEqual([id]);
-      } finally {
-        if (!existing?.schema) await sql`DROP SCHEMA ai CASCADE`;
-      }
+      const drafts = async () =>
+        (await sql<{ chat: string }[]>`SELECT conversation_id AS chat FROM code.chat_drafts WHERE code_id=${codeId} ORDER BY chat`).map(
+          ({ chat }) => chat,
+        );
+      expect(await drafts()).toEqual([id, deleted]);
+      await expireCodeChatDrafts({ now: new Date(), limit: 100 });
+      expect(await drafts()).toEqual([id]);
     });
   });
 

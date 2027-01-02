@@ -5,7 +5,7 @@ section: Platform services
 order: 967
 description: Mount the shared Code page at a resource so its administrators see automations, targets, refused calls, runs, versions and switch Code on.
 tags: [code, ssr, ui, permissions]
-updated: 2026-12-24
+updated: 2027-01-02
 ---
 
 # Show a resource's Code page
@@ -193,8 +193,14 @@ target refusal (`firstRefusedCallOrdinal`, `firstRefusedCall`) and each call's
 | Recorded kind | Editors see | Readers see |
 | --- | --- | --- |
 | `target_refused` (403 or 404) | "No access to Space k7qm2x9a." with the action title, and "Either the service account “Code of …” lacks the right for it, or the target does not exist." Then **Copy handle** and the hint for whoever manages the target, ending "The next run tries again." | "A call was refused." and that everyone who may edit the Code sees which target refused. |
+| `chat_of_shared_agent` | "The Code may not write into the chat of a shared agent." with the action title, and the rule: "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Choose a chat of one of your own agents." No handle and no hint for whoever manages the target, because no right changes this. | Nothing. |
 | `policy` | "The policy does not allow this." with action and target. No handle, no hint for the target. | Nothing: readers get no calls. |
 | `approval` | "This version needs the Cloud admin's approval." with action and target; Cloud admins also get **View approval**. No handle. | Nothing. |
+
+Until a later run of the same automation succeeds, the head of the page names
+the rule for chats of shared agents as well, with a link to the failed runs. It
+comes from the reason `chat_of_shared_agent` of
+[Code attention](/en/docs/platform/code-data-model#read-through-core-queries).
 
 A target appears by type and ID. Its ID is a link only when the type's
 `pages` pattern needs nothing but `:id`, such as `/app/spaces/:id`; a pattern

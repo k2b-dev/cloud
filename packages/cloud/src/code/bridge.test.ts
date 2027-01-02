@@ -45,6 +45,16 @@ test("A3a classifies target status without guessing from provider codes or broke
     for (const status of [403, 404]) expect(codeBridgeDispatchRefusalKind(code, status)).toBe("bridge");
 });
 
+test("only Core says that a chat belongs to a shared agent, and that is no missing right", () => {
+  const code = "chat_of_shared_agent";
+  expect(codeBridgeDispatchRefusalKind(code, 403, "core.ai.chat.send")).toBe("chat_of_shared_agent");
+  for (const capability of ["example.ai.chat.send", "core.ai.chat.read", undefined])
+    expect(codeBridgeDispatchRefusalKind(code, 403, capability)).toBe("target_refused");
+  // Every other answer of the same Action keeps its kind.
+  expect(codeBridgeDispatchRefusalKind("not_found", 404, "core.ai.chat.send")).toBe("target_refused");
+  expect(codeBridgeDispatchRefusalKind("chat_unbound", 409, "core.ai.chat.send")).toBe("bridge");
+});
+
 test("A3a policy refusals never become target refusals", () => {
   for (const code of [
     "code_policy_never",

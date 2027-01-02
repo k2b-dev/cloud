@@ -103,6 +103,7 @@ import { loadCodeRunCalls } from "../ssr/code-page/calls";
 import type { CodePageInvoke } from "../ssr/code-page/data";
 import { createCodeAiTools } from "./ai-tools";
 import { bridgeSkillReadQuery } from "./bridge.test-fixture";
+import { codeBridgeDispatchRefusalKind } from "./bridge-contract";
 import { CodeDatabaseRequestSchema } from "./database-contract";
 import { CodeFileRefSchema, codeFileBinding } from "./file-ref";
 import { kvRuntime } from "./kv.test-fixture";
@@ -671,13 +672,13 @@ suiteFor(
     await resetFixture();
   });
   test.each([
-    ["de", "code_ai_budget_unknown", 409, codeChatBudgetMessages("de").reason("code_ai_budget_unknown")],
-    ["en", "code_ai_budget_unknown", 409, codeChatBudgetMessages("en").reason("code_ai_budget_unknown")],
-    ["de", "chat_of_shared_agent", 403, sharedAgentRefusal("de")],
-    ["en", "chat_of_shared_agent", 403, sharedAgentRefusal("en")],
+    ["de", "code_ai_budget_unknown", 409, codeChatBudgetMessages("de").reason("code_ai_budget_unknown"), "bridge"],
+    ["en", "code_ai_budget_unknown", 409, codeChatBudgetMessages("en").reason("code_ai_budget_unknown"), "bridge"],
+    ["de", "chat_of_shared_agent", 403, sharedAgentRefusal("de"), "chat_of_shared_agent"],
+    ["en", "chat_of_shared_agent", 403, sharedAgentRefusal("en"), "chat_of_shared_agent"],
   ] as const)(
     "%s: a refused chat message names the trusted reason of %s in the owner's language",
-    async (locale, code, status, message) => {
+    async (locale, code, status, message, kind) => {
       await resetFixture({
         personal: true,
         entry: true,
@@ -694,9 +695,16 @@ suiteFor(
           kind: "action",
           call: { capability: "core.ai.chat.send", target: { type: "core.ai.chat", id: "bound" }, refs: {}, input: {} },
         },
-        async () => Response.json({ ok: false, error: { code, status } }),
+        async (authority) => {
+          authority.onRefusal?.(codeBridgeDispatchRefusalKind(code, status, "core.ai.chat.send"));
+          return Response.json({ ok: false, error: { code, status } });
+        },
       );
       expect(await response.json()).toEqual({ ok: false, error: { code, status, message } });
+      // The run keeps the reason, and no target counts as one that took a right away.
+      const [stored] = await sql`SELECT c.refusal_kind,r.first_refused_call_ordinal FROM code.calls c JOIN code.runs r ON r.id=c.run_id
+        WHERE c.run_id=${claims.runId}::uuid`;
+      expect(stored).toMatchObject({ refusal_kind: kind, first_refused_call_ordinal: null });
     },
   );
   afterAll(async () => {
