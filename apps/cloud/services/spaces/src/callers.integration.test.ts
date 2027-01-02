@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import { type CloudRuntime, PWA_COOKIES, type RuntimeAppMeta } from "@k2b/cloud/contracts";
-import type { AuthContext } from "@k2b/cloud/server";
+import type { AccessEntry, AuthContext } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { prepareIdentitySigner } from "@k2b/cloud/services/identity/key-ring";
 import { createTestAppSession, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -224,19 +224,23 @@ suiteFor(
   }, 60_000);
 
   test("the list of access leads to the Code of an application only with the rights of an administrator", async () => {
-    await share({ account: (await insertCodeAccount("app:greenhouse")).id }, "read");
+    const link = "/admin/code?sec=code&app=greenhouse";
+    const code = await insertCodeAccount("app:greenhouse");
+    await share({ account: code.id }, "read");
     const answers = await answersOf<number | string>(async (headers) => {
       const answer = await send(headers, `/api/spaces/${space.shortId}/access`);
       if (!answer.ok) return answer.status;
-      const entries = (await answer.json()) as { serviceAccountOwner?: string; serviceAccountHref?: string }[];
-      return entries.some((entry) => entry.serviceAccountOwner === "code" && entry.serviceAccountHref) ? "with the link" : "without it";
+      const entries = (await answer.json()) as AccessEntry[];
+      const entry = entries.find(({ principal }) => principal.type === "service_account" && principal.serviceAccountId === code.id);
+      expect(entry?.serviceAccountOwner).toBe("code");
+      return entry?.serviceAccountHref ?? "without it";
     });
     expect(answers).toEqual({
-      "Anna in the browser": "with the link",
+      "Anna in the browser": link,
       // The phone signs in without the role of an administrator.
       "the phone of Anna": "without it",
-      "a program that Anna connected": "with the link",
-      "a key with all rights of Anna": "with the link",
+      "a program that Anna connected": link,
+      "a key with all rights of Anna": link,
       "a key of Anna that only reads": 403,
       "Ben in the browser": "without it",
       "a key with all rights of Ben": "without it",
