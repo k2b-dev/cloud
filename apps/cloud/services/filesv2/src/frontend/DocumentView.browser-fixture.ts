@@ -5,6 +5,7 @@ import { readWidthCookie } from "@k2b/ui/v2";
 import type { Page } from "playwright";
 import { createComponent } from "solid-js";
 import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
+import { followRequests } from "../../../../../../packages/ui/test/follow-requests";
 import type { EditorLaunch, FileEntry } from "../contracts";
 import { bases, fixtureNow } from "./start/files-start.fixture";
 import { snapshotTitle } from "./trail";
@@ -155,6 +156,25 @@ export const WIDTHS = [
 export const frame = ".filesv2-editor iframe";
 export const back = (page: Page) => page.getByRole("button", { name: "Zurück zum Ordner", exact: true });
 
+/**
+ * From now on the page leaves for another document only when its parts have loaded: the details of a file start the PDF
+ * viewer, and WebKit refuses a worker that starts while the next document is on its way and reports that as an error of
+ * the page. Tests may hold back the launch of an editor.
+ */
+const leavesLoaded = (page: Page) => {
+  const requests = followRequests(page, (url) => /^\/api\/filesv2\/bases\/[^/]+\/editor$/.test(new URL(url).pathname));
+  const afterParts =
+    <Args extends unknown[], Result>(leave: (...args: Args) => Promise<Result>) =>
+    async (...args: Args): Promise<Result> => {
+      expect(await requests.ended()).toEqual([]);
+      return leave(...args);
+    };
+  page.goto = afterParts(page.goto.bind(page));
+  page.reload = afterParts(page.reload.bind(page));
+  page.goBack = afterParts(page.goBack.bind(page));
+  page.goForward = afterParts(page.goForward.bind(page));
+};
+
 export type DocumentPages = {
   open: (
     width: number,
@@ -184,6 +204,7 @@ export const documentPages = async (): Promise<DocumentPages> => {
   return {
     open: async (width, height, cookies) => {
       const session = await shell.open(browser, "start", width, height, cookies);
+      leavesLoaded(session.page);
       const loads: string[] = [];
       await session.page.route("https://office.test/**", (route) => {
         loads.push(route.request().url());
