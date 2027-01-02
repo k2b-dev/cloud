@@ -229,6 +229,14 @@ suiteFor(
     ).toEqual(first);
     expect(await created({ ...person(), idempotencyKey: context.idempotencyKey })).toEqual(first);
   });
+  test("Code creates a chat of its person's own agent, and cannot name another agent", async () => {
+    const { chat } = await created({ ...ctx(), idempotencyKey: "own-agent" });
+    expect(await sql`SELECT agent_id, private_to FROM ai.conversations WHERE short_id = ${chat.id}`.values()).toEqual([
+      [await defaultAgentId(owner), null],
+    ]);
+    for (const field of ["agent", "agentId"])
+      expect(aiChatCreateAction.input.safeParse({ title: "Weekly briefing", [field]: crypto.randomUUID() }).success).toBe(false);
+  });
   test("the same creation key belongs to each person independently", async () => {
     const first = await created({ ...person(), idempotencyKey: "per-person" });
     const otherUser = { ...user, id: other };

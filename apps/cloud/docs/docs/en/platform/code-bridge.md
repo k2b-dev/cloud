@@ -27,8 +27,9 @@ an archived, deleted or no longer owned bound chat returns `chat_unavailable`.
 Both errors have HTTP status 409 and arise during resolution, before queuing. Other callers receive `FORBIDDEN`.
 Literal chat IDs are used directly. If their target is not an own active chat,
 Send returns `NOT_FOUND` (404), keeping missing, archived and foreign targets
-hidden. If a bound chat becomes unavailable after resolution, subsequent chat
-lookups also return `NOT_FOUND`. Normal declaration, mandate, policy, approval,
+hidden. A chat of a shared agent that the person may open returns
+`chat_of_shared_agent` (403). If a bound chat becomes unavailable after
+resolution, subsequent chat lookups also return `NOT_FOUND`. Normal declaration, mandate, policy, approval,
 authority and chain checks still apply.
 
 ## One-off chat authority
@@ -193,9 +194,9 @@ for the permission-aware read contract.
 
 Malformed sandbox calls return `code_invalid_call` in this envelope. Only
 domain data, stable error codes, refusal HTTP statuses and a validated refused
-HTTPS origin enter the sandbox. For known `ai.chat.send` budget refusals, Core
-adds its own translated `message` in the owner's saved locale, with the cause
-and recovery step. The SDK exposes `CodeError` with lowercase
+HTTPS origin enter the sandbox. For known `ai.chat.send` budget refusals and for
+`chat_of_shared_agent`, Core adds its own translated `message` in the owner's
+saved locale, with the cause and recovery step. The SDK exposes `CodeError` with lowercase
 snake_case `code`, `status`, a safe `message` and `details`. The status also
 stays in the stored call result. Provider error messages,
 exception text and transport credentials do not. Stale generations and lost leases return HTTP 409 so the supervisor

@@ -54,7 +54,8 @@ const LEVEL_OF_GRANT = { read: "use", admin: "manage" } as const satisfies Recor
 type Asker = { subject: AccessSubject | AccessPersonColumn; actingAccountId: string | null; inPerson: boolean };
 /** Somebody who asks with a request, so the ID is known before the query. */
 type RequestAsker = Asker & { subject: AccessSubject };
-type ChatCase = ChatAccess & { holds: SQLQuery };
+/** `ownAgent`: the agent of the chat belongs to whoever asks, so nobody else has this chat. */
+type ChatCase = ChatAccess & { holds: SQLQuery; ownAgent: boolean };
 type KindFacts = (typeof AGENT_KINDS)[AgentKind];
 
 /** Null when nobody is signed in, and when the acting account and the rights of the request contradict each other. */
@@ -158,9 +159,10 @@ export const mayUseSharedAgent = async (agentId: string, subjects: readonly Acce
 const chatCases = ({ subject, inPerson }: Asker, column: (name: string) => SQLQuery): ChatCase[] => {
   const [agentId, privateTo] = [column("agent_id"), column("private_to")];
   const cases: ChatCase[] = [];
-  const add = (level: ChatLevel, holds: SQLQuery, reason: ChatLevelReason | null = null) => cases.push({ level, reason, holds });
 
   for (const facts of Object.values(AGENT_KINDS)) {
+    const add = (level: ChatLevel, holds: SQLQuery, reason: ChatLevelReason | null = null) =>
+      cases.push({ level, reason, holds, ownAgent: facts.owned });
     if (facts.owned) {
       if (subject.type !== "user") continue;
       const own = sql`ARRAY(SELECT agent.id FROM ai.agents agent WHERE ${isOfKind(facts)} AND agent.owner_user_id = ${subject.userId}::uuid)`;
@@ -191,11 +193,21 @@ const firstCase = (cases: readonly ChatCase[], value: (match: ChatCase, position
     ? otherwise
     : sql`CASE ${cases.reduce((all, match, position) => sql`${all} WHEN ${match.holds} THEN ${value(match, position)}`, sql``)} ELSE ${otherwise} END`;
 
+/** What a list asks for. `alias` names `ai.conversations` in the query. */
+export type ChatQuestion = {
+  atLeast: ReachableLevel;
+  alias: string;
+  /** Only chats of the agents that belong to this person, and none of a shared agent, whatever they may do there. */
+  ownAgentOnly?: boolean;
+};
+
 /** The one place that turns the cases into the condition of a query, for whoever asks. */
-const reachesSql = (asker: Asker, atLeast: ReachableLevel, column: (name: string) => SQLQuery): SQLQuery => {
+const reachesSql = (asker: Asker, { atLeast, alias, ownAgentOnly = false }: ChatQuestion): SQLQuery => {
   // The type forbids both, and a list must not open when a caller gets past it.
   if (!chatLevelReaches(atLeast, "read")) throw new Error("A list of chats needs a known level above none");
-  const enough = chatCases(asker, column).filter(({ level }) => chatLevelReaches(level, atLeast));
+  const enough = chatCases(asker, columnsOf(alias)).filter(
+    ({ level, ownAgent }) => chatLevelReaches(level, atLeast) && (ownAgent || !ownAgentOnly),
+  );
   return sql`(${askerCounts(asker)} AND (${enough.reduce((all, { holds }) => sql`${all} OR ${holds}`, sql`FALSE`)}))`;
 };
 
@@ -241,16 +253,13 @@ export const chatAccess = async (
  *
  * Every way to a chat starts at an indexed column.
  */
-export const chatAccessSql = (
-  authority: RequestAuthority | null,
-  { atLeast, alias }: { atLeast: ReachableLevel; alias: string },
-): { condition: SQLQuery; level: SQLQuery } => {
-  const column = columnsOf(alias);
+export const chatAccessSql = (authority: RequestAuthority | null, question: ChatQuestion): { condition: SQLQuery; level: SQLQuery } => {
+  const column = columnsOf(question.alias);
   const none = sql`${"none" satisfies ChatLevel}::text`;
   const asker = askerOf(authority);
   if (!asker) return { condition: sql`FALSE`, level: none };
   return {
-    condition: reachesSql(asker, atLeast, column),
+    condition: reachesSql(asker, question),
     level: sql`CASE WHEN ${askerCounts(asker)} THEN ${firstCase(chatCases(asker, column), ({ level }) => sql`${level}::text`, none)} ELSE ${none} END`,
   };
 };
@@ -271,11 +280,8 @@ export const chatAccessSql = (
  * await db`SELECT reminder.id FROM ai.wakeups reminder JOIN ai.conversations chat ON chat.id = reminder.conversation_id WHERE ${may}`;
  * ```
  */
-export const storedPersonChatAccessSql = (
-  person: string | SQLQuery | null,
-  { atLeast, alias }: { atLeast: ReachableLevel; alias: string },
-): SQLQuery => {
-  const ask = (subject: Asker["subject"]) => reachesSql({ subject, actingAccountId: null, inPerson: false }, atLeast, columnsOf(alias));
+export const storedPersonChatAccessSql = (person: string | SQLQuery | null, question: ChatQuestion): SQLQuery => {
+  const ask = (subject: Asker["subject"]) => reachesSql({ subject, actingAccountId: null, inPerson: false }, question);
   if (person === null) return sql`FALSE`;
   if (typeof person === "string") return ask({ type: "user", userId: person });
   // The column gets a name of its own first: `a.user_id` of the caller would otherwise mean the `a` inside the rule.

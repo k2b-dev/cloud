@@ -9,6 +9,7 @@ import { err } from "@k2b/stdlib";
 import { createSync, type Sync } from "@k2b/sync";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
+import { sharedAgentRefusal } from "../../../../apps/cloud/services/core/src/ai-code-chat";
 import { aiDecisionQuery } from "../../../../apps/cloud/services/core/src/ai-decision-capability";
 import { decisionInputFixture, decisionResultFixture } from "../../../../apps/cloud/services/core/src/ai-decision-capability.test-fixture";
 import { aiGenerationQuery } from "../../../../apps/cloud/services/core/src/ai-generation-capability";
@@ -669,30 +670,35 @@ suiteFor(
     providerRequestsConfirmation = false;
     await resetFixture();
   });
-  test.each(["de", "en"])("%s: Code chat budget refusal uses its owner's language and trusted reason", async (locale) => {
-    await resetFixture({
-      personal: true,
-      entry: true,
-      permissions: [{ operation: "core.ai.chat.send", target: { type: "core.ai.chat", id: null }, file: "code.ts", line: 1 }],
-      policyRows: ["ai_chat_you"],
-    });
-    await sql`UPDATE auth.users SET notification_locale=${locale} WHERE id=${userId}::uuid`;
-    const token = await signCodeRunToken(claims, { issuer, signer, now, deadlineAt: now.getTime() + 300_000 });
-    const verified = await verifyCodeRunToken(token, { issuer, key, now });
-    if (!verified) throw new Error("Missing verified fixture token");
-    const response = await createCodeBridgeHost({ checkRate: async () => ({ limited: false }) }).withCall(
-      {
-        claims: verified,
-        kind: "action",
-        call: { capability: "core.ai.chat.send", target: { type: "core.ai.chat", id: "bound" }, refs: {}, input: {} },
-      },
-      async () => Response.json({ ok: false, error: { code: "code_ai_budget_unknown", status: 409 } }),
-    );
-    expect(await response.json()).toEqual({
-      ok: false,
-      error: { code: "code_ai_budget_unknown", status: 409, message: codeChatBudgetMessages(locale).reason("code_ai_budget_unknown") },
-    });
-  });
+  test.each([
+    ["de", "code_ai_budget_unknown", 409, codeChatBudgetMessages("de").reason("code_ai_budget_unknown")],
+    ["en", "code_ai_budget_unknown", 409, codeChatBudgetMessages("en").reason("code_ai_budget_unknown")],
+    ["de", "chat_of_shared_agent", 403, sharedAgentRefusal("de")],
+    ["en", "chat_of_shared_agent", 403, sharedAgentRefusal("en")],
+  ] as const)(
+    "%s: a refused chat message names the trusted reason of %s in the owner's language",
+    async (locale, code, status, message) => {
+      await resetFixture({
+        personal: true,
+        entry: true,
+        permissions: [{ operation: "core.ai.chat.send", target: { type: "core.ai.chat", id: null }, file: "code.ts", line: 1 }],
+        policyRows: ["ai_chat_you"],
+      });
+      await sql`UPDATE auth.users SET notification_locale=${locale} WHERE id=${userId}::uuid`;
+      const token = await signCodeRunToken(claims, { issuer, signer, now, deadlineAt: now.getTime() + 300_000 });
+      const verified = await verifyCodeRunToken(token, { issuer, key, now });
+      if (!verified) throw new Error("Missing verified fixture token");
+      const response = await createCodeBridgeHost({ checkRate: async () => ({ limited: false }) }).withCall(
+        {
+          claims: verified,
+          kind: "action",
+          call: { capability: "core.ai.chat.send", target: { type: "core.ai.chat", id: "bound" }, refs: {}, input: {} },
+        },
+        async () => Response.json({ ok: false, error: { code, status } }),
+      );
+      expect(await response.json()).toEqual({ ok: false, error: { code, status, message } });
+    },
+  );
   afterAll(async () => {
     settingsSpy?.mockRestore();
     dbSettingsSpy?.mockRestore();

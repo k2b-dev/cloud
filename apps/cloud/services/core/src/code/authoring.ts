@@ -21,6 +21,7 @@ import {
   type CodeAuthoringPermission,
   codeInitialFiles,
 } from "./authoring-contracts";
+import { firstChatOfCode } from "./chat-binding";
 import { type Code, codeQueryContracts } from "./contracts";
 import { readCodeDetails } from "./database";
 import { simulateCodeEvent } from "./event-preview";
@@ -212,11 +213,12 @@ export const codeAuthoringServices = {
   withdraw: withdrawCodeVersion,
   async init(input: CodeAuthoringInput<"init">, context: CodeContext): Promise<CodeAuthoringData<"init">> {
     const user = codePerson(context, true);
+    const origin = context.submissionOrigin;
     const code = await createCode(
       {
         title: input.title,
         owner: input.owner ?? { kind: "person", userId: user.id },
-        ...(context.submissionOrigin?.kind === "ai_chat" ? { chatConversationId: context.submissionOrigin.conversationId } : {}),
+        chatConversationId: origin?.kind === "ai_chat" ? await firstChatOfCode(origin.conversationId, user.id) : undefined,
       },
       context,
     );

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import {
+  type AiChatAsker,
   AiQuotaError,
   aiConversationFileManifest,
   isAiSettingsError,
@@ -28,7 +29,7 @@ import { err, fail, i18n, ok } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { aiChatSendData, chatSendSnapshot } from "./ai-chat-send-result";
-import { chatWriteAuthority, ownedActiveChat, sendsToItself } from "./ai-code-chat";
+import { chatForCode, chatWriteAuthority, ownedActiveChat, sendsToItself } from "./ai-code-chat";
 import { checkCodeChatRunBudget } from "./code/ai-budget";
 import { resolveCodeChatDestination } from "./code/chat-binding";
 import { codeChatBudgetMessages } from "./code/chat-budget-messages";
@@ -73,6 +74,19 @@ const sendKeyHash = (account: string, key: string) =>
   createHash("sha256")
     .update(JSON.stringify([account, "ai.chat.send", key]))
     .digest("hex");
+type Source = Extract<Awaited<ReturnType<typeof chatWriteAuthority>>, { ok: true }>["data"];
+/** A person, and a turn that they started, write into every chat that the person may use. Code of the person does not. */
+const targetChat = async (
+  { code }: Source,
+  asker: AiChatAsker,
+  chatId: string,
+  db: SQL,
+  { locale, ...options }: { locale: string; lock?: boolean },
+) => {
+  if (code) return chatForCode(asker, chatId, db, locale, options);
+  const chat = await ownedActiveChat(asker, chatId, db, options);
+  return chat ? ok(chat) : fail(err.notFound("Chat"));
+};
 const result = async (conversationId: string, chatId: string, id: string) => {
   const snapshot = await chatSendSnapshot(conversationId, chatId, id);
   return snapshot.ok
@@ -124,8 +138,9 @@ export const aiChatSendAction = {
     if (!context.user || !asker) return fail(err.forbidden("Chat writes require their owner"));
     const destination = await resolveCodeChatDestination(context, sql);
     if (!destination.ok) return destination;
-    const chat = await ownedActiveChat(asker, destination.data.chatId, sql);
-    if (!chat) return fail(err.notFound("Chat"));
+    const target = await targetChat(source.data, asker, destination.data.chatId, sql, { locale: context.locale });
+    if (!target.ok) return target;
+    const chat = target.data;
     if (sendsToItself(source.data.origin, chat.short_id)) return fail(err.badInput("Choose another chat"));
     const de = context.locale.split("-")[0] === "de";
     return ok({
@@ -195,8 +210,9 @@ export const aiChatSendAction = {
     const id = crypto.randomUUID();
     const destination = await resolveCodeChatDestination(context, sql);
     if (!destination.ok) return destination;
-    const chat = await ownedActiveChat(asker, destination.data.chatId, sql);
-    if (!chat) return fail(err.notFound("Chat"));
+    const target = await targetChat(source.data, asker, destination.data.chatId, sql, { locale: context.locale });
+    if (!target.ok) return target;
+    const chat = target.data;
     if (sendsToItself(source.data.origin, chat.short_id)) return fail(err.badInput("Choose another chat"));
     const hash = approvalArgsDigest({ chatId: chat.short_id, ...parsed.data });
     const user = await accounts.users.get({ id: owner });
@@ -260,8 +276,8 @@ export const aiChatSendAction = {
         await db`SELECT pg_advisory_xact_lock(hashtextextended(${`ai.chat.send:${keyHash}`},0))`;
         const previous = await existing(db);
         if (previous) return previous;
-        const currentChat = await ownedActiveChat(asker, chat.short_id, db, { lock: true });
-        if (!currentChat) return fail(err.notFound("Chat"));
+        const currentChat = await targetChat(source.data, asker, chat.short_id, db, { locale, lock: true });
+        if (!currentChat.ok) return currentChat;
         if (code) {
           await lockOwnerCodeChats(owner, db);
           if (await openOwnerCodeChatWork(owner, db)) return fail({ code: "chat_busy", message: t.busy, status: 409 as const });

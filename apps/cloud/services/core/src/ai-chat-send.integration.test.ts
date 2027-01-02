@@ -13,6 +13,7 @@ import { estimateCost } from "@k2b/nessi/ai";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { z } from "zod";
+import { moveChat, prepareAgents } from "../../../../../scripts/fixtures/agents";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
 import {
   AiTurnExecutor,
@@ -157,6 +158,7 @@ suiteFor(
   "nats",
 )("authorized sources send to Gustav", () => {
   useTestAppRegistry(["core", "assistant"]);
+  const agents = prepareAgents();
   let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
   beforeAll(async () => {
     database = await useMigratedDatabase("code_chat_run");
@@ -1606,6 +1608,53 @@ suiteFor(
     expect(await sql`SELECT 1 FROM ai.queued_messages WHERE conversation_id=${chat.id}::uuid`).toHaveLength(0);
     // The refused attempt leaves nothing behind, so the same key works as soon as the account counts.
     expect((await invoke()).ok).toBeTrue();
+  });
+  const nothingSent = async () => {
+    for (const table of ["ai.chat_send_receipts", "ai.queued_messages", "ai.turns"])
+      expect([table, await sql`SELECT 1 FROM ${sql.unsafe(table)} WHERE conversation_id=${chat.id}::uuid`.values()]).toEqual([table, []]);
+  };
+  /** Gives the chat to a shared agent that its person manages. Cloud never does that, see `moveChat()`. */
+  const shareChat = async (kind: "team" | "private chat") => {
+    const grants = [{ principal: { type: "user" as const, userId: owner }, level: "admin" as const }];
+    const agent = kind === "team" ? await agents.addTeam({ grants }) : await agents.addPrivateChats({ grants });
+    await moveChat(chat.id, { agentId: agent.id, ...(kind === "team" ? {} : { privateTo: owner }) });
+  };
+  const ofSharedAgent = { ok: false, error: { code: "chat_of_shared_agent", status: 403 } };
+
+  test.each(["team", "private chat"] as const)("Code writes nothing into the chat of a shared agent: %s", async (kind) => {
+    const { prepare } = await setup();
+    await shareChat(kind);
+    expect(await invoke()).toMatchObject(ofSharedAgent);
+    expect(prepare).not.toHaveBeenCalled();
+    await nothingSent();
+  });
+  test("Code decides on the chat as it is under the lock", async () => {
+    const { prepare, prepareTurn } = await setup();
+    prepare.mockImplementation(async (input) => {
+      await shareChat("team");
+      return prepareTurn(input);
+    });
+    expect(await invoke()).toMatchObject(ofSharedAgent);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    await nothingSent();
+  });
+  test("a waiting message of Code does not start in the chat of a shared agent, and one of the person does", async () => {
+    await setup();
+    const accepted = async (context: CapabilityExecutionContext) => {
+      const response = await invoke(chat.shortId, context);
+      if (!response.ok) throw new Error(response.error.message);
+      return dataSchema.parse(response.data.data).id;
+    };
+    const ofCode = await accepted(ctx("from-code"));
+    const ofPerson = await accepted({ ...personContext(), idempotencyKey: "from-person" });
+    await shareChat("team");
+    // The first sweep fails the message of Code, the next one goes on.
+    for (let sweep = 0; sweep < 2; sweep++) await drainQueuedMessages(async () => {}, chat.id, validateQueuedChatStart);
+    const waiting = await sql<{ id: string; status: string; error: string | null }[]>`SELECT id,status,error FROM ai.queued_messages
+      WHERE conversation_id=${chat.id}::uuid AND status<>'submitted'`;
+    expect(waiting.map((row) => ({ ...row }))).toEqual([{ id: ofCode, status: "failed", error: "chat_unavailable" }]);
+    const turns = await sql`SELECT run_config#>>'{send,id}' FROM ai.turns WHERE conversation_id=${chat.id}::uuid`.values();
+    expect(turns).toEqual([[ofPerson]]);
   });
   /** Starts what waits. Returns the turns that this started, and expects that nobody asked for a model when there is none. */
   const drain = async (selectModel: Awaited<ReturnType<typeof setup>>["selectModel"]) => {

@@ -7,7 +7,7 @@ import { audit } from "@k2b/cloud/services";
 import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
-import { codeChatDestination, ownedActiveChat, personalCodeRun } from "../ai-code-chat";
+import { CHAT_OF_SHARED_AGENT, chatForCode, codeChatDestination, personalCodeRun } from "../ai-code-chat";
 import { type CodeContext, CodeDataError, codePerson } from "./access";
 import { CodeIdSchema } from "./contracts";
 import { type CodeResourceContext, requireCodeView } from "./permissions";
@@ -68,9 +68,15 @@ export const codeChatBindingContracts = {
 };
 export type CodeChatBinding = z.infer<typeof CodeChatBindingSchema>;
 
-/** Code writes into its chat later and without a request, so its owner needs `use` there at that moment. */
-const ownerUsesChat = (owner: Parameters<typeof storedPersonChatAccessSql>[0]) =>
-  storedPersonChatAccessSql(owner, { atLeast: "use", alias: "chat" });
+/** Code writes into its chat later and without a request, so the chat has to belong to an agent of its owner then. See `chatForCode()`. */
+export const codeWritesThere = (owner: Parameters<typeof storedPersonChatAccessSql>[0]) =>
+  storedPersonChatAccessSql(owner, { atLeast: "use", alias: "chat", ownAgentOnly: true });
+/** Code that is created in a chat starts bound to it, or without a chat when it may not write there. Then its page asks for one. */
+export async function firstChatOfCode(conversationId: string, owner: string): Promise<string | undefined> {
+  const [chat] = await sql<{ id: string }[]>`SELECT chat.id FROM ai.conversations chat
+    WHERE chat.id=${conversationId}::uuid AND ${codeWritesThere(owner)}`;
+  return chat?.id;
+}
 export async function codeChatSchemaAvailable(db: SQL = sql): Promise<boolean> {
   const [row] = await db<{ available: boolean }[]>`SELECT to_regclass('ai.conversations') IS NOT NULL AS available`;
   return row?.available === true;
@@ -82,7 +88,7 @@ export async function codeChatSchemaAvailable(db: SQL = sql): Promise<boolean> {
 export function codeChatMissingCondition(chatSchemaAvailable: boolean, db: SQL = sql) {
   const missing = chatSchemaAvailable
     ? db`NOT EXISTS(SELECT 1 FROM ai.conversations chat WHERE chat.id=c.chat_conversation_id
-        AND chat.archived_at IS NULL AND ${ownerUsesChat(sql`c.owner_user_id`)})`
+        AND chat.archived_at IS NULL AND ${codeWritesThere(sql`c.owner_user_id`)})`
     : db`TRUE`;
   return db`(c.owner_kind='person' AND ${codeUsesBoundChatCondition(db)} AND ${missing})`;
 }
@@ -109,7 +115,7 @@ async function readBindingChat(
 ): Promise<BindingChat | null> {
   if (!row.chat_conversation_id || !chatSchemaAvailable) return null;
   const [chat] = await db<BindingChat[]>`SELECT chat.short_id,chat.title,chat.archived_at FROM ai.conversations chat
-    WHERE chat.id=${row.chat_conversation_id}::uuid AND ${ownerUsesChat(row.owner_user_id)}
+    WHERE chat.id=${row.chat_conversation_id}::uuid AND ${codeWritesThere(row.owner_user_id)}
       AND ${shownTo ? chatsOfAskerSql(shownTo, { atLeast: "read", alias: "chat" }) : sql`TRUE`}`;
   return chat ?? null;
 }
@@ -202,9 +208,13 @@ export async function getCodeChatBinding(input: z.infer<typeof codeChatBindingCo
 }
 /** The chat that somebody chooses. Code writes there later, when nobody sits there, so the stored person must be enough too. */
 async function chosenChat(chatId: string, userId: string, context: CodeContext, db: SQL) {
-  const chat = await ownedActiveChat({ storedPersonId: userId }, chatId, db, { lock: true });
-  if (!chat || !(await ownedActiveChat(context.authority, chatId, db))) throw new CodeDataError("NOT_FOUND", "Chat not found.");
-  return chat;
+  const locale = context.locale ?? "en";
+  const later = await chatForCode({ storedPersonId: userId }, chatId, db, locale, { lock: true });
+  const chat = later.ok ? await chatForCode(context.authority, chatId, db, locale) : later;
+  if (chat.ok) return chat.data;
+  throw chat.error.code === CHAT_OF_SHARED_AGENT
+    ? new CodeDataError("FORBIDDEN", chat.error.message)
+    : new CodeDataError("NOT_FOUND", "Chat not found.");
 }
 /** The Action transport retains idempotent responses; the revision serializes distinct requests and reviews. */
 export async function reviewCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.set.input>, context: CodeResourceContext) {

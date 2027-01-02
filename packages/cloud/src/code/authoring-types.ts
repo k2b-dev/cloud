@@ -118,6 +118,7 @@ export type KnownCodeErrorCode =
   | "ai_model_unavailable"
   | "ai_no_model"
   | "chat_busy"
+  | "chat_of_shared_agent"
   | "code_access_forbidden"
   | "code_access_removed"
   | "code_activation_draining"

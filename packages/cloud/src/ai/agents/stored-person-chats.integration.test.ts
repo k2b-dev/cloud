@@ -159,6 +159,22 @@ databaseSuite()("the questions about a chat without a request", () => {
     await check((row, person) => row.may[person] ?? "none");
   });
 
+  test("`ownAgentOnly` leaves only the chats of agents that belong to the person, by the ID and by a column", async () => {
+    const own = async (person: string) => {
+      const question = { atLeast: "read", alias: "chat", ownAgentOnly: true } as const;
+      const [single, column] = await Promise.all(
+        [person, sql`${person}::uuid`].map(
+          (asked) => sql<{ id: string }[]>`SELECT chat.id FROM ai.conversations chat
+            WHERE chat.id = ANY(${toPgUuidArray(ids())}::uuid[]) AND ${storedPersonChatAccessSql(asked, question)}`,
+        ),
+      );
+      expect(column).toEqual(single!);
+      return single!.map(({ id }) => Object.keys(chats).find((name) => chats[name as ChatName] === id));
+    };
+    for (const person of PEOPLE)
+      expect([person, await own(people[person])]).toEqual([person, person === "owner" ? ["the chat of the owner's agent"] : []]);
+  });
+
   test("an entry for everybody who is signed in opens nothing to nobody, and to no account that does not count", async () => {
     const grants = [{ principal: { type: "authenticated" as const }, level: "read" as const }];
     const [team, support] = [await agents.addTeam({ grants }), await agents.addPrivateChats({ grants })];

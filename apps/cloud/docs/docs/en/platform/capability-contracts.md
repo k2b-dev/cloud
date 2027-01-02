@@ -22,7 +22,9 @@ chat and the entire text and context. It never selects or creates a chat.
 
 An unrestricted signed-in person, a person-initiated Gustav turn (including
 `code_run`) and an active personal Code version may write to the owner's active
-chat. Core checks ownership and current authority on review and execution.
+chat. The Code version only reaches chats of agents that belong to the owner
+alone; in a shared agent's chat it gets `chat_of_shared_agent`. Core checks
+ownership and current authority on review and execution.
 App sessions, scoped credentials and source chats with any `allowedTools`
 ceiling return `source_restricted`. Service accounts cannot write to personal
 chats. A non-person initiator, or missing initiator, returns

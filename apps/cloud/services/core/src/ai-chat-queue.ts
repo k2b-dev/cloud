@@ -37,9 +37,11 @@ export const validateQueuedChatStart: ValidateQueuedChatStart = async (input, db
     throw new AiQueuedChatStartError("source_restricted");
   const user = await accounts.users.get({ id: owner }, { db });
   if (!user || isAccountExpired(user.accountExpires)) throw new AiQueuedChatStartError("source_restricted");
-  // The start is the moment of execution: whoever lost the chat or whose account was locked since then starts nothing.
+  // The start is the moment of execution: whoever lost the chat or whose account was locked since then starts nothing. Code
+  // needs a chat of an agent that belongs to its person, as `chatForCode()` says.
   const [chat] = await db<{ id: string }[]>`SELECT chat.id FROM ai.conversations chat WHERE chat.id=${input.conversationId}::uuid
-    AND ${storedPersonChatAccessSql(owner, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL`;
+    AND ${storedPersonChatAccessSql(owner, { atLeast: "use", alias: "chat", ownAgentOnly: origin.kind === "automation" })}
+    AND chat.archived_at IS NULL`;
   if (!chat) throw new AiQueuedChatStartError((await isAccountAllowed(user, db)) ? "chat_unavailable" : "source_restricted");
   if (origin.kind === "person" && origin.id !== owner) throw new AiQueuedChatStartError("source_restricted");
   if (origin.kind === "chat") {

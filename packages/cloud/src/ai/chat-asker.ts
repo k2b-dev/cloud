@@ -1,6 +1,6 @@
 import type { SQL, SQLQuery } from "bun";
 import { sql } from "../runtime/clients";
-import { askerOf, type ChatLevel, chatAccessSql, chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
+import { askerOf, type ChatQuestion, chatAccessSql, chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
 import type { AiChatAsker, AiChatAskerInput, AiStoredPerson } from "./types";
 
 const isStoredPerson = (asker: AiChatAsker): asker is AiStoredPerson => "storedPersonId" in asker;
@@ -8,7 +8,7 @@ const isStoredPerson = (asker: AiChatAsker): asker is AiStoredPerson => "storedP
 /**
  * The rule for chats in a query, for a request and for a stored person alike: the condition that lets through exactly the chats
  * at which the asker has at least this level. Use it where a query reads chats itself. `alias` names `ai.conversations` in
- * the query.
+ * the query, and `ownAgentOnly` leaves out the chats of shared agents.
  *
  * ```ts
  * const mayUse = chatsOfAskerSql(asker, { atLeast: "use", alias: "chat" });
@@ -25,13 +25,8 @@ const isStoredPerson = (asker: AiChatAsker): asker is AiStoredPerson => "storedP
  * if (!(await find(true)).length || !(await find(false)).length) return null;
  * ```
  */
-export const chatsOfAskerSql = (
-  asker: AiChatAsker,
-  { atLeast, alias }: { atLeast: Exclude<ChatLevel, "none">; alias: string },
-): SQLQuery =>
-  isStoredPerson(asker)
-    ? storedPersonChatAccessSql(asker.storedPersonId, { atLeast, alias })
-    : chatAccessSql(asker, { atLeast, alias }).condition;
+export const chatsOfAskerSql = (asker: AiChatAsker, question: ChatQuestion): SQLQuery =>
+  isStoredPerson(asker) ? storedPersonChatAccessSql(asker.storedPersonId, question) : chatAccessSql(asker, question).condition;
 
 /**
  * What the lists of the Assistant show until it has pages for every agent: the threads of the person's default agent. Its

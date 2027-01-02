@@ -1,7 +1,7 @@
 import { type AiChatAsker, type AiChatOrigin, type AiChatTurnTrigger, aiConversations, chatsOfAskerSql } from "@k2b/cloud/ai";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
-import { err, fail, ok } from "@k2b/stdlib";
+import { err, fail, i18n, ok } from "@k2b/stdlib";
 import type { SQL } from "bun";
 
 /** Shared destination identity; resource references never grant authority. */
@@ -23,12 +23,19 @@ export const personalCodeRun = (context: CapabilityExecutionContext) => {
 };
 /** A chat's own turn never writes into the same chat; it answers there directly. */
 export const sendsToItself = (origin: AiChatOrigin, chatShortId: string) => origin.kind === "chat" && origin.id === chatShortId;
-/** Whoever writes into the chat, or lets Code write there later, needs `use`. With `lock` the answer holds under the lock. */
-export const ownedActiveChat = async (asker: AiChatAsker, chatId: string, db: SQL, options: { lock?: boolean } = {}) => {
+type FindChat = {
+  /** The answer holds until the transaction ends. */
+  lock?: boolean;
+  /** Only a chat of an agent that belongs to this person. See `chatForCode()`. */
+  ownAgentOnly?: boolean;
+};
+/** Whoever writes into the chat needs `use`. */
+export const ownedActiveChat = async (asker: AiChatAsker, chatId: string, db: SQL, options: FindChat = {}) => {
+  const { ownAgentOnly } = options;
   const find = async (lock: boolean) => {
     const [chat] = await db<{ id: string; short_id: string; title: string }[]>`
       SELECT chat.id,chat.short_id,chat.title FROM ai.conversations chat
-      WHERE chat.short_id=${chatId} AND ${chatsOfAskerSql(asker, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL
+      WHERE chat.short_id=${chatId} AND ${chatsOfAskerSql(asker, { atLeast: "use", alias: "chat", ownAgentOnly })} AND chat.archived_at IS NULL
       ${lock ? db`FOR UPDATE` : db``}`;
     return chat ?? null;
   };
@@ -36,6 +43,39 @@ export const ownedActiveChat = async (asker: AiChatAsker, chatId: string, db: SQ
   // because nobody may wait for a chat that is not theirs.
   if (options.lock && !(await find(true))) return null;
   return find(false);
+};
+
+const messages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: {
+      shared_agent:
+        "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Choose a chat of one of your own agents.",
+    },
+    de: {
+      shared_agent:
+        "Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Wähle einen Chat eines deiner eigenen Agenten.",
+    },
+  },
+});
+/** The refusal of `chatForCode()` for the chat of a shared agent. */
+export const CHAT_OF_SHARED_AGENT = "chat_of_shared_agent";
+export const sharedAgentRefusal = (locale: string): string => messages.resolve([locale]).t.shared_agent;
+/**
+ * The chat into which Code writes for a person. Code runs while nobody looks, so it writes only where the person is alone: in the
+ * chats of their own agents (#7686). Their right to use the chat of a shared agent is not enough, also not in a private chat.
+ *
+ * Ask at the moment of writing, with the lock on the chat. Somebody who may open the chat learns the rule. For everybody else
+ * the chat does not exist.
+ */
+export const chatForCode = async (asker: AiChatAsker, chatId: string, db: SQL, locale: string, options: { lock?: boolean } = {}) => {
+  const chat = await ownedActiveChat(asker, chatId, db, { ...options, ownAgentOnly: true });
+  if (chat) return ok(chat);
+  const [shared] = await db`SELECT 1 FROM ai.conversations chat
+    WHERE chat.short_id=${chatId} AND ${chatsOfAskerSql(asker, { atLeast: "read", alias: "chat" })} AND chat.archived_at IS NULL`;
+  return shared
+    ? fail({ code: CHAT_OF_SHARED_AGENT, message: sharedAgentRefusal(locale), status: 403 as const })
+    : fail(err.notFound("Chat"));
 };
 
 /** Verified source coordinates, never an input, key, or caller-claimed chat ID. Shared with create. */

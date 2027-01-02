@@ -7,12 +7,11 @@ import {
   aiOpenQuestionsPage,
   chatsOfAskerSql,
   compareAiOpenQuestions,
-  storedPersonChatAccessSql,
 } from "@k2b/cloud/ai";
 import { APPROVALS_PAGE_SIZE } from "@k2b/cloud/contracts/approvals";
 import { buildAccessPrincipalCondition } from "@k2b/cloud/server";
 import { CodeDataError } from "./access";
-import { codeChatMissingCondition, codeChatSchemaAvailable } from "./chat-binding";
+import { codeChatMissingCondition, codeChatSchemaAvailable, codeWritesThere } from "./chat-binding";
 import { requireCodeEventAccess } from "./event-access";
 import { type CodeManagerCandidate, currentChatManagers } from "./manager-recipients";
 import { CodeSubmissionOriginSchema, codeVersionChatAnchor } from "./review-contracts";
@@ -135,7 +134,7 @@ async function listCodeAttentionWaiting(
   const archivedChat = chatSchema
     ? sql`LEFT JOIN LATERAL (SELECT chat.short_id AS archived_chat_id,chat.title AS archived_chat_title FROM ai.conversations chat
         WHERE chat.id=c.chat_conversation_id AND c.owner_user_id=${input.ownerUserId}::uuid AND chat.archived_at IS NOT NULL
-          AND ${storedPersonChatAccessSql(input.ownerUserId, { atLeast: "use", alias: "chat" })}
+          AND ${codeWritesThere(input.ownerUserId)}
           AND ${chatsOfAskerSql(input.asker, { atLeast: "use", alias: "chat" })}) ac ON true`
     : sql`LEFT JOIN LATERAL (SELECT NULL::text AS archived_chat_id,NULL::text AS archived_chat_title) ac ON true`;
   const principal = buildAccessPrincipalCondition({

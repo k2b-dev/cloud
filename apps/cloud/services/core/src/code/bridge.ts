@@ -20,6 +20,7 @@ import { ratelimit } from "@k2b/cloud/server";
 import { coreSettings, mandates } from "@k2b/cloud/services";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { CHAT_OF_SHARED_AGENT, sharedAgentRefusal } from "../ai-code-chat";
 import { CodeDataError } from "./access";
 import { codeAllowsTrigger } from "./admission";
 import { codeRunBudget, isCodeInference } from "./ai-budget";
@@ -470,14 +471,15 @@ export function createCodeBridgeHost(
         "code_ai_turn_exceeds_daily_budget",
         "code_ai_daily_budget_limit",
         "code_ai_owner_daily_budget_limit",
+        CHAT_OF_SHARED_AGENT,
       ].includes(result.error.code)
     ) {
       // Compose trusted Core text after dispatch has stripped upstream messages.
       const [owner] = await sql<{ locale: string | null }[]>`SELECT u.notification_locale AS locale
         FROM code.codes c JOIN auth.users u ON u.id=c.owner_user_id WHERE c.id=${call.claims.codeId} AND c.owner_kind='person'`;
-      result.error.message = codeChatBudgetMessages(owner?.locale ?? (await coreSettings.get<string>("app.locale")) ?? "en").reason(
-        result.error.code,
-      );
+      const locale = owner?.locale ?? (await coreSettings.get<string>("app.locale")) ?? "en";
+      const { code } = result.error;
+      result.error.message = code === CHAT_OF_SHARED_AGENT ? sharedAgentRefusal(locale) : codeChatBudgetMessages(locale).reason(code);
       response = Response.json(result, { status: response.status });
     }
     if (!result.ok && call.kind === "internet") refusalKind = codeBridgeLocalRefusalKind(result.error.code);

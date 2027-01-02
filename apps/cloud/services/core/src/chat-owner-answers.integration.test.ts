@@ -14,9 +14,10 @@ import { asAccount, inBrowser, inEveryWay, passedOn, WAYS, type Way } from "../.
 import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { openOwnerCodeChatWork } from "./ai-chat-send";
-import { chatWriteAuthority, ownedActiveChat } from "./ai-code-chat";
+import { chatForCode, chatWriteAuthority, ownedActiveChat } from "./ai-code-chat";
 import { createAiNotificationService } from "./ai-notifications";
 import { aiCapabilities } from "./capabilities";
+import { codeAuthoringServices } from "./code/authoring";
 import { codeChatMissing, getCodeChatBinding, readCodeChatBinding, setCodeChatBinding } from "./code/chat-binding";
 import { loadCodeChatPages } from "./code/chat-pages";
 import { chatPageManifest } from "./code/chat-pages.test-fixture";
@@ -36,6 +37,8 @@ type Chat = (typeof CHATS)[number];
 /** What Cloud may do for Anna in each chat while nobody sits there: her private chat is only read. */
 const READS: Chat[] = ["own", "personal", "team", "private"];
 const USES: Chat[] = ["own", "personal", "team"];
+/** Where Code of Anna writes: only in chats of agents that belong to her. */
+const OF_HER_AGENTS: Chat[] = ["own", "personal"];
 
 /** The places of Core that ask the one rule for a chat (#7541), each for the person of the chat and for everybody else. */
 databaseSuite()("the answers of Core about a chat for its person and for somebody else", () => {
@@ -146,15 +149,78 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     return turn.id;
   };
 
-  test("Code writes into the chats that its person uses, and never into an archived one", async () => {
+  test("Code writes only into chats of its person's own agents, and never into an archived one", async () => {
     const finds = (person: string) => async (chat: { shortId: string }) =>
-      (await ownedActiveChat({ storedPersonId: person }, chat.shortId, sql)) !== null;
-    await expectOnly(USES, finds(anna));
+      (await chatForCode({ storedPersonId: person }, chat.shortId, sql, "en")).ok;
+    await expectOnly(OF_HER_AGENTS, finds(anna));
     expect(await chatsWhere(finds(ben))).toEqual(["foreign"]);
-    expect(await chatsWhere(finds(clara))).toEqual(["team"]);
+    // Clara manages the team, and no agent of her own has a chat here.
+    expect(await chatsWhere(finds(clara))).toEqual([]);
     await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${chats.own.id}::uuid`;
-    expect(await chatsWhere(finds(anna))).toEqual(["personal", "team"]);
+    expect(await chatsWhere(finds(anna))).toEqual(["personal"]);
     await sql`UPDATE ai.conversations SET archived_at = NULL WHERE id = ${chats.own.id}::uuid`;
+  });
+
+  test("the refusal names the rule to somebody who may open the chat, and is silent about every other one", async () => {
+    const answers = async (person: string, locale: string) => {
+      const found = {} as Record<Chat, unknown>;
+      for (const kind of CHATS) {
+        const answer = await chatForCode({ storedPersonId: person }, chats[kind].shortId, sql, locale);
+        found[kind] = answer.ok ? "writes" : { code: answer.error.code, status: answer.error.status, message: answer.error.message };
+      }
+      return found;
+    };
+    const missing = { code: "NOT_FOUND", status: 404, message: "Chat not found" };
+    const shared = (message: string) => ({ code: "chat_of_shared_agent", status: 403, message });
+    const en = shared(
+      "Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Choose a chat of one of your own agents.",
+    );
+    const de = shared(
+      "Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Wähle einen Chat eines deiner eigenen Agenten.",
+    );
+    const ofAnna = { own: "writes", personal: "writes", otherTeam: missing, foreign: missing };
+    expect(await answers(anna, "en")).toEqual({ ...ofAnna, team: en, private: en });
+    expect(await answers(anna, "de")).toEqual({ ...ofAnna, team: de, private: de });
+    // Clara also manages the agent of Anna's private chat, and learns nothing about this chat.
+    const ofClara = { own: missing, personal: missing, private: missing, otherTeam: missing, foreign: missing };
+    expect(await answers(clara, "en")).toEqual({ ...ofClara, team: en });
+    expect(await chatForCode({ storedPersonId: anna }, "NoSuchChat", sql, "en")).toMatchObject({ ok: false, error: missing });
+  });
+
+  test("Code that Gustav creates in a chat is bound to it only where it may write later", async () => {
+    const boundTo = async (chat: { id: string; shortId: string }) => {
+      const { config } = await codeAuthoringServices.init(
+        { title: "Weekly report" },
+        {
+          authority: await inBrowser(anna),
+          locale: "en",
+          requestId: "chat-owner-answers",
+          submissionOrigin: { kind: "ai_chat", conversationId: chat.id, cardAnchor: "tool-init", automaticAfterReview: false },
+        },
+      );
+      const [code] = await sql<{ chat: string | null }[]>`SELECT chat_conversation_id AS chat FROM code.codes WHERE id = ${config.codeId}`;
+      expect([null, chat.id]).toContain(code?.chat ?? null);
+      return code?.chat === chat.id;
+    };
+    expect(await chatsWhere(boundTo)).toEqual(OF_HER_AGENTS);
+  });
+
+  test("the owner of a Code chooses only a chat where it may write", async () => {
+    const { codeId } = await addCode(chats.own);
+    const context = createCodeResourceContext({ authority: await inBrowser(anna), locale: "de", requestId: "chat-owner-answers" });
+    const choose = async (kind: Chat) => {
+      const { revision } = await getCodeChatBinding({ codeId }, context);
+      return setCodeChatBinding({ codeId, chatId: chats[kind].shortId, revision }, context).then(
+        ({ chat }) => chat,
+        (error: unknown) => error,
+      );
+    };
+    expect(await choose("personal")).toMatchObject({ state: "available", id: chats.personal.shortId });
+    for (const kind of ["team", "private"] as const)
+      expect(await choose(kind)).toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("geteilten Agenten") });
+    for (const kind of ["otherTeam", "foreign"] as const)
+      expect(await choose(kind)).toMatchObject({ code: "NOT_FOUND", message: "Chat not found." });
+    expect((await getCodeChatBinding({ codeId }, context)).chat).toMatchObject({ id: chats.personal.shortId });
   });
 
   /** A call of a capability of Core for this request. */
@@ -348,12 +414,12 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     }
   });
 
-  test("a binding holds as long as the owner of the Code uses the chat", async () => {
+  test("a binding holds as long as the chat belongs to an agent of the owner of the Code", async () => {
     const bound = new Map<string, string>();
     for (const kind of CHATS) bound.set(chats[kind].id, (await addCode(chats[kind])).codeId);
     const codeOf = (chat: { id: string }) => bound.get(chat.id) ?? "";
-    await expectOnly(USES, async (chat) => !(await codeChatMissing(codeOf(chat))));
-    await expectOnly(USES, async (chat) => (await readCodeChatBinding(codeOf(chat), sql))?.chat?.short_id === chat.shortId);
+    await expectOnly(OF_HER_AGENTS, async (chat) => !(await codeChatMissing(codeOf(chat))));
+    await expectOnly(OF_HER_AGENTS, async (chat) => (await readCodeChatBinding(codeOf(chat), sql))?.chat?.short_id === chat.shortId);
   });
 
   test("the limit for messages of Code counts what runs for its person, also in the chat of a team and while they are locked", async () => {

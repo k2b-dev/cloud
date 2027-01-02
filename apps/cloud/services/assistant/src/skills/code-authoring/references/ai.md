@@ -235,7 +235,9 @@ may replay its admission response. Use `ai.chat.read` for current state. Changin
 text, context or destination under that key returns `idempotency_conflict`.
 
 An unrestricted signed-in person, a person-initiated Gustav turn and personal
-Code may send to that person's active chat. App sessions and source chats with
+Code may send to that person's active chat. Personal Code only reaches chats of
+agents that belong to the person alone, and a shared agent's chat returns
+`chat_of_shared_agent`. App sessions and source chats with
 an `allowedTools` ceiling return `source_restricted`. Service accounts and other
 people's chats are refused. A turn initiated by Code or another chat cannot send
 again (`chat_chain_forbidden`). Retry, resume and queue promotion preserve the
