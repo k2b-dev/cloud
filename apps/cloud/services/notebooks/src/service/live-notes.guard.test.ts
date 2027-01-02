@@ -33,15 +33,21 @@ const count = async (pattern: RegExp) => {
 const expected = (places: Record<string, [count: number, why: string]>) =>
   Object.fromEntries(Object.entries(places).map(([file, [matches]]) => [file, matches]));
 
-/** Every table whose rows belong to a note, also by way of another such table, and the files that notes show. */
-const tablesFilledFromNotes = async () => {
+const migrations = () => Bun.file(join(src, "migrate.ts")).text();
+
+/**
+ * Every table whose rows belong to a note, also by way of another such table, the files that notes show, and every view
+ * over one of them.
+ */
+const filledFromNotes = (schema: string) => {
   const references = new Map<string, string[]>();
-  const schema = await Bun.file(join(src, "migrate.ts")).text();
-  for (const [, table, body] of schema.matchAll(/(?:CREATE TABLE IF NOT EXISTS|ALTER TABLE) notebooks\.(\w+)([^`]*)`/g))
-    references.set(table!, [
-      ...(references.get(table!) ?? []),
-      ...[...body!.matchAll(/REFERENCES notebooks\.(\w+)/g)].map((match) => match[1]!),
-    ]);
+  const add = (statement: RegExp, reference: RegExp) => {
+    for (const [, table, body] of schema.matchAll(statement))
+      references.set(table!, [...(references.get(table!) ?? []), ...[...body!.matchAll(reference)].map((match) => match[1]!)]);
+  };
+  add(/(?:CREATE TABLE IF NOT EXISTS|ALTER TABLE) notebooks\.(\w+)([^`]*)`/g, /REFERENCES notebooks\.(\w+)/g);
+  add(/addColumns\(\s*\w+,\s*"notebooks\.(\w+)",\s*\{([^}]*)\}/g, /REFERENCES notebooks\.(\w+)/g);
+  add(/CREATE (?:OR REPLACE )?(?:MATERIALIZED )?VIEW (?:IF NOT EXISTS )?notebooks\.(\w+)([^`]*)`/g, /\bnotebooks\.(\w+)/g);
   // A notebook only names its home page; what belongs to a notebook does not belong to a note.
   references.delete("notebooks");
   const found = new Set(["notes", "attachments"]);
@@ -52,6 +58,16 @@ const tablesFilledFromNotes = async () => {
   found.delete("notes");
   return [...found].sort();
 };
+
+test("a table that gets its reference to a note later, and a view over notes, count as filled from notes", async () => {
+  const schema = await migrations();
+  const added = (statement: string) =>
+    filledFromNotes(`${schema}\n${statement}`).filter((table) => !filledFromNotes(schema).includes(table));
+  expect(
+    added('await addColumns(sql, "notebooks.page_templates", { note_id: "UUID REFERENCES notebooks.notes(id) ON DELETE CASCADE" });'),
+  ).toEqual(["page_templates"]);
+  expect(added("await sql`CREATE VIEW notebooks.note_names AS SELECT id, title FROM notebooks.notes`.simple();")).toEqual(["note_names"]);
+});
 
 test("only the named places read the table of notes without leaving out the trash", async () => {
   expect(await count(/notebooks\.notes\b/g)).toEqual(
@@ -75,7 +91,7 @@ test("only the named places read the table of notes without leaving out the tras
 });
 
 test("only the named places read what is filled from notes", async () => {
-  const tables = await tablesFilledFromNotes();
+  const tables = filledFromNotes(await migrations());
   // Without these the schema was not read as it is written now.
   expect(tables).toEqual(expect.arrayContaining(["annotation_replies", "attachments", "note_links", "note_version_contributors"]));
   // Each of these reads was checked: it joins liveNotes(), or it belongs to one note that was found through it.
