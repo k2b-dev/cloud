@@ -63,7 +63,7 @@ export const holdDocument = async (page: Page) => {
 };
 export const writable = (page: Page) => page.locator('.cm-content[contenteditable="true"]').waitFor();
 
-type Place = { text: string; below: number };
+type Place = { text: string; below: number; rows: string };
 /** The first paragraph below the top edge, or the one that says `text`, and its distance from there. */
 export const readingPlace = (page: Page, text?: string): Promise<Place | null> =>
   // settled: the callers have waited for the frames after the last change, and the place at this moment is the subject.
@@ -75,12 +75,23 @@ export const readingPlace = (page: Page, text?: string): Promise<Place | null> =
     const row = [...port.querySelectorAll(".cm-line, .notebook-note-preview__line")].find((row) =>
       text === undefined ? row.getBoundingClientRect().top >= edge && row.textContent!.trim() : row.textContent === text,
     );
-    return row ? { text: row.textContent!, below: row.getBoundingClientRect().top - edge } : null;
+    if (!row) return null;
+    const rows = [...port.querySelectorAll(".cm-content > *, [data-line]")].map((row) => {
+      const { top, height } = row.getBoundingClientRect();
+      return `${(top - edge).toFixed(3)} +${height.toFixed(3)} ${row.className.slice(0, 40)} ${row.textContent!.slice(0, 24)}`;
+    });
+    return {
+      text: row.textContent!,
+      below: row.getBoundingClientRect().top - edge,
+      rows: [`scrolled ${port.scrollTop}, edge ${edge}`, ...rows, ...(globalThis as unknown as { moves: string[] }).moves.slice(-60)].join(
+        "\n",
+      ),
+    };
   }, text);
 export const expectSamePlace = async (page: Page, before: Place | null) => {
   const now = await readingPlace(page, before!.text);
-  expect(now).toEqual({ text: before!.text, below: expect.any(Number) });
-  expect(Math.abs(now!.below - before!.below)).toBeLessThanOrEqual(1);
+  expect(now).toMatchObject({ text: before!.text, below: expect.any(Number) });
+  expect(Math.abs(now!.below - before!.below), `before:\n${before!.rows}\nnow:\n${now!.rows}`).toBeLessThanOrEqual(1);
 };
 
 /** Scrolls to the top as a person does: the note then no longer keeps the place where they read. */
@@ -104,12 +115,51 @@ export const expectDocument = async (page: Page, pressed: string[]) => {
   expect(plain(shown)).toBe(plain(textAfter(pressed)));
 };
 
-export const openPage = (browser: Browser, width: number) =>
-  browser.newContext(
+export const openPage = async (browser: Browser, width: number) => {
+  const context = await browser.newContext(
     width === 390
       ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" }
       : { viewport: { width, height: 1000 }, reducedMotion: "reduce" },
   );
+  await context.addInitScript(recordMoves);
+  return context;
+};
+/** Records how the rows move, for the message of a failed comparison. */
+const recordMoves = () => {
+  const moves: string[] = [];
+  (globalThis as unknown as { moves: string[] }).moves = moves;
+  const own = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+  const where = () => {
+    const port = [...document.querySelectorAll(".k2b-scroll-area")].find((port) => port.querySelector(".cm-content, [data-line]"));
+    if (!port) return "";
+    const edge = port.getBoundingClientRect().top;
+    const rows = [...port.querySelectorAll(".cm-line, .notebook-note-preview__line")];
+    const row = rows.find((row) => row.getBoundingClientRect().top >= edge && row.textContent!.startsWith("Absatz"));
+    const content = port.querySelector(".cm-content")?.getBoundingClientRect();
+    return `at ${own.get!.call(port)}: ${row?.textContent!.slice(0, 10)} ${((row?.getBoundingClientRect().top ?? 0) - edge).toFixed(3)}, content ${((content?.top ?? 0) - edge).toFixed(3)} +${content?.height.toFixed(3)}, ${rows.length} rows from ${rows[0]?.textContent!.slice(0, 10)}`;
+  };
+  Object.defineProperty(Element.prototype, "scrollTop", {
+    ...own,
+    set(this: Element, value: number) {
+      const before = own.get!.call(this);
+      own.set!.call(this, value);
+      const from = new Error()
+        .stack!.split("\n")
+        .slice(1, 6)
+        .map((line) => line.trim().replace(/^at /, "").split(/[ (@]/)[0]);
+      if (this.matches(".k2b-scroll-area"))
+        moves.push(`${performance.now().toFixed(0)} set ${before} to ${value} by ${from.join(" < ")}; ${where()}`);
+    },
+  });
+  let last = "";
+  const look = () => {
+    const now = where();
+    if (now !== last) moves.push(`${performance.now().toFixed(0)} frame ${now}`);
+    last = now;
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+};
 
 /** What a person can press besides, and what stands there once it was done exactly once. */
 export const OTHERS: Record<string, { element: (view: Locator) => Locator; done: (page: Page) => Promise<unknown> }> = {

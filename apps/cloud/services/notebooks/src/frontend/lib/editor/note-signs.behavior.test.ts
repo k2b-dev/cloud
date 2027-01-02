@@ -253,7 +253,7 @@ describe("the signs of quotes and headings", () => {
     ["the sign of a heading in front of the title", "|# a", ["# "], "# # a"],
     ["a sign that is taken back", "|a\n|> b", [">", "Backspace"], "> b"],
     ["a sign with its space that is taken back", "|a\n|> b", ["> ", "Backspace"], "> b"],
-    ["the sign of a heading that is taken back", "|a\n|## b", ["#", "Backspace"], "## b"],
+    ["the sign of a heading that is taken back", "# Title\n\n|a\n|## b", ["#", "Backspace"], "# Title\n\n## b"],
   ] as const)("%s, as in the Markdown view", (_name, before, steps, after) => {
     for (const rich of [true, false]) {
       using editor = mount(before, rich);

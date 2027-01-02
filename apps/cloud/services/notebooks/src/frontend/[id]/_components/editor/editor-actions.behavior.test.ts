@@ -570,7 +570,7 @@ describe("insert dialogs after the note became read-only", () => {
     using editor = mount("> One\n> two\n> three\n> four", 8, 18, [history()]);
     toggleQuote(editor.view);
     expect(editor.text()).toBe("> One\n\ntwo\nthree\n> four");
-    expect(editor.selected()).toBe("two\nthr");
+    expect(editor.selected()).toBe("two\nthre");
   });
   test("a note link follows remote changes and leaves the caret after the link", async () => {
     using editor = mount("One Two", 4, 7);
