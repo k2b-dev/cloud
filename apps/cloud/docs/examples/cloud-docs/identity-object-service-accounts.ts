@@ -92,18 +92,28 @@ export const startReminder = (itemId: string, reminderId: string) =>
 
 export const stopReminder = (itemId: string, reminderId: string) => removeManagedServiceAccount(reminder(itemId, reminderId));
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** A UUID in capital letters is the same ID. In any other ID they can make another one. */
+const sameUuid = (id: string) => (UUID.test(id) ? id.toLowerCase() : id);
+
 export const takeOverItemAccounts = () =>
   takeOverServiceAccounts(inventoryAccountCapabilities, "item", {
     // The `resourceType` that your application used for these accounts until now.
     type: "inventory_item",
     objects: async (tx, ids) => {
-      const items = await tx<{ id: string; old_id: string }[]>`
-        SELECT id, old_id FROM inventory.items
-        WHERE (old_id IN ${tx(ids)} OR id::text IN ${tx(ids)}) AND deleted_at IS NULL ORDER BY id FOR SHARE`;
+      const known = ids.map(sameUuid);
       // A key can have been created with the ID of today, so both IDs lead to the item. An ID can be any text.
-      const today = new Map(items.flatMap(({ id, old_id }) => [[id, id] as const, [old_id, id] as const]));
-      return ids.map((before) => ({ before, id: today.get(before) ?? null }));
+      const items = await tx<{ id: string; old_id: string; deleted_at: Date | null }[]>`
+        SELECT id, old_id, deleted_at FROM inventory.items
+        WHERE CASE WHEN old_id ~* ${UUID.source} THEN lower(old_id) ELSE old_id END IN ${tx(known)} OR id::text IN ${tx(known)}
+        ORDER BY id FOR SHARE`;
+      return ids.map((before) => {
+        const [item, another] = items.filter(({ id, old_id }) => [id, sameUuid(old_id)].includes(sameUuid(before)));
+        // Also if one of them is in the trash: nobody can tell whose key it is.
+        if (another) throw new Error(`Two items have the ID ${before}`);
+        return { before, id: item && !item.deleted_at ? item.id : null };
+      });
     },
-    // Only for scopes that Cloud does not know.
+    // Every scope that your application accepted besides `read`, `write` and `admin`.
     scopes: { "inventory:import": "write" },
   });

@@ -27,10 +27,11 @@ export type ServiceAccountsBefore = {
    */
   type: string;
   /**
-   * The public id of each object today, or `null` for one that is gone or in the trash. One `null` is not the end yet: ten
-   * minutes after the application is ready, Cloud asks every takeover under this old name once more. If none of them knows the
-   * object then, its accounts from before end with their keys, for good. So throw if you cannot know the answer, because a
-   * wrong `null` can end the keys of a living object. It also receives ids of today, if a key was created under the old type
+   * The public id of each object today, or `null` for one that is gone or in the trash. One `null` is not the end yet: at
+   * the earliest ten minutes after the application is ready, Cloud asks every takeover under this old name again, right before
+   * it deletes. If none of them knows the object then, its accounts from before end with their keys, for good. So throw if you
+   * cannot know the answer, because a wrong `null` can end the keys of a living object. Cloud can call this several times, so
+   * it must have no effect of its own. It also receives ids of today, if a key was created under the old type
    * with one: find these objects too, or throw. If an id can mean two objects, do not choose one: throw, or answer `null` if
    * its keys shall end. An object that `resourceEnded()` reported counts as gone until `resourceRestored()`, whatever this
    * answers. Answer every id that it receives: a missing answer stops the takeover, and so do two different ones for the same
@@ -39,8 +40,9 @@ export type ServiceAccountsBefore = {
    */
   objects: (tx: TransactionSQL, ids: readonly string[]) => Promise<readonly { before: string; id: string | null }[]>;
   /**
-   * The level that a scope with a name of its own gave. With `grants`, Cloud already knows `read`, `write`, `admin`,
-   * `<app>:read` and the like. Without `grants` no other scope counts: name every scope that opened the object.
+   * The level that a scope with a name of its own gave, also one with the name of the application in front, such as
+   * `<app>:read` or `<app>:*`. With `grants`, only `read`, `write` and `admin` count without being named. Without `grants` no
+   * other scope counts: name every scope that opened the object.
    */
   scopes?: Readonly<Record<string, ObjectServiceAccountLevel>>;
 };
@@ -175,17 +177,18 @@ export const accountsWithoutObject = (): AccountsWithoutObject[] =>
   });
 
 /** What the scopes of a key gave in an application. */
-const levelOfScopes = (scopes: KeyRow["scopes"], appId: string): PermissionLevel =>
-  credentialScopeCeiling({ credentialKind: "api_key", scopes: scopes?.filter((scope) => scope !== null) ?? null }, appId);
+const levelOfScopes = (scopes: KeyRow["scopes"]): PermissionLevel =>
+  credentialScopeCeiling({ credentialKind: "api_key", scopes: scopes?.filter((scope) => scope !== null) ?? null }, null);
 
 /** What a key opened at its object, before the grant of its account lowers it. */
-const levelOfKey = ({ appId, declaration, before }: Source, { scopes }: KeyRow): PermissionLevel => {
+const levelOfKey = ({ declaration, before }: Source, { scopes }: KeyRow): PermissionLevel => {
   if (scopes === null) return "admin";
   const own = scopes.map(
     (scope): PermissionLevel => (scope !== null && Object.hasOwn(before.scopes ?? {}, scope) ? before.scopes![scope]! : "none"),
   );
-  // Belonging to the object is the right there, and `admin` did not always open it.
-  const all = declaration.grants ? [...own, levelOfScopes(scopes, appId)] : own;
+  // With grants, `read`, `write` and `admin` count. Only the application knows whether any other scope did, and names it.
+  // Without grants, belonging to the object is the right, and `admin` did not always open it.
+  const all = declaration.grants ? [...own, levelOfScopes(scopes)] : own;
   return PERMISSION_LEVELS.findLast((level) => all.includes(level)) ?? "none";
 };
 
@@ -609,12 +612,15 @@ const takeOver = async (source: Source): Promise<MissingAccount[]> => {
  * each key. Until then they wait and nobody can sign in with them. Call it in the setup of the application for each type,
  * after its own migrations, with the capabilities that declare `serviceAccounts` at the type.
  *
- * Every valid key gets an account of its own at the object as Cloud knows it today. The access of this account is the lower
- * of the old grant and the old scopes, and never more. After the takeover, an account has access only at its own object, and
- * it can still enter its own application. Every other grant is removed. Like every account of an object it also reads what
- * is public, and only reads it. What was taken over once stays as it is, so call it at every start: it then finds only what
- * the application created the old way since. It takes over a limited number of objects in each transaction. If one fails, it
- * throws, and the next start goes on there.
+ * A converted key never allows more than its application allowed before. One thing is new: an old key that still works can
+ * also read what is public. If your application accepted scopes with its own name in front, name them in `scopes`.
+ *
+ * Every old key that still works gets an account of its own at the object as Cloud knows it today. The access of this
+ * account is the lower of the old grant and the old scopes, and never more. After the takeover, an account has access only
+ * at its own object, and it can still enter its own application. Every other grant is removed. Like every account of an
+ * object it also reads what is public, and only reads it. What was taken over once stays as it is, so call it at every
+ * start: it then finds only what the application created the old way since. It takes over a limited number of objects in
+ * each transaction. If one fails, it throws, and the next start goes on there.
  *
  * Accounts from before the conversion whose object is gone or in the trash end with their keys, as when an object is
  * deleted. That happens after the start, so it never holds up the application, see `startEndingServiceAccounts()`. An

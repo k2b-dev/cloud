@@ -199,6 +199,7 @@ type AccessRow = {
   service_account_title: string | null;
   service_account_handle: string | null;
   service_account_status: string | null;
+  service_account_owner_name: string | null;
   at_rest: boolean;
 };
 
@@ -209,10 +210,12 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
       account.kind AS service_account_kind, u.display_name AS user_display_name, u.uid AS user_uid,
       u.avatar_hash AS user_avatar_hash, g.name AS group_name, account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle,
-      account.status AS service_account_status, ${accessAtRest()} AS at_rest
+      account.status AS service_account_status,
+      COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name, ${accessAtRest()} AS at_rest
     FROM grids.base_access ba
     JOIN auth.access a ON a.id = ba.access_id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
+    LEFT JOIN auth.users owner ON owner.id = account.owned_by_user_id
     LEFT JOIN auth.users u ON u.id = a.user_id
     LEFT JOIN auth.groups g ON g.id = a.group_id
     WHERE ba.base_id = ${baseId}::uuid
@@ -249,6 +252,7 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
             ? row.group_name || undefined
             : row.service_account_name || undefined,
         ...(row.user_id ? { avatarHash: row.user_avatar_hash } : {}),
+        ...(row.service_account_owner_name ? { serviceAccountOwnerName: row.service_account_owner_name } : {}),
       };
       return row.service_account_kind === "code"
         ? {
@@ -288,7 +292,7 @@ const baseRef = (id: string) => ({ type: "grids.base", id });
 
 /**
  * Grant access on a base. Needs Manage; the new entry is linked in the same transaction or not at all. An account of a
- * person with rights of its own has one entry at a base: a second grant wakes the one at rest.
+ * person with rights of its own has one entry at a base: a second grant by that person wakes the one at rest.
  */
 export const grantBaseAccess = async ({
   baseId: requestedId,
@@ -310,7 +314,7 @@ export const grantBaseAccess = async ({
     const admitted = await requireBase(requestedId, caller, "admin", tx);
     if (!admitted?.id) return fail(err.forbidden("Access denied"));
     const baseId = admitted.id;
-    const resourceAccess = resourceAccessOf(baseId);
+    const ownAccount = { resourceAccess: resourceAccessOf(baseId), requestedBy: caller.accessSubject };
     // Only the entry of an account of a person with rights of its own rests on another one.
     const [known] =
       principal.type === "service_account"
@@ -319,11 +323,11 @@ export const grantBaseAccess = async ({
         : [];
     let accessId = known?.id;
     if (accessId) {
-      const renewed = await renewAccess({ id: accessId, permission, resourceAccess }, tx);
+      const renewed = await renewAccess({ id: accessId, permission, ...ownAccount }, tx);
       if (!renewed.ok) return renewed;
       await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), access: true });
     } else {
-      const created = await createAccess({ principal, permission, resourceAccess, object: baseRef(baseId) }, tx);
+      const created = await createAccess({ principal, permission, ...ownAccount, object: baseRef(baseId) }, tx);
       if (!created.ok) return created;
       accessId = created.data.id;
       await tx`INSERT INTO grids.base_access (base_id, access_id) VALUES (${baseId}::uuid, ${accessId}::uuid)`;

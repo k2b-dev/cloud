@@ -311,9 +311,9 @@ databaseSuite()("an application with a database role of its own", () => {
     await asApplication(async () => {
       const { id } = valueOf(await serviceAccounts.createOwnOfPerson({ name: "Backup", userId: person, createdBy: person }));
       const manages = valueOf(await createAccess({ principal: { type: "user", userId: person }, permission: "admin" }));
-      const resourceAccess = { own: [manages.id], inherited: null };
+      const asked = { resourceAccess: { own: [manages.id], inherited: null }, requestedBy: { type: "user" as const, userId: person } };
       const added = valueOf(
-        await createAccess({ principal: { type: "service_account", serviceAccountId: id }, permission: "write", resourceAccess }),
+        await createAccess({ principal: { type: "service_account", serviceAccountId: id }, permission: "write", ...asked }),
       );
       const level = () =>
         getEffectivePermission({

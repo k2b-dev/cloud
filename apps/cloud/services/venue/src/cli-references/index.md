@@ -45,19 +45,19 @@ cld venue sections update "Cafe Counter" <section-id> --enabled
 
 Inspect shift assignments before cancelling one; `cld venue shifts cancel <venue> <assignment-id> --yes` is destructive. Read and staff users cancel only their own assignments; admins can also remove other people from a shift, as in the workspace.
 
-## Venue access and API keys
+## Venue access and service accounts
 
 ```bash
 cld venue access list "Cafe Counter" --json
 cld venue access grant "Cafe Counter" --group "Staff" --permission write
 cld venue access grant "Cafe Counter" --service-account "Release bot" --permission read
-cld venue api-keys list "Cafe Counter" --json
-cld venue api-keys create "Cafe Counter" --name "Display" --permission read
+cld service-accounts ls venue.venue <venue-id>
+cld service-accounts add venue.venue <venue-id> --name "Display" --level read --out display.key
 ```
 
-Store a newly printed venue API key immediately because its secret is shown once. Use `access set` for an idempotent direct grant. `--service-account` takes a service account ID or exact name; `search-principals --kind service_account` finds service accounts of the organization by name. `access list` shows their grants; `--include-service-accounts` also shows the grants behind venue API keys.
+A program gets a service account of the venue, with its own API key and its own level. These commands are a plugin of their own: install it with `cld plugins install service-accounts`. `cld service-accounts --help` lists the commands; they need the ID of the venue from `cld venue list`. Only a person who manages the venue can use them, signed in with the `admin` scope: `cld login <profile> --scope 'openid profile email offline_access read write admin'`. A service account cannot, whatever its level. A personal API key can list the accounts, change their name and level, and create one with `--no-key`, but it cannot create, replace, or delete a key or delete an account. An API key is shown once, so store it immediately. The key of `add` ends after 90 days unless you pass `--expires` with a date or `never`. `replace-key` without `--expires` keeps the end of the old key, also if it never ends; after a key that has ended it is 90 days. `cld service-accounts rm … --yes` deletes the account with its key and all its access. Use `access set` for an idempotent direct grant. `--service-account` takes a service account ID or exact name; `search-principals --kind service_account` finds service accounts of the organization by name. `access list` shows their grants. It leaves out every service account that belongs to an object, also one of another venue that can use this one; `--include-service-accounts` shows them all with type `resource-bound`, and `--json` always returns every entry. Only the person who owns a service account with rights of its own can add it, by ID or exact name, and for everybody else it does not exist. Everybody who manages the venue sees the owner in `access list` and can lower or remove the grant. This grant rests on the entry through which this person had `admin`. While that entry does not give them `admin`, the grant is paused: it gives no access, but the account can still read what is public. It counts again when the same entry gives them `admin` again. If that entry is deleted, the grant is deleted too: the person grants the access again. They do the same if they now have `admin` through another entry.
 
-A service account of the organization works like a person with the same grant: it lists the venues it was granted and reads their dashboards. Its token's scopes cap the grant, so changing a venue's settings, hours, templates, sections, or access, and listing its API keys, need an `admin` grant and a token with the `admin` scope. Creating venues, creating and revoking API keys, and signing up for or cancelling shifts stay limited to people. Read the matching revoke or delete command help before removing a key, a section, an opening rule, a shift assignment, or an entire venue.
+A service account with a grant of its own works like a person with the same grant, whoever it belongs to: it lists the venues it was granted and reads their dashboards. Through a public grant, the account of an object, the account of a person with rights of its own, and Code only read, also if the grant allows `write`. The one exception is the account with which an application itself signs in: a grant to it gives it nothing, and it uses only what is public. A service account can also read the public status of a venue whose public page is on. Changing a venue's settings, hours, templates, sections, or access, or deleting the venue, needs an `admin` grant. An API key of a venue has no scopes, so only the grant of its account counts. A sign-in that carries scopes, such as one with an OAuth client or `cld login`, has them as an upper limit on top: without the `admin` scope it gets `403` for these changes, also with an `admin` grant. Creating venues and signing up for or cancelling shifts stay limited to people and to API keys that act for a person. Deleting a venue ends its service accounts everywhere. Read the matching revoke or delete command help before removing a section, an opening rule, a shift assignment, or an entire venue.
 
 ## Complete command catalogue
 
@@ -66,7 +66,6 @@ Run `cld venue <command> --help` for flags and argument order.
 | Area | Commands |
 | --- | --- |
 | Venue | `list`, `use`, `get`, `status`, `create`, `update`, `delete` |
-| API keys | `api-keys list`, `api-keys create`, `api-keys revoke` |
 | Opening rules | `opening-rules list`, `opening-rules create`, `opening-rules delete` |
 | Public sections | `sections list`, `sections create`, `sections update`, `sections delete` |
 | Shifts | `shifts list`, `shifts cancel` |

@@ -57,9 +57,10 @@ cld service-accounts replace-key contacts.book 42 <account-id> --out ./form-new.
 cld service-accounts rm contacts.book 42 <account-id> --yes
 ```
 
-`replace-key` stops the old key at once and keeps its end unless `--expires` says
-otherwise. An account without a key gets its first one. `rm` deletes the account
-with its key and all its access. Both ask for `--yes`.
+`replace-key` stops the old key at once. Without `--expires` the new key ends when the old
+one would have ended, or never if the old one had no end. After a key that has ended, and for
+the first key of an account, it is 90 days. `rm` deletes the account with its key and all its
+access. Both ask for `--yes`.
 
 If `rm` finds the account, but the deletion then does not, the account is gone
 already. The command says so and ends without an error. With `--json` that sentence is

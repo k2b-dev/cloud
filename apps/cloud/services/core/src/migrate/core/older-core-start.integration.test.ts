@@ -215,6 +215,7 @@ databaseSuite()("an older Core that starts after the migration", () => {
       principal: { type: "service_account", serviceAccountId: account },
       permission: "write",
       resourceAccess: { own: [basis], inherited: null },
+      requestedBy: { type: "user", userId: person },
     });
     if (!granted.ok) throw new Error(granted.error.message);
     const level = () =>

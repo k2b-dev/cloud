@@ -665,7 +665,7 @@ suiteFor(
     expect(await accountRow(managed.data.id)).toEqual(managedBefore);
   }, 30_000);
 
-  test("every key has an account of its own, and the one used last keeps the account from before", async () => {
+  test("every key that goes on has an account of its own, and a shared account stays with its OAuth clients or else with the key used last", async () => {
     const [{ secrets }] = await sql<
       [{ secrets: number }]
     >`SELECT count(DISTINCT secret_hash)::int AS secrets FROM auth.service_account_credentials`;
@@ -806,7 +806,7 @@ suiteFor(
       expect(await entryIn(application, made.withoutPermission[index]!.id)).toEqual(own ? ["read"] : []);
   });
 
-  test("no name holds the title of the object any more, and no entry holds a secret", async () => {
+  test("no name keeps the title that the application put into it, and no entry holds a secret", async () => {
     expect(await sql`SELECT name FROM auth.service_accounts WHERE strpos(name, ${TITLE}) > 0`).toHaveLength(0);
     const entries = JSON.stringify(
       await sql`SELECT * FROM audit.events WHERE metadata->>'changeover' = 'true' AND metadata->>'service' <> 'core'`,
@@ -1120,6 +1120,31 @@ suiteFor(
     expect(entry!.metadata).toMatchObject({ serviceAccountId: accountId, removedGrants: 3, highestRemovedLevel: "admin" });
     for (const word of [TITLE, "Import", "Export", accountId, id, shelf.old[id]!, gone, shelf.old[gone]!])
       expect(JSON.stringify(own)).not.toContain(word);
+  });
+
+  test.each([
+    ["names", shelvesBefore, LIBRARY],
+    ["does not name", { ...shelvesBefore, scopes: undefined }, null],
+  ] as const)("a key keeps its level in an application that %s the scopes with its own name", async (_, before, ownName) => {
+    const named = ownName !== null;
+    const expected: [scopes: string[], level: PermissionLevel][] = [
+      [["read", "library:admin"], named ? "admin" : "read"],
+      [["library:admin", "read"], named ? "admin" : "read"],
+      [["read", "library:*"], named ? "admin" : "read"],
+      [["library:*", "read"], named ? "admin" : "read"],
+      [["library:admin"], named ? "admin" : "none"],
+      [["library:*"], named ? "admin" : "none"],
+    ];
+    const keys = [];
+    for (const [scopes, level] of expected) {
+      const id = await addShelf();
+      const added = await addShelfAccount(id, { grant: "admin", keys: { Import: { scopes } } });
+      // What this application allowed until now, with a grant to manage the object.
+      expect({ scopes, level: credentialScopeCeiling({ credentialKind: "api_key", scopes }, ownName) }).toEqual({ scopes, level });
+      keys.push({ id, scopes, level, token: added.keys.Import!.token });
+    }
+    await startLibrary(before);
+    for (const { id, scopes, level, token } of keys) expect({ scopes, level: await levelAtShelf(token, id) }).toEqual({ scopes, level });
   });
 
   describe("a public share", () => {
