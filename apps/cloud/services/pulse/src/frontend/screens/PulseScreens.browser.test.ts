@@ -1535,12 +1535,12 @@ describe("Pulse on v2", () => {
   for (const view of [desktop, phone])
     test(`at ${view.width} px the members say that the entry of a program is paused`, async () => {
       for (const [lang, words] of [
-        ["de", /^Ruht: .* den Zugriff verwaltet\.$/],
-        ["en", /^Paused: .* manage access here\.$/],
+        ["de", "Ruht: Dieser Eintrag gibt gerade keinen Zugriff."],
+        ["en", "Paused: this entry gives no access now."],
       ] as const) {
         const { context, tab, errors } = await open(view, `/app/pulse/${baseId}/settings/members`, { lang });
         try {
-          const line = tab.getByText(words);
+          const line = tab.getByText(words, { exact: true });
           expect(await line.count()).toBe(1);
           expect(await line.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
           await line.scrollIntoViewIfNeeded();
