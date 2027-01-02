@@ -241,7 +241,9 @@ its original placement identity after a move.
 
 Trash and Junk placements do not publish. If the first copy outside All Mail
 is in Trash or Junk, it consumes the pending receipt without publication;
-restoring the message later does not create a receipt. Messages from configured
+restoring the message later does not create a receipt. This needs a copy that
+Mail recognizes at once, by its Message-ID or by its subject and arrival time. If
+only the text shows that it is a copy, the pending receipt stays. Messages from configured
 sender identities also do not publish, including their delivered self-copies.
 Initial history imports and reconciliation imports do not publish or arrange
 later catch-up. If such an import consumes a pending receipt, a later move

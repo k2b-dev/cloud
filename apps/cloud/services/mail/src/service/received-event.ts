@@ -31,11 +31,6 @@ const WAITING_PER_PAGE = 500;
 /** No event waits longer than this, also when Mail cannot even try to load a text, such as in a paused mailbox. */
 const LONGEST_WAIT = "1 hour";
 
-/** Whether a message has or had a copy outside All Mail. */
-const wasFiled = (message: SqlFragment): SqlFragment => sql`EXISTS (
-  SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${message}.id AND NOT ${isAllMailFolder(sql`copy.folder_id`)}
-)`;
-
 /** Whether one of its copies received a message under this release, so an event started or waits. */
 const hasReceivedCopy = (message: SqlFragment): SqlFragment =>
   sql`EXISTS (SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${message}.id AND copy.received_event_started IS NOT NULL)`;
@@ -175,19 +170,19 @@ const mayHaveArrivedBy = (waiting: SqlFragment, known: SqlFragment, time: SqlFra
 };
 
 /**
+ * Whether the mailbox received `known`, which has no mark, before the mail that `waiting` brought.
  * Mail without a mark has no record of an event: mail from before the mark, and a copy that Mail
  * found when it read a folder for the first time or caught up on one. Such a copy replaces the event
  * of a new message only if Mail stored it before the first copy of that message, in whichever folder
- * that one lies. This is the only place that compares the two.
+ * that one lies. A copy in All Mail, Trash or Junk received nothing, so it replaces no event. This is
+ * the only place that compares the two, for a text that is stored and for two messages that merge.
  */
-const comparedWithNewMail = (known: SqlFragment, waiting: SqlFragment, isEarlier: boolean): SqlFragment => sql`EXISTS (
-  SELECT 1 FROM (SELECT ${receivedWithoutMarkAt(known)} AS at OFFSET 0) received
-  WHERE received.at IS NOT NULL AND ${mayHaveArrivedBy(waiting, known, sql`received.at`)} = ${!isEarlier}::boolean
+const wasReceivedEarlier = (known: SqlFragment, waiting: SqlFragment): SqlFragment => sql`(
+  NOT ${known}.receipt_pending AND EXISTS (
+    SELECT 1 FROM (SELECT ${receivedWithoutMarkAt(known)} AS at OFFSET 0) received
+    WHERE received.at IS NOT NULL AND NOT ${mayHaveArrivedBy(waiting, known, sql`received.at`)}
+  )
 )`;
-
-/** Whether the mailbox received `known`, which has no mark, before the mail that `waiting` brought. */
-const wasReceivedEarlier = (known: SqlFragment, waiting: SqlFragment): SqlFragment =>
-  sql`(NOT ${known}.receipt_pending AND ${comparedWithNewMail(known, waiting, true)})`;
 
 /**
  * Whether the event of a message has to wait, because what loads next can show that the message is a
@@ -232,20 +227,20 @@ export const settleReceivedEvent = (db: typeof sql, messageId: string, settled: 
 
 /** What a merge has to know about the two messages before their copies become those of one. */
 export const mergedReceivedEvent = (merged: SqlFragment, remaining: SqlFragment) => {
-  /** Whether a message takes no event from the other one, which is only in All Mail so far. */
-  const leavesEvent = (message: SqlFragment, other: SqlFragment): SqlFragment =>
-    sql`(${message}.receipt_pending OR NOT ${wasFiled(message)} OR ${comparedWithNewMail(message, other, false)})`;
+  const isOneEarlier = sql`(${wasReceivedEarlier(merged, remaining)} OR ${wasReceivedEarlier(remaining, merged)})`;
   return {
-    /** One is only in All Mail and still waits for a new copy in another folder, and the other leaves it that. */
+    /**
+     * One is only in All Mail and still waits for a new copy in another folder. The other one leaves
+     * it that, also in Trash or Junk: there, only a copy that Mail recognizes at once takes the event.
+     */
     waitsInAllMail: sql`(
       (${merged}.receipt_pending OR ${remaining}.receipt_pending)
-      AND ${leavesEvent(merged, remaining)} AND ${leavesEvent(remaining, merged)}
-      AND NOT ${hasReceivedCopy(merged)} AND NOT ${hasReceivedCopy(remaining)}
+      AND NOT ${hasReceivedCopy(merged)} AND NOT ${hasReceivedCopy(remaining)} AND NOT ${isOneEarlier}
     )`,
     /** The event of one has started, so the one that waits for the other never does. */
     settled: sql`(CASE
       WHEN ${hasStartedMark(merged)} OR ${hasStartedMark(remaining)} THEN 'started'
-      WHEN ${wasReceivedEarlier(merged, remaining)} OR ${wasReceivedEarlier(remaining, merged)} THEN 'earlier'
+      WHEN ${isOneEarlier} THEN 'earlier'
     END)`,
     /** Only the event of the message that goes away has started, so the remaining one takes its public ID. */
     namesMerged: sql`(${hasStartedMark(merged)} AND NOT ${hasStartedMark(remaining)} AND NOT ${wasReceivedEarlier(remaining, merged)})`,
