@@ -1563,7 +1563,7 @@ exports[`Code SDK generation snapshots a complete SDK generated from a third-par
     {
       "appId": "work-shop",
       "exportName": "work_shop",
-      "manifestHash": "97cf292ad856c6e86625040fb6cfd242bcf032c004242fca1482e7dd3c9c2402",
+      "manifestHash": "f84d77db5b52b1387fbcf6fc4828ab6423aa073a1639bba4a6fb66a1002f0e43",
     },
   ],
   "events": [
