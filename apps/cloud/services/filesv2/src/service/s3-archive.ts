@@ -7,7 +7,17 @@ import { readBoundedBody } from "../bounded-body";
 import { type ArchiveDownload, BATCH_LIMIT } from "../contracts";
 import type { Binding } from "../data/bases";
 import { FilesError } from "./errors";
-import { actingPerson, currentLinkActor, forKeyHolder, forVisitor, storageBaseId } from "./machine-access";
+import {
+  actingPerson,
+  currentLinkActor,
+  currentMandateActor,
+  forKeyHolder,
+  forVisitor,
+  LinkMandate,
+  linkMandate,
+  signInEnd,
+  storageBaseId,
+} from "./machine-access";
 import { joinPath, userPath } from "./paths";
 import { checkedPath, S3_ROOT } from "./s3-root";
 
@@ -33,6 +43,7 @@ const Claims = z.object({
       oauthClientId: z.string().nullish(),
     })
     .optional(),
+  mandate: LinkMandate.optional(),
   baseId: z.string(),
   bindingId: z.string(),
   basePath: z.string(),
@@ -88,10 +99,11 @@ export async function s3ArchiveLease(
             id: actor.serviceAccount.id,
             scopes: actor.scopes,
             credentialId: actor.credentialId,
-            credentialExpiresAt: actor.credentialExpiresAt,
+            credentialExpiresAt: signInEnd(actor),
             oauthClientId: actor.oauthClientId,
           }
         : undefined,
+    mandate: linkMandate(actor),
     baseId: storageBaseId(binding),
     bindingId: binding.id,
     basePath: binding.path,
@@ -236,7 +248,8 @@ async function sendArchive(
     const user = await userById(claims.userId);
     if (!user) throw new FilesError("forbidden", 403);
     let actor: RequestActor = { kind: "user", user };
-    if (claims.delegated) {
+    if (claims.mandate) actor = await currentMandateActor(claims.mandate);
+    else if (claims.delegated) {
       const { id, ...credential } = claims.delegated;
       const serviceAccount = await serviceAccounts.get({ id });
       if (!serviceAccount) throw new FilesError("forbidden", 403);

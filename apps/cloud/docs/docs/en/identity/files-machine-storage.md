@@ -5,7 +5,7 @@ section: Identity and access
 order: 354
 description: Give service accounts of the organization independent storage and explicit path permissions, and see which accounts can use Files.
 tags: [identity, files, service-accounts, authorization]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Files machine storage
@@ -108,6 +108,18 @@ current storage grant. Upload publication checks them again. Disabling an
 account or removing its grant denies the next request, including requests made
 with an already issued transfer URL. A revoked public link also denies its
 issued transfer URLs.
+
+A transfer can take longer than the call that began it, also when Cloud passed this call on from another
+application. A link to a machine storage works until the transfer expires, and no longer than what allowed the call:
+
+| The call came through | The link ends early when |
+| --- | --- |
+| An API key | The key ends or is removed |
+| An OAuth sign-in | The sign-in ends, or its client is removed |
+| A mandate, such as the work of Code | The mandate ends, is paused or is changed |
+
+The same holds for an archive and for a document that is open in the office editor. An upload that an Action
+streams to a machine storage asks the same before each part and before it creates the file.
 
 In a machine storage, the same checks apply to the links of a program that uses
 the rights of a person. In every folder, they apply to a document that a program

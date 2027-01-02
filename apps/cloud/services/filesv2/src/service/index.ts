@@ -107,6 +107,7 @@ import {
   checkStorage,
   currentLinkActor,
   currentMachine,
+  currentMandateActor,
   filesAuditActor,
   filesRequestActor,
   filesScope,
@@ -115,6 +116,7 @@ import {
   forVisitor,
   grantStorage,
   keyEnded,
+  linkMandate,
   listMachineStorage,
   lookupStorageCandidates,
   machineActor,
@@ -124,6 +126,7 @@ import {
   readTransferTicket,
   revokeStorage,
   type StorageGrantAccounts,
+  signInEnd,
   storageBaseId,
   storageCandidates,
   storageGrants,
@@ -1303,7 +1306,9 @@ export function createFilesService(
   }
   async function openedFile(payload: NonNullable<ReturnType<typeof verifyEditorToken>>, requestId: string | null) {
     let actor: RequestActor;
-    if (payload.machine) {
+    if (payload.mandate) {
+      actor = await currentMandateActor(payload.mandate);
+    } else if (payload.machine) {
       const account = await serviceAccounts.get({ id: payload.userId });
       if (!account) throw new FilesError("forbidden", 403);
       const { delegatedUserId, ...credential } = payload.machine;
@@ -3063,11 +3068,12 @@ export function createFilesService(
                   scopes: actor.scopes,
                   credentialId: actor.credentialId ?? null,
                   oauthClientId: actor.oauthClientId ?? null,
-                  credentialExpiresAt: actor.credentialExpiresAt ?? null,
+                  credentialExpiresAt: signInEnd(actor),
                   delegatedUserId: actingPerson(actor)?.id ?? null,
                 },
               }
             : {}),
+          mandate: linkMandate(actor),
         }),
         tokenTtl: expiresAt,
         canWrite,
@@ -3596,21 +3602,27 @@ export function createFilesService(
         }
         if (!session.url) throw new FilesError("receipt_unknown", 409);
         const sessionId = uploadSessionId(row);
+        const storage = current.inspection.candidate.storage;
+        const token = storage && new URL(session.url).pathname.split("/").at(-1)!;
+        // The call ends long before a large upload does. So every part and the publishing ask the link who calls now.
+        const currentActor = async () => {
+          if (!token) return actor;
+          const { ticket, actor: caller } = await readTransferTicket(token);
+          // The link does not store what limits the sign-in of a person, such as the scopes of OAuth. The call knows it.
+          return ticket.principal_kind === "user" && !caller.delegation ? actor : filesRequestActor(caller, call.requestId);
+        };
         if (current.root.s3 && sessionId) {
           // S3 sessions belong to this process, so their segments need neither the browser's lease nor a Filegate client.
           await uploadStreamChunks(body, row.size, session.chunkSize, (index, chunk) =>
             current.root.writeSegment(sessionId, index, chunk, signal),
           );
         } else {
-          const transportUrl = current.inspection.candidate.storage
-            ? (await readTransferTicket(new URL(session.url).pathname.split("/").at(-1)!)).payload.url
-            : session.url;
+          const transportUrl = token ? (await readTransferTicket(token)).payload.url : session.url;
           const direct = deps
             .connect(current.state.config)
             .directSession({ url: transportUrl, expires: session.expires, operations: ["write"] });
           await uploadStreamChunks(body, row.size, session.chunkSize, async (index, chunk) => {
-            if (current.inspection.candidate.storage)
-              await checkStorage(actor, current.inspection.candidate.storage, row.path, "write", call.requestId);
+            if (storage) await checkStorage(await currentActor(), storage, row.path, "write", call.requestId);
             return direct.put(index, new Blob([chunk]), signal);
           });
         }
@@ -3619,7 +3631,7 @@ export function createFilesService(
         return publish(
           current.root.name,
           async () => {
-            const fresh = await uploadRow(actor, input.baseId, input.id);
+            const fresh = await uploadRow(await currentActor(), input.baseId, input.id);
             return { base: fresh.current.inspection.summary, entry: await commitSession(fresh.current, fresh.row, signal) };
           },
           AbortSignal.any([signal, rootLockWait()]),

@@ -14,6 +14,8 @@ import {
   type PermissionLevel,
   type Principal,
   type RequestActor,
+  type RequestAuthority,
+  requestCaller,
   resolveDisplayNames,
   updateAccess,
 } from "@k2b/cloud/server";
@@ -262,6 +264,21 @@ const storagePath = grantRule({
   },
 });
 
+const authorityOf = (actor: RequestActor): RequestAuthority => ({
+  actor,
+  accessSubject: filesSubject(actor),
+  credentialKind: actor.delegation
+    ? "invocation"
+    : actor.kind === "user"
+      ? actor.oauthScopes
+        ? "oauth"
+        : "session"
+      : actor.credentialId
+        ? "api_key"
+        : "oauth",
+  scopes: actor.kind === "user" ? [...(actor.oauthScopes ?? [])] : actor.scopes,
+});
+
 // A stream, transfer or resumed operation must check the credential and path again.
 async function storageEntry(actor: RequestActor, binding: Binding, path: string) {
   const id = binding.id + "/" + relativePath(path);
@@ -270,24 +287,7 @@ async function storageEntry(actor: RequestActor, binding: Binding, path: string)
     else if (actor.delegatedUser) await currentCredential(actor);
     else return null;
   }
-  const permissions = createPermissionContext(
-    {
-      actor,
-      accessSubject: filesSubject(actor),
-      credentialKind: actor.delegation
-        ? "invocation"
-        : actor.kind === "user"
-          ? actor.oauthScopes
-            ? "oauth"
-            : "session"
-          : actor.credentialId
-            ? "api_key"
-            : "oauth",
-      scopes: actor.kind === "user" ? [...(actor.oauthScopes ?? [])] : actor.scopes,
-    },
-    { app: "filesv2" },
-  );
-  return { id, permissions };
+  return { id, permissions: createPermissionContext(authorityOf(actor), { app: "filesv2" }) };
 }
 
 export async function storagePermission(actor: RequestActor, binding: Binding, path: string): Promise<PermissionLevel> {
@@ -505,20 +505,37 @@ type Ticket = {
   payload: string;
   expires_at: Date;
 };
-const LinkMandate = z.object({ mandateId: z.uuid(), mandateRevision: z.number().int().positive() });
+/** `workloadRun` names the run of a Code. Cloud admits its account only together with one. */
+export const LinkMandate = z.object({
+  mandateId: z.uuid(),
+  mandateRevision: z.number().int().positive(),
+  workloadRun: z.string().min(1).optional(),
+});
+/** Nobody signed in for a call under a mandate, so nothing else could say later whether the caller may go on. */
+export const linkMandate = (actor: RequestActor) =>
+  actor.delegation?.credentialKind === "mandate" ? LinkMandate.parse(actor.delegation) : undefined;
 /**
- * A mandate for an account with all rights of its person has no key that could say later that it sets no limit. So the
- * link names the mandate itself.
+ * The end of the sign-in behind a link. The actor of a call that Cloud passed on ends with this call, after 30 seconds.
+ * Only an API key can be without an end. For every other sign-in a missing one was not passed on, and the end of the call
+ * counts.
  */
-const linkMandate = (actor: RequestActor) =>
-  "unscoped" in actor && actor.unscoped && actor.delegation?.credentialKind === "mandate" ? LinkMandate.parse(actor.delegation) : undefined;
+export const signInEnd = (actor: Extract<RequestActor, { kind: "service_account" }>): string | null => {
+  const { credential } = requestCaller(authorityOf(actor));
+  return credential?.expiresAt ?? (credential?.kind === "api_key" ? null : (actor.credentialExpiresAt ?? null));
+};
 /** The caller of such a link as of now: the account, its person and this revision of the mandate all have to be current. */
-async function currentMandateActor({ mandateId, mandateRevision }: z.infer<typeof LinkMandate>): Promise<RequestActor> {
+export async function currentMandateActor({ mandateId, mandateRevision, workloadRun }: z.infer<typeof LinkMandate>): Promise<RequestActor> {
   const mandate = await mandates.get(mandateId);
+  const holds =
+    mandate?.state === "active" &&
+    mandate.confirmedAt !== null &&
+    mandate.revision === mandateRevision &&
+    (mandate.expiresAt === null || Date.parse(mandate.expiresAt) > Date.now());
   const authority =
-    mandate &&
+    holds &&
     (await resolveInvocationAuthority({
       ...invocationAuthorityFromMandate({ ...mandate, mandateId, mandateRevision }),
+      ...(workloadRun ? { workload_run: workloadRun } : {}),
       act: { sub: "app:filesv2" },
       jti: crypto.randomUUID(),
       exp: Math.floor(Date.now() / 1_000) + 60,
@@ -540,7 +557,7 @@ export async function transferTicket(
   await sql`DELETE FROM filesv2.transfer_tickets WHERE digest IN (SELECT digest FROM filesv2.transfer_tickets WHERE expires_at<=now() LIMIT 100)`;
   const encrypted = await secrets.encrypt({ ...payload, mandate: linkMandate(actor) });
   await sql`INSERT INTO filesv2.transfer_tickets(digest,base_id,principal_id,principal_kind,delegated_user_id,credential_id,oauth_client_id,credential_expires_at,scopes,path,permission,share_id,payload,expires_at)
-    VALUES(${digest(token)},${target.baseId}::uuid,${actor.kind === "user" ? actor.user.id : actor.serviceAccount.id}::uuid,${actor.kind},${actor.kind === "service_account" ? (actingPerson(actor)?.id ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.credentialId ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.oauthClientId ?? null) : null},${actor.kind === "service_account" ? (actor.credentialExpiresAt ?? null) : null}::timestamptz,${toPgTextArray(actor.kind === "service_account" ? actor.scopes : [])}::text[],${target.path},${payload.kind === "upload" ? "write" : "read"},${shareId ?? null}::uuid,${encrypted},${expires}::timestamptz)`;
+    VALUES(${digest(token)},${target.baseId}::uuid,${actor.kind === "user" ? actor.user.id : actor.serviceAccount.id}::uuid,${actor.kind},${actor.kind === "service_account" ? (actingPerson(actor)?.id ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.credentialId ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.oauthClientId ?? null) : null},${actor.kind === "service_account" ? signInEnd(actor) : null}::timestamptz,${toPgTextArray(actor.kind === "service_account" ? actor.scopes : [])}::text[],${target.path},${payload.kind === "upload" ? "write" : "read"},${shareId ?? null}::uuid,${encrypted},${expires}::timestamptz)`;
   return `/share/filesv2/transfer/${token}`;
 }
 export async function readTransferTicket(token: string) {
