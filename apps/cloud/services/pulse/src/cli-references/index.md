@@ -31,8 +31,9 @@ or `--base <id-or-exact-name>`. Omit it after `use` selects a default.
 Each base has its own access, retention, and ClickHouse database. By default,
 people and service accounts with write or admin credential scope can create bases and
 receive `admin` access. A personal API key creates for its person. Cloud
-administrators can restrict this policy. Source-bound credentials cannot create
-bases. Managing source tokens remains limited to people.
+administrators can restrict this policy. Code, the service account of an object or an
+app, and a service account of a person with rights of its own cannot create bases.
+Managing source tokens remains limited to people.
 
 `get` includes the base icon, color, and IANA timezone. A base admin can use
 `update --icon <icon> --color <color> --timezone Europe/Berlin`. Icons use the
@@ -104,10 +105,29 @@ service account is capped by its credential scopes. Managing access, deleting, o
 clearing needs base `admin` access and an `admin` credential scope.
 
 Choose one principal with `--user`, `--group`, `--service-account`, or
-`--authenticated`. There is no public selector. `access grant` fails if the
-direct entry exists; `access set` creates or updates it. `set` and `revoke`
+`--authenticated`. There is no public selector. `access grant` answers `409` if the
+principal already has an entry that counts. An entry shown as `(paused)` gives no
+access now. There are two cases:
+
+- It belongs to a service account of a person with rights of its own. The entry
+  through which this person managed the base no longer gives Manage. The entry counts
+  again by itself when that entry gives Manage again. If the person manages the base
+  another way, `grant` or `set` by this person makes it count again with the new level,
+  also `set --access-id`. `set --access-id` by anybody else changes only the level and
+  leaves it paused. If the entry through which the person managed the base is removed,
+  this one is removed too.
+- An app signs in with the service account. Nothing makes this entry count, and
+  `grant` answers `403`. Remove it.
+
+Only the person who owns the service account of a person can add it. Everybody else gets
+the same answer as for an account that does not exist, or `409` if the account already
+has an entry that counts. `access list` shows the owner.
+
+Otherwise `access set` creates or updates the entry. `set` and `revoke`
 also accept `--access-id`. Lists show direct entries without expanding inherited
-access; add `--include-service-accounts` to include source-bound entries.
+access. Their text leaves out the accounts of objects: of a source, of a base and of
+objects in other applications, such as a Space. Add `--include-service-accounts` to
+see them. `--json` always returns every entry.
 
 ## Delete or clear deliberately
 

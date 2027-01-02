@@ -189,11 +189,13 @@ describe("Pulse pages on the server", () => {
           canAdmin: tab !== "usage",
           admins: ["Jana Petersen"],
           maxRawRetentionDays: 365,
-          access: [],
+          access: fixtureAccess,
           limits: sqlTestLimits,
         }),
       );
       expect(page.loading).toBe(0);
+      // an entry at rest gives no access, so the row says that instead of its level
+      if (tab === "members") expect(page.text.match(/Ruht: Dieser Eintrag gibt gerade keinen Zugriff\./g)).toHaveLength(1);
       if (tab === "usage") expect(page.text).toContain("Jana Petersen");
       if (tab === "general") expect(page.text).toContain("b7Kq2mX9");
       // the form's deeds stand in the head from the server's first picture on, so nothing moves when the island starts
@@ -219,7 +221,7 @@ describe("Pulse pages on the server", () => {
     const [jana, , mira] = fixtureAccess;
     const page = members([
       ...fixtureAccess,
-      // a second, weaker grant of the same person, a denial, and an API key of the base are no rows of their own
+      // a second, weaker grant of the same person and a denial are no rows of their own, the account of an object is one
       { ...mira!, id: "00000000-0000-4000-8000-0000000000c1", permission: "read" },
       {
         ...jana!,
@@ -236,7 +238,7 @@ describe("Pulse pages on the server", () => {
         serviceAccountKind: "resource_bound",
       },
     ]);
-    expect(page.text).toMatch(/Personen und Gruppen 8 /);
+    expect(page.text).toMatch(/Personen und Gruppen 10 /);
     for (const row of [
       "Jana Petersen Person Verwalten",
       "Mira Aydın Person Bearbeiten",
@@ -246,7 +248,7 @@ describe("Pulse pages on the server", () => {
     ])
       expect(page.text).toContain(row);
     expect(page.text).not.toContain("Kai Ohne");
-    expect(page.text).not.toContain("Alter Schlüssel");
+    expect(page.text).toContain("Alter Schlüssel");
     const failed = members(null);
     expect(failed.text).toContain("Der Zugriff konnte nicht geladen werden");
     expect(failed.text).not.toMatch(/Personen und Gruppen \d/);

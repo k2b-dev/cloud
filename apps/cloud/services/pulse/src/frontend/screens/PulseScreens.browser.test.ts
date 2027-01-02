@@ -1532,6 +1532,26 @@ describe("Pulse on v2", () => {
     expect(found).toEqual([]);
   }, 300_000);
 
+  for (const view of [desktop, phone])
+    test(`at ${view.width} px the members say that the entry of a program is paused`, async () => {
+      for (const [lang, words] of [
+        ["de", /^Ruht: .* den Zugriff verwaltet\.$/],
+        ["en", /^Paused: .* manage access here\.$/],
+      ] as const) {
+        const { context, tab, errors } = await open(view, `/app/pulse/${baseId}/settings/members`, { lang });
+        try {
+          const line = tab.getByText(words);
+          expect(await line.count()).toBe(1);
+          expect(await line.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+          await line.scrollIntoViewIfNeeded();
+          await shoot(tab, `paused-member-${view.width}-${lang}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
+
   test("every state word stands whole at 1440, 1024 and 390, and the sources table spans its pane", async () => {
     const found: string[] = [];
     for (const view of [desktop, tablet, phone])

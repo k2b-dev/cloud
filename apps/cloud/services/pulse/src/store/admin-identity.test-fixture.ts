@@ -20,5 +20,5 @@ export const adminFixtureIdentity = (id = "11111111-1111-4111-8111-111111111111"
     manages: [],
     managesGroupIds: [],
   };
-  return { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } };
+  return { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id }, credentialKind: "session", scopes: [] };
 };

@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type AuthContext, getDateConfig, ok } from "@k2b/cloud/server";
+import { type AuthContext, getDateConfig, getLocale, ok } from "@k2b/cloud/server";
 import { get as getSetting } from "@k2b/cloud/services";
 import type { ServiceError } from "@k2b/stdlib";
 import type { Context } from "hono";
@@ -159,7 +159,7 @@ async function loadWorkspace<T extends AuthContext>(c: Context<T>): Promise<Page
         ? pulseService.source.hour({ baseId, sourceId: source.id, user })
         : Promise.resolve({ ok: true as const, data: [] }),
       pulseService.source.alerts({ baseId, sourceId: source.id, user }),
-      pulseService.source.history({ baseId, sourceId: source.id, user }),
+      pulseService.source.history({ baseId, sourceId: source.id, user, locale: getLocale(c) }),
     ]);
     props.initialSourceScrapes[route.sourceId] = scrapes.ok ? scrapes.data : [];
     props.initialSourceMinutes = { [route.sourceId]: minutes.ok ? minutes.data : [] };

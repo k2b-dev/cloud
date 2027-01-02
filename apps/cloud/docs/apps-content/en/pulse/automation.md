@@ -205,8 +205,38 @@ A single oversized row can be skipped.
 Credential scopes cap grants. By default, people and service accounts with write scope
 can create bases. Cloud administrators can restrict creation to people or
 Cloud administrators. A personal API key counts as a service account here.
-Resource-bound credentials and Code service accounts acting on their own
-cannot create bases.
+Code, the service account of an object, and a service account of a person with
+rights of its own cannot create bases.
+
+A personal API key that acts with all rights of a person reaches what this person
+reaches. Every other service account sees the public bases and those that were
+shared with it, with two exceptions. The key of a source sends data to its source
+and reads nothing. The account with which an app signs in reaches only public bases,
+and nothing can be shared with it.
+
+If a base is public with Edit, an account of the organization and the account with
+which an app signs in can change its sources and alert rules without an entry of their
+own, as far as the scopes of their sign-in allow. Code, the account of an object, and an
+account of a person with rights of its own only read it. They need an entry of their
+own to change something.
+
+- Add an account of the organization or Code under **Members**.
+- Add the account of an object or an account of a person with rights of its own with
+  the CLI. **Members** does not offer them:
+
+  ```bash
+  cld pulse access grant Ops001 --service-account "Backup script" --permission write
+  ```
+
+  Use the ID instead of the name if several accounts have this name.
+
+Only you can add your own service account. Other people who manage the base can change or
+remove its entry, and `cld pulse access list` shows them that the account is yours.
+
+An account of a person with rights of its own gets Edit at most. Its entry is paused
+while the entry through which this person managed the base does not give Manage, and
+**Members** shows that. If that entry is removed, the entry of the account is removed
+too, and the person shares the base with it again.
 
 1. Choose an existing writable base or call `base.create` with `name` and an
    optional `description`. The creating account receives admin access. For a

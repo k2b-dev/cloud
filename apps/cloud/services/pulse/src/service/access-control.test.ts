@@ -8,13 +8,7 @@ import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import { authorizeBase, baseLevel, listBaseIdsVisibleTo, type ResourceScope } from "./access-control";
 import { grantBaseAccess, listBaseAccess } from "./base-management";
-import {
-  createSourceApiKey,
-  listSourceApiKeys,
-  removeSource,
-  removeSourceApiKey,
-  resolveIngestSourceForServiceAccount,
-} from "./source-management";
+import { createSourceApiKey, listSourceApiKeys, removeSource, removeSourceApiKey, resolveIngestSource } from "./source-management";
 
 const suite = databaseSuite();
 
@@ -115,56 +109,28 @@ suite("Pulse base access", () => {
       expect((await authorizeBase(baseId, userScope(userId), "write")).ok).toBe(true);
       expect(await listBaseIdsVisibleTo(userScope(userId))).not.toContain(noneBaseId);
 
-      const readableBaseAccount = resourceScope({
-        serviceAccountId: baseServiceAccountId,
-        resourceType: "pulse_base",
-        resourceId: baseShortId,
-        scopes: ["read"],
-      });
+      // Every request reads the access again, and one scope stands for one request.
+      const nextRequest = () =>
+        resourceScope({ serviceAccountId: baseServiceAccountId, resourceType: "pulse_base", resourceId: baseShortId, scopes: ["read"] });
+      const readableBaseAccount = nextRequest();
       expect(await baseLevel(baseId, readableBaseAccount)).toBe("read");
       expect((await authorizeBase(baseId, readableBaseAccount, "write")).ok).toBe(false);
       expect(await listBaseIdsVisibleTo(readableBaseAccount)).toEqual([baseId]);
-      expect(
-        (
-          await authorizeBase(
-            baseId,
-            resourceScope({ serviceAccountId: baseServiceAccountId, resourceType: "pulse_base", resourceId: baseId, scopes: ["read"] }),
-            "read",
-          )
-        ).ok,
-      ).toBe(false);
+      // The object of an account opens nothing by itself: without the public entry only shares count.
+      await sql`UPDATE auth.access SET permission = 'none' WHERE id = ${publicAccess!.id}::uuid`;
+      expect(await baseLevel(baseId, nextRequest())).toBe("none");
+      expect(await listBaseIdsVisibleTo(nextRequest())).toEqual([]);
+      await sql`UPDATE auth.access SET permission = 'read' WHERE id = ${publicAccess!.id}::uuid`;
 
-      const sourceAccount = resourceScope({
-        serviceAccountId: sourceServiceAccountId,
-        resourceType: "pulse_source",
-        resourceId: sourceShortId,
-        scopes: ["admin"],
-      });
-      expect((await authorizeBase(baseId, sourceAccount, "read")).ok).toBe(false);
-
-      const serviceAccount = {
-        id: sourceServiceAccountId,
-        name: "Pulse source ingest",
-        kind: "resource_bound" as const,
-        status: "active" as const,
-        delegatedUserId: null,
-        appId: "pulse",
-        resourceType: "pulse_source",
-        resourceId: sourceShortId,
-        createdBy: userId,
-        createdAt: new Date().toISOString(),
-      };
-      expect(await resolveIngestSourceForServiceAccount(serviceAccount)).toEqual({
-        ok: true,
-        data: { id: sourceId, baseId },
-      });
-      expect((await resolveIngestSourceForServiceAccount({ ...serviceAccount, resourceId: sourceId })).ok).toBe(false);
-      for (const binding of [{ appId: "other" }, { resourceType: "pulse_base" }, { kind: "standalone" as const }]) {
-        expect(await resolveIngestSourceForServiceAccount({ ...serviceAccount, ...binding })).toMatchObject({
-          ok: false,
-          error: { status: 403, code: "FORBIDDEN" },
-        });
-      }
+      const sourceAccount = (resourceType: string, resourceId: string) =>
+        resourceScope({ serviceAccountId: sourceServiceAccountId, resourceType, resourceId, scopes: ["admin"] });
+      const ofSource = sourceAccount("pulse_source", sourceShortId);
+      expect((await authorizeBase(baseId, ofSource, "read")).ok).toBe(false);
+      expect(await listBaseIdsVisibleTo(ofSource)).toEqual([]);
+      expect(await resolveIngestSource(ofSource.authority)).toEqual({ ok: true, data: { id: sourceId, baseId } });
+      expect((await resolveIngestSource(sourceAccount("pulse_source", sourceId).authority)).ok).toBe(false);
+      for (const other of [sourceAccount("base", sourceShortId), machineScope(sourceServiceAccountId, "standalone", ["admin"]), user])
+        expect(await resolveIngestSource(other.authority)).toMatchObject({ ok: false, error: { status: 403, code: "FORBIDDEN" } });
 
       const [adminAccess] = await sql<{ id: string }[]>`
         INSERT INTO auth.access (user_id, permission) VALUES (${userId}::uuid, 'admin') RETURNING id
@@ -183,8 +149,9 @@ suite("Pulse base access", () => {
       });
       expect(granted.ok).toBe(true);
       if (granted.ok) accessIds.push(granted.data.id);
-      expect(await baseLevel(baseId, readableBaseAccount)).toBe("read");
-      expect(await listBaseIdsVisibleTo(readableBaseAccount)).toEqual([baseId]);
+      await sql`UPDATE auth.access SET permission = 'none' WHERE id = ${publicAccess!.id}::uuid`;
+      expect(await baseLevel(baseId, nextRequest())).toBe("read");
+      expect(await listBaseIdsVisibleTo(nextRequest())).toEqual([baseId]);
 
       const entries = await listBaseAccess(baseId, userScope(userId));
       expect(entries.ok).toBe(true);

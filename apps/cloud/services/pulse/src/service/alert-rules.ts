@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
-import type { RequestActor } from "@k2b/cloud/contracts";
-import { err, fail, ok, type Result } from "@k2b/cloud/server";
+import { type AccessSubject, err, fail, ok, type RequestAuthority, type Result, requestCaller } from "@k2b/cloud/server";
 import { isUniqueViolation, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
 import { z } from "zod";
 import { type AlertRule, AlertThresholdSchema, type AlertThresholds } from "../alert-contracts";
 import { withShortId } from "../lib/short-id";
 import { SqlInputError, validateSqlInput } from "../sql-params";
-import { authorizeBase, type BaseIdentity, baseIdFor, identityScope, requireBaseActive } from "./access-control";
+import { actingAccount, authorizeBase, type BaseIdentity, baseIdFor, identityScope, requireBaseActive } from "./access-control";
 import { recordBaseActivity } from "./base-activity";
 import { resolvePublicId } from "./public-resources";
 import { iso } from "./telemetry-values";
@@ -97,28 +96,30 @@ const get = async (input: BaseInput & { ruleId: string }): Promise<Result<AlertR
   return row ? ok(map(row)) : fail(err.notFound("Alert rule"));
 };
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const actorId = (actor: RequestActor) => (actor.kind === "user" ? actor.user.id : actor.serviceAccount.id);
 /** The key of a new receipt, then every other key under which an earlier one of the same caller can stand. */
 type ReceiptKeys = [string, ...string[]];
-const receiptKeys = async (input: BaseInput & { idempotencyKey?: string }, operation: string): Promise<ReceiptKeys | null> => {
-  if (input.idempotencyKey === undefined) return null;
-  const { kind } = input.actor;
-  const { accessSubject, idempotencyKey } = input;
-  const keyOf = (actor: string) => {
-    const subject =
-      accessSubject.type === "user" && accessSubject.delegatedByServiceAccountId
-        ? { ...accessSubject, delegatedByServiceAccountId: actor }
-        : accessSubject;
-    return digest([operation, kind, actor, subject, idempotencyKey]);
-  };
-  // The API keys of one person share their receipts, so the oldest account stands for all of them. That one changes when
-  // the person deletes it. A stored key holds one id and the kind of the caller, so the browser of this person still has
-  // receipts of its own.
-  const self = actorId(input.actor);
-  const [first = self, ...others] = (await serviceAccounts.ownActors({ kind, id: self })).flatMap((own) =>
-    own.kind === kind ? [own.id] : [],
-  );
-  return [keyOf(first), ...others.map(keyOf)];
+/**
+ * What a person does in the browser and through a program with all their rights is one, so a repeated request is found in
+ * both. A stored key holds who acted and for whom the rights were checked. A call through the API named only the person
+ * there, and one that Cloud passed on also the account. New receipts all stand under the key of the browser.
+ */
+const receiptKeys = async (
+  authority: RequestAuthority,
+  idempotencyKey: string | undefined,
+  operation: string,
+): Promise<ReceiptKeys | null> => {
+  if (idempotencyKey === undefined) return null;
+  const keyOf = (actor: { kind: string; id: string }, subject: AccessSubject) =>
+    digest([operation, actor.kind, actor.id, subject, idempotencyKey]);
+  const caller = actingAccount(authority);
+  const { person } = requestCaller(authority);
+  if (!person) return [keyOf(caller, authority.accessSubject)];
+  const subject = { type: "user" as const, userId: person.id };
+  const programs = (await serviceAccounts.ownActors(caller)).filter(({ kind }) => kind === "service_account");
+  return [
+    keyOf({ kind: "user", id: person.id }, subject),
+    ...programs.flatMap((program) => [keyOf(program, subject), keyOf(program, { ...subject, delegatedByServiceAccountId: program.id })]),
+  ];
 };
 const idempotencyValid = (key: string | undefined) =>
   key === undefined || (key.trim().length > 0 && new TextEncoder().encode(key).length <= 200);
@@ -127,11 +128,18 @@ const receipt = async <T>(db: typeof sql, baseId: string, keys: ReceiptKeys | nu
   await db`WITH expired AS (SELECT operation_key FROM pulse.alert_rule_operations WHERE base_id=${baseId}::uuid AND expires_at<=now() LIMIT 1000)
     DELETE FROM pulse.alert_rule_operations op USING expired WHERE op.base_id=${baseId}::uuid AND op.operation_key=expired.operation_key`;
   if (!keys) return null;
-  const [row] = await db<
-    { input_hash: string; response: T }[]
-  >`SELECT input_hash,response FROM pulse.alert_rule_operations WHERE base_id=${baseId}::uuid
-    AND operation_key=ANY(${toPgTextArray(keys)}::text[]) AND expires_at>now() ORDER BY input_hash=${hash} DESC LIMIT 1`;
-  return row ? (row.input_hash === hash ? ok(row.response) : fail(err.conflict("Idempotency-Key was used for different input"))) : null;
+  const rows = await db<{ input_hash: string; response: T }[]>`
+    SELECT input_hash,response FROM pulse.alert_rule_operations WHERE base_id=${baseId}::uuid
+    AND operation_key=ANY(${toPgTextArray(keys)}::text[]) AND expires_at>now()`;
+  const [known, another] = rows;
+  // Before the browser and the programs of a person shared their receipts, each of them could use the same key, for the
+  // same request or for another one. Nobody can say which of the two is meant.
+  if (another)
+    return fail(
+      err.conflict("This Idempotency-Key was already used more than once. Read the alert rules before you send the request with a new one"),
+    );
+  if (!known) return null;
+  return known.input_hash === hash ? ok(known.response) : fail(err.conflict("Idempotency-Key was used for different input"));
 };
 const record = async (db: typeof sql, baseId: string, keys: ReceiptKeys | null, hash: string, response: unknown) => {
   if (keys)
@@ -160,7 +168,8 @@ const save = async (input: SaveAlertRuleInput): Promise<Result<AlertRule>> => {
   }
   const params = Object.fromEntries(Object.entries(input.params ?? {}).sort(([a], [b]) => a.localeCompare(b)));
   const { baseId: target, scope } = authorized.data,
-    keys = await receiptKeys(input, "save"),
+    keys = await receiptKeys(scope.authority, input.idempotencyKey, "save"),
+    actorId = actingAccount(scope.authority).id,
     hash = digest([input.ruleId ?? null, input.expectedRevision ?? null, name, checked.sql, params, rule]);
   try {
     return await withShortId("alert_rule", (shortId) =>
@@ -183,7 +192,7 @@ const save = async (input: SaveAlertRuleInput): Promise<Result<AlertRule>> => {
           await tx`UPDATE pulse.alert_rules SET name=${name},sql=${checked.sql},params=(${JSON.stringify(params)}::jsonb #>> '{}')::jsonb,
           comparison=${rule.comparison},warn=${rule.warn},critical=${rule.critical},
           min_duration_seconds=${rule.minDurationSeconds},interval_seconds=${rule.intervalSeconds},
-          revision=revision+1,updated_by=${actorId(input.actor)},updated_at=now(),
+          revision=revision+1,updated_by=${actorId},updated_at=now(),
           next_check_at=now(),lease_id=NULL,lease_until=NULL,state='pending',severity=NULL,since=now(),last_checked_at=NULL,last_error=NULL
           WHERE id=${id}::uuid`;
           // A new revision starts a new continuous observation window; old workers are fenced by revision and lease.
@@ -196,7 +205,7 @@ const save = async (input: SaveAlertRuleInput): Promise<Result<AlertRule>> => {
           const [created] = await tx<
             { id: string }[]
           >`INSERT INTO pulse.alert_rules(short_id,base_id,name,sql,params,comparison,warn,critical,min_duration_seconds,interval_seconds,created_by,updated_by)
-          VALUES(${shortId},${baseId}::uuid,${name},${checked.sql},(${JSON.stringify(params)}::jsonb #>> '{}')::jsonb,${rule.comparison},${rule.warn},${rule.critical},${rule.minDurationSeconds},${rule.intervalSeconds},${actorId(input.actor)},${actorId(input.actor)}) RETURNING id`;
+          VALUES(${shortId},${baseId}::uuid,${name},${checked.sql},(${JSON.stringify(params)}::jsonb #>> '{}')::jsonb,${rule.comparison},${rule.warn},${rule.critical},${rule.minDurationSeconds},${rule.intervalSeconds},${actorId},${actorId}) RETURNING id`;
           if (!created) return fail(err.internal("Could not save alert rule"));
           id = created.id;
         }
@@ -205,7 +214,7 @@ const save = async (input: SaveAlertRuleInput): Promise<Result<AlertRule>> => {
         const result = map(row);
         await recordBaseActivity(tx, {
           baseId,
-          actor: input.actor,
+          authority: scope.authority,
           requestId: input.requestId,
           kind: "alert_saved",
           data: { id: result.id, name: result.name, revision: result.revision },
@@ -226,7 +235,7 @@ const remove = async (input: BaseInput & { ruleId: string; expectedRevision: num
   if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1)
     return fail(err.badInput("expectedRevision is required for deletion"));
   const { baseId: target, scope } = authorized.data,
-    keys = await receiptKeys(input, "delete"),
+    keys = await receiptKeys(scope.authority, input.idempotencyKey, "delete"),
     hash = digest([input.ruleId, input.expectedRevision]);
   return sql.begin(async (tx): Promise<Result<void>> => {
     await tx`SELECT id FROM pulse.bases WHERE id=${target}::uuid FOR UPDATE`;
@@ -243,7 +252,7 @@ const remove = async (input: BaseInput & { ruleId: string; expectedRevision: num
     await tx`DELETE FROM pulse.alert_rules WHERE id=${row.id}::uuid`;
     await recordBaseActivity(tx, {
       baseId,
-      actor: input.actor,
+      authority: scope.authority,
       requestId: input.requestId,
       kind: "alert_deleted",
       data: { id: row.short_id, name: row.name },

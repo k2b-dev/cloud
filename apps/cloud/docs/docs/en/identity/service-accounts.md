@@ -544,6 +544,8 @@ covers:
 - Undo of a move in Mail. The sign-in that asks for Undo decides whether it is allowed, and the
   history names it beside the one that moved the message
 - comments on notes
+- a request in Pulse that saves or deletes an alert rule, repeated with the same
+  idempotency key within 24 hours
 - in Spaces: "My tasks", tasks that one of them took over, comments, and reactions. A task
   that a personal key takes over is assigned to its person
 - a running SQL query in Pulse, which any of them can cancel
@@ -554,11 +556,6 @@ a person.
 
 "Own" gives nobody a right. An application first checks whether the caller may read
 or change the object, and only then asks whose entry it is.
-
-Some things do not follow this rule yet:
-
-- A repeated request that saves an alert rule in Pulse is found across the keys,
-  but not between the browser and a key.
 
 An application that stores who acted stores two values: `kind` is `user` or
 `service_account`, and `id` is the id of the person or the account. Do not compare
@@ -1118,8 +1115,10 @@ entries of this person instead; see
 An API key at a resource belongs to that resource and ends with it. Whether its account can
 also use other resources that somebody shares with it is
 [decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
-in Chat, Grids, Mail, Notebooks and Venue it can. In these as elsewhere, it cannot create a resource at
-the top level. Only in Mail and Chat does it have personal views of its own.
+in Chat, Grids, Mail, Notebooks, Pulse and Venue it can, except for the key of a Pulse source. That
+key only sends data to its source and reads nothing, also when somebody shares a base with its account.
+In these as elsewhere, the account cannot create a resource at the top level. Only in Mail and Chat does
+it have personal views of its own.
 
 Mail asks only for access entries, also for the account of a mailbox and for an
 [account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).
