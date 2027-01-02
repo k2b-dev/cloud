@@ -572,6 +572,7 @@ export function createAccessDialogState(
     manageLabel,
     levelLabel,
     firstLevel,
+    startLevel,
     nameOf,
     generalRow,
     peopleRows,

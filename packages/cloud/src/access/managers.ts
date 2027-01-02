@@ -7,6 +7,8 @@ export type ManagerCandidate = {
   permission: PermissionLevel;
   /** Enough for an app that still reads the kind. */
   serviceAccountKind?: ServiceAccountKind | null;
+  /** An entry for a list shows the account of a shared agent with the kind `agent`. This says that an app looks after it. */
+  serviceAccountManagedByApp?: true;
   /** Who owns the account and who looks after it. Decides before `serviceAccountKind`; both give the same answer. */
   serviceAccountFacts?: Required<Pick<ServiceAccount, "owner" | "managedBy">>;
 };
@@ -26,7 +28,7 @@ export const isManagerEntry = (entry: ManagerCandidate): boolean => {
     case "authenticated":
       return true;
     case "service_account":
-      return isOrganizationAccount({ kind: entry.serviceAccountKind, ...entry.serviceAccountFacts });
+      return !entry.serviceAccountManagedByApp && isOrganizationAccount({ kind: entry.serviceAccountKind, ...entry.serviceAccountFacts });
     case "public":
       return false;
   }

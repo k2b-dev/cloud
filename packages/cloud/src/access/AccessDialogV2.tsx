@@ -99,7 +99,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
           discard: () => state.discardAll(),
           save: async () => {
             await state.save();
-            if (state.failed()) throw new Error(t().saveFailedOpen({ count: state.changes().length }));
+            if (state.failed()) throw new Error(state.failure() ?? t().saveFailedOpen({ count: state.changes().length }));
           },
         }}
       />
@@ -651,6 +651,9 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
                   <For each={results()}>
                     {(entry) => {
                       const already = () => listedRow(entry.principal);
+                      // what the pick really gives: an account that cannot have the chosen level gets its first one
+                      const gets = () =>
+                        state.levelLabel(entry.principal, state.startLevel(entry.principal, pickedDisplay(entry), chosenAddLevel()));
                       return (
                         <Row
                           {...principalFace(entry.principal, entry.label, entry)}
@@ -658,7 +661,7 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
                           // the second line says what it is; a listed one says its level, a new one the level it gets
                           meta={already() ? t().alreadyHas({ level: state.levelLabel(already()!.principal, already()!.next) }) : undefined}
                           onOpen={() => pick(entry)}
-                          end={already() ? undefined : <Text type="meta">{`+ ${t().addAs({ level: addLevelLabel() })}`}</Text>}
+                          end={already() ? undefined : <Text type="meta">{`+ ${t().addAs({ level: gets() })}`}</Text>}
                         />
                       );
                     }}

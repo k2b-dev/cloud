@@ -134,6 +134,9 @@ const directory = (query: URLSearchParams) => {
   return { items, pagination: { page: 1, per_page: 10, total: items.length, total_pages: 1, has_next: false } };
 };
 
+/** What Core answers to a change that starts from an older state. */
+const CHANGED_MEANWHILE = "Somebody else changed the access to this agent. Load it again and repeat your change.";
+
 type Call = { method: string; path: string; body: unknown };
 type Core = {
   access: AccessEntry[];
@@ -194,7 +197,7 @@ const open = async (view: View, core: Core, query = "") => {
     core.refuseNext = undefined;
     if (refused) return route.fulfill({ status: refused.status, json: { code: "CONFLICT", message: refused.message } });
     if ((body?.expectedRevision ?? url.searchParams.get("expectedRevision")) !== revision())
-      return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "The test met an old revision" } });
+      return route.fulfill({ status: 409, json: { code: "CONFLICT", message: CHANGED_MEANWHILE } });
     core.revision += 1;
     if (method === "POST") {
       const added = entry(`new${core.revision}`, body!.principal!, body!.permission!);
@@ -263,10 +266,18 @@ describe("the access dialog of a shared agent", () => {
         // Nobody outside Cloud gets an agent.
         expect(await dialog.getByRole("switch").count()).toBe(1);
         await picture(tab, `agent-team-${view.width}`);
+        // A new entry shall manage, which an account cannot, so its result says what it really gets.
+        await dialog.getByRole("button", { name: "as Use" }).click();
+        await tab.getByRole("menuitemradio", { name: /^Manage/ }).click();
+        await dialog.getByRole("searchbox").fill("clara");
+        const person = dialog.getByRole("button", { name: /Clara Muster/ });
+        await person.waitFor();
+        expect(await person.innerText()).toContain("as Manage");
         await dialog.getByRole("searchbox").fill("front");
         const found = dialog.getByRole("button", { name: /Front desk/ });
         await found.waitFor();
         expect(await found.innerText()).toContain("Agent");
+        expect(await found.innerText()).toContain("as Use");
         await picture(tab, `agent-team-search-${view.width}`);
         await found.click();
         await row(dialog, "Front desk").getByText("New").waitFor();
@@ -371,6 +382,39 @@ describe("the access dialog of a shared agent", () => {
       await saved(tab);
       expect(core.calls.map(({ path }) => path)).toEqual(["/ben", "/ben"]);
       expect(core.access.find(({ id }) => id === "ben")?.permission).toBe("admin");
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("after somebody else saved, the dialog says to load again, and then the change goes through", async () => {
+    const core = coreWith(...teamEntries());
+    const { context, tab, dialog } = await open(wide, core);
+    const raiseBen = async () => {
+      await dialog.waitFor();
+      await levelButton(dialog, "Ben Muster").click();
+      await tab.getByRole("menuitemradio", { name: /^Manage/ }).click();
+      const bar = dialog.getByRole("region", { name: "Unsaved changes" });
+      await bar.getByRole("button", { name: "Save" }).click();
+      return bar;
+    };
+    try {
+      core.access = core.access.filter(({ id }) => id !== "desk");
+      core.revision += 1;
+      const bar = await raiseBen();
+      await bar.getByText(CHANGED_MEANWHILE, { exact: false }).waitFor();
+      await picture(tab, "agent-changed-meanwhile-1440");
+      // The same change starts from the same old state, so only loading again helps.
+      const refused = tab.waitForResponse((response) => response.request().method() === "PATCH");
+      await bar.getByRole("button", { name: "Try again" }).click();
+      expect((await refused).status()).toBe(409);
+      await bar.getByText(CHANGED_MEANWHILE, { exact: false }).waitFor();
+      expect(core.access.find(({ id }) => id === "ben")?.permission).toBe("read");
+
+      await tab.reload();
+      await raiseBen();
+      await saved(tab);
+      expect(core.access.map(({ id, permission }) => `${id} ${permission}`)).toEqual(["anna admin", "ben admin"]);
     } finally {
       await context.close();
     }

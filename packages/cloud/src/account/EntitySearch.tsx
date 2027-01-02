@@ -4,7 +4,7 @@ import type { JSX } from "solid-js";
 import { createSignal, For, Show } from "solid-js";
 import { accessMessages } from "../access/messages";
 import { principalLabel } from "../access/principal-label";
-import { serviceAccountKindDisplay } from "../access/service-account-kind";
+import { serviceAccountKindDisplay, serviceAccountWord } from "../access/service-account-kind";
 import type { ServiceAccountKind, ServiceAccountStatus } from "../contracts/shared";
 import { groupDisplayName } from "../shared/account-display";
 import { CloudAvatar } from "./Avatar";
@@ -113,6 +113,7 @@ type ApiServiceAccount = {
   id: string;
   name: string;
   kind: "user_delegated" | "resource_bound" | "standalone" | "agent";
+  description?: string;
   appId: string | null;
   resourceType: string | null;
   resourceId: string | null;
@@ -335,7 +336,10 @@ const EntitySearch = (props: EntitySearchProps) => {
                     // Resource-bound accounts often share a name; their binding tells them apart.
                     serviceAccount.kind === "resource_bound"
                       ? [serviceAccount.appId, serviceAccount.resourceType, serviceAccount.resourceId].filter(Boolean).join(" · ")
-                      : serviceAccountKind(serviceAccount).label
+                      : serviceAccountWord(
+                          { serviceAccountKind: serviceAccount.kind, serviceAccountDescription: serviceAccount.description },
+                          t(),
+                        )
                   }
                   disabled={props.disabled}
                   onSelect={() =>
