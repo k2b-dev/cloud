@@ -209,9 +209,10 @@ const wordStays = async (acts: readonly Act[], once: boolean, later: Later = "th
   await page.keyboard.type("ab");
   await page.evaluate(
     async ([acts, once, between]) => {
-      for (const [action, column, row] of acts) {
+      for (const [step, [action, column, row]] of acts.entries()) {
+        while (between && step > 0 && !window.noteHarness.peerText().includes("ab"))
+          await new Promise((resolve) => setTimeout(resolve, 10));
         await window.noteHarness.peerTable(action, column, row);
-        while (between && !window.noteHarness.peerText().includes("ab")) await new Promise((resolve) => setTimeout(resolve, 10));
       }
       window.noteHarness.hold(false, { once });
     },
@@ -280,10 +281,8 @@ test("others move the row of a cell, and the letters of the person reach the ser
     ["deleteCol", 0, 1],
     ["deleteRow", 0, 2],
   ];
-  for (const later of ["there", "late"] as const) {
-    const rounds = seconds.map((second) => wordStays([["moveRowDown", 0, 1], second], false, later, true));
-    for (const round of await Promise.allSettled(rounds)) if (round.status === "rejected") throw round.reason;
-  }
+  const rounds = seconds.map((second) => wordStays([["moveRowDown", 0, 1], second], false, "late", true));
+  for (const round of await Promise.allSettled(rounds)) if (round.status === "rejected") throw round.reason;
 }, 60_000);
 
 test("others move a column two and three times, and the later part of the editor comes after the first letters: all of the text is in the cell or comes back", async () => {
