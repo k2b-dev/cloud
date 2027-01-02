@@ -9,7 +9,8 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, missedByFinger, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { paintedContrast } from "../../../../../../../../../packages/ui/test/painted-contrast";
-import { type NotePage, startNotePage } from "../head/note-page.browser-fixture";
+import type { Annotation } from "../../../../lib/annotation-contracts";
+import { NOW, type NotePage, startNotePage } from "../head/note-page.browser-fixture";
 
 let site: Awaited<ReturnType<typeof startNotePage>>;
 let browser: Browser;
@@ -44,7 +45,14 @@ const TEXT = [
 const TARGET = { id: "trips1", title: "Meetings" };
 const OTHERS: Record<string, NotePage> = { trips1: { text: "# Meetings" }, plans1: { text: "# Plans" } };
 
-type Options = { text?: string; width?: number; locale?: "en" | "de"; theme?: "light" | "dark"; template?: boolean };
+type Options = {
+  text?: string;
+  width?: number;
+  locale?: "en" | "de";
+  theme?: "light" | "dark";
+  template?: boolean;
+  annotations?: Annotation[];
+};
 const join = async (address: string, { width = 1440, theme = "light" }: Options = {}) => {
   const phone = width < 600;
   const context = await browser.newContext({
@@ -63,8 +71,8 @@ const join = async (address: string, { width = 1440, theme = "light" }: Options 
   return { page, errors, close: () => context.close() };
 };
 const open = (options: Options = {}) => {
-  const { text = TEXT, locale = "en", template = true } = options;
-  return join(site.serve({ text, locale, ...(template ? { template: { target: TARGET } } : {}) }, OTHERS), options);
+  const { text = TEXT, locale = "en", template = true, annotations } = options;
+  return join(site.serve({ text, locale, annotations, ...(template ? { template: { target: TARGET } } : {}) }, OTHERS), options);
 };
 const shoot = async (page: Page, name: string) => {
   if (!shots) return;
@@ -112,6 +120,92 @@ for (const width of [1440, 390])
       expect([await strip(page).boundingBox(), await top(page, ".cm-line")]).toEqual([before, title]);
       await page.keyboard.press("Escape");
       await panel(page).waitFor({ state: "detached" });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+/** A comment on words of the template, also on a placeholder. */
+const comment = (number: number, quote: string, body: string): Annotation => ({
+  id: `00000000-0000-4000-9000-${String(number).padStart(12, "0")}`,
+  noteId: "note01",
+  from: TEXT.indexOf(quote),
+  to: TEXT.indexOf(quote) + quote.length,
+  orphan: false,
+  startRel: "",
+  endRel: "",
+  restoreRevision: "0",
+  quote,
+  prefix: "",
+  suffix: "",
+  body,
+  suggestion: null,
+  suggestionState: null,
+  suggestionStateBy: null,
+  suggestionStateAt: null,
+  suggestionStateVia: null,
+  state: "open",
+  stateBy: null,
+  stateAt: null,
+  stateVia: null,
+  author: { kind: "user", id: "u1", name: "Jonas Kern", avatarHash: null },
+  via: null,
+  createdAt: NOW,
+  editedAt: null,
+  canEdit: false,
+  canDelete: false,
+  replies: [],
+  repliesNextCursor: null,
+  headingPath: [],
+  acceptedOperationId: null,
+});
+
+for (const width of [1440, 390])
+  test(`comments stand beside the text of a template, and never on the strip or a label, ${width} px`, async () => {
+    const annotations = [comment(1, "by {{author}}", "Who takes the minutes?"), comment(2, "Last words", "Add the next date here.")];
+    const { page, errors, close } = await open({ width, annotations, text: `${TEXT}\n\n${"More words.\n\n".repeat(80)}` });
+    try {
+      const faces = page.locator(".notebook-comments-face");
+      const cards = page.locator('.notebook-comments > .notebook-comment[data-place="beside"]');
+      const shown = width < 600 ? faces : cards;
+      await shown.nth(1).waitFor();
+      expect([await cards.count(), await faces.count()]).toEqual(width < 600 ? [0, 2] : [2, 0]);
+      await shoot(page, "comments");
+      const covered = () =>
+        page.evaluate(() => {
+          const boxes = (selector: string) => [...document.querySelectorAll(selector)].map((element) => element.getBoundingClientRect());
+          const stands = boxes(".notebook-comments-face, .notebook-comments > .notebook-comment[data-place]");
+          const labels = boxes(".cm-editor .nb-placeholder");
+          return labels.filter((label) =>
+            stands.some((one) => one.left < label.right && label.left < one.right && one.top < label.bottom && label.top < one.bottom),
+          ).length;
+        });
+      expect(await covered()).toBe(0);
+      // Scrolled away, they go below the strip, which keeps every one of its points.
+      const before = await strip(page).boundingBox();
+      await page.locator(".notebook-document-surface .k2b-scroll-area").evaluate((element) => element.scrollTo({ top: 130 }));
+      await settled(page);
+      expect(await strip(page).boundingBox()).toEqual(before);
+      expect(
+        await strip(page).evaluate((element) => {
+          const { left, top, width, height } = element.getBoundingClientRect();
+          return Array.from({ length: 40 }, (_, index) => left + ((index + 0.5) * width) / 40).filter(
+            (x) => !element.contains(document.elementFromPoint(x, top + height - 4)),
+          );
+        }),
+      ).toEqual([]);
+      await page.locator(".notebook-document-surface .k2b-scroll-area").evaluate((element) => element.scrollTo({ top: 0 }));
+      await settled(page);
+      if (width < 600) {
+        await faces.first().tap();
+        const card = page.locator('.notebook-comments > .notebook-comment[data-place="open"]');
+        await card.waitFor();
+        expect(await card.textContent()).toContain("Who takes the minutes?");
+        expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual(before!.y + before!.height);
+        await shoot(page, "comment-open");
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       expect(errors).toEqual([]);
     } finally {
