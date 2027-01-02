@@ -256,12 +256,13 @@ describe("rich editor selection", () => {
   );
 
   test.each([
-    ["tag", "#a .cm-tag", "#mytag"],
-    ["note reference", "#a .k2b-reference", "[Other note]"],
-    ["mail link", "#a .cm-link-label.cm-link-open", "[mail me]"],
+    // A tag is one sign: it stays drawn, and the selection shows below it.
+    ["tag", "#a .cm-tag", "#mytag", 1],
+    ["note reference", "#a .k2b-reference", "[Other note]", 0],
+    ["mail link", "#a .cm-link-label.cm-link-open", "[mail me]", 0],
   ])(
     "a drag that starts on a %s selects text and keeps the pill until release",
-    async (_name, selector, source) => {
+    async (_name, selector, source, drawn) => {
       const page = await open();
       try {
         await select(page, "a", await find(page, "words to select"));
@@ -276,7 +277,7 @@ describe("rich editor selection", () => {
         await release(page);
         expect((await selection(page)).anchor).toBe(from);
         expect((await selection(page)).head).toBe(to);
-        expect(await page.locator(selector).count()).toBe(0);
+        expect(await page.locator(selector).count()).toBe(drawn);
         await expectCopy(page);
         expect(await page.evaluate(() => window.selectionHarness.opened)).toEqual([]);
       } finally {

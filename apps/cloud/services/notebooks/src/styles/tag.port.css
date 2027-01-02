@@ -1,8 +1,9 @@
 /* A tag, the same wherever it stands (lib/tag-label.ts): as high and round as a choice in a table, its "#" paler, its
    colour from its name. The note's PDF has the same look with fixed colours (service/note-pdf.ts). */
-.k2-ui.nb-tag,
-.k2-ui.nb-tag-row .k2b-dropdown__copy > span:first-child,
-.k2-ui.nb-tag-row .cm-completionLabel {
+.nb-tag[data-tone],
+.nb-tag-row .k2b-dropdown__copy > span:first-child,
+.cm-tooltip .nb-tag-row .cm-completionLabel {
+  --nb-tag-drop: -5.5px;
   --nb-tag-ink: var(--k2-ok);
   display: inline-block;
   box-sizing: border-box;
@@ -22,19 +23,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nb-tag[data-tone="1"].k2-ui,
+.nb-tag.nb-tag[data-tone="1"],
 .nb-tag-tone-1.nb-tag-row .k2b-dropdown__copy > span:first-child,
-.nb-tag-tone-1.nb-tag-row .cm-completionLabel {
+.cm-tooltip .nb-tag-tone-1.nb-tag-row .cm-completionLabel {
   --nb-tag-ink: var(--k2-blue-ink);
 }
-.nb-tag[data-tone="2"].k2-ui,
+.nb-tag.nb-tag[data-tone="2"],
 .nb-tag-tone-2.nb-tag-row .k2b-dropdown__copy > span:first-child,
-.nb-tag-tone-2.nb-tag-row .cm-completionLabel {
+.cm-tooltip .nb-tag-tone-2.nb-tag-row .cm-completionLabel {
   --nb-tag-ink: var(--k2-ai);
 }
-.nb-tag[data-tone="3"].k2-ui,
+.nb-tag.nb-tag[data-tone="3"],
 .nb-tag-tone-3.nb-tag-row .k2b-dropdown__copy > span:first-child,
-.nb-tag-tone-3.nb-tag-row .cm-completionLabel {
+.cm-tooltip .nb-tag-tone-3.nb-tag-row .cm-completionLabel {
   --nb-tag-ink: var(--k2-warn);
 }
 .nb-tag-row .k2b-dropdown__copy {
@@ -75,17 +76,15 @@
 }
 /* In running text, in the editor, its early view and Book. A table, and a row with other words, keep the small one. */
 :is(.cm-editor, .notebook-note-preview, .notebook-book-content) .nb-tag:not(table *, .cm-tooltip *) {
+  --nb-tag-drop: -6.5px;
   height: 23px;
   margin-inline: 1px;
   font-size: 14px;
   line-height: 23px;
 }
 /* A button stands on its letters. Any other element that cuts off its end stands on its lower edge. */
-.k2-ui.nb-tag:not(button) {
-  vertical-align: -5px;
-}
-:is(.notebook-note-preview, .notebook-book-content, .cm-editor) .k2-ui.nb-tag:not(button, table *, .cm-tooltip *) {
-  vertical-align: -6px;
+.nb-tag:not(button) {
+  vertical-align: var(--nb-tag-drop);
 }
 /* One more tag, behind a run of them: it shows with the run. */
 .cm-tag-add {
@@ -117,5 +116,8 @@
 @media (any-pointer: coarse) {
   :is(.cm-editor, .notebook-note-preview, .notebook-book-content) :is(a, button):is(.nb-tag, .cm-tag-add) {
     margin-block: 4px;
+  }
+  :is(.cm-editor, .notebook-note-preview, .notebook-book-content) a.nb-tag {
+    vertical-align: calc(var(--nb-tag-drop) - 4px);
   }
 }

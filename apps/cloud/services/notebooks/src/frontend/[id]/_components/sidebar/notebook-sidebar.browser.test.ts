@@ -506,7 +506,7 @@ describe("One notebook sidebar with its views", () => {
         expect(await favorites.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(idle);
         expect((await listed(page)).map((row) => row.id)).toEqual(["Reels1", "Exam01"]);
         // At most two tags follow the date.
-        expect((await listed(page))[0]!.meta).toMatch(/^Tue, 09\/01\/2026 · #video #social$/);
+        expect((await listed(page))[0]!.meta).toBe("Tue, 09/01/2026#video#social");
         expect(await page.locator('[role="tree"]').getAttribute("aria-label")).toBe("Favorites");
         expect(await frame(page)).toEqual(before);
 
@@ -593,10 +593,10 @@ describe("One notebook sidebar with its views", () => {
     const page = await open(desktop, filtered());
     try {
       await page.getByRole("button", { name: "Tags" }).click();
-      await page.getByRole("menuitemradio", { name: /^video/ }).click();
+      await page.getByRole("menuitemradio", { name: /^#?video/ }).click();
       expect((await listed(page)).map((row) => row.id)).toEqual(["Reels1", "Exam01"]);
       await page.getByRole("button", { name: "Tags: video" }).click();
-      await page.getByRole("menuitemradio", { name: /^video/ }).click();
+      await page.getByRole("menuitemradio", { name: /^#?video/ }).click();
       expect(new URL(page.url()).search).toBe("");
       expect((await listed(page)).map((row) => row.id)).toEqual(["Home01", "Rules1", "Exam01", "Reels1"]);
 
