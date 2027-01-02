@@ -18,6 +18,11 @@ import type { Finding, Rule } from "./rule";
  *
  * A search field in the head of a page is fine while its list follows right below. With something permanent between
  * them, such as figures, it goes to `Pane controls` too. A notice or a way back to the start, which pass, may stand there.
+ * Every tab and state of the page counts. A field of its own (`Input type="search"`, also in a component) does not stand
+ * in `Pane status`, in `Pane above` or before the figures either.
+ *
+ * It does not see a search that is no `Input type="search"`, and a pane whose parts come only through the `props` of a
+ * frame: there it looks at the search in the head without what the page hands over.
  */
 /** Pages that still have the search in their head and something permanent below it. They change with issue #7897. */
 const SEARCH_IN_HEAD = [
@@ -339,7 +344,8 @@ export const ruleWith = (searchInHead: readonly string[]): Rule => ({
     };
 
     // ── 1. Every bar is handed to `Pane controls` ────────────────────────────────────────────────────────────────────
-    type Place = { node: ts.Node; text: string; good: boolean };
+    /** `of`: the part of `@k2b/ui` or the markup that takes it, and `as`: under which name. */
+    type Place = { node: ts.Node; text: string; good: boolean; of?: Jsx; as?: string };
     const functionAround = (node: ts.Node) => {
       let current: ts.Node | undefined = node;
       while (current && !(isFunction(current) && current.parameters[0])) current = current.parent;
@@ -372,9 +378,9 @@ export const ruleWith = (searchInHead: readonly string[]): Rule => ({
     };
     const placesOfAttribute = (owner: Jsx, name: string, at: ts.Node, seen: Set<ts.Node>): Place[] => {
       const part = app.part(owner);
-      if (part === "Pane") return [{ node: at, text: `\`Pane ${name}\``, good: name === "controls" }];
+      if (part === "Pane") return [{ node: at, text: `\`Pane ${name}\``, good: name === "controls", of: owner, as: name }];
       if (part !== undefined || /^[a-z]/.test(tagOf(owner)))
-        return [{ node: at, text: `\`${part ?? tagOf(owner)} ${name}\``, good: false }];
+        return [{ node: at, text: `\`${part ?? tagOf(owner)} ${name}\``, good: false, of: owner, as: name }];
       const component = app.functionOf(owner, tagOf(owner));
       // a component of a package, such as the frame of an area: its places are no place for a list's bar
       return component
@@ -707,37 +713,41 @@ export const ruleWith = (searchInHead: readonly string[]): Rule => ({
       isJsx(node) &&
       (app.part(node) === "HeadSearch" ||
         (app.part(node) === "Input" && attribute(node, "type")?.initializer?.getText().includes("search") === true));
-    const holdsSearch = (node: ts.Node, depth = 0): boolean => {
-      if (isSearch(node)) return true;
-      if (depth < 4 && ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-        const value = app.declared(node, node.expression.text);
-        if (value && isFunction(value) && holdsSearch(value, depth + 1)) return true;
+    /** Whether a part draws a search field, also through the functions and components of the application. */
+    const searched = new Map<ts.Node, boolean>();
+    const holdsSearch = (node: ts.Node): boolean => {
+      const known = searched.get(node);
+      if (known !== undefined) return known;
+      // a component that draws itself adds nothing
+      searched.set(node, false);
+      const part = isJsx(node) ? app.part(node) : undefined;
+      let held = isSearch(node);
+      if (!held && (part === undefined || !LAYERS.has(part))) {
+        const value = ts.isCallExpression(node) && ts.isIdentifier(node.expression) && app.declared(node, node.expression.text);
+        const component =
+          isJsx(node) && part === undefined && /^[A-Z]/.test(tagOf(node)) ? app.functionOf(node, tagOf(node))?.node : undefined;
+        held =
+          (value && isFunction(value) && holdsSearch(value)) ||
+          (component !== undefined && holdsSearch(component)) ||
+          (ts.forEachChild(node, (child) => holdsSearch(child) || undefined) ?? false);
       }
-      const component = depth < 4 && isJsx(node) && /^[A-Z]/.test(tagOf(node)) ? app.functionOf(node, tagOf(node)) : undefined;
-      if (component && holdsSearch(component.node, depth + 1)) return true;
-      return ts.forEachChild(node, (child) => holdsSearch(child, depth) || undefined) ?? false;
+      searched.set(node, held);
+      return held;
     };
-    /** The first pane of a workspace: its list. What opens beside it follows. */
-    const firstPane = (node: ts.Node, depth = 0): Jsx | undefined => {
-      if (depth > 12) return undefined;
-      const among = (nodes: readonly (ts.Node | undefined)[]) => {
-        for (const next of nodes) {
-          const pane = next && firstPane(next, depth + 1);
-          if (pane) return pane;
-        }
-        return undefined;
-      };
+    /** Every pane of a workspace, in each of its tabs and states. What opens beside a list is no list of this search. */
+    const panesOf = (node: ts.Node | undefined, depth = 0): Jsx[] => {
+      if (!node || depth > 12) return [];
+      const among = (nodes: readonly (ts.Node | undefined)[]) => nodes.flatMap((next) => panesOf(next, depth + 1));
       if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node)) return among([node.expression]);
       if (ts.isConditionalExpression(node)) return among([node.whenTrue, node.whenFalse]);
       if (ts.isBinaryExpression(node)) return among([node.left, node.right]);
       if (isFunction(node)) return among(results(node));
-      if (ts.isCallExpression(node))
-        return ts.isIdentifier(node.expression) ? among([app.declared(node, node.expression.text)]) : undefined;
+      if (ts.isCallExpression(node)) return ts.isIdentifier(node.expression) ? among([app.declared(node, node.expression.text)]) : [];
       if (ts.isJsxFragment(node)) return among(node.children);
-      if (!isJsx(node)) return undefined;
+      if (!isJsx(node)) return [];
       const part = app.part(node);
-      if (part === "Pane") return node;
-      if (part !== undefined && LAYERS.has(part)) return undefined;
+      if (part === "Pane") return attribute(node, "detail") ? [] : [node];
+      if (part !== undefined && LAYERS.has(part)) return [];
       return among([...childrenOf(node), part === undefined ? app.functionOf(node, tagOf(node))?.node : undefined]);
     };
 
@@ -751,27 +761,59 @@ export const ruleWith = (searchInHead: readonly string[]): Rule => ({
       return false;
     };
     const inHead = new Set<string>();
+    /** What a pane draws between its top and its list, and what does not pass there. */
+    const overList = (pane: Jsx) => {
+      const above = valueOf(attribute(pane, "above"));
+      return inOrder([...(above ? [above] : []), ...childrenOf(pane)], [], 0).first.filter((leaf) => leaf.over && !passes(leaf));
+    };
     const searchOver = (node: Jsx) => {
       const head = valueOf(attribute(node, "head"));
       if (!head || !holdsSearch(head)) return;
-      const pane =
-        app.part(node) === "Pane" ? node : childrenOf(node).reduce<Jsx | undefined>((found, child) => found ?? firstPane(child), undefined);
-      if (!pane || attribute(pane, "controls")) return;
-      const above = valueOf(attribute(pane, "above"));
-      const drawn = inOrder([...(above ? [above] : []), ...childrenOf(pane)], [], 0);
       const file = relative(workspaceRoot, node.getSourceFile().fileName);
-      for (const leaf of drawn.first.filter((entry) => entry.over && !passes(entry))) {
-        inHead.add(file);
-        if (!searchInHead.includes(file))
-          report(
-            leaf.node,
-            `${leaf.text} stands between the search in the head and its list: put the search into a \`FilterBar\` in \`Pane controls\`, and this into \`Pane above\`.`,
-          );
-      }
+      for (const pane of app.part(node) === "Pane" ? [node] : childrenOf(node).flatMap((child) => panesOf(child)))
+        for (const leaf of attribute(pane, "controls") ? [] : overList(pane)) {
+          inHead.add(file);
+          if (!searchInHead.includes(file))
+            report(
+              leaf.node,
+              `${leaf.text} stands between the search in the head and its list: put the search into a \`FilterBar\` in \`Pane controls\`, and this into \`Pane above\`.`,
+            );
+        }
+    };
+
+    // ── 4. Nor does a search field of its own stand in the status, in `above` or before the figures ─────────────────
+    /**
+     * Where a pane takes the field, also inside a row such as a `Bar`. Inside a `FilterBar` the bar's own place counts.
+     * The place for filters in a `StatusRow` is right above the list as long as nothing permanent follows.
+     */
+    const fieldPlaces = (node: ts.Node, seen = new Set<ts.Node>([node]), inRow = false): Place[] =>
+      places(node, new Set()).flatMap((place) => {
+        const part = place.of && app.part(place.of);
+        if (part === "Pane") return place.of && inRow && overList(place.of).length === 0 ? [] : [place];
+        const row = place.of?.parent.parent;
+        if (row && ts.isJsxAttribute(row) && row.name.getText() === "head") return [];
+        if (!place.of || seen.has(place.of) || part === "FilterBar" || LAYERS.has(part ?? "") || /^on[A-Z]/.test(place.as ?? "")) return [];
+        return fieldPlaces(place.of, seen.add(place.of), inRow || (part === "StatusRow" && place.as === "filters"));
+      });
+    /** Written into a `FilterBar` right there, as nearly every search is. */
+    const inBar = (node: ts.Node): boolean =>
+      !ts.isSourceFile(node) && ((isJsx(node) && app.part(node) === "FilterBar") || inBar(node.parent));
+    const fieldWrong = (node: ts.Node, text: string) => {
+      const reason = marker(node);
+      if (reason) marked.push(`${relative(workspaceRoot, where(node))} ${reason}`);
+      else report(node, `The search stands in ${text}, not right above its list: put it into a \`FilterBar\` in \`Pane controls\`.`);
+    };
+    /** A field among `nodes` with something permanent between it and the list: after it there, or `below` them. */
+    const fieldBefore = (nodes: readonly ts.Node[], text: string, below = false) => {
+      const leaves = inOrder(nodes, [], 0).first;
+      leaves.forEach((leaf, index) => {
+        if (!isJsx(leaf.node) || app.part(leaf.node) === "Section" || !holdsSearch(leaf.node)) return;
+        if (below || leaves.slice(index + 1).some((next) => next.over && !passes(next))) fieldWrong(leaf.node, text);
+      });
     };
 
     for (const [file, text] of app.texts) {
-      if (!/FilterBar|HeadSearch|\bcontrols=|\btype="search"|\bhead=/.test(text)) continue;
+      if (!/FilterBar|HeadSearch|Pane\b|\btype="search"|\bhead=/.test(text)) continue;
       const root = app.source(file);
       if (!root) continue;
       const visit = (node: ts.Node) => {
@@ -797,6 +839,21 @@ export const ruleWith = (searchInHead: readonly string[]): Rule => ({
           }
         }
         if (isJsx(node)) searchOver(node);
+        if (isSearch(node) && !inBar(node))
+          for (const place of fieldPlaces(node)) if (place.as === "status" || place.as === "above") fieldWrong(place.node, place.text);
+        if (isJsx(node) && app.part(node) === "Pane") {
+          if (childrenOf(node).some(holdsSearch)) fieldBefore(childrenOf(node), "the children of the `Pane`");
+        } else if (ts.isJsxElement(node) || ts.isJsxFragment(node))
+          node.children.forEach((child, index) => {
+            const before = node.children.slice(0, index);
+            if (
+              isJsx(child) &&
+              /\bPane\b/.test(child.getText()) &&
+              before.some(holdsSearch) &&
+              panesOf(child).some((pane) => overList(pane).length > 0)
+            )
+              fieldBefore(before, "front of the `Pane`", true);
+          });
         if (isJsx(node) && app.part(node) === "Pane") {
           const controls = valueOf(attribute(node, "controls"));
           if (controls)

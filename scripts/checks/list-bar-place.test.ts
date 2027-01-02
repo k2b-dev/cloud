@@ -232,6 +232,64 @@ test("a search in the head has its list right below it; only a page that is name
   expect(changed.messages[0]).toContain("remove this page from `SEARCH_IN_HEAD`");
 });
 
+test("a search field of its own is refused in the status, in `above` and before the figures, also through a component", async () => {
+  const more = `import { Input } from "@k2b/ui/v2";\nimport { KeyCells, ListSearch, OpsChart } from "./parts";`;
+  const parts = `${UI}\nimport { Chart, Input } from "@k2b/ui/v2";\nexport const ListSearch = (props) => <Input type="search" label={props.label} />;\nexport const KeyCells = () => <Cells />;\nexport const OpsChart = () => <Section title="Keys"><Chart kind="bar" /></Section>;\n`;
+  const field = '<Input type="search" label="Search" />';
+  const own = '<ListSearch label="Search" />';
+  const pane = (attributes: string, children = "") => `<Pane label="A" ${attributes}>${children}<Table label="A" /></Pane>`;
+  const page = (drawn: string) => `${UI}\n${more}\nexport const Page = () => (\n  ${drawn}\n);`;
+  const wrong = {
+    "Above.tsx": page(pane(`above={<>${field}<Cells /></>}`)),
+    "Beside.tsx": page(`<Workspace>${field}${pane("above={<Cells />}")}</Workspace>`),
+    "First.tsx": page(pane("", `${field}<Cells />`)),
+    "Row.tsx": page(pane(`status={<StatusRow lead="12" filters={${field}} />} above={<Cells />}`)),
+    "Status.tsx": page(pane(`status={${field}}`)),
+    // the page of the Valkey prefixes, with its search before the figures
+    "ValkeyAbove.tsx": page(pane(`above={<>${own}<KeyCells /><Show when={rows().length > 0}><OpsChart /></Show></>}`)),
+    "ValkeyStatus.tsx": page(
+      pane(`status={<>${own}<StatusRow lead="12" /></>} above={<><KeyCells /><Show when={rows().length > 0}><OpsChart /></Show></>}`),
+    ),
+  };
+  const { findings, messages } = await check({ ...wrong, "parts.tsx": parts });
+  expect(findings.sort()).toEqual([
+    "Above.tsx:4 `Pane above`",
+    "Beside.tsx:4 `Pane`",
+    "First.tsx:4 `Pane`",
+    "Row.tsx:4 `Pane status`",
+    "Status.tsx:4 `Pane status`",
+    "ValkeyAbove.tsx:4 `Pane above`",
+    "ValkeyStatus.tsx:4 `Pane status`",
+  ]);
+  expect(messages[0]).toContain("put it into a `FilterBar` in `Pane controls`");
+
+  const right = await check({
+    "parts.tsx": parts,
+    "Bar.tsx": page(pane(`above={<KeyCells />} controls={<FilterBar search={${own}} />}`)),
+    "Row.tsx": page(pane(`status={<StatusRow lead="12" filters={${field}} />}`)),
+    "Layer.tsx": page(pane(`status={<Popover panel={${field}}>Add</Popover>} above={<Cells />}`)),
+  });
+  expect(right.findings).toEqual([]);
+});
+
+test("every tab of a page is looked at, whatever the order of the branches", async () => {
+  const page = (branches: string) =>
+    [
+      UI,
+      'import { Input, Workspace } from "@k2b/ui/v2";',
+      "export const Clients = (props) => {",
+      '  const list = () => <Pane.Split><Pane label="Clients"><Cells /><Table label="Clients" /></Pane><Pane detail label="One"><Cells /><Table label="Uses" /></Pane></Pane.Split>;',
+      '  const setup = () => <Pane label="Setup"><Section title="Setup"><Text>Steps</Text></Section></Pane>;',
+      `  return <Workspace head={<Bar end={<Input type="search" label="Search" />} />}>{${branches}}</Workspace>;`,
+      "};",
+    ].join("\n");
+  const { findings } = await check({
+    "ListFirst.tsx": page('props.tab === "clients" ? list() : setup()'),
+    "SetupFirst.tsx": page('props.tab === "setup" ? setup() : list()'),
+  });
+  expect(findings.sort()).toEqual(["ListFirst.tsx:4 `Cells`", "SetupFirst.tsx:4 `Cells`"]);
+});
+
 test("a view with several lists or none says so at its place, and is counted", async () => {
   const page = (comment: string, place = "status") =>
     [
