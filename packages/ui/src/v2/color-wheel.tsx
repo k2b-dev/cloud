@@ -47,9 +47,11 @@ export const Wheel = (props: {
     const far = Math.hypot(start.x, start.y);
     const from = (handle: Point): Point => ({ x: handle.x - start.x, y: handle.y - start.y });
     const near = (beside: Point) => Math.hypot(beside.x, beside.y) <= reach;
+    // in a corner of the triangle its handle lies over the ring: the one that was pressed is the one that moves
+    const pressed = [area, ring].find((handle) => event.target instanceof Node && handle.contains(event.target));
     // a handle taken beside its middle keeps that distance, so it does not jump under the pointer
     const follow = (handle: HTMLElement, beside: Point, move: (point: Point) => void) => {
-      const taken = near(beside);
+      const taken = handle === pressed || near(beside);
       const offset = taken ? beside : { x: 0, y: 0 };
       handle.focus({ preventScroll: true });
       props.follow(
@@ -62,11 +64,11 @@ export const Wheel = (props: {
         !taken || props.none,
       );
     };
-    if (far >= RING - SLACK / 4 && far <= 1 + SLACK)
+    if (pressed ? pressed === ring : far >= RING - SLACK / 4 && far <= 1 + SLACK)
       follow(ring, from(onRing()), ({ x, y }) =>
         props.onMove({ ...props.hsv, hue: (Math.round((Math.atan2(y, x) * 180) / Math.PI) + 360) % 360 }),
       );
-    else if (near(from(placeOf(props.hsv))) || besideTriangle(start, props.hsv.hue) <= SLACK)
+    else if (pressed || near(from(placeOf(props.hsv))) || besideTriangle(start, props.hsv.hue) <= SLACK)
       follow(area, from(placeOf(props.hsv)), (point) => props.onMove(colorAt(point, props.hsv)));
   };
 
@@ -75,7 +77,9 @@ export const Wheel = (props: {
     const next = keyValue(event, Math.round(props.hsv[channel]), { max: 100 });
     if (next === undefined) return;
     event.preventDefault();
-    props.onStep("area", { ...props.hsv, [channel]: next });
+    // a key moves in whole percents, and both values stand on one then
+    const whole = { saturation: Math.round(props.hsv.saturation), brightness: Math.round(props.hsv.brightness) };
+    props.onStep("area", { hue: props.hsv.hue, ...whole, [channel]: next });
   };
 
   return (

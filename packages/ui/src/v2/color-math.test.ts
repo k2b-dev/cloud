@@ -90,7 +90,11 @@ describe("one change is one save", () => {
       },
       save: (next) => heard.push(`save ${next.color}`),
     });
-    return { edit, heard, now: () => fill, from: (color: string) => edit.arrived({ color }) };
+    const from = (color: string) => {
+      fill = { color };
+      return edit.arrived(fill);
+    };
+    return { edit, heard, now: () => fill, from };
   };
 
   test("many steps are saved once at the end, and a way back to the start is no change", () => {
@@ -120,12 +124,12 @@ describe("one change is one save", () => {
     edit.set({ color: "#222222" });
     edit.set({ color: "#333333" });
     // the echo of an own step is not from elsewhere
-    from("#222222");
+    expect(from("#222222")).toBe(false);
     edit.cancel();
     expect(now().color).toBe("#111111");
     edit.begin("drag");
     edit.set({ color: "#444444" });
-    from("#abcdef");
+    expect(from("#abcdef")).toBe(true);
     edit.cancel();
     expect(now().color).toBe("#abcdef");
     expect(heard.filter((what) => what.startsWith("save"))).toEqual([]);

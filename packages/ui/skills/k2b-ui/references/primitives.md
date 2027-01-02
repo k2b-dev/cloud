@@ -2109,7 +2109,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   be a gradient; `value` stays its first colour, and `undefined` means one
   colour. `button="dot"`, or `"ring"` for the colour of a line: one round
   button for a toolbar or a cell; `label` names it, a word as its content
-  stands beside it.
+  stands beside it. With `custom={false}`, `opacity` has no control, and a
+  gradient takes both colours from `swatches` and needs `button`.
   A box of your own in a chosen colour: `boxTones(color, gradient)` gives
   `{ light, dark }`, each `{ background, text }` with 4.5:1.
   `custom={false}`: the colour is one of `swatches` (a space's colour):

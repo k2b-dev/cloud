@@ -5,6 +5,7 @@ import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-color-wheel.client";
+import type { ColorGradient } from ".";
 
 // The picker of a `ColorInput` (test/v2-color-wheel.client.tsx): the wheel, the codes, the opacity and the gradient. What an
 // application hears counts: each step at once, and one save for one change of a person.
@@ -64,7 +65,8 @@ const heard = (page: Page) => page.evaluate(() => window.__k2Heard?.splice(0) ??
 const saves = (all: string[]) => all.filter((what) => what.includes(" save "));
 const slider = (page: Page, name: string) => panel(page).getByRole("slider", { name, exact: true });
 const text = (page: Page, name: string) => panel(page).getByRole("textbox", { name, exact: true });
-const give = (page: Page, name: string, value: string) => page.evaluate(([to, next]) => window.__k2Set?.(to!, next!), [name, value]);
+const give = (page: Page, name: string, value: string, gradient?: ColorGradient) =>
+  page.evaluate(([to, next, second]) => window.__k2Set?.(to, next, second), [name, value, gradient] as const);
 
 /** A place on the wheel: degrees with the clock from the right, and the share of its radius. */
 const onWheel = async (page: Page, degrees: number, far: number) => {
@@ -105,6 +107,57 @@ test("looking at a colour changes nothing: opening, a press on a handle, switchi
     expect(await heard(page)).toEqual([]);
   });
 });
+
+for (const width of [1440, 390])
+  test(`${width}: the handle under the pointer is the one that moves, and a click beside its middle changes nothing`, async () => {
+    await withPage({ width }, async (page) => {
+      await openPlain(page);
+      const middleOf = async (name: string) => {
+        await settled(page);
+        const box = (await slider(page, name).boundingBox())!;
+        return [box.x + box.width / 2, box.y + box.height / 2] as const;
+      };
+      // in the corners of the triangle its handle lies over the ring
+      for (const colour of ["#ffffff", "#000000", "#ff0000", "#f8fff8", "#030302"]) {
+        await give(page, "plain", colour);
+        const [x, y] = await middleOf("Saturation and brightness");
+        const [midX, midY] = await onWheel(page, 0, 0);
+        const far = Math.hypot(x - midX, y - midY);
+        const out = (by: number) => [x + ((x - midX) / far) * by, y + ((y - midY) / far) * by] as const;
+        for (const by of [2, 8]) {
+          await page.mouse.click(...out(by));
+          await settled(page);
+          expect([colour, by, await heard(page)]).toEqual([colour, by, []]);
+        }
+        const hue = await slider(page, "Hue").getAttribute("aria-valuenow");
+        await drag(page, [out(8), out(-30)]);
+        expect([colour, saves(await heard(page)).length]).toEqual([colour, 1]);
+        expect([colour, await slider(page, "Hue").getAttribute("aria-valuenow")]).toEqual([colour, hue]);
+      }
+      await page.keyboard.press("Escape");
+      await panel(page).waitFor({ state: "detached" });
+      // every other handle, pressed beside its middle on each side
+      await openFill(page);
+      for (const name of ["Hue", "Saturation and brightness", "Opacity"]) {
+        const [x, y] = await middleOf(name);
+        for (const [across, down] of [
+          [7, 0],
+          [-7, 0],
+          [0, 7],
+          [0, -7],
+        ] as const)
+          await page.mouse.click(x + across, y + down);
+        await settled(page);
+        expect([name, await heard(page)]).toEqual([name, []]);
+      }
+      // the hand of the dial points to 130 degrees
+      const [x, y] = await middleOf("Direction");
+      for (const degrees of [122, 130, 138])
+        await page.mouse.click(x + Math.sin((degrees * Math.PI) / 180) * 14, y - Math.cos((degrees * Math.PI) / 180) * 14);
+      await settled(page);
+      expect(await heard(page)).toEqual([]);
+    });
+  });
 
 test("a drag shows every step and is saved once, a press on the wheel too", async () => {
   await withPage({}, async (page) => {
@@ -243,6 +296,29 @@ test("RGB and HSL: a number typed is that number, and the other two stay", async
     await text(page, "Green").fill("200");
     await page.keyboard.press("Enter");
     expect(await heard(page)).toEqual(["plain change #1dc8d8", "plain save #1dc8d8"]);
+    // typing one number too many three times: each field leads to its reason, which takes the room of one
+    const tops = () => panel(page).evaluate((picker) => Math.round(picker.getBoundingClientRect().height));
+    await text(page, "Red").fill("256");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    const one = await tops();
+    for (const name of ["Green", "Blue"]) {
+      await text(page, name).fill("256");
+      await page.keyboard.press("Enter");
+    }
+    await settled(page);
+    expect(await tops()).toBe(one);
+    for (const name of ["Red", "Green", "Blue"]) {
+      const reason = await text(page, name).evaluate(
+        (input) => document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent,
+      );
+      expect(reason).toBe(`${name} goes from 0 to 255.`);
+    }
+    for (const name of ["Red", "Green", "Blue"]) {
+      await text(page, name).focus();
+      await page.keyboard.press("Escape");
+    }
+    expect(await panel(page).getByRole("alert").count()).toBe(0);
     await panel(page).getByRole("button", { name: "RGB" }).click();
     expect(await panel(page).getByRole("button", { name: "HSL" }).count()).toBe(1);
     const [, saturation] = await numbers("Hue", "Saturation", "Lightness");
@@ -265,14 +341,17 @@ test("RGB and HSL: a number typed is that number, and the other two stay", async
   });
 });
 
-const codes: [typed: string, value: string | undefined][] = [
+/** What somebody types, what it becomes, and whether that is saved: as ever, a colour that loses its opacity is not. */
+const codes: [typed: string, value: string | undefined, unsaved?: true][] = [
   ["#0F766E", "#0f766e"],
   ["0f766e", "#0f766e"],
   [" # 0f 76 6e ", "#0f766e"],
   ["#abc", "#aabbcc"],
   ["teal", "#008080"],
   ["rgb(15 118 110)", "#0f766e"],
-  ["#0f766e80", "#0f766e"],
+  ["#0f766eff", "#0f766e"],
+  ["#0f766e80", "#0f766e", true],
+  ["transparent", "#000000", true],
   ["#12345", undefined],
   ["blueish", undefined],
   ["the colour is #0f766e, please", undefined],
@@ -284,12 +363,15 @@ for (const place of ["beside the swatch", "in the picker"])
       if (inPicker) await openPlain(page);
       const code = inPicker ? text(page, "Colour code") : field(page, "Plain").getByRole("textbox", { name: "Colour code" });
       const reason = (inPicker ? panel(page) : field(page, "Plain")).locator(".k2-field-message[data-error]");
-      for (const [typed, value] of codes) {
+      for (const [typed, value, unsaved] of codes) {
         await give(page, "plain", "#1d4ed8");
         await code.fill(typed);
         await page.keyboard.press("Enter");
         await settled(page);
-        expect([typed, await heard(page)]).toEqual([typed, value ? [`plain change ${value}`, `plain save ${value}`] : []]);
+        expect([typed, await heard(page)]).toEqual([
+          typed,
+          value ? [`plain change ${value}`, ...(unsaved ? [] : [`plain save ${value}`])] : [],
+        ]);
         expect([typed, await code.inputValue()]).toEqual([typed, value ?? typed]);
         expect([typed, await code.getAttribute("aria-invalid")]).toEqual([typed, value ? null : "true"]);
         if (!value) {
@@ -302,16 +384,22 @@ for (const place of ["beside the swatch", "in the picker"])
           expect(await code.getAttribute("aria-invalid")).toBeNull();
         }
       }
-      // the colour it already has, written another way, is no change
-      await give(page, "plain", "#1d4ed8");
-      await code.fill("#1D4ED8");
-      await page.keyboard.press("Enter");
-      expect(await code.inputValue()).toBe("#1d4ed8");
-      expect(await heard(page)).toEqual([]);
+      // the colour it already has, written another way, is no change; one the page holds in capitals becomes the picker's
+      for (const [has, types, hears] of [
+        ["#1d4ed8", "#1D4ED8", []],
+        ["#1D4ED8", "#1d4ed8", ["plain change #1d4ed8", "plain save #1d4ed8"]],
+      ] as const) {
+        await give(page, "plain", has);
+        await code.fill(types);
+        await page.keyboard.press("Enter");
+        await settled(page);
+        expect(await code.inputValue()).toBe("#1d4ed8");
+        expect(await heard(page)).toEqual([...hears]);
+      }
     });
   });
 
-test("a colour from elsewhere: it shows at once, leaves a typed text alone, and waits for a drag", async () => {
+test("a colour from elsewhere: it shows at once, also during a drag, and leaves a typed text alone", async () => {
   await withPage({}, async (page) => {
     await openPlain(page);
     await give(page, "plain", "#ff0000");
@@ -327,12 +415,136 @@ test("a colour from elsewhere: it shows at once, leaves a typed text alone, and 
     await settled(page);
     await drag(page, [await onWheel(page, 300, 0.93), await onWheel(page, 30, 0.93)], false);
     await give(page, "plain", "#00ff00");
-    expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("30");
+    expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("120");
     // taken back, the drag returns to what came meanwhile
     await page.keyboard.press("Escape");
     await page.mouse.up();
     expect(await code.inputValue()).toBe("#00ff00");
     expect(saves(await heard(page))).toEqual([]);
+  });
+});
+
+test("a colour from elsewhere during a change of any handle: what is saved is what the page holds and the picker shows", async () => {
+  await withPage({}, async (page) => {
+    const begun = { to: "#e0b100", angle: 130 };
+    const given = { to: "#e0b100", angle: 77 };
+    await openFill(page);
+    const along = async (name: string, far: number) => {
+      const box = (await page.locator(name === "Direction" ? ".k2-color-dial" : ".k2-color-alpha").boundingBox())!;
+      if (name === "Opacity") return [box.x + box.width * (1 - far), box.y + box.height / 2] as const;
+      return [box.x + box.width / 2 + 15, box.y + box.height / 2 + 20 * far - 10] as const;
+    };
+    const ways: Record<string, (far: number) => Promise<readonly [number, number]>> = {
+      Hue: (far) => onWheel(page, 60 + 90 * far, 0.93),
+      "Saturation and brightness": (far) => onWheel(page, 200, 0.3 * far),
+      Opacity: (far) => along("Opacity", far),
+      Direction: (far) => along("Direction", far),
+    };
+    for (const [name, way] of Object.entries(ways))
+      for (const on of [false, true]) {
+        await give(page, "fill", "#c2410c", begun);
+        await settled(page);
+        await drag(page, [await way(0.2), await way(0.6)], false);
+        expect([name, (await heard(page)).length > 0]).toEqual([name, true]);
+        await give(page, "fill", "#00aa00", given);
+        await settled(page);
+        if (on) await page.mouse.move(...(await way(0.9)));
+        await settled(page);
+        await page.mouse.up();
+        await settled(page);
+        const all = await heard(page);
+        const shown = await page
+          .locator(".k2-color-pick")
+          .evaluate((picker) => getComputedStyle(picker).getPropertyValue("--k2-color-now").trim());
+        const told =
+          all
+            .filter((what) => what.startsWith("fill change "))
+            .at(-1)
+            ?.slice(12) ?? "#00aa00";
+        expect([name, on, saves(all)]).toEqual([name, on, [`fill save ${shown}`]]);
+        expect([name, on, shown]).toEqual([name, on, told]);
+        expect([name, on, all.length > 1]).toEqual([name, on, on]);
+        // what the handle does not set is what came from elsewhere
+        if (on && name === "Direction") expect(shown).toBe("#00aa00");
+        if (on && name === "Opacity") expect(shown).toMatch(/^#00aa00[0-9a-f]{2}$/);
+      }
+    // and with a key that is held
+    for (const name of Object.keys(ways)) {
+      await give(page, "fill", "#c2410c", begun);
+      await slider(page, name).focus();
+      await page.keyboard.down("ArrowLeft");
+      await give(page, "fill", "#00aa00", given);
+      await heard(page);
+      await page.keyboard.up("ArrowLeft");
+      expect([name, await heard(page)]).toEqual([name, ["fill save #00aa00"]]);
+    }
+  });
+});
+
+test("without one of the new options the keys give the colours they always gave", async () => {
+  await withPage({}, async (page) => {
+    await openPlain(page);
+    for (const [colour, name, key, value] of [
+      ["#1d4ed8", "Saturation and brightness", "ArrowLeft", "#1e4fd9"],
+      ["#1d4ed8", "Saturation and brightness", "ArrowDown", "#1c4dd6"],
+      ["#000000", "Saturation and brightness", "ArrowUp", "#030303"],
+      ["#ff0000", "Hue", "ArrowRight", "#ff0400"],
+      // the hue is a circle: before its first step comes the last one
+      ["#ff0000", "Hue", "ArrowLeft", "#ff0004"],
+    ] as const) {
+      // black and grey after a colour: they take nothing over from it
+      await give(page, "plain", "#1d4ed9");
+      await give(page, "plain", colour);
+      await slider(page, name).focus();
+      await page.keyboard.press(key);
+      expect([colour, key, await heard(page)]).toEqual([colour, key, [`plain change ${value}`, `plain save ${value}`]]);
+    }
+  });
+});
+
+test("a swatch with an opacity the picker does not have: its colour without it, and no second change", async () => {
+  await withPage({}, async (page) => {
+    const swatch = field(page, "Cut").getByRole("option").nth(1);
+    for (const expected of [["cut change #7c3aed"], [], []]) {
+      await swatch.click();
+      await settled(page);
+      expect(await heard(page)).toEqual(expected);
+    }
+    // the code in the picker of the row
+    await open(page, field(page, "Cut").getByRole("button", { name: "Custom colour" }));
+    for (const expected of [["cut change #00ff77"], []]) {
+      await text(page, "Colour code").fill("#0f76");
+      await page.keyboard.press("Enter");
+      await settled(page);
+      expect(await heard(page)).toEqual(expected);
+    }
+  });
+});
+
+test("a code without a field around it: a wrong one stays, and the browser says why", async () => {
+  await withPage({}, async (page) => {
+    await page.evaluate(() => {
+      const report = HTMLInputElement.prototype.reportValidity;
+      HTMLInputElement.prototype.reportValidity = function () {
+        window.__k2Heard?.push(this.validationMessage);
+        return report.call(this);
+      };
+    });
+    const code = page.getByRole("group", { name: "Alone" }).getByRole("textbox", { name: "Colour code" });
+    await code.fill("nope");
+    await code.press("Enter");
+    expect(await code.inputValue()).toBe("nope");
+    expect(await code.getAttribute("aria-invalid")).toBe("true");
+    expect(await heard(page)).toEqual(["This is no colour code. Example: #2563eb"]);
+    // once more at the next Enter, and no more with a colour; in a field the field says it
+    await code.press("Enter");
+    expect(await heard(page)).toHaveLength(1);
+    await code.fill("teal");
+    await code.press("Enter");
+    expect(await code.inputValue()).toBe("#008080");
+    await field(page, "Plain").getByRole("textbox").fill("nope");
+    await page.keyboard.press("Enter");
+    expect(await heard(page)).toEqual([]);
   });
 });
 
@@ -370,6 +582,18 @@ test("the opacity stands in the value below 100 %, and a code typed without one 
     await page.keyboard.press("Enter");
     expect(await heard(page)).toEqual(["line change #dc262680", "line save #dc262680"]);
     // the same percent is no change, although 0x7f and 0x80 both read 50
+    // an opacity in the code is taken, 100 % too, also for the colour that is there already
+    for (const [typed, value] of [
+      ["#00ff00ff", "#00ff00"],
+      ["#00ff0040", "#00ff0040"],
+      ["rgb(0 255 0 / 1)", "#00ff00"],
+      ["rgba(1, 2, 3, 0.5)", "#01020380"],
+      ["#010203ff", "#010203"],
+    ] as const) {
+      await text(page, "Colour code").fill(typed);
+      await page.keyboard.press("Enter");
+      expect([typed, await heard(page)]).toEqual([typed, [`line change ${value}`, `line save ${value}`]]);
+    }
     await give(page, "line", "#dc26267f");
     await text(page, "Opacity").fill("50 %");
     await page.keyboard.press("Enter");
@@ -430,7 +654,9 @@ test("a gradient: each of its colours, its direction and the swap are one save e
     expect(await text(page, "Direction in degrees").inputValue()).toBe("286");
     await text(page, "Direction in degrees").fill("360");
     await page.keyboard.press("Enter");
-    expect(await panel(page).getByRole("alert").innerText()).toBe("Direction goes from 0 to 359.");
+    const reason = panel(page).getByRole("alert");
+    expect(await reason.innerText()).toBe("Direction goes from 0 to 359.");
+    expect(await text(page, "Direction in degrees").getAttribute("aria-describedby")).toBe(await reason.getAttribute("id"));
     await text(page, "Direction in degrees").fill("359");
     await page.keyboard.press("Enter");
     await dial.focus();
@@ -462,6 +688,25 @@ test("no colour becomes one with the first gradient, and the two are not the sam
     expect(all[1]).toMatch(/^fill gradient #[0-9a-f]{6} 135$/);
     expect(all[1]).not.toContain("#2563eb");
     expect(all[2]).toBe("fill save #2563eb");
+  });
+});
+
+test("only swatches: both colours of a gradient are some of them", async () => {
+  await withPage({}, async (page) => {
+    await open(page, page.getByRole("button", { name: "Colour of the series" }));
+    for (const [start, first, second] of [
+      ["#2563eb", "#2563eb", "#7c3aed"],
+      ["#7c3aed", "#7c3aed", "#111827"],
+      ["", "#111827", "#dc2626"],
+    ] as const) {
+      await give(page, "pick", start);
+      await panel(page).getByRole("radio", { name: "Gradient" }).click();
+      expect(await heard(page)).toEqual([...(start ? [] : [`pick change ${first}`]), `pick gradient ${second} 135`, `pick save ${first}`]);
+      await page.keyboard.press("Escape");
+      await panel(page).waitFor({ state: "detached" });
+      await give(page, "pick", "");
+      await open(page, page.getByRole("button", { name: "Colour of the series" }));
+    }
   });
 });
 
@@ -501,6 +746,51 @@ test("the eyedropper: no button where the browser has none, its colour is one sa
       expect(await heard(page)).toEqual([]);
     },
   );
+});
+
+test("without one of the new options a form gets the values and the events it always got", async () => {
+  await withPage({}, async (page) => {
+    const form = page.locator("#began");
+    await form.evaluate((element) => {
+      // Enter in the only text field of a form sends it, which would load the page again
+      element.addEventListener("submit", (event) => event.preventDefault());
+      for (const type of ["input", "change"])
+        element.addEventListener(type, (event) => {
+          if (event.target instanceof HTMLInputElement && event.target.type === "hidden") window.__k2Heard?.push(type);
+        });
+    });
+    const sent = () => form.evaluate((element: HTMLFormElement) => Object.fromEntries(new FormData(element)));
+    const reset = async () => {
+      await form.evaluate((element: HTMLFormElement) => element.reset());
+      await settled(page);
+    };
+    expect(await sent()).toEqual({ faint: "#0F766E80", bare: "" });
+    await reset();
+    expect(await sent()).toEqual({ faint: "#0f766e80", bare: "" });
+    const code = page.getByRole("group", { name: "Faint" }).getByRole("textbox");
+    for (const [typed, value, events] of [
+      ["teal", "#008080", ["input", "change"]],
+      ["#abcdef80", "#abcdef", []],
+    ] as const) {
+      await code.fill(typed);
+      await code.press("Enter");
+      await settled(page);
+      expect(await sent()).toEqual({ faint: value, bare: "" });
+      expect(await heard(page)).toEqual([...events]);
+    }
+    await reset();
+    expect(await sent()).toEqual({ faint: "#0f766e", bare: "" });
+    await heard(page);
+    // a code typed while there is no colour
+    await open(page, page.getByRole("group", { name: "Bare" }).getByRole("button", { name: "Custom colour" }));
+    await text(page, "Colour code").fill("#123456");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await sent()).toEqual({ faint: "#0f766e", bare: "#123456" });
+    expect(await heard(page)).toEqual([]);
+    await reset();
+    expect(await sent()).toEqual({ faint: "#0f766e", bare: "" });
+  });
 });
 
 test("a colour the picker keeps itself: the form hears its events, sends it and resets it", async () => {

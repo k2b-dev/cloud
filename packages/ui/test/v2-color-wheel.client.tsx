@@ -91,9 +91,18 @@ const Page = (): JSX.Element => (
         <Colour name="dot" start="" label="Colour of the cell" button="dot" none swatches={swatches} />
         <form id="form">
           <Field label="Own">
-            <ColorInput name="own" value="#0f766e" />
+            <ColorInput name="own" value="#0F766E" />
           </Field>
         </form>
+        <form id="began">
+          <ColorInput name="faint" label="Faint" value="#0F766E80" />
+          <ColorInput name="bare" label="Bare" value="" none compact />
+        </form>
+        <ColorInput label="Alone" value="#1d4ed8" />
+        <Field label="Cut">
+          <Colour name="cut" start="#047857" swatches={["#111827", "#7c3aed80"]} />
+        </Field>
+        <Colour name="pick" start="#2563eb" label="Colour of the series" button="dot" none gradients custom={false} swatches={swatches} />
       </Section>
       <Section title="Readable">
         <div id="tags">

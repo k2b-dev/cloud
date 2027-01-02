@@ -1,4 +1,4 @@
-import { createSignal, type JSX, Show } from "solid-js";
+import { createSignal, createUniqueId, type JSX, Show } from "solid-js";
 import { startsDrag } from "./behavior/drag";
 import { useSegmented } from "./behavior/segmented";
 import type { ColorGradient } from "./color-edit";
@@ -110,6 +110,7 @@ export const GradientPart = (props: {
     disabled: props.disabled,
   }));
   const [refused, setRefused] = createSignal<string>();
+  const reason = createUniqueId();
   const angle = () => props.gradient?.angle ?? 0;
   return (
     <>
@@ -161,6 +162,7 @@ export const GradientPart = (props: {
               class="k2-color-number"
               value={String(angle())}
               label={t().directionDegrees}
+              described={refused() ? reason : undefined}
               disabled={props.disabled}
               end={
                 <span class="k2-color-word" aria-hidden="true">
@@ -176,7 +178,7 @@ export const GradientPart = (props: {
               onRefused={setRefused}
             />
           </div>
-          <Show when={refused()}>{(words) => <ColorReason words={words()} />}</Show>
+          <Show when={refused()}>{(words) => <ColorReason words={words()} id={reason} />}</Show>
           {props.children}
         </div>
       </Show>
@@ -185,8 +187,8 @@ export const GradientPart = (props: {
 };
 
 /** Why a field of the picker refuses its text. */
-export const ColorReason = (props: { words: string; id?: string }) => (
-  <span class="k2-field-message" id={props.id} data-error="" role="alert">
+export const ColorReason = (props: { words: string; id?: string; unseen?: boolean }) => (
+  <span class={props.unseen ? "k2-hidden-text" : "k2-field-message"} id={props.id} data-error="" role="alert">
     <Icon name="alert-circle" />
     <span>{props.words}</span>
   </span>

@@ -550,7 +550,7 @@ The value is always a code such as `#2563eb`.
 
 **No colour.** With `none`, the first swatch means “no colour”. The value is then an empty string. The wheel starts at blue in that case, so the first press on it gives a colour people can see.
 
-**Opacity.** With `opacity`, the picker sets how much of the background shows through. Below 100 %, the value has eight digits, such as `#2563eb80`. A swatch changes the colour and keeps the opacity.
+**Opacity.** With `opacity`, the picker sets how much of the background shows through. Below 100 %, the value has eight digits, such as `#2563eb80`. A swatch changes the colour and keeps the opacity. With `custom={false}` there is no control for the opacity.
 
 **Gradient.** With `onGradientChange`, people can switch from one colour to two. `value` stays the first colour. `gradient` holds the second one and the direction in degrees, as in CSS: 0 points up and 90 to the right. It is `undefined` while there is one colour.
 
@@ -566,6 +566,8 @@ The value is always a code such as `#2563eb`.
 
 Some changes touch both colours, such as swapping them. Then `onChange` and `onGradientChange` both run, and `onCommit` runs once. A form sends the first colour only.
 
+With `custom={false}`, both colours are `swatches`. Use `button` then, because a row without a picker has no place to switch to two colours.
+
 **Round button.** `button="dot"` is a full circle. `button="ring"` is for the colour of a line, beside the button for a fill. Name it with `label`, or put a short word beside it as its content. Any swatches move into the picker.
 
 **Readable text.** People choose light yellow too. A `Chip` with `tag` keeps its words readable on any colour. For a box of your own, `boxTones(color, gradient)` returns a soft background and a colour for the title, for light and dark pages, with a contrast of at least 4.5 to 1.
@@ -574,7 +576,7 @@ Some changes touch both colours, such as swapping them. Then `onChange` and `onG
 
 **Saving.** `onChange` runs all the time while people drag in the picker. Save in `onCommit`, which runs once at the end of a drag, or when people let go of an arrow key they held. With one step to undo per `onCommit`, one drag is one step. Escape during a drag brings the old colour back and saves nothing.
 
-**Typing.** The code field takes any CSS colour, such as `teal` or `rgb(0 128 128)`, and turns it into a code on Enter or on leaving the field. Text that is no colour stays in the field with the reason below it, and the value keeps the last colour.
+**Typing.** The code field takes any CSS colour, such as `teal` or `rgb(0 128 128)`, and turns it into a code on Enter or on leaving the field. Text that is no colour stays in the field with the reason below it, and the value keeps the last colour. Put the input in a `Field`, which shows that reason. Without one, the browser says it in its own message.
 
 **Keyboard.** The arrow keys move every handle by 1. With Shift they move it by 10, and the direction by 15. The direction of a gradient catches every 45 degrees with the pointer, and the arrow keys reach every degree between.
 

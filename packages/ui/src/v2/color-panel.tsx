@@ -12,7 +12,7 @@ import {
   Show,
 } from "solid-js";
 import { followDrag, startsDrag } from "./behavior/drag";
-import { colorCode, opaque } from "./behavior/pickers";
+import { colorCode, hasOpacity, opaque } from "./behavior/pickers";
 import { type ColorFill, createColorEdit } from "./color-edit";
 import { ColorField } from "./color-field";
 import { ColorReason, GradientPart, type GradientStop } from "./color-gradient";
@@ -56,6 +56,8 @@ const spaces = {
   ],
 } as const;
 
+/** What a colour from a code starts from: a grey has no hue of its own, and black no saturation. */
+const grey: Hsv = { hue: 0, saturation: 0, brightness: 0 };
 const alphaOf = (code: string) => (code.length > 7 ? Number.parseInt(code.slice(7), 16) : 255);
 const percentOf = (alpha: number) => Math.round((alpha * 100) / 255);
 
@@ -135,10 +137,14 @@ export const ColorPanel = (props: {
   base: string;
   opacity?: boolean;
   gradient?: boolean;
-  /** `false`: only the swatches, no colour of one's own. */
+  /** `false`: only `colors`, no colour of one's own. */
   custom: boolean;
+  /** The colours of the swatches, as `#rrggbb`. */
+  colors: readonly string[];
   disabled?: boolean;
   memory: ColorMemory;
+  /** Takes a typed code as the field beside the swatch does, and says why not. Without this it is a change in the picker. */
+  onCode?: (text: string) => string | undefined;
   /** The swatches that stand in the picker: they pick the colour the wheel sets. */
   presets?: (presets: { chosen: string; onPick: (code: string) => void; second: boolean }) => JSX.Element;
 }) => {
@@ -151,14 +157,13 @@ export const ColorPanel = (props: {
   const codeIn = (fill: ColorFill) => (stop() === "to" && fill.gradient ? fill.gradient.to : fill.color);
   const none = () => !codeIn(props.fill);
 
-  const read = (code: string, last: Hsv): Held => ({ hsv: codeHsv(code, last), alpha: props.opacity ? alphaOf(code) : 255 });
+  const read = (code: string): Held => ({ hsv: codeHsv(code, grey), alpha: props.opacity ? alphaOf(code) : 255 });
   const write = ({ hsv, alpha }: Held) => hsvCode(hsv) + (alpha < 255 ? alpha.toString(16).padStart(2, "0") : "");
-  const grey: Hsv = { hue: 0, saturation: 0, brightness: 0 };
   /** What the wheel shows for the colour now: what it showed last, if that is this colour, else the colour read anew. */
   const fresh = (last: Held | undefined) => {
     const code = codeIn(props.fill);
-    if (!code) return read(props.base, grey);
-    return last && write(last) === code ? last : read(code, last?.hsv ?? grey);
+    if (!code) return read(props.base);
+    return last && write(last) === code ? last : read(code);
   };
   const [held, setHeld] = createSignal(fresh(memory.held.from));
   /** Which of the two colours the wheel shows now. */
@@ -177,13 +182,12 @@ export const ColorPanel = (props: {
       hold(fresh(held()));
     },
   });
-  // a colour from elsewhere moves the handles; during a change they stay with the person
+  // a colour from elsewhere moves the handles, also in the middle of a change, which goes on from there
   createComputed(
     on(
       () => [props.fill, stop()] as const,
       ([fill, now]) => {
-        edit.arrived(fill);
-        if (edit.running()) return;
+        if (!edit.arrived(fill)) return;
         const last = now === shown ? held() : memory.held[now];
         shown = now;
         hold(fresh(last));
@@ -234,16 +238,16 @@ export const ColorPanel = (props: {
     );
   };
 
-  // why a field refuses its text stands right under it; the three numbers share one place
+  // Why a field refuses its text stands right under it. The three numbers share one place: the first reason shows there,
+  // and a screen reader hears of each field its own.
   const message = createUniqueId();
   const [reasons, setReasons] = createSignal<Record<string, string | undefined>>({});
-  const reasonOf = (...fields: string[]) => fields.map((field) => reasons()[field]).find(Boolean);
   const refuse = (field: string) => (why: string | undefined) => setReasons((all) => ({ ...all, [field]: why }));
   const described = (field: string) => (reasons()[field] ? `${message}-${field}` : undefined);
-  const Reason = (place: { fields: string[] }) => (
-    <Show when={reasonOf(...place.fields)}>
-      {(why) => <ColorReason words={why()} id={`${message}-${place.fields.find((field) => reasons()[field])}`} />}
-    </Show>
+  const Reasons = (place: { fields: string[] }) => (
+    <For each={place.fields.filter((field) => reasons()[field])}>
+      {(field, index) => <ColorReason words={reasons()[field] ?? ""} id={described(field)} unseen={index() > 0} />}
+    </For>
   );
 
   const [space, setSpace] = createSignal<Space>(memory.space);
@@ -278,7 +282,7 @@ export const ColorPanel = (props: {
       return;
     }
     // a swatch and the screen have no opacity: the colour keeps its own
-    show({ ...read(opaque(code), held().hsv), alpha: held().alpha }, edit.once);
+    show({ ...read(opaque(code)), alpha: held().alpha }, edit.once);
   };
 
   const [failed, setFailed] = createSignal(false);
@@ -308,10 +312,13 @@ export const ColorPanel = (props: {
       edit.once({ color });
       return;
     }
-    const next = memory.gradient ?? { to: write({ ...held(), hsv: companion(held().hsv) }), angle: 135 };
+    // no colour becomes the one the wheel shows, or the first one there is to pick
+    const only = props.custom ? [] : props.colors;
+    const first = color || only[0] || write(held());
+    const beside = only[(only.indexOf(opaque(first)) + 1) % only.length];
+    const to = beside ? beside + first.slice(7) : write({ ...held(), hsv: companion(held().hsv) });
     batch(() => {
-      // a gradient has two colours: no colour becomes the one the wheel shows
-      edit.once({ color: color || write(held()), gradient: next });
+      edit.once({ color: first, gradient: memory.gradient ?? { to, angle: 135 } });
       // the second colour is what a new gradient still asks for
       setChosenStop("to");
     });
@@ -410,15 +417,17 @@ export const ColorPanel = (props: {
                 </Show>
               }
               take={(text) => {
+                if (props.onCode) return props.onCode(text);
                 const code = colorCode(text, props.opacity);
                 if (!code) return words().notAColor;
-                // a code without an opacity leaves the one beside it as it is
-                const next = read(code, held().hsv);
-                if (code !== hsvCode(held().hsv) || none()) show(code.length > 7 ? next : { ...next, alpha: held().alpha }, edit.once);
+                // the same colour stays exactly as it is, and a code without an opacity leaves the one beside it
+                const next = opaque(code) === hsvCode(held().hsv) ? held() : read(code);
+                const alpha = props.opacity && hasOpacity(text) ? alphaOf(code) : held().alpha;
+                if (next !== held() || alpha !== held().alpha || none()) show({ ...next, alpha }, edit.once);
               }}
               onRefused={refuse("code")}
             />
-            <Reason fields={["code"]} />
+            <Reasons fields={["code"]} />
             <Show when={failed()}>
               <ColorReason words={t().pipetteFailed} />
             </Show>
@@ -466,7 +475,7 @@ export const ColorPanel = (props: {
                 )}
               </For>
             </div>
-            <Reason fields={spaces[space()].map(({ name }) => name)} />
+            <Reasons fields={spaces[space()].map(({ name }) => name)} />
           </div>
           <Show when={props.opacity}>
             <div class="k2-color-opacity">
@@ -498,7 +507,7 @@ export const ColorPanel = (props: {
               />
             </div>
           </Show>
-          <Reason fields={["opacity"]} />
+          <Reasons fields={["opacity"]} />
         </div>
       </Show>
     </div>

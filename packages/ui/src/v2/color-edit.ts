@@ -13,7 +13,16 @@ const keyOf = ({ color, gradient }: ColorFill) => `${color} ${gradient?.to} ${gr
 export const sameFill = (a: ColorFill, b: ColorFill) => keyOf(a) === keyOf(b);
 
 /** One change from its begin to its end: a drag, a key that is held, a number typed. */
-type Change = { by: string; before: ColorFill; last: ColorFill; asked: Set<string>; stop?: () => void };
+type Change = {
+  by: string;
+  /** What it began with: a change that ends there is none. */
+  start: ColorFill;
+  /** What taking it back returns to: the start, or what came from elsewhere meanwhile. */
+  before: ColorFill;
+  last: ColorFill;
+  asked: Set<string>;
+  stop?: () => void;
+};
 
 /**
  * Every step of a change shows at once; only its end is saved, and only when something is different then. A new change ends
@@ -21,6 +30,8 @@ type Change = { by: string; before: ColorFill; last: ColorFill; asked: Set<strin
  */
 export const createColorEdit = (options: { now: () => ColorFill; change: (fill: ColorFill) => void; save: (fill: ColorFill) => void }) => {
   let running: Change | undefined;
+  /** The caller hears a step right now. */
+  let telling = false;
   const end = () => {
     const ended = running;
     running = undefined;
@@ -29,20 +40,25 @@ export const createColorEdit = (options: { now: () => ColorFill; change: (fill: 
   };
   const finish = () => {
     const ended = end();
-    if (ended && !sameFill(ended.before, ended.last)) options.save(ended.last);
+    if (ended?.asked.size && !sameFill(ended.start, ended.last)) options.save(ended.last);
   };
   const begin = (by: string) => {
     finish();
     const now = options.now();
-    running = { by, before: now, last: now, asked: new Set() };
+    running = { by, start: now, before: now, last: now, asked: new Set() };
   };
-  /** The colour as the person sees it: the one asked for last while a change runs. */
+  /** The colour as the person sees it: while a change runs the one asked for last, or what came from elsewhere since. */
   const now = () => running?.last ?? options.now();
   const set = (fill: ColorFill) => {
     if (!running || sameFill(running.last, fill)) return;
     running.last = fill;
     running.asked.add(keyOf(fill));
-    options.change(fill);
+    telling = true;
+    try {
+      options.change(fill);
+    } finally {
+      telling = false;
+    }
   };
   return {
     now,
@@ -70,9 +86,16 @@ export const createColorEdit = (options: { now: () => ColorFill; change: (fill: 
       finish();
     },
     running: () => running?.by,
-    /** A value that came from elsewhere during a change is what taking it back returns to; an echo of an own step is not. */
-    arrived: (fill: ColorFill) => {
-      if (running && !running.asked.has(keyOf(fill))) running.before = fill;
+    /**
+     * Hears each value of the caller, and says whether the picker shows it. Not what the caller makes of a step: the handles
+     * stay with the person. A value from elsewhere counts at once: the change goes on from it, and returns to it.
+     */
+    arrived: (fill: ColorFill): boolean => {
+      if (!running) return true;
+      if (telling || running.asked.has(keyOf(fill))) return false;
+      running.before = fill;
+      running.last = fill;
+      return true;
     },
   };
 };

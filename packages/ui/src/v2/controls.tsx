@@ -1874,7 +1874,7 @@ export type ColorInputProps = {
   compact?: boolean;
   /**
    * The colour may let through what lies behind it: the picker sets its opacity too, and the value is `#rrggbbaa` below
-   * 100 %, `#rrggbb` otherwise. A swatch keeps the opacity.
+   * 100 %, `#rrggbb` otherwise. A swatch keeps the opacity. With `custom={false}` there is no control for it.
    */
   opacity?: boolean;
   /**
@@ -1886,7 +1886,8 @@ export type ColorInputProps = {
    * With this the colour may also be a gradient: the picker switches between one colour and two, and sets the second one
    * and the direction. Called on every change as `onChange` is, with nothing once there is one colour again, as after a
    * press on a swatch of the row. What changes both colours at once, such as swapping them, calls both. `onCommit` follows
-   * once, with the first colour, whatever changed. A form sends the first colour only.
+   * once, with the first colour, whatever changed. A form sends the first colour only. With `custom={false}` both colours
+   * are `swatches`, and only the picker of a round `button` switches to two.
    */
   onGradientChange?: (gradient: ColorGradient | undefined) => void;
   /**
@@ -2071,7 +2072,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
     const angle = Math.round(now.angle) % 360 || 0;
     return { to: colorCode(now.to, props.opacity) ?? base(), angle: angle < 0 ? angle + 360 : angle };
   });
-  const fill = createMemo((): ColorFill => ({ color: none() ? "" : first(), gradient: gradient() }));
+  const fill = createMemo((): ColorFill => ({ color: none() ? "" : first(), gradient: gradient() }), undefined, { equals: sameFill });
 
   let element: HTMLElement | undefined;
   let sent: HTMLElement | undefined;
@@ -2112,15 +2113,30 @@ export const ColorInput = (incoming: ColorInputProps) => {
     change(picked);
     save(picked);
   };
+  /** A code typed beside the swatch or in the picker; says why it takes none. */
+  const take = (text: string): string | undefined => {
+    const typed = colorCode(text, props.opacity);
+    if (!typed) return t().notAColor;
+    // core holds a colour also where there is none, and would not take that one as a change
+    if (none()) pick(typed);
+    else color.choose(colorCode(text, true) ?? typed);
+  };
   const formName = () => props.name ?? field?.name;
   const color = useColor(() => ({
     value: none() ? BASE_COLOUR : (held() ?? BLACK_CODE),
-    onValueChange: (next) => changeColor(props.opacity ? next : opaque(next)),
-    onValueCommit: (next) => props.onCommit?.(props.opacity ? next : opaque(next)),
+    opacity: props.opacity,
+    onValueChange: changeColor,
+    onValueCommit: (next) => props.onCommit?.(next),
     disabled: props.disabled,
     // without a colour the form gets "" from the input below, not the colour core holds
     name: none() ? undefined : formName(),
   }));
+  /** The colour it began with, as core writes it. Without `opacity` a start that has one loses it on the way back from another. */
+  const began = () => {
+    const start = props.none ? undefined : colorCode(props.value ?? "", true);
+    if (!start) return props.value;
+    return props.opacity || colorCode(own() ?? "", true) === start ? start : opaque(start);
+  };
   // a form's reset brings back the colour the picker began with (or none); core holds a value it is given and keeps it,
   // so the picker's own state takes it back here
   onMount(() => {
@@ -2132,7 +2148,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
         element &&
         event.target.contains(element)
       )
-        setOwn(props.value);
+        setOwn(began());
     };
     document.addEventListener("reset", onReset);
     onCleanup(() => document.removeEventListener("reset", onReset));
@@ -2221,6 +2237,8 @@ export const ColorInput = (incoming: ColorInputProps) => {
             opacity={props.opacity}
             gradient={!!props.onGradientChange}
             custom={props.custom !== false}
+            onCode={props.opacity || props.onGradientChange || props.button ? undefined : take}
+            colors={swatches().flatMap(({ value }) => colorCode(value) ?? [])}
             disabled={props.disabled || locked()}
             memory={memory}
             presets={(presets: { chosen: string; onPick: (value: string) => void; second: boolean }) => (
@@ -2247,7 +2265,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
       aria-busy={pending() ? "true" : undefined}
     />
   );
-  // why the code beside the swatch refuses its text: the field around it says it, as for a typed date
+  // why the code beside the swatch refuses its text: the field around it says it, as for a typed date, else the browser
   const [said, setSaid] = createSignal<Refusal>();
   if (head()) field?.refusal?.(said);
   return (
@@ -2276,12 +2294,9 @@ export const ColorInput = (incoming: ColorInputProps) => {
             value={held() ?? BLACK_CODE}
             label={t().colorCode}
             described={field?.described}
+            native={!field?.refusal}
             disabled={props.disabled}
-            take={(text) => {
-              const typed = colorCode(text, props.opacity);
-              if (!typed) return t().notAColor;
-              color.choose(typed);
-            }}
+            take={take}
             onRefused={(reason) => setSaid((last) => (reason ? { words: reason, settled: false } : last && { ...last, settled: true }))}
           />
         </span>

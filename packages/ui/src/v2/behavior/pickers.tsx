@@ -106,7 +106,9 @@ export function useRange(options: () => RangeOptions): RangeParts {
 
 export type ColorOptions = {
   value: string;
-  /** A swatch or a code was chosen: `#rrggbb`, or `#rrggbbaa` where the picker has an opacity. */
+  /** The colour may have an opacity; without this a chosen one loses it, and `onValueCommit` does not hear of it. */
+  opacity?: boolean;
+  /** A swatch or a code was chosen: `#rrggbb`, or `#rrggbbaa` with `opacity`. */
   onValueChange: (value: string) => void;
   onValueCommit: (value: string) => void;
   disabled?: boolean;
@@ -126,14 +128,21 @@ export type ColorParts = {
 /** `#rrggbb` of a code that may have an opacity. */
 export const opaque = (hex: string) => hex.slice(0, 7);
 
+const asCode = (text: string) => {
+  const typed = text.trim();
+  if (typed.startsWith("#")) return typed.replace(/\s+/g, "");
+  return /^[\da-f]{3,8}$/i.test(typed) ? `#${typed}` : typed;
+};
+
+/** Whether a colour that `colorCode` reads says its opacity, also where that is 100 %: `#rrggbbff`, `rgb(1 2 3 / 1)`. */
+export const hasOpacity = (text: string) => /^(#([\da-f]{4}|[\da-f]{8})|transparent|.*\/.*|([^,]*,){3}.*)$/i.test(asCode(text));
+
 /**
  * A colour as a person types or pastes it, written as the picker writes its value: any CSS colour, and a code also
  * without its `#` or with spaces in it. `#rrggbb`, or with `opacity` `#rrggbbaa` below 100 %; nothing for other text.
  */
 export const colorCode = (text: string, opacity = false): string | undefined => {
-  const typed = text.trim();
-  const code = typed.startsWith("#") ? typed.replace(/\s+/g, "") : /^[\da-f]{3,8}$/i.test(typed) ? `#${typed}` : typed;
-  const color = parseColor(code);
+  const color = parseColor(asCode(text));
   if (!color) return;
   const hex = formatColor(isInGamut(color, "srgb") ? color : toGamut(color, "srgb"), "hex");
   return opacity ? hex : opaque(hex);
@@ -141,7 +150,20 @@ export const colorCode = (text: string, opacity = false): string | undefined => 
 
 /** The colour of a `ColorInput` as its swatches, its form value and a form's events have it; the wheel sets it from outside. */
 export function useColor(options: () => ColorOptions): ColorParts {
-  const handle = usePrimitive(colorPicker, () => ({ format: "hex", ...options() }));
+  const handle = usePrimitive(colorPicker, () => {
+    const { opacity, onValueChange, ...rest } = options();
+    return {
+      format: "hex",
+      ...rest,
+      onValueChange: (value: string, details: { cancel: () => void }) => {
+        if (opacity || value === opaque(value)) return onValueChange(value);
+        // Refused and set again without it, so neither core nor the caller ever holds transparency. Core undoes a
+        // refused change after this returns, so the opaque colour follows it.
+        details.cancel();
+        queueMicrotask(() => handle.api.setValue(opaque(value)));
+      },
+    };
+  });
   return {
     choose: (code) => void handle.api.internal.choose(code, { reason: "input-commit" }),
     Root: slotComponent(handle, "root", "div"),

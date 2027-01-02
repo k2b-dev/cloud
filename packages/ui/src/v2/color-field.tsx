@@ -13,6 +13,8 @@ export const ColorField = (props: {
   take: (text: string) => string | undefined;
   /** Hears the reason while refused text stands in the field. */
   onRefused: (reason: string | undefined) => void;
+  /** No place on the page says the reason: the browser does, at the focused field, as for a typed date. */
+  native?: boolean;
   /** The arrows up and down change the value at once by 1, with Shift by 10. */
   step?: (by: number) => void;
   label: string;
@@ -63,8 +65,10 @@ export const ColorField = (props: {
     // a disabled <fieldset> around the field disables it too
     if (text === undefined || props.disabled || input?.matches(":disabled")) return false;
     const reason = text ? props.take(text) : undefined;
-    if (reason) refuse(reason);
-    else drop();
+    if (reason) {
+      refuse(reason);
+      if (props.native && input === document.activeElement) input?.reportValidity();
+    } else drop();
     return !!text && !reason;
   };
   /** Enter took nothing: the browser's `change` after it would make a form around the field save the same colour again. */
