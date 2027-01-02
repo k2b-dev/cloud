@@ -39,6 +39,8 @@ const setup = (respond: (request: NoteTableActionRequest) => Promise<TableAction
     ytext: text,
     provider: {
       setInverseHandler: actions.setInverseHandler,
+      isLive: () => online,
+      isAnswering: () => actions.isAnswering(),
       canStructure: () => online && !actions.hasPending(),
       restoreRevision: () => "7",
       beginAction: (id) => {
@@ -180,12 +182,12 @@ describe("Notebook table structure transport", () => {
     expect(env.text.toString()).toContain(":---:");
   });
 
-  test("a known rejection cancels the pending action and shows the server's message", async () => {
+  test("a known rejection cancels the pending action, and the editor gets the server's message", async () => {
     const env = setup(async () =>
       reply(409, { message: "The table changed.", code: "table_target_rejected", accepted: false, cursor: null, receipt: null }),
     );
-    await perform(env, "deleteCol");
-    expect(env.notices).toEqual(["The table changed."]);
+    await expect(perform(env, "deleteCol")).rejects.toThrow("The table changed.");
+    expect(env.notices).toEqual([]);
     expect(env.actions.hasPending()).toBe(false);
     expect(env.structure.available()).toBe(true);
     expect(env.text.toString()).toBe(markdown);
@@ -193,8 +195,7 @@ describe("Notebook table structure transport", () => {
 
   test("a failure before the action ran is a rejection; a missing message uses the fallback", async () => {
     const env = setup(async () => reply(403, {}));
-    await perform(env, "deleteCol");
-    expect(env.notices).toEqual(["fallback"]);
+    await expect(perform(env, "deleteCol")).rejects.toThrow("fallback");
     expect(env.actions.hasPending()).toBe(false);
   });
 
@@ -218,12 +219,15 @@ describe("Notebook table structure transport", () => {
       const done = perform(env, "colLeft");
       await Bun.sleep(0);
       expect(env.unknown).toHaveLength(1);
-      expect(env.structure.available()).toBe(false);
+      // The editor takes further actions, and sends none of them before this one is decided.
+      expect(env.structure.available()).toBe(true);
+      expect(env.structure.ready?.()).toBe(false);
       expect(env.requests).toHaveLength(1);
       env.unknown[0]!.stopWaiting();
-      await done;
+      // It can still have happened, so the editor must not offer to do it again.
+      await expect(done).rejects.toMatchObject({ uncertain: true });
       expect(env.unknown.at(-1)).toBeNull();
-      expect(env.structure.available()).toBe(true);
+      expect(env.structure.ready?.()).toBe(true);
       expect(env.requests).toHaveLength(1);
       expect(env.notices).toEqual([]);
     });

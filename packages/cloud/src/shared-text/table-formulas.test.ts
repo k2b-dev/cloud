@@ -5,6 +5,8 @@ import type { MenuAction } from "@k2b/ui/text-editor";
 import * as T from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
 import { createStructuralFixture } from "../../../../scripts/fixtures/shared-text-history";
+import { actionAllowed } from "../../../ui/src/text-editor/table-ops";
+import { planAction } from "../../../ui/src/text-editor/table-plan";
 import { captureTableAction, planTableAction } from "./table-actions";
 
 const source = T.tableFromGrid([
@@ -205,4 +207,43 @@ test("without the function a document keeps its formulas as text", () => {
   expect(changes.some((change) => change.formula || change.step)).toBe(false);
   expect(formulas(T.applyChanges(source, changes))).toEqual(formulas(source));
   doc.destroy();
+});
+
+test("the editor shows every action as the server plans it, in 400 random tables", () => {
+  let state = 6945;
+  const random = (below: number) => {
+    state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+    return Math.floor((state / 2 ** 32) * below);
+  };
+  const texts = ["", "Oak", "12,50", "=B2 * 2", "=SUM(A2:B3)", "=$C$2 & C1", "a \\| b", "**bold**", "=SUM(B)"];
+  const actions = [...new Set([...ACTIONS.map(({ action }) => action), "alignLeft", "alignCenter", "alignRight"] as MenuAction[])];
+  let compared = 0;
+  for (let round = 0; round < 400; round++) {
+    const [rows, columns] = [2 + random(4), 2 + random(4)];
+    const grid = Array.from({ length: rows }, (_, r) =>
+      Array.from({ length: columns }, (_, c) => (r === 0 ? `T${c}` : texts[random(texts.length)]!)),
+    );
+    const source = `Before\n\n${T.tableFromGrid(grid)}\n\nAfter`;
+    const doc = new Y.Doc();
+    const text = doc.getText("codemirror");
+    text.insert(0, source);
+    const table = T.findTables(source)[0]!;
+    for (const action of actions) {
+      const [row, column] = [random(rows), random(columns)];
+      if (!actionAllowed(table, row, column, action)) continue;
+      const target = {
+        tableFrom: table.from,
+        rowFrom: T.gridLine(table, row)!.from,
+        columnFrom: table.lines[0]!.cells[column]!.from,
+        row,
+        column,
+      };
+      const server = planTableAction(text, captureTableAction(text, action, target), 2_097_152, moveTableFormulas);
+      const editor = planAction(T.findTables, source, table, action, row, column, moveTableFormulas);
+      expect(T.applyChanges(source, editor)).toBe(T.applyChanges(source, server));
+      compared++;
+    }
+    doc.destroy();
+  }
+  expect(compared).toBeGreaterThan(3_000);
 });

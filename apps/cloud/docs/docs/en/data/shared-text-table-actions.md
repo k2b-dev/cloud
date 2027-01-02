@@ -76,10 +76,14 @@ the step before it. When only such steps are left, they get another try. Throw
 target. After any other error the next call tries the same step again.
 
 The browser entry point exports `createSharedTextActionHistory(doc,
-undoManager, onChange?, onRetainedColumn?)`. Register an authorized inverse
-request handler with `setInverseHandler(handler)`. Route toolbar buttons,
+undoManager, onChange?, onRetainedColumn?, synced?)`. Register an authorized inverse
+request handler with `setInverseHandler(handler)`. Return `true` from `synced` when the
+server has every own letter. The undo of a table action waits up to three seconds for that. Route toolbar buttons,
 keyboard shortcuts and native history events through the controller's `undo()`
 and `redo()`, and use `canUndo()` and `canRedo()` for availability.
+Each call is a step of its own, also when it comes before the answer to the call before.
+A failure ends the calls that wait behind it. `isBusy()` is `true` until all of them have
+ended.
 
 Call `begin(actionId)` before a new structural request and apply incoming
 events through `apply(bytes, actionId?, cursor?, retained?)` in log order.

@@ -14,6 +14,7 @@ export {
   renderInline,
   runMenuAction,
   runTableAction,
+  type TableActionRefusal,
   type TableFocusTarget,
   type TableHost,
   type TableTarget,

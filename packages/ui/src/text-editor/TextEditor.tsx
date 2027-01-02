@@ -75,7 +75,7 @@ export type TextEditorProps = {
   /** `false` when the host renders its own formatting toolbar and mode control; place `controls.TableMenu` in it. */
   toolbar?: boolean;
   /** Collaboration supplies history and server-owned structure here. */
-  host?: Pick<TableHost, "structure" | "renderCell" | "formulas" | "onCellSelection" | "tabMovesFocus" | "settling"> &
+  host?: Pick<TableHost, "structure" | "renderCell" | "formulas" | "onCellSelection" | "onWaiting" | "tabMovesFocus" | "settling"> &
     Partial<Pick<TableHost, "undo" | "redo" | "boundary" | "isUndoing" | "groupUndo" | "withoutUndo">>;
   maxLength: number;
   maxPasteCells?: number;
@@ -308,7 +308,7 @@ export function TextEditor(props: TextEditorProps) {
   // after any other notice it goes on, and what comes back later joins the first.
   const [tooLong, setTooLong] = createSignal(false);
   const stopped = () => tooLong() && recovery() !== undefined;
-  const [notice, setNotice] = createSignal<{ message: string; images?: boolean }>();
+  const [notice, setNotice] = createSignal<{ message: string; images?: boolean; retry?: () => void }>();
   const [cell, setCell] = createSignal<HTMLElement>();
   const [localSource, setLocalSource] = createSignal(false);
   const [announcement, setAnnouncement] = createSignal("");
@@ -337,12 +337,13 @@ export function TextEditor(props: TextEditorProps) {
         : [...(target.closest(".k2b-ste-table")?.querySelectorAll<HTMLElement>(`.k2b-ste-cell[data-c="${target.dataset.c}"]`) ?? [])].map(
             (element) => element.parentElement,
           );
-    const opener = grip;
+    // The table knows it too. To look for the open grip with `:has` would style every grip anew after every change.
+    const opener = [grip, grip?.closest(".k2b-ste-table")];
     for (const element of marked) element?.setAttribute("data-marked", "");
-    opener?.setAttribute("data-open", "");
+    for (const element of opener) element?.setAttribute("data-open", "");
     onCleanup(() => {
       for (const element of marked) element?.removeAttribute("data-marked");
-      opener?.removeAttribute("data-open");
+      for (const element of opener) element?.removeAttribute("data-open");
     });
   });
   let disposed = false;
@@ -960,6 +961,13 @@ export function TextEditor(props: TextEditorProps) {
           if (code === "textTooLarge") setTooLong(true);
           setNotice({ message: t()[code] });
         },
+        onRefused: (actions, reason, retry) => {
+          // Each action stands there once, in the words of its menu entry.
+          const refused = [...new Set(actions.map((action) => t().refused(action)))];
+          const why = reason ?? (props.host?.structure?.available() === false ? t().structureUnavailable : t().structureFailed);
+          setNotice({ message: retry ? [...refused, why].join(" ") : t().actionUncertain, retry });
+        },
+        onWaiting: props.host?.onWaiting,
       },
       onDroppedImages: (count, files) => {
         if (props.onDroppedImages?.(count, files) !== true) setNotice({ message: t().imageHint, images: true });
@@ -1246,6 +1254,23 @@ export function TextEditor(props: TextEditorProps) {
                     {notice()?.message}
                   </Button>
                 </Show>
+              </Show>
+              <Show when={notice()?.retry}>
+                {(retry) => (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={blocked()}
+                    onMouseDown={preserveSelection}
+                    onClick={() => {
+                      const again = retry();
+                      setNotice(undefined);
+                      again();
+                    }}
+                  >
+                    {t().tryAgain}
+                  </Button>
+                )}
               </Show>
               <Show when={recovery() !== undefined}>
                 <label class="k2b-ste-recovery-label">

@@ -322,10 +322,13 @@ describe("approved table frontend parity", () => {
       for (const [action, row, column] of cases) {
         chooseCell(h.cell(row, column));
         runMenuAction(h.view, wrap, action);
+        // The server changes nothing here, so the picture of the action goes again.
+        for (let step = 0; step < 20; step++) await Promise.resolve();
+        expect(h.dom.root.querySelectorAll("tr")).toHaveLength(3);
       }
       expect(calls.map((call) => call.action)).toEqual(cases.map(([action]) => action));
       expect(h.view.state.doc.toString()).toBe(initial);
-      expect(chosenCell(h.dom.root) === h.cell(1, 0)).toBe(true); // No speculative asynchronous focus.
+      expect(chosenCell(h.dom.root) === h.cell(1, 0)).toBe(true);
       online = false;
       for (const [action, row, column] of cases) {
         chooseCell(h.cell(row, column));
@@ -339,8 +342,7 @@ describe("approved table frontend parity", () => {
       online = true;
       reject = true;
       runMenuAction(h.view, wrap, "deleteTable");
-      await Promise.resolve();
-      await Promise.resolve();
+      for (let step = 0; step < 20; step++) await Promise.resolve();
       expect(h.errors.at(-1)).toBe("structureFailed");
       expect(h.view.state.doc.toString()).toBe(initial);
     } finally {

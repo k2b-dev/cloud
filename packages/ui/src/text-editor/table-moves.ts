@@ -77,7 +77,7 @@ const differs = (old: string, now: string): Range[] => {
 /** Whether a place in a text lies inside one character, such as an emoji. */
 const splitsCharacter = (value: string, at: number) => value.codePointAt(at - 1)! > 0xffff;
 /** What makes one text out of the one before it. */
-const hunkOf = (old: string, now: string) => {
+export const hunkOf = (old: string, now: string) => {
   let [from, end] = [0, 0];
   while (from < Math.min(old.length, now.length) && old[from] === now[from]) from++;
   if (splitsCharacter(old, from) || splitsCharacter(now, from)) from--;
@@ -803,6 +803,7 @@ const followTyped = (update: ViewUpdate, edit: Edit, sent: boolean): string[] =>
  */
 type Last = Spot & Range & { gone?: boolean; lost?: boolean };
 const lastAt = new WeakMap<EditorView, Last>();
+export const keepLast = (view: EditorView, last: Last) => lastAt.set(view, last);
 const followLast = (update: ViewUpdate, tools: TableTools, last: Last): Partial<Last> => {
   const { tableHost, tablesIn } = tools;
   const change = seen(update);
@@ -872,7 +873,7 @@ const keepKeys = (view: EditorView, { choices, choose, findWrap, tableHost, tabl
   );
 
 /** Before the choice follows a change: the letters on their way do, also those of a cell that the person left just now. */
-export const followLetters = (update: ViewUpdate, tools: TableTools) => {
+export const followNote = (update: ViewUpdate, tools: TableTools) => {
   const { cellDisplayMap, ChangeSet, choices, recover, tableHost, tablesIn, waits, writing } = tools;
   const { changes, startState, state, view } = update;
   const choice = choices.get(view);
@@ -885,7 +886,8 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   const mine = writing.has(view);
   const before = seen(update);
   // Without a connection, the server cannot have the letters, however long ago they were typed.
-  const sent = state.facet(tableHost)?.structure?.available() ?? true;
+  const structure = state.facet(tableHost)?.structure;
+  const sent = structure ? (structure.ready ?? structure.available)() : true;
   const cells = (leftCells.get(view) ?? []).filter(({ edit, until }) => edit.owed || !sent || Date.now() < until);
   const waiting = strays.get(view);
   if (waiting) {

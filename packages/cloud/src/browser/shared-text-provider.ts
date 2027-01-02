@@ -275,7 +275,7 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
     });
   };
   const actionHistory = opts.undoManager
-    ? createSharedTextActionHistory(doc, opts.undoManager, pendingChanged, opts.onRetainedColumn)
+    ? createSharedTextActionHistory(doc, opts.undoManager, pendingChanged, opts.onRetainedColumn, () => !unconfirmed.size)
     : null;
 
   const send = (request: SharedTextProviderRequest): boolean => {
@@ -892,6 +892,8 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
 
   doc.on("update", onDocUpdate);
   awareness.on("update", onAwarenessUpdate);
+  const isLive = (): boolean =>
+    !isDisposed && !isTerminated && replayReady && generation !== null && !needsFullResync && actionHistory !== undefined;
 
   return {
     connect,
@@ -906,16 +908,18 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
       connect();
     },
     undo: () => {
-      if (actionHistory?.nextStructural("undo") && (isDisposed || isTerminated || !replayReady || needsFullResync || unconfirmed.size))
+      if (actionHistory?.nextStructural("undo") && (isDisposed || isTerminated || !replayReady || needsFullResync))
         return Promise.reject(new Error("The editor must finish synchronizing before changing the table structure"));
       return actionHistory?.undo() ?? Promise.resolve(null);
     },
     redo: () => {
-      if (actionHistory?.nextStructural("redo") && (isDisposed || isTerminated || !replayReady || needsFullResync || unconfirmed.size))
+      if (actionHistory?.nextStructural("redo") && (isDisposed || isTerminated || !replayReady || needsFullResync))
         return Promise.reject(new Error("The editor must finish synchronizing before changing the table structure"));
       return actionHistory?.redo() ?? Promise.resolve(null);
     },
     isUndoing: () => actionHistory?.isUndoing() ?? false,
+    /** True only while the answer to an own table action changes the text; an undo of one counts for `isUndoing`. */
+    isAnswering: () => actionHistory?.isAnswering() ?? false,
     groupUndo: () => actionHistory?.groupUndo() ?? (() => {}),
     canUndo: () => actionHistory?.canUndo() ?? false,
     canRedo: () => actionHistory?.canRedo() ?? false,
@@ -928,16 +932,10 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
       pending: [...unconfirmed].map(([payload, baseCursor]) => ({ payload, baseCursor })),
       baseCursor: unsentBase,
     }),
+    /** Whether server actions are possible at all, also while earlier input is still on its way. */
+    isLive,
     /** Server actions wait for replay coverage and all local updates to be echoed. */
-    canStructure: (): boolean =>
-      !isDisposed &&
-      !isTerminated &&
-      replayReady &&
-      generation !== null &&
-      !needsFullResync &&
-      unconfirmed.size === 0 &&
-      !!actionHistory &&
-      !actionHistory.hasPending(),
+    canStructure: (): boolean => isLive() && unconfirmed.size === 0 && !actionHistory?.isBusy(),
     generation: (): string | null => generation,
     beginAction: (actionId: string) => {
       if (isDisposed || isTerminated || !replayReady || generation === null || needsFullResync || unconfirmed.size || !actionHistory)

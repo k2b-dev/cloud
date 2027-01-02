@@ -302,3 +302,55 @@ test("a grouped step takes back everything in it, across another person's change
     f.destroy();
   }
 });
+
+test("undo pressed twice before the server answers takes back two steps, and a refusal ends the steps after it", async () => {
+  const f = createStructuralFixture("| A |\n| --- |\n| one |\n");
+  try {
+    const start = f.own.text.toString();
+    await f.action(f.own, "colRight");
+    await f.action(f.own, "rowBelow");
+    const full = f.own.text.toString();
+    await Promise.all([f.own.history.undo(), f.own.history.undo()]);
+    expect(f.own.text.toString()).toBe(start);
+    expect([f.own.history.isBusy(), f.own.history.undoDepth()]).toEqual([false, 0]);
+    await Promise.all([f.own.history.redo(), f.own.history.redo()]);
+    expect(f.own.text.toString()).toBe(full);
+
+    f.own.history.setInverseHandler(async () => {
+      throw new Error("no answer");
+    });
+    const steps = await Promise.allSettled([f.own.history.undo(), f.own.history.undo()]);
+    expect(steps.map((step) => (step.status === "fulfilled" ? step.value : step.reason.message))).toEqual(["no answer", null]);
+    expect(f.own.text.toString()).toBe(full);
+  } finally {
+    f.destroy();
+  }
+});
+
+test("the undo of a table action waits for the letters that the server does not have yet", async () => {
+  const f = createStructuralFixture("| A |\n| --- |\n| one |\n");
+  let synced = true;
+  const history = createSharedTextActionHistory(f.own.doc, f.own.manager, undefined, undefined, () => synced);
+  const asked: string[] = [];
+  history.setInverseHandler(async ({ action, cancel }) => {
+    asked.push(action);
+    cancel(new Error("enough"));
+  });
+  try {
+    const action = history.begin("table");
+    await append(f, "| two |\n", "table");
+    const receipt = f.events.at(-1)!;
+    history.apply(fromBase64(receipt.data.payload), "table", receipt.cursor);
+    await action.applied;
+    synced = false;
+    const undo = history.undo();
+    await Promise.resolve();
+    expect([asked, history.isBusy()]).toEqual([[], true]);
+    synced = true;
+    await expect(undo).rejects.toThrow("enough");
+    expect(asked).toEqual(["undo"]);
+  } finally {
+    history.dispose();
+    f.destroy();
+  }
+});

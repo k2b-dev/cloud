@@ -158,7 +158,9 @@ export default function MailTextEditor(props: {
     : undefined;
   const runHistory = (action: "undo" | "redo") => {
     if (!props.editable() || !binding) return;
-    void binding.provider[action]().catch((error: unknown) => controls?.notify(error instanceof Error ? error.message : st().tableFailed));
+    return binding.provider[action]().catch((error: unknown) =>
+      controls?.notify(error instanceof Error ? error.message : st().tableFailed),
+    );
   };
   const host: TableHost["onCellSelection"] = (selection) => {
     if (!binding || !selection || !props.editable()) return;
@@ -245,6 +247,7 @@ export default function MailTextEditor(props: {
                   withoutUndo: (change) => withoutUndoStep(binding.undoManager, change),
                   structure,
                   onCellSelection: host,
+                  onWaiting: binding.holdTable,
                 }
               : undefined
           }

@@ -39,7 +39,6 @@ import { clipboardLoading } from "./clipboard-loading";
 import { formatLabels, formatMarker, type InlineFormat, inlineFormat } from "./format";
 import { markdownLanguage } from "./language";
 import * as T from "./markdown-table";
-import { shownCells, tableHtml, tsv } from "./table-copy";
 import { CELLS, escapeHtml, firstRow, hasHeader } from "./table-lines";
 import type { Owed } from "./table-moves";
 import { actionAllowed } from "./table-ops";
@@ -49,8 +48,9 @@ export type TableTarget = { tableFrom: number; rowFrom: number; columnFrom: numb
 /** Resolve a server-returned identity against the current document immediately before focus. */
 export type TableFocusTarget = () => TableTarget | null;
 export type TableHost = {
-  undo: () => void;
-  redo: () => void;
+  /** A host that has to ask its server returns when that is done. It reports a failure itself. */
+  undo: () => unknown;
+  redo: () => unknown;
   boundary: () => void;
   /**
    * True only while an undo or a redo of this person changes the text, also when a server made that change. False while it is
@@ -85,7 +85,16 @@ export type TableHost = {
   tabMovesFocus?: () => boolean;
   /** Capture durable anchors synchronously, then send the action to the owning server. */
   structure?: {
+    /** Whether the server can be asked. What was typed or asked for just before may still be on its way; see `ready`. */
     available: () => boolean;
+    /** Whether the server has everything from here and takes the next action now. Without it, `available` says that as well. */
+    ready?: () => boolean;
+    /** True only while the answer to an own action of `perform` changes the text. */
+    answering?: () => boolean;
+    /**
+     * Resolves once the confirmed change is in the text, or when there was nothing to change. Rejects with a
+     * `TableActionRefusal` when the action did not happen, and the editor then says so.
+     */
     perform: (action: MenuAction, target: TableTarget) => Promise<TableFocusTarget | void>;
     /** Resolves only after the confirmed update is applied; rejects without discarding the draft. */
     replaceSource?: (
@@ -95,6 +104,10 @@ export type TableHost = {
       caret: { row: number; column: number },
     ) => Promise<TableFocusTarget | void>;
   };
+  /** Actions on rows or columns did not happen. Without `retry`, nobody knows that for certain, so they must not run twice. */
+  onRefused?: (actions: MenuAction[], reason: string | undefined, retry: (() => void) | undefined) => void;
+  /** Whether what a person did in a table is not in the text yet, because the server works on an action before it. */
+  onWaiting?: (waits: boolean) => void;
   onError: (code: "structureUnavailable" | "structureFailed" | "pasteTooLarge" | "textTooLarge" | "cellRemoved") => void;
   onRecovery: (text: string) => void;
   /** The focus of a cell is separate from CodeMirror contentDOM focus; collaboration maps these offsets to its own cursor. */
@@ -111,6 +124,8 @@ export type TableHost = {
   };
 };
 export type MenuAction = T.MenuAction;
+/** Why an action did not happen, in the words of the host. `uncertain`: it can still have happened. */
+export type TableActionRefusal = Error & { uncertain?: true };
 
 export const tableHost = Facet.define<TableHost, TableHost | null>({ combine: (v) => v[0] ?? null });
 export const hostOf = (view: EditorView) => view.state.facet(tableHost);
@@ -151,8 +166,19 @@ export type Choice = {
 };
 const choices = new WeakMap<EditorView, Choice>();
 /** While the server moves a row or a column for this person: `leave` takes the text of a cell that they leave. */
-export type Waiting = { leave: (view: EditorView) => void; follow: (update: ViewUpdate) => void };
-const waits = new WeakMap<EditorView, Waiting>();
+export type Waiting = {
+  /** The table shows actions that the server has not confirmed yet; see `table-picture.ts`. */
+  picture?: true;
+  leave: (view: EditorView) => void;
+  follow: (update: ViewUpdate) => void;
+  /** Empties the chosen cells, also those that the note does not have yet. */
+  clear?: () => void;
+  /** Takes back or repeats the last step that the server has not confirmed yet; false when there is none. */
+  turn?: (step: "undo" | "redo") => boolean;
+  /** Takes dictated words into the field, because the note may not have its cell yet; false when nobody is in a cell. */
+  dictate?: (text: string) => boolean;
+};
+export const waits = new WeakMap<EditorView, Waiting>();
 /** The table itself writes or selects, so the choice is already right. */
 const writing = new WeakSet<EditorView>();
 /** Where the person was when they asked for an undo. */
@@ -161,6 +187,11 @@ const undoing = new WeakMap<EditorView, Choice | undefined>();
 const inTable = Annotation.define<true>();
 
 const scans = new WeakMap<Text, TableScan>();
+/**
+ * Tables with actions that the server has not confirmed yet. Each one stays as it is drawn until the next one comes, and says
+ * which cells with the same text also look the same in it.
+ */
+const pictures = new WeakMap<T.Table, (cell: HTMLElement) => boolean>();
 /** One reading serves everybody who asks about the same document; every edit makes a new one. */
 const scanOf = (doc: Text): TableScan => {
   const scan = scans.get(doc) ?? scanTables(doc.toString());
@@ -364,6 +395,7 @@ class GridWidget extends WidgetType {
     // A person writes in the field of this element, so no other table may go on with it.
     if (from.drawn.id !== this.drawn.id) return false;
     drawnHeights.set(dom, this.drawn);
+    if (from.table === this.table && from.readOnly === this.readOnly) return true;
     measureScroll(view, dom);
     const shape = shapeOf(this.table);
     const reshaped = dom.dataset.shape !== shape;
@@ -446,11 +478,15 @@ const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
     if (document.readyState === "complete") preloadParts();
     else addEventListener("load", preloadParts, { once: true });
   const field = fieldOf(wrap);
-  const waited = field.contentEditable === "false";
-  field.contentEditable = on ? "plaintext-only" : "false";
-  if (on && field.contentEditable !== "plaintext-only") field.contentEditable = "true";
-  field.tabIndex = on ? 0 : -1;
-  field.setAttribute("aria-hidden", String(!on));
+  const was = field.getAttribute("contenteditable");
+  const waited = was === "false";
+  // Setting one of these again makes the browser lay out the whole page, also when nothing changes.
+  if (!was || waited === on) {
+    field.contentEditable = on ? "plaintext-only" : "false";
+    if (on && field.contentEditable !== "plaintext-only") field.contentEditable = "true";
+    field.tabIndex = on ? 0 : -1;
+    field.setAttribute("aria-hidden", String(!on));
+  }
   // Without the field, a person reads, selects and copies in the cells themselves.
   const focused = wrap.ownerDocument.activeElement;
   const pressed = focused instanceof HTMLElement && focused.matches(".k2b-ste-cell") && wrap.contains(focused) ? focused : null;
@@ -542,7 +578,7 @@ const fillCells = (view: EditorView, t: T.Table, root: ParentNode, all: boolean)
     const { r, c } = spotOf(el);
     const raw = grid[r]?.[c] ?? "";
     if (el.dataset.raw === raw) {
-      if (!all || !host?.renderCell) return;
+      if (!all || !host?.renderCell || pictures.get(t)?.(el)) return;
       // The host may read more than this cell, so every result is made again. Only another one changes the page.
       const next = el.cloneNode(false) as HTMLElement;
       renderCell(view, next, raw, t, r, c);
@@ -624,8 +660,7 @@ const own = (view: EditorView, run: () => void) => {
 
 const titleOf = (table: T.Table | undefined, c: number) => T.displayCell(table?.lines[0]?.cells[c]?.text ?? "");
 /** Formulas name a column by its title, so they take over the new one once it is complete. */
-const renameTitle = (view: EditorView, c: number, edit: NonNullable<Edit["title"]>) => {
-  const table = tableOf(view);
+const renameTitle = (view: EditorView, c: number, edit: NonNullable<Edit["title"]>, table = tableOf(view)) => {
   const rename = hostOf(view)?.formulas?.rename;
   if (rename && table && titleOf(table, c) !== edit.title) dispatchChanges(view, rename(table, c, edit), "join");
 };
@@ -643,6 +678,8 @@ const begin = (view: EditorView, choice: Choice, over: boolean): Edit => {
   const { length } = view.state.doc;
   choice.b = choice.a;
   choice.reopen = undefined;
+  // What the field shows is not in the note, so nothing may read it from there.
+  if (waits.has(view)) choice.composing = "waits";
   choice.edit = {
     over,
     base: cell?.text ?? "",
@@ -842,10 +879,12 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   const selected = !mine && update.transactions.some((tr) => tr.selection !== undefined);
   if (!choice) return void (selected && toCaret(update));
   const { edit } = choice;
-  let at = !mine && update.docChanged ? follow(update, choice.table, choice.a) : null;
+  // The choice stands in a picture of the table, which follows the note itself.
+  const picture = waits.get(view)?.picture;
+  let at = !mine && !picture && update.docChanged ? follow(update, choice.table, choice.a) : null;
   if (at?.moved) {
     if (!parts!.moveEdit(update, tableTools, choice, at)) at = null;
-  } else if (edit && update.docChanged) {
+  } else if (edit && !picture && update.docChanged) {
     const [from, to] = edit.from === null ? [] : [edit.desc.mapPos(edit.from, -1), edit.desc.mapPos(edit.from + edit.base.length, 1)];
     // A completion or dictated words are this person's own as well.
     const typed =
@@ -860,6 +899,7 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   if (choice.held && active && active !== view.dom.ownerDocument.body && !active.matches(".k2b-ste-field")) choice.held = false;
   // The person went on in the text, so a later caret in this cell is a new one.
   if (selected && !choice.held && !edit) return void choices.delete(view);
+  if (picture) return;
   if (update.docChanged) {
     // Somebody else filled up a short row. Letters that wait go into its new cell, but never over what stands there.
     const cell = edit?.from === null && at && cellOf(tablesIn(view.state)[at.table], at);
@@ -956,9 +996,9 @@ const lose = (view: EditorView, choice: Choice) => {
   homeless.get(field)!(REST_MS);
 };
 
-/** Freezes the widths, so that nothing moves while a person writes. */
+/** Freezes the widths, so that nothing moves while a person writes. A `fresh` picture waits for it until it is on the screen. */
 const size = (grid: HTMLTableElement) => {
-  if (grid.dataset.sized) return;
+  if (grid.dataset.sized || grid.dataset.fresh) return;
   const widths = Array.from(grid.rows[0]?.cells ?? []).map((cell) => cell.getBoundingClientRect().width);
   if (!widths.every((width) => width > 0)) return;
   const columns = document.createElement("colgroup");
@@ -1066,26 +1106,12 @@ const choose = (view: EditorView, wrap: HTMLElement, a: Spot, b = a) => {
   show(view, wrap);
   // The field keeps the focus, so nothing else tells a screen reader that the cell is another one.
   if (moved) field.nextElementSibling!.textContent = field.getAttribute("aria-label");
-  bringIntoView(view, wrap, choice.b);
+  const cell = cellAt(wrap, choice.b.r, choice.b.c);
+  const parts = deferredParts();
+  if (cell && parts) parts.bringIntoView(view, tableTools, wrap, cell);
+  else cell?.scrollIntoView({ block: "nearest", inline: "nearest" });
   tellCell(wrap, choice);
   queueSelection(view);
-};
-
-const bringIntoView = (view: EditorView, wrap: HTMLElement, { r, c }: Spot) => {
-  const el = cellAt(wrap, r, c);
-  if (!el) return;
-  const bounds = wrap.getBoundingClientRect();
-  const box = el.getBoundingClientRect();
-  if (c) {
-    const frozen = bounds.left + (wrap.querySelector("tr > :first-child")?.getBoundingClientRect().width ?? 0);
-    if (box.left < frozen) wrap.scrollLeft -= frozen - box.left;
-    else if (box.right > bounds.right - 16) wrap.scrollLeft += box.right - bounds.right + 16;
-  }
-  const margins = view.state.facet(EditorView.scrollMargins).map((margin) => margin(view));
-  const most = (side: "top" | "bottom") => Math.max(0, ...margins.map((margin) => margin?.[side] ?? 0));
-  el.style.scrollMargin = `${most("top")}px 0 ${most("bottom")}px`;
-  el.scrollIntoView({ block: "nearest", inline: "nearest" });
-  el.style.scrollMargin = "";
 };
 
 /** Opens the chosen cell with the caret at `offset` in its source, or at the end. */
@@ -1118,24 +1144,11 @@ export const tableActionEnabled = (view: EditorView, wrap: HTMLElement, action: 
   return !structure || structure.available() || (action === "rowBelow" && choice.a.r >= lastRow(wrap, t));
 };
 
-/** Copy the visible table through the browser clipboard, with spreadsheet and rich-text payloads. */
-export const copyTable = async (view: EditorView, wrap: HTMLElement, format: "table" | "markdown"): Promise<void> => {
-  const t = currentTable(view, wrap);
-  if (!t) throw new Error("Table is no longer available");
-  if (format === "markdown") {
-    await navigator.clipboard.writeText(view.state.sliceDoc(t.from, t.to));
-    return;
-  }
-  const grid = shownCells(view, { cells, renderCell }, t, { r0: firstRow(t), r1: T.rowCount(t) - 1, c0: 0, c1: T.width(t) - 1 });
-  const text = tsv(grid);
-  if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write)
-    await navigator.clipboard.write([
-      new ClipboardItem({
-        "text/plain": new Blob([text], { type: "text/plain" }),
-        "text/html": new Blob([tableHtml(grid, hasHeader(t))], { type: "text/html" }),
-      }),
-    ]);
-  else await navigator.clipboard.writeText(text);
+/** Copies the visible table, or its Markdown, through the browser clipboard. */
+export const copyTable = (view: EditorView, wrap: HTMLElement, format: "table" | "markdown"): Promise<void> => {
+  const parts = deferredParts();
+  // A browser lets a page copy only within the press itself.
+  return parts ? parts.copyTable(view, tableTools, wrap, format) : loadDeferredParts().then(() => copyTable(view, wrap, format));
 };
 
 export const runMenuAction = (view: EditorView, wrap: HTMLElement, action: MenuAction) => {
@@ -1158,7 +1171,7 @@ export const runTableAction = (
   const index = at();
   const t = tablesIn(view.state)[index];
   // A new row at the end is safe without the server, and the next letters already belong into it.
-  if (!t || view.state.readOnly || action !== "rowBelow" || r < lastRow(findWrap(view, index), t)) {
+  if (!t || view.state.readOnly || waits.has(view) || action !== "rowBelow" || r < lastRow(findWrap(view, index), t)) {
     const choice = choices.get(view);
     const { doc } = view.state;
     // Others may write until it runs. The chosen cell moves along with that, any other place only counts in this text.
@@ -1204,6 +1217,8 @@ const copyCells = (view: EditorView, { clipboardData: data }: ClipboardEvent): b
 const clearCells = (view: EditorView, wrap: HTMLElement) => {
   const choice = choices.get(view),
     t = tableOf(view);
+  const clear = waits.get(view)?.clear;
+  if (clear) return clear();
   if (!choice || !t) return;
   const { r0, r1, c0, c1 } = areaOf(choice);
   const { a, b } = choice;
@@ -1219,10 +1234,11 @@ const clearCells = (view: EditorView, wrap: HTMLElement) => {
 
 /** Changes several cells at once. Formulas take over the titles among them. */
 const writeCells = (view: EditorView, t: T.Table, changes: T.Change[]) => {
+  const index = tablesIn(view.state).indexOf(t);
   if (!dispatchChanges(view, changes, "whole")) return;
-  const now = tableOf(view);
+  const now = tablesIn(view.state)[index];
   for (let c = 0; now && c < t.columns; c++)
-    if (titleOf(now, c) !== titleOf(t, c)) renameTitle(view, c, { title: titleOf(t, c), start: t, shown: new Set([titleOf(now, c)]) });
+    if (titleOf(now, c) !== titleOf(t, c)) renameTitle(view, c, { title: titleOf(t, c), start: t, shown: new Set([titleOf(now, c)]) }, now);
 };
 
 /** Undo and redo end the writing, and the field goes to the cell that they changed. An open cell stays open. */
@@ -1284,6 +1300,12 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
   // Past the end of the field, WebKit deletes on in the note.
   const end = key === "Backspace" ? 0 : key === "Delete" ? field.textContent!.length : -1;
   if ((!choice || choice.edit) && selectionOffsets(field).every((offset) => offset === end)) return taken();
+  const letter = key.toLowerCase();
+  // Also without a chosen cell: WebKit says nothing about these keys once the field has no step of its own to take back.
+  if (mod && !altKey && (letter === "z" || letter === "y")) {
+    taken();
+    return runHistory(view, wrap, letter === "y" || shiftKey ? "redo" : "undo");
+  }
   if (!choice) {
     // The chosen cell is gone, and the first key chooses again.
     if (arrow || key === "Tab" || key === "Enter") {
@@ -1299,7 +1321,6 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
     choose(view, wrap, shiftKey ? a : to, to);
   };
   if (mod && !altKey) {
-    const letter = key.toLowerCase();
     const format = ({ b: "bold", i: "italic", k: "link" } as const)[letter];
     if (letter === "a" && !shiftKey) {
       taken();
@@ -1309,9 +1330,6 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
     } else if (format) {
       taken();
       formatActiveCell(view, format);
-    } else if (letter === "z" || letter === "y") {
-      taken();
-      runHistory(view, wrap, letter === "y" || shiftKey ? "redo" : "undo");
     } else if (!shiftKey && (key === "Home" || key === "End")) {
       // The note's start or end; the browser would only move inside the field.
       taken();
@@ -1464,7 +1482,11 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     // From elsewhere: back to the choice, or to the cell where the note has its caret, or to the first one.
     const hit = cellAtPos(view.state, view.state.selection.main.head);
     const caret = hit && findWrap(view, tablesIn(view.state).indexOf(hit.table)) === wrap ? hit : null;
-    if (choice && chosenWrap(view) === wrap && (choice.edit || !caret || (caret.r === choice.a.r && caret.c === choice.a.c))) {
+    if (
+      choice &&
+      chosenWrap(view) === wrap &&
+      (choice.edit || !caret || waits.has(view) || (caret.r === choice.a.r && caret.c === choice.a.c))
+    ) {
       choice.held = true;
       if (choice.reopen !== undefined) return open(view, wrap, choice.reopen);
       show(view, wrap);
@@ -1645,19 +1667,21 @@ const leave = (view: EditorView, wrap: HTMLElement, where: "before" | "after") =
 };
 
 const decorate = (state: EditorState, previous: DecorationSet = Decoration.none, changes?: ChangeDesc): DecorationSet => {
-  const old: DrawnHeight[] = [];
+  const old: GridWidget[] = [];
   const starts: number[] = [];
   for (const cursor = previous.iter(); cursor.value; cursor.next()) {
-    old.push(cursor.value.spec.widget.drawn);
+    old.push(cursor.value.spec.widget);
     starts.push(changes!.mapPos(cursor.from, 1));
   }
   return Decoration.set(
-    tablesIn(state).map((t, index, { length }) => {
-      const shape = shapeOf(t);
+    tablesIn(state).map(({ from, to }, index, all) => {
       // While no table comes or goes, each one keeps its place among them, also when all of it is written anew.
-      const known = old[old.length === length ? index : starts.lastIndexOf(t.from)];
+      const last = old[old.length === all.length ? index : starts.lastIndexOf(from)];
+      const known = last?.drawn;
+      const t = last && !changes!.empty && pictures.has(last.table) ? last.table : all[index]!;
+      const shape = shapeOf(t);
       const widget = new GridWidget(t, state.readOnly, known?.shape === shape ? known : { shape, height: null, id: known?.id ?? {} });
-      return Decoration.replace({ widget, block: true }).range(t.from, t.to);
+      return Decoration.replace({ widget, block: true }).range(from, to);
     }),
     true,
   );
@@ -1741,6 +1765,8 @@ export const tableGrid = (): Extension => [
       destroy() {
         resize?.disconnect();
         view.dom.ownerDocument.removeEventListener("selectionchange", selection);
+        // What waits in the field waits on without it.
+        if (choices.get(view)?.composing === "waits") waits.get(view)?.leave(view);
         choices.delete(view);
         hostOf(view)?.onCellSelection?.(null);
       },
@@ -1749,7 +1775,10 @@ export const tableGrid = (): Extension => [
   StateField.define<DecorationSet>({
     create: (state) => decorate(state),
     update: (value, tr) =>
-      tr.docChanged || tr.startState.readOnly !== tr.state.readOnly || syntaxTree(tr.startState) !== syntaxTree(tr.state)
+      tr.docChanged ||
+      tr.annotation(inTable) ||
+      tr.startState.readOnly !== tr.state.readOnly ||
+      syntaxTree(tr.startState) !== syntaxTree(tr.state)
         ? decorate(tr.state, value, tr.changes)
         : value,
     provide: (field) => [EditorView.decorations.from(field), EditorView.atomicRanges.of((view) => view.state.field(field))],
@@ -1785,6 +1814,7 @@ const tableTools = {
   inlineFormat,
   inTable,
   lose,
+  pictures,
   MapMode,
   open,
   own,
@@ -1792,6 +1822,9 @@ const tableTools = {
   queueSelection,
   recover,
   renderCell,
+  renderedDocuments,
+  scans,
+  scrollMargins: EditorView.scrollMargins,
   selectionOffsets,
   show,
   sources,
@@ -1799,6 +1832,7 @@ const tableTools = {
   tableHost,
   tableOf,
   tablesIn,
+  tellCell,
   Text,
   textOf,
   titleOf,

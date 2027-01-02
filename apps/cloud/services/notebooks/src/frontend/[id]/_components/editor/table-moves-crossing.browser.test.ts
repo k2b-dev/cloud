@@ -219,7 +219,8 @@ for (const how of ["Tab and a word", "three pasted rows"] as const)
         return;
       }
       await cell(page, 4, 1).click();
-      const rows = apply(start, ["moveColRight", 1, 0]).with(4, ["Pack", "q1", "p1"]);
+      // The moved column is the last one at once, so the second pasted column stands in a new one behind it.
+      const rows = apply(start, ["moveColRight", 1, 0]).map((row) => [...row, ""]);
       await answersLater(page, async () => {
         await page.keyboard.press("Alt+ArrowRight");
         await page.evaluate(() => {
@@ -228,7 +229,7 @@ for (const how of ["Tab and a word", "three pasted rows"] as const)
           document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
         });
       });
-      await ends(page, [...rows, ["", "q2", "p2"], ["", "q3", "p3"]], way, way);
+      await ends(page, [...rows.with(4, ["Pack", "5", "p1", "q1"]), ["", "", "p2", "q2"], ["", "", "p3", "q3"]], way, way);
     });
   }, 120_000);
 
@@ -294,13 +295,12 @@ test("the person moves a second row before the answer to their first move: the w
     await page.keyboard.press("Alt+ArrowDown");
     await cell(page, 3, 1).click();
     await page.keyboard.type("AB");
-    // The answer takes so long that the letters wait no longer.
-    await page.waitForFunction(() => window.noteHarness.text().includes("| AB |"));
     await page.keyboard.press("Alt+ArrowDown");
     await page.keyboard.type("CDEF");
     await page.keyboard.press("Tab");
     await page.keyboard.type("xy");
   });
-  // The table changed before the second move, so the editor says that it did not happen.
-  await ends(page, write(write(apply(start, ["moveRowDown", 0, 1]), 3, 1, "CDEF"), 3, 2, "xy"), way, way);
+  // Both moves happen, one after the other, and the words go along.
+  const moved = apply(apply(start, ["moveRowDown", 0, 1]), ["moveRowDown", 0, 3]);
+  await ends(page, write(write(moved, 4, 1, "CDEF"), 4, 2, "xy"), way, way);
 }, 60_000);

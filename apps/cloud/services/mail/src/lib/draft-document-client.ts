@@ -215,6 +215,8 @@ export type MailDraftDocumentClient = {
   refresh: () => Promise<void>;
   retry: () => Promise<void | z.infer<typeof durableSchema> | z.infer<typeof restSchema>>;
   postAction: (body: unknown, signal: AbortSignal) => Promise<Response>;
+  /** The person did more in a table than the document has, because the server works on an earlier table action. */
+  holdTable: (holds: boolean) => void;
   freeze: () => void;
   content: () => DraftEditableContent;
   state: () => MailSharedDraftState;
@@ -421,13 +423,14 @@ export async function openMailDraftDocumentClient(options: {
     let storageVersion = 0;
     const waiters = new Set<() => void>();
     let structuralPending = 0;
+    let tableHolds = false;
     /** A socket error the provider survives; a later replay proves the connection works again. */
     let transportError = false;
     const snapshotState = (): MailSharedDraftState =>
       state.rejectedEdit && !state.terminal && !state.error ? { ...state, error: true, message: t().bodyEditFailed } : { ...state };
     const emit = () => {
       // The action stays pending across a network drop; losing readiness is not a receipt.
-      state.structuring = structuralPending > 0;
+      state.structuring = structuralPending > 0 || tableHolds;
       if (!disposed) options.onState(snapshotState());
       for (const wake of waiters) wake();
     };
@@ -743,7 +746,8 @@ export async function openMailDraftDocumentClient(options: {
     };
     const awaitSynchronized = async () => {
       if (state.terminal) throw new Error(state.message || t().syncFirst);
-      if (state.connected && state.ready && provider.canStructure()) return;
+      const synchronized = () => state.connected && state.ready && !tableHolds && provider.canStructure();
+      if (synchronized()) return;
       await new Promise<void>((resolve, reject) => {
         const stop = () => {
           clearTimeout(timer);
@@ -759,7 +763,7 @@ export async function openMailDraftDocumentClient(options: {
           if (disposed || options.signal.aborted || state.terminal) {
             stop();
             reject(new Error(state.message || t().syncFirst));
-          } else if (state.connected && state.ready && provider.canStructure()) {
+          } else if (synchronized()) {
             stop();
             resolve();
           }
@@ -914,6 +918,10 @@ export async function openMailDraftDocumentClient(options: {
           emit();
         }
         return response;
+      },
+      holdTable: (holds: boolean) => {
+        tableHolds = holds;
+        emit();
       },
       freeze: () => {
         if (state.terminal) return;

@@ -1,7 +1,7 @@
 /** What copied cells give to other programs. */
 import type { EditorView } from "@codemirror/view";
 import type { TableTools } from "./table";
-import { escapeHtml, type Table } from "./table-lines";
+import { escapeHtml, firstRow, hasHeader, rowCount, type Table, width } from "./table-lines";
 
 type CopyTools = Pick<TableTools, "cells" | "renderCell">;
 type Area = ReturnType<TableTools["areaOf"]>;
@@ -36,4 +36,24 @@ export const copyShown = (view: EditorView, tools: TableTools, data: DataTransfe
   const one = area.r0 === area.r1 && area.c0 === area.c1;
   data.setData("text/plain", one ? shown[0]![0]! : tsv(shown));
   if (!one) data.setData("text/html", tableHtml(shown, area.r0 === 0));
+};
+
+/** Copies the visible table through the browser clipboard, with spreadsheet and rich-text payloads. */
+export const copyTable = async (view: EditorView, tools: TableTools, wrap: HTMLElement, format: "table" | "markdown"): Promise<void> => {
+  const t = tools.currentTable(view, wrap);
+  if (!t) throw new Error("Table is no longer available");
+  if (format === "markdown") {
+    await navigator.clipboard.writeText(view.state.sliceDoc(t.from, t.to));
+    return;
+  }
+  const grid = shownCells(view, tools, t, { r0: firstRow(t), r1: rowCount(t) - 1, c0: 0, c1: width(t) - 1 });
+  const text = tsv(grid);
+  if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write)
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        "text/plain": new Blob([text], { type: "text/plain" }),
+        "text/html": new Blob([tableHtml(grid, hasHeader(t))], { type: "text/html" }),
+      }),
+    ]);
+  else await navigator.clipboard.writeText(text);
 };

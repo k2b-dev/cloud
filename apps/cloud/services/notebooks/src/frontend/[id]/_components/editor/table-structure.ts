@@ -14,7 +14,7 @@ import {
   type TableFocusWitness,
 } from "@k2b/cloud/browser/shared-text";
 import { encoding } from "@k2b/stdlib";
-import type { MenuAction, TableFocusTarget, TableHost, TableTarget } from "@k2b/ui/text-editor";
+import type { MenuAction, TableActionRefusal, TableFocusTarget, TableHost, TableTarget } from "@k2b/ui/text-editor";
 import type * as Y from "yjs";
 import type { EncodedTableActionIntent, EncodedTableFocus, NoteTableActionRequest } from "../../../../lib/table-actions";
 
@@ -23,6 +23,8 @@ export const NOTE_EDITOR_MAX_LENGTH = 2_097_152;
 
 type PendingAction = { applied: Promise<void>; cancel: (reason: unknown) => void };
 export type TableStructureProvider = {
+  isLive: () => boolean;
+  isAnswering: () => boolean;
   canStructure: () => boolean;
   restoreRevision: () => string | null;
   beginAction: (actionId: string) => PendingAction;
@@ -184,12 +186,7 @@ export const createNotebookTableStructure = (options: {
       await request.applied.finally(() => options.onUnknown(null));
     } else if (outcome.kind === "accepted" && outcome.message) options.notify(outcome.message);
   });
-  const perform = (
-    intent: EncodedTableActionIntent,
-    target: TableTarget,
-    preserveDraft = false,
-    caret?: { row: number; column: number },
-  ) => {
+  const perform = (intent: EncodedTableActionIntent, target: TableTarget, caret?: { row: number; column: number }) => {
     let focus: EncodedTableFocus | undefined;
     try {
       focus = encodedFocus(captureTableFocus(options.ytext, target));
@@ -213,10 +210,9 @@ export const createNotebookTableStructure = (options: {
           pending.cancel(new Error("The table action changed nothing"));
           return;
         case "rejected":
+          // The editor takes the action back and says why.
           pending.cancel(new Error(outcome.message ?? "Rejected table action"));
-          options.notify(outcome.message ?? options.fallback());
-          if (preserveDraft) throw new Error(outcome.message ?? "Rejected table source");
-          return;
+          throw new Error(outcome.message ?? options.fallback());
         case "accepted":
           // Published although saving failed: the stream still brings the change.
           if (outcome.message) options.notify(outcome.message);
@@ -225,27 +221,27 @@ export const createNotebookTableStructure = (options: {
           // Never resubmit: the first request may still arrive on the stream.
           const unknown: UnknownTableAction = {
             message: outcome.message,
-            stopWaiting: () => pending.cancel(new Error("Stopped waiting for the table action")),
+            stopWaiting: () => {
+              // It can still have happened, so it must not run a second time.
+              const stopped: TableActionRefusal = Object.assign(new Error("Stopped waiting for the table action"), {
+                uncertain: true as const,
+              });
+              pending.cancel(stopped);
+            },
           };
           options.onUnknown(unknown);
           try {
-            if (preserveDraft) await pending.applied;
-            else await pending.applied.catch(() => {});
+            await pending.applied;
           } finally {
             options.onUnknown(null);
           }
           return;
         }
       }
-      // A closed or terminated connection reports itself; the editor keeps the text.
-      if (preserveDraft) await pending.applied;
-      else {
-        try {
-          await pending.applied;
-        } catch {
-          return;
-        }
-      }
+      // A connection that ends rejects this, and then nobody knows whether the change arrived.
+      await pending.applied.catch((error: unknown) => {
+        throw Object.assign(new Error(options.fallback(), { cause: error }), { uncertain: true as const });
+      });
       if ((outcome.kind === "applied" || outcome.kind === "accepted") && outcome.focus) {
         const witness = outcome.focus;
         return () => resolveTableFocus(options.ytext, witness);
@@ -256,10 +252,16 @@ export const createNotebookTableStructure = (options: {
   return {
     available: () => {
       options.track?.();
-      return options.provider.canStructure();
+      return options.provider.isLive();
     },
+    ready: () => options.provider.canStructure(),
+    answering: () => options.provider.isAnswering(),
     perform: (action: MenuAction, target: TableTarget) => perform(encodeIntent(captureTableAction(options.ytext, action, target)), target),
     replaceSource: (target, expected, source, caret) =>
-      perform(encodeIntent(captureTableSource(options.ytext, target, expected, source)), target, true, caret),
+      perform(encodeIntent(captureTableSource(options.ytext, target, expected, source)), target, caret).catch((error: unknown) => {
+        // The draft stays open and only says that it was not applied.
+        if (error instanceof Error && !("uncertain" in error)) options.notify(error.message);
+        throw error;
+      }),
   };
 };

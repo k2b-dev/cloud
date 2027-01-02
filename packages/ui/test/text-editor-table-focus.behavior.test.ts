@@ -54,19 +54,31 @@ const mount = () => {
   };
 };
 const flush = async () => {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  for (let step = 0; step < 20; step++) await Promise.resolve();
+};
+/** The change that the server makes for this action, while somebody writes above the table. */
+const answer = (view: EditorView) => {
+  const at = (text: string) => initial.indexOf(text) + text.length;
+  view.dispatch({
+    changes: [
+      { from: 0, insert: "Remote preface\n\n" },
+      { from: at("| Item |"), insert: "   |" },
+      { from: at("| --- |"), insert: " --- |" },
+      { from: at("| Paper |"), insert: "   |" },
+    ],
+  });
 };
 
-test("server actions focus their freshly resolved cell after intervening document movement", async () => {
+test("a server action shows its new cell at once, and the person stays in it when the answer comes", async () => {
   const h = mount();
   try {
-    h.view.dispatch({ changes: { from: 0, to: h.view.state.doc.length, insert: expanded } });
+    expect(chosenCell(h.dom.root)).toBe(h.cell(1, 1));
+    expect(h.view.state.doc.toString()).toBe(initial);
+    answer(h.view);
     h.pending.resolve(h.resolve);
     await flush();
     expect(chosenCell(h.dom.root)).toBe(h.cell(1, 1));
-    expect(h.view.state.doc.toString()).toBe(expanded);
+    expect(h.view.state.doc.toString()).toBe("Remote preface\n\nBefore\n\n| Item |   |\n| --- | --- |\n| Paper |   |\n\nAfter");
   } finally {
     h.cleanup();
   }

@@ -80,6 +80,7 @@
 .k2b-ui .k2b-ste-notice { position: fixed; left: 50%; bottom: calc(20px + var(--k2b-ste-keyboard, 0px)); transform: translateX(-50%); z-index: 8; display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px 10px 14px; border-radius: 12px; background: var(--k2b-text); color: var(--k2b-surface); box-shadow: var(--k2b-shadow-float); font-size: 13.5px; width: max-content; max-width: min(640px, calc(100vw - 24px)); max-height: 50dvh; overflow-y: auto; overflow-wrap: anywhere; }
 .k2b-ui .k2b-ste-notice-content { min-width: 0; }
 .k2b-ui .k2b-ste-notice .k2b-button[data-variant="ghost"] { color: inherit; flex: none; }
+.k2b-ui .k2b-ste-notice .k2b-button[data-variant="secondary"] { margin-inline-start: 8px; }
 .k2b-ui .k2b-ste-notice .k2b-button[data-variant="ghost"]:not(:disabled):hover { color: inherit; background: color-mix(in srgb, currentColor 16%, transparent); }
 .k2b-ui .k2b-ste-recovery-label { display: block; margin-top: 8px; }
 .k2b-ui .k2b-ste-recovery { display: block; box-sizing: border-box; width: 100%; min-height: 5em; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--k2b-border-strong); border-radius: 6px; color: var(--k2b-text); background: var(--k2b-surface); font: 13px/1.5 var(--k2b-font-mono); resize: vertical; }
@@ -134,7 +135,7 @@
 .k2b-ui .k2b-ste-grip .ti { font-size: 14px; }
 .k2b-ui .k2b-ste-grip:hover { background: linear-gradient(var(--k2b-hover), var(--k2b-hover)) var(--k2b-surface); color: var(--k2b-text-secondary); }
 .k2b-ui .k2b-ste-grip[data-open] { visibility: visible; background: linear-gradient(var(--k2b-selected), var(--k2b-selected)) var(--k2b-surface); color: var(--k2b-action); }
-.k2b-ui .k2b-ste-table:has(.k2b-ste-grip[data-open]) .k2b-ste-grip:not([data-open]) { visibility: hidden; }
+.k2b-ui .k2b-ste-table[data-open] .k2b-ste-grip:not([data-open]) { visibility: hidden; }
 .k2b-ui .k2b-ste-rowMenu { left: -24px; top: 5px; width: 20px; height: 26px; }
 .k2b-ui .k2b-ste-columnMenu { top: -20px; left: calc(50% - 15px); width: 30px; height: 18px; }
 .k2b-ui .k2b-ste-table tr:hover .k2b-ste-rowMenu, .k2b-ui .k2b-ste-table .k2b-ste-rowMenu[data-current],
