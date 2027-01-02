@@ -4,11 +4,18 @@ import { toast } from "@k2b/ui";
 import { type Accessor, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { apiClient } from "@/api/client";
 import { extractHeadingLines, LINKED_NOTES_MAX, type NoteTask, outlineSections } from "../../../../lib/note-insights";
+import type { PresentationMode } from "../../../../lib/presentation-mode";
 import type { Backlink } from "../../../../service/links";
 import type { NoteActivitySnapshot, NoteHeadData } from "../../../../service/note-head";
 import { attachmentPreviewKind } from "../../../lib/attachment-preview-kind";
 import { notebookWorkspaceMessages } from "../../messages";
-import { PRESENCE_EVENT, PRESENCE_LOCATIONS_EVENT, type PresenceLocationsEventDetail, TOC_SCROLL_EVENT } from "../detail/events";
+import {
+  EDITOR_ADD_TAG_EVENT,
+  PRESENCE_EVENT,
+  PRESENCE_LOCATIONS_EVENT,
+  type PresenceLocationsEventDetail,
+  TOC_SCROLL_EVENT,
+} from "../detail/events";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { NOTE_HEAD_EVENT, type NoteHeadEventDetail, SHOW_FILE_EVENT, TASK_TOGGLE_EVENT } from "./head-events";
 import { headHeadings, headState, type LastChange, type NoteHeadState, noteHeadHtml, type Writer } from "./note-head";
@@ -38,6 +45,8 @@ type Options = {
   me: string;
   /** An editor or a view of the text follows the note here; Book reads the whole page anew instead. */
   live: boolean;
+  /** The view the address names, which the links of the tags keep. */
+  presentationMode?: PresentationMode;
   /** The person can write in this note, as soon as its editor is ready. */
   writes: Accessor<boolean>;
 };
@@ -368,13 +377,23 @@ export const createNoteHead = (options: Options) => {
     // A list that could not be loaded keeps its part, because the panel offers to try again.
     files: files().length || (fileQuery.error() ? fileIds().length : 0),
     tasks: { done: tasks().filter((task) => task.done).length, total: tasks().length },
+    tags: read()?.tags ?? data().tags,
     headings: headings(),
     ownContents: read()?.ownContents ?? data().ownContents,
     compare: comparing() ? "comparing" : yesterday() === "failed" ? "failed" : "ready",
     closed: closed(),
     expanded: expanded(),
   }));
-  const html = createMemo(() => noteHeadHtml(state(), { now: options.now, timeZone: options.timeZone, locale: options.locale() }));
+  const html = createMemo(() =>
+    noteHeadHtml(state(), {
+      now: options.now,
+      timeZone: options.timeZone,
+      locale: options.locale(),
+      notebookId: options.notebookId,
+      presentationMode: options.presentationMode,
+      addsTags: options.writes() && read()?.writable !== false,
+    }),
+  );
 
   onMount(() => {
     if (!options.live) return;
@@ -420,6 +439,7 @@ export const createNoteHead = (options: Options) => {
     /** The text draws its own contents. */
     ownContents: () => state().ownContents,
     words: () => read()?.words ?? data().words,
+    textBytes: () => read()?.textBytes ?? data().textBytes,
     activity: {
       items: activityItems,
       loaded: activityLoaded,
@@ -452,6 +472,7 @@ export const createNoteHead = (options: Options) => {
     },
     files: { shown: files, error: fileQuery.error, retry: () => void fileQuery.refresh() },
     showFile: (id: string) => lead(SHOW_FILE_EVENT, id),
+    addTag: () => lead(EDITOR_ADD_TAG_EVENT, ""),
     tasks,
     /** Tasks can be checked here: not in Book, in a note that is only read, or once its sync ended. */
     writable,

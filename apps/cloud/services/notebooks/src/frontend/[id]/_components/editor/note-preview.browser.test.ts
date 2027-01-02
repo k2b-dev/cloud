@@ -538,7 +538,12 @@ for (const width of [1440, 390])
       page.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port, top) => port.scrollBy(0, top), top);
     const show = async (headings: string[]) => {
       const text = `# Plan\n\n${headings.map((heading) => `## ${heading}`).join("\n\n")}`;
-      const head = noteHeadHtml(headState(noteHeadOf(text)), { now: "2026-11-20T12:00:00.000Z", timeZone: "UTC", locale: "en" });
+      const head = noteHeadHtml(headState(noteHeadOf(text)), {
+        now: "2026-11-20T12:00:00.000Z",
+        timeZone: "UTC",
+        locale: "en",
+        notebookId: "book01",
+      });
       await page.evaluate((head) => window.dispatchEvent(new CustomEvent("new-head", { detail: head })), head);
       await settle(page);
       return page.locator(`#${NOTE_PREVIEW_ID} .nb-contents li`).count();

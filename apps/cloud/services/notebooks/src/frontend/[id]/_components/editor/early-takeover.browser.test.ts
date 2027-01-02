@@ -8,7 +8,6 @@ import {
   numbersOnScreen,
   openEarly,
   rowsOnScreen,
-  serverState,
   settle,
   signs,
   startNoteServer,
@@ -117,83 +116,41 @@ for (const [width, height, mode, theme] of [
     expect(found).toEqual([]);
   }, 120_000);
 
-// The page of a note as Cloud shows it: the sidebar and the details take their room, and the comments stand beside the text.
-// In a small window the details cover the note.
-const widths = {
-  1900: ["", "&details"],
-  1440: ["", "&details"],
-  1280: ["", "&details"],
-  1100: ["", "&details"],
-  1000: [""],
-  390: [""],
-};
+// The page of a note as Cloud shows it: the sidebar takes its room, and the comments stand beside the text.
 for (const width of [1900, 1440, 1280, 1100, 1000, 390] as const)
-  test(`the editor takes over on the page of a note and nothing moves, with and without details: ${width}px`, async () => {
+  test(`the editor takes over on the page of a note and nothing moves: ${width}px`, async () => {
     const found: string[] = [];
     for (const [mode, look] of [
       ["write", "rich"],
       ["readonly", "rich"],
       ["write", "source"],
       ["readonly", "source"],
-    ] as const)
-      for (const details of widths[width]) {
-        const name = `${mode}, ${look}${details.replaceAll("&", ", ")}`;
-        // As high as the note, so one opening shows every row.
-        const page = await browser.newPage({ viewport: { width, height: 3600 }, isMobile: width === 390, hasTouch: width === 390 });
-        try {
-          const { takeOver } = await openEarly(page, `kinds&page&mode=${look}${mode === "readonly" ? "&readonly" : ""}${details}`);
-          const [before, numbers] = [await rowsOnScreen(page), await numbersOnScreen(page)];
-          expect(before.length).toBeGreaterThan(40);
-          expect(numbers.length > 40).toBe(look === "source");
-          await takeOver();
-          if (mode === "write") await page.locator('.cm-content[contenteditable="true"]').waitFor();
-          await settle(page);
-          found.push(...differences(before, await rowsOnScreen(page)).map((what) => `${name}: ${what}`));
-          const after = await numbersOnScreen(page);
-          if (after.length !== numbers.length) found.push(`${name}: ${numbers.length} numbers before, ${after.length} after`);
-          for (const [index, there] of after.entries()) {
-            const here = numbers[index];
-            if (here && (here.number !== there.number || Math.abs(here.left - there.left) > 1 || Math.abs(here.top - there.top) > 1))
-              found.push(`${name}: number ${JSON.stringify(here)} before, ${JSON.stringify(there)} after`);
-          }
-        } finally {
-          await page.close();
+    ] as const) {
+      const name = `${mode}, ${look}`;
+      // As high as the note, so one opening shows every row.
+      const page = await browser.newPage({ viewport: { width, height: 3600 }, isMobile: width === 390, hasTouch: width === 390 });
+      try {
+        const { takeOver } = await openEarly(page, `kinds&page&mode=${look}${mode === "readonly" ? "&readonly" : ""}`);
+        const [before, numbers] = [await rowsOnScreen(page), await numbersOnScreen(page)];
+        expect(before.length).toBeGreaterThan(40);
+        expect(numbers.length > 40).toBe(look === "source");
+        await takeOver();
+        if (mode === "write") await page.locator('.cm-content[contenteditable="true"]').waitFor();
+        await settle(page);
+        found.push(...differences(before, await rowsOnScreen(page)).map((what) => `${name}: ${what}`));
+        const after = await numbersOnScreen(page);
+        if (after.length !== numbers.length) found.push(`${name}: ${numbers.length} numbers before, ${after.length} after`);
+        for (const [index, there] of after.entries()) {
+          const here = numbers[index];
+          if (here && (here.number !== there.number || Math.abs(here.left - there.left) > 1 || Math.abs(here.top - there.top) > 1))
+            found.push(`${name}: number ${JSON.stringify(here)} before, ${JSON.stringify(there)} after`);
         }
+      } finally {
+        await page.close();
       }
+    }
     expect(found.slice(0, 20)).toEqual([]);
   }, 180_000);
-
-// The details stand behind the note in the HTML, so the browser often lays the note out before they arrive.
-for (const [width, mode] of [
-  [1440, "write"],
-  [1440, "readonly"],
-  [1100, "write"],
-  [1100, "readonly"],
-] as const)
-  test(`the early view keeps its lines when the details arrive after it: ${width}px, ${mode}`, async () => {
-    const page = await browser.newPage({ viewport: { width, height: 3600 } });
-    try {
-      await openEarly(page, `kinds&page&mode=rich&details&late${mode === "readonly" ? "&readonly" : ""}`);
-      const details = page.locator("#main .k2-pane[data-detail]");
-      expect(await details.count()).toBe(0);
-      const alone = await rowsOnScreen(page);
-      serverState.sendRest();
-      await details.waitFor();
-      await settle(page);
-      const arrived = await rowsOnScreen(page);
-      expect(differences(alone, arrived)).toEqual([]);
-      // The same rows laid out with the details beside them from the start.
-      for (const display of ["none", ""]) {
-        await page.locator(".notebook-note-preview__scroller").evaluate((scroller, display) => {
-          if (scroller instanceof HTMLElement) scroller.style.display = display;
-        }, display);
-        await settle(page);
-      }
-      expect(differences(arrived, await rowsOnScreen(page))).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  }, 60_000);
 
 test("the early view shows a sign for every character that the editor shows one for", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 3600 } });

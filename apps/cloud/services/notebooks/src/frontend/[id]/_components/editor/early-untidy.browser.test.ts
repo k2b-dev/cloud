@@ -36,8 +36,7 @@ const moves = async (note: string, mode: Mode, width: number): Promise<string[]>
   try {
     serverState.given = note;
     page.setDefaultTimeout(10_000);
-    // On a phone the details cover the note.
-    const { takeOver } = await openEarly(page, `given&page${width === 390 ? "" : "&details"}${MODES[mode]}`);
+    const { takeOver } = await openEarly(page, `given&page${MODES[mode]}`);
     const [before, bar] = [await rowsOnScreen(page), await barOnScreen(page)];
     await takeOver();
     if (mode !== "reading") await page.locator('.cm-content[contenteditable="true"]').waitFor();

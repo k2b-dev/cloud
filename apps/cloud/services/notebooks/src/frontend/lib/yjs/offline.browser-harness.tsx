@@ -35,6 +35,7 @@ render(
         appUrl={location.origin}
         userId="user-1"
         displayName="Reader"
+        dateConfig={{ locale: "en", timeZone: "UTC" }}
         canWrite
         initialContent={"Saved\n"}
         initialRichMode={new URLSearchParams(location.search).has("rich") ? "rich" : "source"}
@@ -48,9 +49,7 @@ render(
           lockedAt: null,
           historyIncomplete: false,
           isLocked: false,
-          tags: [],
           head: noteHeadOf("Saved\n", { noteId: "Note01" }),
-          namedBlocks: [],
         }}
       />
     </LocaleProvider>

@@ -17,10 +17,15 @@ import { render } from "solid-js/web";
 import { notebooksYjs } from "../../../../lib/yjs";
 import { notebookListOptions } from "../../../lib/editor/notebook-options";
 import { notebookWorkspaceMessages } from "../../messages";
+import type { SyncStateEventDetail } from "../detail/events";
 import { NotePagePill } from "../NotePageControls";
+import { createNotePeople } from "../NotePeople";
+import { createNoteActions } from "../note-actions";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { caretFormat, sameCaretFormat } from "./editor-actions";
 import { createSyncEnded, SyncEndedBar } from "./sync-ended";
+
+const locale = new URLSearchParams(window.location.search).get("locale") ?? "en";
 
 function Harness() {
   let host!: HTMLDivElement;
@@ -36,7 +41,9 @@ function Harness() {
   const [deviceCopy, setDeviceCopy] = createSignal(false);
   const [connected, setConnected] = createSignal(true);
   const [unsent, setUnsent] = createSignal(false);
-  const locale = new URLSearchParams(window.location.search).get("locale") ?? "en";
+  const [syncState, setSyncState] = createSignal<SyncStateEventDetail>({ connected: true, lastSavedAt: null });
+  const [reconnects, setReconnects] = createSignal(0);
+  const dateConfig = { locale, timeZone: "UTC" };
   let pending = false;
   const sync = createSyncEnded({
     messages: () => notebookWorkspaceMessages.resolve([locale]).t,
@@ -111,10 +118,12 @@ function Harness() {
       resumeSync() {
         sync.ready();
       },
-      sending(next: { unsent: boolean; connected?: boolean }) {
+      sending(next: { unsent: boolean; connected?: boolean; lastSavedAt?: string }) {
         setUnsent(next.unsent);
         setConnected(next.connected ?? true);
+        setSyncState({ connected: next.connected ?? true, lastSavedAt: next.lastSavedAt ?? null });
       },
+      reconnects: () => reconnects(),
       async remountToolbar() {
         setToolbarMounted(false);
         // Let the test open the keyboard while no toolbar is listening.
@@ -132,8 +141,19 @@ function Harness() {
 
   // `?shell=1` places the frame in a full note page: the workspace with its notebook sidebar and the main column.
   const shell = new URLSearchParams(window.location.search).get("shell") === "1";
-  // `?page=1` hands the pill its page half, as the note page does: the views, Details and the note's menu.
+  // `?page=1` hands the pill its page half, as the note page does: the views, the people here and the note's menu.
   const pageHalf = new URLSearchParams(window.location.search).get("page") === "1";
+  const people = createNotePeople({ me: "me", noteId: () => "Note01" });
+  const [favorite, setFavorite] = createSignal(false);
+  const actions = createNoteActions({
+    notebookId: "Book01",
+    note: { noteId: "Note01", noteTitle: "Cold chain", contentMd: "", lockedAt: null, historyIncomplete: false },
+    mode: () => "edit",
+    canWrite: true,
+    favorite,
+    toggleFavorite: () => setFavorite((marked) => !marked),
+    deleteNote: () => undefined,
+  });
   const pagePill = () =>
     pageHalf ? (
       <NotePagePill
@@ -141,10 +161,9 @@ function Harness() {
         noteId={() => "Note01"}
         mode="edit"
         canEdit
-        canWrite
-        me="me"
-        hasDetails
-        initialDetailsOpen={false}
+        people={people}
+        dateConfig={dateConfig}
+        actions={actions}
         initialRich
         comments={{ open: 2, onOpen: () => {} }}
         look={() => ({ icon: "emoji:📦", cover: { kind: "image", value: "Att001" } })}
@@ -164,6 +183,7 @@ function Harness() {
               <EditorToolbar
                 connected={connected()}
                 unsent={unsent()}
+                sync={{ state: syncState(), dateConfig, onReconnect: () => setReconnects((count) => count + 1) }}
                 editor={editorState}
                 notebookId="Book01"
                 noteId="Note01"
@@ -199,18 +219,16 @@ function Harness() {
   );
 
   return (
-    <LocaleProvider locale={locale}>
-      <Show when={shell} fallback={frame()}>
-        <AppWorkspace mobileSurface="flush" class="h-full" resizable={false}>
-          <AppWorkspace.Sidebar id="notebook-navigation" defaultSize={256} label="Notizbuch">
-            <nav data-notebook-tree>Überblick · Wareneingang · Kühlkette Sommer 2026</nav>
-          </AppWorkspace.Sidebar>
-          <AppWorkspace.Content>
-            <AppWorkspace.Main scroll={false}>{frame()}</AppWorkspace.Main>
-          </AppWorkspace.Content>
-        </AppWorkspace>
-      </Show>
-    </LocaleProvider>
+    <Show when={shell} fallback={frame()}>
+      <AppWorkspace mobileSurface="flush" class="h-full" resizable={false}>
+        <AppWorkspace.Sidebar id="notebook-navigation" defaultSize={256} label="Notizbuch">
+          <nav data-notebook-tree>Überblick · Wareneingang · Kühlkette Sommer 2026</nav>
+        </AppWorkspace.Sidebar>
+        <AppWorkspace.Content>
+          <AppWorkspace.Main scroll={false}>{frame()}</AppWorkspace.Main>
+        </AppWorkspace.Content>
+      </AppWorkspace>
+    </Show>
   );
 }
 
@@ -224,7 +242,9 @@ export type ToolbarHarness = {
   endSync: (code: string, unsent: boolean, recovery?: boolean) => void;
   resumeSync: () => void;
   /** Edits on their way (and the connection), as the editor reports them to the pill. */
-  sending: (next: { unsent: boolean; connected?: boolean }) => void;
+  sending: (next: { unsent: boolean; connected?: boolean; lastSavedAt?: string }) => void;
+  /** How often the bar's "Reconnect" was pressed. */
+  reconnects: () => number;
   remountToolbar: () => Promise<void>;
   settle: () => Promise<void>;
 };
@@ -240,4 +260,11 @@ declare global {
   }
 }
 
-render(() => <Harness />, document.getElementById("root")!);
+render(
+  () => (
+    <LocaleProvider locale={locale}>
+      <Harness />
+    </LocaleProvider>
+  ),
+  document.getElementById("root")!,
+);

@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
-  parseDetailPanelOpen,
   parseLastNotebookId,
   parseNavigationHidden,
   parseSettings,
   readNavigationHidden,
   readSettings,
   readTabMovesFocus,
-  setDetailPanelOpen,
   setLastNotebookId,
   setTabMovesFocus,
   writeNavigationHidden,
@@ -50,7 +48,6 @@ describe("NotebookSettingsStore", () => {
       JSON.stringify({
         lastNotebookId: null,
         pinnedNotebookIds: [],
-        detailPanelOpen: false,
         navigationHidden: false,
         tabMovesFocus: false,
         notebooks: {},
@@ -58,7 +55,6 @@ describe("NotebookSettingsStore", () => {
     )}`;
     const expectDefaults = () => {
       expect(parseLastNotebookId(cookieHeader())).toBeNull();
-      expect(parseDetailPanelOpen(cookieHeader())).toBe(false);
       expect(readNavigationHidden()).toBe(false);
       expect(parseNavigationHidden(cookieHeader())).toBe(false);
       expect(readTabMovesFocus()).toBe(false);
@@ -69,12 +65,9 @@ describe("NotebookSettingsStore", () => {
     setTabMovesFocus(false);
     expect(JSON.parse(decodeURIComponent(cookie.slice(COOKIE_NAME.length + 1)))).toEqual({});
     expectDefaults();
-
-    setDetailPanelOpen(true);
     writeNavigationHidden(true);
     setTabMovesFocus(true);
     writeSettings("first", { richMode: "source" });
-    setDetailPanelOpen(false);
     writeNavigationHidden(false);
     setTabMovesFocus(false);
     writeSettings("first", { richMode: "rich" });
@@ -93,7 +86,6 @@ describe("NotebookSettingsStore", () => {
     setTabMovesFocus(false);
     writeSettings("second", { treeSort: "created" });
     writeNavigationHidden(false);
-    setDetailPanelOpen(true);
     setLastNotebookId("second");
 
     expect(readSettings("first").richMode).toBe("source");
@@ -124,21 +116,11 @@ describe("NotebookSettingsStore", () => {
     expect(readTabMovesFocus()).toBe(false);
     setTabMovesFocus(true);
     writeSettings("first", { richMode: "source" });
-    setDetailPanelOpen(true);
     expect(readTabMovesFocus()).toBe(true);
 
     setTabMovesFocus(false);
     expect(readTabMovesFocus()).toBe(false);
     expect(readSettings("first").richMode).toBe("source");
-  });
-
-  test("persists detail-panel visibility for server rendering", () => {
-    setDetailPanelOpen(true);
-    expect(parseDetailPanelOpen(cookieHeader())).toBe(true);
-
-    setDetailPanelOpen(false);
-    expect(parseDetailPanelOpen(cookieHeader())).toBe(false);
-    expect(decodeURIComponent(cookie)).toContain(COOKIE_NAME);
   });
 
   test("drops the pinned notebooks of the former overview on the next write", () => {
@@ -164,14 +146,12 @@ describe("NotebookSettingsStore", () => {
     cookie = `${COOKIE_NAME}=${encodeURIComponent(
       JSON.stringify({
         sidebarMode: "broken",
-        detailPanelOpen: "yes",
         navigationHidden: "yes",
         notebooks: { first: { richMode: "broken", navigatorSort: 42, treeSort: "broken", lastNoteId: false } },
       }),
     )}`;
 
     expect(readSettings("first")).toEqual({ lastNoteId: null, richMode: "rich", treeSort: "title" });
-    expect(parseDetailPanelOpen(cookieHeader())).toBe(false);
     expect(parseNavigationHidden(cookieHeader())).toBe(false);
   });
 
@@ -199,7 +179,6 @@ describe("NotebookSettingsStore", () => {
 
     expect(JSON.parse(decodeURIComponent(cookie.slice(COOKIE_NAME.length + 1)))).toEqual({
       lastNotebookId: "Book02",
-      detailPanelOpen: true,
       navigationHidden: true,
       tabMovesFocus: true,
       notebooks: { Book01: { lastNoteId: "note01", richMode: "source", treeSort: "created" } },

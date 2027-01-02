@@ -5,7 +5,7 @@ section: Work
 order: 121
 description: Create a note, share a notebook, read in Book, and recover from common editing problems.
 tags: [notebooks, guide, markdown, collaboration]
-updated: 2026-12-28
+updated: 2027-01-02
 ---
 
 # Write and share notes
@@ -143,9 +143,38 @@ note stays as it is.
 If the editor cannot load, the note stays readable. Choose **Retry** above the
 text to load the editor again.
 
-Use **⋯** in the bar to switch between **Formatted** and **Markdown** in the
-editor, add the note to your favorites, copy its link or text, print, export
-or delete it.
+### Use the bar
+
+The bar at the bottom of the note holds the writing tools, **Edit**, the way to
+the book, the people who are here and **⋯**. It keeps its width when you move
+through the text.
+
+Open **⋯** for everything you can do with the whole note:
+
+| Entry | What it does |
+| --- | --- |
+| **Add favorite**, **Copy link** | Keep the note in your favorites, or copy its address. |
+| **Edit with AI** | Opens the Assistant with this note. |
+| **Version history** | Shows the saved versions. |
+| **Show in the network of notes** | Opens **Links** with this note in the middle. |
+| **Copy as text**, **Copy Cloud ID** | Copy the note's Markdown, or the ID that commands and other apps use. |
+| **Export**, **Print** | Download the note as Markdown or PDF, or print it. |
+| **Duplicate**, **Save as template** | Use the note again in this notebook. |
+| **Formatted**, **Markdown** | Choose how the editor shows the text. |
+| **Delete** | Deletes the note after a question. |
+
+You see only what you may do. If you can only read the notebook, **⋯** has no
+entry that changes the note, and no **Version history**. On a locked note, and
+on one that you can only read, the bar says so with **Locked** or **Read only**.
+
+When other people have the note open, the bar shows their faces. Choose them to
+see who is writing and under which heading. Choose a person who is writing to go
+to that place. If the connection that reports this is interrupted, the list says
+so, shows who was last seen, and offers **Reconnect**.
+
+If the note itself loses its connection, the bar shows **Offline** with the time
+of the last save and **Reconnect**. You can go on writing. Your changes are sent
+once the connection is back.
 
 Lines of text are at most 820 pixels wide, so they stay easy to read on a wide
 screen. Covers, tables and charts use the whole width of the note. While
@@ -154,9 +183,10 @@ comments stand beside the text, tables and charts end where the text ends.
 Hover over a heading or use **Tab** to reveal its arrow. On a touchscreen the
 arrow stays visible. Collapsing a section affects only your view.
 
-On a phone, the bar shows **Edit**, the book, details and **⋯**, which also
-holds the note's symbol, cover and comments. Tap the text to get the writing
-tools above the keyboard, and **Done** to close them.
+On a phone, the bar shows **Edit**, the book, the people who are here, the
+contents and **⋯**, which also holds the note's symbol, cover and comments. Tap
+the text to get the writing tools above the keyboard, and **Done** to close
+them.
 
 ### See what belongs to the note
 
@@ -167,7 +197,7 @@ open its panel. **Esc** closes it.
 
 | Part | What the panel shows |
 | --- | --- |
-| Last change | The newest saved versions and **All versions** if you can edit the notebook. Below them the activity, who created the note and when, its number of words and the reading time. |
+| Last change | The newest saved versions and **All versions** if you can edit the notebook. Below them the activity, who created the note and when, its number of words, its size and the reading time. |
 | Links | The notes that link here, each with the words around the link, then the notes this one links to. A very long note that names this one many times without a link can stand there without the words. |
 | Files | Each file with its kind and size. Choose a file to preview it. The button next to it shows the file in the note, and its menu downloads it or saves a copy to Files. |
 | Tasks | Every task of the note. A task you check here is checked in the text, and the other way around. Undo in the text takes it back. |
@@ -211,7 +241,12 @@ The text and Book show some notes differently, and each counts what it shows:
   indented code. Without it, the text and Book can read the lines beside them
   differently.
 
-A note with three or more headings shows its **Contents** below that line.
+The note's tags stand below that line. Choose a tag to see the notes that have
+it. If you can write in the note, **+ Tag** adds one at the end of the text, and
+suggests the tags of the notebook. To take a tag away, remove it in the text.
+
+A note with three or more headings shows its **Contents** there too, to the
+right of the tags, or alone if the note has none.
 Choose a heading to go there, or choose **Contents** to close the list. A dot
 marks a heading whose text changed since yesterday, a face shows who is writing
 there, and a number shows its finished tasks. If the text has a table of
@@ -232,12 +267,12 @@ check tasks there.
 
 ### Write and format text
 
-In the bar, **Text** shows the current style. Open it for
-headings, formatting, indentation, block actions, **Undo** and **Redo**.
-Use **Insert (+)** for links, files, lists, tables, code blocks, quotes and
-callouts. Select text first to use it as the label of a link. To preview
-a note link, hover over it or place the caret in the link and press **F2**.
-Press **Esc** to close the preview.
+The first button of the bar names the style of the line you are in, for example
+**Normal text** or **Heading 2**. Open it for headings, formatting, indentation,
+block actions, **Undo** and **Redo**. Use **Insert (+)** for links, files, tags,
+lists, tables, code blocks, quotes and callouts. Select text first to use it as
+the label of a link. To preview a note link, hover over it or place the caret in
+the link and press **F2**. Press **Esc** to close the preview.
 
 Choose a tag such as `#delivery` to see notes with that tag. If you can edit
 the note, **×** removes just that occurrence. A line with two or more tags
@@ -366,18 +401,7 @@ If a formula cannot read a cell as one number, for example `10-20`, it shows
 **⚠** and the text of that cell instead of a result. Open the formula cell to
 read which column and row to correct.
 
-## Use the note side panel
-
-Choose **Details** in the bar to open the panel. Its header shows any locked
-or offline state. **Here now** shows who is present. Select a writer's avatar
-to jump to their cursor.
-
-Open **⋯** in the panel for **Edit with AI**, **Copy content**, **Download
-as Markdown**, **Export as PDF**, **Version history**, **Show in graph**
-or **Duplicate**, depending on your permissions.
-
-The panel also shows the note's tags, its named tables and lists under
-**References**, and its size.
+## Discuss a passage
 
 Select text and choose **Comment** to discuss a passage. Open the comment
 in the margin to read replies or resolve the thread. From Book, the comment
@@ -531,9 +555,8 @@ file or image** to choose a file from this device or from a connected app
 such as Files. Attachments belong to the notebook.
 
 In the bar, choose **⋯ → Export**, then **Download as Markdown** or **Export as
-PDF**. The panel's **⋯** offers the same. PDF uses the live editor content and
-offers Document, Report, Compact, and Custom A4 styles. It does not save a
-generated copy. Links within this note jump inside the PDF; links to other
+PDF**. PDF uses the live editor content and offers Document, Report, Compact,
+and Custom A4 styles. It does not save a generated copy. Links within this note jump inside the PDF; links to other
 Cloud content still require sign-in and notebook access.
 
 After export, review the dialog's list of omitted content. Each omission also

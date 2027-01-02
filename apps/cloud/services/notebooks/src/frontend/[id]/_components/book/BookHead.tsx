@@ -39,6 +39,7 @@ export function BookHead(props: Props) {
     me: props.currentUserId,
     live: false,
     writes: () => false,
+    presentationMode: "book",
   });
   const [current, setCurrent] = createSignal<string | null>(null);
   /** The controller draws the article; each time it did, the line and the contents are brought to what they say here. */

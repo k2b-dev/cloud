@@ -3,7 +3,7 @@
  * people and text. The browser tests start it; `bun comments.browser-server.ts` serves it for screenshots.
  *
  * Query: `s` picks a scenario (see SCENARIOS), `readonly` opens the read-only view, `reader` removes write access,
- * `panel` opens the detail panel, `mode=source`, `dark`.
+ * `mode=source`, `dark`.
  */
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -477,6 +477,7 @@ export const startCommentsServer = async () => {
         appUrl: url.origin,
         userId: ME.id,
         displayName: ME.name,
+        dateConfig: { locale: "de", timeZone: "Europe/Berlin" },
         initialContent: text,
         initialRichMode: mode,
         readOnly,
@@ -492,9 +493,7 @@ export const startCommentsServer = async () => {
           lockedAt: null,
           historyIncomplete: false,
           isLocked: false,
-          tags: [],
           head: noteHeadOf(text, { updatedAt: ago(4) }),
-          namedBlocks: [],
         },
       } satisfies ComponentProps<typeof NoteEditor>;
       const preview = renderToString(() =>

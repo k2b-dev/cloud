@@ -1,7 +1,8 @@
 import { Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { asUndoStep, type EditorAction, type EditorHandle, Toolbar, type ToolbarCustom } from "@k2b/editor";
+import { asUndoStep, type EditorAction, type EditorHandle, Toolbar, ToolbarButton, type ToolbarCustom } from "@k2b/editor";
 import { indentListItems, outdentListItems, setListKind } from "@k2b/editor/markdown";
+import { type DateContext, dates } from "@k2b/stdlib";
 import { type DictationSource, useLocale } from "@k2b/ui";
 import { type InlineFormat, TableSizePicker, type TextEditorControls } from "@k2b/ui/text-editor";
 import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
@@ -10,7 +11,7 @@ import { editBlock } from "../../../lib/editor/writing";
 import { isApple, shortcutLabel } from "../../../lib/shortcut-label";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
-
+import type { SyncStateEventDetail } from "../detail/events";
 import { openAttachmentPicker } from "./AttachmentPicker";
 import {
   type CaretFormat,
@@ -20,16 +21,21 @@ import {
   insertNoteLink,
   insertTable,
   setHeadingLevel,
+  startTagAtEnd,
   toggleHeadingLevel,
   toggleInlineMark,
   toggleQuote,
 } from "./editor-actions";
 import { InsertMenu, TextStyleMenu } from "./editor-controls";
+import { CONNECT_SETTLE_MS } from "./sync-state";
+import { headingNames, listNames, textStyleNames } from "./text-style-names";
 
 type Props = {
   connected: boolean;
   /** Edits have not reached the server yet: after 2 s while connected the pill says "Saving …" until they have. */
   unsent?: boolean;
+  /** The connection as the note reports it: without one the bar says so with the last save, and offers to reconnect. */
+  sync?: { state: SyncStateEventDetail; dateConfig: DateContext; onReconnect: () => void };
   /** The note's shared editor state; the toolbar formats its view. */
   editor: EditorHandle;
   notebookId: string;
@@ -47,9 +53,11 @@ type Props = {
   comments?: { open: number; onOpen: () => void; start?: (view: EditorView) => boolean };
   /** Live dictation into the note; without a source there is no microphone. */
   dictation?: DictationSource;
-  /** The page half of the bar (Bearbeiten, Buch, people here, Details, ⋯), after the writing tools. */
+  /** The page half of the bar (Bearbeiten, Buch, people here, ⋯), after the writing tools. */
   page?: JSX.Element;
 };
+
+const LIST_KINDS = ["bullet", "ordered", "task"] as const;
 
 /**
  * The scroller's scroll padding beside the floating pills: the caret keeps clear of the fades and of the pills at the
@@ -148,7 +156,7 @@ export default function EditorToolbar(props: Props) {
       },
       { shortcut, isActive: pressed },
     );
-  const list = (kind: "bullet" | "ordered" | "task", icon: string, label: string, shortcut: string) =>
+  const list = (kind: (typeof LIST_KINDS)[number], icon: string, label: string, shortcut: string) =>
     action(
       kind,
       icon,
@@ -158,8 +166,16 @@ export default function EditorToolbar(props: Props) {
       },
       { shortcut, isActive: () => props.format.list === kind, isEnabled: () => !inCell() },
     );
-  const style = () => (props.format.heading ? `H${props.format.heading}` : t().normalText);
-  const styleLabels = () => [t().normalText, "H1", "H2", "H3", "H4", "H5", "H6"];
+  const listKind = () => LIST_KINDS.find((kind) => kind === props.format.list);
+  /** What the caret's line is, in the words its tool has. */
+  const style = () => {
+    const { heading, quote, codeBlock } = props.format;
+    const list = listKind();
+    if (codeBlock) return t().codeBlock;
+    if (heading) return headingNames(t())[heading]!;
+    if (list) return listNames(t())[list];
+    return quote ? t().quote : t().normalText;
+  };
   const [showDisconnected, setShowDisconnected] = createSignal(false);
   let disconnectedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -181,6 +197,22 @@ export default function EditorToolbar(props: Props) {
     const timer = setTimeout(() => setShowSaving(true), SAVING_SHOWS_AFTER_MS);
     onCleanup(() => clearTimeout(timer));
   });
+
+  // A try shows its progress until the connection is back or the try had its time, so the button never stays busy.
+  const [reconnecting, setReconnecting] = createSignal(false);
+  createEffect(() => {
+    if (!reconnecting()) return;
+    if (props.sync?.state.connected) return void setReconnecting(false);
+    const timer = setTimeout(() => setReconnecting(false), CONNECT_SETTLE_MS);
+    onCleanup(() => clearTimeout(timer));
+  });
+  /** Known once the note had its time to connect; before that the bar only says that it tries. */
+  const offline = () => {
+    const sync = props.sync;
+    return showDisconnected() && sync && !sync.state.connected && !sync.state.ended ? sync : undefined;
+  };
+  const offlineText = (sync: NonNullable<Props["sync"]>) =>
+    sync.state.lastSavedAt ? `${t().offline} · ${t().lastSaved} ${dates.formatTime(sync.state.lastSavedAt, sync.dateConfig)}` : t().offline;
 
   onMount(() => {
     // On the phone the pill shows only while the note or the pill holds the focus. A menu of the pill that closes by its
@@ -211,57 +243,61 @@ export default function EditorToolbar(props: Props) {
     kind: "custom",
     id: "text-style",
     render: () => (
-      <TextStyleMenu
-        title={t().textStyle}
-        headingsDisabled={inCell()}
-        actions={textActions()}
-        current={style()}
-        labels={styleLabels()}
-        choice={String(props.format.heading)}
-        onChoose={(value) => {
-          if (inCell()) return;
-          const level = headingLevels.find((one) => String(one) === value) ?? 0;
-          void props.editor.run(action(`heading${level}`, "", "", (view) => setHeadingLevel(view, level)));
-        }}
-        options={headingLevels.map((level) => ({
-          value: String(level),
-          label: level === 0 ? t().normalText : level === 1 ? t().heading1 : level === 2 ? t().heading2 : t().heading3,
-          // macOS takes ⇧⌘3 for screenshots, so Mac users pick Heading 3 here.
-          keys: level && !(level === 3 && isApple()) ? keys(`Mod-Shift-${level}`) : undefined,
-        }))}
-      />
+      <span class="nb-style">
+        <TextStyleMenu
+          title={t().textStyle}
+          headingsDisabled={inCell() || props.format.codeBlock}
+          actions={textActions()}
+          current={style()}
+          labels={textStyleNames(t())}
+          choice={style() === headingNames(t())[props.format.heading] ? String(props.format.heading) : ""}
+          onChoose={(value) => {
+            if (inCell()) return;
+            const level = headingLevels.find((one) => String(one) === value) ?? 0;
+            const { heading, quote } = props.format;
+            const list = listKind();
+            void props.editor.run(
+              action(`heading${level}`, "", "", (view) => {
+                // normal text takes away what the line is, as the tool that set it does
+                if (level || heading) return setHeadingLevel(view, level);
+                if (list) setListKind(list)(view);
+                else if (quote) toggleQuote(view);
+              }),
+            );
+          }}
+          options={headingLevels.map((level) => ({
+            value: String(level),
+            label: headingNames(t())[level]!,
+            // macOS takes ⇧⌘3 for screenshots, so Mac users pick Heading 3 here.
+            keys: level && !(level === 3 && isApple()) ? keys(`Mod-Shift-${level}`) : undefined,
+          }))}
+        />
+      </span>
     ),
   };
-  // Inserts a table; in a focused cell the same place opens the shared cell menu, as a sheet on phones.
+  // Opened from "+" and the slash command; it has no button of its own in the bar.
   const tablePicker: ToolbarCustom = {
     kind: "custom",
     id: "table",
     render: () => (
-      <Show
-        when={props.table && inCell() && tableMenu()}
-        fallback={
-          <TableSizePicker
-            class="text-dimmed nb-picker-anchor"
-            size="xs"
-            onReady={(open) => {
-              openTablePicker = open;
-              props.onTablePickerReady?.(open);
-            }}
-            maxRows={50}
-            maxColumns={20}
-            disabled={view()?.state.readOnly}
-            onPick={({ rows, columns }) =>
-              void props.editor.run(
-                action("insert-table", "", "", (view) => {
-                  if (!view.state.readOnly) return insertTable(view, { rows, cols: columns }, locale());
-                }),
-              )
-            }
-          />
+      <TableSizePicker
+        class="text-dimmed nb-picker-anchor"
+        size="xs"
+        onReady={(open) => {
+          openTablePicker = open;
+          props.onTablePickerReady?.(open);
+        }}
+        maxRows={50}
+        maxColumns={20}
+        disabled={view()?.state.readOnly}
+        onPick={({ rows, columns }) =>
+          void props.editor.run(
+            action("insert-table", "", "", (view) => {
+              if (!view.state.readOnly) return insertTable(view, { rows, cols: columns }, locale());
+            }),
+          )
         }
-      >
-        {props.table?.TableMenu({ class: "text-dimmed", size: "xs", position: "top-right" })}
-      </Show>
+      />
     ),
   };
   const outsideCell = { isEnabled: () => !inCell() };
@@ -297,8 +333,18 @@ export default function EditorToolbar(props: Props) {
       : [];
   const ordered = () => list("ordered", "ti-list-numbers", t().numberedList, "Mod-Shift-7");
   const task = () => list("task", "ti-list-check", t().checklist, "Mod-Shift-9");
+  // A cell takes no checklist, so there the menu of its table stands in this place and the bar keeps its width.
+  const taskOrTable: ToolbarCustom = {
+    kind: "custom",
+    id: "task-or-table",
+    render: () => (
+      <Show when={props.table && inCell() && tableMenu()} fallback={<ToolbarButton editor={props.editor} action={task()} />}>
+        {props.table?.TableMenu({ class: "text-dimmed", size: "xs", position: "top-right" })}
+      </Show>
+    ),
+  };
   const bullet = () => list("bullet", "ti-list", t().bulletList, "Mod-Shift-8");
-  const quote = () => action("quote", "ti-quote", t().quote, toggleQuote, outsideCell);
+  const quote = () => action("quote", "ti-quote", t().quote, toggleQuote, { isActive: () => props.format.quote, ...outsideCell });
   const noteLink = () =>
     action("note-link", "ti-link", t().linkToNote, (view) => insertNoteLink(view, props.notebookId, locale()), {
       shortcut: "Mod-Alt-k",
@@ -307,7 +353,7 @@ export default function EditorToolbar(props: Props) {
   const strike = () =>
     mark("strikethrough", "strike", "ti-strikethrough", t().strikethrough, "Mod-Shift-s", () => props.format.strikethrough);
   const highlight = () => mark("highlight", { marker: "==" }, "ti-highlight", t().highlight, "Mod-Shift-h", () => props.format.highlight);
-  const code = () => mark("code", "code", "ti-code", t().inlineCode, "Mod-e");
+  const code = () => mark("code", "code", "ti-code", t().inlineCode, "Mod-e", () => props.format.code);
   // Flat entries keep pointer focus and the software keyboard in CodeMirror, even when choosing a block action.
   const entries = (...actions: EditorAction[]): MenuItem[] =>
     actions.map((item) => ({
@@ -338,7 +384,12 @@ export default function EditorToolbar(props: Props) {
     { title: t().history, items: entries(undo(), redo()) },
   ];
   const insertActions = (): MenuEntry[] => [
-    ...entries(noteLink(), { ...link(), label: t().webLink, icon: "ti-world" }, attach()),
+    ...entries(
+      noteLink(),
+      { ...link(), label: t().webLink, icon: "ti-world" },
+      attach(),
+      action("tag", "ti-hash", t().inlineTag, startTagAtEnd, outsideCell),
+    ),
     { title: t().lists, items: entries(task(), bullet(), ordered()) },
     {
       title: t().blocks,
@@ -394,7 +445,7 @@ export default function EditorToolbar(props: Props) {
     strike(),
     highlight(),
     noteLink(),
-    task(),
+    taskOrTable,
     bullet(),
     quote(),
     tablePicker,
@@ -402,7 +453,7 @@ export default function EditorToolbar(props: Props) {
   ];
   return (
     // One bar over the bottom of the note (cloud-dev/notebooks-lesen v3, C; note.port.css): the writing tools, then the
-    // page half the workspace hands in (Bearbeiten, Buch, people here, Details, ⋯). On the phone the bar shows the page
+    // page half the workspace hands in (Bearbeiten, Buch, people here, ⋯). On the phone the bar shows the page
     // half; while the note has focus, the writing tools stand above the keyboard instead, with "Fertig".
     <div class="notebooks-editor-toolbar nb-pillrow">
       <Toolbar
@@ -416,10 +467,7 @@ export default function EditorToolbar(props: Props) {
         groups={[
           {
             label: t().formatting,
-            // Leaving a cell for the toolbar must keep the group and its focused button mounted.
-            get class() {
-              return inCell() ? "nb-pill-group nb-in-cell" : "nb-pill-group";
-            },
+            class: "nb-pill-group",
             items: tools(),
           },
         ]}
@@ -428,9 +476,29 @@ export default function EditorToolbar(props: Props) {
           <>
             {/* "Saved" is no word in the pill; only a problem shows, tinted, above the pill, so nothing moves. */}
             <Show when={showDisconnected()}>
-              <span class="nb-pill-status" role="status">
+              <span class="nb-pill-status">
                 <i class="ti ti-wifi-off" aria-hidden="true" />
-                {t().reconnecting}
+                <Show when={offline()} fallback={<span role="status">{t().reconnecting}</span>}>
+                  {(sync) => (
+                    <>
+                      <span role="status" title={`${t().offlineTitle}. ${t().offlineDetail}`}>
+                        {offlineText(sync())}
+                      </span>
+                      <button
+                        type="button"
+                        aria-disabled={reconnecting() ? "true" : undefined}
+                        aria-busy={reconnecting() ? "true" : undefined}
+                        onClick={() => {
+                          if (reconnecting()) return;
+                          setReconnecting(true);
+                          sync().onReconnect();
+                        }}
+                      >
+                        {t().reconnect}
+                      </button>
+                    </>
+                  )}
+                </Show>
               </span>
             </Show>
             <Show when={showSaving() && !showDisconnected()}>

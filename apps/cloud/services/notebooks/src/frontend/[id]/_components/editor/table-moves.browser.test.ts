@@ -360,7 +360,10 @@ test("undo, the search and a menu of the toolbar leave an open cell open, with t
       await page.keyboard.press("Escape");
     },
     menu: async (page) => {
-      await page.locator(".notebooks-editor-toolbar").getByRole("button", { name: "Text style: Text", exact: true }).click();
+      await page
+        .locator(".notebooks-editor-toolbar")
+        .getByRole("button", { name: /^Text style/ })
+        .click();
       await page.getByRole("menu").first().waitFor();
       await page.keyboard.press("Escape");
     },
