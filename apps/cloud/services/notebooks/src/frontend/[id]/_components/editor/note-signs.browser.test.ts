@@ -64,6 +64,11 @@ const places = (note: string) => {
     return place;
   });
 };
+/** Where the line of a list entry begins: in front of its sign, which is shown, stands a place of its own. */
+const listEntry = (note: string, at: number) => {
+  const from = note.lastIndexOf("\n", at - 1) + 1;
+  return note.startsWith("- ", from) ? from : null;
+};
 
 test("the arrow keys, Home and End lead through the words and never into a sign", async () => {
   for (const [name, note] of Object.entries(SHAPES)) {
@@ -103,14 +108,15 @@ test("the arrow keys, Home and End lead through the words and never into a sign"
         for (const line of order.slice(1)) {
           await page.keyboard.press(key);
           const at = await head();
-          expect(at >= line.start && at <= line.end, `${name}, ${key} into ${JSON.stringify(note.slice(line.start, line.end))}`).toBe(true);
+          const start = listEntry(note, line.start) ?? line.start;
+          expect(at >= start && at <= line.end, `${name}, ${key} into ${JSON.stringify(note.slice(line.start, line.end))}`).toBe(true);
         }
       }
       for (const { start, end } of lines.slice(1)) {
         await place(page, end);
         await page.keyboard.press("Home");
         const home = await head();
-        if (!/^- /.test(note.slice(note.lastIndexOf("\n", start - 1) + 1))) expect(home, `${name}, Home`).toBe(start);
+        if (listEntry(note, start) === null) expect(home, `${name}, Home`).toBe(start);
         await page.keyboard.press("End");
         expect(await head(), `${name}, End`).toBe(end);
       }
@@ -128,17 +134,14 @@ test("a click at the very left of a line goes to its first letter, and typing at
       const page = await open(note, width);
       try {
         for (const [index, { start, end }] of places(note).entries()) {
-          if (index < 2 || start === end) continue;
+          if (index < 2 || start === end || listEntry(note, start) !== null) continue;
           const words = note.slice(start, end);
           const row = page.locator(".cm-content > .cm-line").nth(index);
           const box = (await row.boundingBox())!;
           for (const x of [box.x, box.x + 1]) {
             await page.mouse.click(x, box.y + box.height / 2);
             await page.keyboard.type("X");
-            // In front of a list sign that is shown stands a place of its own.
-            const typed = await text(page);
-            expect(typed.split("\n")[index], `${name}, ${words} at ${width} px`).toContain("X");
-            if (!/^- /.test(note.split("\n")[index]!)) expect(typed).toBe(`${note.slice(0, start)}X${note.slice(start)}`);
+            expect(await text(page), `${name}, ${words} at ${width} px`).toBe(`${note.slice(0, start)}X${note.slice(start)}`);
             await page.evaluate(() => window.noteHarness.undo());
             expect(await text(page)).toBe(note);
           }
@@ -165,6 +168,18 @@ test("a selection with the keys and the mouse over the edge of a quote", async (
     await page.keyboard.press("Shift+ArrowLeft");
     await page.keyboard.press("Backspace");
     expect(await text(page)).toBe(note.replace("line\n> and", "lineand"));
+    await page.evaluate(() => window.noteHarness.undo());
+
+    // Whole lines up to the quote: one key more takes its first letter, one key back leaves the quote as it was.
+    await place(page, above);
+    for (let step = 0; step < 2; step++) await page.keyboard.press("Shift+ArrowDown");
+    const whole = await page.evaluate(() => window.noteHarness.blocks().head);
+    await page.keyboard.press("Shift+ArrowRight");
+    expect(await page.evaluate(() => window.noteHarness.blocks().head)).toBe(one + 1);
+    await page.keyboard.press("Shift+ArrowLeft");
+    expect(await page.evaluate(() => window.noteHarness.blocks().head)).toBe(whole);
+    await page.keyboard.press("Delete");
+    expect(await text(page)).toBe(note.replace("Above\n\n", ""));
     await page.evaluate(() => window.noteHarness.undo());
 
     const point = async (at: number) => {

@@ -205,9 +205,10 @@ describe("the signs of quotes and headings", () => {
     expect(above.marks()).toBe("|a|\n> b");
   });
 
-  test("lines that the mouse chooses above a quote leave it its sign", () => {
+  // The browser reports its own selection once more after the mouse, as a plain one.
+  test.each(["select.pointer", "select"])("whole lines chosen above a quote leave it its sign, %s", (userEvent) => {
     using editor = mount("a\n\n> b", true);
-    editor.view.dispatch({ selection: EditorSelection.range(0, 5), userEvent: "select.pointer" });
+    editor.view.dispatch({ selection: EditorSelection.range(0, 5), userEvent });
     expect(editor.marks()).toBe("|a\n\n|> b");
   });
 

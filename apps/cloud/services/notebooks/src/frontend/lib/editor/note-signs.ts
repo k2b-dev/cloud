@@ -368,9 +368,9 @@ const settledRange = (doc: Text, hidden: DecorationSet, range: SelectionRange, p
   // Three quick clicks choose a line with its end. Its words are meant, not the sign of the next line.
   if (pointer && lines && to === last.from && last.number === doc.lineAt(from).number + 1 && (signs || wordsAt(hidden, to) > to))
     return make(wordsAt(hidden, from), Math.max(wordsAt(hidden, from), to - 1));
-  // Whole lines go with their signs, and the quote below them keeps its own.
+  // Whole lines go with their signs, and the quote below them keeps its own. Its first letter stands at the same place.
   if (lines && !(pointer && signs)) {
-    if (pointer && signsBefore(hidden, to) === last.from) return make(from, last.from);
+    if (signsBefore(hidden, to) === last.from) return make(from, last.from);
     if (to === last.from || (signs && to === doc.length)) return make(from, to);
   }
   from = wordsAt(hidden, from);
@@ -392,18 +392,28 @@ const caretBehindSigns = EditorState.transactionFilter.of((tr) => {
   return settled.eq(selection) ? tr : [tr, { selection: settled, sequential: true }];
 });
 
-/** From the first letter of a line, one step back leads over the signs to the end of the line above. */
-const stepBack = (key: "left" | "right", by: "moveByChar" | "moveByGroup", extend: boolean): Command =>
+/**
+ * The signs are no step of their own: from the first letter of a line, one step back leads over them to the end of the line
+ * above, and a selection that ends in front of them goes on behind the first letter.
+ */
+const stepOver = (key: "left" | "right", by: "moveByChar" | "moveByGroup", extend: boolean): Command =>
   pastDrawnBlocks((view) => {
     const { state } = view;
     const range = state.selection.main;
     if (state.selection.ranges.length > 1 || (!extend && !range.empty)) return false;
-    if ((view.textDirectionAt(range.head) === Direction.LTR) !== (key === "left")) return false;
-    const signs = signsBefore(state.field(signField).hidden, range.head);
-    if (signs === null) return false;
-    const line = state.doc.lineAt(signs);
-    const start = EditorSelection.cursor(signs);
-    const head = signs > line.from || by === "moveByGroup" ? view[by](start, false).head : line.number > 1 ? line.from - 1 : range.head;
+    const { hidden } = state.field(signField);
+    let head: number;
+    if ((view.textDirectionAt(range.head) === Direction.LTR) === (key === "left")) {
+      const signs = signsBefore(hidden, range.head);
+      if (signs === null) return false;
+      const line = state.doc.lineAt(signs);
+      const start = EditorSelection.cursor(signs);
+      head = signs > line.from || by === "moveByGroup" ? view[by](start, false).head : line.number > 1 ? line.from - 1 : range.head;
+    } else {
+      const words = wordsAt(hidden, range.head);
+      if (words === range.head) return false;
+      head = view[by](EditorSelection.cursor(words), true).head;
+    }
     view.dispatch(
       state.update({
         selection: extend ? EditorSelection.range(range.anchor, head) : EditorSelection.cursor(head),
@@ -415,20 +425,16 @@ const stepBack = (key: "left" | "right", by: "moveByChar" | "moveByGroup", exten
   }, extend);
 const stepKeys = (["left", "right"] as const).flatMap((key) => {
   const arrow = key === "left" ? "ArrowLeft" : "ArrowRight";
+  const letter = { run: stepOver(key, "moveByChar", false), shift: stepOver(key, "moveByChar", true) };
   return [
-    { key: arrow, run: stepBack(key, "moveByChar", false), shift: stepBack(key, "moveByChar", true) },
-    { key: `Mod-${arrow}`, mac: `Alt-${arrow}`, run: stepBack(key, "moveByGroup", false), shift: stepBack(key, "moveByGroup", true) },
+    { key: arrow, ...letter },
+    { mac: key === "left" ? "Ctrl-b" : "Ctrl-f", ...letter },
+    { key: `Mod-${arrow}`, mac: `Alt-${arrow}`, run: stepOver(key, "moveByGroup", false), shift: stepOver(key, "moveByGroup", true) },
   ];
 });
 
 /** Draws quotes and headings without their signs. The title keeps its own way (`title-line.ts`). */
-export const noteSigns = (): Extension => [
-  signField,
-  caretBehindSigns,
-  Prec.high(
-    keymap.of([...stepKeys, { mac: "Ctrl-b", run: stepBack("left", "moveByChar", false), shift: stepBack("left", "moveByChar", true) }]),
-  ),
-];
+export const noteSigns = (): Extension => [signField, caretBehindSigns, Prec.high(keymap.of(stepKeys))];
 
 /** Whether `noteSigns` draws the heading at a place, and not `markupExtension`. */
 export const drawsHeadingSign = (state: EditorState, from: number): boolean => state.doc.lineAt(from).number > titleOf(state.doc);
