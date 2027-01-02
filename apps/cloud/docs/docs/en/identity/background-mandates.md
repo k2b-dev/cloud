@@ -222,6 +222,10 @@ administrator and no application. The functions and routes for mandates answer `
 the database refuses such a change as well. The account of an agent gets no other mandate
 either. Reading works as for every mandate.
 
+An earlier release also accepted a registration with `core` and `agent` from anybody. Such a
+mandate has a policy and was never confirmed. Nobody can confirm or resume it now. It still
+expires, and its owner can pause and revoke it.
+
 **What the agent may do.** A personal agent may do what its person may do at that moment.
 For a person who administers Cloud, this includes the administration. A shared agent may
 do what was shared with its account, up to `write`. It never administers anything.

@@ -35,7 +35,7 @@ export const resumeAgentMandates = async (userId: string): Promise<void> => {
   await sql.begin(async (tx) => {
     // The person, then the accounts, then the mandates, as everybody who stops them.
     const [person] = await tx`SELECT 1 FROM auth.users WHERE id = ${userId}::uuid AND status = 'active'
-      AND (account_expires IS NULL OR account_expires > clock_timestamp()) FOR NO KEY UPDATE`;
+      AND (account_expires IS NULL OR account_expires > now()) FOR NO KEY UPDATE`;
     if (!person) return;
     await tx`SELECT 1 FROM auth.service_accounts WHERE owned_by_user_id = ${userId}::uuid AND managed_for_type = ${AGENT_RESOURCE_TYPE}
       ORDER BY id FOR SHARE`;
