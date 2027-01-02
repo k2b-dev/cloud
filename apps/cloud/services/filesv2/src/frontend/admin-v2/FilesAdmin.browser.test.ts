@@ -6,10 +6,10 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { createComponent } from "solid-js";
-import { searchPrincipals } from "../../../../../../../packages/cloud/src/access/principal-search";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { pickerWord } from "../../../../../../../tests/fixtures/picker-word";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { statePlaces } from "../../../test/state-place";
 
@@ -171,6 +171,7 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
   maschinen: async (page) => {
     await page.getByRole("heading", { name: "Ablage von Rechnungs-Agent" }).waitFor({ state: "visible" });
     // Each account has the picture or sign and the word that it has where somebody picks it.
+    const grants = fixtures.machineStates.maschinen!().machines?.grants?.items;
     for (const [name, face, word] of [
       ["Rechnungs-Agent", ".k2-av", "Dienstkonto"],
       ["Empfang", ".k2-av", "Agent"],
@@ -178,7 +179,8 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
     ] as const) {
       const row = page.locator(".fa-grow").filter({ hasText: name });
       expect(await row.locator(".fa-word").textContent()).toBe(word);
-      expect(await pickerWord(name)).toBe(word);
+      const saved = grants?.find((item) => item.displayName === name);
+      expect(await pickerWord(saved, { type: "filesv2.storage", id: admin.id })).toBe(word);
       expect(await row.locator(face).count()).toBe(1);
     }
     expect(await page.locator(".fa-grow").filter({ hasText: "Buchhaltung" }).locator(".k2-mk .ti-users-group").count()).toBe(1);
@@ -186,35 +188,6 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
   fehler: async (page) => {
     await page.getByText("Filegate ist gerade nicht erreichbar.").waitFor({ state: "visible" });
   },
-};
-
-/** What the picker says under an account of the list, when Core answers the search with the same account. */
-const pickerWord = async (name: string) => {
-  const entry = fixtures.machineStates.maschinen!().machines?.grants?.items.find((item) => item.displayName === name);
-  if (entry?.principal.type !== "service_account") throw new Error(`No account is called ${name}`);
-  const { serviceAccountKind: kind, serviceAccountDescription: description = null, principal } = entry;
-  const handle = kind === "code" ? "code-abcdefghjk" : undefined;
-  const answer = {
-    items: [{ kind: "service_account", serviceAccount: { id: principal.serviceAccountId, name, kind, description, handle } }],
-  };
-  const fetched = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(async () => Response.json(answer), { preconnect: globalThis.fetch.preconnect }),
-  );
-  const before = Object.getOwnPropertyDescriptor(globalThis, "window");
-  Object.defineProperty(globalThis, "window", { configurable: true, value: { location: new URL("https://files.test/admin/filesv2") } });
-  try {
-    const found = await searchPrincipals(
-      handle ?? name,
-      { target: { type: "filesv2.storage", id: crypto.randomUUID() }, allowAuthenticated: false },
-      new AbortController().signal,
-      "de",
-    );
-    return found[0]?.description;
-  } finally {
-    if (before) Object.defineProperty(globalThis, "window", before);
-    else Reflect.deleteProperty(globalThis, "window");
-    fetched.mockRestore();
-  }
 };
 
 /** An empty, failed or closed place is one motif in the middle with one sentence. */
