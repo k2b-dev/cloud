@@ -1,7 +1,7 @@
 import type { AccessEntry, Principal, ServiceAccountKind } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { type AccessSubject, accessAtRest, buildAccessPrincipalCondition, createAccess } from "../server/services/access";
-import { toPgTextArray } from "../services/postgres";
+import { toPgTextArray, toPgUuidArray } from "../services/postgres";
 import type { AiModelAccessDraft } from "../shared/ai-models";
 import { AiAccessRefusedError } from "./projects-authorization";
 import type { AiSettingsError } from "./types";
@@ -86,6 +86,7 @@ export const aiModelAccess = {
         display_name: string | null;
         avatar_hash: string | null;
         service_account_kind: ServiceAccountKind | null;
+        service_account_owner_name: string | null;
         at_rest: boolean | null;
       }[]
     >`
@@ -93,12 +94,14 @@ export const aiModelAccess = {
         a.user_id, a.group_id, a.service_account_id, a.authenticated_only,
         ${accessAtRest()} AS at_rest,
         COALESCE(NULLIF(users.display_name, ''), users.uid, groups.name, service_accounts.name) AS display_name,
-        users.avatar_hash, service_accounts.kind AS service_account_kind
+        users.avatar_hash, service_accounts.kind AS service_account_kind,
+        COALESCE(NULLIF(owners.display_name, ''), owners.uid) AS service_account_owner_name
       FROM ai.model_access_resources resource LEFT JOIN ai.model_access model ON model.model_id = resource.model_id
       LEFT JOIN auth.access a ON a.id = model.access_id
       LEFT JOIN auth.users users ON users.id = a.user_id
       LEFT JOIN auth.groups groups ON groups.id = a.group_id
       LEFT JOIN auth.service_accounts service_accounts ON service_accounts.id = a.service_account_id
+      LEFT JOIN auth.users owners ON owners.id = service_accounts.owned_by_user_id
       ORDER BY resource.model_id, a.created_at, a.id
     `;
     const result = new Map<string, AiModelAccessState>();
@@ -123,6 +126,7 @@ export const aiModelAccess = {
         ...(row.display_name ? { displayName: row.display_name } : {}),
         ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
         ...(row.service_account_kind ? { serviceAccountKind: row.service_account_kind } : {}),
+        ...(row.service_account_owner_name ? { serviceAccountOwnerName: row.service_account_owner_name } : {}),
         ...(row.at_rest ? { atRest: true as const } : {}),
       });
     }
@@ -154,14 +158,22 @@ export const aiModelAccess = {
       if (!restricted.has(modelId)) await grant(modelId, { type: "authenticated" }, db);
     }
     for (const change of changes) {
-      await db`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM ai.model_access WHERE model_id = ${change.modelId})`;
-      const seen = new Set<string>();
-      for (const entry of change.entries) {
-        const key = principalKey(entry.principal);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        await grant(change.modelId, entry.principal, db);
-      }
+      const wanted = new Map(change.entries.map((entry) => [principalKey(entry.principal), entry.principal]));
+      const stored = await db<{ id: string; key: string }[]>`
+        SELECT access.id, CASE
+          WHEN access.user_id IS NOT NULL THEN 'user:' || access.user_id
+          WHEN access.group_id IS NOT NULL THEN 'group:' || access.group_id
+          WHEN access.service_account_id IS NOT NULL THEN 'service_account:' || access.service_account_id
+          WHEN access.authenticated_only THEN 'authenticated'
+          ELSE 'public'
+        END AS key
+        FROM ai.model_access model JOIN auth.access access ON access.id = model.access_id WHERE model.model_id = ${change.modelId}
+      `;
+      const removed = stored.filter((entry) => !wanted.has(entry.key)).map((entry) => entry.id);
+      await db`DELETE FROM auth.access WHERE id = ANY(${toPgUuidArray(removed)}::uuid[])`;
+      // An entry that stays is not granted again: its account may be one that could not be added now.
+      for (const entry of stored) wanted.delete(entry.key);
+      for (const principal of wanted.values()) await grant(change.modelId, principal, db);
       await db`UPDATE ai.model_access_resources SET revision = nextval('ai.model_access_revision') WHERE model_id = ${change.modelId}`;
     }
     const ids = toPgTextArray([...keep]);

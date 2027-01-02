@@ -8,7 +8,7 @@ export const accessMessages = i18n.define({
       atRest:
         "Paused: this entry gives no access now. If the service account belongs to a person, it counts again when they manage access here.",
       stillAtRest:
-        "This entry is still paused and gives no access. If the service account belongs to a person who manages access here, `access grant` for the same account makes it count again.",
+        "This entry is still paused and gives no access. If the service account belongs to a person who manages access here, that person makes it count again with `access set`.",
       newPermission: "Permission for new entry",
       saved: "Saved",
       saving: "Saving",
@@ -125,7 +125,7 @@ export const accessMessages = i18n.define({
       atRest:
         "Ruht: Dieser Eintrag gibt gerade keinen Zugriff. Gehört das Dienstkonto einer Person, gilt er wieder, sobald sie hier den Zugriff verwaltet.",
       stillAtRest:
-        "Dieser Eintrag ruht weiter und gibt keinen Zugriff. Gehört das Dienstkonto einer Person, die hier den Zugriff verwaltet, gilt er mit `access grant` für dasselbe Konto wieder.",
+        "Dieser Eintrag ruht weiter und gibt keinen Zugriff. Gehört das Dienstkonto einer Person, die hier den Zugriff verwaltet, macht diese ihn mit `access set` wieder gültig.",
       newPermission: "Recht für neuen Eintrag",
       saved: "Gespeichert",
       saving: "Wird gespeichert",

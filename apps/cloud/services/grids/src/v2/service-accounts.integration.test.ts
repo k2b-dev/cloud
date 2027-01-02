@@ -507,7 +507,13 @@ describe("Service accounts in Grids", () => {
       must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
       const account = await newAccount(asCore(() => serviceAccounts.createOwnOfPerson({ name: "Ben's script", userId: ben.id })));
       const principal = { type: "service_account" as const, serviceAccountId: account.id };
-      expect(await grantBaseAccess({ baseId: open.id, principal, permission: "read", caller: manager })).toMatchObject({ ok: true });
+      // Anna manages the base too, but for her Ben's account does not exist.
+      const hidden = { ok: false, error: { code: "ACCOUNT_NOT_AVAILABLE", status: 403 } };
+      expect(await grantBaseAccess({ baseId: open.id, principal, permission: "read", caller: manager })).toMatchObject(hidden);
+      expect(await grantBaseAccess({ baseId: open.id, principal, permission: "read", caller: browserOf(ben) })).toMatchObject({
+        ok: true,
+        data: { serviceAccountOwnerName: "Ben Test" },
+      });
       const entry = async () => (await listBaseAccess(open.id)).find((row) => row.principal.type === "service_account")!;
       const bens = async () => (await listBaseAccess(open.id)).find(({ principal: p }) => p.type === "user" && p.userId === ben.id)!;
       const reached = async () => status(await getBase(open.id, programOf(account, null)));
@@ -527,6 +533,7 @@ describe("Service accounts in Grids", () => {
       expect(await reached()).toBe(404);
       must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
       expect(await reached()).toBe(404);
+      expect(await grantBaseAccess({ baseId: open.id, principal, permission: "write", caller: manager })).toMatchObject(hidden);
       const again = must(await grantBaseAccess({ baseId: open.id, principal, permission: "write", caller: browserOf(ben) }));
       expect(again).toMatchObject({ permission: "write" });
       expect(again).not.toHaveProperty("atRest");
@@ -543,8 +550,9 @@ describe("Service accounts in Grids", () => {
       must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
       const script = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "Script", delegatedUserId: ben.id })));
       const own = await newAccount(asCore(() => serviceAccounts.createOwnOfPerson({ name: "Alone", userId: ben.id })));
-      await grant(open.id, { type: "service_account", serviceAccountId: own.id }, "write");
       const browser = () => browserOf(ben);
+      const principal = { type: "service_account" as const, serviceAccountId: own.id };
+      must(await grantBaseAccess({ baseId: open.id, principal, permission: "write", caller: browser() }));
       const program = () => programOf(script, ben);
       const alone = () => programOf(own, null);
       const body = () => new Response(new Uint8Array([1, 2, 3])).body!;

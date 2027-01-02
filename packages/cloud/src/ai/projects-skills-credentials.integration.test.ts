@@ -126,6 +126,16 @@ suite("Project and Skill credential limits and manager eligibility", () => {
     await sql`UPDATE auth.access SET permission = 'admin' WHERE service_account_id = ${serviceAccountId}::uuid`;
     return access;
   };
+  /** An entry for an account with all rights of its person. The route refuses it now, but one from before can still be there. */
+  const delegatedFromBefore = async (headers: Record<string, string>, path: string, serviceAccountId: string) => {
+    const principal = { type: "service_account", serviceAccountId };
+    const refused = await request(headers, `${path}/access`, "POST", { principal, permission: "admin" });
+    expect(refused.status).toBe(403);
+    const other = await account("standalone", "", "projects", "");
+    const access = await grant(headers, path, other.id);
+    await sql`UPDATE auth.access SET service_account_id = ${serviceAccountId}::uuid WHERE service_account_id = ${other.id}::uuid`;
+    return access;
+  };
   const ownerEntry = async (headers: Record<string, string>, path: string) => {
     const response = await request(headers, `${path}/access`);
     expect(response.status).toBe(200);
@@ -370,7 +380,7 @@ suite("Project and Skill credential limits and manager eligibility", () => {
         const fixture = await create(resource, person.headers);
         const machine = await account(kind, person.id, resource, fixture.id);
         const headers = await machine.token(["openid", "admin"]);
-        const giveManage = kind === "resource_bound" ? grantFromBefore : grant;
+        const giveManage = kind === "resource_bound" ? grantFromBefore : kind === "user_delegated" ? delegatedFromBefore : grant;
         const machineAccess = await giveManage(person.headers, fixture.path, machine.id);
         const ownerId = await ownerEntry(person.headers, fixture.path);
         const eligible = kind === "standalone" || kind === "agent";
@@ -426,13 +436,13 @@ suite("Project and Skill credential limits and manager eligibility", () => {
       request(by, `${path}/access`, "POST", { principal, permission });
     const account = { type: "service_account", serviceAccountId: created.data.id };
 
-    // Ben manages the Skill, but Anna does not yet.
+    // Ben manages the Skill, but for him the account of Anna does not exist.
     const refused = await share(ben.headers, shared.path, account, "write");
     expect({ status: refused.status, body: await refused.json() }).toMatchObject({
       status: 403,
-      body: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" },
+      body: { code: "ACCOUNT_NOT_AVAILABLE" },
     });
-    expect((await share(anna.headers, project.path, account, "read")).status).toBe(400);
+    expect((await share(anna.headers, project.path, account, "read")).status).toBe(403);
     const manage = await share(ben.headers, shared.path, { type: "user", userId: anna.id }, "admin");
     expect(manage.status).toBe(201);
     const EntrySchema = z.object({ access: z.object({ id: z.string() }) });

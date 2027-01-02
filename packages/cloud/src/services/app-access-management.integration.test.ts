@@ -1017,20 +1017,22 @@ databaseSuite()("audited app access management", () => {
       await sql`INSERT INTO auth.app_access (app_id, access_id) VALUES (${f.app.id}, ${seed!.id}::uuid)`;
 
       const refused = { action: "grant", principal: account, permission: "read" } as const;
-      // The person is not on the list, and then may only use the app.
-      await expect(change(refused)).rejects.toMatchObject({ code: "ACCOUNT_OWNER_DOES_NOT_MANAGE", status: 400 });
+      // The person is not on the list, and then may only use the app. Somebody else who manages it cannot add the account.
+      const notAvailable = { code: "ACCOUNT_NOT_AVAILABLE", status: 400 };
+      await expect(change(refused, person)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(change(refused)).rejects.toMatchObject(notAvailable);
       await change({ action: "grant", principal: principal(person), permission: "read" });
-      await expect(change(refused)).rejects.toMatchObject({ code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" });
+      await expect(change(refused, person)).rejects.toMatchObject({ code: "FORBIDDEN" });
       expect(await listed()).toBeUndefined();
       expect(await canUseApp(signedIn, f.app)).toBe(false);
 
       await change({ action: "update", accessId: await personEntry(), permission: "admin" });
-      await expect(change({ ...refused, permission: "admin" })).rejects.toMatchObject({ code: "BAD_INPUT", status: 400 });
+      await expect(change({ ...refused, permission: "admin" }, person)).rejects.toMatchObject({ code: "BAD_INPUT", status: 400 });
       const granted = await change(refused, person);
       expect(granted.entry?.atRest).toBeUndefined();
       expect(await canUseApp(signedIn, f.app)).toBe(true);
       expect(await canManageAppAccess(signedIn, f.app)).toBe(false);
-      await expect(change(refused)).rejects.toMatchObject({ code: "CONFLICT", status: 409 });
+      await expect(change(refused, person)).rejects.toMatchObject({ code: "CONFLICT", status: 409 });
       await expect(change({ action: "update", accessId: granted.entry!.id, permission: "admin" })).rejects.toMatchObject({
         code: "BAD_INPUT",
       });
@@ -1039,7 +1041,8 @@ databaseSuite()("audited app access management", () => {
       await change({ action: "update", accessId: await personEntry(), permission: "read" });
       expect(await listed()).toMatchObject({ id: granted.entry!.id, permission: "read", atRest: true });
       expect(await canUseApp(signedIn, f.app)).toBe(false);
-      await expect(change(refused)).rejects.toMatchObject({ code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" });
+      await expect(change(refused, person)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(change(refused)).rejects.toMatchObject(notAvailable);
       await change({ action: "update", accessId: await personEntry(), permission: "admin" });
       expect((await listed())?.atRest).toBeUndefined();
       expect(await canUseApp(signedIn, f.app)).toBe(true);
@@ -1050,7 +1053,7 @@ databaseSuite()("audited app access management", () => {
       await change({ action: "grant", principal: { type: "group", groupId: group }, permission: "admin" });
       await change({ action: "update", accessId: await personEntry(), permission: "read" });
       expect((await listed())?.atRest).toBe(true);
-      expect((await change(refused)).entry).toMatchObject({ id: granted.entry!.id, permission: "read" });
+      expect((await change(refused, person)).entry).toMatchObject({ id: granted.entry!.id, permission: "read" });
       expect((await listed())?.atRest).toBeUndefined();
       expect(await canUseApp(signedIn, f.app)).toBe(true);
       const [renewed] = await sql<{ metadata: Record<string, unknown> }[]>`SELECT metadata FROM audit.events

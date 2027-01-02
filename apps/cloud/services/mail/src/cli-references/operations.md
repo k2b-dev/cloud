@@ -80,10 +80,10 @@ current scope. Assigned access supports people, groups, and service accounts wit
 mailbox administration requires mailbox scope.
 
 Permissions are `read`, `write`, and `admin`. `grant` creates a new direct
-entry or renews one at rest (`atRest: true`). If the principal already has an
+entry or renews one at rest (`atRest: true`) of your own service account. If the principal already has an
 entry that counts, it fails with `409`; change that entry with `set`. `set` is
-idempotent: with an access id it updates that entry, and an entry at rest stays
-at rest; with exactly one `--user`, `--group`, or `--service-account` it resolves
+idempotent: with an access id it updates that entry. An entry at rest is renewed
+only by the person who owns the account; for everybody else it stays at rest. With exactly one `--user`, `--group`, or `--service-account` it resolves
 the principal and creates, renews, or updates the direct grant. `revoke` requires `--yes` and removes only the selected direct entry;
 inherited access can still remain. Add a replacement administrator before
 removing the last mailbox administrator.
