@@ -767,7 +767,7 @@ function AccessContent(
                       variant="ghost"
                       icon="x"
                       label={t().remove({ name: state.nameOf(row()) })}
-                      danger={false /* it goes only with Save, and "Undo" stands here until then */}
+                      danger={false /* nothing is removed before Save; until then a stored entry offers "Undo" */}
                       disabled={!editable()}
                       onClick={() => removeAndFocus(row())}
                     />

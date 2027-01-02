@@ -4,6 +4,7 @@ import LayoutHeader from "@k2b/cloud/ssr/LayoutHeader";
 import LayoutRail from "@k2b/cloud/ssr/LayoutRail";
 import PageTrailRow from "@k2b/cloud/ssr/PageTrailRow";
 import { type ShellData, ShellDataProvider } from "@k2b/cloud/ssr/shell-data";
+import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider, PageTrailProvider } from "@k2b/ui";
 import type { ComponentProps } from "solid-js";
 import { render } from "solid-js/web";
@@ -57,6 +58,8 @@ window.addEventListener("cloud.search.open", (event) => {
 });
 // The keys of the page's commands, which ShellRuntime listens to in the real shell.
 attachTestCommandShortcuts();
+// The navigation that ShellRuntime installs on a page with the marks of the shell. Back asks for open input only through it.
+if (document.querySelector("[data-nav-shell]")) installPageSwap();
 // The side panel's page (`/app/assistant/panel`) is a document of its own without the shell, as PanelLayout ui="v2" draws it.
 const Panel = () => (
   <LocaleProvider locale={window.assistantV2Harness.locale}>
