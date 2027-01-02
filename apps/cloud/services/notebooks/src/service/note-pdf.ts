@@ -11,6 +11,7 @@ import {
 } from "@k2b/cloud/services/pdf";
 import { LIGATURE_CLASS, LIGATURES } from "@k2b/editor/markdown/lib/ligatures";
 import katexCss from "katex/dist/katex.min.css" with { type: "text" };
+import type { PrintedValues } from "../frontend/[id]/_components/head/note-head";
 import { type BookImagePlacement, type BookReferences, renderNotebookBook } from "../lib/book-renderer";
 import { type NotebookMapImage, notebookMapRevision, parseNotebookMapBlocks } from "../lib/map-blocks";
 import type { NoteProperty } from "../lib/note-properties";
@@ -140,7 +141,7 @@ export type NotePdfHtmlInput = {
   mapImages?: ReadonlyMap<number, NotebookMapImage>;
   /** The notebook's properties; those with a value are printed under the title. */
   properties?: readonly NoteProperty[];
-};
+} & Partial<PrintedValues>;
 
 /** The reader's Book rendering of a note inside the chosen print preset. */
 export const buildNotePdfHtml = (
@@ -160,6 +161,8 @@ export const buildNotePdfHtml = (
     mapImages: input.mapImages,
     publicOrigin: input.publicOrigin,
     properties: input.properties,
+    nameOf: input.nameOf,
+    facts: input.facts,
   });
   const noteCss = tablePrintCss(PRESET_TABLES[preset]) + NOTE_PRINT_CSS;
   const css = html.includes("notebook-book-math") ? `${noteCss}\n${KATEX_PRINT_CSS}` : noteCss;

@@ -1,3 +1,4 @@
+import { withoutPeople } from "@k2b/editor/markdown/lib/property-block";
 import type { EarlyBlocks } from "../frontend/[id]/_components/editor/NoteEditor";
 import type { AnnotationProjection } from "../lib/annotation-contracts";
 import type { NoteCover, NoteLook } from "../lib/note-appearance";
@@ -73,17 +74,19 @@ type LoadSelectedNoteParams = {
   notebookShortId: string;
   noteId: string;
   canWrite: boolean;
+  /** The reader may see who stands in the properties (`mayNamePeople`). */
+  namesPeople: boolean;
   userId: string;
   bypassAccess: boolean;
   /** The note when the caller has read it already (the page loader), so it is read once per request. */
   note?: Note | null;
 };
 
-const toSelectedNote = async (note: Note): Promise<SelectedNoteRouteState["note"]> => ({
+const toSelectedNote = async (note: Note, namesPeople: boolean): Promise<SelectedNoteRouteState["note"]> => ({
   id: note.shortId,
   title: note.title,
   historyIncomplete: note.historyIncomplete,
-  contentMd: note.contentMd,
+  contentMd: note.contentMd && !namesPeople ? withoutPeople(note.contentMd) : note.contentMd,
   lockedAt: note.lockedAt,
   parentId: note.parentId
     ? ((await notebooksService.note.resolveIdsToShortIds({ ids: [note.parentId] })).get(note.parentId) ?? null)
@@ -101,7 +104,7 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
   if (!note || note.notebookId !== params.notebookId) return null;
 
   return {
-    note: await toSelectedNote(note),
+    note: await toSelectedNote(note, params.namesPeople),
     readonlyMode: !params.canWrite || !!note.lockedAt,
     head: await loadNoteHead({ ...params, note }),
   };

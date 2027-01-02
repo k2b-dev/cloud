@@ -12,6 +12,7 @@ import {
   deleteAccess,
   ensureManagerRemains,
   getEffectivePermissions,
+  hasPermission,
   lockAccessMutationAuthority,
   type PermissionLevel,
   type Principal,
@@ -383,6 +384,14 @@ export const getNotebookMemberPermission = async (params: {
   const member = await context.require(notebookMember, params.notebookId, "read");
   return member.ok ? context.level(notebookMember, authorizedId(member.data, notebookMember, "read")) : "none";
 };
+
+/**
+ * Whether the caller may see who stands in the properties of a note. Whoever reads a notebook only because it is open to
+ * everybody gets neither a name nor an account. Whoever writes in it has its text, and an installation administrator sees
+ * all of a workspace.
+ */
+export const mayNamePeople = async (params: { notebookId: string; permissions: NotebookPermissions }): Promise<boolean> =>
+  hasPermission(await getNotebookPermission(params), "write") || (await getNotebookMemberPermission(params)) !== "none";
 
 /**
  * Create a new access entry and add it to a notebook.

@@ -469,7 +469,7 @@ if (process.env.NOTEBOOKS_VERSION_RESTORE_CHILD !== "1") {
         expect((await post(`${versionPath("absent", copyVersionId)}/${action}`)).status).toBe(404);
       }
       expect((await app.request(`${versionPath(first.shortId, "not-a-uuid")}/content`, { headers })).status).toBe(404);
-      expect(await notebooksService.note.versions.getSnapshot({ noteId: first.id, versionId: "not-a-uuid" })).toBeNull();
+      expect(await notebooksService.note.versions.getWithContent({ noteId: first.id, versionId: "not-a-uuid" })).toBeNull();
     } finally {
       live.abort();
       doc.destroy();

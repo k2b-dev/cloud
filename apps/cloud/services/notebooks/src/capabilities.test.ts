@@ -88,6 +88,7 @@ const annotationFixture = (): Annotation => ({
   acceptedOperationId: null,
 });
 
+import * as accessStore from "./service/access";
 import * as activity from "./service/activity";
 import * as annotationStore from "./service/annotations";
 import * as bookStore from "./service/book";
@@ -217,6 +218,7 @@ const note = {
 beforeEach(() => {
   trackedSpy(spyOn(coreSettings, "get")).mockResolvedValue("Europe/Berlin");
   trackedSpy(spyOn(propertyStore, "listUnchecked")).mockResolvedValue([]);
+  trackedSpy(spyOn(accessStore, "mayNamePeople")).mockResolvedValue(true);
 });
 
 afterEach(() => {

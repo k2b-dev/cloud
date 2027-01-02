@@ -57,7 +57,7 @@ const BM25_INDEX = "notebooks.notes_search_bm25_idx";
 const MIN_PREFIX_LENGTH = 2;
 const HEADLINE_OPTIONS = "StartSel=\uE000, StopSel=\uE001, MaxWords=32, MinWords=12, MaxFragments=2, FragmentDelimiter= … ";
 /** The block of a note's properties (`property-block.ts` in `@k2b/editor`): its values are found, and an excerpt shows the text. */
-const PROPERTY_BLOCK_SQL = "^(@_properties[^\\n]*\\n:::data[^\\n]*\\n([^:\\n][^\\n]*\\n)*:::[^\\n]*(\\n|$))+";
+export const PROPERTY_BLOCK_SQL = "^(@_properties[^\\n]*\\n:::data[^\\n]*\\n([^:\\n][^\\n]*\\n)*:::[^\\n]*(\\n|$))+";
 const BM25_CAPABILITY_ERROR_CODES = new Set(["0A000", "42704", "42883", "55000"]);
 const log = logger("notebooks:search");
 

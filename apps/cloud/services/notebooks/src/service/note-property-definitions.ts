@@ -1,19 +1,13 @@
 import { sql } from "@k2b/cloud";
-import { authorizedId } from "@k2b/cloud/server";
-import {
-  applyTextChanges,
-  changeProperty,
-  noteBody,
-  PROPERTY_BLOCK_NAME,
-  readProperties,
-  writtenValue,
-} from "@k2b/editor/markdown/lib/property-block";
+import { authorizedId, type RequestActor } from "@k2b/cloud/server";
+import { applyTextChanges, noteBody, PROPERTY_BLOCK_NAME, readProperties, setProperty } from "@k2b/editor/markdown/lib/property-block";
 import { readValue, type ValueKind } from "@k2b/editor/values";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import type { NotebookActivityAction } from "../lib/activity-actions";
 import type { NoteEditOperation } from "../lib/note-edit";
 import {
+  findProperty,
   type NoteProperty,
   PROPERTY_LIMIT,
   PROPERTY_NAME_MAX,
@@ -26,6 +20,8 @@ import { propertyMessages } from "../lib/property-messages";
 import type { NotebookPermissions } from "../permissions";
 import { type NotebookActivityIdentity, record } from "./activity";
 import { notebookServiceMessages } from "./messages";
+import { reindexPropertyValues } from "./note-refs";
+import { resolvePeople } from "./property-people";
 import { invalidated, workspaceTransaction } from "./workspace-events";
 
 // ==========================
@@ -145,13 +141,18 @@ const insert = async (
   return property;
 };
 
+/** Tags and links in a property count in the overview, the search and "Linked from". */
+const isReference = (kind: ValueKind) => kind === "tags" || kind === "link";
+
 /** Adds a property behind the others. Notes that still hold a value under its key show it again. */
 export const create = (params: Change & { name: string; kind: ValueKind }): Promise<Result<NoteProperty>> =>
   write({ ...params, action: "property.created" }, async (tx, notebookId, properties) => {
     const name = freeName(params.name, properties, params.locale);
     if (!name.ok) return name;
     if (properties.length >= PROPERTY_LIMIT) return fail(err.conflict(messages(params.locale).propertyLimit({ count: PROPERTY_LIMIT })));
-    return ok({ property: await insert(tx, notebookId, properties, { name: name.data, kind: params.kind }), changed: true });
+    const property = await insert(tx, notebookId, properties, { name: name.data, kind: params.kind });
+    if (isReference(property.kind)) await reindexPropertyValues({ notebookId, key: property.key }, tx);
+    return ok({ property, changed: true });
   });
 
 /** Gives a property another name or kind. Its key, and every value in a note, stays. */
@@ -170,6 +171,8 @@ export const change = (params: Change & { key: string; name?: string; kind?: Val
         UPDATE notebooks.note_properties SET name = ${property.name}, kind = ${property.kind}
         WHERE notebook_id = ${notebookId}::uuid AND key = ${property.key}
       `;
+    if (property.kind !== current.kind && (isReference(property.kind) || isReference(current.kind)))
+      await reindexPropertyValues({ notebookId, key: property.key }, tx);
     return ok({ property, changed });
   });
 
@@ -179,6 +182,7 @@ export const remove = (params: Change & { key: string }): Promise<Result<NotePro
     const property = properties.find(({ key }) => key === params.key);
     if (!property) return fail(err.notFound(messages(params.locale).propertyNotFound));
     await tx`DELETE FROM notebooks.note_properties WHERE notebook_id = ${notebookId}::uuid AND key = ${property.key}`;
+    if (isReference(property.kind)) await reindexPropertyValues({ notebookId, key: property.key }, tx);
     return ok({ property, changed: true });
   });
 
@@ -188,6 +192,9 @@ export const remove = (params: Change & { key: string }): Promise<Result<NotePro
  */
 export const resolveEdits = async (params: {
   notebookId: string;
+  noteId: string;
+  /** Who writes: a person in a property is looked up as this caller finds people elsewhere in Cloud. */
+  actor: RequestActor;
   operations: readonly NoteEditOperation[];
   locale?: string;
 }): Promise<Result<NoteEditOperation[]>> => {
@@ -201,11 +208,20 @@ export const resolveEdits = async (params: {
       resolved.push(operation);
       continue;
     }
-    const edit = propertyEdit(properties, operation, params.locale ?? "en");
+    const { kind, key } = findProperty(properties, operation.property) ?? {};
+    let value = operation.value;
+    if (kind === "person" && key && value !== null && String(value).trim()) {
+      const people = await resolvePeople(String(value), { actor: params.actor, noteId: params.noteId, key });
+      if ("missing" in people) return fail(err.badInput(t.propertyPersonNotFound({ account: people.missing })));
+      value = people.value;
+    }
+    const edit = propertyEdit(properties, { property: operation.property, value }, params.locale ?? "en");
     if ("refused" in edit)
       return edit.refused === "unknown"
         ? fail(err.notFound(t.propertyNotFound))
-        : fail(err.badInput(t.propertyValueInvalid({ name: edit.property.name, kind: kinds[edit.property.kind] })));
+        : edit.refused === "fact"
+          ? fail(err.badInput(t.propertyFillsItself({ name: edit.property.name })))
+          : fail(err.badInput(t.propertyValueInvalid({ name: edit.property.name, kind: kinds[edit.property.kind] })));
     resolved.push({ kind: "set-property", property: edit.property.key, value: edit.value });
   }
   return ok(resolved);
@@ -243,7 +259,7 @@ export const adopt = async (
     }
     // A value that belongs to no property keeps its own key, and never becomes the value of another one here.
     const taken = new Set([...target.map((other) => other.key), ...readProperties(text).map((other) => other.key)]);
-    text = applyTextChanges(text, changeProperty(text, adopted?.key ?? propertyKey(key, taken), writtenValue(value)));
+    text = applyTextChanges(text, setProperty(text, adopted?.key ?? propertyKey(key, taken), value));
   }
   for (const { key, name } of created) await record({ notebookId: to, actor, action: "property.created", metadata: { key, name } }, tx);
   if (created.length > 0) await invalidated({ notebookId: to, reason: "bulk", scopes: ["properties"] }, tx);

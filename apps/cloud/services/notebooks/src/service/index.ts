@@ -257,8 +257,8 @@ export const notebooksService = {
     adoptSnapshotAtHead: notes.adoptSnapshotAtHead,
     versions: {
       list: notes.listVersions,
-      getSnapshot: notes.getVersionSnapshot,
       getWithContent: notes.getVersionWithContent,
+      withoutPeople: notes.versionWithoutPeople,
       /** The newest version from before a time, with its text: what "changed since yesterday" compares against. */
       latestBefore: notes.getLatestVersionBefore,
       restore: notes.restoreFromSnapshot,

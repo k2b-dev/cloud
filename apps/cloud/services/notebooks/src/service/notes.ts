@@ -14,6 +14,7 @@ import {
   type TableFocusWitness,
 } from "@k2b/cloud/shared-text";
 import { moveTableFormulas } from "@k2b/editor/formula-references";
+import { withoutPeople } from "@k2b/editor/markdown/lib/property-block";
 import { type DateContext, dates, err, fail, fromBase64Strict, ok, type Result } from "@k2b/stdlib";
 import { ConflictError, RetentionGapError } from "@k2b/sync";
 import type { TransactionSQL } from "bun";
@@ -2179,20 +2180,6 @@ export const listVersions = async (params: {
 const VERSION_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Get a specific version's snapshot. Scoped by `noteId` so a versionId leaked
- * from another note can't be fetched through any caller-readable note.
- */
-export const getVersionSnapshot = async (params: { noteId: string; versionId: string }): Promise<Uint8Array | null> => {
-  if (!VERSION_ID_REGEX.test(params.versionId)) return null;
-  const [row] = await sql<{ yjs_snapshot: Buffer }[]>`
-    SELECT yjs_snapshot FROM notebooks.note_versions
-    WHERE id = ${params.versionId}::uuid AND note_id = ${params.noteId}::uuid
-  `;
-
-  return row ? new Uint8Array(row.yjs_snapshot) : null;
-};
-
-/**
  * Restore a note from a Yjs snapshot (base64).
  * Intended for restoring into a newly created empty note.
  */
@@ -2376,8 +2363,8 @@ export const restoreFromSnapshot = async (params: {
 };
 
 /**
- * Get a version's snapshot with content_md. Scoped by `noteId` (see
- * `getVersionSnapshot`).
+ * Get a version's snapshot with content_md. Scoped by `noteId` so a versionId leaked
+ * from another note can't be fetched through any caller-readable note.
  */
 export const getVersionWithContent = async (params: {
   noteId: string;
@@ -2430,6 +2417,20 @@ export const getLatestVersionBefore = async (params: {
     createdAt: row.created_at.toISOString(),
     contentMd: versionMarkdown({ contentMd: row.content_md, yjsSnapshot: new Uint8Array(row.yjs_snapshot ?? []) }),
   };
+};
+
+/**
+ * A version for a reader who may not see who stands in the properties (`mayNamePeople`): its text without them, and a
+ * shared text made from that one, because the saved one keeps every earlier value.
+ */
+export const versionWithoutPeople = <T extends { yjsSnapshot: Uint8Array; contentMd: string | null }>(version: T): T => {
+  const contentMd = withoutPeople(versionMarkdown(version));
+  const doc = createDocFromState(null, contentMd);
+  try {
+    return { ...version, contentMd, yjsSnapshot: Y.encodeStateAsUpdate(doc) };
+  } finally {
+    doc.destroy();
+  }
 };
 
 const restoreInPlaceLocked = async (params: {
@@ -2566,6 +2567,8 @@ export const restoreAsCopy = async (params: {
  */
 export const copyToNotebook = async (params: {
   noteId: string;
+  /** Whoever copies the note may see who stands in its properties (`mayNamePeople`); else the copy has nobody in them. */
+  namesPeople: boolean;
   targetNotebookId: string;
   targetParentId?: string | null;
   creatorId: string | null;
@@ -2592,6 +2595,7 @@ export const copyToNotebook = async (params: {
     });
     return { ok: false, error: "Failed to copy note content", status: 500 };
   }
+  if (contentMd !== null && !params.namesPeople) contentMd = withoutPeople(contentMd);
   const actor = params.actor ?? (creatorId ? { kind: "user" as const, id: creatorId } : { kind: "system" as const, id: null });
   // A note that is not created leaves no property behind in the other notebook.
   let refused: Extract<MutationResult<Note>, { ok: false }> | null = null;

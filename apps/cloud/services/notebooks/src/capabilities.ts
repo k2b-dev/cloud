@@ -15,8 +15,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { hasPermission, type PermissionLevel } from "@k2b/cloud/server";
 import { type AuditActor, audit, coreSettings, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
-import { noteTags as tagsOfNote } from "@k2b/editor/markdown/lib/note-tags";
-import { noteBody } from "@k2b/editor/markdown/lib/property-block";
+import { noteBody, readProperties, withoutPeople } from "@k2b/editor/markdown/lib/property-block";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import type { z } from "zod";
 import { annotationActions, annotationQueries } from "./annotation-capabilities";
@@ -65,13 +64,14 @@ import {
 import { notebookCapabilityMessages } from "./capability-messages";
 import { notebooksCapabilityPresentation } from "./capability-presentation";
 import { NoteComposeInputSchema } from "./commands";
+import { memberNames } from "./frontend/[id]/_components/head/note-head";
 import { noteSignClass } from "./lib/note-appearance";
 import { noteContentHash, summarizeNoteEditBlocks } from "./lib/note-edit";
-import { noteProperties } from "./lib/note-properties";
+import { allNoteTags, type NoteProperty, noteProperties, type PropertyPeople, propertyLinks } from "./lib/note-properties";
 import { noteReaderView } from "./note-reader-view";
 import { capabilityPermissions, type NotebookMinimum, type NotebookPermissions } from "./permissions";
 import { RECENT_NOTES_LIMIT, recentNotesView } from "./recent-notes-view";
-import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
+import { mayNamePeople, NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
 import * as activity from "./service/activity";
 import { notebookActivityRow } from "./service/activity-timeline";
 import { resolveNotebookApiKeyPermission } from "./service/api-key-permissions";
@@ -84,6 +84,7 @@ import * as notebookStore from "./service/notebooks";
 import type { Note, NotePlacement } from "./service/notes";
 import * as noteStore from "./service/notes";
 import * as pageTemplateStore from "./service/page-templates";
+import { accountsText, peopleOf } from "./service/property-people";
 import * as noteSearch from "./service/search";
 import * as noteTags from "./service/tags";
 
@@ -646,20 +647,47 @@ const runNoteTree = async (
   return ok(result(count));
 };
 
+/** What the people and the notes in the properties are called, for the preview of a note. */
+const namesIn = async (
+  content: string,
+  from: { note: Note; properties: NoteProperty[]; context: CapabilityExecutionContext },
+): Promise<[PropertyPeople, (member: string) => string | undefined]> => {
+  const { note, properties, context } = from;
+  const values = readProperties(content);
+  const linked = propertyLinks(values, properties);
+  const scope = scopedNotebookId(context, "read");
+  const [people, notes] = await Promise.all([
+    peopleOf(values, properties),
+    linked.length > 0 && scope.ok
+      ? noteLinks.listOutgoingLinks({
+          noteId: note.id,
+          shortIds: linked,
+          ...principalIds(context),
+          boundNotebookId: scope.data,
+          limit: linked.length,
+        })
+      : [],
+  ]);
+  return [people, memberNames({ people, outgoing: notes }, context.locale ?? "en")];
+};
+
 const runNoteRead = async (input: z.infer<typeof NoteReadInputSchema>, context: CapabilityExecutionContext) => {
   const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
   const resolved = await requireNoteByShortId(input.id, context);
   if (!resolved.ok) return resolved;
   const note = await noteStore.getCurrentWithContent({ id: resolved.data.note.id });
   if (!note) return capabilityNotFound(t.noteNotFound);
-  const content = note.contentMd ?? "";
+  const { notebook, permissions } = resolved.data;
+  const stored = note.contentMd ?? "";
+  const content = (await mayNamePeople({ notebookId: notebook.id, permissions })) ? stored : withoutPeople(stored);
   if (input.contentOffset > content.length) return fail(err.badInput(t.contentOffsetOutside));
   const end = Math.min(content.length, input.contentOffset + input.contentLimit);
   const blocks = summarizeNoteEditBlocks(content);
-  const tags = tagsOfNote(content);
   const locale = context.locale ?? "en";
-  const properties = await notePropertyDefinitions.listUnchecked(resolved.data.notebook.id);
-  const values = noteProperties(content, properties, locale);
+  const properties = await notePropertyDefinitions.listUnchecked(notebook.id);
+  const tags = allNoteTags(content, properties);
+  const [people, nameOf] = await namesIn(content, { note, properties, context });
+  const values = noteProperties(content, properties, locale, nameOf);
   const result = {
     data: {
       ...mapNote(note, resolved.data.notebook.shortId, await resolveParentShortId(note)),
@@ -688,7 +716,8 @@ const runNoteRead = async (input: z.infer<typeof NoteReadInputSchema>, context: 
       tagsTruncated: tags.length > 500,
       properties: properties.map(({ key, name, kind }) => {
         const shown = values.find((value) => value.key === key);
-        return { key, name, kind, value: shown?.value ?? null, fits: !shown?.unfit };
+        const value = shown && kind === "person" ? accountsText(String(shown.value), people) : shown?.value;
+        return { key, name, kind, value: value ?? null, fits: !shown?.unfit };
       }),
       blocks: blocks.slice(0, 500),
       blocksTruncated: blocks.length > 500,
@@ -1185,6 +1214,8 @@ const runNoteEdit = async (input: z.infer<typeof NoteEditInputSchema>, context: 
   if (!resolved.ok) return resolved;
   const operations = await notePropertyDefinitions.resolveEdits({
     notebookId: resolved.data.notebook.id,
+    noteId: resolved.data.note.id,
+    actor: context.actor,
     operations: input.operations,
     locale: context.locale,
   });

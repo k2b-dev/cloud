@@ -9,8 +9,9 @@
  */
 import { lazySync, sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
-import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
 import type { PumpConfig, Worker } from "@k2b/sync";
+import { allNoteTags } from "../lib/note-properties";
+import { referenceProperties } from "./property-references";
 import { reindexTags } from "./tags";
 
 const log = logger("notebooks:tag-index");
@@ -33,15 +34,16 @@ export const rebuildNoteTags = (noteId: string): Promise<boolean> =>
       SELECT notebook_id, content_md FROM notebooks.notes WHERE id = ${noteId}::uuid FOR UPDATE
     `;
     if (!note) return false;
+    const properties = await referenceProperties(note.notebook_id, note.content_md, tx);
     const stored = await tx<{ tag: string }[]>`SELECT tag FROM notebooks.note_tags WHERE note_id = ${noteId}::uuid`;
     if (
       sameTags(
         stored.map((row) => row.tag),
-        noteTags(note.content_md),
+        allNoteTags(note.content_md, properties),
       )
     )
       return false;
-    await reindexTags({ noteId, notebookId: note.notebook_id, contentMd: note.content_md }, tx);
+    await reindexTags({ noteId, notebookId: note.notebook_id, contentMd: note.content_md, properties }, tx);
     return true;
   });
 

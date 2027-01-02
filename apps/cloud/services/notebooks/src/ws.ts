@@ -20,7 +20,9 @@ import { isPermissionInvalidation, notebooksWorkspace, toPublicWorkspaceEvent } 
 import { notebooksYjs } from "./lib/yjs";
 import { sessionPermissions } from "./permissions";
 import { notebooksService } from "./service";
+import { mayNamePeople } from "./service/access";
 import { PRESENCE_HEARTBEAT_INTERVAL_MS } from "./service/presence";
+import { holdsPeople } from "./service/property-people";
 import { yjsSnapshotWorker } from "./service/yjs-snapshot-worker";
 import { createYjsAwarenessTopic, notebooksTextLog } from "./service/yjs-sync";
 import { type NotebooksWsMessages, notebooksWsMessages } from "./ws-messages";
@@ -261,10 +263,8 @@ const evaluateResolvedNoteAccess = async (
   deniedCode: NotebooksYjsErrorCode,
   messages: NotebooksWsMessages,
 ): Promise<AccessEvaluation> => {
-  const permission = await notebooksService.notebook.permission.get({
-    notebookId: note.notebookId,
-    permissions: sessionPermissions(user),
-  });
+  const permissions = sessionPermissions(user);
+  const permission = await notebooksService.notebook.permission.get({ notebookId: note.notebookId, permissions });
 
   if (permission === "none") {
     return {
@@ -284,6 +284,14 @@ const evaluateResolvedNoteAccess = async (
       noteId: publicDocId,
     };
   }
+
+  if (
+    mode === "read" &&
+    !canWrite &&
+    !(await mayNamePeople({ notebookId: note.notebookId, permissions })) &&
+    (await holdsPeople(note.notebookId))
+  )
+    return { ok: false, code: ERROR_CODE.accessDenied, message: messages.accessDenied, noteId: publicDocId };
 
   if (note.lockedAt && mode !== "presence") {
     return {

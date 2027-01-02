@@ -1,3 +1,4 @@
+import { withoutPeople } from "@k2b/editor/markdown/lib/property-block";
 import { z } from "zod";
 import type { Attachment, Note, Notebook, NoteComment } from "../service";
 
@@ -20,7 +21,8 @@ export const toPublicNotebook = (notebook: Notebook) => ({
   updatedAt: notebook.updatedAt,
 });
 
-export const toPublicNote = (note: Note, notebookId: string, parentId: string | null) => ({
+/** Without `namesPeople`, the text goes out without the people in its properties (`mayNamePeople`, service/access.ts). */
+export const toPublicNote = (note: Note, notebookId: string, parentId: string | null, namesPeople: boolean) => ({
   id: note.shortId,
   notebookId,
   parentId,
@@ -29,7 +31,7 @@ export const toPublicNote = (note: Note, notebookId: string, parentId: string | 
   hasChildren: note.hasChildren,
   historyIncomplete: note.historyIncomplete,
   yjsSnapshotAt: note.yjsSnapshotAt,
-  contentMd: note.contentMd,
+  contentMd: namesPeople || !note.contentMd ? note.contentMd : withoutPeople(note.contentMd),
   createdBy: note.createdBy,
   createdAt: note.createdAt,
   updatedAt: note.updatedAt,

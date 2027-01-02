@@ -1,6 +1,6 @@
 import { logger } from "@k2b/cloud/services";
 import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
-import { type PropertyValue, readProperties } from "@k2b/editor/markdown/lib/property-block";
+import { type PropertyValue, readProperties, withoutPeople } from "@k2b/editor/markdown/lib/property-block";
 import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
 import { drawnInEditor, partsOf } from "../lib/drawn-parts";
 import {
@@ -14,12 +14,13 @@ import {
   type OutlineItem,
   outlineSections,
 } from "../lib/note-insights";
-import type { NoteProperty } from "../lib/note-properties";
+import { type NoteProperty, type PropertyPeople, propertyLinks } from "../lib/note-properties";
 import type { Attachment } from "./attachments";
 import { notebooksService } from "./index";
 import type { Backlink } from "./links";
 import { listUnchecked } from "./note-property-definitions";
 import type { Note, NoteVersion } from "./notes";
+import { peopleOf } from "./property-people";
 
 const log = logger("notebooks:note-head");
 
@@ -69,6 +70,8 @@ export type NoteHeadData = {
   properties: NoteProperty[];
   /** The values of this note, by the keys of them; also such as no property of the notebook stands for any more. */
   propertyValues: PropertyValue[];
+  /** The people in them by their account, as they are called today; `null` for an account that no longer exists. */
+  people: PropertyPeople;
   words: number;
   /** How much room the text takes, in bytes. */
   textBytes: number;
@@ -79,7 +82,7 @@ export type NoteHeadData = {
   /** The first page of the readable notes that link here; `backlinksTotal` counts them all. */
   backlinks: Backlink[];
   backlinksTotal: number;
-  /** The notes the text names, by their short ids, also those the reader cannot open. */
+  /** The notes the text and the properties name, by their short ids, also those the reader cannot open. */
   linkedIds: string[];
   /** The readable ones of them. */
   outgoing: Backlink[];
@@ -98,6 +101,8 @@ export const loadNoteHead = async (params: {
   canWrite: boolean;
   userId: string;
   bypassAccess: boolean;
+  /** The reader may see who stands in the properties (`mayNamePeople`, service/access.ts). */
+  namesPeople: boolean;
   /** Book's page of the note: the places of its headings, by their source line, and what it drew. Else the editor draws it. */
   book?: { headings: readonly { id: string; line?: number }[]; parts: NoteParts };
 }): Promise<NoteHeadData> => {
@@ -109,8 +114,13 @@ export const loadNoteHead = async (params: {
     log.error("A part under the title failed", { requestId: params.requestId, part, error });
     return null;
   };
-  const { links: linkedIds, files: fileIds, tasks } = params.book?.parts ?? partsOf(drawnInEditor(note.contentMd));
-  const [files, backlinks, outgoing, noteAuthors, latest, versions, before, properties] = await Promise.all([
+  const { links, files: fileIds, tasks } = params.book?.parts ?? partsOf(drawnInEditor(note.contentMd));
+  const propertyValues = readProperties((params.namesPeople ? note.contentMd : withoutPeople(note.contentMd ?? "")) ?? "");
+  const definitions = listUnchecked(note.notebookId);
+  // Only a note with values waits for what they are; for every other one this runs beside the rest.
+  const named = propertyValues.length > 0 ? await definitions : [];
+  const linkedIds = [...new Set([...links, ...propertyLinks(propertyValues, named)])];
+  const [files, backlinks, outgoing, noteAuthors, latest, versions, before, properties, people] = await Promise.all([
     fileIds.length > 0 ? attachment.listByShortIds({ shortIds: fileIds, notebookId: note.notebookId }) : [],
     notes.backlinks.list({ noteId: note.id, ...reader, limit: NOTE_LINKS_PAGE }),
     notes.outgoingLinks.list({ noteId: note.id, shortIds: linkedIds.slice(0, LINKED_NOTES_MAX), ...reader, limit: LINKED_NOTES_MAX }),
@@ -130,7 +140,8 @@ export const loadNoteHead = async (params: {
         failed("yesterday")(error);
         return "failed" as const;
       }),
-    listUnchecked(note.notebookId),
+    definitions,
+    peopleOf(propertyValues, named),
   ]);
   const headings = extractHeadingLines(note.contentMd);
   const anchors = new Map(params.book?.headings.map(({ id, line }) => [line, id]));
@@ -162,7 +173,8 @@ export const loadNoteHead = async (params: {
     tasks,
     tags: noteTags(note.contentMd),
     properties,
-    propertyValues: readProperties(note.contentMd ?? ""),
+    propertyValues,
+    people,
     words: countWords(note.contentMd),
     textBytes: Buffer.byteLength(note.contentMd ?? ""),
     fileIds,

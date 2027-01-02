@@ -48,6 +48,7 @@ import {
 } from "@k2b/cloud/services/pdf";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { toBase64 } from "@k2b/cloud/shared-text";
+import { withoutPeople } from "@k2b/editor/markdown/lib/property-block";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import { isIconName } from "@k2b/ui/icon-names";
 import { type Context, Hono } from "hono";
@@ -78,7 +79,7 @@ import { readAdminActivity } from "../admin-activity";
 import { editorText } from "../frontend/[id]/_components/editor/note-preview";
 import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
 import { notebooksService, reindexRuntime } from "../service";
-import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID } from "../service/access";
+import { mayNamePeople, NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID } from "../service/access";
 import { InvalidActivityCursorError, NOTEBOOK_ACTIVITY_ACTIONS } from "../service/activity";
 import * as annotations from "../service/annotations";
 import { loadBookBlockPreview } from "../service/book";
@@ -87,6 +88,7 @@ import { readEarlyBlocks } from "../service/first-view";
 import { localizeNotebookSnapshotField, notebookServiceMessages } from "../service/messages";
 import type { NotePathCandidate, NotePathProblem } from "../service/note-paths";
 import { notePdfPhaseMs, renderNotePdf } from "../service/note-pdf";
+import { pdfProperties } from "../service/note-pdf-properties";
 import type { Notebook } from "../service/notebooks";
 import type { Note, NotePlacement } from "../service/notes";
 import { loadEditableNoteRouteData } from "../service/route-state";
@@ -710,6 +712,9 @@ const NoteHeadSchema = z.object({
   propertyValues: z
     .array(z.object({ key: z.string(), value: z.union([z.string(), z.number(), z.boolean()]) }))
     .describe("The values of the note's properties as its text holds them"),
+  people: z
+    .record(z.uuid(), z.object({ id: z.uuid(), name: z.string(), account: z.string(), avatarHash: z.string().nullable() }).nullable())
+    .describe("The people in these values by their account, as they are called today; null for an account that no longer exists"),
   words: z.number().int().nonnegative(),
   textBytes: z.number().int().nonnegative().describe("The size of the text in bytes"),
   fileIds: z.array(ResourceShortIdSchema).describe("The files the text names, also those that do not exist in this notebook"),
@@ -717,7 +722,7 @@ const NoteHeadSchema = z.object({
   backlinks: z.array(BacklinkSchema),
   /** All readable backlinks; `backlinks` holds the first page of them. */
   backlinksTotal: z.number().int().nonnegative(),
-  linkedIds: z.array(ResourceShortIdSchema).describe("The notes the text names, also those the reader cannot open"),
+  linkedIds: z.array(ResourceShortIdSchema).describe("The notes the text and the properties name, also those the reader cannot open"),
   outgoing: z.array(BacklinkSchema),
   versions: z
     .object({
@@ -1067,7 +1072,8 @@ const checkNotebookAccess = async (c: Context<AuthContext>, shortId: string, req
     };
   }
 
-  return { notebook, permission, user: subject.user };
+  const namesPeople = await mayNamePeople({ notebookId: notebook.id, permissions: c.get("notebookPermissions") });
+  return { notebook, permission, user: subject.user, namesPeople };
 };
 
 /**
@@ -1137,9 +1143,12 @@ const notePathProblemResult = (
 const resolveParentShortIds = async (notes: Array<{ parentId: string | null }>) =>
   notebooksService.note.resolveIdsToShortIds({ ids: notes.flatMap((note) => (note.parentId ? [note.parentId] : [])) });
 
-const toPublicNotes = async (notes: Parameters<typeof toPublicNote>[0][], notebookShortId: string) => {
+/** `namesPeople` comes with the right to read (`checkNotebookAccess`): without it, the text goes out without its people. */
+const toPublicNotes = async (notes: Parameters<typeof toPublicNote>[0][], notebookShortId: string, namesPeople: boolean) => {
   const parentShortIds = await resolveParentShortIds(notes);
-  return notes.map((note) => toPublicNote(note, notebookShortId, note.parentId ? (parentShortIds.get(note.parentId) ?? null) : null));
+  return notes.map((note) =>
+    toPublicNote(note, notebookShortId, note.parentId ? (parentShortIds.get(note.parentId) ?? null) : null, namesPeople),
+  );
 };
 
 const toPublicNoteResult = async (
@@ -1149,7 +1158,8 @@ const toPublicNoteResult = async (
 ) => {
   const result = localizeMutationResult(await resultPromise, locale ?? "en");
   if (!result.ok) return result;
-  const [note] = await toPublicNotes([result.data], notebookShortId);
+  // Whoever changed the note may write in it, and so reads its whole text.
+  const [note] = await toPublicNotes([result.data], notebookShortId, true);
   return { ...result, data: note! };
 };
 
@@ -1164,10 +1174,10 @@ type PublicNoteTreeNode = ReturnType<typeof toPublicNote> & { children: PublicNo
 const flattenNoteTree = (nodes: InternalNoteTreeNode[]): InternalNoteTreeNode[] =>
   nodes.flatMap((node) => [node, ...flattenNoteTree(node.children)]);
 
-const toPublicNoteTree = async (nodes: InternalNoteTreeNode[], notebookShortId: string) => {
+const toPublicNoteTree = async (nodes: InternalNoteTreeNode[], notebookShortId: string, namesPeople: boolean) => {
   const parentShortIds = await resolveParentShortIds(flattenNoteTree(nodes));
   const project = (node: InternalNoteTreeNode): PublicNoteTreeNode => ({
-    ...toPublicNote(node, notebookShortId, node.parentId ? (parentShortIds.get(node.parentId) ?? null) : null),
+    ...toPublicNote(node, notebookShortId, node.parentId ? (parentShortIds.get(node.parentId) ?? null) : null, namesPeople),
     children: node.children.map(project),
   });
   return nodes.map(project);
@@ -1277,10 +1287,28 @@ const renderNotePdfResponse = async (c: Context<AuthContext>, input: z.infer<typ
       locale: getLocale(c),
     });
     if (!properties.ok) return respond(c, properties);
+    const { user, serviceAccount } = subject;
+    const reader = {
+      userId: subject.userId,
+      serviceAccountId: subject.serviceAccountId,
+      // checkNotebookAccess admitted a resource-bound account only for this notebook.
+      boundNotebookId: serviceAccount?.kind === "resource_bound" ? notebookId : null,
+      bypassAccess: user ? hasRole(user, "admin") : false,
+    };
+    const printed = await pdfProperties({
+      note,
+      markdown: input.markdown,
+      properties: properties.data,
+      namesPeople: await mayNamePeople({ notebookId, permissions: c.get("notebookPermissions") }),
+      actor: c.get("actor"),
+      reader,
+      locale: getLocale(c),
+      timeZone: getDateConfig(c).timeZone ?? "UTC",
+    });
     const rendered = await renderNotePdf(
       {
         properties: properties.data,
-        markdown: input.markdown,
+        ...printed,
         publicOrigin: publicCloudOrigin(await settings.get<string>("app.url")),
         title: note.title.trim() || filename.slice(0, -".pdf".length),
         templateId: input.templateId,
@@ -1289,11 +1317,7 @@ const renderNotePdfResponse = async (c: Context<AuthContext>, input: z.infer<typ
         notebookShortId: notebook.shortId,
         noteId: note.id,
         noteShortId: note.shortId,
-        userId: subject.userId,
-        serviceAccountId: subject.serviceAccountId,
-        // checkNotebookAccess admitted a resource-bound account only for this notebook.
-        boundNotebookId: subject.serviceAccount?.kind === "resource_bound" ? notebookId : null,
-        bypassAccess: subject.user ? hasRole(subject.user, "admin") : false,
+        ...reader,
         locale: getLocale(c),
       },
       { config, maxAttachmentBytes, signal: raw.signal, mapSnapshots },
@@ -1451,7 +1475,9 @@ const app = new Hono<AuthContext>()
         c,
         ok({
           data: result.hits.map(({ note, ...hit }) => {
-            const projected = toPublicNote(note, hit.notebook.shortId, note.parentId ? (parentShortIds.get(note.parentId) ?? null) : null);
+            const parentId = note.parentId ? (parentShortIds.get(note.parentId) ?? null) : null;
+            // The text is left out below.
+            const projected = toPublicNote(note, hit.notebook.shortId, parentId, false);
             const { contentMd: _contentMd, ...summary } = projected;
             return {
               ...hit,
@@ -1484,9 +1510,9 @@ const app = new Hono<AuthContext>()
       const found = await notebooksService.note.getByShortId({ shortId: c.req.param("noteId")! });
       const notebook = found ? await notebooksService.notebook.get({ id: found.notebookId }) : null;
       if (!found || !notebook) return respond(c, fail(notFoundMessage(messages(c).noteNotFound)));
-      const { error } = await checkNotebookAccess(c, notebook.shortId);
+      const { namesPeople, error } = await checkNotebookAccess(c, notebook.shortId);
       if (error) return error;
-      const [data] = await toPublicNotes([found], notebook.shortId);
+      const [data] = await toPublicNotes([found], notebook.shortId, namesPeople);
       return respond(c, ok(data!));
     },
   )
@@ -1678,12 +1704,12 @@ const app = new Hono<AuthContext>()
     async (c) => {
       let notebookId = c.req.param("id")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, namesPeople, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
 
       const tree = await notebooksService.note.getTree({ notebookId, locale: getLocale(c) });
-      return respond(c, ok(await toPublicNoteTree(tree, notebook!.shortId)));
+      return respond(c, ok(await toPublicNoteTree(tree, notebook!.shortId, namesPeople)));
     },
   )
 
@@ -1986,7 +2012,7 @@ const app = new Hono<AuthContext>()
       const userResult = requireUserBackedActor(c);
       if (!userResult.ok) return respond(c, userResult);
       const user = userResult.data;
-      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, permission, namesPeople, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
 
       const requestId = c.req.header("x-request-id")?.slice(0, 200) ?? crypto.randomUUID();
@@ -2002,6 +2028,7 @@ const app = new Hono<AuthContext>()
         href,
         origin: new URL(c.req.url).origin,
         canWrite: permission === "write" || permission === "admin",
+        namesPeople,
         defaultPresentationMode: notebook!.defaultPresentationMode,
         userId: user.id,
         bypassAccess,
@@ -2099,7 +2126,7 @@ const app = new Hono<AuthContext>()
       const query = c.req.valid("query");
       const pagination = parsePagination(query);
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, namesPeople, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
 
@@ -2121,7 +2148,7 @@ const app = new Hono<AuthContext>()
       return respond(
         c,
         ok({
-          data: await toPublicNotes(result.items, notebook!.shortId),
+          data: await toPublicNotes(result.items, notebook!.shortId, namesPeople),
           pagination: createPagination(pagination, result.total),
         }),
       );
@@ -2223,11 +2250,11 @@ const app = new Hono<AuthContext>()
     }),
     v("query", ResolveNotePathQuerySchema),
     async (c) => {
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, namesPeople, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
       const result = await notebooksService.note.paths.resolve({ notebookId: notebook!.id, path: c.req.valid("query").path });
       if (!result.ok) return respond(c, notePathProblemResult(c, result.problem));
-      const [data] = await toPublicNotes([result.note], notebook!.shortId);
+      const [data] = await toPublicNotes([result.note], notebook!.shortId, namesPeople);
       return respond(c, ok({ ...data!, path: result.path }));
     },
   )
@@ -2450,7 +2477,7 @@ const app = new Hono<AuthContext>()
           dateConfig: getDateConfig(c),
         });
         if (!created.ok) return respond(c, notePathProblemResult(c, created.problem));
-        const [note] = await toPublicNotes([created.note], notebook!.shortId);
+        const [note] = await toPublicNotes([created.note], notebook!.shortId, true);
         return respond(c, ok(note!));
       }
       return respond(
@@ -2529,13 +2556,13 @@ const app = new Hono<AuthContext>()
       let notebookId = c.req.param("id")!;
       let noteId = c.req.param("noteId")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, namesPeople, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
 
       const note = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
       if (!note.ok) return respond(c, note);
-      const [data] = await toPublicNotes([note.data], notebook!.shortId);
+      const [data] = await toPublicNotes([note.data], notebook!.shortId, namesPeople);
       return respond(c, ok(data!));
     },
   )
@@ -2751,11 +2778,15 @@ const app = new Hono<AuthContext>()
     }),
     v("query", z.object({ anchor: z.string().optional() })),
     async (c) => {
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, namesPeople, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
       const note = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
       if (!note.ok) return respond(c, note);
-      const excerpt = linkExcerpt(note.data.title, note.data.contentMd, c.req.valid("query").anchor);
+      const excerpt = linkExcerpt(
+        note.data.title,
+        namesPeople || !note.data.contentMd ? note.data.contentMd : withoutPeople(note.data.contentMd),
+        c.req.valid("query").anchor,
+      );
       if (!excerpt) return respond(c, fail(notFoundMessage(messages(c).noteNotFound)));
       c.header("Cache-Control", "private, no-store");
       return respond(c, ok(excerpt));
@@ -2779,7 +2810,7 @@ const app = new Hono<AuthContext>()
       let notebookId = c.req.param("id")!;
       let noteId = c.req.param("noteId")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, namesPeople, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
 
@@ -2789,8 +2820,9 @@ const app = new Hono<AuthContext>()
       // their preconditions apply to this content, not to the stored snapshot.
       const note = await notebooksService.note.getCurrentWithContent({ id: noteCheck.data.id });
       if (!note) return respond(c, fail(notFoundMessage(messages(c).noteNotFound)));
-      const [data] = await toPublicNotes([note], notebook!.shortId);
-      return respond(c, ok({ ...data!, yjsSnapshot: note.yjsSnapshot, yjsRestoreRevision: note.yjsRestoreRevision }));
+      const [data] = await toPublicNotes([note], notebook!.shortId, namesPeople);
+      // The shared text holds everything that was ever written in the note's properties.
+      return respond(c, ok({ ...data!, yjsSnapshot: namesPeople ? note.yjsSnapshot : null, yjsRestoreRevision: note.yjsRestoreRevision }));
     },
   )
 
@@ -2967,7 +2999,13 @@ const app = new Hono<AuthContext>()
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
 
-      const operations = await notebooksService.property.resolveEdits({ notebookId, operations: data.operations, locale: getLocale(c) });
+      const operations = await notebooksService.property.resolveEdits({
+        notebookId,
+        noteId,
+        actor: c.get("actor"),
+        operations: data.operations,
+        locale: getLocale(c),
+      });
       if (!operations.ok) return respond(c, operations);
       const result = await notebooksService.note.editContent({
         noteId,
@@ -2976,7 +3014,7 @@ const app = new Hono<AuthContext>()
         actor: getNotebookActivityActor(c),
       });
       if (!result.ok) return respond(c, localizeMutationResult(result, getLocale(c)));
-      const [note] = await toPublicNotes([result.data.note], notebook!.shortId);
+      const [note] = await toPublicNotes([result.data.note], notebook!.shortId, true);
       return respond(c, ok({ ...result.data, note: note! }));
     },
   )
@@ -3298,7 +3336,7 @@ const app = new Hono<AuthContext>()
       const { targetNotebookId, targetParentId } = c.req.valid("json");
 
       // Check source notebook access (read)
-      const { notebook: sourceNotebook, user, error: sourceError } = await checkNotebookAccess(c, notebookId);
+      const { notebook: sourceNotebook, user, namesPeople, error: sourceError } = await checkNotebookAccess(c, notebookId);
       if (sourceError) return sourceError;
       notebookId = sourceNotebook!.id;
 
@@ -3321,6 +3359,7 @@ const app = new Hono<AuthContext>()
         toPublicNoteResult(
           notebooksService.note.copyToNotebook({
             noteId,
+            namesPeople,
             targetNotebookId: targetNotebook!.id,
             targetParentId: resolvedTargetParentId,
             creatorId: user?.id ?? null,
@@ -3403,22 +3442,23 @@ const app = new Hono<AuthContext>()
       let noteId = c.req.param("noteId")!;
       const versionId = c.req.param("versionId")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, namesPeople, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
       const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
 
-      const snapshot = await notebooksService.note.versions.getSnapshot({
+      const version = await notebooksService.note.versions.getWithContent({
         noteId,
         versionId,
       });
-      if (!snapshot) {
+      if (!version) {
         return respond(c, fail(notFoundMessage(messages(c).versionNotFound)));
       }
 
-      return respond(c, ok({ yjsSnapshot: Buffer.from(snapshot).toString("base64") }));
+      const { yjsSnapshot } = namesPeople ? version : notebooksService.note.versions.withoutPeople(version);
+      return respond(c, ok({ yjsSnapshot: Buffer.from(yjsSnapshot).toString("base64") }));
     },
   )
 
@@ -3498,7 +3538,7 @@ const app = new Hono<AuthContext>()
         if (result.error === "Version not found") return respond(c, fail(notFoundMessage(messages(c).versionNotFound)));
         return respond(c, localizeMutationResult(result, getLocale(c)));
       }
-      const [note] = await toPublicNotes([result.data.note], notebook!.shortId);
+      const [note] = await toPublicNotes([result.data.note], notebook!.shortId, true);
       return respond(c, ok({ ...result.data, note: note! }));
     },
   )
@@ -3559,7 +3599,7 @@ const app = new Hono<AuthContext>()
       const query = c.req.valid("query");
       const pagination = parsePagination(query);
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, namesPeople, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
 
@@ -3574,7 +3614,7 @@ const app = new Hono<AuthContext>()
         ok({
           // Keep the long-standing scoped response compatible. Consumers that
           // need snippets and notebook identity use the global `/search` route.
-          data: await toPublicNotes(notes, notebook!.shortId),
+          data: await toPublicNotes(notes, notebook!.shortId, namesPeople),
           pagination: createPagination(pagination, result.total),
         }),
       );
@@ -3607,20 +3647,21 @@ const app = new Hono<AuthContext>()
       let noteId = c.req.param("noteId")!;
       const versionId = c.req.param("versionId")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, namesPeople, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
       const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
 
-      const version = await notebooksService.note.versions.getWithContent({
+      const saved = await notebooksService.note.versions.getWithContent({
         noteId,
         versionId,
       });
-      if (!version) {
+      if (!saved) {
         return respond(c, fail(notFoundMessage(messages(c).versionNotFound)));
       }
+      const version = namesPeople ? saved : notebooksService.note.versions.withoutPeople(saved);
 
       return respond(
         c,
@@ -3744,7 +3785,7 @@ const app = new Hono<AuthContext>()
     v("query", VersionBeforeQuerySchema),
     async (c) => {
       let notebookId = c.req.param("id")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, namesPeople, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
       const noteCheck = await requireNoteInNotebook(notebookId, c.req.param("noteId")!, getLocale(c));
@@ -3754,7 +3795,7 @@ const app = new Hono<AuthContext>()
         noteId: noteCheck.data.id,
         before: new Date(c.req.valid("query").before),
       });
-      return respond(c, ok({ version }));
+      return respond(c, ok({ version: version && !namesPeople ? { ...version, contentMd: withoutPeople(version.contentMd) } : version }));
     },
   )
 

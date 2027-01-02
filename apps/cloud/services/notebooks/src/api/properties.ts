@@ -11,7 +11,11 @@ import type { NotebookActivityIdentity } from "../service/activity";
 import { notebookApiMessages } from "./messages";
 import { notebookV as v } from "./validator";
 
-const KindSchema = z.enum(PROPERTY_KINDS).describe("Kind of its values. `percent` stores 12 for 12 %, `date` a day such as 2027-01-15");
+const KindSchema = z
+  .enum(PROPERTY_KINDS)
+  .describe(
+    "Kind of its values. `percent` stores 12 for 12 %, `date` a day such as 2027-01-15, `person` an account as user:<id>, `tags` a tag as #garden, `link` a note as note://<id> or a web address. `created`, `updated`, `backlinks`, `links`, `files` and `tasks` fill themselves and have no stored value",
+  );
 
 export const NotePropertySchema = z.object({
   key: z.string().describe("Fixed key, made from the first name. The notes store their values under it"),

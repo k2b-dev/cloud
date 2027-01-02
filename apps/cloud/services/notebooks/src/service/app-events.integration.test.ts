@@ -383,7 +383,12 @@ suite("Notebooks declared resource event producers", () => {
     expect(JSON.stringify(events)).not.toContain(target.shortId);
     const reader = notebooksCapabilities.queries["note.read"];
     expect((await reader.run(reader.input.parse({ id: entry.shortId }), other)).ok).toBe(true);
-    const copy = await notes.copyToNotebook({ noteId: entry.id, targetNotebookId: target.id, creatorId: userIds[0]! });
+    const copy = await notes.copyToNotebook({
+      noteId: entry.id,
+      targetNotebookId: target.id,
+      creatorId: userIds[0]!,
+      namesPeople: true,
+    });
     if (!copy.ok) throw new Error(copy.error);
     expect(await pending(book.shortId)).toEqual(events);
     const copied = (await pending(target.shortId)).find((e) => e.subject.id === copy.data.shortId)!;

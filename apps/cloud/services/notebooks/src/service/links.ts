@@ -1,8 +1,12 @@
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern, logger, toPgTextArray } from "@k2b/cloud/services";
+import { readProperties } from "@k2b/editor/markdown/lib/property-block";
 import { drawnInEditor } from "../lib/drawn-parts";
 import { linkSentence, linkSentenceOf, SENTENCE_REACH } from "../lib/link-sentence";
+import { propertyLinks } from "../lib/note-properties";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
+import type { ReferenceProperty } from "./property-references";
+import { PROPERTY_BLOCK_SQL } from "./search";
 
 const log = logger("notebooks:links");
 
@@ -92,8 +96,16 @@ export const GRAPH_AROUND_NOTES = 400;
  * The links are those the text draws: one in code or in a comment is an example, and leads nowhere.
  * Self-links are filtered both in JS and in the SQL `<>` guard.
  */
-export const reindexLinks = async (sourceNoteId: string, contentMd: string | null, db: typeof sql = sql): Promise<void> => {
-  const targetShortIds = [...drawnInEditor(contentMd).links.keys()];
+export const reindexLinks = async (
+  sourceNoteId: string,
+  contentMd: string | null,
+  db: typeof sql = sql,
+  /** The notebook's properties of the kind link: a note in one of them is linked once, also when the text links it too. */
+  properties: readonly ReferenceProperty[] = [],
+): Promise<void> => {
+  const targetShortIds = [
+    ...new Set([...drawnInEditor(contentMd).links.keys(), ...propertyLinks(readProperties(contentMd ?? ""), properties)]),
+  ];
 
   await db`
     DELETE FROM notebooks.note_links
@@ -217,13 +229,13 @@ export const listBacklinks = async (params: {
       linked.notebook_total,
       linked.target_short_id,
       substring(
-        source.content_md
-        FROM GREATEST(1, strpos(source.content_md, 'note://' || linked.target_short_id) - ${SENTENCE_REACH}::int)
+        body.text
+        FROM GREATEST(1, strpos(body.text, 'note://' || linked.target_short_id) - ${SENTENCE_REACH}::int)
         FOR ${2 * SENTENCE_REACH}::int
       ) AS excerpt,
       -- a source that names the note more than once may do so in code first
-      CASE WHEN length(source.content_md) - length(replace(source.content_md, 'note://' || linked.target_short_id, ''))
-        > length('note://' || linked.target_short_id) THEN source.content_md END AS repeated
+      CASE WHEN length(body.text) - length(replace(body.text, 'note://' || linked.target_short_id, ''))
+        > length('note://' || linked.target_short_id) THEN body.text END AS repeated
     FROM (
       SELECT
         sources.*,
@@ -240,6 +252,11 @@ export const listBacklinks = async (params: {
       LIMIT ${params.limit} OFFSET ${offset}
     ) linked
     JOIN notebooks.notes source ON source.id = linked.id
+    -- a link in a property has no words around it
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN starts_with(source.content_md, '@_properties') THEN regexp_replace(source.content_md, ${PROPERTY_BLOCK_SQL}, '')
+        ELSE source.content_md END AS text
+    ) body
     ORDER BY linked.own DESC, linked.notebook_name, linked.notebook_id, linked.updated_at DESC, linked.id
   `;
   const total =

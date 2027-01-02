@@ -11,9 +11,10 @@
  */
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern } from "@k2b/cloud/services";
-import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
 import { noteBody } from "@k2b/editor/markdown/lib/property-block";
 import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
+import { allNoteTags } from "../lib/note-properties";
+import type { ReferenceProperty } from "./property-references";
 
 /**
  * Replace the index rows for one note. Single transaction — a partial
@@ -21,10 +22,16 @@ import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
  * leaving the previous (slightly stale) state intact.
  */
 export const reindexTags = async (
-  params: { noteId: string; notebookId: string; contentMd: string | null },
+  params: {
+    noteId: string;
+    notebookId: string;
+    contentMd: string | null;
+    /** The notebook's properties of the kind tags: what stands in them counts like a tag in the text. */
+    properties?: readonly ReferenceProperty[];
+  },
   transaction?: typeof sql,
 ): Promise<void> => {
-  const tags = noteTags(params.contentMd);
+  const tags = allNoteTags(params.contentMd, params.properties ?? []);
   const persist = async (tx: typeof sql) => {
     await tx`DELETE FROM notebooks.note_tags WHERE note_id = ${params.noteId}`;
     if (tags.length === 0) return;

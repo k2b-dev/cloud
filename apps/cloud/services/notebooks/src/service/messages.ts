@@ -36,6 +36,10 @@ export const notebookServiceMessages = i18n.define({
       propertyLimit: ({ count }: { count: number }) => `A notebook can have at most ${count} properties. Delete one first.`,
       propertyValueInvalid: ({ name, kind }: { name: string; kind: string }) =>
         `The value does not fit the property “${name}”, which is of the kind “${kind}”.`,
+      propertyFillsItself: ({ name }: { name: string }) =>
+        `The property “${name}” cannot be set, because Cloud fills it in. Change the note itself, and its value follows.`,
+      propertyPersonNotFound: ({ account }: { account: string }) =>
+        `The person was not entered, because you cannot find the account “${account}” in Cloud. Use the account name or the mail address of a person you can find.`,
       noteNotFound: ({ id }: { id: string }) => `Note ${id} not found`,
       noteNotFoundPlain: "Note not found",
       notebookNotFound: "Notebook not found",
@@ -123,6 +127,10 @@ export const notebookServiceMessages = i18n.define({
         `In diesem Notizbuch gibt es schon eine Eigenschaft „${name}“. Nimm sie, oder wähle einen anderen Namen.`,
       propertyLimit: ({ count }) => `Ein Notizbuch kann höchstens ${count} Eigenschaften haben. Lösche zuerst eine.`,
       propertyValueInvalid: ({ name, kind }) => `Der Wert passt nicht zur Eigenschaft „${name}“. Sie hat die Art „${kind}“.`,
+      propertyFillsItself: ({ name }) =>
+        `Die Eigenschaft „${name}“ lässt sich nicht setzen, weil Cloud sie ausfüllt. Ändere die Notiz selbst, dann folgt der Wert.`,
+      propertyPersonNotFound: ({ account }) =>
+        `Die Person wurde nicht eingetragen, weil du das Konto „${account}“ in Cloud nicht finden kannst. Verwende den Kontonamen oder die E-Mail-Adresse einer Person, die du finden kannst.`,
       noteNotFound: ({ id }) => `Notiz ${id} nicht gefunden`,
       noteNotFoundPlain: "Notiz nicht gefunden",
       notebookNotFound: "Notizbuch nicht gefunden",

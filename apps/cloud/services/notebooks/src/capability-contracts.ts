@@ -157,7 +157,12 @@ export const NoteDetailDataSchema = NoteSummaryDataSchema.extend({
         key: z.string().describe("Key of the property in the note's text"),
         name: z.string().describe("Name as people see it"),
         kind: z.enum(PROPERTY_KINDS),
-        value: z.union([z.string(), z.number(), z.boolean()]).nullable().describe("Value in this note, or null without one"),
+        value: z
+          .union([z.string(), z.number(), z.boolean()])
+          .nullable()
+          .describe(
+            "Value in this note, or null without one. People stand by account, tags as #tag, links as note://id or a web address; several are separated by commas. Kinds that fill themselves (created, updated, backlinks, links, files, tasks) have no value here",
+          ),
         fits: z.boolean().describe("False when the value does not fit the kind"),
       }),
     )
@@ -393,7 +398,9 @@ const StructuralNoteEditOperationSchema = z.discriminatedUnion("kind", [
       value: z
         .union([z.string().max(10_000), z.number(), z.boolean()])
         .nullable()
-        .describe("Value that fits the kind of the property: text, a number, a day such as 2027-01-15, or true/false. Null removes it."),
+        .describe(
+          "Value that fits the kind of the property: text, a number, a day such as 2027-01-15, true/false, people by account or email address, tags as #garden, or links as note://id or a web address. Separate several with commas; they replace the ones before. Null removes it. A kind that fills itself cannot be set.",
+        ),
     })
     .strict(),
 ]);
