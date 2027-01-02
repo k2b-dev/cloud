@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { captureTableAction, SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
 import type { Result } from "@k2b/stdlib";
+import { findTables, gridLine } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { asAnotherRequest } from "../../../../../../scripts/fixtures/transaction-pool-guard";
@@ -13,6 +15,7 @@ import { DRAFT_REVISION_HISTORY_BYTES, DRAFT_REVISION_OPERATION_ORIGIN } from ".
 import { flushDraftDocumentSnapshot } from "./draft-document-snapshots";
 import { acceptDraftDocumentUpdate, lockDraftDocumentInTransaction, mailDraftDocumentLog, readDraftDocument } from "./draft-documents";
 import { draftProviderContentSchema } from "./draft-provider-mime";
+import { applyDraftTableAction } from "./draft-table-actions";
 import { appendDraftAttachmentUpload, createDraftAttachmentUpload, finalizeDraftAttachmentUpload } from "./draft-uploads";
 import { getDraft, removeDraftAttachment } from "./drafts";
 import { createMailbox } from "./mailboxes";
@@ -769,6 +772,44 @@ suite("Mail shared draft transaction store", () => {
       tenantHead.mockRestore();
     }
     expect((await initial(created.id)).durable.content).toEqual(content);
+  });
+
+  test("a word that was on its way while somebody moved its row stands in that row once, and nothing of the old one comes back", async () => {
+    const created = await draft({ body: "Hello\n\n| Item | Count |\n| --- | --- |\n| Tea | 2 |\n| Milk | 1 |\n\nThanks" });
+    const base = await initial(created.id);
+    const editor = new Y.Doc();
+    try {
+      Y.applyUpdate(editor, base.fresh.state);
+      const text = editor.getText(SHARED_TEXT_NAME);
+      const table = findTables(text.toString())[0]!;
+      const target = {
+        tableFrom: table.from,
+        rowFrom: gridLine(table, 1)!.from,
+        columnFrom: table.lines[0]!.cells[0]!.from,
+        row: 1,
+        column: 0,
+      };
+      const intent = captureTableAction(text, "moveRowDown", target);
+      const late: Uint8Array[] = [];
+      editor.on("update", (update: Uint8Array) => late.push(update));
+      const at = text.toString().indexOf("Tea");
+      text.delete(at, 3);
+      for (const [index, letter] of [..."Cocoa"].entries()) text.insert(at + index, letter);
+      const { generation } = base;
+      value(
+        await applyDraftTableAction({ context: owner, mailboxId, draftId: created.id, generation, actionId: crypto.randomUUID(), intent }),
+      );
+      const baseCursor = base.fresh.cursor;
+      for (const update of late)
+        expect(
+          value(await acceptDraftDocumentUpdate({ context: owner, mailboxId, draftId: created.id, generation, baseCursor, update })).status,
+        ).toBe("accepted");
+    } finally {
+      editor.destroy();
+    }
+    expect((await initial(created.id)).durable.content.body).toBe(
+      "Hello\n\n| Item | Count |\n| --- | --- |\n| Milk | 1 |\n| Cocoa | 2 |\n\nThanks",
+    );
   });
 
   test("historical bases have a byte budget; retained stale bases merge and evicted bases require recovery", async () => {
