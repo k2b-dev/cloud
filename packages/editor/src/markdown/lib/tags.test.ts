@@ -24,6 +24,8 @@ describe("the tags of a note", () => {
   test("blocks that draw their own view have none", () => {
     expect(noteTags(":::query\nsource: notes\ntag: #garden\n:::\n\n#kept")).toEqual(["kept"]);
     expect(noteTags("@facts\n:::data\nowner: #garden\n:::\n\n#kept")).toEqual(["kept"]);
+    // The kind of a property says whether its values are tags, not the text.
+    expect(noteTags("@_properties\n:::data\ntopics: #garden\n:::\n\n#kept")).toEqual(["kept"]);
   });
 });
 

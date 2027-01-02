@@ -3,6 +3,7 @@ import type { Tree } from "@lezer/common";
 import { sizedImageSyntax } from "../image-syntax";
 import { bracketLinkSyntax, scriptLinkSyntax } from "../link-syntax";
 import { extractDataBlocks } from "./named-blocks";
+import { propertyBlockEnd } from "./property-block";
 import { extractNotebookDirectiveRanges } from "./query-blocks";
 import { findTags, hashWords, type Tag } from "./tags";
 
@@ -40,10 +41,14 @@ export const tagsHiddenAt = (slice: (from: number, to: number) => string, tree: 
   }
 };
 
-/** Blocks such as `:::query` and `:::data` draw their own view of their lines. A notice shows text, and its tags. */
+/**
+ * Blocks such as `:::query` and `:::data` draw their own view of their lines. A notice shows text, and its tags. What
+ * stands in the note's properties is no text either: whether a "#" is a tag there depends on the kind of the property.
+ */
 const drawnBlocks = (text: string): { from: number; to: number }[] =>
   text.includes(":::")
     ? [
+        { from: 0, to: propertyBlockEnd(text) },
         ...extractNotebookDirectiveRanges(text),
         ...extractDataBlocks(text).map(({ blockStart, blockEnd }) => ({ from: blockStart, to: blockEnd })),
       ]
