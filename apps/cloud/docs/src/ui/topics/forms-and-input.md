@@ -255,7 +255,7 @@ What people change while a save is running stays in the draft as a new change.
 
 **Counting.** The draft counts fields, not keystrokes. A field that is back at its stored value no longer counts.
 
-**Discarding and leaving.** On a page, Escape discards too, and asks first when there is more than one change. Leaving the page, reloading and closing the tab ask as well, so you need no `beforeunload` handler.
+**Discarding and leaving.** On a page, Escape discards too, and asks first when there is more than one change. A dialog or a menu that is open above the page closes first, and the changes stay. Leaving the page, reloading and closing the tab ask as well, so you need no `beforeunload` handler.
 
 **Other changes.** For something that is no form, such as a list of permissions, pass `changes` with `count`, `discard` and `save` instead of `draft` and `onSave`. A page that saves such changes by itself reports a failed save through `changes.failure`, not with a toast beside the bar: the bar shows the reason as it shows its own.
 
