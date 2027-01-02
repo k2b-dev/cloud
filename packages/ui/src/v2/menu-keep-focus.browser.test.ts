@@ -118,7 +118,11 @@ for (const phone of [false, true])
       const box = (await numbers.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(phone ? 390 : 1440);
-      // Escape goes back one step, the next one closes the menu
+      // the entry that opened it stays in reach and closes it again, as Escape does
+      await press("Liste", "menuitem");
+      await numbers.waitFor({ state: "hidden" });
+      await press("Liste", "menuitem");
+      await numbers.waitFor();
       await page.keyboard.press("Escape");
       await numbers.waitFor({ state: "hidden" });
       expect(await page.getByRole("menu").count()).toBe(1);

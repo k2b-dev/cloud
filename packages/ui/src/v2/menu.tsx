@@ -278,7 +278,7 @@ export type MenuProps = TriggerProps & {
    * entry takes no focus, so the caret stays in the text and a phone's keyboard stays open. It opens beside its
    * button also on the phone, never as a sheet, and a press beside it reaches what it hits. Only the pointer's way
    * holds the focus: keys open and walk it as any menu's, also after the pointer opened it. It holds entries, choices
-   * and submenus, which open by a press; a panel takes the focus.
+   * and submenus, which open by a press, on the phone under their entry; a panel takes the focus.
    */
   keepFocus?: boolean;
   /**
@@ -780,8 +780,10 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
       window.addEventListener("keydown", escape, true);
       onCleanup(() => window.removeEventListener("keydown", escape, true));
     });
-    // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
-    const side = () => (props.item.submenuBelow ? "bottom" : menu()?.dataset.side === "left" ? "left" : undefined);
+    // A submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came. A phone has
+    // no room beside a menu that is no sheet (keepFocus): there it opens under its entry, which closes it again.
+    const phone = usePhone();
+    const side = () => (props.item.submenuBelow || phone() ? "bottom" : menu()?.dataset.side === "left" ? "left" : undefined);
     return (
       <>
         <sub.Trigger

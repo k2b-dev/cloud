@@ -190,6 +190,10 @@ test("a language chosen from the plus leaves the caret in the note and a phone's
       const box = (await python.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+      // The entry stays in reach and leads back.
+      await press(page.getByRole("menuitem", { name: /^Code block/ }));
+      await python.waitFor({ state: "hidden" });
+      await press(page.getByRole("menuitem", { name: /^Code block/ }));
       await press(python);
       await python.waitFor({ state: "hidden" });
       await page.keyboard.type("print(1)");
