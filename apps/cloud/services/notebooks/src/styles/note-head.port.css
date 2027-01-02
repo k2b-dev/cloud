@@ -163,7 +163,7 @@
   overflow-wrap: anywhere;
   padding: 0 6px;
   border-radius: 5px;
-  background: color-mix(in srgb, currentColor 9%, var(--k2-surface));
+  background: color-mix(in srgb, currentColor 9%, var(--nb-paper, var(--k2-surface)));
   color: var(--tag-ink);
   font: 500 12px/20px var(--k2-font);
   text-decoration: none;
@@ -172,7 +172,7 @@
 .nb-head .nb-tag[data-tone="2"] { --tag-ink: var(--k2-ai); }
 .nb-head .nb-tag[data-tone="3"] { --tag-ink: var(--k2-warn); }
 .nb-head a.nb-tag:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, currentColor 17%, var(--k2-surface));
+  background: color-mix(in srgb, currentColor 17%, var(--nb-paper, var(--k2-surface)));
   text-decoration: underline;
   text-underline-offset: 2px;
 }
