@@ -130,12 +130,16 @@ person does.
 An open window shows nothing more of a chat as soon as its person may no longer use the agent. It does
 not matter how they lose it: a grant ends, they leave a group, a group leaves another group, their
 account is locked, expires, or is deleted, their session ends, or somebody deletes the agent. Cloud asks
-the rule for chats again right after the change, within a second. Nothing of the chat reaches the window
-after that, also nothing that was written before. Two cases take longer:
+the rule for chats again right after the change, usually within a second. Nothing of the chat reaches the
+window after that, also nothing that was written before. Two cases take longer:
 
-- A change that an account source reports counts within 5 seconds.
+- A change from an account source counts within 5 seconds after Cloud has read it. Cloud reads FreeIPA
+  every five minutes by default.
 - If the message about the change gets lost, such as during a failure of the broker, the connection
   ends or asks the rule again after 50 seconds at the latest.
+
+In an agent with private chats, the window can still hear that something changed in the person's own
+chat, but not what.
 
 The page takes away the chat, its files, and its waiting messages, and says that the person has no
 access any more. What they have not sent stays with them: they can copy the text from the input, and
