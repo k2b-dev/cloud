@@ -222,6 +222,7 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
     expect(await written(page)).toBe(LONG);
     await editorHasFocus(page);
     expect(await notice(page).count()).toBe(0);
+    expect(await page.locator(".reply [data-mail-draft-hint]").count()).toBe(0);
   };
 
   for (const width of WIDTHS)
@@ -375,8 +376,11 @@ describe("a change whose answer did not come within ten seconds", () => {
     waitInPage(page, "the caret in the field for recipients", () =>
       Boolean(document.activeElement?.matches(".reply .mail-reply-frame-to input")),
     );
-  /** "Nur an dich" is stored for the customer. Reply all was chosen, and nobody knows what became of it. */
-  const replyAllGotLost = async (mail: Mail) => {
+  /**
+   * "Nur an dich" is stored for the customer. Reply all was chosen, and nobody knows what became of it. With `readsWait`,
+   * whoever reads the draft after that gets an answer only once the change has come through.
+   */
+  const replyAllGotLost = async (mail: Mail, { readsWait = false } = {}) => {
     const { page, room } = mail;
     await reply(page, MESSAGE.customer);
     await answers(page, CUSTOMER.name);
@@ -386,17 +390,22 @@ describe("a change whose answer did not come within ten seconds", () => {
     const change = mail.hold("/drafts/DrfNew/intent");
     await replyAll(page);
     await change.reached;
+    const read = readsWait ? await mail.silence("**/drafts/DrfNew") : () => undefined;
     await endWaits(page);
     await switchFailed(page).getByText("Mail hat nicht geantwortet.").waitFor();
-    return change;
+    return { ...change, read };
   };
   /** The server answers the lost request now. In a shared draft the open editor has heard of the new document then. */
-  const comesThrough = async ({ page, room }: Mail, change: ReturnType<Mail["hold"]>, mode: "lock" | "shared") => {
+  const comesThrough = async ({ page, room }: Mail, change: Awaited<ReturnType<typeof replyAllGotLost>>, mode: "lock" | "shared") => {
     const answer = page.waitForResponse("**/drafts/DrfNew/intent");
     await change.answer("late");
     expect((await answer).status()).toBe(200);
     expect(stored(room)?.cc).toEqual([COPY.address]);
-    if (mode === "shared") await recipientsOpen(page);
+    change.read();
+    if (mode === "lock") return;
+    await recipientsOpen(page);
+    // One message says what happened. The text has no second one about its document.
+    expect(await page.locator(".reply [data-mail-draft-hint]").count()).toBe(0);
   };
   const PRESSES = {
     "at the message": (page: Page) => reply(page, MESSAGE.customer),
@@ -470,7 +479,7 @@ describe("a change whose answer did not come within ten seconds", () => {
       const mail = await openMail(width);
       const { page } = mail;
       try {
-        const change = await replyAllGotLost(mail);
+        const change = await replyAllGotLost(mail, { readsWait: true });
         await page.locator(".reply .mail-target").click();
         await field(page).click();
         await page.keyboard.type(ADDED.slice(0, 8), { delay: 15 });
@@ -487,10 +496,38 @@ describe("a change whose answer did not come within ten seconds", () => {
         await notice(page).first().waitFor();
         await fieldHasFocus(page);
         await page.locator(".reply .mail-reply-frame-to").getByText(ADDED).first().waitFor();
+        // That notice is the only one, also after a choice that the changed draft does not allow.
+        const notices = async () => ({ draft: await notice(page).count(), change: await switchFailed(page).count() });
+        expect(await notices()).toEqual({ draft: 1, change: 0 });
+        await reply(page, MESSAGE.customer);
+        await changeIsOver(page);
+        expect(await notices()).toEqual({ draft: 1, change: 0 });
       } finally {
         await close(page);
       }
     }, 60_000);
+
+  test("letters typed in a shared draft after that rule the lost change out", async () => {
+    const mail = await openMail(1440, { mode: "shared" });
+    const { page, room } = mail;
+    try {
+      const change = await replyAllGotLost(mail);
+      await page.keyboard.type(" und gleich");
+      const words = "Nur an dich und gleich";
+      await untilStored(page, room, words);
+      const refused = page.waitForResponse("**/drafts/DrfNew/intent");
+      await change.answer("late");
+      expect((await refused).status()).toBe(409);
+      await editorHasFocus(page);
+      await page.keyboard.type("!");
+      await untilStored(page, room, `${words}!`);
+      expect(await addressed(page)).toBe(CUSTOMER.name);
+      expect(stored(room)?.cc).toEqual([]);
+      expect(await page.locator(".reply [data-mail-draft-hint]").count()).toBe(0);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
 
   for (const width of WIDTHS)
     test(`half an address stays in its field when the live document is replaced, at ${width} px`, async () => {

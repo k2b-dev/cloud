@@ -222,7 +222,9 @@ export const answerDraftRoom = async (
       }
       if (call === "POST /intent" && saved && options.recipients) {
         const body = request.postDataJSON();
-        const refused = outdated(body.expectedRevision);
+        // Letters in the live document that no save has stored yet make a revision of their own first.
+        const unstored = document && JSON.stringify(readDraftDocument(document)) !== JSON.stringify(snapshot(durable!).content);
+        const refused = outdated(unstored ? 0 : body.expectedRevision);
         if (refused) return route.fulfill(refused);
         if (body.intent === intent) return route.fulfill({ json: now(saved) });
         intent = body.intent;

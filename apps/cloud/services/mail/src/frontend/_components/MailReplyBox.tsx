@@ -918,8 +918,16 @@ export default function MailReplyBox(props: {
 
   /** The open reply takes no letters: who gets it is being changed, or open until the person chooses. */
   const changing = () => (switching() ? "running" : undecided() && "open");
-  /** What went wrong with the last change. An undecided reply always says so, because only the person can go on. */
-  const changeFailed = () => switchError() ?? (changing() === "open" ? t().modeSwitchUnanswered : null);
+  /**
+   * What went wrong with the last change. An undecided reply always says so, because only the person can go on. The notice
+   * of the draft itself is enough alone: it says the same, or what became of a change that Mail did not answer.
+   */
+  const changeFailed = () => {
+    const reason = switchError();
+    if (changing() === "open") return reason ?? t().modeSwitchUnanswered;
+    const trouble = controls()?.trouble();
+    return trouble && (reason === trouble || reason === t().modeSwitchUnanswered) ? null : reason;
+  };
   // Until the reply is decided, a letter pressed beside it is none of the page's shortcuts: one of them is Reply.
   createEffect(() => {
     if (!changing()) return;

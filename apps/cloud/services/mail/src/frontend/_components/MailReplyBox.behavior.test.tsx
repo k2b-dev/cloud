@@ -157,6 +157,7 @@ describe("MailReplyBox", () => {
         release: spyOn({ fn: async () => undefined }, "fn"),
         handBack: spyOn({ fn: async () => true }, "fn"),
         ended: () => false,
+        trouble: () => null,
         unfinishedUploads: () => [],
         forgetLocal: spyOn({ fn: () => undefined }, "fn"),
         settleMaterialization: async () => undefined,

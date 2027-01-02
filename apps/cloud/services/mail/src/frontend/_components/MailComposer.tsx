@@ -170,6 +170,8 @@ export type MailInlineDraftControls = {
   handBack: () => Promise<boolean>;
   /** The live document behind the text has ended, such as after the server replaced it: no letter reaches it any more. */
   ended: Accessor<boolean>;
+  /** What the draft's own notice says while it cannot be saved or edited, such as that it was changed elsewhere. */
+  trouble: Accessor<string | null>;
   /** The uploads that an earlier visit left unfinished and that still stand here. */
   unfinishedUploads: () => UnfinishedDraftUpload[];
   /** Forgets this device's copy of a draft that was never created on the server. */
@@ -716,6 +718,11 @@ export default function MailComposer(props: {
    * saved and the editor of the changed reply takes over from it, so this end is no news: no notice, and the caret stays.
    */
   const replacing = () => Boolean(props.host?.box?.changing() && sharedState()?.terminal);
+  /** What the text hears of its live document: not that it ended while another one takes over from it. */
+  const textState = () => {
+    const state = sharedState();
+    return state && replacing() ? { ...state, error: false } : state;
+  };
   const canEditDraft = createMemo(
     () =>
       verifiedIdentities().length > 0 &&
@@ -2002,6 +2009,7 @@ export default function MailComposer(props: {
       return true;
     },
     ended: () => Boolean(sharedState()?.terminal),
+    trouble: () => ((status() === "error" || status() === "readonly") && !replacing() ? collaborationStatus() : null),
     unfinishedUploads,
     forgetLocal: () => {
       if (!props.initialSeed || untrack(draft)) return;
@@ -3048,7 +3056,7 @@ export default function MailComposer(props: {
                     <MailComposerEditor
                       hintMount={hintSlot}
                       shared={shared}
-                      sharedState={sharedState}
+                      sharedState={textState}
                       onTableCheck={setTableNeedsCheck}
                       format={format}
                       body={body}
@@ -3372,7 +3380,7 @@ export default function MailComposer(props: {
               <MailComposerEditor
                 hintMount={hintSlot}
                 shared={shared}
-                sharedState={sharedState}
+                sharedState={textState}
                 onTableCheck={setTableNeedsCheck}
                 format={format}
                 body={body}
@@ -3800,7 +3808,7 @@ export default function MailComposer(props: {
                 <MailComposerEditor
                   hintMount={hintSlot}
                   shared={shared}
-                  sharedState={sharedState}
+                  sharedState={textState}
                   onTableCheck={setTableNeedsCheck}
                   format={format}
                   body={body}
@@ -4066,7 +4074,7 @@ export default function MailComposer(props: {
             <MailComposerEditor
               hintMount={hintSlot}
               shared={shared}
-              sharedState={sharedState}
+              sharedState={textState}
               onTableCheck={setTableNeedsCheck}
               format={format}
               body={body}
@@ -4700,7 +4708,7 @@ export default function MailComposer(props: {
         <MailComposerEditor
           hintMount={hintSlot}
           shared={shared}
-          sharedState={sharedState}
+          sharedState={textState}
           onTableCheck={setTableNeedsCheck}
           format={format}
           body={body}
