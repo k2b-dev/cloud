@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun
 import { resolve } from "node:path";
 import { Hono } from "hono";
 import { pageErrors } from "../../../../../../packages/ui/test/browser";
+import { filtersStay } from "../../../../../../scripts/fixtures/filters-stay";
 import {
   columnMounted,
   type PageSwapApp,
@@ -470,3 +471,7 @@ test("search supersedes a pending page change and replaces the notes entry", asy
     await context.close();
   }
 }, 60000);
+
+filtersStay(() => app, {
+  Notes: { address: `${first}&page=2`, field: "Favorite", option: "favorites only", goes: "text=Earlier rows", empty: true },
+});

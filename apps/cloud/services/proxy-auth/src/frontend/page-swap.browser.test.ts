@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { User } from "@k2b/cloud/contracts";
 import { Hono } from "hono";
 import { launchHookMs } from "../../../../../../packages/ui/test/browser";
+import { filtersStay } from "../../../../../../scripts/fixtures/filters-stay";
 import {
   installSsrTransform,
   type PageSwapApp,
@@ -75,3 +76,5 @@ pageSwapContract(
   },
   failurePath,
 );
+
+filtersStay(() => app, { "Proxy clients": { address: `${first}?page=2`, field: "a", goes: "text=Show from the start" } });

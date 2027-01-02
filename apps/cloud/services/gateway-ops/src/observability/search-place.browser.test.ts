@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun
 import { resolve } from "node:path";
 import { Hono } from "hono";
 import { launchHookMs, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { filtersStay } from "../../../../../../scripts/fixtures/filters-stay";
 import {
   columnMounted,
   installSsrTransform,
@@ -28,6 +29,14 @@ const data = await import("./data/service");
 const diagnostics = await import("./nats/diagnostics");
 const metricsService = await import("./metrics/service");
 const { syncOpsService } = await import("./sync/runtime");
+const { default: telemetry } = await import("./telemetry/page");
+const { default: workflows } = await import("./workflows/page");
+const { default: capabilities } = await import("./capabilities/page");
+const telemetryService = await import("./telemetry/service");
+const health = await import("../grids-operational-health");
+const store = await import("@k2b/cloud/workflows/store");
+const calls = await import("@k2b/cloud/capabilities/store");
+const { logging } = await import("@k2b/cloud/services");
 
 const NOW = "2026-09-08T00:00:00.000Z";
 // every eighth name holds the word that is searched
@@ -70,7 +79,162 @@ const inventory: NatsInventorySummary = {
     deadLetter: false,
   })),
 };
+/** Valkey and the services of the telemetry, the workflows and the capabilities answer with an error while this is set. */
+let down = false;
+const answer = async <T>(value: T) => {
+  if (down) throw new Error("the database is away");
+  return value;
+};
+const HOUR = 3_600_000;
+// real clock: the pages show what happened in the hours before now
+const today = Date.now();
+/** Runs of eight workflows, one after the other over the day. */
+const run = (index: number) => ({
+  id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+  appId: "shop",
+  scopeId: "shop",
+  workflowId: `00000000-0000-4000-9000-${String(index % 8).padStart(12, "0")}`,
+  workflowName: names[index % 8]!,
+  revision: 1,
+  mode: "execute" as const,
+  state: "succeeded" as const,
+  attempt: 1,
+  eventType: null,
+  parentRunId: null,
+  occurredAt: new Date(today - ((index % 20) + 1) * HOUR),
+  createdAt: new Date(today - ((index % 20) + 1) * HOUR),
+  startedAt: new Date(today - ((index % 20) + 1) * HOUR),
+  finishedAt: new Date(today - ((index % 20) + 0.5) * HOUR),
+  startLagMs: 10,
+  durationMs: HOUR / 2,
+  error: null,
+  resultMessage: null,
+});
+const summary = { executions: 64, failed: 0, denied: 0, destructive: 0, avgDurationMs: 20, p95DurationMs: 40, apps: [], capabilities: [] };
 const spies = [
+  // the services' goals stand above the routes only for one application that has any
+  spyOn(telemetryService, "getTelemetryOverview").mockImplementation(() =>
+    answer({
+      requests: 640,
+      serverErrors: 0,
+      clientErrors: 0,
+      rateLimited: 0,
+      slowRequests: 0,
+      avgDurationMs: 20,
+      maxDurationMs: 40,
+    }),
+  ),
+  spyOn(telemetryService, "getTelemetryTimeseries").mockImplementation(() =>
+    answer(
+      Array.from({ length: 24 }, (_, index) => ({
+        at: new Date(today - (24 - index) * HOUR).toISOString(),
+        requests: 20 + (index % 5) * 8,
+        errors: index % 7 ? 0 : 1,
+        serverErrors: 0,
+        avgDurationMs: 20 + (index % 4) * 3,
+        maxDurationMs: 40 + (index % 6) * 9,
+      })),
+    ),
+  ),
+  spyOn(telemetryService, "listTelemetryApps").mockImplementation(() => answer(["mail", "shop"])),
+  spyOn(telemetryService, "listTelemetryRoutes").mockImplementation(() =>
+    answer(
+      names.map((name) => ({
+        appId: "shop",
+        route: `/${name}`,
+        requests: 10,
+        errors: 0,
+        slowRequests: 0,
+        avgDurationMs: 20,
+        maxDurationMs: 40,
+      })),
+    ),
+  ),
+  spyOn(health, "listAppSloWindows").mockImplementation((app) =>
+    answer(
+      app === "shop"
+        ? (["1h", "6h", "30d"] as const).map((window) => ({
+            window,
+            requestCount: 100,
+            errorCount: 0,
+            slowCount: 0,
+            availabilityRatio: 1,
+            fastRequestRatio: 1,
+            observedSeconds: 2_592_000,
+          }))
+        : [],
+    ),
+  ),
+  // the last day has measurements, the last hour has none
+  spyOn(logging, "webVitals").mockImplementation(({ range }) =>
+    answer(
+      range === "1h"
+        ? { summary: [], series: [], routes: [], totalRoutes: 0, page: 1, perPage: 50 }
+        : {
+            summary: [{ name: "CLS" as const, count: 9, p75: 0.1 }],
+            series: [{ name: "CLS" as const, count: 9, p75: 0.1, bucket: today - HOUR }],
+            routes: names.slice(0, 20).map((name) => ({ name: "CLS" as const, count: 9, p75: 0.1, appId: "shop", route: `/${name}` })),
+            totalRoutes: 20,
+            page: 1,
+            perPage: 50,
+          },
+    ),
+  ),
+  spyOn(cloud, "listAppsDetailed").mockResolvedValue([]),
+  spyOn(store, "workflowHealth").mockImplementation(() => answer([])),
+  spyOn(store, "listWorkflowRunTimeline").mockImplementation(({ state } = {}) => {
+    const runs = state ? [] : names.map((_, index) => run(index));
+    return answer({ runs, total: runs.length });
+  }),
+  spyOn(store, "listWorkflowFamilies").mockImplementation(() =>
+    answer(
+      names.slice(0, 20).map((name, index) => ({
+        ...run(index),
+        workflowId: run(index).id,
+        workflowName: name,
+        eventTypes: [],
+        latestRunId: run(index).id,
+        latestRevision: 1,
+        latestState: "failed" as const,
+        latestRunAt: new Date(today - HOUR),
+        runs: 8,
+        failed: 1,
+        active: 0,
+        needsAttention: 0,
+        avgDurationMs: 20,
+        p99DurationMs: 40,
+        oldestQueuedAt: null,
+      })),
+    ),
+  ),
+  spyOn(calls, "summarizeCapabilityExecutions").mockImplementation(() => answer(summary)),
+  spyOn(calls, "listCapabilityExecutions").mockImplementation(() =>
+    answer({
+      items: names.slice(0, 20).map((name, index) => ({
+        id: run(index).id,
+        requestId: run(index).id,
+        origin: "http" as const,
+        appId: "shop",
+        capability: name,
+        kind: "query" as const,
+        destructive: false,
+        actorKind: null,
+        actorId: null,
+        userId: null,
+        accessSubjectType: null,
+        accessSubjectId: null,
+        status: "failed" as const,
+        errorCode: null,
+        inputMeta: null,
+        outputMeta: null,
+        idempotencyKey: null,
+        replayed: false,
+        startedAt: NOW,
+        completedAt: NOW,
+        durationMs: 20,
+      })),
+    }),
+  ),
   spyOn(cloud, "listApps").mockResolvedValue([]),
   spyOn(area, "readAttention").mockResolvedValue({}),
   spyOn(diagnostics, "readNatsDiagnostics").mockImplementation(async (query) => ({
@@ -125,9 +289,9 @@ const spies = [
     schedules: [],
     invalidSchedules: [],
   })),
-  spyOn(data, "getRedisDiagnostics").mockResolvedValue({
-    available: true,
-    error: null,
+  spyOn(data, "getRedisDiagnostics").mockImplementation(async () => ({
+    available: !down,
+    error: down ? "the database is away" : null,
     dbSize: 6400,
     sampledKeys: 6400,
     scanComplete: true,
@@ -136,7 +300,7 @@ const spies = [
     prefixes: names.map((prefix) => ({ depth: 3, prefix, count: 100, share: 1 / names.length })),
     runtime: data.emptyRedisRuntime(),
     warnings: [],
-  }),
+  })),
   spyOn(metricsService, "listMetricsTokens").mockResolvedValue([]),
   spyOn(metricsService, "getMetricsSnapshot").mockResolvedValue({
     generatedAt: NOW,
@@ -177,7 +341,10 @@ beforeAll(async () => {
       .get(pages.NATS.path, ...nats)
       .get(pages.Sync.path, ...sync)
       .get(pages.Valkey.path, ...valkey)
-      .get(pages.Metrics.path, ...metrics),
+      .get(pages.Metrics.path, ...metrics)
+      .get(`${scope}/telemetry`, ...telemetry)
+      .get(`${scope}/workflows`, ...workflows)
+      .get(`${scope}/capabilities`, ...capabilities),
     failurePath: `${scope}/offline`,
   });
 }, launchHookMs + 30_000);
@@ -295,3 +462,38 @@ for (const width of [390, 1440])
       await page.close();
     }
   });
+
+filtersStay(
+  () => app,
+  {
+    // the goals of an application's services, which only some applications have
+    Telemetry: { address: `${scope}/telemetry?app=shop`, field: "App", option: "mail", goes: "text=Request availability" },
+    "Browser telemetry": {
+      address: `${scope}/telemetry?view=browser&app=shop`,
+      field: "Time range",
+      option: "Last hour",
+      goes: "[data-chart-kind]",
+      empty: true,
+      failure: "Could not load browser measurements",
+    },
+    Workflows: { address: `${scope}/workflows`, field: "State", option: "Failed", goes: "[data-chart-kind]" },
+    Capabilities: {
+      address: `${scope}/capabilities?status=unknown`,
+      field: "Status",
+      option: "Failed",
+      goes: "text=status=unknown",
+      failure: "the database is away",
+    },
+    Valkey: {
+      address: pages.Valkey.path,
+      field: "nothing-like-this",
+      goes: "[data-chart-kind]",
+      empty: true,
+      failure: "the database is away",
+    },
+    Metrics: { address: `${scope}/metrics?type=unknown`, field: "Type", option: "Gauge", goes: "text=type=unknown" },
+  },
+  (away) => {
+    down = away;
+  },
+);
