@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import type { AuthContext, RequestActor } from "@k2b/cloud/server";
@@ -34,13 +34,15 @@ type Claims = Omit<Parameters<typeof resolveInvocationAuthority>[0], "act" | "jt
 /** A caller with a storage of its own, and what ends its permission. */
 type Caller = { claims: Claims; baseId: string; folder: string; end: Record<string, () => Promise<unknown>> };
 /** What is left of a large upload, a download, an archive and an office editor that a call began. */
-type Begun = { upload: number; download: number; archive: number; editor: number };
+type Begun = { upload: number; download: number | string; archive: number; editor: number };
 
 const must = <T>(result: { ok: true; data: T } | { ok: false; error: unknown }): T => {
   if (!result.ok) throw new Error(JSON.stringify(result.error));
   return result.data;
 };
-const all = (status: number): Begun => ({ upload: status, download: status, archive: status, editor: status });
+/** The download answers with exactly the part that was asked for, and not with the whole file. */
+const goesOn: Begun = { upload: 200, download: "206 def", archive: 200, editor: 200 };
+const refused: Begun = { upload: 403, download: 403, archive: 403, editor: 403 };
 /** Filegate takes an upload in parts of this size. */
 const PART = 8 * 1024 * 1024;
 
@@ -58,6 +60,7 @@ suiteFor(
   let gateway: ReturnType<typeof Bun.serve> | undefined;
   let admin: Extract<RequestActor, { kind: "user" }>;
   let start = 0;
+  let visitors = 0;
 
   /** Moves the clock of Cloud to this many seconds after the call. */
   const at = (seconds: number) => setSystemTime(start + seconds * 1000);
@@ -116,7 +119,7 @@ suiteFor(
     const clientId = `relayed-${crypto.randomUUID()}`;
     if (signIn === "oauth")
       await sql`INSERT INTO oauth.clients(name,client_id,redirect_uris,service_account_id,scopes)
-        VALUES ('Relayed fixture',${clientId},ARRAY[]::text[],${id}::uuid,ARRAY['read','write'])`;
+        VALUES (${clientId},${clientId},ARRAY[]::text[],${id}::uuid,ARRAY['read','write'])`;
     return {
       claims: {
         sub: id,
@@ -225,6 +228,8 @@ suiteFor(
   /** One call begins each of the four. What comes back asks them how they go on now. */
   const begin = async ({ claims, baseId }: Caller): Promise<() => Promise<Begun>> => {
     const by = testCall((await relay(claims)).actor);
+    // The public routes limit the requests of one address in a minute, and the clock stands still here.
+    visitors++;
     const report = await service.upload(by, newUpload(baseId, "report.odt", 6));
     expect((await send(report.url!, { method: "PUT", body: "abcdef" }, "?segment=0")).status).toBe(200);
     await service.commitUpload(by, { baseId, id: report.id });
@@ -246,7 +251,7 @@ suiteFor(
       await zip.arrayBuffer();
       return {
         upload: (await send(upload.url!, { method: "PUT", body: "end" }, "?segment=1")).status,
-        download: next.status === 206 && body === "def" ? 200 : next.status,
+        download: next.status < 300 ? `${next.status} ${body}` : next.status,
         archive: zip.status,
         editor: await statusOf(() => service.editorFileInfo(editor.token, ref)),
       };
@@ -256,9 +261,6 @@ suiteFor(
   beforeAll(async () => {
     await assertPrivateDatabase();
     await migrate();
-    const [clock] = await sql<{ now: Date }[]>`SELECT now() AS now`;
-    start = Math.floor(clock!.now.getTime() / 1000) * 1000;
-    at(0);
     await coreSettings.set("app.url", "http://relayed-transfers.test");
     filegate = await activityFilegate();
     client = new Filegate({ baseUrl: filegate.url, token: filegate.token, transferBaseUrl: filegate.url });
@@ -277,7 +279,10 @@ suiteFor(
     gateway = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch: (request, server) => proxyRequest(request, routes, stats, () => {}, null, server.timeout.bind(server)),
+      fetch: (request, server) => {
+        const address = `203.0.113.${visitors}`;
+        return proxyRequest(request, routes, stats, () => {}, { address, forwardedFor: address }, server.timeout.bind(server));
+      },
     });
     admin = await person("Ada", true);
     const area = { root: "cloud", prefix, homes: "users", groups: "groups", archive: "archive", autoCreate: false };
@@ -290,7 +295,10 @@ suiteFor(
       collabora: { url: "https://office.example.test", internalUrl: office.url.origin, wopiOrigin: "", documentFormat: "odf" },
     });
   }, 120_000);
-  afterEach(() => {
+  /** The database keeps its own clock. So each case starts from it, and not from the time that the cases before it took. */
+  beforeEach(async () => {
+    const [clock] = await sql<{ now: Date }[]>`SELECT now() AS now`;
+    start = Math.floor(clock!.now.getTime() / 1000) * 1000;
     at(0);
   });
   afterAll(async () => {
@@ -312,17 +320,17 @@ suiteFor(
   ] as const)("%s carries it past the end of the call, and not past its own", async (_, signIn, ends) => {
     const goOn = await begin(await program(signIn, ends && endsAt(ends)));
     at(31);
-    expect(await goOn()).toEqual(all(200));
+    expect(await goOn()).toEqual(goesOn);
     at(46);
-    expect(await goOn()).toEqual(all(ends ? 403 : 200));
+    expect(await goOn()).toEqual(ends ? refused : goesOn);
   });
 
   test("an OAuth sign-in whose end an older Core did not pass on ends with the call", async () => {
     const goOn = await begin(await program("oauth"));
     at(29);
-    expect(await goOn()).toEqual(all(200));
+    expect(await goOn()).toEqual(goesOn);
     at(31);
-    expect(await goOn()).toEqual(all(403));
+    expect(await goOn()).toEqual(refused);
   });
 
   test.each([
@@ -337,9 +345,9 @@ suiteFor(
     if (signIn === "oauth") caller.claims.credential_expires_at = endsAt(3600);
     const goOn = await begin(caller);
     at(31);
-    expect(await goOn()).toEqual(all(200));
+    expect(await goOn()).toEqual(goesOn);
     await caller.end[what]!();
-    expect(await goOn()).toEqual(all(403));
+    expect(await goOn()).toEqual(refused);
   });
 
   test.each([
@@ -353,24 +361,26 @@ suiteFor(
     const caller = who === "Code" ? await code() : await workOfPerson();
     const goOn = await begin(caller);
     at(31);
-    expect(await goOn()).toEqual(all(200));
+    expect(await goOn()).toEqual(goesOn);
     await caller.end[what]!();
-    expect(await goOn()).toEqual(all(403));
+    // Without the access, the editor does not find the storage of a person's work any more.
+    expect(await goOn()).toEqual({ ...refused, ...(who === "a person" && what === "the access" ? { editor: 404 } : {}) });
   });
 
   test("a mandate with an end carries it until then", async () => {
     const goOn = await begin(await code(endsAt(45)));
     at(31);
-    expect(await goOn()).toEqual(all(200));
+    expect(await goOn()).toEqual(goesOn);
     at(46);
-    expect(await goOn()).toEqual(all(403));
+    expect(await goOn()).toEqual(refused);
   });
 
   test.each([
-    ["content.create", "key", "the access"],
-    ["provider.save", "key", "the account"],
-    ["content.create", "code", "the mandate"],
-  ] as const)("the stream of %s by %s outlives the call, and ends with %s", async (action, by, what) => {
+    // Without its access, the account does not find the storage any more when it publishes.
+    ["content.create", "key", "the access", 404],
+    ["provider.save", "key", "the account", 403],
+    ["content.create", "code", "the mandate", 403],
+  ] as const)("the stream of %s by %s outlives the call, and ends with %s", async (action, by, what, unpublished) => {
     const newCaller = () => (by === "key" ? program("key") : code());
     /** Sends a file in two parts. `second` runs before the second part, and `last` between this part and the publishing. */
     const write = async (caller: Caller, name: string, second: () => unknown, last: () => unknown = () => {}) => {
@@ -412,7 +422,7 @@ suiteFor(
     expect(await published(caller)).toEqual(whole);
 
     const late = await newCaller();
-    await expect(write(late, "late.bin", () => at(31), late.end[what]!)).rejects.toMatchObject({ status: 403 });
+    await expect(write(late, "late.bin", () => at(31), late.end[what]!)).rejects.toMatchObject({ status: unpublished });
     expect(await published(late)).toEqual([]);
   });
 
