@@ -497,7 +497,7 @@
 }
 .k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > * > .md-table-cell {
   box-sizing: border-box;
-  min-height: calc(var(--k2b-ste-line-height) + 2 * var(--k2b-ste-pad));
+  min-height: calc(var(--k2b-ste-font-size) * var(--k2b-ste-line-height) + 2 * var(--k2b-ste-pad));
   padding: var(--k2b-ste-pad) var(--k2b-ste-pad-side);
   overflow-wrap: anywhere;
 }

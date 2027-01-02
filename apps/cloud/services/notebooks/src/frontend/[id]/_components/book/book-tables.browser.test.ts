@@ -158,7 +158,7 @@ test("a table of the note has the lines and the sizes of the editor's grid, and 
         const value = (name: string) => values.getPropertyValue(`--k2b-ste-${name}`);
         return {
           edges: [grid.left - prose.left, grid.right - prose.right].map(Math.round),
-          values: [value("font-size"), value("line-height"), value("head-weight"), `${value("pad")} ${value("pad-side")}`],
+          values: [value("font-size"), "22px", value("head-weight"), `${value("pad")} ${value("pad-side")}`],
           cells: [...wrap.querySelectorAll("th, td")].map((cell) => {
             const [style, text] = [getComputedStyle(cell), getComputedStyle(cell.firstElementChild!)];
             return {

@@ -467,6 +467,14 @@ test.each([
   expect(await looks()).toEqual(before);
 });
 
+test("code and bold words make no row of a table higher than plain text does", async () => {
+  const page = await open(table([["A"], ["plain"], ["`code`"], ["some `code` and **bold** words"], ["**bold**"]]));
+  await settled(page);
+  const rows = await page.locator(".k2b-ste-table tr").evaluateAll((all) => all.map((row) => row.getBoundingClientRect().height));
+  // 22 px of text, 7 px above and below it, and the line; the first row has a line above it as well.
+  expect(rows).toEqual([38, 37, 37, 37, 37]);
+});
+
 test("the arrow of a column stands beside its title, shows with the grips and opens the same menu at once", async () => {
   const source = table([
     ["Left", "Right", "C"],

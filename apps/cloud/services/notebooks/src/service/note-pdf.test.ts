@@ -163,7 +163,7 @@ test("a table in a PDF has the lines and the sizes of the editor's grid, in prop
   const value = (name: string) => styles.match(new RegExp(`--k2b-ste-${name}: ([^;]+);`))![1]!;
   const px = (name: string) => Number.parseFloat(value(name));
   const html = build("| A | B |\n| --- | --: |\n| 1 | 2 |");
-  expect(html).toContain(`font-size: calc(${px("font-size")}em / 16); line-height: calc(${px("line-height")} / ${px("font-size")});`);
+  expect(html).toContain(`font-size: calc(${px("font-size")}em / 16); line-height: ${value("line-height")};`);
   expect(html).toContain(`padding: calc(${px("pad")}em / ${px("font-size")}) calc(${px("pad-side")}em / ${px("font-size")});`);
   expect(html).toContain(`font-weight: ${value("head-weight")};`);
   expect(value("line")).toBe("1px solid var(--k2b-border)");

@@ -40,7 +40,8 @@
   --k2b-ste-head-ground: color-mix(in srgb, var(--k2b-surface-muted) 25%, var(--k2b-surface));
   --k2b-ste-head-weight: 600;
   --k2b-ste-font-size: 15px;
-  --k2b-ste-line-height: 22px;
+  /* 22px. Relative to the text, so that code and other small text in a cell never makes its line higher. */
+  --k2b-ste-line-height: calc(22 / 15);
   --k2b-ste-pad: 7px;
   --k2b-ste-pad-side: 10px;
   /* beside the title of a column: the arrow of its menu */
@@ -136,7 +137,7 @@
 .k2b-ui .k2b-ste-table table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: calc(100cqw - var(--k2b-ste-add)); font-size: inherit; line-height: inherit; }
 /* Every cell of a row is as tall as the row: the frame and the marks fill it. */
 .k2b-ui .k2b-ste-table th, .k2b-ui .k2b-ste-table td { position: relative; box-sizing: border-box; height: 1px; min-width: var(--k2b-ste-column); }
-.k2b-ui .k2b-ste-cell { box-sizing: border-box; height: 100%; max-width: var(--k2b-ste-wrap); min-height: calc(var(--k2b-ste-line-height) + 2 * var(--k2b-ste-pad)); overflow-wrap: anywhere; }
+.k2b-ui .k2b-ste-cell { box-sizing: border-box; height: 100%; max-width: var(--k2b-ste-wrap); min-height: calc(var(--k2b-ste-font-size) * var(--k2b-ste-line-height) + 2 * var(--k2b-ste-pad)); overflow-wrap: anywhere; }
 .k2b-ui .k2b-ste-table :is([style*="right"], [style*="center"]) > .k2b-ste-cell { margin-left: auto; }
 .k2b-ui .k2b-ste-table [style*="center"] > .k2b-ste-cell { margin-right: auto; }
 /* The arrow of a column stands where its title does not: on the right, or on the left of a title that ends there. */
