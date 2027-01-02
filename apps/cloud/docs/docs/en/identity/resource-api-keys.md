@@ -116,8 +116,10 @@ The source of this example is
 | `grants.write` | With `grants` | Gives the account this level, also when it already has another one |
 | `grants.remove` | With `grants` | Removes the grant of the account |
 
-All functions run in one transaction. Use only the `tx` they receive, and call no
-other application and no network there, because Cloud holds locks meanwhile.
+All functions of a change run in one transaction. Before Cloud changes an existing
+account, `authorize` and `grants.read` also run once in a transaction of their own. Use
+only the `tx` they receive, and call no other application and no network there, because
+Cloud holds locks meanwhile.
 Pass `object.ref` to `createAccess()` and `updateAccess()`, or they refuse
 [**Manage**](#manage-only-at-the-own-object).
 
@@ -204,8 +206,12 @@ Every route can answer `409` if someone else changes the same object at that mom
 The person can try again. Deletions of accounts do not get in each other's way. If two
 people delete the same account, the second one gets `404`.
 
+A change to an account of an object first checks that the account belongs to this object.
+
 An account keeps working after the person who created it is gone. Each change
-writes one entry to the audit log, with the person who made it.
+writes one entry to the audit log, with the person who made it. If Cloud refuses a change
+to an account, for example because the account does not belong to this object, the entry
+has the reason and names the account only by its ID.
 
 To find these routes from the type alone, ask Core with
 `GET /api/resources/types/<app>.<type>/service-accounts`. The answer has the `path` before
