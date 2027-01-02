@@ -60,10 +60,11 @@ const createFixture = async (spaceIds: string[], userId: string, accountIds: str
     const id = crypto.randomUUID();
     accountIds.push(id);
     const name = `Assignment ${kind} ${id}`;
+    // An account of a Space carries its public ID.
     await sql`INSERT INTO auth.service_accounts (id, name, kind, status, delegated_user_id, app_id, resource_type, resource_id)
       VALUES (${id}::uuid, ${name}, ${kind}, ${options.disabled ? "disabled" : "active"},
         ${kind === "user_delegated" ? userId : null}::uuid, ${kind === "resource_bound" ? "spaces" : null},
-        ${kind === "resource_bound" ? "space" : null}, ${kind === "resource_bound" ? (options.boundSpaceId ?? spaceId) : null})`;
+        ${kind === "resource_bound" ? "space" : null}, (SELECT short_id FROM spaces.spaces WHERE id = ${kind === "resource_bound" ? (options.boundSpaceId ?? spaceId) : null}::uuid))`;
     const accessId = options.grant === false ? null : await grant(spaceId, id);
     return { id, name, accessId, actor: { kind: "service_account" as const, id } };
   };

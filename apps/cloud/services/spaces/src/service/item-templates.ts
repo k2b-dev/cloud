@@ -17,6 +17,7 @@ import {
 import { withShortId } from "../lib/short-id";
 import { defaultTemplateDate, draftFromTemplate, proposeTemplateDates, type TemplateItemDraft } from "../presentation/item-templates";
 import { listAssigneePrincipalsWithAccess, resolveAssigneePrincipals, validateAssigneeIdsInSpace, validateTagIdsInSpace } from "./items";
+import { spaceTransaction } from "./live";
 
 // ==========================
 // Item templates: per-Space defaults for new tasks and events. IDs here are internal UUIDs;
@@ -240,7 +241,7 @@ export const create = async (params: {
   const rule = dateRuleColumns(data.dateRule);
   try {
     const created = await withShortId("template", (shortId) =>
-      sql.begin(async (tx): Promise<MutationResult<string>> => {
+      spaceTransaction(async (tx): Promise<MutationResult<string>> => {
         // One lock per Space serializes creates, so the bound below cannot be overrun by parallel requests.
         await tx`SELECT id FROM spaces.spaces WHERE id = ${spaceId}::uuid FOR UPDATE`;
         const [count] = await tx<{ count: number }[]>`

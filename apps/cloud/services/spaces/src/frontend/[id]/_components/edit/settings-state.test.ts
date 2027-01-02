@@ -64,12 +64,6 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
           calls.push("access.list");
           return { items: [], page: 1, perPage: 0, total: 0, hasNext: false };
         },
-        apiKeys: {
-          list: async () => {
-            calls.push("apiKeys.list");
-            return [];
-          },
-        },
       },
       wormhole: {
         listDestinations: async () => {
@@ -125,7 +119,6 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
       expect(result.data.space.id).toBe("Space1");
       expect(result.data.settings).toEqual(settings);
       expect(result.data.accessEntries).toEqual([]);
-      expect(result.data.apiKeys).toEqual([]);
       expect(result.data.wormholes).toEqual([]);
       expect(result.data.githubTokenConfigured).toBe(false);
       // what deleting would take away is for those who may delete: no count for a member
@@ -151,7 +144,6 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
       expect(calls).toEqual([
         "space.getDetail",
         "access.list",
-        "apiKeys.list",
         "wormholes.listConfigured",
         "githubToken.has",
         "space.deletionScope",

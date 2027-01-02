@@ -8,6 +8,7 @@ import { contactsMessages } from "../apps/cloud/services/contacts/src/service/me
 import { gatewayOpsMessages } from "../apps/cloud/services/gateway-ops/src/messages";
 import { notebookServiceMessages } from "../apps/cloud/services/notebooks/src/service/messages";
 import { resolvePulseMessages } from "../apps/cloud/services/pulse/src/messages";
+import { spacesMessages } from "../apps/cloud/services/spaces/src/service/messages";
 import { lastingAccessApiMessages } from "../packages/cloud/src/api/lasting-access-messages";
 
 /**
@@ -36,6 +37,11 @@ const answers: Record<string, unknown> = {
   "/api/contacts/_cloud/service-accounts/book/Ab12Cd": noAccounts,
   "/api/resources/types/pulse.source/service-accounts": { path: "/api/pulse/_cloud/service-accounts/source", levels: ["write"] },
   "/api/pulse/_cloud/service-accounts/source/Src001": noAccounts,
+  "/api/resources/types/spaces.space/service-accounts": {
+    path: "/api/spaces/_cloud/service-accounts/space",
+    levels: ["read", "write", "admin"],
+  },
+  "/api/spaces/_cloud/service-accounts/space/Sp12Ab": noAccounts,
 };
 
 /** One person with two profiles, whose Clouds were updated after the person installed these plugins. */
@@ -76,6 +82,7 @@ const metrics = (locale: string) => gatewayOpsMessages.resolve([locale]).t.metri
 const notebook = (locale: string) => notebookServiceMessages.resolve([locale]).t.apiKeysMoved({ notebook: "hArb27" });
 const contacts = (locale: string) => contactsMessages(locale).apiKeysMoved({ id: "Ab12Cd" });
 const pulse = (locale: string) => resolvePulseMessages(locale).t.sourceKeysMoved({ source: "Src001" });
+const space = (locale: string) => spacesMessages(locale).apiKeysMoved({ space: "Sp12Ab" });
 
 test.each([
   ["personal keys, with an older account plugin", keys, ["account"], "/api/me/service-accounts"],
@@ -87,6 +94,8 @@ test.each([
   ["keys of an address book, with an older plugin", contacts, ["service-accounts"], "/api/contacts/_cloud/service-accounts/book/Ab12Cd"],
   ["keys of a Pulse source, without the plugin", pulse, [], "/api/pulse/_cloud/service-accounts/source/Src001"],
   ["keys of a Pulse source, with an older plugin", pulse, ["service-accounts"], "/api/pulse/_cloud/service-accounts/source/Src001"],
+  ["keys of a Space, without the plugin", space, [], "/api/spaces/_cloud/service-accounts/space/Sp12Ab"],
+  ["keys of a Space, with an older plugin", space, ["service-accounts"], "/api/spaces/_cloud/service-accounts/space/Sp12Ab"],
 ] as const)(
   "the commands that took the place of %s work as the message writes them",
   async (_, message, installed, list) => {

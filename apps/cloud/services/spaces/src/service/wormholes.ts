@@ -17,7 +17,7 @@ import type { SpaceActivityIdentity } from "./activity";
 import * as columns from "./columns";
 import { publishDependentsChange } from "./item-dependencies";
 import { get as getItem, listServiceAccountsWithAccess } from "./items";
-import { publishSpaceChange, spacesLive } from "./live";
+import { publishSpaceChange, spacesLive, spaceTransaction } from "./live";
 import { rank } from "./rank";
 import * as spaces from "./spaces";
 import * as taskWork from "./task-work";
@@ -180,7 +180,7 @@ export const create = async (params: {
   }
 
   const createdId = await withShortId("wormhole", (shortId) =>
-    sql.begin(async (tx): Promise<string | "duplicate" | null> => {
+    spaceTransaction(async (tx): Promise<string | "duplicate" | null> => {
       const [source] = await tx<{ id: string }[]>`
       SELECT id FROM spaces.spaces WHERE id = ${sourceSpaceId}::uuid FOR UPDATE
     `;
@@ -254,7 +254,7 @@ export const update = async (params: {
     return { ok: false, error: "A wormhole must lead to another space", status: 400 };
   }
 
-  const updatedId = await sql.begin(async (tx): Promise<string | "duplicate" | null> => {
+  const updatedId = await spaceTransaction(async (tx): Promise<string | "duplicate" | null> => {
     const [source] = await tx<{ id: string }[]>`
       SELECT id FROM spaces.spaces WHERE id = ${sourceSpaceId}::uuid FOR UPDATE
     `;

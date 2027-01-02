@@ -1078,8 +1078,8 @@ Two limits apply to every request, and the lower one wins:
 Scopes never add access to an existing resource, and there is no resource
 binding to widen or narrow. [Choose the credential](#choose-the-credential) lists
 the actions that need no grant.
-In Spaces every account with rights of its own, such as one of the organization or an API
-key at a Space, lists the Spaces that are shared with it and those that are public. With
+In Spaces every account with rights of its own, such as one of the organization or one
+of a Space, lists the Spaces that are shared with it and those that are public. With
 `write` it changes items, takes over tasks, reports progress, comments, and reacts under
 its own name. It has its own "My tasks", and it can edit and delete its own comments for
 10 minutes, like a person. In Notebooks

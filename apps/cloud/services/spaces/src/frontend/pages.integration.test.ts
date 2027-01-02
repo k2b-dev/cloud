@@ -698,15 +698,16 @@ suite("every Spaces page's first view (integration)", () => {
       ["api-keys", "integrations"],
       ["danger", "general"],
     ] as const) {
+      // The service accounts stood there as API keys.
+      const section = old === "api-keys" ? "service-accounts" : old;
       const response = await request(`${settings}?tab=${old}`);
       expect({ status: response.status, location: response.headers.get("location") }).toEqual({
         status: 302,
-        location: `${settings}?tab=${tab}#${old}`,
+        location: `${settings}?tab=${tab}#${section}`,
       });
       const opened = await request(`${settings}?tab=${tab}`);
       expect(opened.status).toBe(200);
-      // The section the old address names stands in the tab; the API keys, the platform's own section, by their name.
-      expect(await opened.text()).toContain(old === "api-keys" ? 'aria-label="API keys"' : `id="${old}"`);
+      expect(await opened.text()).toContain(`id="${section}"`);
     }
   });
 

@@ -28,10 +28,11 @@ is described for the people who use them. For you, four things matter:
   the trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash). The last sort ends later: at
   the earliest 10 minutes after the application of the object is ready, if it still does not find
   the object then. [Until then you can keep these keys](#when-an-application-takes-over-its-accounts).
-- **Keys of a Space, a notebook or another object are refused** until a version of
-  their application takes their accounts over. Pulse does this for the keys of its
-  sources when it starts. A program that sends data before gets `401` and has to send it again.
-  You do not have to wait: a key that you create after the update works right away.
+- **Keys of a Space, a notebook or another object are refused** until their application has
+  started and taken their accounts over. Contacts, Notebooks, Pulse, Spaces and Venue do this
+  when they start. A program that calls before gets `401` and has to try again. An
+  application from elsewhere needs a version that can do it. You do not have to wait for that: a
+  key that you create after the update works right away.
   Metrics tokens with the scope `metrics:read` go on by themselves as soon as Gateway
   operations has started. An OAuth client that signs in as the account of an object is
   refused as well, until the application takes this account over or you link the client to
@@ -140,6 +141,7 @@ LEFT JOIN (
   UNION ALL SELECT 'notebooks', notebook.short_id FROM notebooks.notebooks notebook
   UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND base.deletion_started_at IS NULL
   UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
+  UNION ALL SELECT 'spaces', space.short_id FROM spaces.spaces space
   UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue
   UNION ALL SELECT 'venue', venue.short_id FROM venue.venues venue
 ) object ON object.app = account.app_id AND object.id = CASE
@@ -470,7 +472,7 @@ Each table is needed for something else:
   the names itself.
 - **`auth.changeover_disabled_accounts`** is new and lists the accounts that the
   changeover disabled. Without the grant, an application cannot find or create the
-  account for the keys of an object. Nobody can create a key in Spaces and Notebooks.
+  account for the keys of an object.
 - **`auth.ended_resources`** is new and lists the objects that are deleted, so that
   nobody can add a service account or Code to them. It holds only the type and the ID of
   each object. Without the grant, Contacts, Grids, Mail, Notebooks, Pulse, Spaces, Venue

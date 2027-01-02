@@ -1,4 +1,3 @@
-import type { ResourceApiKey } from "@k2b/cloud/access/ui";
 import type { DateContext } from "@k2b/stdlib";
 import type { AccessEntry, SpaceDetail, SpaceWormhole } from "@/contracts";
 import type { SpaceUserSettings } from "../settings/SpaceSettingsStore";
@@ -13,7 +12,6 @@ export type SpaceEditPanelProps = {
   onWorkspaceChange?: () => void;
   onSettingsChange?: () => Promise<void>;
   accessEntries?: AccessEntry[];
-  apiKeys?: ResourceApiKey[];
   wormholes?: SpaceWormhole[];
   /** Admin-only: whether a GitHub token for link previews is stored. */
   githubTokenConfigured?: boolean;
