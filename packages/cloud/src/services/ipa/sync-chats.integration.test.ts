@@ -118,18 +118,24 @@ suiteFor(
     if (inDirectory) directory.push({ uid, entry });
     return { id: row!.id, uid, entry, authority: await inBrowser(row!.id) };
   };
-  /** A chat that `starter` began with an agent that both may use. */
-  const chatOf = async (starter: Person, others: Person[]) => {
+  /** A chat with an agent that all of them may use. `holder` has a draft in it, so whoever removes them needs the chat. */
+  const chatOf = async (holder: Person, others: Person[]) => {
     const agent = await agents.addTeam({
-      grants: [starter, ...others].map(({ id }) => ({ principal: { type: "user" as const, userId: id }, level: "read" as const })),
+      grants: [holder, ...others].map(({ id }) => ({ principal: { type: "user" as const, userId: id }, level: "read" as const })),
     });
+    const chat = await addChat({ agentId: agent.id });
+    await sql`INSERT INTO ai.message_drafts (conversation_id, user_id, content, revision) VALUES (${chat}::uuid, ${holder.id}::uuid, '[]'::jsonb, 0)`;
+    return { agentId: agent.id, chat };
+  };
+  /** A chat with an agent of this person, so it goes with them. */
+  const ownChatOf = async (person: Person) => {
+    const agent = await agents.addPersonal(person.id);
     return { agentId: agent.id, chat: await addChat({ agentId: agent.id }) };
   };
 
   /**
-   * Stores a message of this person. Today no page lets a second person write in a chat, so this helps in two places. It
-   * names no actor to the real function of the queue, because that still accepts only the one who started the chat. And it
-   * creates the job itself, which the queue will do. The job is what needs the person.
+   * Stores a message of this person. It names no actor to the real function of the queue, because `write()` has asked for the
+   * person already. And it creates the job itself, which the queue will do. The job is what needs the person.
    */
   const sendMessage = async (tx: SQL, { person, chat, agentId, words = "Example request" }: Writer): Promise<string> => {
     const text = [{ type: "text" as const, text: words }];
@@ -265,6 +271,7 @@ suiteFor(
   /** The next answer began, so the queue has room again. */
   const takeFromQueue = (tx: SQL, chat: string) =>
     tx`UPDATE ai.queued_messages SET status = 'submitted' WHERE conversation_id = ${chat}::uuid AND status = 'pending'`;
+  const chatExists = async (chat: string) => (await sql`SELECT 1 FROM ai.conversations WHERE id = ${chat}::uuid`).length > 0;
   const exists = async (person: Person) => (await sql`SELECT 1 FROM auth.users WHERE id = ${person.id}::uuid`).length > 0;
   const uidOf = async (person: Person) => (await sql<{ uid: string }[]>`SELECT uid FROM auth.users WHERE id = ${person.id}::uuid`)[0]?.uid;
   const jobsIn = async (chat: string) => (await sql`SELECT 1 FROM ai.agent_jobs WHERE conversation_id = ${chat}::uuid`).length;
@@ -278,7 +285,7 @@ suiteFor(
           const writer = { person: anna, ...(await chatOf(ben, [anna])) };
           if (renamed) directory[0]!.uid = "anna-new";
           const answers = first === "the writer" ? await writerFirst(what, writer) : await syncFirst(what, writer, last);
-          // The chat stays with its agent. Who comes after the sync waits for it, because the chat loses the one who started it.
+          // The chat stays with its agent. Who comes after the sync waits for it, because the chat loses a draft.
           expect(answers).toEqual(
             first === "the writer" ? { written: "stored", synced: "ok" } : { written: "stored", synced: "ok", waited: true },
           );
@@ -297,6 +304,20 @@ suiteFor(
         expect([await exists(anna), await exists(last), await exists(ben)]).toEqual([false, false, false]);
       });
     }
+
+  // Nobody but the person themselves writes in such a chat. It ends with them while the message arrives.
+  for (const what of Object.keys(writes))
+    for (const first of ["the writer", "the sync"] as const)
+      test(`somebody who leaves writes ${what} in the chat with their own agent, ${first} first`, async () => {
+        const [last, anna] = [await addPerson("last"), await addPerson("anna", { inDirectory: false })];
+        const writer = { person: anna, ...(await ownChatOf(anna)) };
+        // The sync has everybody who leaves, with their chats, before it comes to somebody who stays.
+        const answers = first === "the writer" ? await writerFirst(what, writer) : await syncFirst(what, writer, last);
+        expect(answers).toEqual(
+          first === "the writer" ? { written: "stored", synced: "ok" } : { written: "no chat", synced: "ok", waited: true },
+        );
+        expect([await exists(anna), await chatExists(writer.chat), await exists(last)]).toEqual([false, false, true]);
+      });
 
   for (const what of Object.keys(writes))
     for (const renamed of [false, true])
@@ -356,18 +377,18 @@ suiteFor(
       const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, given_name, sn, display_name, mail)
       VALUES ('local-anna', 'local', 'user', 'Example', 'Person', 'local-anna', 'local-anna@example.test') RETURNING id`;
       const anna = { id: row!.id, uid: "local-anna", entry: "", authority: await inBrowser(row!.id) };
-      const writer = { person: anna, ...(await chatOf(anna, [])) };
+      const writer = { person: anna, ...(await ownChatOf(anna)) };
       // The removal has the account when it comes to the chat, and the writer still needs the account.
       const remove = async () => {
         const removed = await removeLocal({ id: anna.id, actor: { userId: anna.id, uid: anna.uid } });
         return removed.ok ? "ok" : removed.error;
       };
       expect(await writerFirst(what, writer, remove)).toEqual({ written: "stored", synced: "ok" });
-      expect(await exists(anna)).toBe(false);
+      expect([await exists(anna), await chatExists(writer.chat)]).toEqual([false, false]);
     },
   );
 
-  test("somebody who still stands in the directory is removed while the sync removes the one who started their chat", async () => {
+  test("somebody who still stands in the directory is removed while the sync removes somebody with a draft in their chat", async () => {
     // The sync read the directory before this account expired.
     const [anna, last, ben] = [await addPerson("anna"), await addPerson("last"), await addPerson("ben", { inDirectory: false })];
     await chatOf(ben, [anna]);
