@@ -196,9 +196,9 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 9px 0 13px;
   font-weight: 500;
 }
 /* The text style stands on its own width, whatever it says now, so the caret moves none of the tools. */
@@ -212,7 +212,7 @@
 }
 .nb-note .nb-room-style i {
   margin-left: auto;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--k2-muted);
 }
 .nb-note .nb-room-tool {
@@ -273,6 +273,10 @@
   }
 }
 @container notebook-surface (max-width: 420px) {
+  .nb-note :is(.nb-room-style, .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve])) {
+    width: 122px;
+    padding-inline: 8px;
+  }
   .nb-note .nb-pill.nb-with-dictation .nb-pill-group button:has(.ti-list-check) {
     display: none;
   }
@@ -399,10 +403,6 @@
   }
   .nb-note .nb-pill .nb-pill-group {
     gap: 0;
-  }
-  .nb-note .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve]) {
-    width: 122px;
-    padding-inline: 8px;
   }
   .nb-note
     .notebook-editor-frame:is(

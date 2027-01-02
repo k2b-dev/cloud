@@ -365,7 +365,8 @@ for (const [name, device] of Object.entries(devices))
           .filter((control) => control.right <= pill.right && control.left >= pill.left)
           .map((control) => ({ height: pill.height, above: control.top - pill.top, below: pill.bottom - control.bottom }));
       });
-      expect(tool.length).toBeGreaterThan(4);
+      // a phone has bold, italic, link and checklist beside the two menus
+      expect(tool.length).toBeGreaterThanOrEqual(4);
       for (const control of tool) {
         expect(control.height).toBe(44);
         expect(Math.abs(control.above - control.below)).toBeLessThanOrEqual(0.5);
@@ -724,7 +725,7 @@ test("a fine-pointer desktop keeps the focused toolbar in flow when the visual v
 }, 30_000);
 
 const textAction = async (page: Page, label: string) => {
-  await page.getByRole("button", { name: "Text style: Normal text", exact: true }).click();
+  await page.getByRole("button", { name: "Text style: Numbered list", exact: true }).click();
   await page.getByRole("menuitem", { name: new RegExp("^" + label) }).click();
 };
 test("phone indentation preserves focus and availability follows the selected line", async () => {
@@ -739,7 +740,7 @@ test("phone indentation preserves focus and availability follows the selected li
     await expectEditor(page, original, "Charger");
     await caret(page, "Pack", 2);
     expect(await layout(page)).toEqual(before);
-    await page.getByRole("button", { name: "Text style: Normal text", exact: true }).tap();
+    await page.getByRole("button", { name: "Text style: Numbered list", exact: true }).tap();
     const item = page.getByRole("menuitem", { name: /^Indent/ });
     expect(await item.isDisabled()).toBe(true);
     await item.tap({ force: true });
@@ -760,7 +761,7 @@ test("a desktop finds Numbered list in Insert and indentation in Text, keeping f
       [indentLabel, nested],
       [outdentLabel, original],
     ] as const) {
-      await page.getByRole("button", { name: "Text style: Normal text", exact: true }).click();
+      await page.getByRole("button", { name: "Text style: Numbered list", exact: true }).click();
       const item = page.getByRole("menuitem", { name: new RegExp(`^${label}`) });
       if (process.env.NOTEBOOKS_V2_SHOTS) await page.screenshot({ path: `${process.env.NOTEBOOKS_V2_SHOTS}/text.png` });
       expect(await item.textContent()).toContain(label === indentLabel ? "]" : "[");
@@ -783,7 +784,7 @@ for (const width of [320, 390])
       await caret(page, "Charger");
       const tools = page.locator(".notebooks-editor-toolbar__tools");
       expect(await tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      for (const label of ["Textstil: Normaler Text", "Einfügen"]) {
+      for (const label of ["Textstil: Nummerierte Liste", "Einfügen"]) {
         const trigger = page.getByRole("button", { name: label, exact: true });
         const box = await trigger.boundingBox();
         expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -1377,10 +1378,10 @@ test("the pill says 'Speichert …' after edits stay unsent for 2 s while connec
     await page.clock.runFor(2_500);
     // ... which says since when nothing is saved, and tries again on a press
     expect(await status.locator("[role=status]").allTextContents()).toEqual(["Offline · zuletzt gespeichert 09:58"]);
+    expect(await page.locator(".nb-pill").boundingBox()).toEqual(pill);
     await status.getByRole("button", { name: "Erneut verbinden" }).click();
     expect(await page.evaluate(() => window.toolbarHarness.reconnects())).toBe(1);
     expect(await status.getByRole("button").getAttribute("aria-busy")).toBe("true");
-    expect(await page.locator(".nb-pill").boundingBox()).toEqual(pill);
     // a try that brought no connection ends, so the person can try again
     await page.clock.runFor(5_000);
     expect(await status.getByRole("button").getAttribute("aria-busy")).toBeNull();

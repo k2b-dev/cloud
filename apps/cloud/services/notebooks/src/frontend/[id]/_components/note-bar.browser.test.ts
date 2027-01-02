@@ -7,6 +7,8 @@ import {
   PRESENCE_LOCATIONS_EVENT,
   PRESENCE_RETRY_EVENT,
   PRESENCE_STATUS_EVENT,
+  SYNC_STATE_EVENT,
+  type SyncStateEventDetail,
 } from "./detail/events";
 import { NOW, type NotePage, startNotePage } from "./head/note-page.browser-fixture";
 
@@ -112,13 +114,24 @@ for (const width of [1440, 390])
         const parts = [
           ...document.querySelectorAll<HTMLElement>(".nb-pill, .nb-edit, .nb-book-link, .nb-head, .nb-props, .nb-tag, .nb-contents"),
         ];
-        return [...parts, ...marks]
+        // the word of the text style, which the server draws as text beside its sign
+        const words = [".nb-room-style", ".nb-pill .k2-btn-label[data-reserve] > span:not([aria-hidden], .k2-hidden-text)"].flatMap(
+          (selector) =>
+            [...document.querySelectorAll(selector)].map((element) => {
+              const range = document.createRange();
+              range.selectNode([...element.childNodes].find((node) => node instanceof Text)!);
+              const { left, top, width, height } = range.getBoundingClientRect();
+              return { name: "text style", box: [left, top, width, height].map((value) => Math.round(value)) };
+            }),
+        );
+        const shown = [...parts, ...marks]
           .filter((element) => element.checkVisibility({ visibilityProperty: true }) && element.getBoundingClientRect().width > 0)
           .map((element) => {
             const { left, top, width, height } = element.getBoundingClientRect();
             const name = element.matches(".ti") ? [...element.classList].find((one) => one.startsWith("ti-")) : element.classList.item(0);
             return { name, box: [left, top, width, height].map((value) => Math.round(value)) };
           });
+        return [...shown, ...words.filter(({ box }) => box[2]! > 0)];
       });
     const plain = await open(width, note, { script: false });
     const live = await open(width, note, { held: true });
@@ -297,10 +310,19 @@ for (const width of [1440, 390])
   test(`${width}: without a connection the bar says since when nothing is saved, and Reconnect sends what was written`, async () => {
     const { tab, close } = await open(width);
     try {
+      const saved = tab.evaluate(
+        (type) =>
+          new Promise<void>((done) =>
+            window.addEventListener(type, (event) => (event as CustomEvent<SyncStateEventDetail>).detail.lastSavedAt && done()),
+          ),
+        SYNC_STATE_EVENT,
+      );
       await tab.locator(".cm-line", { hasText: "The stage stands" }).click();
       await tab.keyboard.press("End");
       await tab.keyboard.type(" Yes.");
       while (!site.text().includes("pier. Yes.")) await Bun.sleep(20);
+      // the page knows of the save once the server told it
+      await saved;
       site.connect(false);
       const status = tab.locator(".nb-pill .nb-pill-status");
       await status.getByRole("button", { name: "Reconnect" }).waitFor();
