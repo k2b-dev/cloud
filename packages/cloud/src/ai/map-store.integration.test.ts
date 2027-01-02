@@ -16,7 +16,7 @@ const fixture = async () => {
   const owner = user!.id;
   const conversation = await aiConversations.createConversation({ ownerUserId: owner });
   const map = { ...mapFixture(), id: crypto.randomUUID(), conversationId: conversation.shortId };
-  await aiMaps.save(conversation.id, owner, { map });
+  await aiMaps.save(conversation.id, { storedPersonId: owner }, { map });
   const [stored] = await sql`SELECT jsonb_typeof(snapshot) AS kind FROM ai.maps WHERE id=${map.id}::uuid`;
   expect(stored.kind).toBe("object");
   return {
@@ -48,13 +48,13 @@ suite("Assistant durable map isolation", () => {
         revision: 2,
         issue: { code: "GEO_COST_OVERRUN", turnId, costs: { settledCredits: 20, unknownCredits: 0 } },
       };
-      await aiMaps.save(f.conversation.id, f.owner, { map: failed }, 1);
+      await aiMaps.save(f.conversation.id, { storedPersonId: f.owner }, { map: failed }, 1);
       expect(await aiMaps.hasCostOverrunInTurn(f.conversation.id, turnId)).toBe(true);
       expect(await aiMaps.hasCostOverrunInTurn(other.conversation.id, turnId)).toBe(false);
       expect(await aiMaps.hasCostOverrunInTurn(f.conversation.id, "34a91e4c-cb10-4c3e-8a42-1d3c478c63ac")).toBe(false);
       await aiMaps.save(
         f.conversation.id,
-        f.owner,
+        { storedPersonId: f.owner },
         {
           map: {
             ...failed,
@@ -69,7 +69,7 @@ suite("Assistant durable map isolation", () => {
         2,
       );
       expect(await aiMaps.hasCostOverrunInTurn(f.conversation.id, turnId)).toBe(true);
-      await aiMaps.save(f.conversation.id, f.owner, { map: { ...f.map, revision: 4 } }, 3);
+      await aiMaps.save(f.conversation.id, { storedPersonId: f.owner }, { map: { ...f.map, revision: 4 } }, 3);
       expect(await aiMaps.hasCostOverrunInTurn(f.conversation.id, turnId)).toBe(false);
     } finally {
       await f.cleanup();
@@ -85,7 +85,7 @@ suite("Assistant durable map isolation", () => {
       await insert(2, { role: "tool_result", callId: "map-first", name: "map", result: aiMapToolResult(f.map, true) }, "tool_result");
       await insert(3, { role: "assistant", content: [{ type: "text", text: "Keep this answer" }] }, "assistant");
       const next = { ...f.map, revision: 2, title: "Updated map" };
-      await aiMaps.save(f.conversation.id, f.owner, { map: next }, 1);
+      await aiMaps.save(f.conversation.id, { storedPersonId: f.owner }, { map: next }, 1);
       const [persisted] = await sql<{ kind: string }[]>`SELECT jsonb_typeof(snapshot) AS kind FROM ai.maps WHERE id=${f.map.id}::uuid`;
       expect(persisted?.kind).toBe("object");
       const history = await aiConversations.listMessages({ conversationId: f.conversation.id });
@@ -105,7 +105,7 @@ suite("Assistant durable map isolation", () => {
       >`SELECT jsonb_typeof(snapshot) AS kind FROM ai.maps WHERE id=${result.map.id}::uuid`;
       expect(forkStorage?.kind).toBe("object");
       expect((await aiMaps.read(fork.id, result.map.id))?.map.title).toBe("Updated map");
-      await aiMaps.save(f.conversation.id, f.owner, { map: { ...next, revision: 3, title: "Source changed" } }, 2);
+      await aiMaps.save(f.conversation.id, { storedPersonId: f.owner }, { map: { ...next, revision: 3, title: "Source changed" } }, 2);
       expect((await aiMaps.read(fork.id, result.map.id))?.map.title).toBe("Updated map");
     } finally {
       await f.cleanup();
@@ -116,7 +116,7 @@ suite("Assistant durable map isolation", () => {
     try {
       await aiMaps.save(
         f.conversation.id,
-        f.owner,
+        { storedPersonId: f.owner },
         {
           map: { ...f.map, revision: 2, pending: true, originCallId: "map-aborted" },
           retry: { type: "places", search: { title: "Museen", categories: ["museum"], near: "Ulm" } },
@@ -143,11 +143,13 @@ suite("Assistant durable map isolation", () => {
       b = await fixture();
     try {
       expect(await aiMaps.read(b.conversation.id, a.map.id)).toBeNull();
-      await expect(aiMaps.save(a.conversation.id, b.owner, { map: { ...a.map, revision: 2 } }, 1)).rejects.toThrow("MAP_FORBIDDEN");
+      await expect(aiMaps.save(a.conversation.id, { storedPersonId: b.owner }, { map: { ...a.map, revision: 2 } }, 1)).rejects.toThrow(
+        "MAP_FORBIDDEN",
+      );
       let calls = 0;
       const held = Promise.withResolvers<void>();
       const entered = Promise.withResolvers<void>();
-      const first = aiMaps.mutate(a.conversation.id, a.owner, 1, a.map.id, async (before) => {
+      const first = aiMaps.mutate(a.conversation.id, { storedPersonId: a.owner }, 1, a.map.id, async (before) => {
         calls++;
         entered.resolve();
         await held.promise;
@@ -156,7 +158,7 @@ suite("Assistant durable map isolation", () => {
       await entered.promise;
       try {
         await expect(
-          aiMaps.mutate(a.conversation.id, a.owner, 1, a.map.id, async (before) => {
+          aiMaps.mutate(a.conversation.id, { storedPersonId: a.owner }, 1, a.map.id, async (before) => {
             calls++;
             return before;
           }),
@@ -166,9 +168,13 @@ suite("Assistant durable map isolation", () => {
       }
       await first;
       expect(calls).toBe(1);
-      await expect(aiMaps.save(a.conversation.id, a.owner, { map: { ...a.map, revision: 2 } }, 1)).rejects.toBeInstanceOf(AiMapConflict);
+      await expect(
+        aiMaps.save(a.conversation.id, { storedPersonId: a.owner }, { map: { ...a.map, revision: 2 } }, 1),
+      ).rejects.toBeInstanceOf(AiMapConflict);
       await sql`UPDATE ai.conversations SET created_by_user_id=${b.owner}::uuid WHERE id=${a.conversation.id}::uuid`;
-      await expect(aiMaps.mutate(a.conversation.id, a.owner, 2, a.map.id, async (before) => before)).rejects.toThrow("MAP_FORBIDDEN");
+      await expect(aiMaps.mutate(a.conversation.id, { storedPersonId: a.owner }, 2, a.map.id, async (before) => before)).rejects.toThrow(
+        "MAP_FORBIDDEN",
+      );
       await sql`UPDATE ai.conversations SET created_by_user_id=${a.owner}::uuid WHERE id=${a.conversation.id}::uuid`;
     } finally {
       await a.cleanup();

@@ -200,7 +200,7 @@ export const withCurrentAppNames = async (
 
 export const publicAiStoredMessages = async (
   messages: readonly AiStoredMessage[],
-  conversation: Pick<AiConversation, "id" | "shortId"> & Partial<Pick<AiConversation, "createdByUserId">>,
+  conversation: Pick<AiConversation, "id" | "shortId">,
   viewerUserId: string | null | undefined,
   /** Who reads: names of origins, and of the apps of stored steps, follow this viewer and `locale`. */
   originViewer: AiOriginViewer & { locale: string },
@@ -211,12 +211,15 @@ export const publicAiStoredMessages = async (
       message.meta?.writerOrigin ??
       (message.meta?.agentMessage
         ? { kind: "chat", id: message.meta.agentMessage.sourceChatId, turnId: message.meta.agentMessage.sourceTurnId }
-        : message.message.role === "user" && conversation.createdByUserId
-          ? { kind: "person", id: conversation.createdByUserId }
-          : undefined);
+        : undefined);
     return origin ? [{ ...message, meta: { ...message.meta, writerOrigin: origin } }] : [];
   });
-  const [choiceContext, { origins, turnShortIds, doneChats }, named] = await Promise.all([
+  const withoutWriter = new Set(
+    messages.flatMap((message) =>
+      message.message.role === "user" && !message.meta?.writerOrigin && !message.meta?.agentMessage ? [message.id] : [],
+    ),
+  );
+  const [choiceContext, { origins, writer, turnShortIds, doneChats }, named] = await Promise.all([
     loadedChoiceContext ??
       (messagesNeedChoiceContext(messages)
         ? aiConversations.listChoiceMessages({
@@ -234,6 +237,7 @@ export const publicAiStoredMessages = async (
           ...(message.meta?.choice ? [message.meta.choice.turnId] : []),
           ...(message.meta?.form ? [message.meta.form.turnId] : []),
         ]),
+        withoutWriter: withoutWriter.size > 0,
         doneMessages: messages.flatMap((message) => {
           const done = message.meta?.chatDone;
           return done?.targetConversationId
@@ -245,6 +249,7 @@ export const publicAiStoredMessages = async (
     withCurrentAppNames(messages, originViewer.locale),
   ]);
   const byId = new Map(attributed.map((message, index) => [message.id, origins[index]!]));
+  if (writer) for (const id of withoutWriter) byId.set(id, writer);
   const projected = named.map((message) => {
     const done = message.meta?.chatDone;
     if (!done && !byId.has(message.id)) return message;

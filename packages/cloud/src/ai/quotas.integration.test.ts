@@ -91,12 +91,14 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     fresh = await useFreshDatabase("ai_quotas");
     await sql`CREATE SCHEMA auth`;
     await sql`CREATE SCHEMA ai`;
-    await sql`CREATE TABLE auth.users(id UUID PRIMARY KEY,uid TEXT,display_name TEXT)`;
+    await sql`CREATE TABLE auth.users(id UUID PRIMARY KEY,uid TEXT,display_name TEXT,status TEXT NOT NULL DEFAULT 'active',account_expires TIMESTAMPTZ)`;
     await sql`CREATE TABLE auth.groups(id UUID PRIMARY KEY,name TEXT,provider TEXT)`;
     await migrateGroupLabels();
     await sql`CREATE TABLE auth.service_accounts(id UUID PRIMARY KEY,name TEXT,kind TEXT,title TEXT,handle TEXT,status TEXT NOT NULL DEFAULT 'active',
       owned_by_user_id UUID,owned_by_type TEXT,account_access TEXT,managed_by_app TEXT,managed_for_type TEXT)`;
     await createEmptyAccessBasis();
+    await sql`CREATE TABLE auth.access(id UUID PRIMARY KEY,user_id UUID,group_id UUID,service_account_id UUID,authenticated_only BOOLEAN,
+      permission TEXT,basis_id UUID,basis_inherited BOOLEAN)`;
     // Match Core's auth/service-account-groups migration for machine quota checks.
     await sql`CREATE TABLE auth.service_account_groups(
       service_account_id UUID NOT NULL REFERENCES auth.service_accounts(id) ON DELETE CASCADE,
@@ -106,6 +108,7 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     await sql`CREATE TABLE auth.group_groups_v2(parent_group_id UUID,child_group_id UUID)`;
     await sql`CREATE TABLE ai.turns(id UUID PRIMARY KEY,status TEXT,attempt INTEGER,lease_expires_at TIMESTAMPTZ,conversation_id UUID,run_config JSONB)`;
     await sql`CREATE TABLE ai.agents(id UUID PRIMARY KEY,owner_user_id UUID,private_chats BOOLEAN NOT NULL)`;
+    await sql`CREATE TABLE ai.agent_access(agent_id UUID,access_id UUID)`;
     await sql`CREATE TABLE ai.conversations(id UUID PRIMARY KEY,created_by_user_id UUID,agent_id UUID,private_to UUID,short_id TEXT,launched_by_app_id TEXT,archived_at TIMESTAMPTZ)`;
     // The queue owner's table migration, not a hand-kept copy (its live triggers need the full AI schema).
     await migrateAiQueuedMessagesTable();
@@ -458,13 +461,15 @@ suite("Assistant quota PostgreSQL boundaries", () => {
       const conversation = crypto.randomUUID(),
         id = crypto.randomUUID();
       ids.push(id);
-      await sql`INSERT INTO ai.conversations(id,created_by_user_id) VALUES(${conversation}::uuid,${i === 32 ? other : user}::uuid)`;
+      const author = i === 32 ? other : user;
+      await sql`INSERT INTO ai.conversations(id,created_by_user_id) VALUES(${conversation}::uuid,${author}::uuid)`;
       const submission = {
         conversationId: conversation,
         modelId: "a",
-        runConfig: { assistantChat: true, kind: "chat", actor: { kind: "user", user: { id: i === 32 ? other : user } } },
+        runConfig: { assistantChat: true, kind: "chat", actor: { kind: "user", user: { id: author } } },
       };
-      await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,status) VALUES(${id}::uuid,${conversation}::uuid,(${JSON.stringify(submission)}::text)::jsonb,'[]'::jsonb,'pending')`;
+      await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,author_user_id,status)
+        VALUES(${id}::uuid,${conversation}::uuid,(${JSON.stringify(submission)}::text)::jsonb,'[]'::jsonb,${author}::uuid,'pending')`;
     }
     let dispatched = 0;
     const spy = spyOn(aiConversations, "submitChatTurn").mockImplementation(async () => {

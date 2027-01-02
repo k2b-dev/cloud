@@ -1118,6 +1118,11 @@ export type AiConversationService = {
   /** Persist the user message and create its turn in one transaction. */
   submitChatTurn(
     input: {
+      /**
+       * `use`, asked while the chat is locked: who sends. Throws `AiChatGone` when they may not use the chat any more. Without
+       * it the chat is not asked about here, so the caller has to; a choice and a form are then refused.
+       */
+      asker?: AiChatAsker;
       choice?: import("./choices").AiChoiceSubmission;
       form?: import("./forms").AiFormSubmission;
       queuedMessageId?: string;

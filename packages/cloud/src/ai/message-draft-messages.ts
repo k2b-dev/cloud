@@ -7,6 +7,7 @@ const messages = i18n.define({
       only_in_person: "The text in the input belongs to the person who writes it. Programs and agents cannot read or change it.",
       not_found: "This chat does not exist any more.",
       read_only: "You can read this chat, but no longer write in it.",
+      chatOnlyInPerson: "Only you can write in this chat. Open it in the browser.",
       conflict: "The text in the input changed on another device.",
       programOutdated:
         "Nothing was saved or sent. Programs no longer write into the input of a chat. If this is `cld`, it is too old for this Cloud: run `cld plugins update assistant`, then send the message again. Any other program sends its text with `content` and `key` to `POST /api/ai/conversations/{id}/turns`.",
@@ -29,6 +30,7 @@ const messages = i18n.define({
         "Der Text im Eingabefeld gehört der Person, die ihn schreibt. Programme und Agenten können ihn weder lesen noch ändern.",
       not_found: "Diesen Chat gibt es nicht mehr.",
       read_only: "Du kannst diesen Chat lesen, aber nicht mehr darin schreiben.",
+      chatOnlyInPerson: "Nur du selbst kannst in diesem Chat schreiben. Öffne ihn im Browser.",
       conflict: "Der Text im Eingabefeld wurde auf einem anderen Gerät geändert.",
       programOutdated:
         "Es wurde nichts gespeichert oder gesendet. Programme schreiben nicht mehr in das Eingabefeld eines Chats. Falls dies `cld` ist, ist es für diese Cloud zu alt: `cld plugins update assistant` ausführen und die Nachricht erneut senden. Jedes andere Programm sendet seinen Text mit `content` und `key` an `POST /api/ai/conversations/{id}/turns`.",

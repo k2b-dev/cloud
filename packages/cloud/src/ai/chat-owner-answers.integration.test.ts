@@ -124,19 +124,24 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
 
     expect(await countAiOpenQuestions(stranger)).toBe(0);
     const map = { id: crypto.randomUUID(), revision: 1 } as Parameters<typeof aiMaps.save>[2]["map"];
-    await expect(aiMaps.save(chats.own, stranger, { map })).rejects.toThrow("MAP_FORBIDDEN");
-    await expect(whileOwnerIs("locked", () => aiMaps.save(chats.own, owner, { map }))).rejects.toThrow("MAP_FORBIDDEN");
+    await expect(aiMaps.save(chats.own, { storedPersonId: stranger }, { map })).rejects.toThrow("MAP_FORBIDDEN");
+    await expect(whileOwnerIs("locked", () => aiMaps.save(chats.own, { storedPersonId: owner }, { map }))).rejects.toThrow("MAP_FORBIDDEN");
   });
 
   test("a map is changed by whoever uses the chat, and not by a stored person in their private chat", async () => {
     const map = { ...mapFixture(), id: crypto.randomUUID() };
-    await aiMaps.save(chats.team, member, { map });
-    const next = () => aiMaps.mutate(chats.team, member, 1, map.id, async (before) => ({ map: { ...before.map, revision: 2 } }));
+    await aiMaps.save(chats.team, { storedPersonId: member }, { map });
+    const next = () =>
+      aiMaps.mutate(chats.team, { storedPersonId: member }, 1, map.id, async (before) => ({ map: { ...before.map, revision: 2 } }));
     expect((await next()).map.revision).toBe(2);
 
-    await expect(aiMaps.save(privateChat, member, { map: { ...map, id: crypto.randomUUID() } })).rejects.toThrow("MAP_FORBIDDEN");
+    await expect(aiMaps.save(privateChat, { storedPersonId: member }, { map: { ...map, id: crypto.randomUUID() } })).rejects.toThrow(
+      "MAP_FORBIDDEN",
+    );
     await sql`UPDATE ai.maps SET conversation_id = ${privateChat}::uuid WHERE id = ${map.id}::uuid`;
-    await expect(aiMaps.mutate(privateChat, member, 2, map.id, async (before) => before)).rejects.toThrow("MAP_FORBIDDEN");
+    await expect(aiMaps.mutate(privateChat, { storedPersonId: member }, 2, map.id, async (before) => before)).rejects.toThrow(
+      "MAP_FORBIDDEN",
+    );
   });
 
   test("the origin of a message links a chat only for whoever may read it", async () => {

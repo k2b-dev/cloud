@@ -19,6 +19,10 @@ export const chatParams = z.object({ conversationId: z.string().regex(AI_SHORT_I
 export const refuse = (c: Context<AuthContext>, status: 400 | 403 | 404 | 409, code: string, message: string) =>
   respond(c, { ok: false, error: message, status, code });
 
+/** The answer to a program that wants to write in a private chat of its person. It may read the chat, so it learns the reason. */
+export const refuseProgram = (c: Context<AuthContext>) =>
+  refuse(c, 403, "chat_only_in_person", messageDraftMessages(getLocale(c)).chatOnlyInPerson);
+
 /**
  * The answer to everybody who gets nothing about a draft, and to files that are gone or do not fit into the chat, or null
  * when `error` is about something else.

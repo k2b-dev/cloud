@@ -13,7 +13,7 @@ import {
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
 import { toPgTextArray } from "../services/postgres";
-import { storedPersonChatAccessSql } from "./agents/chat-access";
+import { chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
 import type { AiMessageOrigin, AiStoredMessageOrigin } from "./queue-contracts";
 import { addCloudResourceHrefs } from "./resource-refs";
 import { aiWakeupMessages } from "./wakeup-messages";
@@ -83,9 +83,13 @@ export const loadAiMessageOrigins = async (
     conversationId: string;
     turnIds: readonly string[];
     doneMessages?: readonly { id: string; conversationId: string; turnId: string | null; messageSeq: number | null }[];
+    /** A message of a person was stored without its writer. Then it counts for the person for whom the chat counts. */
+    withoutWriter?: boolean;
   },
 ): Promise<{
   origins: AiMessageOrigin[];
+  /** The writer of every message that was stored without one. */
+  writer: AiMessageOrigin | null;
   turnShortIds: Map<string, string>;
   doneChats: Map<string, { name: string; href: string; messageSeq: number | null; summary: string | null }>;
 }> => {
@@ -103,13 +107,13 @@ export const loadAiMessageOrigins = async (
   type NameRow = {
     id: string;
     name: string;
-    kind: "person" | "automation" | "chat" | "turn" | "done";
+    kind: "person" | "automation" | "chat" | "turn" | "done" | "writer";
     href: string | null;
     message_seq: number | null;
     summary: string | null;
   };
   const rows: NameRow[] =
-    !people.length && !automations.length && !chats.length && !turnIds.length && !doneMessages.length
+    !people.length && !automations.length && !chats.length && !turnIds.length && !doneMessages.length && !turns?.withoutWriter
       ? []
       : await sql<NameRow[]>`
     SELECT id::text, display_name AS name, 'person' AS kind, NULL::text AS href, NULL::int AS message_seq, NULL::text AS summary FROM auth.users WHERE id = ANY(${toPgTextArray(people)}::uuid[])
@@ -131,6 +135,10 @@ export const loadAiMessageOrigins = async (
     LEFT JOIN ai.turns target_turn ON target_turn.conversation_id=target.id AND target_turn.short_id=requested."turnId"
     LEFT JOIN ai.messages answer ON answer.conversation_id=target.id AND answer.seq=requested."messageSeq"
       AND answer.loop_id=target_turn.id::text
+    UNION ALL
+    SELECT writer.id::text, writer.display_name, 'writer', NULL::text, NULL::int, NULL::text FROM auth.users writer
+    WHERE writer.id = (SELECT ${chatCountsForPersonSql("chat")} FROM ai.conversations chat
+      WHERE chat.id = ${turns?.withoutWriter ? turns.conversationId : null}::uuid)
   `;
   const turnShortIds = new Map(rows.flatMap((row) => (row.kind === "turn" ? [[row.id, row.name] as const] : [])));
   const known = new Map(rows.map((row) => [`${row.kind}:${row.id}`, row]));
@@ -179,6 +187,8 @@ export const loadAiMessageOrigins = async (
       ),
     ),
   );
+  const writerRow = rows.find((row) => row.kind === "writer");
+  const writer = writerRow ? projectAiMessageOrigin({ kind: "person", id: writerRow.id }, writerRow, null, viewer.locale ?? "en") : null;
   const doneChats = new Map(
     rows.flatMap((row) =>
       row.kind === "done" && row.href
@@ -186,5 +196,5 @@ export const loadAiMessageOrigins = async (
         : [],
     ),
   );
-  return { origins: projectedOrigins, turnShortIds, doneChats };
+  return { origins: projectedOrigins, writer, turnShortIds, doneChats };
 };

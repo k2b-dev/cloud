@@ -9,8 +9,6 @@ import { useRegisteredTestApp } from "../services/identity/application.test-fixt
 import { createTestSession } from "../services/session/session.test-fixture";
 import * as platformSettings from "../services/settings";
 import { prepareAgents } from "./agents/agents.test-fixture";
-import { inBrowser } from "./agents/chat-access.test-fixture";
-import { AiMessageDraftError } from "./message-drafts";
 import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import { drainQueuedMessages } from "./message-queue";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
@@ -477,26 +475,7 @@ suiteFor(
           expect((await leaving("PUT", "/draft", { expectedRevision: 0, content: text("Seen text") })).status).toBe(200);
           const actions = {
             save: async () => (await leaving("PUT", "/draft", { expectedRevision: 1, content: text("Newer text") })).status,
-            // The route opens a chat only for its owner so far, so a message in the chat of a shared agent goes to the store.
-            send: async () =>
-              place === "their own chat"
-                ? (await send({ draftRevision: 1 }, leaving)).status
-                : aiConversations
-                    .submitChatTurn({
-                      conversationId: chat.id,
-                      modelId: "mock-sends",
-                      runConfig: { kind: "chat", input: "Seen text", toolSource: { kind: "none" }, writerOrigin: { kind: "person", id } },
-                      userMessage: { role: "user", content: text("Seen text") },
-                      sendKey: { key: crypto.randomUUID(), senderId: id, inputHash: "seen" },
-                      draft: { authority: await inBrowser(id), revision: 1 },
-                    })
-                    .then(
-                      () => 201,
-                      (error) => {
-                        if (error instanceof AiMessageDraftError && error.reason === "not_found") return 404;
-                        throw error;
-                      },
-                    ),
+            send: async () => (await send({ draftRevision: 1 }, leaving)).status,
             removal: () =>
               sql.begin(async (tx) => {
                 await tx`SELECT 1 FROM auth.users WHERE id = ${id}::uuid FOR NO KEY UPDATE`;

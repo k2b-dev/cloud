@@ -745,11 +745,10 @@ databaseSuite()("jobs of agents", () => {
   test("a database of the newest release gets jobs, and an older Core starts beside them and sends messages as before", async () => {
     await settled();
     const fresh = (await objects()).map(([sort, name]) => [sort, name]);
-    await dropJobs();
-
     const ownerUserId = await agents.addPerson();
     const chat = (await aiConversations.createConversation({ ownerUserId })).id;
     const early = await send(chat, "Before the update");
+    await dropJobs();
 
     await migrateCloudAgents();
     await settled();

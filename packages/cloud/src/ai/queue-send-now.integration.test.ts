@@ -147,7 +147,7 @@ integration("a service-account subject cannot bypass personal-chat ownership thr
     const submission = f.input("Mailbox Code", { kind: "automation", id: "mailbox-code" });
     submission.runConfig.accessSubject = { type: "service_account", serviceAccountId: f.userId };
     await expect(enqueueChatMessage(crypto.randomUUID(), submission, [{ type: "text", text: "Mailbox Code" }])).rejects.toThrow(
-      "owning person's",
+      "Conversation not found",
     );
     expect(await listQueuedMessages(f.chat.id)).toEqual([]);
   } finally {

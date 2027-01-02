@@ -49,10 +49,11 @@ export const draftPerson = async (authority: RequestAuthority | null, conversati
 };
 
 /**
- * `draftPerson()` for everybody who writes a draft or its files, and the person stays until the transaction ends. Such a
- * writer locks the chat first, then the person, and the draft and its files last. The removal of a person holds the person
- * and then takes the drafts and their files along, also in chats that stay. So nobody may wait for the person with one of
- * them in hand. Who only takes files away waits for nobody after it and needs no lock. Who is gone by then finds no chat.
+ * `draftPerson()` for everybody who writes a draft or its files or sends them, and the person stays until the transaction
+ * ends. Such a writer locks the chat first, then the person, and the draft and its files last. The removal of a person holds
+ * the person and then takes the drafts and their files along, also in chats that stay. So nobody may wait for the person with
+ * one of them in hand. Who only takes files away waits for nobody after it and needs no lock. Who is gone by then, or lost
+ * the chat meanwhile, finds no chat.
  */
 export const lockDraftPerson = async (authority: RequestAuthority | null, conversationId: string, tx: SQL): Promise<string> => {
   const userId = await draftPerson(authority, conversationId, tx);
@@ -126,15 +127,19 @@ export const saveMessageDraft = async (
   return (await storeDraft(tx, input.conversationId, userId, input.content, stored.revision)) ?? saveMessageDraft(tx, input);
 };
 
-/** Takes exactly the text of `revision` out of the draft. The caller has locked the chat and sends it in this transaction. */
+/**
+ * Takes exactly the text of `revision` out of the draft. The caller has locked the chat and sends it in this transaction.
+ * Returns the person, who is locked from now on, so the files of the same draft need no second question.
+ */
 export const takeMessageDraft = async (
   tx: SQL,
   input: { authority: RequestAuthority; conversationId: string; revision: number },
-): Promise<void> => {
+): Promise<string> => {
   const userId = await lockDraftPerson(input.authority, input.conversationId, tx);
   const stored = await lockDraft(tx, input.conversationId, userId);
   if (stored.revision !== input.revision || stored.content.length === 0) throw new AiMessageDraftError("conflict");
   await storeDraft(tx, input.conversationId, userId, [], stored.revision);
+  return userId;
 };
 
 /**
