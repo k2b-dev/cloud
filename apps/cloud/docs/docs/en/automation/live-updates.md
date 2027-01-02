@@ -248,6 +248,13 @@ const api = new Hono<AuthContext>().route("/live", inventoryLive.routes(inventor
   "every book I can read". Cloud runs `keys()` again after domain and identity
   access events and, by default, every 60 seconds. Publish `access: true` when a domain change adds or removes
   keys. A collection may start with no keys.
+- `collection: { accessPrefix: "team:" }` is a collection whose keys only change
+  with access updates that start with this prefix. Use it when the topic carries
+  many other access updates, such as one for each archived document. They no
+  longer run `keys()`, and after a reconnect they no longer cause a `resync`.
+  Publish an access update with the prefix for every change that adds or removes
+  a key. Cloud still runs `keys()` every 60 seconds, also with `eventOnly: true`,
+  so a grant that ends without an update is gone within a minute.
 - `eventOnly: true` opts this channel out of the delivery cache and periodic
   checks. Declare it only when every input to `keys()` and `authorize()` has
   an access event from its owner, or use `reauthorize: true` for authorization
