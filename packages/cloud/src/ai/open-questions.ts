@@ -1,3 +1,4 @@
+import type { SQLQuery } from "bun";
 import { z } from "zod";
 import { type CapabilityCaller, invokeCapabilityWithDataSchema } from "../capabilities/server";
 import { APPROVALS_PAGE_SIZE } from "../contracts/approvals";
@@ -72,15 +73,15 @@ const legacyReviewSchema = z.object({
 /** A list shows what waits in the chat `c`. Whether somebody may answer is decided where the answer arrives. */
 const readsChat = (asker: AiChatAsker) => chatsOfAskerSql(asker, { atLeast: "read", alias: "c" });
 const requestsOf = (userId: string, asker: AiChatAsker) => sql`
-  SELECT r.* FROM (${openRequests(userId)}) r
-  WHERE EXISTS (
-    SELECT 1 FROM ai.pending_actions p JOIN ai.conversations c ON c.id=p.conversation_id
+  SELECT r.*, question.agent_id FROM (${openRequests(userId)}) r JOIN LATERAL (
+    SELECT c.agent_id FROM ai.pending_actions p JOIN ai.conversations c ON c.id=p.conversation_id
     WHERE p.approval_id=r.id AND p.status='pending' AND p.kind IN ('approval','custom_approval')
       AND ${readsChat(asker)}
-  )`;
+    ORDER BY p.created_at DESC, p.id DESC LIMIT 1
+  ) question ON true`;
 
 const secretQuestionsOf = (asker: AiChatAsker) => sql`
-  SELECT p.id, p.created_at, p.call_id, p.args->>'name' AS name, c.short_id, c.title
+  SELECT p.id, p.created_at, p.call_id, p.args->>'name' AS name, c.short_id, c.title, c.agent_id
   FROM ai.pending_actions p JOIN ai.conversations c ON c.id=p.conversation_id
     JOIN ai.turns t ON t.id=p.turn_id
   WHERE ${readsChat(asker)} AND c.archived_at IS NULL
@@ -88,6 +89,24 @@ const secretQuestionsOf = (asker: AiChatAsker) => sql`
     AND t.status='waiting_for_action'
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.live_blocks)='array' THEN t.live_blocks ELSE '[]'::jsonb END) b
       WHERE b->>'kind'='tool' AND b->>'name'='code_secret' AND b->>'callId'=p.call_id AND b->>'status'='awaiting_client')`;
+const byAgent = (questions: SQLQuery) => sql<{ agent: string | null; count: number }[]>`
+  SELECT agent.short_id AS agent, count(*)::int AS count
+  FROM (${questions}) q LEFT JOIN ai.agents agent ON agent.id=q.agent_id GROUP BY agent.short_id`;
+/**
+ * The questions of the person who asks, counted for each agent in whose chats they wait, and once for the chats without an agent.
+ * One query for each kind, however many agents there are.
+ */
+export const openQuestionsByAgentSql = {
+  approval: (userId: string, asker: AiChatAsker) => byAgent(requestsOf(userId, asker)),
+  secret: (asker: AiChatAsker) => byAgent(secretQuestionsOf(asker)),
+};
+const countOf = async (questions: ReturnType<typeof byAgent>): Promise<Required<Pick<AiOpenQuestions, "count" | "agents">>> => {
+  const rows = await questions;
+  return {
+    count: rows.reduce((sum, row) => sum + row.count, 0),
+    agents: Object.fromEntries(rows.flatMap(({ agent, count }) => (agent ? [[agent, count]] : []))),
+  };
+};
 const countSecretQuestions = async (asker: AiChatAsker): Promise<number> => {
   const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM (${secretQuestionsOf(asker)}) q`;
   return row?.count ?? 0;
@@ -120,7 +139,7 @@ const listSecretQuestions = async (input: {
   locale: string;
   cursor?: AiOpenQuestionsCursor;
 }): Promise<AiOpenQuestions> => {
-  const count = await countSecretQuestions(input.asker);
+  const { count, agents } = await countOf(openQuestionsByAgentSql.secret(input.asker));
   const rows = await sql<Parameters<typeof secretOpenQuestion>[0][]>`
     SELECT * FROM (${secretQuestionsOf(input.asker)}) q
     WHERE ${input.cursor ? sql`(date_trunc('milliseconds',q.created_at),q.id::text COLLATE "C") > (${input.cursor.createdAt}::timestamptz,${input.cursor.id}::text COLLATE "C")` : sql`TRUE`}
@@ -128,6 +147,8 @@ const listSecretQuestions = async (input: {
   return aiOpenQuestionsPage(
     rows.map((row) => secretOpenQuestion(row, input.locale)),
     count,
+    false,
+    [agents],
   );
 };
 
@@ -190,7 +211,7 @@ export const listAiOpenQuestions = async (
     return result.data.data;
   }
   const approvals = !input.kind || input.kind === "approval";
-  const count = approvals ? await countApprovalQuestions(userId, asker) : 0;
+  const { count, agents } = approvals ? await countOf(openQuestionsByAgentSql.approval(userId, asker)) : { count: 0, agents: {} };
   const rows = !approvals
     ? []
     : await sql<QuestionRow[]>`
@@ -229,6 +250,7 @@ export const listAiOpenQuestions = async (
     ),
     count + sources.reduce((sum, source) => sum + source.count, 0),
     sources.some((source) => source.nextCursor !== undefined),
+    [agents, ...sources.map((source) => source.agents)],
   );
 };
 

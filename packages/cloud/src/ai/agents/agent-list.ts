@@ -1,5 +1,6 @@
 import type { SQLQuery } from "bun";
 import { type RobotAvatar, RobotAvatarSchema, robotAvatarFromSeed } from "../../contracts/avatar";
+import type { AiOpenQuestions } from "../../contracts/open-questions";
 import { sql } from "../../runtime/clients";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import type { AccessDb } from "../../server/services/access";
@@ -79,4 +80,25 @@ export const listAgents = async (
         names.compare(a.name, b.name) ||
         (a.id < b.id ? -1 : 1),
     );
+};
+
+export type AgentList = {
+  /** `waiting`: how many things wait for the person in the chats of this agent. */
+  agents: (ListedAgent & { waiting: number })[];
+  /** Everything that waits for the person, as "Waits for you" lists it: at these agents and without an agent. */
+  waiting: number;
+};
+
+/**
+ * The agents with what waits for the person at each of them. Both are read at the same time, so an agent can be gone from the
+ * list already. Its number then counts nowhere, and nothing in the answer points to it.
+ */
+export const agentsWithWaiting = (agents: readonly ListedAgent[], questions: Pick<AiOpenQuestions, "count" | "agents">): AgentList => {
+  const numbers = new Map(Object.entries(questions.agents ?? {}));
+  const listed = agents.map((agent) => {
+    const waiting = numbers.get(agent.id) ?? 0;
+    numbers.delete(agent.id);
+    return { ...agent, waiting };
+  });
+  return { agents: listed, waiting: questions.count - [...numbers.values()].reduce((sum, waiting) => sum + waiting, 0) };
 };

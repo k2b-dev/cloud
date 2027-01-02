@@ -135,8 +135,8 @@ databaseSuite()("the list of agents", () => {
     ];
     const made: Agent[] = [];
     for (const person of people) made.push(await agents.addPersonal(person), await agents.addPersonal(person));
-    for (const [index, principal] of principals.entries()) {
-      const level = index % 2 ? "admin" : "read";
+    for (const principal of principals) {
+      const level = principal.type === "group" ? "admin" : "read";
       // A service account can never be at an agent with private chats.
       made.push(await agents.addTeam({ grants: [{ principal, level }] }));
       if (principal.type !== "service_account") made.push(await agents.addPrivateChats({ grants: [{ principal, level }] }));
