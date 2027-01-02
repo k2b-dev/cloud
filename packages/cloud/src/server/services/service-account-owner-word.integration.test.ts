@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { prepareAgents } from "../../../../../scripts/fixtures/agents";
 import { giveOldCodeAccountName, insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
 import { isManagerEntry } from "../../access/managers";
-import { isOrganizationAccount, serviceAccountOwnerWord } from "../../access/service-account-facts";
+import { isAccountOfObject, isOrganizationAccount, serviceAccountOwnerWord } from "../../access/service-account-facts";
 import type { ServiceAccountAccess, ServiceAccountOwnerWord } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
-import { organizationAccountSql, serviceAccountOwnerWordSql } from "../../services/accounts/group-sql";
+import { accountOfObjectSql, organizationAccountSql, serviceAccountOwnerWordSql } from "../../services/accounts/group-sql";
 import { serviceAccounts } from "../../services/service-accounts";
 import { resolveDisplayNames } from "./access-display";
 
@@ -33,6 +34,7 @@ const sorts: [sort: string, id: string, word: ServiceAccountOwnerWord | undefine
 databaseSuite()("whose account it is", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   useTestAppRegistry(["core"]);
+  const agents = prepareAgents();
 
   beforeAll(async () => {
     database = await useMigratedDatabase("service_account_owner_word");
@@ -86,6 +88,39 @@ databaseSuite()("whose account it is", () => {
     expect(row?.organization).toBe(word === "organization");
     expect(isManagerEntry({ ...entry, principal, permission: "admin" })).toBe(word === "organization");
   });
+
+  // A list leaves out the account of an object, because it stands beside the keys of this object. An agent has no such place.
+  test.each(["addTeam", "addPrivateChats"] as const)(
+    "%s: a list shows a shared agent like an account of the organization, and it never manages",
+    async (add) => {
+      const { accountId } = await agents[add]({ name: "Front desk" });
+      try {
+        const account = await serviceAccounts.get({ id: accountId });
+        if (!account) throw new Error("The account of the agent is missing");
+        const [row] = await sql<{ word: ServiceAccountOwnerWord; organization: boolean; object: boolean }[]>`
+        SELECT ${serviceAccountOwnerWordSql()} AS word, ${organizationAccountSql()} AS organization, ${accountOfObjectSql()} AS object
+        FROM auth.service_accounts sa WHERE sa.id = ${accountId}::uuid`;
+        const principal = { type: "service_account" as const, serviceAccountId: accountId };
+        const [entry] = await resolveDisplayNames([{ principal, permission: "admin" as const }], { locale: "en" });
+        expect([serviceAccountOwnerWord(account), row?.word, entry?.serviceAccountOwner]).toEqual([
+          "organization",
+          "organization",
+          "organization",
+        ]);
+        expect(entry).toMatchObject({ displayName: "Front desk", serviceAccountAccess: "own", serviceAccountDescription: "Agent" });
+
+        // Only the word changes. Every rule still sees the account of an object that an app looks after.
+        expect({ organization: isOrganizationAccount(account), object: isAccountOfObject(account) }).toEqual({
+          organization: false,
+          object: true,
+        });
+        expect({ organization: row?.organization, object: row?.object }).toEqual({ organization: false, object: true });
+        expect(isManagerEntry(entry!)).toBe(false);
+      } finally {
+        await agents.cleanUp();
+      }
+    },
+  );
 });
 
 describe("without the facts", () => {

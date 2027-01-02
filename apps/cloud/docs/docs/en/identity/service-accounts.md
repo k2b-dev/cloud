@@ -56,8 +56,8 @@ account of a program. An account of the organization authenticates as a
   applications that are open to all signed-in people. There it can read what is
   public, and gets what is shared with this account; see [Which shares count](#which-shares-count).
   An account that an application keeps for an automation has this kind too, but no key. So does
-  [the account of a shared agent](#the-account-of-a-shared-agent), which lists and searches show as
-  `agent`.
+  [the account of a shared agent](#the-account-of-a-shared-agent), which lists and searches show
+  like an account of the organization.
   Applications [offer these accounts](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
   for their objects. Such an account can have `admin` only at
   [its own object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object),
@@ -554,10 +554,12 @@ The audit log has a search of its own. There, administrators find every shared a
 without managing it, and the entries keep this name after the agent is deleted.
 
 **How it is shown.** A search result and an access entry say `organization` in `serviceAccountOwner`,
-because the agent belongs to no person, and `Agent` in the field `description` or
-`serviceAccountDescription`. Every access dialog already finds shared agents, so an application needs
-no change to share with them. These fields are only for people. To ask on the server whether an
-account belongs to a shared agent, use `isSharedAgentAccount(account)` from `@k2b/cloud/services`.
+because people share with the agent as with an account of the organization, and `Agent` in the field
+`description` or `serviceAccountDescription`. Every access dialog already finds shared agents, so an
+application needs no change to share with them. These fields are only for people. For the rules of
+access it stays the account of an object: `isAccountOfObject(account)` is true. To ask on the server
+whether an account belongs to a shared agent, use `isSharedAgentAccount(account)` from
+`@k2b/cloud/services`.
 
 **What it can have.** Every level that the application offers, except "Manage". A search result has
 `managedByApp: true`, and an entry has `serviceAccountManagedByApp: true`. Then the dialogs of

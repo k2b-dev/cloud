@@ -115,10 +115,19 @@ describe("isManagerEntry", () => {
   });
 
   test("never counts an account that an application manages, which a list shows as an agent", () => {
-    const account = entry({ type: "service_account", serviceAccountId: "agent" }, "admin", "agent");
+    const facts = {
+      owner: { kind: "resource", ref: { type: "core.agent", id: "desk" } },
+      access: "own",
+      managedBy: { appId: "core", for: { type: "core.agent", id: "desk" } },
+    } as const;
+    const word = serviceAccountOwnerWord({ kind: "resource_bound", ...facts });
+    expect(word).toBe("organization");
+    const account = entry({ type: "service_account", serviceAccountId: "agent" }, "admin", word);
     const shown = { ...account, serviceAccountManagedByApp: true as const };
     expect(isManagerEntry(account)).toBe(true);
     expect(isManagerEntry(shown)).toBe(false);
+    // The facts need no such mark.
+    expect(isManagerEntry({ ...account, serviceAccountFacts: facts })).toBe(false);
     expect(removesLastManager([person("qdt"), shown], [shown])).toBe(true);
   });
 

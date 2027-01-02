@@ -82,12 +82,15 @@ const OWNER_OF_KIND: Record<ServiceAccountKind, ServiceAccountOwnerWord> = {
 /**
  * Whose account it is, as `serviceAccountOwner` names it in a list: what a person reads beside the name. Never decide about
  * access with it. The account with which an app signs in is one of an object, and an account of Code whose Code is gone stays
- * `code`. `serviceAccountOwnerWordSql()` says the same in a query. Undefined if neither the owner nor a known kind is there.
+ * `code`. The account of a shared agent belongs to this agent, but people share with it as with one of the organization, so it
+ * has this word and stands in every list. `serviceAccountOwnerWordSql()` says the same in a query. Undefined if neither the
+ * owner nor a known kind is there.
  */
 export function serviceAccountOwnerWord(account: AccountFacts & { kind: ServiceAccountKind | null }): ServiceAccountOwnerWord;
 export function serviceAccountOwnerWord(account: AccountFacts): ServiceAccountOwnerWord | undefined;
 export function serviceAccountOwnerWord(account: AccountFacts): ServiceAccountOwnerWord | undefined {
   if (isCodeAccount(account)) return "code";
+  if (isSharedAgentAccount(account)) return "organization";
   if (account.owner) return account.owner.kind === "resource" ? "object" : account.owner.kind;
   // Only an account of a person with rights of its own has no kind.
   if (account.kind === null) return "person";

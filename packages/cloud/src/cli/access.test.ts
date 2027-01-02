@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { serviceAccountOwnerWord } from "../access/service-account-facts";
 import type { AccessEntry, Principal } from "../contracts";
 import { createAccessCommands, resolveAccessPrincipal } from "./access";
 import { type CloudCliContext, type CloudCliFlags, type CloudCliOutputMode, defineCliCommands } from "./index";
@@ -230,7 +231,15 @@ describe("access CLI helper", () => {
   });
 
   test("access list table calls an account by the word of the server, such as Agent, and keeps the sentence for Code out", async () => {
-    const agent = serviceAccountEntry("33333333-3333-4333-8333-333333333333", "Front desk", "write", "agent");
+    // A shared agent owns its account. Its entry is no key of an object, so the list shows it without being asked.
+    const ofAgent = { type: "core.agent", id: "desk" };
+    const word = serviceAccountOwnerWord({
+      kind: "resource_bound",
+      owner: { kind: "resource", ref: ofAgent },
+      access: "own",
+      managedBy: { appId: "core", for: ofAgent },
+    });
+    const agent = serviceAccountEntry("33333333-3333-4333-8333-333333333333", "Front desk", "write", word, "own");
     const code = serviceAccountEntry("44444444-4444-4444-8444-444444444444", "Weekly report", "read", "code");
     const state = {
       entries: [
@@ -242,11 +251,13 @@ describe("access CLI helper", () => {
       revokes: [] as string[],
     };
     const mod = createModule(state, { allowServiceAccounts: true });
-    const { ctx, tables } = createContext(["access", "list", "resource-a"], {}, () => Response.json({}));
+    const { ctx, lines, tables } = createContext(["access", "list", "resource-a"], {}, () => Response.json({}));
 
     await mod.run(ctx);
 
     expect(tableSummary(tables[0])).toEqual(["Front desk | Agent | write", "Weekly report | service account | read"]);
+    // Nothing is left out.
+    expect(lines).toEqual([]);
   });
 
   test("uuid principal refs are used directly instead of entity search", async () => {

@@ -289,8 +289,9 @@ export const ServiceAccountKindSchema = z.enum(["user_delegated", "resource_boun
 export type ServiceAccountKind = z.infer<typeof ServiceAccountKindSchema>;
 /**
  * Whose account it is, in the one word that a list shows beside the name: of the organization, of a person, of an object
- * or an app, or of a Code. It is for reading and gives nobody access. One rule asks it: `isManagerEntry()`, for the last
- * manager, where an entry has no facts. `serviceAccountOwnerWord()` and `serviceAccountOwnerWordSql()` compute it.
+ * or an app, or of a Code. That of a shared agent is shown as one of the organization. The word is for reading and gives
+ * nobody access. One rule asks it: `isManagerEntry()`, for the last manager, where an entry has no facts.
+ * `serviceAccountOwnerWord()` and `serviceAccountOwnerWordSql()` compute it.
  */
 export const ServiceAccountOwnerWordSchema = z.enum(["organization", "person", "object", "code"]);
 export type ServiceAccountOwnerWord = z.infer<typeof ServiceAccountOwnerWordSchema>;

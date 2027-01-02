@@ -141,6 +141,7 @@ export const serviceAccountOwnerWordSql = (account: SqlFragment = sql`sa`) =>
   sql`(CASE WHEN ${account}.id IS NULL THEN NULL
     WHEN ${account}.kind = 'code' OR (${account}.managed_by_app = 'core' AND ${account}.managed_for_type = 'core.code') THEN 'code'
     WHEN ${account}.owned_by_user_id IS NOT NULL THEN 'person'
+    WHEN ${account}.managed_by_app = 'core' AND ${account}.managed_for_type = 'core.agent' THEN 'organization'
     WHEN ${account}.owned_by_type IS NOT NULL THEN 'object' ELSE 'organization' END)`;
 
 /** Local recipient membership only; never supplies user roles or directory identity. */
