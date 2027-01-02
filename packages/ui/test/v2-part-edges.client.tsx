@@ -46,6 +46,7 @@ import {
   Heat,
   Icon,
   IconInput,
+  IconPicker,
   ImageButton,
   ImageInput,
   Inline,
@@ -215,6 +216,7 @@ const parts: Record<string, () => JSX.Element> = {
   Heat: () => <Heat label="Änderungen" days={[{ date: "2026-12-20", count: 3 }]} today="2026-12-20" unit={(n) => `${n}`} />,
   Icon: () => <Icon name="calendar" />,
   IconInput: () => <IconInput label="Symbol" value="calendar" onChange={noop} />,
+  IconPicker: () => <IconPicker onPick={noop} />,
   ImageButton: () => <ImageButton src={picture} label="Bild öffnen" onClick={noop} />,
   ImageInput: () => <ImageInput label="Bild" value={null} onChange={noop} />,
   Inline: () => (

@@ -1,8 +1,10 @@
 import { coveredForEscape, inFrontOf, standAbove } from "../../internal/open-layers";
+import { hidePopover, MODAL, POPOVER_OPEN, showPopover } from "../../internal/top-layer";
+import { isVisible } from "../../internal/visible";
 import type { Clock } from "./clock";
 
 /** Whether someone can see and use it. What the page hides or locks takes no Escape, and takes none away from what shows. */
-export const isShown = (element: Element): boolean => element.checkVisibility({ visibilityProperty: true }) && !element.closest("[inert]");
+export const isShown = (element: Element): boolean => isVisible(element, { visibilityProperty: true }) && !element.closest("[inert]");
 
 /** What the page put into the calendar: the controls in its head, and what stands in place of the days. */
 const OF_PAGE = ".k2-tcal-controls, .k2-tcal-instead";
@@ -21,7 +23,7 @@ export const isOpenedByPage = (target: EventTarget | null): boolean => {
  */
 export const isInFront = (layer: Element): boolean =>
   !coveredForEscape(layer) &&
-  ![...document.querySelectorAll(".k2-tcal-window:popover-open")].some((other) => isShown(other) && inFrontOf(layer, other));
+  ![...document.querySelectorAll(`.k2-tcal-window${POPOVER_OPEN}`)].some((other) => isShown(other) && inFrontOf(layer, other));
 
 /**
  * Runs `gone` as soon as the page hides `element` in any way, also with a style far above it, and stops then. No event tells
@@ -31,7 +33,7 @@ export const isInFront = (layer: Element): boolean =>
 export const onceHidden = (clock: Clock, element: Element, gone: () => void): (() => void) => {
   let cancel = () => {};
   const look = () => {
-    if (!element.checkVisibility({ visibilityProperty: true })) return gone();
+    if (!isVisible(element, { visibilityProperty: true })) return gone();
     cancel = clock.frame(look);
   };
   cancel = clock.frame(look);
@@ -47,13 +49,13 @@ export const onceCovered = (element: Element, covered: () => void): (() => void)
   const isAround = (other: EventTarget | null) => other instanceof Element && other !== element && other.contains(element);
   const opened = (event: Event) => {
     // A dialog says so with its attribute, because not every browser has this event for it.
-    if (event instanceof ToggleEvent && event.newState === "open" && isAround(event.target) && !(event.target instanceof HTMLDialogElement))
+    if ("newState" in event && event.newState === "open" && isAround(event.target) && !(event.target instanceof HTMLDialogElement))
       covered();
   };
   document.addEventListener("toggle", opened, { capture: true, signal: stop.signal });
   document.addEventListener("fullscreenchange", () => isAround(document.fullscreenElement) && covered(), { signal: stop.signal });
   const watch = new MutationObserver((changes) => {
-    if (changes.some(({ target }) => target instanceof Element && target.matches(":modal"))) covered();
+    if (changes.some(({ target }) => target instanceof Element && target.matches(MODAL))) covered();
   });
   for (let dialog = element.closest("dialog"); dialog; dialog = dialog.parentElement?.closest("dialog") ?? null)
     watch.observe(dialog, { attributeFilter: ["open"] });
@@ -72,12 +74,12 @@ export const showInFront = (root: HTMLElement, raised: () => void): (() => void)
   let leave = () => {};
   const show = () => {
     leave();
-    root.showPopover();
-    leave = standAbove(root, () => root.matches(":popover-open") && isShown(root));
+    showPopover(root);
+    leave = standAbove(root, () => root.matches(POPOVER_OPEN) && isShown(root));
   };
   show();
   const stop = onceCovered(root, () => {
-    root.hidePopover();
+    hidePopover(root);
     show();
     raised();
   });

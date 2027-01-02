@@ -26,10 +26,10 @@ test("what opens in the top layer stands among the open layers of v2", async () 
   const missing: string[] = [];
   const found = new Set<string>();
   for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(src)) {
-    if (/\.(?:test|fixture)\.tsx?$/.test(file)) continue;
+    if (/\.(?:test|fixture)\.tsx?$/.test(file) || file === "internal/top-layer.ts") continue;
     const text = await Bun.file(resolve(src, file)).text();
     const code = text.replace(/^\s*(?:\/\/|\/?\*).*$/gm, "");
-    for (const call of code.matchAll(/\.show(?:Popover|Modal)(?:\?\.)?\(\)/g)) {
+    for (const call of code.matchAll(/(?<!const )\bshowPopover\b\(|\.showModal(?:\?\.)?\(\)/g)) {
       found.add(file);
       if (!stands.has(file) && !/standAbove/.test(code.slice(call.index, call.index + 200))) missing.push(file);
     }
