@@ -338,7 +338,12 @@ const signField = StateField.define<Signs>({
   provide: (field) => [
     EditorView.decorations.from(field, ({ lines }) => lines),
     EditorView.decorations.from(field, ({ hidden }) => hidden),
-    EditorView.atomicRanges.of((view) => view.state.field(field).hidden),
+    // A key that goes on in front of signs takes back one letter of them, as in the Markdown view (`inFront`, note-sign-keys.ts).
+    EditorView.atomicRanges.of(({ state }) => {
+      const { hidden } = state.field(field);
+      const { empty, head } = state.selection.main;
+      return empty && wordsAt(hidden, head) > head ? Decoration.none : hidden;
+    }),
   ],
 });
 
@@ -397,9 +402,10 @@ const settledRange = (doc: Text, hidden: DecorationSet, range: SelectionRange, p
 
 const typedSign = StateEffect.define<number>();
 /**
- * Where a person has just written in front of signs: an empty line with Enter, a part of a sign, or both pasted. The caret
- * went on to the words behind them all, but it is meant here. So more signs and more lines go here, and Backspace takes them
- * back from here: `> ` in front of `> a` is `> > a`, and Enter twice in front of a heading leaves two empty lines above it.
+ * Where a person has just written or deleted something in front of signs: an empty line with Enter, a part of a sign, whole
+ * lines. The caret went on to the words behind them all, but it is meant here. So more signs and more lines go here, and
+ * Backspace goes on from here: `> ` in front of `> a` is `> > a`, and Enter twice in front of a heading leaves two empty
+ * lines above it.
  * Any other step ends it and goes to the words.
  */
 const typedSignField = StateField.define<number | null>({
@@ -439,11 +445,10 @@ const caretBehindSigns = EditorState.transactionFilter.of((tr) => {
   if (settled.eq(selection)) return tr;
   const at = selection.main.head;
   const start = doc.lineAt(at).from;
-  // What is taken back there leaves the rest to be taken back, too.
-  const from = tr.startState.selection.main.head;
-  const inFront = tr.isUserEvent("delete") && wordsAt(tr.startState.field(signField).hidden, from) > from;
   const typed =
-    (tr.isUserEvent("input") || inFront) && selection.ranges.length === 1 && (at === start || SIGN_PART.test(doc.sliceString(start, at)));
+    (tr.isUserEvent("input") || tr.isUserEvent("delete")) &&
+    selection.ranges.length === 1 &&
+    (at === start || SIGN_PART.test(doc.sliceString(start, at)));
   return [tr, { selection: settled, effects: typed ? typedSign.of(at) : [], sequential: true }];
 });
 

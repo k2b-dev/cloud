@@ -5,7 +5,7 @@
 import { completionStatus } from "@codemirror/autocomplete";
 import { isolateHistory } from "@codemirror/commands";
 import { insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
-import { type ChangeSpec, type EditorState, type Extension, type Line, Prec } from "@codemirror/state";
+import { type ChangeSpec, type EditorState, type Extension, type Line, Prec, type Transaction } from "@codemirror/state";
 import { type Command, type EditorView, keymap } from "@codemirror/view";
 import { blank, rowAt, type SignRow, writingAt } from "./note-signs";
 
@@ -55,8 +55,9 @@ const enterInQuote: Command = (view) => {
     if ((below?.quotes.length ?? 0) < row.quotes.length) return leaveQuote(view, row, row.quotes.length - 1, "input");
   }
   const step = { scrollIntoView: true, userEvent: "input", annotations: isolateHistory.of("full") };
-  if (insertNewlineContinueMarkup({ state, dispatch: ({ changes, selection }) => view.dispatch({ changes, selection, ...step }) }))
-    return true;
+  // The effects say where the caret is meant to be in front of signs (`typedSign`).
+  const dispatch = ({ changes, selection, effects }: Transaction) => view.dispatch({ changes, selection, effects, ...step });
+  if (insertNewlineContinueMarkup({ state, dispatch })) return true;
   // Code in a quote: the next line needs the signs, too.
   const run = row.runs[0]!;
   if (run.from > line.from) return false;
@@ -90,9 +91,9 @@ const backspaceInFront: Command = (view) => {
   if (!singleCaret(state) || at === state.selection.main.head) return false;
   // Nothing is left to take back at the beginning of the note.
   if (at === 0) return true;
-  // An empty line above goes. Words above would stand in front of the sign, and it would show among them.
+  // A line above that is empty or holds only signs goes. Words above would stand in front of the sign, and it would show.
   const line = state.doc.lineAt(at);
-  return (at > line.from || blank(state.doc.line(line.number - 1).text)) && inFront(view);
+  return (at > line.from || /^[>#\s]*$/.test(state.doc.line(line.number - 1).text)) && inFront(view);
 };
 
 /** At the end of a line, the line below comes up without its signs. */

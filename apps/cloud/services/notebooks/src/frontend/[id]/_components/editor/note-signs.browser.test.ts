@@ -465,7 +465,8 @@ test.each([11, 12, 13, 14, 15, 16])(
           if (here !== there) {
             const line = now.lastIndexOf("\n", there - 1) + 1;
             const inFront = there < here && /^[>#\s]*$/.test(now.slice(line, there)) && !now.slice(there, here).includes("\n");
-            const wordsAbove = there === line && there > 0 && now.slice(now.lastIndexOf("\n", line - 2) + 1, line - 1).trim() !== "";
+            const above = now.slice(now.lastIndexOf("\n", line - 2) + 1, line - 1);
+            const wordsAbove = there === line && there > 0 && !/^[>#\s]*$/.test(above);
             const goesOn = ["Enter", "a sign", "the sign of a heading"].includes(name) || (name === "Backspace" && !wordsAbove);
             // Every other step is meant for the words, where the formatted text shows the caret.
             if (!inFront || !goesOn) await place(markdown, here);
