@@ -270,7 +270,8 @@ suiteFor(
               serviceAccount: {
                 id: accountId,
                 name: AGENTS[key],
-                kind: "agent",
+                serviceAccountOwner: "organization",
+                serviceAccountAccess: "own",
                 description: "Agent",
                 managedByApp: true,
                 appId: null,
