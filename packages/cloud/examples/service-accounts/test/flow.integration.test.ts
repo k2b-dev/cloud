@@ -75,7 +75,7 @@ suiteFor(
       async fetch(request) {
         const { pathname } = new URL(request.url);
         const file = files.get(pathname);
-        if (file) return new Response(file, { headers: { "content-type": type(pathname) } });
+        if (file) return new Response(file, { headers: { "content-type": "text/css" } });
         if (pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(pathname)));
         if (pathname.includes("/_ssr/")) return new Response(Bun.file(join(islands, pathname.split("/").at(-1) ?? "")));
         if (pathname === "/branding/logo") return new Response(logo, { headers: { "content-type": "image/svg+xml" } });
