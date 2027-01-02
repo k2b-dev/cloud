@@ -7,7 +7,7 @@
 
 Cloud and its packages read Markdown with `marked` 18.4.4, and a few texts look different:
 
-- A line of `---`, `--` or `===` makes a heading of all the text above it, also when a line of that text starts with a number other than 1, is an HTML line such as `<br>`, or looks like a row of a table without a head. For example, `We need`, `2. Chairs` and `---` on three lines are now one heading. The editor shows it that way already. Leave an empty line above `---` to keep the line across the page. In a mail, a line of dashes still never makes a heading.
+- A line of `---`, `--` or `===` makes a heading of all the text above it, also when a line of that text starts with a number other than 1, is an HTML line such as `<br>`, or looks like a row of a table without a head. For example, `We need`, `2. Chairs` and `---` on three lines are now one heading. The editor shows it that way already. Leave an empty line above `---` to keep the line across the page. In a mail, a line of dashes still makes no heading, except inside a list item.
 - A table directly under a list item, quote or box needs a blank line above it, in the editor and everywhere else. Without one, its lines show as text of the list item, quote or box. The text itself does not change, and links stay links.
 - In a list item, a further line that starts with a number other than 1, such as `2. Item` or `404.`, stays text, and so does a line that holds only `1.` or `*`. Before, it started a list inside the item. Leave an empty line above it to start one.
 - A code block keeps the empty lines at its end.
