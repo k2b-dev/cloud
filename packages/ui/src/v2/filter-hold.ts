@@ -1,5 +1,5 @@
 import { layerOrigin } from "./behavior/layer-origin";
-import { handSearch, searchUsedAbove, setSearchUsed, takeSearch } from "./behavior/search-use";
+import { followList, handSearch, searchUsedAbove, setSearchUsed, takeSearch } from "./behavior/search-use";
 
 /**
  * A FilterBar with its own search line above a table or a list (`Pane status`): what the stylesheet cannot know.
@@ -117,7 +117,8 @@ export const holdFilters = (
     // a pane out of sight, or one that a page swap just took out, has no size; a pane that shows again is as it was
     if (box.getBoundingClientRect().height === 0) return;
     const next = scrollerOf(column);
-    if (next !== scroller) {
+    const turned = next !== scroller;
+    if (turned) {
       scroller.removeEventListener("scroll", scrolled);
       scroller.style.overflowAnchor = "";
       sizes.unobserve(scroller);
@@ -140,10 +141,18 @@ export const holdFilters = (
     if (room !== before.room && (offset > 0 || (held() && (used || !failed())))) moved += room - before.room;
     // over the rows, a line more or less of the bar would move them
     if (height !== before.height && offset > natural() - moved) moved += height - before.height;
-    if (!moved) return;
+    // another scroller has an offset of its own
+    if (!moved || turned) return;
     const top = offset === 0 || (pushed > 0 && Math.abs(offset - pushed) < 1);
     scrollTo(Math.max(0, offset + moved));
     if (top) pushed = scroller.scrollTop;
+  });
+  // a windowed list below moved its rows back for these heights already, so nothing counts twice
+  followList(box, () => {
+    height = box.getBoundingClientRect().height;
+    room = above.getBoundingClientRect().height;
+    last = scroller.scrollTop;
+    leaving = undefined;
   });
   const scrolled = () => {
     last = scroller.scrollTop;

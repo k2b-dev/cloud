@@ -19,7 +19,7 @@ declare global {
     __k2Above?: (more: boolean) => void;
     /** How long the stand-in for an on-screen keyboard takes to come or go, in ms. */
     __k2Keyboard?: number;
-    /** Every place the content of a panel was scrolled to, as the browser says it. */
+    /** Every place the content of a panel was scrolled to, in each frame and as the browser says it. */
     __k2Places?: number[];
   }
 }
