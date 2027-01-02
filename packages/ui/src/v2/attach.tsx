@@ -1,4 +1,5 @@
 import { resizeKey } from "../internal/resize-key";
+import { showPopover } from "../internal/top-layer";
 import { keyboardPlatform } from "../intl/shortcut";
 import type { GripHandle, Live } from "./attach-live";
 import type { ConfirmOptions } from "./overlays";
@@ -208,7 +209,7 @@ const showNotice = () => {
       }),
     );
   document.body.append(scope);
-  region.showPopover?.();
+  showPopover(region);
   // A layer that stays, as the toaster is: a press on it neither closes an open dialog nor is taken by it. The registry
   // loads with the notice; should it not load either, the notice still shows and is pressed, and a first press on it
   // closes a dialog that closes on a press outside.

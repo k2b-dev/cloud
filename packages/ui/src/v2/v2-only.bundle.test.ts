@@ -45,6 +45,9 @@ const allowed: Record<string, number> = {
   "internal/state-sentence.tsx": 290, // 232 B: it keeps the mark after the action beside it, measured 23.12.2026
   "internal/after-press.ts": 605, // 484 B: when a press is over, so a list stands still during it, shared with the lists of Chat, measured 31.12.2026
   "internal/last-touch.ts": 285, // 228 B: whether a finger opened a list, shared with the v1 `Select`, measured 24.12.2026
+  "internal/top-layer.ts": 1_085, // 868 B: popovers and modal dialogs, also in Safari from 15.4, measured 01.01.2027
+  "internal/visible.ts": 224, // 179 B: what the page shows, also in Safari from 15.4, measured 01.01.2027
+  "internal/words.ts": 223, // 178 B: words and signs without a lookbehind, measured 01.01.2027
   "internal/typed-validity.ts": 1_123, // 898 B: a typed field says that it refuses its text, and `createTypedFields` asks all of them what they still hold, measured 24.12.2026
   "internal/live-region.ts": 1_319, // 1,055 B for the shared, document-local live regions
   // The white field of a segmented control: one glide for the controls of both entry points, neither draws it for the other.
@@ -315,6 +318,11 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A mouse at rest never changes the choice in a menu (#7205): the page listens to the mouse from before a menu opens
 // (`behavior/resting-mouse.ts`). Every `Menu` needs this. Measured 29.12.2026 on top of main 7d43b33dcc: 72 817
 // bytes, with it 73 650 (833 more). No reserve is left, as before.
+// Safari from 15.4 (#7493): popovers, modal dialogs and what is visible go through small helpers of their own, because
+// it lacks the calls. Measured 01.01.2027 against main 45f2703c11: 73 898 bytes, with it 74 540 (642 more), and 12 for
+// asking for the open dialog. Together with the column of an island (#7547) it is 75 581 bytes, 148 more than both limits
+// allow: each change alone also let the minifier write the same other files shorter, above all `v2/menu.tsx`, and that
+// saving counts only once. No reserve is left.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -361,7 +369,9 @@ const leanBudget =
   122 +
   833 +
   874 /* the width of a column in an island of its own (#7547), see above */ +
-  255; /* what a `Setting` asks of its Input (the unit in the name, a secret), which Nav's search brings: 73 633 bytes without it, 73 888 with it, measured 01.01.2027 */
+  255 /* what a `Setting` asks of its Input (the unit in the name, a secret), which Nav's search brings: 73 633 bytes without it, 73 888 with it, measured 01.01.2027 */ +
+  654 /* the helpers for Safari from 15.4 (#7493), see above */ +
+  148; /* what both of them saved in the same files, see above */
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -551,7 +561,8 @@ const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n
 // the sheet from below, the words, and the state of the panel. Measured 28.12.2026 with two fingers that zoom the file
 // (#6893): frame 93,918 B, 2,054 B of it for the gestures and the rest for the ground around a file and what one finger
 // does with a file on it.
-const lightboxShellBudget = Math.ceil(16_817 * 1.1);
+// The shell measured 18,307 B on 01.01.2027; with the helpers for Safari from 15.4 (#7493) 19,128 B, 821 B more.
+const lightboxShellBudget = Math.ceil(16_817 * 1.1) + 821;
 const lightboxFrameBudget = Math.ceil(93_918 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
@@ -566,7 +577,9 @@ const frameHelpers = [
   "internal/resume-video.ts", // a video whose address was renewed
   "internal/state-drawings.ts",
   "internal/state-sentence.tsx",
+  "internal/top-layer.ts", // what is open above the viewer
   "internal/truncated-title.ts",
+  "internal/words.ts", // what a Button asks of its name
   "surfaces/Skeleton.tsx", // createDelayedLoading
 ];
 test("a Lightbox brings only its shell to the page, and its frame within its measure when it opens", async () => {

@@ -1,5 +1,6 @@
 import { onResizeEscape, resizeKey } from "../internal/resize-key";
 import { suppressTextSelection } from "../internal/text-selection";
+import { POPOVER_OPEN } from "../internal/top-layer";
 import { prefersReducedMotion } from "../motion";
 import {
   APP_WORKSPACE_DETAIL_DEFAULT,
@@ -1383,8 +1384,8 @@ export const installAppWorkspaceController = (options: AppWorkspaceControllerOpt
     if (ownerDocument.querySelector(OVERLAY_SELECTOR)) return;
     try {
       // Passive hints and tooltips do not own J/K or F6. Keep Escape with an undismissed tooltip.
-      if (event.key === "Escape" && ownerDocument.querySelector("[role='tooltip']:popover-open")) return;
-      if (ownerDocument.querySelector(":popover-open:not(.k2b-moved-hint):not([role='tooltip'])")) return;
+      if (event.key === "Escape" && ownerDocument.querySelector(`[role='tooltip']${POPOVER_OPEN}`)) return;
+      if (ownerDocument.querySelector(`${POPOVER_OPEN}:not(.k2b-moved-hint):not([role='tooltip'])`)) return;
     } catch {
       // Older engines have no popover selector; the other popup guards still apply.
     }
