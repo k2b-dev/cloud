@@ -37,10 +37,25 @@ export type ConversationFileSource = FileSource & {
   removeFolder(path: string): Promise<void>;
 };
 
+const RECORDING = /^recording:([^/]+)\//;
+
+/** How a recording of the person stands among the files of a chat. No file has such a path, because those begin with `/`. */
+export const aiRecordingPath = (recording: { id: string; name: string }): string => `recording:${recording.id}/${recording.name}`;
+
+/** The files of a chat. It also reads, downloads and deletes a recording of the person under its `aiRecordingPath()`. */
 export const conversationFileSource = (baseUrl: string, conversationId: string): ConversationFileSource => {
   const filesUrl = (suffix = "", params?: Record<string, string>) => {
     const query = params ? `?${new URLSearchParams(params).toString()}` : "";
     return `${baseUrl}/conversations/${conversationId}/files${suffix}${query}`;
+  };
+
+  const recordingUrl = (path: string): string | null => {
+    const id = RECORDING.exec(path)?.[1];
+    return id ? `${baseUrl}/conversations/${conversationId}/recordings/${encodeURIComponent(id)}` : null;
+  };
+  const contentUrl = (path: string): string => {
+    const recording = recordingUrl(path);
+    return recording ? `${recording}/content` : filesUrl("/content", { path });
   };
 
   const request = async <T>(url: string, init: RequestInit, fallback: string): Promise<T> => {
@@ -75,7 +90,7 @@ export const conversationFileSource = (baseUrl: string, conversationId: string):
     },
 
     async read(path: string): Promise<FileViewContent> {
-      const response = await fetch(filesUrl("/content", { path }));
+      const response = await fetch(contentUrl(path));
       if (!response.ok) throw new Error(await readError(response, "Failed to load file"));
       const mediaType = response.headers.get("Content-Type")?.split(";")[0]?.trim() || "application/octet-stream";
       const bytes = new Uint8Array(await response.arrayBuffer());
@@ -90,7 +105,7 @@ export const conversationFileSource = (baseUrl: string, conversationId: string):
     },
 
     async remove(path) {
-      await request(filesUrl("", { path }), { method: "DELETE" }, "Failed to delete file");
+      await request(recordingUrl(path) ?? filesUrl("", { path }), { method: "DELETE" }, "Failed to delete file");
     },
 
     async removeFolder(path) {
@@ -111,7 +126,7 @@ export const conversationFileSource = (baseUrl: string, conversationId: string):
       }
     },
 
-    downloadHref: (path) => filesUrl("/content", { path }),
+    downloadHref: contentUrl,
 
     isReadOnly: () => false,
   };

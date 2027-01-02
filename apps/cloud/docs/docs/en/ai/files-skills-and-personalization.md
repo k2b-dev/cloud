@@ -42,8 +42,9 @@ macOS spelling and its precomposed form address the same file. Each file records
 the assistant; tools cannot overwrite a user upload. Default limits are 50 MB
 per file and 250 MB per conversation. The limit of the conversation also counts the
 [files of drafts](/en/docs/ai/chat-runtime-and-streaming#the-files-of-a-draft), of waiting
-messages, and recordings. Forking a conversation copies its files, and the draft of the person
-who copies with its files.
+messages, and [recordings](/en/docs/ai/chat-turns-and-recovery#dictation-and-draft-revisions).
+Forking a conversation copies its files, and the draft of the person who copies with its files. It
+leaves recordings behind, because a recording belongs to the person who spoke.
 The conversation owner can delete one file with
 `DELETE /conversations/:id/files?path=…`, which also backs
 `cld assistant files delete` and Assistant's file list. Reading or deleting a

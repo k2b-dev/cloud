@@ -211,6 +211,7 @@ databaseSuite()("jobs of agents", () => {
       given_by_kind: "service_account",
       given_by_id: other.givenBy.id,
       created_at: "2020-01-01T00:00:00Z",
+      state_changed_at: "2020-01-01T00:00:00Z",
     };
     const mayChange = ["state", "result", "reason", "finished_at"];
     // A new column is protected too, and needs a value here.
@@ -266,6 +267,47 @@ databaseSuite()("jobs of agents", () => {
     await expect(finish("x".repeat(room + 1))).rejects.toMatchObject({ constraint: "ai_agent_jobs_result_form_check" });
     expect((await read(job.id))?.state).toBe("running");
     expect((await finish("x".repeat(room)))?.result?.text).toHaveLength(room);
+  });
+
+  test("each change of the state brings its time, nothing else moves it, and nobody writes it by hand", async () => {
+    const job = await jobs.add();
+    const times = async () => {
+      const [found] = await sql<{ changed: string; created: string; finished: string | null }[]>`SELECT state_changed_at::text AS changed,
+        created_at::text AS created, finished_at::text AS finished FROM ai.agent_jobs WHERE id = ${job.id}::uuid`;
+      return found!;
+    };
+    const byHand = ["state_changed_at = now() + interval '1 hour'", "state_changed_at = '2020-01-01'", "state_changed_at = NULL"];
+    const first = await times();
+    expect(first.changed).toBe(first.created);
+
+    let last = first.changed;
+    const steps = ["running", "waiting", "queued", "running", "done"] as const;
+    for (const [index, state] of steps.entries()) {
+      for (const change of byHand) {
+        expect(await set(job.id, change), `${change} before ${state}`).toBe(KEPT);
+        expect(await set(job.id, `${change}, state = '${state}'`), `${change} with ${state}`).toBe(KEPT);
+      }
+      // A change that the database refuses, and one that finds the job in another state.
+      expect(await set(job.id, `state = '${steps[index - 1] ?? "queued"}'`)).toStartWith("23514 ");
+      expect(await sql.begin((tx) => changeJobState(tx, job.id, "failed", "queued"))).toBeNull();
+      expect((await times()).changed, `before ${state}`).toBe(last);
+
+      if (state === "done") await sql.begin((tx) => finishJob(tx, job.id, ENDS.done));
+      else await sql.begin((tx) => changeJobState(tx, job.id, index ? steps[index - 1]! : "queued", state));
+      const now = await times();
+      const [later] = await sql<{ later: boolean }[]>`SELECT ${now.changed}::timestamptz > ${last}::timestamptz AS later`;
+      expect(later?.later, `the time of ${state}`).toBe(true);
+      expect(now).toEqual({ changed: now.changed, created: first.created, finished: state === "done" ? now.changed : null });
+      last = now.changed;
+    }
+    for (const change of byHand) expect(await set(job.id, change), `${change} at the end`).toBe(KEPT);
+
+    // Nor does a new job bring a time of its own.
+    const [made] = await sql`INSERT INTO ai.agent_jobs
+      (agent_id, conversation_id, source, key, input_hash, given_by_kind, given_by_id, state_changed_at)
+      VALUES (${job.agentId}::uuid, ${job.conversationId}::uuid, 'message', 'other', ${job.inputHash}, 'person', ${job.givenBy.id}::uuid,
+        '2020-01-01') RETURNING state_changed_at = created_at AS same`;
+    expect(made.same).toBe(true);
   });
 
   test("the limit of the sign-in is stored as it is, and one that nobody understands is refused", async () => {

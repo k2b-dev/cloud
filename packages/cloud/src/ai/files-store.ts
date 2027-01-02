@@ -66,19 +66,15 @@ const toStat = (row: FileRow): AiFileStat => ({
 });
 const toContent = (row: FileContentRow): AiFileContent => ({ ...toStat(row), bytes: row.bytes });
 
-export const createUniqueAiFileInTransaction = async (
-  tx: SQL,
-  input: {
-    conversationId: string;
-    path: string;
-    bytes: Uint8Array;
-    mediaType?: string;
-    origin: "user" | "assistant";
-    dictationRecordedAt?: string;
-    maxFileBytes?: number;
-    maxConversationBytes?: number;
-  },
-): Promise<AiFileStat> => {
+const createUniqueAiFile = async (input: {
+  conversationId: string;
+  path: string;
+  bytes: Uint8Array;
+  mediaType?: string;
+  origin: "user" | "assistant";
+  maxFileBytes?: number;
+  maxConversationBytes?: number;
+}): Promise<AiFileStat> => {
   const maxFile = input.maxFileBytes ?? AI_FILES_MAX_FILE_BYTES_DEFAULT;
   const maxConversation = input.maxConversationBytes ?? AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT;
   if (input.bytes.byteLength > maxFile) {
@@ -87,19 +83,18 @@ export const createUniqueAiFileInTransaction = async (
 
   const bytes = isAiImage(input.path, input.mediaType ?? "application/octet-stream") ? stripImageMetadata(input.bytes) : input.bytes;
 
-  await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE`;
-  await assertAiConversationStorage(tx, input.conversationId, bytes.byteLength, maxConversation);
-  const [path] = await freeAiFilePaths(tx, input.conversationId, [input.path]);
-  const [row] = await tx<FileRow[]>`
-      INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, dictation_recorded_at, updated_at)
-      VALUES (${input.conversationId}, ${path!}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, ${input.origin}, ${input.dictationRecordedAt ?? null}, now())
+  return sql.begin(async (tx) => {
+    await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE`;
+    await assertAiConversationStorage(tx, input.conversationId, bytes.byteLength, maxConversation);
+    const [path] = await freeAiFilePaths(tx, input.conversationId, [input.path]);
+    const [row] = await tx<FileRow[]>`
+      INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, updated_at)
+      VALUES (${input.conversationId}, ${path!}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, ${input.origin}, now())
       RETURNING path, size, media_type, origin, dictation_recorded_at, updated_at, version
     `;
-  return toStat(row!);
+    return toStat(row!);
+  });
 };
-
-const createUniqueAiFile = (input: Parameters<typeof createUniqueAiFileInTransaction>[1]) =>
-  sql.begin((tx) => createUniqueAiFileInTransaction(tx, input));
 
 /**
  * Normalize a VFS path: absolute, no `.`/`..` segments, no trailing slash, and

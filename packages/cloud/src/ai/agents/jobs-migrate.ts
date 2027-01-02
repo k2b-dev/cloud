@@ -23,6 +23,7 @@ const createTable = async (tx: SQL) => {
       result JSONB,
       reason TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      state_changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       finished_at TIMESTAMPTZ,
       CONSTRAINT ai_agent_jobs_chat_key UNIQUE (id, conversation_id),
       CONSTRAINT ai_agent_jobs_source_check CHECK (source IN (${list(JOB_SOURCES)})),
@@ -61,9 +62,11 @@ const createFunctions = (db: SQL) => {
         define(
           "check_agent_job_step",
           "DECLARE kept ai.agent_jobs;",
-          // `kept` is the old row with the new end. Compared as a whole, it also protects every column that is added later.
+          // `kept` is the old row with the new end. Compared as a whole, it also protects every column that is added later, and
+          // the time of the state, which only this function sets.
           `IF TG_OP = 'INSERT' THEN
             IF NEW.state IS DISTINCT FROM 'queued' THEN ${refuse("A new job starts at queued")} END IF;
+            NEW.state_changed_at := NEW.created_at;
             RETURN NEW;
           END IF;
           kept := OLD;
@@ -77,7 +80,8 @@ const createFunctions = (db: SQL) => {
           IF ((OLD.state, NEW.state) IN (${changes.join(", ")})) IS NOT TRUE THEN
             ${refuse("A job cannot go from % to %", ", OLD.state, NEW.state")}
           END IF;
-          NEW.finished_at := CASE WHEN NEW.state IN (${list(JOB_ENDS)}) THEN clock_timestamp() END;
+          NEW.state_changed_at := clock_timestamp();
+          NEW.finished_at := CASE WHEN NEW.state IN (${list(JOB_ENDS)}) THEN NEW.state_changed_at END;
           RETURN NEW;`,
         ),
         define(
@@ -169,7 +173,7 @@ const linkToJob = async (db: SQL, table: string, constraint: string) => {
  * functions in `./jobs`.
  *
  * - A job starts at `queued` and changes its state only as `JOB_STATE_CHANGES` says. Nothing else in it changes, except
- *   that the end brings its time and either a result or a reason. An ended job never changes again.
+ *   that each change brings its time, and the end either a result or a reason. An ended job never changes again.
  * - It ends with its chat or its agent, and nobody deletes it before.
  * - It keeps the plain id of who gave it, without a foreign key. The person or the account must exist when the job is
  *   created and can be deleted later. The id then stays, so no exception to the rule above is needed. Whoever puts another

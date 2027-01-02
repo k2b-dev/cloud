@@ -5,7 +5,7 @@ section: AI
 order: 1071
 description: Render chat work, sources, and failed turns with the shared chat components.
 tags: [ai, ui, solidjs]
-updated: 2026-12-29
+updated: 2027-01-01
 ---
 
 # Chat interface states
@@ -491,7 +491,7 @@ While someone reads the panel, changes wait behind a count of new items.
 When updates arrive, the selected tab stays open as long as it is available.
 An expanded preview stays in place and reloads when its file changes.
 Switching chats returns to the overview with previews closed.
-Recordings and other audio files have distinct icons.
+Recordings and other audio files have distinct icons. Only the person who spoke sees a recording.
 
 Chats with five or more entries have chapter markers along the left edge.
 The current marker follows the reading position. Hover or focus to preview
@@ -565,7 +565,8 @@ folders or 100 loose working files are counted, and search finds the rest.
 The tab offers a trash action on uploads, voice recordings, and working
 files, and in the menu of a delivered file. It appears on row hover or keyboard
 focus and stays visible on touch devices, and its label names the file. After
-confirmation, Assistant deletes the file through the conversation file route,
+confirmation, Assistant deletes the file through the conversation file route, or a voice
+recording through its own route,
 closes the file's open workspace tab, reloads the list, and moves keyboard focus
 to the row that takes its place. A file that another tab or the CLI already
 deleted counts as deleted; other failures keep the file and show the server

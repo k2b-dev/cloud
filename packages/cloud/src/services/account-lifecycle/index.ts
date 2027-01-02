@@ -19,7 +19,7 @@ import { providers } from "../providers";
 import { session } from "../session";
 import { get as getSetting } from "../settings";
 import { writeDeletedAccountAudit } from "./audit";
-import { deletePerson } from "./delete-person";
+import { deletePerson, lockPersonBeforeEnd } from "./delete-person";
 import type { AccountLifecycleNotificationSender } from "./notification-sender";
 
 const log = logger("auth:lifecycle");
@@ -398,6 +398,7 @@ export const accountLifecycle = {
           const changed = await withAdminTransaction(
             { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
             async (tx) => {
+              await lockPersonBeforeEnd(tx, userId);
               // The directory deletion already succeeded. A concurrent renewal
               // cannot leave an administrator backed by a deleted directory identity.
               const [current] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='freeipa' FOR NO KEY UPDATE`;
@@ -497,6 +498,7 @@ export const accountLifecycle = {
         const changed = await withAdminTransaction(
           { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
           async (tx) => {
+            await lockPersonBeforeEnd(tx, userId);
             const [expired] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='core' AND profile='guest'
               AND account_expires<=clock_timestamp() FOR NO KEY UPDATE`;
             if (!expired) return false;
@@ -554,6 +556,7 @@ export const accountLifecycle = {
         const changed = await withAdminTransaction(
           { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
           async (tx) => {
+            await lockPersonBeforeEnd(tx, userId);
             const [expired] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='core' AND profile='user'
               AND account_expires<=clock_timestamp() FOR NO KEY UPDATE`;
             if (!expired) return false;

@@ -2082,6 +2082,9 @@ export type RecordHeadProps = {
    * list (on the phone only "‹" and "›" stand). ← and → page too, but not in a field, a dialog or a menu, and not on a
    * key that is held. A missing `prev` or `next` (the first or the last record) leaves its button there, disabled,
    * so nothing moves from record to record.
+   *
+   * With `beside`, the `id` of the list that stands beside the record, there is no count: the arrows point up and down,
+   * and ↑ and ↓ page by the same rules, also with the focus in that list.
    */
   pager?: RecordPager;
   /**

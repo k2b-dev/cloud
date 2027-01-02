@@ -2693,6 +2693,16 @@ move focus to `h1[data-k2-name]`, so a screen reader says what opened.
   and only for the nearest paged record around the focus. The line of a head that scrolled away carries a copy; on the phone
   only the two symbols stand, in the head or at the way back's end before
   the deeds (recipe `record-scroll`, state `paged`).
+  Where the list stands beside its open record, pass
+  `pager: { beside, prev?, next? }` instead. `beside` is the `id` of the
+  element around the list. The pager then has no count, because the list
+  shows the place, and its two symbols point up and down. ↑ and ↓ page
+  by the same rules, also with the focus in that list: its rows do not walk
+  with these two keys while the record is open, on a held key or past the
+  last record either. After a press in the record's text, ↑ and ↓ scroll the
+  text until the person presses elsewhere. The app keeps the order, loads the next page of the
+  list before the last row is open, and moves the focus to the row of the
+  new record (`RowsHandle.reveal`).
   In a list with its detail, tabs that switch only the detail's views
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view

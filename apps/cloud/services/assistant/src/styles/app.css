@@ -7,6 +7,7 @@
 @import "./composer.port.css";
 @import "./all-chats.port.css";
 @import "./prefs.port.css";
+@import "./agent-threads.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 
