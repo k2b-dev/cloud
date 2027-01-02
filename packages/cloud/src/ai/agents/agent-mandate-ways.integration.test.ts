@@ -526,10 +526,20 @@ suiteFor(
         if (stream) expect(await received(await transfer(limited(...scopes), stream))).toBe(true);
         for (const { authority } of opened.slice(from)) expect(actorCredentialScopeCeiling(authority, BOXES)).toBe("read");
       }
-      // The same file under a smaller limit than the one it was offered with.
-      const stream = await offer(mandate, id);
-      if (!stream) throw new Error("No offer");
-      expect(await received(await transfer(limited("openid"), stream))).toBe(false);
+      // An offer belongs to the sign-in of its order. Neither a narrower nor a wider one transfers the same file.
+      const [free, small] = [await offer(mandate, id), await offer(limited("openid", "read"), id)];
+      if (!free || !small) throw new Error("No offer");
+      const before = signed;
+      const key = { ...mandate, signInLimit: { kind: "api_key" as const, scopes: ["openid", "read"] } };
+      for (const [stream, others] of [
+        [free, [limited("openid"), limited("read"), limited("openid", "read"), key]],
+        [small, [mandate, limited("read"), limited("openid", "read", "write"), limited(), key]],
+      ] as const)
+        for (const other of others)
+          expect((await transfer(other, stream)).status, `${kind} ${JSON.stringify(other.signInLimit)}`).toBe(403);
+      expect(signed).toBe(before);
+      expect(await received(await transfer(mandate, free))).toBe(true);
+      expect(await received(await transfer(limited("read", "openid"), small))).toBe(true);
     }
   });
 

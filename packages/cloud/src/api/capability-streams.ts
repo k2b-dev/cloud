@@ -96,9 +96,12 @@ const binding = (authority: RequestAuthority) => {
   const { oauth_client_id: _client, credential_expires_at: _end, ...person } = identity;
   return JSON.stringify(person);
 };
-/** An agent transfers only what it was offered itself, and nothing any more after it was stopped. */
-const agentBinding = ({ mandateId, mandateRevision }: Pick<MandatedCapabilityAuthority, "mandateId" | "mandateRevision">) =>
-  `agent:${JSON.stringify([mandateId, mandateRevision])}`;
+/**
+ * An agent transfers only what it was offered itself, and nothing any more after it was stopped. As for a person, the limit of
+ * the sign-in belongs to the caller: an order from another sign-in asks for an offer of its own.
+ */
+const agentBinding = ({ mandateId, mandateRevision, signInLimit }: MandatedCapabilityAuthority) =>
+  `agent:${JSON.stringify([mandateId, mandateRevision, signInLimit ? [signInLimit.kind, [...new Set(signInLimit.scopes)].sort()] : null])}`;
 export async function sealCapabilityStream(
   stream: CapabilityStream,
   params: {
