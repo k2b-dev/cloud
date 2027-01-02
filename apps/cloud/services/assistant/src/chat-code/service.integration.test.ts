@@ -440,7 +440,9 @@ databaseSuite()("Assistant chat runner persistence", () => {
     const runAs = async (person: typeof owner) => {
       running = { turnId: crypto.randomUUID(), user: person.user };
       await sql`INSERT INTO ai.turns(id,status,conversation_id) VALUES(${running.turnId}::uuid,'running',${conversationId}::uuid)`;
-      await callAs(person, running.turnId);
+      // The turn asks on until its call is over, so the next one finds a host without work.
+      const { turnId } = running;
+      while (["busy", "running"].includes((await callAs(person, turnId)).status)) await Bun.sleep(5);
       return hosts.map(({ person, closed }) => [person(), closed]);
     };
     try {
@@ -452,10 +454,10 @@ databaseSuite()("Assistant chat runner persistence", () => {
         [owner.user.id, true],
         [stranger.user.id, false],
       ]);
-      // Somebody still asks for the call of the owner. Its host is gone, and the one of the other person gets nothing from that.
+      // The owner still asks for her call. Its host is gone, and the one of the other person gets nothing from that.
       const current = running;
       running = earlier;
-      expect(await callAs(owner, earlier.turnId)).toMatchObject({ status: "lost" });
+      expect(await callAs(owner, earlier.turnId)).toMatchObject({ status: "done" });
       running = current;
       expect(tokens.at(-1)?.()).toBe(`token of ${current.turnId}`);
       // The owner waits for the end of that code, and stops the answer meanwhile. The other person starts code again.
