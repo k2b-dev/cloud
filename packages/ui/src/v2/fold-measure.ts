@@ -46,8 +46,10 @@ export type BarFound = {
  * head's twin of the floating button (`[data-floats]`), a closing × (`[data-closes]`), a menu, a search and anything
  * that is no button never fold; the people a head shows give way with the buttons, unlisted. `bar`: the row is a
  * `Bar` (a record's head names its own `parts`). `more`: the width of the start's "Mehr" where it stood, else 0.
+ * `stands`: whether the tabs stand below the name already, where only words changed since (a count in a tab): they stay
+ * there, so the content under the head does not move.
  */
-export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, more: number): BarFound {
+export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, more: number, stands?: boolean): BarFound {
   // the buttons that fold (`foldable` above, kept in one text so this body stays its own)
   const plain =
     '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]:not([data-opens-side]), [popover]), :is(button, a).k2-chip:not([popover])';
@@ -217,7 +219,7 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
       sum + (part.matches(".k2-btn") && part.querySelector(":scope > .k2-icon") ? Math.max(0, widths[index]! - control) : 0),
     0,
   );
-  const below = viewsRoom > 0 && (used > room || (list && used - saving > 320 - (row.getBoundingClientRect().width - room)));
+  const below = viewsRoom > 0 && (stands ?? (used > room || (list && used - saving > 320 - (row.getBoundingClientRect().width - room))));
   if (below) used -= viewsRoom;
   const folded: HTMLElement[] = [];
   // A trend gives way before a word of the start is cut: it goes, the last first, while the start's whole words (not
@@ -462,17 +464,42 @@ export function measureSteps(list: HTMLElement): boolean {
  * The row carries its own marks: v2.css asks no row for the head before it, which WebKit forgets to ask again when
  * something comes between them (island-css-match.browser.test.ts).
  *
- * `keep`: only words or a control changed, not the width, the name or which facts there are. The facts then stay where
- * they stand, so nothing moves under a person who types: in the white row also where they now had room in the head, and
- * beside the name until they would come closer than 8 px to the deeds or the head's end.
+ * `keep`: only words or a control changed, not the width, the name or which facts there are. Nothing under the head moves
+ * then, since a person may be typing there: the facts stay beside the name or in the white row, and the white row keeps
+ * its height. Where their words need more room than there is, the longest give way first and end in "…"
+ * (`data-k2-cut` on a fact, `--k2-name-room` for the name), whole in the tooltip. `false` decides anew and remembers the
+ * height of the white row; the page's script, which runs once, leaves it out. Says whether words gave way.
  */
-export function measureRecordHead(head: HTMLElement, keep = false): void {
+export function measureRecordHead(head: HTMLElement, keep?: boolean): boolean {
   const row = head.querySelector<HTMLElement>(":scope > .k2-ohead-top");
   const box = row?.querySelector<HTMLElement>(":scope > .k2-ohead-name");
   const name = box?.querySelector<HTMLElement>(":scope > .k2-record-title");
   const more = head.nextElementSibling;
-  if (!row || !box || !name || !(more instanceof HTMLElement) || row.getClientRects().length === 0) return;
+  if (!row || !box || !name || !(more instanceof HTMLElement) || row.getClientRects().length === 0) return false;
   const wide = matchMedia("(min-width: 1024px)").matches;
+  const line = more.querySelector<HTMLElement>(":scope > .k2-ohead-line");
+  const list = line?.querySelector<HTMLElement>(":scope > .k2-ohead-facts");
+  // the words the phone cut, whole in the white row: the name and the quiet line
+  const wholeName = more.querySelector<HTMLElement>(":scope > .k2-ohead-whole > b");
+  const wholeLine = more.querySelector<HTMLElement>(":scope > .k2-ohead-whole > span");
+  // what can take a further line on the phone: these, and a name over tabs
+  const wraps = [wholeName, wholeLine, head.hasAttribute("data-tabs") ? name : null].filter((part) => part !== null);
+  // what gave way before has its whole words again while they are read
+  const uncut = (fact: HTMLElement) => {
+    if (!fact.hasAttribute("data-k2-cut")) return;
+    fact.removeAttribute("data-k2-cut");
+    fact.style.removeProperty("max-width");
+    fact.children[1]?.removeAttribute("title");
+  };
+  box.style.removeProperty("--k2-name-room");
+  for (const fact of more.querySelectorAll<HTMLElement>(".k2-ohead-fact[data-k2-cut]")) uncut(fact);
+  if (!keep) {
+    list?.style.removeProperty("min-height");
+    for (const part of wraps) {
+      part.style.removeProperty("min-height");
+      part.style.removeProperty("-webkit-line-clamp");
+    }
+  }
   const width = (element: Element | null | undefined) => element?.getBoundingClientRect().width ?? 0;
   // the whole words on one line, also of an element that cuts or wraps them
   const words = (element: HTMLElement | null) => {
@@ -501,33 +528,106 @@ export function measureRecordHead(head: HTMLElement, keep = false): void {
   const facts = [...more.querySelectorAll<HTMLElement>(".k2-ohead-facts > .k2-ohead-fact")].filter(
     (fact) => fact.getClientRects().length > 0,
   );
-  const all = facts.reduce(
-    (sum, fact) => sum + Math.ceil(Math.max(width(fact.children[1]), width(fact.children[0]) + width(fact.children[2]))),
-    32 * Math.max(0, facts.length - 1),
-  );
-  const from = start + beside + Math.max(words(name), quiet) + 20;
-  const last = keep ? (deeds ? end - width(deeds) : width(row)) - 8 : end - (deeds ? width(deeds) + 32 : 0);
-  const fits = wide && facts.length > 0 && from + all <= last && (!keep || more.hasAttribute("data-k2-beside"));
-  if (fits) more.style.setProperty("--k2-facts-x", `${from}px`);
+  const gaps = 32 * Math.max(0, facts.length - 1);
+  const sizes = facts.map((fact) => Math.ceil(Math.max(width(fact.children[1]), width(fact.children[0]) + width(fact.children[2]))));
+  const all = sizes.reduce((sum, size) => sum + size, gaps);
+  const before = start + beside;
+  const called = Math.max(words(name), quiet);
+  // a label and its hint never give way, and a value keeps 40 px
+  const least = (fact: HTMLElement) => Math.ceil(width(fact.children[0]) + width(fact.children[2]));
+  const cutTo = (fact: HTMLElement, size: number) => {
+    fact.setAttribute("data-k2-cut", "");
+    fact.style.maxWidth = `min(100%, ${size}px)`;
+    const value = fact.children[1];
+    if (value instanceof HTMLElement) value.title = value.textContent ?? "";
+  };
+  const stood = keep === true && more.hasAttribute("data-k2-beside");
+  let fits = wide && facts.length > 0 && !keep && before + called + 20 + all <= end - (deeds ? width(deeds) + 32 : 0);
+  let nameRoom = called;
+  if (wide && facts.length > 0 && stood) {
+    // as close as 8 px to the deeds or the head's end, before any word gives way
+    const room = (deeds ? end - width(deeds) : width(row)) - 8 - before - 20 - gaps;
+    const floors = facts.map((fact) => Math.max(40, least(fact)));
+    const at = (most: number) => sizes.map((size, index) => Math.min(size, Math.max(most, floors[index]!)));
+    const sum = (most: number) => at(most).reduce((total, size) => total + size, Math.min(called, most));
+    let most = Math.ceil(Math.max(called, ...sizes));
+    while (most > 40 && sum(most) > room) most -= 1;
+    // only deeds that grew a lot leave less than that: then the facts go to the white row
+    fits = sum(most) <= room;
+    if (fits) {
+      nameRoom = Math.min(called, most);
+      at(most).forEach((size, index) => {
+        if (size < sizes[index]!) cutTo(facts[index]!, size);
+      });
+      if (nameRoom < called) box.style.setProperty("--k2-name-room", `${nameRoom}px`);
+    }
+  }
+  if (fits) more.style.setProperty("--k2-facts-x", `${before + nameRoom + 20}px`);
   more.toggleAttribute("data-k2-beside", fits);
+  // the white row keeps the height it was given: its facts take no further line, and leave none
+  if (line && list && facts.length > 0 && !fits && !stood) {
+    const height = () => line.getBoundingClientRect().height;
+    if (keep === false) {
+      line.style.setProperty("--k2-line-h", `${height()}px`);
+      list.style.minHeight = `${list.getBoundingClientRect().height}px`;
+    }
+    const given = Number.parseFloat(line.style.getPropertyValue("--k2-line-h")) + 0.5;
+    if (keep && height() > given) {
+      const whole = facts.map((fact) => width(fact));
+      const floors = facts.map((fact) => least(fact) + 52);
+      const shorten = (most: number) =>
+        facts.forEach((fact, index) => {
+          const size = Math.max(most, floors[index]!);
+          if (size < whole[index]!) cutTo(fact, size);
+          else uncut(fact);
+        });
+      // the most that fits, by halves
+      let low = 40;
+      let high = Math.ceil(Math.max(...whole));
+      while (high - low > 1) {
+        const middle = Math.floor((low + high) / 2);
+        shorten(middle);
+        if (height() > given) high = middle;
+        else low = middle;
+      }
+      shorten(low);
+      // the deeds beside them need the further line, not the facts
+      if (height() > given) facts.forEach(uncut);
+    }
+  }
   // a split that is all the column holds beside the facts: its panes scroll on their own while no white row stands over
   // them (`splitOnly`, layout.tsx)
   const column = head.closest('[data-slot="head"]')?.parentElement;
   if (column?.hasAttribute("data-split-facts")) column.toggleAttribute("data-split-only", fits);
 
   const room = end - start - beside - (deeds ? width(deeds) + gap : 0);
-  const long = meta !== null && quiet > room + 1;
-  if (long && !wide) head.setAttribute("data-k2-long", meta.querySelector("a, button") ? "link" : "");
-  else head.removeAttribute("data-k2-long");
+  const over = meta !== null && quiet > Math.min(room, fits ? nameRoom : room) + 1;
   // a tooltip once written follows the words, also where they have room again
-  if (meta && (long || meta.title)) meta.title = meta.textContent ?? "";
+  if (meta && (over || meta.title)) meta.title = meta.textContent ?? "";
+  // what stands whole in the white row of the phone stays there, and nothing comes to it, while `keep` holds
+  const long = keep ? head.hasAttribute("data-k2-long") : over && !wide;
+  if (long && meta) head.setAttribute("data-k2-long", meta.querySelector("a, button") ? "link" : "");
+  else head.removeAttribute("data-k2-long");
   // read after the quiet line went: without it the name has two lines
-  const cut = !wide && (name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 8);
-  more.toggleAttribute("data-k2-whole", cut || (long && !wide));
-  const write = (selector: string, text: string) => {
-    const place = more.querySelector(`:scope > .k2-ohead-whole > ${selector}`);
+  const cut = keep
+    ? Boolean(wholeName?.textContent)
+    : !wide && (name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 8);
+  more.toggleAttribute("data-k2-whole", cut || long);
+  const write = (place: HTMLElement | null, text: string) => {
     if (place && place.textContent !== text) place.textContent = text;
   };
-  write("b", cut ? (name.textContent ?? "") : "");
-  write("span", long && !wide ? (meta.textContent ?? "") : "");
+  write(wholeName, cut ? (name.textContent ?? "") : "");
+  write(wholeLine, long ? (meta?.textContent ?? "") : "");
+  // and keeps its lines
+  if (keep === false && !wide)
+    for (const part of wraps) {
+      const high = part.getBoundingClientRect().height;
+      if (high === 0) continue;
+      part.style.minHeight = `${high}px`;
+      part.style.setProperty(
+        "-webkit-line-clamp",
+        `${Math.max(1, Math.round(high / Number.parseFloat(getComputedStyle(part).lineHeight)))}`,
+      );
+    }
+  return nameRoom < called || facts.some((fact) => fact.hasAttribute("data-k2-cut"));
 }

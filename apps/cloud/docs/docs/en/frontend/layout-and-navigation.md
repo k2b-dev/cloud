@@ -392,7 +392,13 @@ always stand in that row.
 
 If the words of a fact change while the page is open, list all of them in
 `reserve`, such as `["Saved", "Not saved yet"]`. The fact keeps room for the
-longest one, so a form below does not move while a person types.
+longest one.
+
+A fact can also show a value that a person is editing, such as a title or a
+total. Nothing below the head moves while the value grows. If the head runs out
+of room, the longest text ends in "…" and its tooltip shows all of it. The head
+arranges its facts again when the page opens, when its width changes, or when
+the record gets another name while no field has the focus.
 
 `headScrolls` of `Pane`, and `condense`, `brief` and `compact` of `RecordHead`
 are deprecated and have no effect.

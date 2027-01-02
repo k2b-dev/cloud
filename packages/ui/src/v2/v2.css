@@ -17360,6 +17360,8 @@
 .k2-ui .k2-ohead-name {
   flex: 0 1 auto;
   min-width: 0;
+  /* the facts beside it grew while a person typed (measureRecordHead) */
+  max-width: var(--k2-name-room, none);
 }
 /* One line beside a quiet line. Alone, a name takes up to two lines, which stand in the same row. */
 .k2-ui .k2-ohead-name > .k2-record-title {
@@ -17540,13 +17542,16 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.k2-ui .k2-ohead-whole > :is(b, span) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .k2-ui .k2-ohead-whole > b {
-  display: block;
   font: var(--k2-t-body);
   font-weight: 500;
 }
 .k2-ui .k2-ohead-whole > span {
-  display: block;
   font: var(--k2-t-row);
   color: var(--k2-n600);
 }
@@ -17603,6 +17608,28 @@
 .k2-ui .k2-ohead-fact > dd > .k2-dot {
   align-self: flex-start;
   margin-top: 6px;
+}
+/* A value that grew while a person typed, beyond the room its place has (measureRecordHead): it ends in "…", so nothing
+   under the head moves. Its whole words are its tooltip. */
+.k2-ui .k2-ohead-fact[data-k2-cut] {
+  flex-wrap: nowrap;
+}
+.k2-ui .k2-ohead-fact[data-k2-cut] > :is(dt, .k2-ohead-hint) {
+  flex: none;
+}
+.k2-ui .k2-ohead-fact[data-k2-cut] > dd:not(.k2-ohead-hint) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-ohead-fact[data-k2-cut] > dd:not(.k2-ohead-hint) a {
+  outline-offset: -2px;
+}
+.k2-ui .k2-ohead-fact[data-k2-cut] > dd:not(.k2-ohead-hint) > .k2-dot {
+  display: inline-block;
+  margin: 0 6px 0 0;
+  vertical-align: middle;
 }
 /* the words a value can show while the page is open (`RecordFact reserve`): a line each, without height and unseen, so
    the longest gives the width, with the room of a state's dot where none stands */

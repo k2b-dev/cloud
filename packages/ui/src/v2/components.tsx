@@ -2185,15 +2185,31 @@ const RecordBlock = (props: RecordHeadProps) => {
     const element = block;
     const more = element?.nextElementSibling;
     if (!element || !more) return;
-    // What decides where the facts stand: the head's width, its name and which facts there are. A value or a control
-    // that changes keeps them where they stand as long as they have room (`measureRecordHead`).
-    const decides = () =>
-      [element.getBoundingClientRect().width, props.name, ...facts().map((fact) => `${fact.label} ${fact.wideOnly === true}`)].join("\n");
-    let decided: string | undefined;
+    // Where everything stands is decided when the page opens, when the head's width changes, and when another record
+    // comes: its name, its quiet line or which facts there are. A name that follows what a person types is no other
+    // record. Once a person was in a field of the record, no value or control that changes moves anything under the
+    // head: a value without room is cut. Before that, such as for a value that loads late, its words come first.
+    const column = element.closest('[data-slot="head"]')?.parentElement;
+    const inContent = (target: EventTarget | null): target is Element =>
+      target instanceof Element && column?.contains(target) === true && !element.contains(target) && !more.contains(target);
+    const whose = () =>
+      [
+        props.name,
+        element.querySelector(".k2-ohead-meta")?.textContent,
+        ...facts().map((fact) => `${fact.label} ${fact.wideOnly === true}`),
+      ].join("\n");
+    let edited = false;
+    const onFocus = ({ target }: Event) => {
+      edited ||= inContent(target) && target.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+    };
+    column?.addEventListener("focusin", onFocus);
+    let decided: { width: number; of: string } | undefined;
     const measure = () => {
-      const now = decides();
-      measureRecordHead(element, now === decided);
-      decided = now;
+      const last = decided;
+      decided = { width: element.getBoundingClientRect().width, of: whose() };
+      const same = last?.of === decided.of || inContent(document.activeElement);
+      if (!same) edited = false;
+      if (last?.width !== decided.width || !same || (measureRecordHead(element, true) && !edited)) measureRecordHead(element, false);
     };
     // after the fold of its deeds (mounted before this), in the same task
     measure();
@@ -2238,6 +2254,7 @@ const RecordBlock = (props: RecordHeadProps) => {
       sizes?.disconnect();
       words.disconnect();
       document.fonts?.removeEventListener("loadingdone", fonts);
+      column?.removeEventListener("focusin", onFocus);
     });
   });
   return (

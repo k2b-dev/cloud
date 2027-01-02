@@ -52,7 +52,15 @@ export type Place = {
 
 declare global {
   interface Window {
-    __place?: { open: (open: boolean) => void; say: (words: string) => void; quiet: (words: string) => void };
+    __place?: {
+      open: (open: boolean) => void;
+      say: (words: string) => void;
+      quiet: (words: string) => void;
+      /** Another name of the record. */
+      rename: (name: string) => void;
+      /** A number behind the words of the first tab of the list. */
+      count: (count: number) => void;
+    };
     __placeProps?: Place;
     __placeLive?: boolean;
   }
@@ -104,8 +112,15 @@ const query = defineListQuery({
 const quiet = query.parse("").state;
 const set = { ...quiet, filters: { state: ["open" as const] } };
 
-const tabs = (count: number, label = "Sections") => (
-  <Tabs label={label} items={sections.slice(0, count).map((name, index) => ({ label: name, href: `#${name}`, current: index === 0 }))} />
+const tabs = (many: number, label = "Sections") => (
+  <Tabs
+    label={label}
+    items={sections.slice(0, many).map((name, index) => ({
+      label: index === 0 && label === "Views" && counted() ? `${name} ${counted()}` : name,
+      href: `#${name}`,
+      current: index === 0,
+    }))}
+  />
 );
 
 const record = (props: Place): RecordHeadProps => ({
@@ -156,6 +171,8 @@ const record = (props: Place): RecordHeadProps => ({
 
 const [said, say] = createSignal("Active");
 const [line, quietLine] = createSignal("Erika Brandl");
+const [renamed, rename] = createSignal<string>();
+const [counted, count] = createSignal(0);
 /** Parts of an app that change without a new prop of the head. */
 const Said = () => <span>{said()}</span>;
 const Line = () => <span>{line()}</span>;
@@ -163,7 +180,7 @@ const Line = () => <span>{line()}</span>;
 /** Made once: a spread of a call would make the parts again at every read, and the page could not hydrate them. */
 const Head = (props: Place) => {
   const shown = record(props);
-  return <RecordHead {...shown} />;
+  return <RecordHead {...shown} name={renamed() ?? shown.name} />;
 };
 
 const listHead = (props: Place): JSX.Element => {
@@ -211,7 +228,7 @@ const listStatus = (kind: Place["list"]): JSX.Element => {
 
 export const Fixture = (props: Place) => {
   const [open, setOpen] = createSignal(!props.closed);
-  if (typeof window !== "undefined") window.__place = { open: setOpen, say, quiet: quietLine };
+  if (typeof window !== "undefined") window.__place = { open: setOpen, say, quiet: quietLine, rename, count };
   const content = () =>
     props.content === "table" ? (
       <Table

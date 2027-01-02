@@ -350,9 +350,11 @@ test("a fact or a quiet line whose part changes on its own never lies over anyth
   for (const width of [1440, 1100])
     await withPage({ ...plain, tabs: 0, facts: 3, live: true }, { width }, async (page) => {
       expect(await stands(page)).toMatchObject({ beside: true, over: false });
+      // nobody types in the record: a value that loads late is read whole
       await page.evaluate((words) => window.__place!.say(`${words} ${words}`), wordy);
       await settled(page);
       expect({ width, ...(await stands(page)) }).toMatchObject({ width, beside: false, over: false });
+      expect(await page.locator(".k2-ohead-fact[data-k2-cut]").count()).toBe(0);
     });
   for (const width of [1440, 1100, 390])
     await withPage({ ...plain, tabs: 0, facts: 3, live: true }, { width }, async (page) => {
@@ -406,6 +408,84 @@ test("a value that changes keeps the facts where they stand, and words it declar
     }
   });
 }, 90_000);
+
+test("while a person types in a record, nothing under its head moves, whatever a value, its name or its quiet line becomes", async () => {
+  const words = "Delivery note B-2207, second part, for the workshop in hall 4 behind the north gate, without the two pumps";
+  // the first field of the content, and what lies over each other or ends unseen in the head
+  const read = (page: Page) =>
+    page.evaluate(() => {
+      const box = (element: Element) => element.getBoundingClientRect();
+      const facts = [...document.querySelectorAll<HTMLElement>(".k2-ohead-fact")];
+      const ends = [...document.querySelectorAll(".k2-ohead-end > *")].filter((part) => part.getClientRects().length > 0).map(box);
+      const name = box(document.querySelector(".k2-ohead-name")!);
+      const line = document.querySelector(".k2-ohead-more")!;
+      return {
+        top: Math.round(box(document.activeElement!).top * 10) / 10,
+        beside: line.hasAttribute("data-k2-beside"),
+        clear: facts.every((fact, index) => {
+          const own = box(fact);
+          const before = index === 0 ? undefined : box(facts[index - 1]!);
+          return (
+            own.right <= innerWidth &&
+            (!before || own.left >= before.right || own.top >= before.bottom) &&
+            [...ends, name].every((other) => own.right <= other.left || own.left >= other.right || own.top >= other.bottom)
+          );
+        }),
+        // a value that is cut says so, and its tooltip holds the whole of it
+        told: facts.every((fact) => {
+          const value = fact.querySelector<HTMLElement>("dd")!;
+          return value.scrollWidth <= value.clientWidth || (fact.hasAttribute("data-k2-cut") && value.title === value.textContent);
+        }),
+      };
+    });
+  for (const facts of [3, 9])
+    for (const width of [1440, 1180, 1040, 700, 390])
+      await withPage({ ...plain, tabs: 0, facts, live: true, content: "fields" }, { width }, async (page) => {
+        await page.getByRole("textbox", { name: "Field 1", exact: true }).focus();
+        await settled(page);
+        const start = await read(page);
+        expect({ width, facts, ...start }).toMatchObject({ width, facts, clear: true, told: true });
+        for (const part of ["say", "rename", "quiet"] as const)
+          for (let length = 6; length <= words.length; length += 14) {
+            await page.evaluate(([part, text]) => window.__place![part](text), [part, words.slice(0, length)] as const);
+            await settled(page);
+            expect({ width, facts, part, length, ...(await read(page)) }).toEqual({ width, facts, part, length, ...start });
+          }
+        // shorter words leave no gap either
+        await page.evaluate(() => {
+          window.__place!.say("A");
+          window.__place!.rename("B");
+          window.__place!.quiet("C");
+        });
+        await settled(page);
+        expect({ width, facts, ...(await read(page)) }).toEqual({ width, facts, ...start });
+        // once nobody is in the record, another name is another record: everything finds its place anew, with every word whole
+        await page.evaluate((text) => {
+          (document.activeElement as HTMLElement).blur();
+          window.__place!.say(text);
+          window.__place!.rename("Service request 39");
+        }, words);
+        await settled(page);
+        expect(await page.locator(".k2-ohead-fact[data-k2-cut]").count()).toBe(0);
+        // and only this moved it
+        await page.evaluate(() => window.__place!.say("Active"));
+      });
+}, 90_000);
+
+test("a count that grows in a tab moves no head: the tabs stay beside the name or under it", async () => {
+  await withPage({ list: "title-tabs", alone: true, listTabs: 6 }, { width: 1024 }, async (page) => {
+    for (let width = 1000; width >= 700; width -= 20) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      const start = await heads(page);
+      for (const count of [7, 12345, 0]) {
+        await page.evaluate((count) => window.__place!.count(count), count);
+        await settled(page);
+        expect({ width, count, heads: await heads(page) }).toEqual({ width, count, heads: start });
+      }
+    }
+  });
+}, 60_000);
 
 test("the panes of a split under a record scroll on their own while no white row stands over them, else the record scrolls", async () => {
   for (const [facts, deeds, own] of [

@@ -265,9 +265,11 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   focus never stands behind the head.
 - Give a fact whose words change while the page is open all of them in
   `reserve`, such as "Saved" and "Not saved yet". It keeps the room of the
-  longest, so nothing moves under a person who types. Without `reserve` the
-  facts also keep their place while a value changes, until they would reach
-  the actions. Then all of them move into the white row.
+  longest. Without `reserve` nothing under the head moves either once a
+  person was in a field of the record: the facts stay where they stand, and
+  the longest words end in "…" where they need more room, whole in their
+  tooltip. They find their place anew when the page opens, its width changes
+  or another name comes.
 - A `Pane.Split` that is all the content of a record: each pane scrolls on
   its own. With a white row above it, the record scrolls in one piece.
   A `Table sticky` or `Table virtual` under a `RecordHead` scrolls with the

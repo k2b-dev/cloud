@@ -1926,6 +1926,136 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  /** Notes the top of the field that has the focus in every frame, from now on until it is read. */
+  const watchTop = (tab: Page) =>
+    tab.evaluate(() => {
+      const seen = window as unknown as { __tops?: Set<number>; __watch?: number };
+      if (seen.__watch) cancelAnimationFrame(seen.__watch);
+      const tops = new Set<number>();
+      seen.__tops = tops;
+      const note = () => {
+        const active = document.activeElement;
+        if (active?.matches("input, textarea")) tops.add(Math.round(active.getBoundingClientRect().top * 10) / 10);
+        seen.__watch = requestAnimationFrame(note);
+      };
+      note();
+    });
+  const topsSeen = (tab: Page) => tab.evaluate(() => [...((window as unknown as { __tops?: Set<number> }).__tops ?? [])]);
+  /** The facts of the head: how many stand, whether one lies over anything or ends without a word about it. */
+  const factsOf = (tab: Page) =>
+    tab.evaluate(() => {
+      const box = (element: Element) => element.getBoundingClientRect();
+      const facts = [...document.querySelectorAll<HTMLElement>(".k2-ohead-fact")];
+      const others = [...document.querySelectorAll(".k2-ohead-end > *, .k2-ohead-name")]
+        .filter((part) => part.getClientRects().length > 0)
+        .map(box);
+      return {
+        shown: facts.filter((fact) => box(fact).width > 30 && box(fact).right <= innerWidth).length,
+        over: facts.some((fact) =>
+          others.some((other) => {
+            const own = box(fact);
+            return own.left < other.right && own.right > other.left && own.top < other.bottom && own.bottom > other.top;
+          }),
+        ),
+        told: facts.every((fact) => {
+          const value = fact.querySelector<HTMLElement>("dd")!;
+          return value.scrollWidth <= value.clientWidth || value.title === value.textContent;
+        }),
+      };
+    });
+
+  test("nothing under the head moves while a person types a value that the head shows, saves it or discards it, at any width", async () => {
+    const own = await werkstattEngine();
+    const id = own.ids.get("re-mia")!;
+    const invoices = own.engine.schema.tables.find((t) => t.name === "rechnungen")!;
+    await own.engine.update({ id: "account:anna" }, "rechnungen", id, { bestellnummer: "B-22", ust: 4_129, brutto: 25_861 });
+    await own.engine.writeOwn({ id: "account:anna" }, [
+      {
+        kind: "display.set",
+        table: "rechnungen",
+        value: { ...defaultDisplay(invoices), title: "bestellnummer", facts: ["bestellnummer", "brutto"] },
+      },
+    ]);
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
+    const whole = { shown: 3, over: false, told: true };
+    try {
+      const field = tab.getByRole("textbox", { name: "Bestellnummer", exact: true });
+      const moves: { width: number; tops: number[] }[] = [];
+      for (const width of [1920, 1600, ...Array.from({ length: 21 }, (_, index) => 1500 - index * 20), 1366, 1024, 768, 390]) {
+        await field.fill("B-22");
+        await tab.setViewportSize({ width, height: 900 });
+        await settled(tab);
+        await field.press("End");
+        await settled(tab);
+        await watchTop(tab);
+        await field.pressSequentially("07 Nachlieferung Mai");
+        await settled(tab);
+        const tops = await topsSeen(tab);
+        if (tops.length !== 1) moves.push({ width, tops });
+        expect({ width, ...(await factsOf(tab)) }).toEqual({ width, ...whole });
+      }
+      expect(moves).toEqual([]);
+      for (const width of [1400, 1366, 390]) {
+        for (const deed of ["Verwerfen", "Speichern"]) {
+          await field.fill("B-22");
+          await tab.setViewportSize({ width, height: 900 });
+          await settled(tab);
+          await field.press("End");
+          await settled(tab);
+          await watchTop(tab);
+          await field.pressSequentially("07 Nachlieferung Mai und Juni");
+          await bar(tab).waitFor();
+          // as a press of its key does: the focus stays in the field
+          await bar(tab)
+            .getByRole("button", { name: deed })
+            .evaluate((button: HTMLElement) => button.click());
+          await bar(tab).waitFor({ state: "detached" });
+          await settled(tab);
+          expect({ width, deed, tops: (await topsSeen(tab)).length }).toEqual({ width, deed, tops: 1 });
+          expect({ width, deed, ...(await factsOf(tab)) }).toEqual({ width, deed, ...whole });
+        }
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
+  test("a sum that grows in the head moves no field when the person goes on with the Tab key, at any width", async () => {
+    const own = await werkstattEngine();
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
+    try {
+      const moves: { width: number; tops: number[] }[] = [];
+      const measured: number[] = [];
+      const amount = cell(tab, "Menge", 1);
+      for (const width of Array.from({ length: 21 }, (_, index) => 1500 - index * 20)) {
+        await amount.fill("1");
+        await amount.press("Tab");
+        await tab.setViewportSize({ width, height: 900 });
+        await settled(tab);
+        // a narrow record opens a row in a dialog, as on the phone: no cell follows another there
+        if (!(await amount.isVisible())) break;
+        measured.push(width);
+        await amount.focus();
+        await settled(tab);
+        await watchTop(tab);
+        await amount.fill("300000");
+        await amount.press("Tab");
+        await settled(tab);
+        // the row grows by nothing either: both cells stand on one line
+        const tops = await topsSeen(tab);
+        if (tops.length !== 1) moves.push({ width, tops });
+        const facts = await factsOf(tab);
+        expect({ width, over: facts.over, told: facts.told }).toEqual({ width, over: false, told: true });
+      }
+      expect(moves).toEqual([]);
+      expect(measured).toEqual(expect.arrayContaining([1500, 1400, 1340, 1320]));
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("the finalise dialog keeps its size while the next number loads", async () => {
     const own = await werkstattEngine();
     const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);

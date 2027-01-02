@@ -44,6 +44,11 @@ type Watched = {
   hosts: Set<HTMLElement>;
   /** The width of the start's "Mehr" when it last stood, in its language: its least counts it so while all tabs have room. */
   more?: { width: number; lang: string };
+  /**
+   * Where the tabs beside a name stand, and for which width, name and number of tabs that was decided: a count that
+   * changes in a tab, or a button that comes, does not decide it again, so the content under the head does not move.
+   */
+  place?: { of: string; below: boolean };
 };
 
 /**
@@ -105,12 +110,26 @@ const fold = (bars: Iterable<Watched>) => {
     if (now) entry.more = { width: now, lang };
     return entry.more?.lang === lang ? entry.more.width : 0;
   });
+  const places = list.map(({ bar }) =>
+    headPane(bar)
+      ? [
+          bar.getBoundingClientRect().width,
+          bar.querySelector(":scope > .k2-bar-start > :is(.k2-t-lead, .k2-strong)")?.textContent,
+          bar.querySelectorAll(":scope > .k2-bar-start > .k2-tabs-nav > .k2-tabs > .k2-tab").length,
+        ].join("\n")
+      : undefined,
+  );
   for (const entry of list) entry.bar.setAttribute("data-k2-measuring", "");
-  const found = list.map((entry, index) => measureBar(entry.bar, entry.parts, entry.parts === barParts, mores[index] ?? 0));
+  const found = list.map((entry, index) => {
+    const stands = entry.place && entry.place.of === places[index] ? entry.place.below : undefined;
+    return measureBar(entry.bar, entry.parts, entry.parts === barParts, mores[index] ?? 0, stands);
+  });
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
   list.forEach((entry, index) => {
     const { folded: next, host, away = false, below = false, least: quietLeast, fitted = true } = found[index]!;
     headPane(entry.bar)?.toggleAttribute("data-k2-tabs-below", below);
+    const of = places[index];
+    entry.place = of === undefined ? undefined : { of, below };
     // the quiet toolbar's least for its column (v2.css); without one the column keeps the symbol's room
     if (quietLeast === undefined) entry.bar.style.removeProperty("--k2-quiet-least");
     else entry.bar.style.setProperty("--k2-quiet-least", `${Math.ceil(quietLeast)}px`);
@@ -190,8 +209,9 @@ const watchFonts = () => {
   fonts = true;
   document.fonts.addEventListener("loadingdone", () => {
     for (const entry of watched) {
-      // a "Mehr" measured in the font before is no longer its width
+      // a "Mehr" measured in the font before is no longer its width, and the tabs find their place anew
       entry.more = undefined;
+      entry.place = undefined;
       later(entry);
     }
   });
