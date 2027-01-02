@@ -642,23 +642,25 @@ export const drainQueuedMessages = async (
               created_at: Date;
               error: string | null;
               automation_source: string | null;
-              author_may: boolean | null;
               origin: AiStoredMessageOrigin;
               interrupted_turn_id: string | null;
               interruption_steps: InterruptedStep[] | null;
             }[]
           >`
-          SELECT id,submission,content,revision::text,send_requested_at,status,error,automation_source,quota_checked_at,created_at,origin,interrupted_turn_id,interruption_steps,
-            CASE WHEN automation_source IS NULL
-              THEN (SELECT ${authorMaySql("q", "c")} FROM ai.conversations c WHERE c.id=q.conversation_id) END AS author_may
-          FROM ai.queued_messages q
+          SELECT id,submission,content,revision::text,send_requested_at,status,error,automation_source,quota_checked_at,created_at,origin,interrupted_turn_id,interruption_steps
+          FROM ai.queued_messages
           WHERE conversation_id=${chat.conversation_id}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL))
-          ORDER BY send_requested_at NULLS LAST, position LIMIT 1 FOR UPDATE OF q`;
+          ORDER BY send_requested_at NULLS LAST, position LIMIT 1 FOR UPDATE`;
           if (!row || (row.status === "failed" && !isAiQueueRetryableError(row.error))) return null;
           if (row.submission.runConfig?.wakeup && (!conversation || conversation.archived_at)) return null;
           if (conversation?.queue_held_at && !row.send_requested_at) return null;
-          // It stays in the queue: a person whose account is locked or expired now can come back.
-          if (!row.automation_source && (!conversation || conversation.archived_at || !row.author_may)) return null;
+          if (!row.automation_source) {
+            if (!conversation || conversation.archived_at) return null;
+            const may = await tx`SELECT 1 FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
+              WHERE q.id=${row.id}::uuid AND ${authorMaySql("q", "c")}`;
+            // It stays in the queue: a person whose account is locked or expired now can come back.
+            if (!may.length) return null;
+          }
           // Recheck the retry deadline after locking: another dispatcher may just have failed this head.
           let dispatchExpired = false;
           if (row.error === "dispatch_failed" && row.quota_checked_at) {

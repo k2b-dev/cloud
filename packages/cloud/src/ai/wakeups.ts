@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
 import { chatAccessSql } from "./agents/chat-access";
+import { askUnderLock } from "./chat-asker";
 import { type AiResourceContext, authorityFor } from "./projects-authorization";
 import type { AiChatTurnRunConfig } from "./types";
 import {
@@ -36,9 +37,11 @@ export async function requireOwnedAiWakeupChat(chatId: string, subject: AiWakeup
     accessSubject.userId !== actor.user.id
   )
     throw new AiWakeupError("forbidden", "Alarms require the chat owner's unrestricted access.");
-  const [chat] = await db<{ id: string; archived_at: Date | null; allowed_tools: string[] | null }[]>`
+  const mayUse = chatAccessSql(authorityFor(subject), { atLeast: write ? "use" : "read", alias: "chat" }).condition;
+  const find = (lock: boolean) => db<{ id: string; archived_at: Date | null; allowed_tools: string[] | null }[]>`
     SELECT chat.id,chat.archived_at,chat.allowed_tools FROM ai.conversations chat
-    WHERE chat.short_id=${chatId} AND ${chatAccessSql(authorityFor(subject), { atLeast: write ? "use" : "read", alias: "chat" }).condition} ${write ? db`FOR UPDATE` : db``}`;
+    WHERE chat.short_id=${chatId} AND ${mayUse} ${lock ? db`FOR UPDATE` : db``}`;
+  const chat = write ? await askUnderLock(find) : (await find(false))[0];
   if (!chat) throw new AiWakeupError("not_found", "Chat not found.");
   if (chat.allowed_tools !== null || (write && chat.archived_at))
     throw new AiWakeupError("forbidden", "This chat cannot schedule messages.");

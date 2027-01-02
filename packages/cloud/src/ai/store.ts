@@ -29,7 +29,7 @@ import {
   projectMigratedCapabilityCalls,
 } from "./capability-targets-history";
 import { aiTurnErrorText } from "./chat/turn-error";
-import { AiChatGone, chatsOfAskerSql, creationsOfAskerSql, identityOfAsker } from "./chat-asker";
+import { AiChatGone, askUnderLock, chatsOfAskerSql, creationsOfAskerSql, identityOfAsker } from "./chat-asker";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS, AI_SIDEBAR_CONVERSATIONS_MAX } from "./limits";
 import { projectAiMaps } from "./map-store";
 import { placeUploads } from "./message-draft-files";
@@ -918,6 +918,13 @@ const loadConversationSummary = async (
 const asked = (input: AiChatAskerInput, atLeast: "read" | "use", alias = "conversation") =>
   chatsOfAskerSql(input.asker, { atLeast, alias });
 
+/** Holds an active chat until the end of the transaction, if the asker may use it. */
+const lockChatToUse = async (tx: SQL, input: AiChatAskerInput & { conversationId: string }): Promise<boolean> =>
+  (await askUnderLock(
+    (lock) => tx<{ id: string }[]>`SELECT id FROM ai.conversations conversation WHERE id = ${input.conversationId}::uuid
+      AND ${asked(input, "use")} AND archived_at IS NULL ${lock ? tx`FOR UPDATE` : tx``}`,
+  )) !== undefined;
+
 /** Whether the asker may answer a form or a choice, and whether the chat is free for it. The caller has locked the chat. */
 const chatForAnswer = async (tx: SQL, conversationId: string, asker?: AiChatAsker): Promise<{ mayUse: boolean; busy: boolean }> => {
   if (!asker) return { mayUse: false, busy: false };
@@ -1557,11 +1564,13 @@ export const aiConversations: AiConversationService = {
   forkConversation: async (input) => {
     const { userId, accountId } = identityOfAsker(input.asker);
     return sql.begin(async (tx) => {
-      const source = await tx<{ title: string }[]>`
-        SELECT conversation.title FROM ai.conversations conversation
-        WHERE conversation.id = ${input.sourceConversationId}::uuid AND ${asked(input, "use")} FOR SHARE
-      `;
-      if (!source[0]) throw new Error("Source conversation no longer exists.");
+      const source = await askUnderLock(
+        (lock) => tx<{ title: string }[]>`
+          SELECT conversation.title FROM ai.conversations conversation
+          WHERE conversation.id = ${input.sourceConversationId}::uuid AND ${asked(input, "use")} ${lock ? tx`FOR SHARE` : tx``}
+        `,
+      );
+      if (!source) throw new Error("Source conversation no longer exists.");
       const rows = await withAiShortIdForDb(
         tx,
         "idx_ai_conversations_short_id",
@@ -1570,7 +1579,7 @@ export const aiConversations: AiConversationService = {
             short_id, title, description, created_by_user_id, created_by_service_account_id, allowed_tools
           )
           SELECT
-            ${shortId}, ${input.title?.trim() || source[0]!.title}, description, ${userId}::uuid, ${accountId}::uuid, allowed_tools
+            ${shortId}, ${input.title?.trim() || source.title}, description, ${userId}::uuid, ${accountId}::uuid, allowed_tools
           FROM ai.conversations WHERE id = ${input.sourceConversationId}::uuid
           RETURNING *
         `,
@@ -2181,12 +2190,7 @@ export const aiConversations: AiConversationService = {
   setConversationDone: async (input) => {
     const result = await sql.begin(async (tx) => {
       // Same lock as turn submission: completion cannot race a new message.
-      const [conversation] = await tx<{ id: string }[]>`
-        SELECT id FROM ai.conversations conversation
-        WHERE id = ${input.conversationId}::uuid AND ${asked(input, "use")}
-          AND archived_at IS NULL FOR UPDATE
-      `;
-      if (!conversation) return { ok: false as const, reason: "not_found" as const };
+      if (!(await lockChatToUse(tx, input))) return { ok: false as const, reason: "not_found" as const };
       if (input.done) {
         const [active] = await tx<{ id: string }[]>`
           SELECT id FROM ai.turns WHERE conversation_id = ${input.conversationId}::uuid
@@ -2211,10 +2215,7 @@ export const aiConversations: AiConversationService = {
     sql.begin(async (tx) => {
       // Read the active turn in a fresh statement after acquiring the promotion lock. A single UPDATE could wait on
       // an in-flight promotion and then keep its older NOT EXISTS snapshot, archiving a chat whose turn just started.
-      const [chat] = await tx`SELECT id FROM ai.conversations conversation WHERE id=${input.conversationId}::uuid
-      AND ${asked(input, "use")}
-      AND archived_at IS NULL FOR UPDATE`;
-      if (!chat) return false;
+      if (!(await lockChatToUse(tx, input))) return false;
       // Archiving considers pending learning work once, just like learning being
       // off at completion. Restoring cannot backfill these turns or receipts.
       const rows = await tx<{ id: string; discardedQueuedMessages: number; cancelledIds: string[] }[]>`

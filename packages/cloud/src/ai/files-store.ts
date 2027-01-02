@@ -3,7 +3,7 @@ import { bindView } from "../blocks/bind";
 import { blocksSummary } from "../blocks/text";
 import { sql } from "../runtime/clients";
 import { stripImageMetadata } from "../services/image-metadata";
-import { chatsOfAskerSql } from "./chat-asker";
+import { askUnderLock, chatsOfAskerSql } from "./chat-asker";
 import { aiConversationFileBytes, aiConversationStoredBytes, assertAiConversationStorage, freeAiFilePaths } from "./conversation-storage";
 import { AiFileVersionConflict, AiFileWriteError, aiFileContentVersion } from "./file-content-version";
 import { isAiImage } from "./file-media-type";
@@ -186,11 +186,12 @@ const writeAiFile = async (input: AiFileWrite, asker: AiChatAsker | null): Promi
   const bytes = isAiImage(input.path, input.mediaType ?? "application/octet-stream") ? stripImageMetadata(input.bytes) : input.bytes;
 
   return sql.begin(async (tx) => {
-    const [conversation] = await tx<{ id: string }[]>`
+    const find = (lock: boolean) => tx<{ id: string }[]>`
       SELECT id FROM ai.conversations chat WHERE id = ${input.conversationId}
         ${asker ? sql`AND archived_at IS NULL AND ${chatsOfAskerSql(asker, { atLeast: "use", alias: "chat" })}` : sql``}
-      FOR UPDATE`;
-    if (asker && !conversation) throw new Error("Conversation access denied");
+        ${lock ? sql`FOR UPDATE` : sql``}`;
+    if (!asker) await find(true);
+    else if (!(await askUnderLock(find))) throw new Error("Conversation access denied");
     const path = await storedAiFilePath(tx, input.conversationId, input.path);
     if (input.expectedVersion !== undefined) {
       const [existing] = await tx<
