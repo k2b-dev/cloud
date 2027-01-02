@@ -1,6 +1,6 @@
 import { createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { type Column, List, Pane, Row, Table, VirtualList, VirtualTableBody, Workspace } from "../src/v2";
+import { type Column, List, Menu, Pane, Row, Table, VirtualList, VirtualTableBody, Workspace } from "../src/v2";
 
 // Long lists of every kind in a page that gets narrower and wider (src/v2/virtual-row-width.browser.test.ts). Every third row
 // has words that need two lines in the narrow page. `?kind=…` names the list; with `page` the document scrolls it, else
@@ -19,6 +19,8 @@ declare global {
       prepend: (count: number) => void;
       /** Puts a box of this height above the list, as a notice or a line of filters; it is `more` higher in a narrow page. */
       above: (height: number, more?: number) => void;
+      /** Puts a box of this height below the list, as the settings of a page that stand there on a phone. */
+      below: (height: number) => void;
     };
   }
 }
@@ -39,9 +41,11 @@ const entry = (index: number): Entry => ({
 const range = (from: number, count: number) => Array.from({ length: count }, (_, index) => entry(from + index));
 
 const [rows, setRows] = createSignal<readonly Entry[]>(range(1000, 150));
+const [below, setBelow] = createSignal(0);
 const [above, setAbove] = createSignal<{ height: number; more: number }>();
 window.__width = {
   above: (height, more = 0) => setAbove({ height, more }),
+  below: setBelow,
   drop: (count) => setRows((rows) => rows.slice(0, -count)),
   append: (count) => setRows((rows) => [...rows, ...range(Number(rows.at(-1)!.id.slice(1)) + 1, count)]),
   prepend: (count) => setRows((rows) => [...range(Number(rows[0]!.id.slice(1)) - count, count), ...rows]),
@@ -82,6 +86,21 @@ const AnyTable = () => (
     }
   />
 );
+/** Rows that each have a menu of their own, as the files of a tool. */
+const MenuList = () => (
+  <VirtualList
+    label="Entries"
+    lines={2}
+    items={rows()}
+    rowKey={(row) => row.id}
+    rowHeight="auto"
+    row={(row) => (
+      <Menu.Context items={[{ label: "Open", onClick: () => {} }]}>
+        <Row lines={[row().name, row().id]} />
+      </Menu.Context>
+    )}
+  />
+);
 const AnyList = () => (
   <VirtualList
     label="Entries"
@@ -119,10 +138,16 @@ const content = () => (
     <Show when={two}>
       <Table label="First entries" rows={range(100, 40)} rowKey={(row) => row.id} columns={columns} virtual={{ phoneRowHeight: "auto" }} />
     </Show>
-    <Show when={kind === "list-all"} fallback={kind === "body" ? <Body /> : kind?.startsWith("list") ? <AnyList /> : <AnyTable />}>
+    <Show
+      when={kind === "list-all"}
+      fallback={kind === "body" ? <Body /> : kind === "list-menu" ? <MenuList /> : kind?.startsWith("list") ? <AnyList /> : <AnyTable />}
+    >
       <List label="Entries">
         <For each={rows()}>{(row) => <Row lines={[row.name]} />}</For>
       </List>
+    </Show>
+    <Show when={below()}>
+      <div data-below="" style={{ flex: "none", height: `${below()}px` }} />
     </Show>
   </>
 );

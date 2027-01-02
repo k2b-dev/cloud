@@ -592,6 +592,8 @@ export const useVirtualRows = (options: {
   let recycleVersion = 0;
   let retainedFocus: HTMLElement | undefined;
   let retainedOffset: number | undefined;
+  /** The list's height on the page before its rows move, where it ends above the view. */
+  let passed: number | undefined;
   /** The window that settles next goes by the heights the rows have on the page. */
   let measured = false;
   const sync = () => {
@@ -601,8 +603,10 @@ export const useVirtualRows = (options: {
     if (!core || !root || root.getClientRects().length === 0) return;
     const active = document.activeElement;
     if (active instanceof HTMLElement && root?.contains(active)) retainedFocus = active;
-    // a list that ends above the view has no row to keep in place, and the browser moves the offset as its height changes
-    if (!recycling) retainedOffset = scroller && origin + core.size() <= scroller.scrollTop ? undefined : standing();
+    if (!recycling) {
+      retainedOffset = standing();
+      passed = scroller && origin + core.size() <= scroller.scrollTop ? root.getBoundingClientRect().height : undefined;
+    }
     recycling = true;
     const version = ++recycleVersion;
     setSnapshot(core.items());
@@ -616,9 +620,15 @@ export const useVirtualRows = (options: {
       if (target && root?.contains(target) && document.activeElement === document.body) target.focus({ preventScroll: true });
       // Browsers can clamp scrollTop while in-flow spacers and keyed table rows move in separate DOM writes.
       // Zero cannot be clamped downward. Replaying it would erase a scroll restored by navigation after mount.
-      if (scroller && retainedOffset !== undefined && retainedOffset > 0 && scroller.scrollTop !== retainedOffset)
-        scroller.scrollTop = retainedOffset;
+      if (scroller && retainedOffset !== undefined && retainedOffset > 0 && scroller.scrollTop !== retainedOffset) {
+        // A list that ends above the view has no row to keep in place, and the browser may move the offset along with its
+        // height. Only an offset that lost more than the list did was clamped.
+        const least = passed === undefined ? undefined : retainedOffset + Math.min(0, (root?.getBoundingClientRect().height ?? 0) - passed);
+        if (least === undefined) scroller.scrollTop = retainedOffset;
+        else if (scroller.scrollTop < least - 1) scroller.scrollTop = least;
+      }
       retainedOffset = undefined;
+      passed = undefined;
       // The rows are measured, and the list is too short for the place it was held at: it stands at its end now.
       // Kept any longer, a page that comes later would pull the view back down to the old place.
       const short = measured && cutOff();

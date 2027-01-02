@@ -280,6 +280,33 @@ test(
   30_000,
 );
 
+// A jump past the list exchanges all of its drawn rows at once. The page is too short for a moment then, and WebKit pulls
+// the offset up, here to the start of the page. Rows with a menu of their own are measured in that moment.
+test(
+  "a jump to a box below a list stays there",
+  () =>
+    open({ kind: "list-menu", narrow: 390, wide: 390 }, async (page) => {
+      for (const height of [700, 900]) {
+        await page.evaluate((height) => window.__width.below(height), height);
+        await look(page, { start: 0 });
+        // in a frame, as a page does that takes someone to a message below the list
+        await page.evaluate(
+          () =>
+            new Promise<void>((done) =>
+              requestAnimationFrame(() => {
+                document.querySelector("[data-below]")!.scrollIntoView({ block: "center" });
+                done();
+              }),
+            ),
+        );
+        await settled(page);
+        const top = await page.locator("[data-below]").evaluate((box) => box.getBoundingClientRect().top);
+        expect({ height, top: Math.round(top) }).toEqual({ height, top: (700 - height) / 2 });
+      }
+    }),
+  30_000,
+);
+
 // The page shows the rows where the box above them moved them to. From then on that is their place.
 for (const scene of kinds.filter(({ kind, page }) => !page && /^(table|phone|list)(-backwards)?$/.test(kind)))
   test(
