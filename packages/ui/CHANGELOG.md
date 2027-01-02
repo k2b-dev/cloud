@@ -1,5 +1,90 @@
 # Changelog
 
+## 0.85.0
+
+### Minor Changes
+
+- 06147c2: The table host of the text editor accepts `isUndoing`, and the provider of a shared text has it. It is true only while an undo
+  or a redo of this person changes the text. With it, Tab, Enter and the arrow keys go on in the table after an undo that takes
+  the chosen cell away. Without it, the editor can choose no cell then: the next word comes back to copy, and no text is lost.
+- 251d9a4: Cloud shows the icons of Tabler 3.61.0. A page loads only the parts of the icon font whose icons it shows, 41 to 121 KB on a phone and 121 to 162 KB on a desktop instead of 507 KB, so the icons appear earlier on a slow connection. The place of an icon that is still loading stays empty. A note can have one of 466 more icons, and 39 icons have a new drawing. The Cloud app for phones keeps the whole icon font, so an icon you first meet without a network still appears. The stylesheet `@k2b/ui/icons/tabler.css` now names about fifty font files: serve all of them, and keep your bundler from writing them into the stylesheet. Serve `tabler-icons-complete.woff2` with `Cache-Control: no-cache` and an `ETag` or `Last-Modified`, because its name stays the same in every version. The README of `@k2b/ui` has an example for Bun.
+- d38697a: A column of a table can lead its words with a small sign (`Column icon`), such as the way of a payment. All words of the column still start on one line.
+- 476f13f: A link that stands alone, such as a person in a fact, a name under a title or a value in a table, no longer has a line
+  under it at rest. The line comes under the pointer and with keyboard focus. The titles of rows that open work the same way,
+  as the names in tables already did. A link in a sentence keeps its line. On touch screens a link that stands alone keeps
+  its line, and with forced colours every link does. `Text href`, `Row` and the parts around them decide this by the place
+  of the link. Any other element beside the link counts as words, even an empty one. In an element of the application the
+  link keeps its line. If it is the whole value there, set `data-link-alone` on the element.
+- 18fb791: Rows of settings stay where they are while you type, reset, save or see an error. Each row has three fixed places: its name and sentence, the previous or default value, and the control. In a narrow column the previous value takes the place of the sentence, and an error comes before both. A text that is too long for its place is cut and opens on focus. Pulse, Venue and the health check settings of Observability show the settings of each topic in one card. In a settings row, a text of several lines has three lines at least, such as the description of a notebook.
+  
+  In `@k2b/ui/v2`, the new `SettingsCategory` shows one topic of settings: `title`, `summary`, an optional `warning`, and a card with its `Setting`s. `rare` folds settings that people need rarely; the fold says how many of them changed and opens when one has an error. `Setting` takes `default` for the value that applies when nobody sets one. In a `Setting`, all number fields have the same width, a unit given as plain text (`end="h"`) is read with the name, a text of several lines keeps its height, and a password never shows its previous value.
+- a1601fa: In a panel (`Popover`), or its sheet on the phone, the color picker and the icon picker no longer open a second window above it. The picker takes the place of the content, and an arrow or Escape leads back to it. An application sets nothing for this.
+- 06147c2: The table host of the text editor accepts `withoutUndo`, and `@k2b/editor/collab` exports `withoutUndoStep` for it. With
+  it, a word whose cell somebody else moved while you typed stays in one piece when you undo the next word.
+- 29d515b: The white field of a switch such as "Day | Week | Month" now glides to the new choice instead of jumping there. This holds for `SegmentedControl` of `@k2b/ui` and `@k2b/ui/v2` and for every place drawn like it. A control an application draws itself from the `--k2-seg-*` tokens does the same with `ref={segmentedGlide}` from `@k2b/ui`. With reduced motion the field stands at the new value at once.
+- 45f2703: In `@k2b/ui/v2`, one option of `Choice` can be locked and say why. `unavailable: "Created outside the application."` dims the option and shows the reason under its words. Nobody can choose it by pointer, touch, or keyboard, and the other options stay open. If the chosen option gets locked, it stays chosen and `onChange` is not called, but a form does not send it. An option with a reason is a `ChoiceDetailedOption`, and the types refuse it together with `inline`. A choice without a locked option behaves as before.
+- aa45680: A table column can now be shown only below a width of its pane, with `below`, the counterpart of `from`. So a table shows one column "Amount" where it has little room, and "We receive" and "We pay" in its place where it has more. The browser switches between them with CSS alone, already in the first picture from the server.
+  
+  With the same number in `below` and `from`, exactly one of the two forms shows at every width. In the column menu, a column that gives way to others at this width says "When space is tight".
+- 896a498: The month calendar `Calendar` of `@k2b/ui/v2` shows an event of a day without a time: give it a date as `start` and `allDay: false`, and it shows neither a time nor "All day". The names of the weekdays stay in view while you scroll. On a narrow phone the month, the arrows, "Today" and one button with a symbol and a short name stand in one row, and the symbol of an entry stands beside its first line.
+- 06147c2: Tables in the text editor work like a spreadsheet: one click selects a cell and typing replaces its content, and a
+  second click, Enter or F2 opens it. Several cells can be selected, copied, pasted and emptied together. Text that you
+  type next to a table stays text. When text cannot go into its cell, it comes back to copy, and you can go on writing
+  meanwhile.
+- aaa11b2: The head of a group in a table can show sums right below the figures they belong to. `group(row)` takes `sums`, a finished text or element for each column by its `id`. Each sum follows its column when people drag a line, scroll sideways or change the order, and goes where the column is hidden. The one text at the end (`meta`) shows where no sum does, such as on the phone.
+  
+  A group name that is cut now shows in full on hover, and when the keyboard is on the arrow that folds the group or on the link in the name. A heading that neither folds nor links takes no focus, so there it shows on hover alone.
+- 43d2b45: People choose an icon in the same picker in every application. It suggests 338 icons, and German and English words find
+  them in both languages. The search also finds every other icon of the font by its English name, and "All icons" opens the
+  whole list in the same window. Notes use this picker beside their emojis, with the icons a person used last above the
+  suggestions. When a person replaces the symbol of a note, the note shows the new one at once.
+  
+  `IconInput` accepts `recent`. `IconPicker` is the picker without a field, for a panel of an application's own.
+  `isIconName` from `@k2b/ui/icon-names` tells a server whether an icon exists, without a component or a style.
+  
+  A double click or double tap on an `IconInput` or a `ColorInput` inside a `Popover` opens its picker, and the second press
+  no longer lands on what comes in its place.
+
+### Patch Changes
+
+- e9ed094: On a phone with Safari, the content of a sheet no longer jumps on the way back from a color or icon picker when the on-screen keyboard goes at the same moment.
+- d6e8c5b: After **Back** from a record, a long list or table stands where you left it, also near its end: the record you opened is at the same height as before. This holds when the link you opened had the focus, as after a click in most browsers or after Enter. The list also keeps its place when a window or a column gets wider and rows that took two lines take one again. In Chromium, the rows also stay where they are when something above a list without a filter bar grows or shrinks, and when a narrow window that scrolls as a whole gets wide again. None of this holds yet near the end of a list when something in the pane above it, such as tiles or a text, takes more lines in the narrow page.
+- f640eac: Nothing changes for a person using Cloud or the components. The arrow keys of the emoji picker and the shortened lines of a remembered note are calculated in files without components, so their tests no longer load one.
+- a1601fa: The name shown on a color no longer takes the first Escape. The press goes to the panel or dialog around the color at once.
+- 529f0c9: A person who types a name quickly and presses Enter no longer gets an entry of the earlier search. While a `Combobox` or a `Lookup` still shows the matches for the earlier text, Enter chooses none of them and searches for the typed text at once, and the next Enter chooses, as in a `Select` with a search. A `Combobox` that accepts any text takes the typed text. After a choice in a `Combobox` the old suggestions are gone, and the arrow down searches for the chosen name. The same holds when the text goes back to its last value, or when the application sets another one while nobody types. In a `Lookup` the arrow down goes into the list as soon as the matches are there. A press on a row still chooses this row. Screen readers hear that the list is loading from the first letter on.
+- 20c54e7: When somebody moves a row or a column of a table while you type in it, your text now stays whole in its cell, also after several moves in a row, with a slow connection, and when you take the text back at that moment. A row that you add right after you moved a column has each word below the right title. Before, the editor could stop and ask you to reopen the note or the draft.
+- c555ac1: Tabs in a page's head fold into "More" also when the head has nothing at its end. Before, on a window from 1024 px on, the tabs narrowed instead, and tabs before the open one could disappear without being in "More". This applies to a `Bar` whose start holds `Tabs` and that has no `end` and no filter bar. A button or an empty `end` added only to work around this can go. Also with an end, a tab no longer drops out of sight at single window widths, or beside a title, a button or a text in the start of a `Bar`.
+- 3175a0a: In the details of a file, the first fact, such as the day of the last change in Files, is now as small as the other facts, so the name of the file stays the most prominent text.
+- 476f13f: A page opens again when the line under a record's name (`RecordHead meta`) or the name of a group of rows holds nothing at
+  first, such as an empty `Inline` or a closed `Show`. Before, the browser expected an element there that the server had not
+  sent, and nothing on the page reacted.
+- a847e10: The choice and picker panel tests run in a test part of their own; the package itself does not change.
+- efa672b: A large table under a `RecordHead` can share its column with other content, such as a search field or a notice. It stands directly below that content, its column head and the row of the current group stay in view, and the scrolled rows stay where they are when content above them comes or goes. In a low window, such as a phone on its side, the head gives way so that the rows can still be read.
+- 7cf2ce0: The Assistant loads less code before a chat works: about 450 KB less on its page, 60 KB less in the panel and 30 KB less on the phone. A Code project, the settings, the list of Code and a Project load their code by themselves once the chat works. When you open one by its address, you see the same picture as before, and what you type and set in it before its code arrives stays. Applications can load a whole view the same way with `onDemandView` and `takeOverDrawing`. The server now draws the rows of `VirtualTableBody` with their keys, and a v2 switch shows its new position before the code of the page is there.
+- 83bd4ad: A text that cannot be read as Markdown is shown as it was written.
+- 6250e75: On a page whose columns come alive one by one, the line between two columns moves its column again, with the mouse, by touch and with the keys. The column keeps the width you gave it while it loads, when it is drawn again and after a reload. A line with nothing to move no longer shows a grip and is no stop for the Tab key.
+  
+  On the phone and in a narrow window, a column that you open from the "…" menu of a bar stays open until you close it. Before, it closed at once. Afterwards the focus is back on the "…" menu, or on the button if the bar has room for it again.
+  
+  A panel above its button keeps its lower edge exactly where it is while its height changes.
+- fc2a1ec: Names stay readable in narrow lists: a row's button goes below the text when the name would get less than 160 px. Tabs under a scrolling head have the head's colour, the arrow of a tree stands in the middle of its row, and the sort and group buttons of a list are as wide as the value they show.
+- b4cc9fd: In dark mode a dialog has a visible edge, so you see where it ends and the page begins, also with a second dialog over it. On a phone the edge runs along the top of the sheet. With high contrast colours every dialog has one outline.
+- f52bcc7: On a phone, a head with a compact record name is as tall without a button as with one, so the content below starts at the same height.
+- f35f043: On the phone, a page with tables no longer jumps when it comes alive. After a reload or a step back, the page stands at the row where you left it, and a row that had the focus keeps it.
+- d25606d: Update Core first, then your applications: an application of your own that still uses Cloud 0.102.0 now shows the whole reason of a failed save and keeps every selection action within reach.
+- 38e6697: In Administration, the questions for a new AI provider, for who may use a model, for an announcement or a banner and for the senders of an app now say what each choice does before you make it. The provider and the announcement show it with a picture. Nothing moves while you choose, type or get an error, and an error stands at its field and keeps your input. A `Disclosure` in a `Field.Swap` starts where the fields do. In a `Field` with a hint, what an `ImageInput` says about a file it cannot read takes the place of the hint, so nothing below it moves. A refused step always shows its reason in view, also on a phone. An extra header with a name or value the server would refuse, or one more than the 32 a provider may have, is marked at its row before a provider is created. A wrong value of a model, a variant or a provider stands at its field in the language of the page, and a change someone else saved first comes into view. The end of an announcement that lies before its start is marked at its field, and the API answers 400 and names the field where it answered 500. An ID of a provider or model that is taken answers 400 with the code `id_taken`. An address of a provider that is not complete answers 400 where it answered 500, and access of a model for someone who no longer exists answers 400 with the code `access_invalid`. `aiRequestHeaderIssues` and `aiExtraBodyIssues` in `@k2b/cloud/shared` name what is wrong with a header or an extra parameter. `connectionMessages` in `@k2b/cloud/browser` holds the words of a lost connection.
+- f6faeab: A page goes on behind the bar of unsaved changes to the bottom of its column, as behind the other floating bars, instead of ending above it over an empty strip. The field you are in stays above the bar, in a long text the line you write in, and scrolled to the end the last field stands above it.
+- f4e4fc5: The settings of Pulse, Venue and a skill show who has access in the same rows as Grids: picture, name, kind and level. Agents, groups and everyone who is signed in now look different from people. A person with several entries stands there once, with the strongest level, and the number above the list counts the rows. The rows of a `List` with `flush` directly in a `Section` now stand in line with the title of the section instead of at the border of the pane.
+- 6a444fb: Scripts with these libraries start in Safari 15.4 and later. Before, one expression that Safari before 16.4 cannot read stopped the whole script, so buttons, menus and dialogs did nothing. Menus, dialogs, calendars and charts also no longer call what these versions lack. In `@k2b/ui`, three parts still need Safari 16.4 until the next change: the text editor, views that render Markdown, and the custom elements of `dist/elements.js`.
+- 3ded604: An error under a field breaks a long word, such as a web address, instead of running over the edge of a narrow field.
+- c2a87bd: In Safari, a toolbar before a table has its lower line again as soon as something else comes after it, also when the toolbar stands in an island.
+- 21b26c6: Lists do what you expect in five places. On the phone, a tap on a button or a link in a row that a tap chooses now goes to that button or link, and every other place of the row still chooses it, also in a list in a panel or a dialog. The second line of a row uses the whole width when nothing stands at its end. A search line with an empty end reaches the edge of the table below it. A tab that has the keyboard's focus shows the same ring as a button. A name and the link beside it stand on one line.
+- Updated dependencies [970eee9]
+- Updated dependencies [f35f043]
+- Updated dependencies [6a444fb]
+  - @k2b/ssr@0.26.5
+  - @k2b/stdlib@0.45.1
+
 ## 0.84.0
 
 ### Minor Changes

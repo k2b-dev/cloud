@@ -212,7 +212,19 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
   let awarenessDue = false;
   let failedConnects = 0;
   let storageFailures = 0;
+  /** What this document holds. What still waits for own letters does not count. */
   let lastCursor = opts.initialCursor ?? null;
+  let waitingCursor: string | null = null;
+  const cover = (cursor: string) => {
+    if (actionHistory?.isWaiting()) waitingCursor = cursor;
+    else lastCursor = cursor;
+  };
+  const settleWaiting = () => {
+    if (!actionHistory?.isWaiting() || unconfirmed.size || needsFullResync) return;
+    actionHistory.settle();
+    if (waitingCursor) lastCursor = waitingCursor;
+    waitingCursor = null;
+  };
   let lastEventCursor = opts.events?.initialCursor ?? null;
   let eventStreamEventQueue = Promise.resolve();
   let eventStreamGeneration = 0;
@@ -628,7 +640,7 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
     clearConnectionTimer();
     awarenessPeerId = typeof payload.peerId === "string" ? payload.peerId : null;
     replayReady = true;
-    if (typeof payload.cursor === "string") lastCursor = payload.cursor;
+    if (typeof payload.cursor === "string") cover(payload.cursor);
     // Reading works again, but with edits still unsent only their echo proves that storage accepts writes,
     // so backoff and storage budget keep counting until then.
     if (!needsFullResync && unconfirmed.size === 0) {
@@ -681,7 +693,7 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
         ) {
           if (generation !== null && update.generation !== undefined && opts.isEarlierGeneration?.(update.generation, generation)) {
             // A server action from before a restore must never touch its replacement.
-            if (msg.type === "syncPush" && typeof update.cursor === "string") lastCursor = update.cursor;
+            if (msg.type === "syncPush" && typeof update.cursor === "string") cover(update.cursor);
             continue;
           }
           needsReopen = true;
@@ -703,11 +715,14 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
             generation = update.generation;
           }
           if (actionHistory)
-            actionHistory.apply(
-              bytes,
-              typeof update.actionId === "string" ? update.actionId : undefined,
-              typeof update.cursor === "string" ? update.cursor : undefined,
-              update.retainedColumn === true,
+            actionHistory.receive(
+              {
+                update: bytes,
+                actionId: typeof update.actionId === "string" ? update.actionId : undefined,
+                cursor: typeof update.cursor === "string" ? update.cursor : undefined,
+                retained: update.retainedColumn === true,
+              },
+              payload.snapshot !== true && (unconfirmed.size > 0 || needsFullResync),
             );
           else {
             Y.decodeUpdate(bytes);
@@ -736,6 +751,8 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
             }
             pendingChanged();
           }
+          if (typeof update.cursor === "string") cover(update.cursor);
+          settleWaiting();
         } else {
           if (awarenessPeerId !== null && update.originPeerId === awarenessPeerId) continue;
           awarenessProtocol.applyAwarenessUpdate(awareness, encoding.fromBase64(update.payload), "remote");
@@ -752,10 +769,6 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
           return true;
         }
         // Awareness does not advance document history.
-      }
-
-      if (msg.type === "syncPush" && typeof update.cursor === "string") {
-        lastCursor = update.cursor;
       }
     }
 
@@ -810,6 +823,9 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
 
     eventStreamGeneration += 1;
     eventStreamEventQueue = Promise.resolve();
+    // The replay begins at the last change that this document holds, so what waited comes again.
+    actionHistory?.forgetWaiting();
+    waitingCursor = null;
     const socket = new WebSocket(opts.transport.url);
     ws = socket;
     // OPEN alone does not establish a usable editor. A stalled handshake or

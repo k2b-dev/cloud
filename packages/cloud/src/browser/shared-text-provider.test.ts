@@ -874,3 +874,98 @@ test("without updateSource no packet carries a source", () => {
   expect(publishes(socket)).toHaveLength(2);
   for (const request of publishes(socket)) expect(request.payload).not.toHaveProperty("source");
 });
+
+/** A server that moves the word of a cell by writing it anew, and a person with a word of their own on its way to it. */
+const crossing = () => {
+  const server = doc(202);
+  const remote = server.getText("codemirror");
+  remote.insert(0, "|one|two|");
+  const local = doc(101);
+  Y.applyUpdate(local, Y.encodeStateAsUpdate(server));
+  const text = local.getText("codemirror");
+  const undoManager = new Y.UndoManager(text);
+  cleanups.push(() => undoManager.destroy());
+  const opened = fixture({ doc: local, undoManager });
+  opened.socket.ready();
+  const seen: string[] = [];
+  text.observe(() => seen.push(text.toString()));
+  const change = (run: () => void) => {
+    const before = Y.encodeStateVector(server);
+    server.transact(run);
+    return encoding.toBase64(Y.encodeStateAsUpdate(server, before));
+  };
+  const write = (word: string) => () => {
+    remote.delete(0, remote.length);
+    remote.insert(0, word);
+  };
+  const push = (payload: string, cursor: string, actionId?: string, socket = opened.socket) =>
+    socket.message({ type: "syncPush", payload: { docId: DOC_ID, generation: GENERATION, updates: [{ payload, cursor, actionId }] } });
+  return { ...opened, server, remote, text, seen, change, write, push };
+};
+
+test("a table action of somebody else waits for the own letters that crossed it, and the cell moves with all of them at once", () => {
+  const { socket, server, text, seen, change, write, push, provider } = crossing();
+  const moved = change(write("|two|one|"));
+  text.insert(4, "a");
+  text.insert(5, "b");
+  const [first, second] = publishes(socket).map(({ payload }) => payload.payload);
+  push(moved, "s6t.test.2", "move");
+  expect(text.toString()).toBe("|oneab|two|");
+  // The server leads the letters to the new cell, and then confirms the exact bytes.
+  for (const [index, own] of [first!, second!].entries()) {
+    const followed = change(() => {
+      Y.applyUpdate(server, encoding.fromBase64(own));
+      write(index ? "|two|oneab|" : "|two|onea|")();
+    });
+    push(followed, `s6t.test.${3 + index * 2}`);
+    expect(text.toString()).toBe("|oneab|two|");
+    push(own, `s6t.test.${4 + index * 2}`);
+  }
+  expect(seen).toEqual(["|onea|two|", "|oneab|two|", "|two|oneab|"]);
+  expect(provider.hasUnsentChanges()).toBe(false);
+  text.insert(text.length, "!");
+  expect(publishes(socket).at(-1)!.payload.baseCursor).toBe("s6t.test.6");
+});
+
+test("letters typed while a table action waits are sent from the last change that the editor shows", () => {
+  const { socket, text, change, write, push } = crossing();
+  text.insert(4, "a");
+  push(change(write("|two|one|")), "s6t.test.2", "move");
+  text.insert(5, "b");
+  expect(publishes(socket).map(({ payload }) => payload.baseCursor)).toEqual(["s6t.test.1", "s6t.test.1"]);
+});
+
+test("a table action that still waited when the connection broke comes again, and nothing of it is missing", () => {
+  jest.useFakeTimers();
+  setSystemTime(new Date("2026-11-14T08:00:00Z"));
+  try {
+    const { socket, server, text, change, write, push, provider } = crossing();
+    const moved = change(write("|two|one|"));
+    text.insert(4, "a");
+    const own = publishes(socket)[0]!.payload.payload;
+    push(moved, "s6t.test.2", "move");
+    socket.close();
+    socket.onclose?.({ code: 1006, reason: "" });
+    jest.advanceTimersByTime(2_000);
+    const next = Socket.instances.at(-1)!;
+    expect(next).not.toBe(socket);
+    next.open();
+    expect(next.sent[0]).toMatchObject({ type: "replayRequest", payload: { fromCursor: "s6t.test.1" } });
+    push(moved, "s6t.test.2", "move", next);
+    next.message({ type: "replayReady", payload: { docId: DOC_ID, generation: GENERATION, cursor: "s6t.test.2", peerId: "own-peer" } });
+    expect(text.toString()).toBe("|onea|two|");
+    const again = publishes(next)[0]!.payload;
+    expect(again.baseCursor).toBe("s6t.test.1");
+    const followed = change(() => {
+      Y.applyUpdate(server, encoding.fromBase64(own));
+      write("|two|onea|")();
+    });
+    push(followed, "s6t.test.3", undefined, next);
+    push(again.payload, "s6t.test.4", undefined, next);
+    expect(text.toString()).toBe("|two|onea|");
+    expect(provider.hasUnsentChanges()).toBe(false);
+  } finally {
+    jest.useRealTimers();
+    setSystemTime();
+  }
+});
