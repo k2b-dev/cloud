@@ -42,14 +42,18 @@ const chat: AiConversation = {
 };
 
 let access: ReturnType<typeof spyOn<typeof aiModelAccess, "assertAllowed">>;
-let conversation: ReturnType<typeof spyOn<typeof aiConversations, "getConversationUnchecked">>;
+let conversations: { mockRestore(): void }[];
 beforeEach(() => {
   access = spyOn(aiModelAccess, "assertAllowed").mockRejectedValue(denied());
-  conversation = spyOn(aiConversations, "getConversationUnchecked").mockResolvedValue(chat);
+  // The person has the chat on every path here; answer-needs-chat.integration.test.ts covers the one who lost it.
+  conversations = [
+    spyOn(aiConversations, "getConversation").mockResolvedValue(chat),
+    spyOn(aiConversations, "getConversationUnchecked").mockResolvedValue(chat),
+  ];
 });
 afterEach(() => {
   access.mockRestore();
-  conversation.mockRestore();
+  for (const spy of conversations) spy.mockRestore();
 });
 
 const harness = () => {
