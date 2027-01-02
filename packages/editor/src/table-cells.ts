@@ -75,7 +75,7 @@ export const caretIntoTableCell = ViewPlugin.fromClass(
   },
 );
 
-/** Between the suggestions and the cell that they belong to. */
+/** Between the suggestions and the cell that they belong to. It is part of the place, so a list cut to the room keeps it. */
 const GAP = 5;
 /**
  * Where the suggestions may not lie: on the cell that a person writes in. Below the line above a table they would often
@@ -83,15 +83,16 @@ const GAP = 5;
  */
 const besideCell = (input: HTMLElement, list: HTMLElement): DOMRect => {
   const box = input.getBoundingClientRect();
+  const beside = (bottom: number) => new DOMRect(box.left, box.top - GAP, box.width, bottom - box.top + 2 * GAP);
   const field = input.closest(".k2b-ste-block")?.querySelector(".k2b-ste-field");
-  if (!field || field === input) return box;
+  if (!field || field === input) return beside(box.bottom);
   const cell = field.getBoundingClientRect();
   const covers =
     cell.bottom > box.bottom &&
     cell.top < box.bottom + GAP + list.offsetHeight &&
     cell.right > box.left &&
     cell.left < box.left + list.offsetWidth;
-  return covers ? new DOMRect(box.left, box.top, box.width, cell.bottom - box.top) : box;
+  return beside(covers ? cell.bottom : box.bottom);
 };
 
 /** The part of the window that shows, also above the keyboard of a phone. */
@@ -151,7 +152,6 @@ const cellCompletions = ViewPlugin.define((view) => {
         const mounted = tooltip && getTooltip(view, tooltip);
         if (!mounted?.dom.classList.contains("cm-tooltip-autocomplete")) continue;
         mounted.getCoords = () => besideCell(cell, mounted.dom);
-        mounted.offset = { x: 0, y: GAP };
       }
       // CodeMirror owns the option list and its IDs; expose the same active option
       // on the actual input so screen readers follow keyboard completion there.

@@ -278,9 +278,9 @@
 .k2b-ui .k2b-ste-table[data-addresses] tr { counter-increment: k2b-ste-row; }
 .k2b-ui .k2b-ste-table[data-addresses] tr:first-child { counter-reset: k2b-ste-column; }
 .k2b-ui .k2b-ste-table[data-addresses] tr:first-child > * { counter-increment: k2b-ste-column; }
-.k2b-ui .k2b-ste-table[data-addresses] :is(.k2b-ste-rowMenu, .k2b-ste-columnMenu) { visibility: visible; z-index: 1; box-sizing: border-box; padding: 0; justify-content: center; border: 1px solid var(--k2b-ste-address-line); border-radius: 0; background: var(--k2b-ste-address-ground); color: var(--k2b-ste-address-text); font: 500 10.5px/1 var(--k2b-font-sans); font-variant-numeric: tabular-nums; }
-.k2b-ui .k2b-ste-table[data-addresses] :is(.k2b-ste-rowMenu, .k2b-ste-columnMenu)[data-current] { background: var(--k2b-ste-address-current); color: var(--k2b-ste-address-current-text); font-weight: 600; }
-.k2b-ui .k2b-ste-table[data-addresses] :is(.k2b-ste-rowMenu, .k2b-ste-columnMenu) .ti { display: none; }
+.k2b-ui .k2b-ste-table[data-addresses] .k2b-ste-grip:is(.k2b-ste-rowMenu, .k2b-ste-columnMenu) { visibility: visible; z-index: 1; box-sizing: border-box; padding: 0; justify-content: center; border: 1px solid var(--k2b-ste-address-line); border-radius: 0; background: var(--k2b-ste-address-ground); color: var(--k2b-ste-address-text); font-family: inherit; font-size: 10.5px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+.k2b-ui .k2b-ste-table[data-addresses] .k2b-ste-grip:is(.k2b-ste-rowMenu, .k2b-ste-columnMenu)[data-current] { background: var(--k2b-ste-address-current); color: var(--k2b-ste-address-current-text); font-weight: 600; }
+.k2b-ui .k2b-ste-table[data-addresses] .k2b-ste-grip:is(.k2b-ste-rowMenu, .k2b-ste-columnMenu) .ti { display: none; }
 .k2b-ui .k2b-ste-table[data-addresses] .k2b-ste-columnMenu { top: -8px; left: -1px; right: -1px; width: auto; height: 14px; }
 .k2b-ui .k2b-ste-table[data-addresses] .k2b-ste-columnMenu::before { content: counter(k2b-ste-column, upper-alpha); }
 .k2b-ui .k2b-ste-table[data-addresses] .k2b-ste-rowMenu { top: -1px; bottom: -1px; left: calc(-1px - var(--k2b-ste-left)); width: calc(var(--k2b-ste-left) + 1px); height: auto; }
