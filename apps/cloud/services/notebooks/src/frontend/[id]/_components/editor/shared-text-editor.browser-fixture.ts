@@ -77,6 +77,7 @@ export const startNotebookEditorFixture = async (port = 0) => {
       if (path.startsWith("/fonts/") && basename(path) === path.slice("/fonts/".length))
         return new Response(Bun.file(resolve(fonts, "fonts", basename(path))));
       if (path === "/fixture-table-action" && request.method === "POST") return tableServer.handle(request);
+      if (path === "/fixture-late-input" && request.method === "POST") return tableServer.accept(request);
       if (path.startsWith("/api/notebooks/Book01/attachments/"))
         return new Response(
           '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#9ca3af"/></svg>',

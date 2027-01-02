@@ -281,16 +281,30 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   line draws its own copy. Not for a pane whose content scrolls itself (a
   large table), and not in a phone's sheet (`phone="sheet"`), whose head
   stays with its grip. Recipe: `record-scroll.tsx`.
-  A pane whose column is a table that scrolls itself (`Table virtual` or
-  `Table sticky`) under a `RecordHead` needs no prop: on a wide screen the
-  head gives way to the rows as they scroll, pixel for pixel, down to its
-  line of 60 px (sign, name, deeds; the quiet line, facts, problem and note
-  fade out, the sign goes to 32 px, the name to 16 px). Its `tabs`, the
-  pane's `status` and the column head stand under it. The server's page and
-  the first frame keep the whole head; with less motion a wide screen keeps
-  it. On the phone the head, its tabs, the `status` and the way back scroll
-  away with the rows, pixel for pixel, and come back (also with less
-  motion: it follows the finger).
+  A `Table sticky`, or a `Table virtual` alone in the column, under a
+  `RecordHead` scrolls itself and needs no prop: on a wide screen the
+  head gives way to the rows as they scroll, pixel for pixel, down to
+  its line of 60 px (sign, name, deeds; the quiet line, facts, problem
+  and note fade out, the sign goes to 32 px, the name to 16 px). Its
+  `tabs`, the pane's `status` and the column head stand under it. The
+  server's page and the first frame keep the whole head; with less
+  motion a wide screen keeps it. On the phone the head, its tabs, the
+  `status` and the way back scroll away with the rows, pixel for pixel,
+  and come back (also with less motion: it follows the finger). Other
+  content in the column, such as a search field or a notice above a
+  `Table sticky`, moves up with the head's lower edge and stays, so the
+  rows can be read in a low window too. A `Table virtual` beside other
+  content scrolls with the column: the head stays whole on a wide screen
+  and scrolls away on the phone. With two large tables in one column
+  each `Table sticky` scrolls in its own part, which has room for at
+  least four rows, and each `Table virtual` stands in full height and
+  scrolls with the column; the head then stays whole on a wide screen
+  and scrolls away with the column on the phone. The pane reads
+  all that from the layout while the page is open: the head can arrive
+  after the table or change to another record's, and what is hidden or
+  has no height does not count. The column head and the group's row stay
+  in view either way, and content that comes or goes above scrolled rows
+  moves none of them.
 - `scrollKey` (such as "mail-list"): back and forward bring the column
   back to where it was scrolled.
 - `side`: the context column (the info column of a record, what a form
@@ -611,12 +625,17 @@ For day, week and year views, or to create events by dragging over free time,
 use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
 
 - Give each event a unique `id`, `title` and `start` (date key, local wall
-  time or instant). A date key defaults to `allDay`. The optional `end` is
-  exclusive. Use `icon` and a data palette `tone` to distinguish kinds.
+  time or instant). A date key defaults to `allDay`. With `allDay: false` it
+  is an entry of that day without a time, such as a delivery or a deadline:
+  no time and no "All day" appear, and it stands after the all-day entries
+  and before the timed ones. The optional `end` is exclusive. Use `icon` and a data palette `tone` to distinguish kinds.
 - `onDayActivate(date)` receives a date key. An event opens its `href`
   or calls `onEventActivate(event)`. `selected` is the open event's ID.
   `renderEvent(event)` supplies inline title content without controls.
   App actions belong in `toolbar`, editing in the app.
+- The names of the weekdays stay below the month line while the page, pane
+  or dialog scrolls. On a phone, one `toolbar` button with a symbol and up to
+  12 letters stays on that line; without room it drops the symbol.
 - A day shows three events and a button for all of them. Below 800 px
   in its own container the calendar lists the month's events by day,
   including today when empty. Use `empty` for an empty today or agenda.
