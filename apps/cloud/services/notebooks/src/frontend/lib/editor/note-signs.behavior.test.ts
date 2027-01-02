@@ -257,14 +257,53 @@ describe("the signs of quotes and headings", () => {
     ["the sign of a heading that is taken back", "# Title\n\n|a\n|## b", ["#", "Backspace"], "# Title\n\n## b"],
     ["a part of the sign of a heading that is taken back", "# Title\n\n|a\n|## b", ["##", "Backspace"], "# Title\n\n### b"],
     ["both parts of it", "# Title\n\n|a\n|## b", ["##", "Backspace", "Backspace"], "# Title\n\n## b"],
+    ["empty lines above the title", "|# a", ["Enter", "Enter", "Enter"], "\n\n\n# a"],
+    ["empty lines above the title that are taken back", "|# a", ["Enter", "Enter", "Backspace", "Backspace", "Backspace"], "# a"],
+    ["empty lines in place of a line above a heading", "# Title\n\n|a\n|## b", ["Enter", "Enter"], "# Title\n\n\n\n## b"],
+    ["empty lines in place of a line above a quote", "|a\n|> b", ["Enter", "Enter"], "\n\n> b"],
+    ["an empty line, then a sign", "|# a", ["Enter", "> "], "\n> # a"],
   ] as const)("%s, as in the Markdown view", (_name, before, steps, after) => {
     for (const rich of [true, false]) {
       using editor = mount(before, rich);
       for (const step of steps)
-        if (step === "Backspace") editor.press(step);
+        if (step === "Backspace" || step === "Enter") editor.press(step);
         else editor.type(step);
       expect(editor.view.state.doc.toString(), rich ? "formatted" : "Markdown").toBe(after);
     }
+  });
+
+  test.each(["> ", "#", "## ", ">"])("%j in front of signs, then Enter and Backspace, as in the Markdown view", (sign) => {
+    for (const before of ["|# a", "|a\n|> b", "|a\n|## b", "|a\n|> - b", "c\n\n|a\n|> ## b"])
+      for (const steps of [
+        ["Enter"],
+        ["Enter", "Enter"],
+        ["Enter", "Backspace"],
+        ["Backspace", "Backspace"],
+        ["Enter", sign, "Enter"],
+        ["Enter", "Enter", sign, "Backspace", "Backspace", "Backspace"],
+      ]) {
+        const [formatted, markdown] = [true, false].map((rich) => {
+          using editor = mount(before, rich);
+          for (const step of [sign, ...steps])
+            if (step === "Backspace" || step === "Enter") editor.press(step);
+            else editor.type(step);
+          return editor.view.state.doc.toString();
+        });
+        expect(formatted, `${before}: ${steps.join(", ")}`).toBe(markdown!);
+      }
+  });
+
+  test("a letter after an empty line above a heading goes to its words, and Backspace there never joins it with words above", () => {
+    using typing = mount("|# a", true);
+    typing.press("Enter");
+    typing.type("x");
+    expect(typing.marks()).toBe("\n# x|a");
+    using back = mount("c\n|a\n|## b", true);
+    back.press("Enter");
+    back.press("Backspace");
+    expect(back.marks()).toBe("c\n## |b");
+    back.press("Backspace");
+    expect(back.marks()).toBe("c\n|b");
   });
 
   test("after another step, a sign goes where the caret stands", () => {

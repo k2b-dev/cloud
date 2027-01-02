@@ -7,7 +7,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
 import { type ChangeSpec, type EditorState, type Extension, type Line, Prec } from "@codemirror/state";
 import { type Command, type EditorView, keymap } from "@codemirror/view";
-import { blank, rowAt, type SignRow, typedSign, writingAt } from "./note-signs";
+import { blank, rowAt, type SignRow, writingAt } from "./note-signs";
 
 const singleCaret = ({ selection, readOnly }: EditorState) => !readOnly && selection.ranges.length === 1 && selection.main.empty;
 /** Whether nothing but the signs of quotes stands on the line. */
@@ -64,30 +64,36 @@ const enterInQuote: Command = (view) => {
   return true;
 };
 
-/** At the first letter of a line in a quote, and behind a part of a sign that was just typed. */
+/** At the first letter of a line in a quote. */
 const backspaceInQuote: Command = (view) => {
   const { state } = view;
   if (!singleCaret(state)) return false;
   const { head } = state.selection.main;
-  const at = writingAt(state);
-  const line = state.doc.lineAt(at);
-  const row = rowAt(state, line);
-  const index = row ? row.quotes.findLastIndex(({ to }) => to === at) : -1;
-  if (index >= 0) return leaveQuote(view, row!, index, "delete");
-  if (at === head || at === line.from) return false;
-  view.dispatch({
-    changes: { from: at - 1, to: at },
-    selection: { anchor: head - 1 },
-    // What is left of the typed part can be taken back, too.
-    effects: at - 1 > line.from ? typedSign.of(at - 1) : [],
-    scrollIntoView: true,
-    userEvent: "delete.backward",
-  });
-  return true;
+  const row = rowAt(state, state.doc.lineAt(head));
+  const index = row ? row.quotes.findLastIndex(({ to }) => to === head) : -1;
+  return index >= 0 && leaveQuote(view, row!, index, "delete");
 };
 
-/** Takes back a typed part of a sign, while the caret already stands at the words behind all signs. */
-const takeBackSign: Command = (view) => writingAt(view.state) !== view.state.selection.main.head && backspaceInQuote(view);
+/**
+ * A key that goes on in front of signs, while the caret already stands at the words behind them. The caret goes there, and
+ * the same commands as in the Markdown view do the rest; then it stands behind the signs again.
+ */
+const inFront: Command = (view) => {
+  const { state } = view;
+  const at = writingAt(state);
+  if (singleCaret(state) && at !== state.selection.main.head) view.dispatch({ selection: { anchor: at }, filter: false });
+  return false;
+};
+const backspaceInFront: Command = (view) => {
+  const { state } = view;
+  const at = writingAt(state);
+  if (!singleCaret(state) || at === state.selection.main.head) return false;
+  // Nothing is left to take back at the beginning of the note.
+  if (at === 0) return true;
+  // An empty line above goes. Words above would stand in front of the sign, and it would show among them.
+  const line = state.doc.lineAt(at);
+  return (at > line.from || blank(state.doc.line(line.number - 1).text)) && inFront(view);
+};
 
 /** At the end of a line, the line below comes up without its signs. */
 const deleteBeforeSigns: Command = (view) => {
@@ -119,8 +125,16 @@ const deleteToWords: Command = (view) => {
   return true;
 };
 
-/** Stands before the list keys: their Backspace takes the whole sign of a heading away when the caret stands behind it. */
-export const typedSignKeys: Extension = Prec.highest(keymap.of([{ key: "Backspace", run: takeBackSign }]));
+/** Enter and Backspace in front of signs. They come before every other key, also those of the lists. */
+export const typedSignKeys: Extension = Prec.highest(
+  keymap.of([
+    { key: "Enter", run: inFront, shift: inFront },
+    { key: "Backspace", run: backspaceInFront, shift: backspaceInFront },
+    { key: "Mod-Backspace", mac: "Alt-Backspace", run: backspaceInFront },
+    { mac: "Mod-Backspace", run: backspaceInFront },
+    { mac: "Ctrl-h", run: backspaceInFront },
+  ]),
+);
 
 /** The keys that write and delete at the signs of a quote or a heading, in the formatted text and in the Markdown view. */
 export const noteSignKeys: Extension = Prec.highest(

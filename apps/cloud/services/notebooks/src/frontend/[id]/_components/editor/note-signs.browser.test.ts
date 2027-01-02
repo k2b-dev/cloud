@@ -425,6 +425,65 @@ test.each([1, 2, 3, 4])(
   120_000,
 );
 
+// A person presses one key after the other, and nobody puts the caret right between them.
+test.each([11, 12, 13, 14, 15, 16])(
+  "random keys one after the other in front of the title, a heading and a quote give the same text as in the Markdown view, seed %d",
+  async (seed) => {
+    const next = random(seed);
+    const pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)]!;
+    const STEPS_IN_FRONT: typeof STEPS = {
+      Enter: STEPS.Enter!,
+      Backspace: STEPS.Backspace!,
+      Delete: STEPS.Delete!,
+      "a sign": STEPS["a sign"]!,
+      "the sign of a heading": (page) => page.keyboard.type("## "),
+      letters: STEPS.letters!,
+      "a word": STEPS["a word"]!,
+      lines: STEPS.lines!,
+      "an empty line": (page) => paste(page, "\n"),
+    };
+    // Most steps are the ones that stay in front of the signs.
+    const names = ["Enter", "Enter", "Enter", "Backspace", "Backspace", "a sign", "the sign of a heading", ...Object.keys(STEPS_IN_FRONT)];
+    const note = "# Title\n\nAbove\n\n## Part\n\nBeside\n> One line\n> > and two\n\nBelow";
+    const [formatted, markdown] = await Promise.all([open(note), open(note)]);
+    await markdown.evaluate(() => window.noteHarness.setRich(false));
+    const pages = [formatted, markdown];
+    const errors = pages.map(pageErrors);
+    const head = (page: Page) => page.evaluate(() => window.noteHarness.blocks().head);
+    try {
+      for (const begin of [[0], [note.indexOf("Above"), note.indexOf("## Part")], [note.indexOf("Beside"), note.indexOf("> One")]]) {
+        for (const page of pages) {
+          while (await page.evaluate(() => window.noteHarness.canUndo())) await page.evaluate(() => window.noteHarness.undo());
+          await place(page, begin[0]!, begin.at(-1));
+        }
+        const done: string[] = [];
+        for (let step = 0; step < 14; step++) {
+          const now = await text(formatted);
+          // The first key is Enter: from then on the caret stands in front of the sign of the line.
+          const name = step === 0 ? "Enter" : pick(names);
+          const [here, there] = [await head(formatted), await head(markdown)];
+          if (here !== there) {
+            const line = now.lastIndexOf("\n", there - 1) + 1;
+            const inFront = there < here && /^[>#\s]*$/.test(now.slice(line, there)) && !now.slice(there, here).includes("\n");
+            const wordsAbove = there === line && there > 0 && now.slice(now.lastIndexOf("\n", line - 2) + 1, line - 1).trim() !== "";
+            const goesOn = ["Enter", "a sign", "the sign of a heading"].includes(name) || (name === "Backspace" && !wordsAbove);
+            // Every other step is meant for the words, where the formatted text shows the caret.
+            if (!inFront || !goesOn) await place(markdown, here);
+          }
+          for (const page of pages) await STEPS_IN_FRONT[name]!(page);
+          done.push(name);
+          const [one, other] = [await text(formatted), await text(markdown)];
+          expect(one, `${done.join(", ")} in ${JSON.stringify(now)}`).toBe(other);
+        }
+      }
+      expect(errors).toEqual([[], []]);
+    } finally {
+      await Promise.all(pages.map((page) => page.close()));
+    }
+  },
+  120_000,
+);
+
 test("a second person writes in the quote, takes its sign away and adds one, and the caret stays at its letter", async () => {
   const note = "# Title\n\n> One line\n> and two\n\nBelow";
   const page = await open(note);

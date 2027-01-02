@@ -395,10 +395,12 @@ const settledRange = (doc: Text, hidden: DecorationSet, range: SelectionRange, p
   return make(from, to);
 };
 
-export const typedSign = StateEffect.define<number>();
+const typedSign = StateEffect.define<number>();
 /**
- * Where a person has just typed a part of a sign in front of other signs. The caret went on to the words behind them all,
- * and the rest of the sign still belongs here: `> ` in front of `> a` is `> > a`. Any other step ends it.
+ * Where a person has just written in front of signs: an empty line with Enter, a part of a sign, or both pasted. The caret
+ * went on to the words behind them all, but it is meant here. So more signs and more lines go here, and Backspace takes them
+ * back from here: `> ` in front of `> a` is `> > a`, and Enter twice in front of a heading leaves two empty lines above it.
+ * Any other step ends it and goes to the words.
  */
 const typedSignField = StateField.define<number | null>({
   create: () => null,
@@ -410,7 +412,7 @@ const typedSignField = StateField.define<number | null>({
     return tr.changes.mapPos(at, 1);
   },
 });
-/** The place that the next part of a sign and Backspace are meant for: mostly the caret. */
+/** The place that the next part of a sign, Enter and Backspace are meant for: mostly the caret. */
 export const writingAt = (state: EditorState): number => state.field(typedSignField, false) ?? state.selection.main.head;
 const SIGN_PART = /^[>#\s]+$/;
 
@@ -436,7 +438,12 @@ const caretBehindSigns = EditorState.transactionFilter.of((tr) => {
   );
   if (settled.eq(selection)) return tr;
   const at = selection.main.head;
-  const typed = tr.isUserEvent("input.type") && selection.ranges.length === 1 && SIGN_PART.test(doc.sliceString(doc.lineAt(at).from, at));
+  const start = doc.lineAt(at).from;
+  // What is taken back there leaves the rest to be taken back, too.
+  const from = tr.startState.selection.main.head;
+  const inFront = tr.isUserEvent("delete") && wordsAt(tr.startState.field(signField).hidden, from) > from;
+  const typed =
+    (tr.isUserEvent("input") || inFront) && selection.ranges.length === 1 && (at === start || SIGN_PART.test(doc.sliceString(start, at)));
   return [tr, { selection: settled, effects: typed ? typedSign.of(at) : [], sequential: true }];
 });
 
