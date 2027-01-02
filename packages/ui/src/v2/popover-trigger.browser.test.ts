@@ -33,6 +33,8 @@ for (const width of [1440, 390])
       expect(await page.locator("button").count()).toBe(3 + (await panel.locator("button").count()));
       expect(await links.getAttribute("aria-expanded")).toBe("true");
       expect(await page.getByRole("dialog", { name: "Links" }).count()).toBe(1);
+      // the panel stands at the end of the page, not in what the page draws: there each opening styled all of it again
+      expect(await panel.evaluate((element) => document.getElementById("root")!.contains(element))).toBe(false);
       if (width === 1440) {
         // past the middle of the page it still opens to the right, where it has room
         const box = (await panel.boundingBox())!;
