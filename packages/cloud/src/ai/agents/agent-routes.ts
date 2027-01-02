@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { z } from "zod";
 import { AgentThreadsQuerySchema } from "../../contracts/agent-threads";
 import { type AuthContext, auth, err, fail, getLocale, getTimeZone, ok, respond, v } from "../../server";
 import { isInPerson } from "../../server/in-person";
@@ -15,7 +16,7 @@ export const agentRoutes = new Hono<AuthContext>()
     const agent = await ensureDefaultAgent({ userId: authority.actor.user.id });
     return respond(c, agent.ok ? ok() : agent);
   })
-  .get("/:agentId/threads", v("query", AgentThreadsQuerySchema), async (c) => {
+  .get("/:agentId/threads", v("param", z.object({ agentId: z.string() })), v("query", AgentThreadsQuerySchema), async (c) => {
     const words = { locale: getLocale(c), timeZone: getTimeZone(c) };
-    return respond(c, await listAgentThreads(auth.getAuthority(c), c.req.param("agentId"), { ...c.req.valid("query"), ...words }));
+    return respond(c, await listAgentThreads(auth.getAuthority(c), c.req.valid("param").agentId, { ...c.req.valid("query"), ...words }));
   });
