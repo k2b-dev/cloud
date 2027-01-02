@@ -658,6 +658,7 @@ for (const width of [390, 1440]) {
     await search.fill("code.ts:5");
     await table.getByRole("button", { name: "code.ts:5" }).click();
     await main().locator('[data-marked="true"]').first().waitFor();
+    await page.waitForURL(/tab=code/);
     expect(new URL(page.url()).searchParams.get("tab")).toBe("code");
   });
 }
@@ -674,6 +675,7 @@ test("review search, source anchors, explanation and the optional exact replacem
   await main().getByRole("searchbox", { name: "Zugriff suchen" }).fill("code.ts:5");
   await main().getByRole("button", { name: "code.ts:5" }).click();
   await page.locator(".k2b-code-diff").waitFor();
+  await page.waitForURL(/tab=code/);
   expect(new URL(page.url()).searchParams.get("tab")).toBe("code");
   await main().locator('[data-marked="true"]').first().waitFor();
   const fileSearch = main().getByRole("searchbox", { name: "Dateien und Code durchsuchen" });

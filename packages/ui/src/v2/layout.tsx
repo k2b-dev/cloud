@@ -47,6 +47,7 @@ import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
+import { linkAlone } from "./link-alone";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
@@ -840,9 +841,9 @@ export type PaneProps = {
    * Nothing changes its height, so nothing moves while it scrolls. The server draws the full head
    * and the line unseen and out of reach; while it shows, its deeds are there to press and to reach with the Tab key,
    * and what repeats the head is hidden from assistive technology. A fact repeats in the line only with a text or a
-   * number as its value. Not for a pane whose content scrolls itself (a large table): there the `RecordHead` gives way
-   * to the rows on its own on a wide screen, down to its line of 60 px (pane-head-shrink.ts), and on the phone it
-   * scrolls away with them (pane-head-away.ts). Not in a phone's sheet
+   * number as its value. Not for a pane whose content scrolls itself (a large table that is `sticky` or alone in the column): there
+   * the `RecordHead` gives way to the rows on its own on a wide screen, down to its line of 60 px (pane-head-shrink.ts),
+   * and on the phone it scrolls away with them (pane-head-away.ts). Not in a phone's sheet
    * (`phone="sheet"`), whose head stays where its grip is.
    */
   headScrolls?: boolean;
@@ -1792,7 +1793,9 @@ export const Bar = (props: BarProps) => {
   return (
     <div ref={bar} class="k2-bar" data-k2-part="Bar">
       <Show when={start() !== undefined}>
-        <div class="k2-bar-start">{start()}</div>
+        <div class="k2-bar-start" data-link-alone={linkAlone(start())}>
+          {start()}
+        </div>
       </Show>
       <Show when={toolbar()}>
         {(part) => (
@@ -1805,7 +1808,7 @@ export const Bar = (props: BarProps) => {
           and the bar's own "…" come with the server's page, hidden while nothing folds, so the page's script shows
           them before the first paint where the bar folds (fold-prepaint.ts). */}
       <Show when={folds()}>
-        <div ref={ends} class="k2-bar-end" hidden={!hasEnd() && folded().length === 0}>
+        <div ref={ends} class="k2-bar-end" data-link-alone={linkAlone(end())} hidden={!hasEnd() && folded().length === 0}>
           {end()}
           <Show when={closes() === 0}>{own()}</Show>
         </div>
