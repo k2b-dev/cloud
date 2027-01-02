@@ -160,7 +160,7 @@ const changed = (rows: Rows, change: (rows: Rows) => void) => {
 };
 const left = (rows: Rows, c: number) => rows.map((row) => [...row.slice(0, c - 1), row[c]!, row[c - 1]!, ...row.slice(c + 1)]);
 
-test("another person moves another row and the column in one change: all letters come back, and no other cell takes them", async () => {
+test("another person moves another row and the column in one change: all letters stand in the cell in its new place, and no other cell takes them", async () => {
   await using note = await open();
   const { page } = note;
   await cell(page, 1, 1).click();
@@ -173,8 +173,8 @@ test("another person moves another row and the column in one change: all letters
   });
   await page.keyboard.type("cd");
   const [title, , build, last] = start;
-  const rows = left([title!, build!, ["Plan", "", "2", "Ulm"], last!], 1);
-  await ends(page, { rows, back: "abcd" });
+  const rows = left([title!, build!, ["Plan", "abcd", "2", "Ulm"], last!], 1);
+  await ends(page, { rows, back: "" });
 }, 60_000);
 
 type Act = readonly [action: "moveColRight" | "deleteCol" | "moveRowDown" | "deleteRow", column: number, row: number];
