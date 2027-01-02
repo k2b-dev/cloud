@@ -34,7 +34,7 @@ Open the settings beside **Workshop** and create a category under **Tags**.
 On a contact, choose **Edit all fields** to assign tags. Under **Belongs to**,
 select a parent in the same book. A contact cannot become its own ancestor.
 
-As the book's manager, open **Access → Edit access** in its settings.
+As the book's manager, open **Access** in its settings.
 Choose a person or group, select a level, and save.
 
 - **View** covers the whole book.
@@ -65,7 +65,7 @@ notes. Both need a person, or an API key that acts for one. Deleting the book de
 service accounts, and their keys stop working.
 
 You can also share a book with a service account of your own. As the book's manager, open
-**Access → Edit access** in its settings and select the add field. Your accounts stand there before
+**Access** in its settings and select the add field. Your accounts stand there before
 you type. Choose one, or choose **New service account** to create it. The account gets access when
 you choose **Save**. An account that is marked **Everything you may do** on your page **Service
 accounts** (`/me/service-accounts`) is not offered: it reaches what you reach.

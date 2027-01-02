@@ -836,7 +836,6 @@ const purgeLog = logger("grids:v2-purge-sweep");
 async function finishBasePurge(tx: TransactionSQL, row: TrashBaseRow, caller?: BaseCaller): Promise<Result<void>> {
   if (!(await host.purgePage(row.id, AbortSignal.timeout(CLEANUP_MS)))) return purgePending();
   await publishBaseTrash(tx, row.id, row.deletion_id, "purge");
-  await resourceEnded(tx, { type: "grids.base", id: row.id });
   await removeDirectoryRows(row.id, caller, tx);
   if (!caller)
     await audit.record(
@@ -1248,7 +1247,9 @@ const revokeBaseExports = async (id: string, tx: SQL) => {
   await tx`DELETE FROM grids.transfer_chunks c USING grids.transfers t
     WHERE c.transfer_id = t.id AND t.kind = 'export' AND t.source_base_id = ${id}::uuid`;
 };
-const removeDirectoryRows = async (id: string, caller: BaseCaller | undefined, tx: SQL) => {
+/** A base ends here, purged or never finished, so its service accounts end with it. */
+const removeDirectoryRows = async (id: string, caller: BaseCaller | undefined, tx: TransactionSQL) => {
+  await resourceEnded(tx, { type: "grids.base", id });
   await revokeBaseExports(id, tx);
   for (const entry of await listBaseAccess(id, tx)) await deleteAccess({ id: entry.id }, tx);
   await tx`DELETE FROM grids.bases WHERE id = ${id}::uuid`;
@@ -1264,4 +1265,8 @@ const removeDirectoryRows = async (id: string, caller: BaseCaller | undefined, t
       tx,
     );
 };
-const removeDirectoryEntry = (id: string) => sql.begin((tx) => removeDirectoryRows(id, undefined, tx));
+const removeDirectoryEntry = (id: string) =>
+  sql.begin(async (tx) => {
+    await tx`SELECT 1 FROM grids.bases WHERE id = ${id}::uuid FOR UPDATE`;
+    await removeDirectoryRows(id, undefined, tx);
+  });

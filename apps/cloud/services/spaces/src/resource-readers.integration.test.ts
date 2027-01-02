@@ -92,7 +92,8 @@ suite("spaces current resource readers", () => {
         { type: "service_account", serviceAccountId: accountId.toUpperCase() },
         { type: "service_account", serviceAccountId: delegatedId.toUpperCase() },
       ] satisfies ResourcePrincipal[];
-      expect(await check(uppercase)).toEqual(uppercase);
+      // An ID in capitals is the same one, and the answer has it in small letters.
+      expect(await check(uppercase)).toEqual([user, account, delegated]);
       // Presentation settings do not participate in account authority.
       await sql`INSERT INTO settings.entries (key, value) VALUES
         ('user.category.login.visible', ${await encryptValue("invalid boolean")}),

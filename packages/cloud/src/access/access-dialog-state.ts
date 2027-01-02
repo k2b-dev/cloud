@@ -23,6 +23,8 @@ import {
   saveOrder,
   seedAccessDraft,
   setLevel,
+  takesAccess,
+  waitsFor,
 } from "./access-draft";
 import { accessMessages } from "./messages";
 import { type OwnAccount, ownAccountsAmong } from "./own-accounts";
@@ -67,6 +69,9 @@ export type AccessChange = {
   text: string;
   detail?: string;
 };
+
+/** Why a change was not saved. `held`: it was never sent, because it waits for another one that is open. */
+type Refusal = { change: DraftChange; reason: string; held?: boolean };
 
 /** The mark of a row that changed: new, removed, or its level before. */
 export type AccessMark = { tone: "ok" | "bad" | "warn"; label: string };
@@ -138,12 +143,21 @@ export function createAccessDialogState(
   const [failed, setFailed] = createSignal(false);
   const [failure, setFailure] = createSignal<string>();
   /** Why a change was not saved, by its row, for as long as the row still asks for the same. */
-  const [refusals, setRefusals] = createSignal<ReadonlyMap<string, { next: DraftLevel | null; reason: string }>>(new Map());
-  const refusal = (row: DraftRow): string | undefined => {
+  const [refusals, setRefusals] = createSignal<ReadonlyMap<string, Refusal>>(new Map());
+  const openRefusal = (row: DraftRow): Refusal | undefined => {
     const refused = refusals().get(row.key);
-    return refused && refused.next?.permission === row.next?.permission && refused.next?.scope === row.next?.scope && mark(row)
-      ? refused.reason
-      : undefined;
+    const next = refused?.change.row.next;
+    return refused && next?.permission === row.next?.permission && next?.scope === row.next?.scope && mark(row) ? refused : undefined;
+  };
+  /** A change that was held back is free again once nothing is open any more that it waited for. */
+  const refusal = (row: DraftRow): string | undefined => {
+    const refused = openRefusal(row);
+    if (!refused?.held) return refused?.reason;
+    const waits = rows().some((other) => {
+      const open = openRefusal(other);
+      return open && waitsFor(refused.change, open.change) && refusal(other) !== undefined;
+    });
+    return waits ? refused.reason : undefined;
   };
   let disposed = false;
   onCleanup(() => {
@@ -181,8 +195,9 @@ export function createAccessDialogState(
   });
   // Which service accounts belong to the viewer. An entry names its owner, but two people can have one name. Until the
   // answer is there, and when the directory refuses, a row names the owner only.
-  const [yours, setYours] = createSignal<ReadonlySet<string>>(new Set());
-  const addYours = (ids: readonly string[]) => setYours((current) => new Set([...current, ...ids]));
+  const [yours, setYours] = createSignal<ReadonlyMap<string, { active: boolean }>>(new Map());
+  const addYours = (accounts: readonly { id: string; active: boolean }[]) =>
+    setYours((current) => new Map([...current, ...accounts.map((account) => [account.id, account] as const)]));
   const accountId = (row: DraftRow) => (row.principal.type === "service_account" ? row.principal.serviceAccountId : undefined);
   const isYours = (row: DraftRow) => yours().has(accountId(row) ?? "");
   const askedAccounts = new Set<string>();
@@ -194,7 +209,10 @@ export function createAccessDialogState(
     });
     if (ids.length === 0) return;
     for (const id of ids) askedAccounts.add(id);
-    void ownAccountsAmong(ids, directory.signal).then(addYours, () => {});
+    void ownAccountsAmong(ids, directory.signal).then(addYours, () => {
+      // The next change of the list asks again.
+      for (const id of ids) askedAccounts.delete(id);
+    });
   });
   // The directory counts the people the viewer may see; a guest sees only themselves, so read-only viewers get no number.
   if (props.allowAuthenticated !== false && canEdit())
@@ -272,7 +290,9 @@ export function createAccessDialogState(
   };
 
   // A role shown in a long-lived settings draft can change in another session. Before writing,
-  // compare the grants, including denials and scopes. Display names and the server's sort order do not matter.
+  // compare the grants, including denials and scopes. Display names and the server's sort order do not matter. Whether
+  // an entry is at rest matters only where the draft adds its account again: somebody can have done that already. The
+  // first half of a save can pause further entries itself, which is no change from elsewhere.
   let conflict: readonly AccessEntry[] | undefined;
   // Reconcile fresh server props on a linked page without replacing an in-progress edit.
   createEffect(
@@ -295,7 +315,17 @@ export function createAccessDialogState(
     const entries = await props.loadEntries(controller.signal);
     if (controller.signal.aborted) return;
     const grants = (rows: readonly AccessEntry[]) =>
-      rows.map((entry) => JSON.stringify([entry.id, principalKey(entry.principal), entry.permission, entry.scope])).sort();
+      rows
+        .map((entry) =>
+          JSON.stringify([
+            entry.id,
+            principalKey(entry.principal),
+            entry.permission,
+            entry.scope,
+            draft().renewed.has(entry.id) && entry.atRest === true,
+          ]),
+        )
+        .sort();
     const current = grants(entries);
     conflict = undefined;
     if (entries.length !== draft().base.length || grants(draft().base).some((entry, index) => current[index] !== entry)) {
@@ -378,28 +408,42 @@ export function createAccessDialogState(
     if (changes().length === 0 || saving() || loading() || !canEdit()) return;
     // The save owns the draft from the first click: a second click or an edit while confirming changes nothing.
     setSaving(true);
-    setFailure(undefined);
-    setRefusals(new Map());
-    setFailed(false);
     try {
       const pending = saveOrder(changes());
       const question = review();
       if ((question && !(await ask(question))) || disposed) return;
+      // What the save before said stays until this one sends something.
+      setFailure(undefined);
+      setRefusals(new Map());
+      setFailed(false);
       const reasons: string[] = [];
+      const waiting = new Set<string>();
+      const open: DraftChange[] = [];
+      const stayOpen = (change: DraftChange, reason: string, held?: boolean) => {
+        open.push(change);
+        setRefusals((current) => new Map([...current, [change.row.key, { change, reason, held }]]));
+      };
       for (const change of pending) {
+        // In a handover the old manager stays until the new one is there.
+        if (open.some((other) => waitsFor(change, other))) {
+          const reason = takesAccess(change) ? t().heldBack : t().ownHeldBack;
+          waiting.add(reason);
+          stayOpen(change, reason, true);
+          continue;
+        }
         try {
           await store(change);
         } catch (error) {
-          // One refused change does not hold up the others. It stays open, and its row says why.
+          // One refused change does not hold up the others of its kind. It stays open, and its row says why.
           if (disposed) return;
           const reason = error instanceof Error ? error.message : t().notSaved;
-          setRefusals((current) => new Map([...current, [change.row.key, { next: change.row.next, reason }]]));
+          stayOpen(change, reason);
           reasons.push(`${nameOf(change.row)} · ${reason}`);
         }
         if (disposed) return;
       }
       if (reasons.length === 0) return close(true);
-      setFailure(reasons.join(" "));
+      setFailure([...waiting, ...reasons].join(" "));
       setFailed(true);
     } finally {
       if (!disposed) setSaving(false);
@@ -422,7 +466,10 @@ export function createAccessDialogState(
       return;
     }
     const display = change.row.display;
+    const sent = accountId(change.row);
+    if (sent) unanswered.add(sent);
     const saved = await props.grantAccess(change.row.principal, permission, display, level?.scope);
+    if (sent) unanswered.delete(sent);
     if (disposed) return;
     setDraft((current) =>
       applied(current, change, {
@@ -438,19 +485,22 @@ export function createAccessDialogState(
       }),
     );
   };
+  /** The question before the open changes go, with the dialog or with the page. */
+  const discardQuestion = (): AccessQuestion => ({
+    title: t().discardTitle,
+    body: [t().discardBody({ count: changes().length }), ...createdNotSaved()].join(" "),
+    confirm: t().discard,
+    cancel: t().keepEditing,
+    danger: true,
+  });
   const dismiss = async () => {
     if (saving()) return;
     if (changes().length > 0) {
-      const discard = await ask({
-        title: t().discardTitle,
-        body: [t().discardBody({ count: changes().length }), ...createdNotSaved()].join(" "),
-        confirm: t().discard,
-        cancel: t().keepEditing,
-        danger: true,
-      });
+      const discard = await ask(discardQuestion());
       if (!discard || disposed) return;
     }
-    close(changes().length === 0 && draft().base !== baseline);
+    // Every saved change makes a new base, so the caller hears of it also when the person drops the rest.
+    close(draft().base !== baseline);
   };
 
   // ── Rows ──────────────────────────────────────────────────────────────
@@ -577,7 +627,7 @@ export function createAccessDialogState(
 
   /** Adds a service account of the viewer. Where its entry is at rest, saving makes that entry count again. */
   const addOwn = (account: OwnAccount, level?: string) => {
-    addYours([account.id]);
+    addYours([{ id: account.id, active: true }]);
     addSelected({ type: "service_account", serviceAccountId: account.id }, ownDisplay(account), level);
   };
   /** The accounts made from here. They stay when the person gives none of them access. */
@@ -586,11 +636,16 @@ export function createAccessDialogState(
     setCreated((current) => [...current, account]);
     addOwn(account, level);
   };
+  /**
+   * Accounts whose grant was sent and never confirmed. An answer can get lost after the server saved the grant, so nobody
+   * knows whether they have access.
+   */
+  const unanswered = new Set<string>();
   /** One sentence for each new account without such a row. */
   const createdWithout = (has: (row: DraftRow) => boolean) =>
     created()
       .filter(({ id }) => !rows().some((row) => accountId(row) === id && has(row)))
-      .map(({ name }) => t().createdWithoutAccess({ name }));
+      .map(({ id, name }) => (unanswered.has(id) ? t().createdAccessUnknown({ name }) : t().createdWithoutAccess({ name })));
   /** The new accounts that have no access when the dialog goes now. */
   const createdNotSaved = () => createdWithout((row) => row.entry !== undefined);
   /** How an own account is listed, before the server names it. */
@@ -599,9 +654,9 @@ export function createAccessDialogState(
     serviceAccountOwner: "person",
     serviceAccountOwnerName: viewer?.name ?? "",
   });
-  /** The owner can add a service account again whose entry gives no access now. */
+  /** The owner can add a service account again whose entry gives no access now. The server refuses one that does not work. */
   const canRenew = (row: DraftRow) =>
-    Boolean(props.ownAccounts && canEdit() && row.entry?.atRest && row.next && !row.renewed && isYours(row));
+    Boolean(props.ownAccounts && canEdit() && row.entry?.atRest && row.next && !row.renewed && yours().get(accountId(row) ?? "")?.active);
   const renew = (row: DraftRow) =>
     edit((current) =>
       row.next ? renewRow(current, row, startLevel(row.principal, row.display, levelKey(row.next.permission, row.next.scope))) : current,
@@ -649,6 +704,7 @@ export function createAccessDialogState(
     verify,
     save,
     dismiss,
+    discardQuestion,
     kindLine,
     accountLine,
     isViewer,

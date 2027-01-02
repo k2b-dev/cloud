@@ -346,7 +346,8 @@ suiteFor(
       const deadline = performance.now() + 10_000;
       for (;;) {
         const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval`;
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval
+          AND (${seconds}::float8 = 0 OR wait_event <> 'advisory')`;
         if (row?.count === asked.length) return;
         if (performance.now() > deadline) throw new Error(`${row?.count} of ${asked.length} requests wait for the mailbox`);
         await Bun.sleep(10);
@@ -354,22 +355,31 @@ suiteFor(
     };
     const holder = await sql.reserve();
     try {
+      // The change of the account has asked its first question and stops here, before it holds the account.
+      await holder`SELECT pg_advisory_lock(hashtextextended('auth.service_accounts.change:' || lower(${id}), 0))`;
+      asked.push(send(anna.headers, "PATCH", accountsAt(mailbox, `/${id}`), { level: "write" }));
+      await allWait(0);
       await holder`BEGIN`;
       await holder`SELECT id FROM mail.mailboxes WHERE id = ${mailbox.id}::uuid FOR UPDATE`;
       for (const [verb, to, sent] of [
         ["DELETE", `/api/mail/mailboxes/${mailbox.shortId}`, undefined],
         [method, `/api/mail/mailboxes/${mailbox.shortId}${path.replace(":editor", editor)}`, body],
-        ["PATCH", accountsAt(mailbox, `/${id}`), { level: "write" }],
       ] as const) {
         asked.push(send(anna.headers, verb, to, sent));
         await allWait(0);
       }
+      // It goes on, holds the account and waits for the mailbox behind the other two.
+      await holder`SELECT pg_advisory_unlock_all()`;
       await allWait(1.2);
     } finally {
       await holder`ROLLBACK`;
+      await holder`SELECT pg_advisory_unlock_all()`;
       holder.release();
     }
     const answers = await Promise.all(asked);
+    const changed = answers[0]!;
+    expect([200, 404, 409]).toContain(changed.status);
+    if (changed.status === 200) expect(await changed.json()).toMatchObject({ id, level: "write" });
     const refused = answers.filter(({ status }) => ![200, 404].includes(status));
     expect(refused.length).toBeGreaterThan(0);
     for (const answer of refused) {

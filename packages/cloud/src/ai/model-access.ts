@@ -30,6 +30,8 @@ const principalKey = (principal: Principal): string => {
 
 const grant = async (modelId: string, principal: Principal, db: typeof sql): Promise<void> => {
   const result = await createAccess({ principal, permission: "read" }, db);
+  // The form has words of its own for somebody who was deleted meanwhile. Every other refusal keeps its code.
+  if (!result.ok && result.error.status === 404) throw new AiModelAccessInvalid(result.error.message);
   if (!result.ok) throw new AiAccessRefusedError(result.error);
   await db`INSERT INTO ai.model_access (model_id, access_id) VALUES (${modelId}, ${result.data.id}::uuid)`;
 };
