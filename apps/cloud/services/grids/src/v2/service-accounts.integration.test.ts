@@ -7,6 +7,7 @@ import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { type ServiceAccount, serviceAccounts } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
+import { prepareAgents } from "../../../../../../scripts/fixtures/agents";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { compileCapabilities, invokeCompiledCapability } from "../../../../../../scripts/fixtures/code-platform";
 import { asCore, bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
@@ -357,6 +358,8 @@ describe("Service accounts in Grids", () => {
       const { id } = await insertCodeAccount(`grids.base:${open.id}`, { title: "Entry form" });
       return (await serviceAccounts.get({ id }))!;
     },
+    // Its account belongs to the agent, which is an object of Cloud and no base.
+    "shared agent": async () => (await serviceAccounts.get({ id: (await prepareAgents().addTeam()).accountId }))!,
   };
   type Sort = keyof typeof sorts;
   /** An account that may not found a base neither restores one: nothing in the trash is there for it. */
