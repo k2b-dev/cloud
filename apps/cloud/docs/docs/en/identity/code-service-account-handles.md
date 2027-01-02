@@ -5,7 +5,7 @@ section: Identity and access
 order: 359
 description: Find Code accounts by their copyable handle and show owner titles only within managed target resources.
 tags: [code, identity, permissions, service-accounts]
-updated: 2026-12-16
+updated: 2027-01-02
 ---
 
 # Find a Code service account
@@ -29,6 +29,11 @@ The server checks Manage through the target's own resource reader before
 including that account, so the target type needs a `reader`. No target, no Manage, a name, a UUID, or a partial
 handle never finds a Code account. Other directory results retain their
 existing visibility rules.
+
+For a Skill or a Project, a program with all rights of a person finds the account if this
+person may find it. Its sign-in has to allow managing: the scope `admin`, or an API key
+without scopes. If the person has the role `admin`, `read` and `write` together are
+enough. With only `read` the program finds nothing.
 
 Handle lookups share a Valkey budget per person across all targets. They use
 `security.rate_limit_per_second`; exceeding it returns `429 RATE_LIMITED`.

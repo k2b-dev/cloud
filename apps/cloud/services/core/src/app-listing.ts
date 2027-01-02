@@ -1,6 +1,6 @@
 import { readAppRegistrySnapshot } from "@k2b/cloud";
 import { CapabilityAppIdSchema } from "@k2b/cloud/contracts";
-import type { RequestAuthority } from "@k2b/cloud/server";
+import { hasCredentialScope, type RequestAuthority, requestCaller } from "@k2b/cloud/server";
 import { appListingMessages } from "./app-listing-messages";
 import { createAppStatusReader, type ProviderRef } from "./app-status";
 import { hideKnownApp, keepAppListingVisible, listingStatusProviders } from "./known-apps";
@@ -36,12 +36,11 @@ export const removeAppListing = async (
   service: ListingDependencies = dependencies,
 ) => {
   const { t } = appListingMessages.resolve([params.locale]);
-  const user = params.authority.actor.kind === "user" ? params.authority.actor.user : params.authority.actor.delegatedUser;
-  if (!user?.roles.includes("admin") || params.authority.accessSubject.type !== "user" || params.authority.accessSubject.userId !== user.id)
+  const { person } = requestCaller(params.authority);
+  const subject = params.authority.accessSubject;
+  if (!person?.roles.includes("admin") || subject.type !== "user" || subject.userId !== person.id)
     return { ok: false, error: t.adminRequired, status: 403, code: "FORBIDDEN" } as const;
-  const credentialKind =
-    params.authority.credentialKind === "invocation" ? params.authority.actor.delegation?.credentialKind : params.authority.credentialKind;
-  if (credentialKind === "oauth" && !params.authority.scopes.some((scope) => scope === "write" || scope === "admin"))
+  if (!hasCredentialScope(params.authority, "core", "write", "admin"))
     return { ok: false, error: t.writeScopeRequired, status: 403, code: "FORBIDDEN" } as const;
   const appId = CapabilityAppIdSchema.parse(params.appId);
   const running = () =>

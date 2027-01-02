@@ -2,18 +2,24 @@ import { timingSafeEqual } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import { authenticateSignedAppRequest } from "@k2b/cloud/api";
 import { env } from "@k2b/cloud/config";
-import type { ServiceAccountAccess } from "@k2b/cloud/contracts";
 import {
   type AppApprovalConfig,
   AppApprovalError,
   isAccountAllowed,
+  isCodeAccount,
   readAppApprovalConfig,
-  serviceAccountMayHoldCredentials,
+  type ServiceAccount,
   toPgTextArray,
 } from "@k2b/cloud/services";
 import { hasReservedEmergencyUid } from "@k2b/cloud/services/accounts/identity";
 import { recordLegacyAppUse } from "@k2b/cloud/services/app-migration-evidence";
 import { isAppRequestProof, withActiveIdentitySigner } from "@k2b/cloud/services/identity";
+import {
+  type ServiceAccountFacts,
+  type ServiceAccountFactsRow,
+  serviceAccountFacts,
+  serviceAccountFactsSql,
+} from "@k2b/cloud/services/service-accounts";
 import * as settings from "@k2b/cloud/services/settings";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import type { Context } from "hono";
@@ -75,18 +81,12 @@ type AuthorityState = {
     accountExpires: Date | null;
     groups: string[];
   };
-  serviceAccount: null | {
-    id: string;
-    kind: string;
-    status: string;
-    access: ServiceAccountAccess;
-    appId: string | null;
-    resourceType: string | null;
-    resourceId: string | null;
-  };
+  serviceAccount: ClientAccount | null;
 };
 
-type AuthorityRow = {
+type ClientAccount = Pick<ServiceAccount, "id" | "kind" | "status" | "appId" | "resourceType" | "resourceId"> & ServiceAccountFacts;
+
+type AuthorityRow = ServiceAccountFactsRow & {
   client_name: string;
   client_id: string;
   client_scopes: string[];
@@ -107,9 +107,8 @@ type AuthorityRow = {
   account_expires: Date | null;
   groups: string[];
   service_account_id: string | null;
-  service_account_kind: string | null;
-  service_account_status: string | null;
-  service_account_access: ServiceAccountAccess | null;
+  service_account_kind: ServiceAccount["kind"];
+  service_account_status: ServiceAccount["status"] | null;
   app_id: string | null;
   resource_type: string | null;
   resource_id: string | null;
@@ -311,7 +310,7 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
         WHERE NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = g.id)
         ORDER BY g.name), ARRAY[]::text[]) AS groups,
       sa.id AS service_account_id, sa.kind AS service_account_kind, sa.status AS service_account_status,
-      sa.account_access AS service_account_access, sa.app_id, sa.resource_type, sa.resource_id
+      sa.app_id, sa.resource_type, sa.resource_id, ${serviceAccountFactsSql()}
     FROM oauth.clients c
     LEFT JOIN auth.users u ON u.id = ${grantUserId}::uuid
     LEFT JOIN auth.service_accounts sa ON sa.id = c.service_account_id
@@ -327,18 +326,11 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
   )
     return null;
   if (row.user_id !== null && (row.uid === null || row.profile === null)) return null;
-  if (
-    row.service_account_id !== null &&
-    (row.service_account_kind === null || row.service_account_status === null || row.service_account_access === null)
-  )
-    return null;
   const resolvedUserId = row.user_id;
   const uid = row.uid;
   const profile = row.profile;
   const serviceAccountId = row.service_account_id;
-  const serviceAccountKind = row.service_account_kind;
   const serviceAccountStatus = row.service_account_status;
-  const serviceAccountAccess = row.service_account_access;
   return {
     ...(activatedFamily && resolvedUserId
       ? {
@@ -380,15 +372,15 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
           }
         : null,
     serviceAccount:
-      serviceAccountId !== null && serviceAccountKind !== null && serviceAccountStatus !== null && serviceAccountAccess !== null
+      serviceAccountId !== null && serviceAccountStatus !== null
         ? {
             id: serviceAccountId,
-            kind: serviceAccountKind,
+            kind: row.service_account_kind,
             status: serviceAccountStatus,
-            access: serviceAccountAccess,
             appId: row.app_id,
             resourceType: row.resource_type,
             resourceId: row.resource_id,
+            ...serviceAccountFacts(row),
           }
         : null,
   };
@@ -463,25 +455,30 @@ const resolveAudiences = (state: AuthorityState, issuer: string): string[] | nul
   return granted.every((audience) => currentlyAllowed.has(audience)) ? granted : null;
 };
 
+/**
+ * Which accounts a client may act as: one of the organization, and one of an object or an app. Never one of a person, one
+ * of Code, or one that an app looks after, except the account with which this app itself signs in. An account that names no
+ * object belongs to the organization, and its token says so too.
+ */
+const mayActThroughClient = (account: ClientAccount): boolean => {
+  const { owner, access, managedBy } = account;
+  if (access !== "own" || isCodeAccount(account)) return false;
+  const binding = [account.appId, account.resourceType, account.resourceId];
+  if (owner.kind === "organization") return managedBy === null && binding.every((part) => part === null);
+  if (owner.kind !== "resource" || binding.includes(null)) return false;
+  return managedBy === null || (managedBy.for === null && owner.ref.type === "cloud.app" && owner.ref.id === managedBy.appId);
+};
+
 const validateAuthority = (requests: OAuthTokenRequest[], state: AuthorityState, issuer: string, now: number): boolean => {
   const first = requests[0];
   if (!first) return false;
   if (first.kind === "service_access") {
     if (requests.length !== 1 || !state.serviceAccount || state.user) return false;
     const account = state.serviceAccount;
-    if (!serviceAccountMayHoldCredentials(account.kind)) return false;
-    const resourceBound =
-      account.kind === "resource_bound" && account.appId !== null && account.resourceType !== null && account.resourceId !== null;
-    const standalone =
-      (account.kind === "standalone" || account.kind === "agent") &&
-      account.appId === null &&
-      account.resourceType === null &&
-      account.resourceId === null;
     return (
       state.clientServiceAccountId === account.id &&
       account.status === "active" &&
-      account.access === "own" &&
-      (resourceBound || standalone) &&
+      mayActThroughClient(account) &&
       state.grantedScopes.every((scope) => state.clientScopes.includes(scope)) &&
       resolveAudiences(state, issuer) !== null
     );
@@ -534,6 +531,7 @@ const claims = (request: OAuthTokenRequest, state: AuthorityState, grantedScopes
       token_use: "access",
       principal_type: "service_account",
       service_account_id: account.id,
+      // Other programs may read this name from their tokens, so it stays until the kinds are gone.
       service_account_kind: account.kind,
       app_id: account.appId,
       resource_type: account.resourceType,

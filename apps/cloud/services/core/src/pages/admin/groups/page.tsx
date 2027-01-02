@@ -1,4 +1,4 @@
-import { type AuthContext, expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import { accountsAppService } from "@k2b/cloud/services";
 import { isAdminUser, isGroupManagerUser } from "@k2b/cloud/shared";
 import { AdminLayout, adminNavigation, getDisplayRuntimeContext } from "@k2b/cloud/ssr";
@@ -15,7 +15,8 @@ import { groupsSearch, recordState } from "./query";
 export const groupsPage = ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = groupsMessages.resolve([locale]);
-  const user = expectUserBackedActor(c);
+  const { person: user } = auth.getCaller(c);
+  if (!user) throw new Error("Only a person opens this page");
   const admin = isAdminUser(user);
   if (!admin && !isGroupManagerUser(user))
     return ssr.error(c, 403, {
