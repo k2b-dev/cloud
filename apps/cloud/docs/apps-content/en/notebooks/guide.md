@@ -98,10 +98,10 @@ symbol, cover, and files, and the copy opens on yellow paper. Change it like any
 note; your changes only affect notes made later.
 
 The strip above the template shows where its new notes go. Choose another note,
-or **Top level**, there. If that note is deleted for good, new notes go to the
-top level. **Use template** creates a note with the same content, its own copies
-of the files, and its title selected. The strip's menu turns the template into a
-normal note or deletes it for good, with its files.
+or **Top level**, there. If that note is deleted, new notes go to the top level
+until you restore it. **Use template** creates a note with the same content, its
+own copies of the files, and its title selected. The strip's menu turns the
+template into a normal note or deletes it for good, with its files.
 
 Templates do not appear in the tree, lists, search, queries, the graph, or Book.
 Everyone with Edit access can open, use, rename, and delete them, also under
