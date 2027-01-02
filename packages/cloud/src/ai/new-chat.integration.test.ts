@@ -167,7 +167,7 @@ databaseSuite()("where a chat comes from", () => {
     const request = { requestId: requestId(), title: "One chat" };
     const chats = await Promise.all(Array.from({ length: 4 }, () => create(asker, request)));
     expect(new Set(chats).size).toBe(1);
-    await makeDefaultAgent({ userId: anna, shortId: second.shortId });
+    expect(await makeDefaultAgent({ userId: anna, shortId: second.shortId })).toMatchObject({ ok: true });
     expect(await create(asker, request)).toBe(chats[0]!);
     expect(await create(asker, { ...request, title: "Another chat" })).toBe("conflict");
     expect([await chatsOf(first.id), await chatsOf(second.id)].map((found) => found.length)).toEqual([2, 1]);
@@ -179,17 +179,19 @@ databaseSuite()("where a chat comes from", () => {
     const [first, second] = [await agents.addPersonal(anna, { name: "First" }), await agents.addPersonal(anna, { name: "Second" })];
     const asker = await inBrowser(anna);
     const request = { requestId: requestId() };
+    let changed: unknown;
     // The lock lets both look for the request and stops both where they write it down: one with each agent.
     const [one, two] = await inLockOrder(
       (holder) => holder`LOCK TABLE ai.conversation_creations IN SHARE MODE`.simple(),
       [
         () => create(asker, request),
         async () => {
-          await makeDefaultAgent({ userId: anna, shortId: second.shortId });
+          changed = await makeDefaultAgent({ userId: anna, shortId: second.shortId });
           return create(asker, request);
         },
       ],
     );
+    expect(changed).toMatchObject({ ok: true });
     expect(two).toBe(one!);
     // Both go on at the same moment, so either agent may have the chat. Every agent has its main chat as well.
     expect([await chatsOf(first.id), await chatsOf(second.id)].map((found) => found.length).sort()).toEqual([1, 2]);
