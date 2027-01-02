@@ -234,6 +234,32 @@ test("Use template makes one note, also when pressed twice, fills it in and sele
   }
 }, 60_000);
 
+test("the title of the new note is selected although the page swap put the focus on a heading", async () => {
+  const { page, errors, close } = await open();
+  try {
+    // As `swapPage` leaves the new page: a heading has the focus before the editor is ready.
+    await page.addInitScript(() => {
+      document.addEventListener("readystatechange", () => {
+        if (document.readyState !== "interactive" || !location.pathname.endsWith("/new001")) return;
+        const heading = document.body.appendChild(document.createElement("h2"));
+        heading.textContent = "Book";
+        heading.tabIndex = -1;
+        heading.focus();
+        document.addEventListener("focusin", (event) => {
+          if (event.relatedTarget === heading) heading.dataset.leftFor = (event.target as Element).className;
+        });
+      });
+    });
+    await strip(page).getByRole("button", { name: "Use template" }).click();
+    await page.waitForURL("**/notes/new001**");
+    await page.waitForFunction(() => document.getSelection()?.toString() === "Meeting Dec 26, 2026");
+    expect(await page.locator("h2[data-left-for]").getAttribute("data-left-for")).toContain("cm-content");
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 test("the place for new notes changes in the strip", async () => {
   const { page, close } = await open();
   try {
