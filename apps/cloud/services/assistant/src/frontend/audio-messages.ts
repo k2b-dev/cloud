@@ -25,6 +25,7 @@ export const audioMessages = i18n.define({
       recordInsteadNote:
         "Try again in a moment or record. The text then appears after you stop, and the recording stays in this chat, only for you.",
       uploadFailed: "Upload failed. The recording is still available here; retry before leaving this page.",
+      unsentRecording: "Your recording was not sent. Only you have it.",
       conflict: "The saved draft was changed.",
       conflictDetail: "It was changed in another window or on another device. Your text here stays until you choose.",
       savedDraft: "Saved draft",
@@ -58,6 +59,7 @@ export const audioMessages = i18n.define({
       recordInsteadNote:
         "Versuch es gleich noch mal oder nimm auf. Dann erscheint der Text nach dem Stopp, und die Aufnahme bleibt in diesem Chat, nur für dich.",
       uploadFailed: "Upload fehlgeschlagen. Die Aufnahme ist hier noch verfügbar. Versuche es erneut, bevor du die Seite verlässt.",
+      unsentRecording: "Deine Aufnahme wurde nicht gesendet. Nur du hast sie.",
       conflict: "Der gespeicherte Entwurf wurde geändert.",
       conflictDetail: "Er wurde in einem anderen Fenster oder auf einem anderen Gerät geändert. Dein Text hier bleibt, bis du wählst.",
       savedDraft: "Gespeicherter Entwurf",

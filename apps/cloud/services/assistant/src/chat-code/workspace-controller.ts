@@ -151,6 +151,8 @@ export function createChatWorkspace(
   const canReplace = (next: TabsState) =>
     [...leaveGuards].every(([key, guard]) => next.tabs.some((tab) => tab.key === key) || guard(false));
   let chatId: string | null = options.initial?.chatId ?? null;
+  /** Chats that the person lost. Nothing opens their tabs again, such as Back, until the person may read them again. */
+  const lostChats = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> = Promise.resolve();
   // Reflect a tab choice in the current entry without cancelling a link that is still opening a chat.
@@ -164,10 +166,12 @@ export function createChatWorkspace(
     if (!store) return;
     const sent = state();
     saving = saving.then(async () => {
+      if (lostChats.has(chat)) return;
       // The revision the server acknowledged last, read when this save goes out, after any save before it.
       const revision = cache.get(chat)?.revision ?? 0;
       try {
         const result = await store.save(chat, { state: snapshotOf(sent), revision });
+        if (lostChats.has(chat)) return;
         if (!result.conflict) {
           cache.set(chat, { state: cache.get(chat)?.state ?? sent, revision: result.revision });
           return;
@@ -179,7 +183,7 @@ export function createChatWorkspace(
         // Changes made meanwhile go out again on the server's revision.
         if (newer) changed();
       } catch {
-        options.onSaveError?.();
+        if (!lostChats.has(chat)) options.onSaveError?.();
       }
     });
   };
@@ -231,7 +235,9 @@ export function createChatWorkspace(
     });
     if (!state().tabs.length) setMobile("chat");
   };
-  const belongs = (tab: WorkspaceTab) => !("conversationId" in tab) || chatId === null || tab.conversationId === chatId;
+  const belongs = (tab: WorkspaceTab) =>
+    !("conversationId" in tab) || (!lostChats.has(tab.conversationId) && (chatId === null || tab.conversationId === chatId));
+  const forgetUrl = () => replaceUrl(workspaceSelectionHref(window.location.href, null));
   const select = (key: string) => {
     if (state().active === key) return;
     update((current) => ({
@@ -250,6 +256,8 @@ export function createChatWorkspace(
       update((current) => ({ ...current, tabs: current.tabs.map((tab) => (tab.key === key ? { ...tab, title } : tab)) })),
     /** Opens the tab the URL names, when it belongs to the chat shown; another chat's tab waits for that chat. */
     restore: () => {
+      // A tab can name a page or a file without its chat, so the address of a lost chat opens none.
+      if (lostChats.has(new URL(window.location.href).searchParams.get("conversation") ?? "")) return forgetUrl();
       const tab = workspaceSelectionFromHref(window.location.href);
       if (tab && belongs(tab)) open(tab);
     },
@@ -286,12 +294,21 @@ export function createChatWorkspace(
     hasDirty: () => dirty.size > 0 || !canLeave(undefined, false),
     /**
      * Shows the tabs of another chat: what this device last had for it at once, then the server's, unless the person
-     * changed something meanwhile. Unsaved changes of the chat left are sent first. A `lost` chat closes its tabs in any
-     * case, because its files are not for this person any more.
+     * changed something meanwhile. Unsaved changes of the chat left are sent first. `lost` names a chat that the person may
+     * no longer read: its tabs close in any case and nothing remembers them, here or in the address.
      */
-    bindChat: (next: string | null, { lost = false }: { lost?: boolean } = {}) => {
-      if (next === chatId || (!lost && !canLeave())) return;
-      if (chatId && timer) flush(chatId);
+    bindChat: (next: string | null, { lost }: { lost?: string } = {}) => {
+      if (lost) {
+        lostChats.add(lost);
+        cache.delete(lost);
+        const named = new URL(window.location.href).searchParams.get("conversation");
+        if (!named || named === lost) forgetUrl();
+      }
+      if (next) lostChats.delete(next);
+      if (next === chatId || (chatId !== lost && !canLeave())) return;
+      if (chatId === lost) clearTimeout(timer);
+      else if (chatId && timer) flush(chatId);
+      timer = undefined;
       chatId = next;
       dirty.clear();
       const known = next ? cache.get(next) : undefined;
@@ -304,7 +321,7 @@ export function createChatWorkspace(
         if (named && belongs(named)) open(named);
         else syncUrl();
       };
-      restoreSelection();
+      if (!lost) restoreSelection();
       if (!state().tabs.length) setMobile("chat");
       const store = options.store;
       if (!next || !store) return;
@@ -312,6 +329,7 @@ export function createChatWorkspace(
       void store
         .load(next)
         .then((snapshot) => {
+          if (lostChats.has(next)) return;
           const theirs = tabsFromSnapshot(snapshot);
           if (chatId !== next) return cache.set(next, { state: theirs, revision: snapshot.revision });
           const replace = state() === shown && canReplace(theirs);

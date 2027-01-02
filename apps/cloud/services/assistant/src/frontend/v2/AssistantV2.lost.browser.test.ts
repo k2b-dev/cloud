@@ -1,68 +1,166 @@
 import { describe, expect, test } from "bun:test";
+import type { Page } from "playwright";
 import { settled } from "../../../../../../../packages/ui/test/browser";
 import { layoutProblems, open, panelViews, phone, shoot, until, wide } from "./AssistantV2.browser.test-fixture";
+import { FIXTURE_OPEN_ID } from "./assistant-v2.fixture";
 
+const NOTICE = "Du hast keinen Zugriff mehr auf diesen Chat.";
+const TEXT = "Bitte auch die Anfahrt prüfen.";
 const pages = [
   { view: wide, address: "/app/assistant" },
   { view: phone, address: "/app/assistant" },
   { view: panelViews[0]!, address: "/app/assistant/panel" },
 ];
 
+/**
+ * From `lose()` on, Core answers everything about the open chat as for a chat that does not exist. Its stream ends only if
+ * `stream` is true; otherwise the page learns it from something else. The file that the person attached is under way until
+ * then, and Core had taken it a moment before.
+ */
+const refuseFromNowOn = async (page: Page, options: { stream: boolean }) => {
+  const asked: string[] = [];
+  const lost = Promise.withResolvers<void>();
+  let gone = false;
+  let uploading = false;
+  await page.route(
+    (url) => url.pathname.includes(`/conversations/${FIXTURE_OPEN_ID}`),
+    async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const refuse = () => route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Conversation not found" } });
+      if (pathname.endsWith("/stream")) {
+        if (!options.stream) return;
+        await lost.promise;
+        return refuse();
+      }
+      if (/\/draft\/files\/[^/]+$/.test(pathname)) {
+        uploading = true;
+        await lost.promise;
+        const id = pathname.split("/").at(-1);
+        return route.fulfill({ json: { file: { id, name: "Anfahrt.txt", mediaType: "text/plain", size: 4 } } });
+      }
+      if (!gone) return route.fallback();
+      asked.push(`${route.request().method()} ${pathname}`);
+      return refuse();
+    },
+  );
+  return {
+    asked,
+    lose: () => {
+      gone = true;
+      lost.resolve();
+    },
+    uploading: () => until(() => uploading),
+  };
+};
+/** Whether the person may read the chat again, and their own text in it. Nothing else of it is of use. */
+const ONCE_MORE = [`GET /api/ai/conversations/${FIXTURE_OPEN_ID}`, `GET /api/ai/conversations/${FIXTURE_OPEN_ID}/draft`];
+const attach = (page: Page) =>
+  page
+    .locator("input[type=file]")
+    .last()
+    .setInputFiles([{ name: "Anfahrt.txt", mimeType: "text/plain", buffer: Buffer.from("Text") }]);
+/** A page that loaded again has lost the mark. */
+const mark = (page: Page) => page.evaluate(() => void Object.assign(window, { stillTheSame: true }));
+const sameDocument = (page: Page) => page.evaluate(() => "stillTheSame" in window);
+
 describe("a person who loses the agent while the chat is open", () => {
   for (const { view, address } of pages)
     test(`${view.name}: the chat goes, and what they have not sent stays with them`, async () => {
       const { context, page, errors, created } = await open(view, address, { busy: true, results: true, recording: true });
-      const lost = Promise.withResolvers<void>();
-      let uploads = 0;
+      const core = await refuseFromNowOn(page, { stream: true });
       try {
-        await page.route("**/stream", async (route) => {
-          await lost.promise;
-          await route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Conversation not found" } });
-        });
-        await page.route("**/dictations", (route) => {
-          if (route.request().method() !== "POST") return route.fallback();
-          uploads++;
-          return route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Conversation not found" } });
-        });
         await page.reload();
         const chat = page.locator(".assistant-chat-shell");
         await chat.waitFor();
         await page.getByRole("region", { name: "Vorgemerkte Nachrichten" }).waitFor();
-        await page.locator(".assistant-chat-composer__column textarea").first().fill("Bitte auch die Anfahrt prüfen.");
+        await page.locator(".assistant-chat-composer__column textarea").first().fill(TEXT);
+        await attach(page);
+        await core.uploading();
         await page.getByRole("button", { name: "Diktieren" }).click();
         await page.locator(".assistant-recording-wave [style]").first().waitFor({ state: "attached" });
+        await mark(page);
+        // The panel opens on the same chat again on the next page.
+        const remembered = () =>
+          page.evaluate(() =>
+            Object.entries(sessionStorage).flatMap(([key, id]) => (key.startsWith("cloud.assistant.panel:") ? [id] : [])),
+          );
+        expect(await remembered()).toEqual(view === panelViews[0] ? [FIXTURE_OPEN_ID] : []);
 
-        lost.resolve();
-        const notice = page.getByRole("alert").filter({ hasText: "Du hast keinen Zugriff mehr auf diesen Chat." });
+        core.lose();
+        const notice = page.getByRole("alert").filter({ hasText: NOTICE });
         await notice.waitFor();
         expect(await chat.count()).toBe(0);
         expect(await page.getByRole("region", { name: "Vorgemerkte Nachrichten" }).count()).toBe(0);
         // The files and the results of the chat stood beside it or in its sheet.
         expect(await page.getByText("In diesem Chat").count()).toBe(0);
-        // The sound ends with the access. Core refuses it, and the person still has it.
+        // The sound ends with the access. Core would refuse it, and the person still has it.
         const recording = page.getByText("Deine Aufnahme wurde nicht gesendet. Nur du hast sie.");
         await recording.waitFor();
-        await until(() => uploads === 1);
-        await page.getByText("Bitte auch die Anfahrt prüfen.").waitFor();
+        await page.getByText(TEXT).waitFor();
+        const attached = page.getByText("Angehängt: Anfahrt.txt");
+        await attached.waitFor();
         await settled(page);
         await shoot(page, `${view.name}-chat-lost`);
         expect(await layoutProblems(page)).toEqual([]);
 
+        // A change of the person's agents makes the page read everything again.
+        const before = core.asked.length;
+        expect(await page.evaluate(() => window.assistantV2Resync())).toBe(true);
+        expect(core.asked.slice(before).sort()).toEqual(ONCE_MORE);
+        expect(core.asked.filter((request) => request.includes("/dictations"))).toEqual([]);
+        expect(await sameDocument(page)).toBe(true);
+        expect(await attached.count()).toBe(1);
+        expect(await remembered()).toEqual([]);
+
         const saved = page.waitForEvent("download");
         await page.getByRole("button", { name: "Aufnahme speichern" }).click();
         expect((await saved).suggestedFilename()).toBe("recording.wav");
-        for (const left of [recording, page.getByText("Bitte auch die Anfahrt prüfen.")]) {
-          await page.getByRole("button", { name: "Verwerfen" }).first().click();
-          await left.waitFor({ state: "detached" });
-        }
+        await page.getByRole("button", { name: "Diktat verwerfen" }).click();
+        await recording.waitFor({ state: "detached" });
+        await page.getByRole("button", { name: "Text und Dateien verwerfen" }).click();
+        await attached.waitFor({ state: "detached" });
+        expect(await page.getByText(TEXT).count()).toBe(0);
         await page.getByRole("button", { name: "Meinen Agenten öffnen" }).click();
         await chat.waitFor();
         expect(await notice.count()).toBe(0);
         expect(created()).toBe(1);
         expect(errors).toEqual([]);
       } finally {
-        lost.resolve();
+        core.lose();
         await context.close();
       }
     }, 60_000);
+
+  test("the page learns it from a change of their agents before the stream ends, and forgets what was open in the chat", async () => {
+    const tab = encodeURIComponent(JSON.stringify(["context", FIXTURE_OPEN_ID, "files"]));
+    const address = `/app/assistant?conversation=${FIXTURE_OPEN_ID}&workspace=${tab}`;
+    const { context, page, errors } = await open(wide, address, { results: true });
+    const core = await refuseFromNowOn(page, { stream: false });
+    try {
+      await attach(page);
+      await core.uploading();
+      await mark(page);
+      expect(new URL(page.url()).searchParams.has("workspace")).toBe(true);
+
+      core.lose();
+      expect(await page.evaluate(() => window.assistantV2Resync())).toBe(true);
+      await page.getByRole("alert").filter({ hasText: NOTICE }).waitFor();
+      // A file without any words is named too, although its upload arrived after the chat was lost.
+      await page.getByText("Angehängt: Anfahrt.txt").waitFor();
+      expect(new URL(page.url()).searchParams.has("workspace")).toBe(false);
+      await settled(page);
+      await shoot(page, "1440-chat-lost-file-only");
+
+      const before = core.asked.length;
+      expect(await page.evaluate(() => window.assistantV2Resync())).toBe(true);
+      expect(core.asked.slice(before).sort()).toEqual(ONCE_MORE);
+      expect(await sameDocument(page)).toBe(true);
+      await page.getByRole("button", { name: "Verwerfen", exact: true }).click();
+      await page.getByText("Angehängt: Anfahrt.txt").waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      core.lose();
+      await context.close();
+    }
+  }, 60_000);
 });

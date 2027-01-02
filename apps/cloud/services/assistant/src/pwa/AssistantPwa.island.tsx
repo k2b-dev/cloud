@@ -54,6 +54,7 @@ import { createChatSecretRuntime } from "../chat-code/secret-runtime";
 import { createSecretTitleStore } from "../chat-code/secret-title-store";
 import type { CodeVersionCardEntry } from "../code-version-cards";
 import AssistantAuthoringStop from "../frontend/AssistantAuthoringStop";
+import { AssistantLostChat, unsentFileNames } from "../frontend/AssistantLostChat";
 import { AssistantWaitingStrip, createWaitingQuestionFocus } from "../frontend/AssistantWaitingStrip";
 import { createAssistantDictation } from "../frontend/assistant-dictation";
 import {
@@ -646,6 +647,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     configured: () => Boolean(props.status.audioModelConfigured) && canUseComposer() && online(),
     key: draftKey,
     target: recordingTarget,
+    lost: chat.hasEnded,
     // The field's text is taken along when the recording is inserted, so later edits never block inserting.
     generation: () => 0,
     live: liveHub,
@@ -686,10 +688,20 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     window.addEventListener("beforeunload", beforeUnload);
     onCleanup(() => window.removeEventListener("beforeunload", beforeUnload));
   });
-  // Whoever speaks while they lose the chat keeps what they said so far, with the ways out.
-  createEffect(() => {
-    if (chat.ended()) void recorder.stopRecording();
-  });
+  // Nothing outside the chat's place names a chat that the person lost: not the address, which a reload or a shared link
+  // would open again, and not the title. After a new sign-in the same chat opens.
+  createEffect(
+    on(
+      () => chat.ended(),
+      (ended) => {
+        if (!ended || ended.signedOut) return;
+        document.title = props.name;
+        const shown = pwaAddress(new URL(window.location.href));
+        if (shown?.level === "chat" && shown.id === ended.id)
+          navigate(startHref, { replace: true, scroll: "manual", state: history.state, viewTransition: false });
+      },
+    ),
+  );
   /** Above the field: the recording's level with Discard and Stop, then its text on the way, a failure, or the result. */
   const Recording = () => (
     <Show when={recorder.recording() || recorder.processing() || recorder.problem() || recorder.pendingResult()}>
@@ -1013,6 +1025,8 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       </Show>
     </div>
   );
+  /** In a chat that the person lost: the messages that did not go out, which then have no timeline to wait in. */
+  const unsentMessages = () => failed().filter(({ conversationId, open }) => conversationId === draftKey() && !open);
   const failedItems = (): ChatTimelineItem[] =>
     failed()
       .filter(
@@ -1078,16 +1092,25 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   const ChatPane = () => (
     <Switch>
       <Match when={missing()}>
-        <div class="assistant-pwa-full">
-          <Placeholder
-            variant="panel"
-            description={chat.ended()?.reason ?? t().chatUnavailableText}
-            inlineAction={{ label: t().backToChats, onClick: () => go({ level: "start" }) }}
-            illustration={<Illustration name="lock" />}
-            state="no-access"
-          />
-          <Recording />
-        </div>
+        <AssistantLostChat
+          reason={chat.ended()?.reason ?? t().chatUnavailableText}
+          signedOut={chat.ended()?.signedOut ?? false}
+          // The address of a lost chat is that of the start already.
+          leave={{ label: t().backToChats, onClick: () => (chat.ended() ? show({ level: "start" }) : go({ level: "start" })) }}
+          text={[...unsentMessages().map(({ input }) => input.text), draft.field().text].filter((text) => text.trim()).join("\n\n")}
+          files={[
+            ...unsentMessages().flatMap(({ input, lost = [] }) => [
+              ...unsentFileNames(aiComposerAttachmentRecords(input.attachments)),
+              ...lost,
+            ]),
+            ...unsentFileNames(draft.field().attachments),
+          ]}
+          onDiscard={() => {
+            for (const message of unsentMessages()) dropFailed(message);
+            draft.discard(draftKey());
+          }}
+          recording={recorder.unsent()}
+        />
       </Match>
       <Match when={address().level === "new" || (address().level !== "chat" && !chat.activeConversationId())}>
         <div class="assistant-pwa-new">

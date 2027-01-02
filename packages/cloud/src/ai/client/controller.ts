@@ -240,7 +240,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const [runError, setRunError] = createSignal<AiRunError | null>(conversationRunError(options.initialDetail?.conversation));
   const [runStatusRaw, setRunStatusRaw] = createSignal<AiChatRunStatus | null>(null);
   const [streamStatus, setStreamStatus] = createSignal<AiStreamStatus>("idle");
-  const [endedConversation, setEndedConversation] = createSignal<{ id: string; reason: string; signedOut: boolean } | null>(null);
+  /** The chats that ended for this person, until the server lets them read one again. */
+  const [endedConversations, setEndedConversations] = createSignal<
+    Readonly<Record<string, { id: string; reason: string; signedOut: boolean }>>
+  >({});
   const initialProjection = options.initialDetail ? detailToProjection(options.initialDetail) : emptyProjection();
   const [state, setState] = createStore<AiChatProjection>(initialProjection);
   const completedDuringSend = new Map<string, string>();
@@ -315,8 +318,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const draftSaveFailures = new Map<string, AiDraftSaveFailure>();
 
   const isActiveConversation = (conversationId: string) => activeConversationId() === conversationId;
-  const hasEnded = (conversationId: string | null) => endedConversation()?.id === conversationId;
-  const ended = () => (hasEnded(activeConversationId()) ? endedConversation() : null);
+  const hasEnded = (conversationId: string) => conversationId in endedConversations();
+  const ended = () => endedConversations()[activeConversationId() ?? ""] ?? null;
   /** An answer that was under way when the chat ended comes too late to be shown. */
   const isShownConversation = (conversationId: string) => isActiveConversation(conversationId) && !hasEnded(conversationId);
   const timeline = () => {
@@ -500,8 +503,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       onStatus: (status) => {
         if (!isCurrentStreamSession(streamSession, session)) return;
         setStreamStatus(status);
+        if (status === "open" && hasEnded(conversationId)) setEndedConversations(({ [conversationId]: _, ...others }) => others);
         if (status !== "open" || streamError === null) return;
-        setEndedConversation(null);
         if (globalError() === streamError) setGlobalError(null);
         streamError = null;
       },
@@ -530,7 +533,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       setRunError(null);
       setState(reconcile(emptyProjection(), { key: "id", merge: true }));
       cache.delete(conversationId);
-      setEndedConversation({ id: conversationId, reason: streamError, signedOut: error.code === "login_required" });
+      const ended = { id: conversationId, reason: streamError, signedOut: error.code === "login_required" };
+      setEndedConversations((others) => ({ ...others, [conversationId]: ended }));
     }
     if (isActiveConversation(conversationId)) setGlobalError(streamError);
   };
@@ -1931,6 +1935,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     streamStatus,
     /** The open chat ended for this person: they may no longer read it, it is gone, or they are signed out. Nothing of it is left here. */
     ended,
+    /** The same for any chat of this page, such as one whose recording or file is still here. */
+    hasEnded,
     error,
     setError: setActiveError,
     openConversation,

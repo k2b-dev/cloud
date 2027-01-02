@@ -191,9 +191,10 @@ tool is not silent; once the server accepts the action, the turn runs and is
 watched again. When access to the conversation ends, the controller stops the
 stream, lets go of everything in the chat, and shows, in the page's language,
 why the chat cannot continue, instead of reconnecting. `ended()` tells a page
-to show this reason in the place of the chat. `refreshActiveConversation()` does the same and
-resolves `false` when the chat is gone, so a caller does not retry it; an
-answer that a newer refresh or opening of a chat overtook changes nothing.
+to show this reason in the place of the chat, and `hasEnded(id)` says the same of
+any chat of the page, such as one that still has a recording or a file under way.
+`refreshActiveConversation()` does the same and resolves `false` when the chat is
+gone, so a caller does not retry it; an answer that a newer refresh or opening of a chat overtook changes nothing.
 Opening a chat that is gone shows the same reason. Reopening or refreshing the
 chat, or acting in it, subscribes again; the error clears once the new stream
 connects.

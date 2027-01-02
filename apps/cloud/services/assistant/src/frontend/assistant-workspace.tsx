@@ -113,7 +113,7 @@ import type { ChatSidebarJump } from "./AssistantChatSidebar";
 import AssistantCodeBlock, { type AssistantCodeBlockInitial } from "./AssistantCodeBlock";
 import { openAssistantCloudReference, resolveAssistantCloudResource } from "./AssistantContextContent";
 import AssistantEmptyChat, { type AssistantStarterAction } from "./AssistantEmptyChat";
-import { AssistantLostChat } from "./AssistantLostChat";
+import { AssistantLostChat, unsentFileNames } from "./AssistantLostChat";
 import AssistantPanelContext from "./AssistantPanelContext";
 import AssistantPlaceBar, { type AssistantPlaceBarState } from "./AssistantPlaceBar";
 import type { AssistantQueueEntry } from "./AssistantQueue";
@@ -1018,6 +1018,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const [panelStorageFailed, setPanelStorageFailed] = createSignal(false);
   const [panelLeaveAttempted, setPanelLeaveAttempted] = createSignal(false);
   const panelSelectionKey = `cloud.assistant.panel:${props.userId}`;
+  /** The panel opens on this chat again after the page changed. */
   const rememberPanelConversation = (id: string) => {
     if (!props.embedded) return;
     try {
@@ -1025,6 +1026,13 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       setPanelStorageFailed(false);
     } catch {
       setPanelStorageFailed(true);
+    }
+  };
+  const forgetPanelConversation = (id: string) => {
+    try {
+      if (window.sessionStorage.getItem(panelSelectionKey) === id) window.sessionStorage.removeItem(panelSelectionKey);
+    } catch {
+      // Whoever cannot write there never remembered a chat.
     }
   };
   // The draft the composer shows. When the new chat's own save creates it, the draft stays the same one there, so an
@@ -1301,10 +1309,14 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   });
   createEffect(() => {
     const id = chat.activeConversationId();
-    if (workspaceMounted() && id) rememberPanelConversation(id);
+    if (!workspaceMounted() || !id) return;
+    const ended = chat.ended();
+    if (!ended || ended.signedOut) rememberPanelConversation(id);
+    else if (props.embedded) forgetPanelConversation(id);
   });
   createEffect(() => {
-    if (composerSubmitting() || composerBusy()) return;
+    // A chat that the person lost takes no text. What they wrote stays on the page.
+    if (composerSubmitting() || composerBusy() || chat.ended()) return;
     const key = composerSessionKey();
     creationVersion();
     // An unknown creation is retried only by the person's explicit Save/Retry action.
@@ -1996,7 +2008,17 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       }),
     );
   // The tabs belong to the chat and the person: another chat shows its own tabs.
-  createEffect(on(readableChatId, (id) => artifactWorkspace.bindChat(id, { lost: Boolean(chat.ended()) }), { defer: true }));
+  createEffect(
+    on(
+      readableChatId,
+      (id) => {
+        const ended = chat.ended();
+        // Whoever signs in again comes back to the same tabs.
+        artifactWorkspace.bindChat(id, { lost: ended && !ended.signedOut ? ended.id : undefined });
+      },
+      { defer: true },
+    ),
+  );
   /**
    * A prepared message from a version card, such as "Revise version 5 the way Jana wants it". An empty field sends it
    * at once; text the person already typed stays, and the message joins it in the field instead.
@@ -2250,6 +2272,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     configured: () => Boolean(props.status.audioModelConfigured) && canUseComposer() && !(emptyPlace() && !chat.activeConversationId()),
     key: composerSessionKey,
     target: chat.activeConversationId,
+    lost: chat.hasEnded,
     generation: (key) => {
       composerDraft(key);
       composerAttachmentsFor(key);
@@ -2294,11 +2317,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       });
       return Boolean(applied);
     },
-  });
-
-  // Whoever speaks while they lose the chat keeps what they said so far. Core refuses it, and the page offers the ways out.
-  createEffect(() => {
-    if (chat.ended()) void dictation.stopRecording();
   });
 
   const QueuePart = (partProps: { layout: "line" | "chip" | "box"; end?: JSX.Element }) => (
@@ -3388,9 +3406,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           <AssistantLostChat
             reason={ended().reason}
             signedOut={ended().signedOut}
-            onOpenOwnAgent={() => void createAndFocusConversation()}
+            leave={{ label: t().openOwnAgent, onClick: () => void createAndFocusConversation() }}
             text={composerDraft(ended().id)}
-            onDiscardText={() => hydrateComposer(ended().id, { content: [], revision: 0, updatedAt: props.renderedAt })}
+            files={unsentFileNames(composerAttachmentsFor(ended().id))}
+            onDiscard={() => hydrateComposer(ended().id, { content: [], revision: 0, updatedAt: props.renderedAt })}
             recording={dictation.unsent()}
           />
         )}

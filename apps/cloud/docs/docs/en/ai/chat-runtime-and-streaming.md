@@ -907,7 +907,8 @@ that the session ended or that access to the chat ended. A chat that is gone
 gives the same answer as one that the person may not open. The controller then
 holds nothing of the chat any more, and `ended()` returns
 `{ id, reason, signedOut }` until the chat opens again. Show it in the place of
-the chat. The transport reports the status as an `AiStreamError` code; the
+the chat. `hasEnded(id)` says it of any chat of the page: make no request for such
+a chat, and give back to the person what they have not sent yet. The transport reports the status as an `AiStreamError` code; the
 controller chooses the text. Reopening or refreshing the chat, or acting in it,
 subscribes again. Other failures keep reconnecting with backoff.
 

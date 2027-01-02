@@ -128,3 +128,90 @@ test("the tab of a recording is not stored with the chat, and the address opens 
   expect(reloaded.state().tabs.map((tab) => tab.key)).toEqual([file.key, recording.key]);
   expect(reloaded.state().active).toBe(recording.key);
 });
+
+test("nothing remembers the tabs of a chat that its person lost, and they come back with the access", async () => {
+  const page = webTab("gone", "https://example.test/prices");
+  const file = fileTab("gone", "/report.pdf");
+  const address = (chat: string, tab?: WorkspaceTab) =>
+    `/app/assistant?conversation=${chat}${tab ? `&workspace=${encodeURIComponent(tab.key)}` : ""}`;
+  const shownAddress = () => dom.window.location.pathname + dom.window.location.search;
+  dom.window.history.replaceState(null, "", address("gone", page));
+  const calls: string[] = [];
+  const failed = mock(() => {});
+  let held: ((answer: { conflict: false; revision: number }) => void) | undefined;
+  const controller = createChatWorkspace(dom.window.location.href, {
+    initial: { chatId: "gone", snapshot: { revision: 1, state: { tabs: [], layout: null, front: null } } },
+    onSaveError: failed,
+    store: {
+      load: async (chat) => {
+        calls.push(`load ${chat}`);
+        return {
+          revision: 7,
+          state: { tabs: [{ id: workspaceTabId(file.key), key: file.key, title: "Report" }], layout: null, front: null },
+        };
+      },
+      save: (chat) => {
+        calls.push(`save ${chat}`);
+        return new Promise((resolve) => {
+          held = resolve;
+        });
+      },
+    },
+  });
+  // One save is under way, a later change waits for its turn, and a tab has unsaved text.
+  controller.open(file);
+  const saving = controller.saved();
+  await Promise.resolve();
+  controller.open(page);
+  controller.registerLeaveGuard(file.key, () => false);
+  expect(calls).toEqual(["save gone"]);
+
+  controller.bindChat(null, { lost: "gone" });
+  held!({ conflict: false, revision: 2 });
+  await saving;
+  await controller.saved();
+
+  expect(controller.state().tabs).toEqual([]);
+  expect(shownAddress()).toBe(address("gone"));
+  expect(calls).toEqual(["save gone"]);
+  expect(failed).not.toHaveBeenCalled();
+
+  // Back to an earlier entry of that chat.
+  for (const tab of [page, file]) {
+    dom.window.history.replaceState(null, "", address("gone", tab));
+    controller.restore();
+    expect(controller.state().tabs).toEqual([]);
+    expect(shownAddress()).toBe(address("gone"));
+  }
+
+  controller.bindChat("gone");
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(calls).toEqual(["save gone", "load gone"]);
+  expect(controller.state().tabs.map((tab) => tab.key)).toEqual([file.key]);
+});
+
+test("going from one chat to a lost one saves the tabs of the first, and its unsaved text still holds it", async () => {
+  const saved: string[] = [];
+  const file = fileTab("mine", "/plan.md");
+  const controller = createChatWorkspace(undefined, {
+    initial: { chatId: "mine", snapshot: { revision: 0, state: { tabs: [], layout: null, front: null } } },
+    store: {
+      load: async () => ({ revision: 0, state: { tabs: [], layout: null, front: null } }),
+      save: async (chat, input) => {
+        saved.push(chat);
+        return { conflict: false, revision: input.revision + 1 };
+      },
+    },
+  });
+  controller.open(file);
+  let allowed = false;
+  controller.registerLeaveGuard(file.key, () => allowed);
+  controller.bindChat(null, { lost: "gone" });
+  expect(controller.state().tabs).toHaveLength(1);
+  allowed = true;
+  controller.bindChat(null, { lost: "gone" });
+  await controller.saved();
+  expect(controller.state().tabs).toEqual([]);
+  expect(saved).toEqual(["mine"]);
+});
