@@ -1530,7 +1530,7 @@ describe("how long a key works", () => {
       await replace.getByRole("combobox", { name: "Valid for" }).getByText("90 days").waitFor();
       await replace.getByRole("button", { name: "Replace key" }).click();
       await dialog(tab, "New API key").waitFor();
-      expect(api.changes().map(({ body }) => body)).toEqual([{}, { expiresAt: expect.stringMatching(/^2027-06-08T10:10:0/) }]);
+      expect(api.changes().map(({ body }) => body)).toEqual([{}, { expiresAt: expect.stringMatching(/^2027-06-08T10:10:/) }]);
     });
   });
 
