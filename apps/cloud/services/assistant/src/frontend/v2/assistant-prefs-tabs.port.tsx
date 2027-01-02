@@ -65,7 +65,7 @@ export const Section = (props: {
   wide?: boolean;
   children: JSX.Element;
 }) => (
-  <section class="gs-sec" aria-labelledby={props.id}>
+  <section class="gs-sec" data-port="" aria-labelledby={props.id}>
     <div class="gs-shead">
       <h2 id={props.id}>{props.title}</h2>
       <Show when={props.description}>

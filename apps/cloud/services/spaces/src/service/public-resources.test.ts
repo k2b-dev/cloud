@@ -35,9 +35,10 @@ describe("Spaces public resource boundary", () => {
 
   testFor("database")("an answer that does not name who asks holds no address of a calendar", async () => {
     const space = { id: crypto.randomUUID(), shortId: newShortId() };
+    const stored: { id: string; icalToken: string | null }[] = [{ id: space.id, icalToken: "address" }];
     try {
       await sql`INSERT INTO spaces.spaces (id, short_id, name) VALUES (${space.id}::uuid, ${space.shortId}, 'Calendar address')`;
-      expect(await projectSpaces([{ id: space.id, icalToken: "address" }])).toEqual([{ id: space.shortId, icalToken: null }]);
+      expect(await projectSpaces(stored)).toEqual([{ id: space.shortId, icalToken: null }]);
     } finally {
       await sql`DELETE FROM spaces.spaces WHERE id = ${space.id}::uuid`;
     }

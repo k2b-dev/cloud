@@ -239,8 +239,12 @@ test("a script sees the person who runs it themselves, and nobody behind a servi
   } satisfies ServiceAccount;
   const person = { kind: "user", user: owner.user } as const;
   const asAccount = { type: "service_account", serviceAccountId: account.id } as const;
-  const program = (facts: Partial<ServiceAccount>, delegatedUser = null as typeof owner.user | null) =>
-    ({ kind: "service_account", serviceAccount: { ...account, ...facts }, delegatedUser, scopes: ["write"] }) as const;
+  const program = (facts: Partial<ServiceAccount>, delegatedUser: typeof owner.user | null = null): ArtifactIdentity["actor"] => ({
+    kind: "service_account",
+    serviceAccount: { ...account, ...facts },
+    delegatedUser,
+    scopes: ["write"],
+  });
   const ofPerson = { kind: "person", userId: owner.user.id } as const;
   const themselves = { id: owner.user.id, name: "Test User" };
   const rows: [string, Pick<ArtifactIdentity, "actor" | "accessSubject">, typeof themselves | null][] = [
