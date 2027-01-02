@@ -751,13 +751,16 @@ as one list, with "What changes" below it. Nothing applies before **Save**: rows
 show what is pending ("New", "before View", "Will be removed" with **Undo**),
 and the summary lists each change once. Save asks again only when someone loses
 access, then calls the same `grantAccess`, `updateAccess`, and `revokeAccess`
-seams as `PermissionEditor`, one at a time: new grants first, then raised levels
-and removed denials, then lowered levels, other removals last, so the resource
-always keeps a manager. A refused change does not stop the others of its kind. But once
-a new grant, a raised level, or the removal of a denial is refused, the save lowers and
-removes nothing more: in a handover, the old manager stays until the new one has Manage.
-Changes already saved stay saved. The dialog keeps exactly the open ones, says why they
-are open, and **Try again** sends them in the same order. Closing with open changes asks
+seams as `PermissionEditor`, one at a time: new grants and renewals first, then raised
+levels and removed denials, then lowered levels, then other removals, so the resource
+always keeps a manager. Grants and renewals of a person's own service accounts come last:
+they count only while the entry counts through which the person manages, and the same save
+can lower or remove that entry.
+
+A refused change does not stop the others of its kind. But once any other new grant or
+renewal, a raised level, or the removal of a denial is refused, the save lowers and removes
+nothing more: in a handover, the old manager stays until the new one has Manage. Changes
+already saved stay saved. The dialog keeps exactly the open ones, says why they are open, and **Try again** sends them in the same order. Closing with open changes asks
 before discarding them, and so does leaving the page from the v2 dialog, also while the
 form of a new service account is open.
 
@@ -843,7 +846,9 @@ else finds them.
 the dialog, and as a page of the same window in a settings dialog. Only an editor on a linked
 page opens a dialog for it. The new account stands in the list as an open change, and only
 **Save** gives it access. If the person drops that change, the dialog says that the account
-exists without access here.
+exists without access here. If its grant was sent and not confirmed, the dialog says that
+this is not certain and asks the person to reload and look. **Add again** stands only at
+entries whose account is active.
 
 Use `ownAccounts="only"` for an editor that offers nothing else: no people, no groups, no
 accounts of others and no General section. With one entry in `allowedLevels` there is no
@@ -1001,9 +1006,9 @@ now; an account of this object gets Manage in the section
 When the dialog opens from settings that can close on their own, pass their
 `signal`. Aborting it closes the dialog without asking and sends nothing that is
 still pending; changes already saved stay saved, and the dialog resolves
-`false`. Reload the list after any change your seams saved, also when the
-dialog resolves `false`: a save can fail halfway and the person can discard
-the rest.
+`false`. Without that, the dialog resolves `true` as soon as it saved anything, also when
+a save failed halfway and the person discarded the rest. So reload the list after `true`,
+and after an abort if one of your seams saved something.
 
 Settings open the dialog from a summary instead of a second list:
 `AccessSummary` from `@k2b/cloud/access/ui` shows a few faces and one line such

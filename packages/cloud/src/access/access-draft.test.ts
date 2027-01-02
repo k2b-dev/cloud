@@ -6,8 +6,10 @@ import {
   draftChanges,
   draftRows,
   emptyDraft,
+  holdsBack,
   lastManagerKeys,
   removeRow,
+  renewRow,
   restoreRow,
   saveOrder,
   seedAccessDraft,
@@ -176,6 +178,32 @@ test("a removed denial saves before a level is lowered, so a handover of Manage 
     ["remove", bobDenied.id],
     ["change", mia.id],
   ]);
+});
+
+test("a person's own service account is granted last, after the entry it may rest on was lowered or removed", () => {
+  const account = { type: "service_account" as const, serviceAccountId: "99999999-9999-4999-8999-999999999999" };
+  const display = { displayName: "Import", serviceAccountOwnerName: "Mia" };
+  let draft = emptyDraft([mia, lea]);
+  draft = addPrincipal(draft, account, display, { permission: "write" });
+  draft = removeRow(draft, draftRows(draft)[0]!);
+  draft = setLevel(draft, draftRows(draft)[1]!, { permission: "admin" });
+  draft = addPrincipal(draft, tom, { displayName: "Tom" }, { permission: "read" });
+  const order = saveOrder(draftChanges(draft));
+  expect(order.map((change) => change.row.display.displayName)).toEqual(["Tom", "Lea", "Mia", "Import"]);
+  expect(order.map(holdsBack)).toEqual([true, true, false, false]);
+
+  const resting: AccessEntry = {
+    id: "12121212-1212-4212-8212-121212121212",
+    principal: account,
+    permission: "write",
+    createdAt: "now",
+    atRest: true,
+    ...display,
+  };
+  draft = emptyDraft([mia, resting]);
+  draft = renewRow(draft, draftRows(draft)[1]!, { permission: "write" });
+  draft = setLevel(draft, draftRows(draft)[0]!, { permission: "read" });
+  expect(saveOrder(draftChanges(draft)).map((change) => change.kind)).toEqual(["change", "renew"]);
 });
 
 test("only changes that widen access go on once new access was refused; another scope at the same level does not count as wider", () => {

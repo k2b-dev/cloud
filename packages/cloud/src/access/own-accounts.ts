@@ -1,8 +1,11 @@
 import { createSignal, onCleanup } from "solid-js";
+import type { ServiceAccountStatus } from "../contracts/shared";
 
 /** A service account of the signed-in person that reaches only what this person shares with it. */
 export type OwnAccount = { id: string; name: string };
-export type OwnAccounts = { accounts: OwnAccount[]; total: number };
+/** `active`: the account works, so it can get access. */
+export type FoundOwnAccount = OwnAccount & { active: boolean };
+export type OwnAccounts = { accounts: FoundOwnAccount[]; total: number };
 
 /** The most IDs the directory takes at once. */
 const MAX_IDS = 100;
@@ -11,9 +14,12 @@ const ask = async (params: Record<string, string>, signal: AbortSignal): Promise
   const query = new URLSearchParams({ kinds: "service_account", service_account_owner: "me", ...params });
   const response = await fetch(`/api/accounts/entities?${query}`, { signal, credentials: "same-origin" });
   if (!response.ok) throw new Error(response.statusText);
-  const body: { items: { kind: string; serviceAccount?: OwnAccount }[]; pagination?: { total: number } } = await response.json();
+  const body: {
+    items: { kind: string; serviceAccount?: OwnAccount & { status: ServiceAccountStatus } }[];
+    pagination?: { total: number };
+  } = await response.json();
   const accounts = body.items.flatMap(({ serviceAccount }) =>
-    serviceAccount ? [{ id: serviceAccount.id, name: serviceAccount.name }] : [],
+    serviceAccount ? [{ id: serviceAccount.id, name: serviceAccount.name, active: serviceAccount.status === "active" }] : [],
   );
   return { accounts, total: body.pagination?.total ?? accounts.length };
 };
@@ -34,12 +40,12 @@ export const findOwnAccounts = (
   );
 
 /** Which of these service accounts belong to the signed-in person, disabled ones included. */
-export const ownAccountsAmong = async (ids: readonly string[], signal: AbortSignal): Promise<string[]> => {
-  const own: string[] = [];
+export const ownAccountsAmong = async (ids: readonly string[], signal: AbortSignal): Promise<FoundOwnAccount[]> => {
+  const own: FoundOwnAccount[] = [];
   for (let start = 0; start < ids.length; start += MAX_IDS) {
     const page = ids.slice(start, start + MAX_IDS);
     const { accounts } = await ask({ service_account_ids: page.join(","), per_page: String(page.length) }, signal);
-    own.push(...accounts.map((account) => account.id));
+    own.push(...accounts);
   }
   return own;
 };

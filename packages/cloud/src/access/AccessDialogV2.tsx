@@ -38,6 +38,7 @@ import {
   getOwner,
   type JSX,
   onCleanup,
+  onMount,
   Show,
 } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -525,6 +526,21 @@ function AccessContent(
   /** The level a new entry gets, said before it is chosen: an account that never manages gets Edit instead. */
   const levelOnAdd = (principal: Principal, display: Parameters<AccessDialogState["startLevel"]>[1]) =>
     `+ ${t().addAs({ level: state.levelLabel(principal, state.startLevel(principal, display, chosenAddLevel())) })}`;
+  /** Those words at the end of a row that adds somebody. The button of the row covers it, so a screen reader hears them there. */
+  const LevelOnAdd = (wordsProps: { children: string }) => {
+    const id = createUniqueId();
+    let words: HTMLSpanElement | undefined;
+    onMount(() => {
+      const button = words?.closest('[data-k2-part="Row"]')?.querySelector('[data-k2-slot="open"]');
+      button?.setAttribute("aria-describedby", id);
+      onCleanup(() => button?.removeAttribute("aria-describedby"));
+    });
+    return (
+      <span id={id} ref={words} style={{ display: "contents" }}>
+        <Text type="meta">{wordsProps.children}</Text>
+      </span>
+    );
+  };
   const ownRow = (account: OwnAccount) => {
     const principal: Principal = { type: "service_account", serviceAccountId: account.id };
     return (
@@ -532,7 +548,7 @@ function AccessContent(
         {...principalFace(principal, account.name, {})}
         lines={[account.name]}
         onOpen={() => pickOwn(account)}
-        end={<Text type="meta">{levelOnAdd(principal, state.ownDisplay(account))}</Text>}
+        end={<LevelOnAdd>{levelOnAdd(principal, state.ownDisplay(account))}</LevelOnAdd>}
       />
     );
   };
@@ -1065,7 +1081,7 @@ function AccessContent(
                           onOpen={() => pick(entry)}
                           end={
                             already() ? undefined : (
-                              <Text type="meta">{levelOnAdd(entry.principal, own ? state.ownDisplay(own) : entry)}</Text>
+                              <LevelOnAdd>{levelOnAdd(entry.principal, own ? state.ownDisplay(own) : entry)}</LevelOnAdd>
                             )
                           }
                         />
