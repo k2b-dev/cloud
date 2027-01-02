@@ -682,9 +682,8 @@ explicitly enables them. Principal search uses the same Accounts endpoint as
 `resource-bound`. Such an account can also belong to another object and visit this one, so
 the command says how many entries it left out. JSON output always contains every entry. Return entries
 from `resolveDisplayNames()`, or set `serviceAccountOwner` yourself, so the
-table can tell these accounts apart. If it is missing, the table reads the older
-`serviceAccountKind`, which goes with the next major version; `user-bound` still needs
-`user_delegated` there. An entry without both is shown as `service account`. Human output uses
+table can tell these accounts apart. `user-bound` also needs `serviceAccountAccess: "owner"`.
+An entry without an owner is shown as `service account`. Human output uses
 [`principalLabel()`](/en/docs/identity/authorization#create-and-change-grants)
 with the CLI locale: missing names show a localized fallback, never a principal
 ID. Structured output keeps the original entries. If an entry says
