@@ -1,4 +1,4 @@
-import { type EditorState, type Extension, Facet, Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
+import { EditorState, type Extension, Facet, Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { EditorView, repositionTooltips, showTooltip, type Tooltip, type TooltipView, tooltips, ViewPlugin } from "@codemirror/view";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { tableHost } from "@k2b/ui/text-editor";
@@ -24,9 +24,26 @@ type Menu = {
   tooltip: Tooltip | null;
   /** Where the popup stands, kept while the rows change, so a shorter list does not jump to the other side. */
   place: { above: boolean };
+  /** Joins all undo steps since the `/`, in an editor whose history can. */
+  joinSteps?: () => void;
 };
 
 const setMenu = StateEffect.define<Partial<Pick<Menu, "closed" | "step" | "selected">> | null>();
+const stepsSinceSlash = StateEffect.define<() => void>();
+/**
+ * A typed `/` starts an undo step before it reaches the history, so that an entry can join what was typed to find it with
+ * what it does.
+ */
+const startStep = EditorState.transactionExtender.of((tr) => {
+  const groupUndo = tr.startState.facet(tableHost)?.groupUndo;
+  if (!groupUndo || !tr.docChanged || !tr.isUserEvent("input.type")) return null;
+  let starts = false;
+  tr.changes.iterChanges((from, _to, _fromB, _toB, inserted) => {
+    const before = from && tr.startState.sliceDoc(from - 1, from);
+    starts ||= inserted.sliceString(0, 1) === "/" && (!before || /\s/.test(before));
+  });
+  return starts ? { effects: stepsSinceSlash.of(groupUndo()) } : null;
+});
 /** The menu of an editor, for its keys and its popup. */
 const currentMenu = Facet.define<Menu | null, Menu | null>({ combine: (menus) => menus[0] ?? null });
 
@@ -99,7 +116,10 @@ const menuField = (entries: readonly SlashEntry[]) => {
       let next = menu;
       if (tr.docChanged) next = follow(menu, tr);
       else if (tr.state.readOnly || !tr.newSelection.eq(tr.startState.selection)) next = null;
-      for (const effect of tr.effects) if (effect.is(setMenu)) next = effect.value && next ? change(next, effect.value, tr.state) : null;
+      for (const effect of tr.effects) {
+        if (effect.is(setMenu)) next = effect.value && next ? change(next, effect.value, tr.state) : null;
+        if (effect.is(stepsSinceSlash) && next) next = { ...next, joinSteps: effect.value };
+      }
       return next;
     },
     provide: (field) => [
@@ -121,18 +141,17 @@ const menuField = (entries: readonly SlashEntry[]) => {
   });
 };
 
-/** Takes typed letters of the menu out of the text; no undo brings them back. */
-const withdraw = (view: EditorView, from: number, to: number, menu: Partial<Pick<Menu, "step">> | null) => {
-  const withoutUndo = view.state.facet(tableHost)?.withoutUndo ?? ((change: () => void) => change());
-  withoutUndo(() =>
-    view.dispatch({
-      changes: { from, to },
-      effects: setMenu.of(menu),
-      annotations: Transaction.addToHistory.of(false),
-      userEvent: "input.complete",
-    }),
-  );
-};
+/**
+ * Takes typed letters of the menu out of the text. CodeMirror's own history forgets them. The history of a shared text
+ * records it, because it refuses a step whose letters went away behind its back; there `joinSteps` leaves them out.
+ */
+const withdraw = (view: EditorView, from: number, to: number, menu: Partial<Pick<Menu, "step">> | null) =>
+  view.dispatch({
+    changes: { from, to },
+    effects: setMenu.of(menu),
+    annotations: Transaction.addToHistory.of(false),
+    userEvent: "input.complete",
+  });
 
 /**
  * From a step back to all entries. What was typed only searched: the letters that found the step and those typed in it
@@ -152,13 +171,18 @@ const pick = (view: EditorView, menu: Menu, index: number) => {
   // A block action typed after text starts on a fresh line.
   const line = view.state.doc.lineAt(from);
   const freshLine = !entry.inline && line.text.slice(0, from - line.from).trim().length > 0;
-  // The typed `/name` leaves apart from what the action does, and no undo brings it back: one step takes back the
-  // action, and the line is as it was before the `/`.
-  withdraw(view, from, to, null);
-  void asUndoStep(view, () => {
-    if (freshLine) view.dispatch({ changes: { from, insert: "\n" }, selection: { anchor: from + 1 } });
-    return entry.run(view, params);
-  });
+  // One step takes back the action together with the typed `/name`, so the line is as it was before the `/`. What an
+  // action does later, such as after a file was chosen, is a step of its own.
+  const joinSteps = menu.joinSteps ?? view.state.facet(tableHost)?.groupUndo?.();
+  try {
+    withdraw(view, from, to, null);
+    void asUndoStep(view, () => {
+      if (freshLine) view.dispatch({ changes: { from, insert: "\n" }, selection: { anchor: from + 1 } });
+      return entry.run(view, params);
+    });
+  } finally {
+    joinSteps?.();
+  }
 };
 
 const PAGE = 6;
@@ -365,6 +389,7 @@ const visiblePart = (view: EditorView) => {
 };
 
 export const slashPopup = (entries: readonly SlashEntry[]): Extension => [
+  startStep,
   menuField(entries),
   surroundings,
   tooltips({ tooltipSpace: visiblePart }),

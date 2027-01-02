@@ -491,6 +491,7 @@ function Harness() {
       undo: async () => {
         await actions.undo();
       },
+      pause: () => undoManager.stopCapturing(),
       redo: async () => {
         await actions.redo();
       },
@@ -750,6 +751,8 @@ export type NoteHarness = {
   mounts: () => number;
   uploads: () => string[];
   undo: () => Promise<void>;
+  /** What is typed from here on is an undo step of its own, as after a pause. */
+  pause: () => void;
   redo: () => Promise<void>;
   /** What this person writes from here to the next call is one step to undo. Otherwise the time between two edits decides. */
   undoStep: () => void;
