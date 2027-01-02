@@ -241,12 +241,13 @@ The text and Book show some notes differently, and each counts what it shows:
   indented code. Without it, the text and Book can read the lines beside them
   differently.
 
-The note's tags stand below that line. Choose a tag to see the notes that have
+The note's [properties](#give-notes-properties) stand below that line, and its
+tags below them. Choose a tag to see the notes that have
 it. If you can write in the note, **+ Tag** adds one at the end of the text, and
 suggests the tags of the notebook. To take a tag away, remove it in the text.
 
 A note with three or more headings shows its **Contents** there too, to the
-right of the tags, or alone if the note has none.
+right of the properties and tags, or alone if the note has none.
 Choose a heading to go there, or choose **Contents** to close the list. A dot
 marks a heading whose text changed since yesterday, a face shows who is writing
 there, and a number shows its finished tasks. If the text has a table of
@@ -264,6 +265,57 @@ go on to another line.
 
 Book and notes you can only read show the same line and contents. You cannot
 check tasks there.
+
+### Give notes properties
+
+A property holds one fact about a note, such as its status, a due date or a
+price. It stands as a row below the title, with its name on the left and the
+value on the right.
+
+Choose **+ Property**, or **Insert (+) → Property** in a note that has no row
+yet. The list offers the properties of the notebook that this note does not
+show. Choose one and type its value, or choose **New property**, enter a name
+and choose a kind:
+
+| Kind | Examples of what you can enter |
+| --- | --- |
+| **Text** | One line of any words |
+| **Number** | `1234.5` or `1,234.50` |
+| **Euro** | `12.50` |
+| **Percent** | `12 %` |
+| **Date** | `2027-01-15`, `tomorrow` or `+14`, or a day in the calendar |
+| **Yes/no** | A box to check |
+
+Notebooks reads and shows numbers and dates in your language. If you use Cloud
+in German, `1.234,50` and `15.1.2027` work.
+
+To change a value, choose it. **Enter** or a press elsewhere saves it, **Esc**
+leaves it as it was. Empty the value to take it away. With the keyboard, use the
+arrow keys to go from the title through the rows and on into the text. Start to
+type on a row to replace its value.
+
+Names and kinds belong to the notebook, and a name exists once in it. Upper and
+lower case make no difference. Everyone with **Edit** access can change them.
+Choose the name of a property to do so:
+
+- A new name shows in every note of the notebook at once.
+- Before you change the kind, Notebooks tells you how many notes have a value
+  that does not fit. Such a value stays as it is, with a warning sign, until
+  somebody changes it.
+- **Remove from this note** takes the value away here only.
+- **Delete property** asks first and names the number of notes with a value. The
+  values stay in the text of the notes. They show again if somebody creates a
+  property with the same name later.
+
+A note shows the properties that have a value in it. A new property therefore
+changes no other note. A notebook can have up to 50 properties.
+
+Book, the PDF and printed notes show the properties with a value. In the
+**Markdown** view, and in a note you download as Markdown, they stand at the top
+of the text as `status: open`, where `status` is the fixed key that Notebooks
+made from the first name. If you copy a note into another notebook, its values
+go to the properties with the same name and kind there, and Notebooks creates
+the ones that are missing.
 
 ### Write and format text
 

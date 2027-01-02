@@ -383,7 +383,10 @@ The returned handle provides `reconnectNow()` for dropped connections,
 `resume()` for recoverable terminal sessions, `hasUnsentChanges()`,
 `recoveryInput()`, and `generation()`. With an `undoManager`, route editor
 history through `undo`, `redo`, `canUndo`, and `canRedo`; use `canStructure`,
-`beginAction`, and `setInverseHandler` for server action receipts. Optional
+`beginAction`, and `setInverseHandler` for server action receipts. `addUndoStep({ undo, redo })` adds a change that the undo manager did not see, such as
+one made with `withoutUndoStep`, as a step of its own. Each function returns
+`false` when somebody else has changed the same thing since; the provider then
+goes on to the next step. Optional
 `events` callbacks process application invalidations in order and advance
 their independent cursor only after `onEvent` completes. Call `dispose()` on
 close; the application still owns destruction of the document and awareness.
