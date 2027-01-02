@@ -70,10 +70,10 @@ These commands of a `cld` from before the update go on without an error, but sho
 | --- | --- |
 | `access list` of an application | `service account` for every service account, and also the accounts of objects that it left out before |
 | `access search-principals` of an application | Nothing in the column `HANDLE` for a service account |
-| `cld accounts groups members list` and `cld accounts groups managers list` | Nothing in the column `KIND` for a service account |
+| `cld accounts groups members list` | Nothing in the column `KIND` for a service account |
 
-Update the plugins of the applications with `cld plugins update <application>` to get the words
-back.
+Update the plugins of the applications with `cld plugins update <application>`. Then `access list`
+and `groups members list` say whose account each one is.
 
 ## Service accounts of a Pulse base and its sources
 

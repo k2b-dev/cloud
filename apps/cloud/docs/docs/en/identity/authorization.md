@@ -1280,9 +1280,12 @@ Editor rows and picker results choose the icon and the label of a service accoun
 | --- | --- | --- |
 | `organization` | `ti-robot` | Service account |
 | `object` | `ti-robot` | Service account |
-| `code` | `ti-code` | Code |
+| `code` | `ti-code` | Service account |
 | `person` with `serviceAccountAccess: "owner"` | `ti-user-key` | Personal |
-| `person` otherwise | `ti-robot` | Service account |
+| `person` otherwise | `ti-robot` | None |
+
+With `ownAccounts`, the picker says “Your service account · cannot manage” for the service accounts of the
+person who shares.
 
 Picker and entity-search results for accounts of objects show the app,
 resource type, and resource ID instead of the label, because several such

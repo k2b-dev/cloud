@@ -174,6 +174,7 @@ test.skipIf(isServer)("Give access opens the app's access dialog with the Code a
           display: {
             displayName: "Code of info@",
             serviceAccountOwner: "code",
+            serviceAccountAccess: "own",
             serviceAccountDescription: "Service account of a mailbox",
             serviceAccountHref: "/admin/code?id=c_3mfa",
           },

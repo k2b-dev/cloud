@@ -601,7 +601,7 @@ suite("the order of an exact Code handle", () => {
           perPage: 20,
         });
         return {
-          total: found.pagination.total,
+          total: found.total,
           names: found.items.map((item) =>
             item.kind !== "service_account" ? "" : item.serviceAccount.id === account!.id ? "the Code" : item.serviceAccount.name,
           ),

@@ -7,6 +7,6 @@
 
 - **Search:** Use `service_account_owner=organization` for the accounts of the organization. An administrator gets the accounts of personal API keys with `personal_account_access=owner`, together with the accounts of the organization and of objects. For only those of personal keys, pick `person` with `owner` from the answer. The search ignores the old parameter.
 - **Components:** `PermissionEditor`, `PrincipalPicker` and `EntitySearch` have no prop `serviceAccountKinds` any more. `PrincipalPicker` takes `serviceAccountOwner="organization"` or `personalAccountAccess="owner"`.
-- **`cld`:** Until you update the plugins of an installed `cld`, `access list` calls every service account `service account` and no longer leaves out the accounts of objects. `access search-principals` shows nothing in the column `HANDLE` for a service account, and `accounts groups members list` and `accounts groups managers list` show nothing in the column `KIND`. After the update, `HANDLE` shows the handle of an account, or nothing.
+- **`cld`:** Until you update the plugins of an installed `cld`, `access list` calls every service account `service account` and no longer leaves out the accounts of objects. `access search-principals` shows nothing in the column `HANDLE` for a service account, and `accounts groups members list` shows nothing in the column `KIND`. After the update, `HANDLE` shows the handle of an account, or nothing.
 
 The documentation page "Deprecations and migrations" names each field and prop with its replacement.
