@@ -473,7 +473,9 @@ new recipients. It shows "Changing the reply …" and keeps the focus and the
 caret at their place in the text. The editor does not report that its document was
 replaced, because the changed reply takes over from it. The last choice counts: if
 someone chooses Reply while a change to Reply all still runs, the reply ends as
-Reply. If another reply takes the place, such as one that **Undo** brings back,
+Reply. The server refuses a change if a colleague wrote in the draft in that
+moment. Mail then reads the draft again and repeats the change with the new text.
+If another reply takes the place, such as one that **Undo** brings back,
 the change ends, and the new reply takes input at once.
 
 After an error the box says so and shows the recipients that the draft has. After

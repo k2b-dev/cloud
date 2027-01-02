@@ -69,6 +69,7 @@ export const answerDraftRoom = async (
   /** The live document's generation. A change between Reply, Reply all and Forward replaces the document with a new one. */
   let generation = 1;
   const replaced = Promise.withResolvers<void>();
+  const opened = Promise.withResolvers<void>();
   let intent = "reply";
   let source: string | null = null;
   let assigned = false;
@@ -93,6 +94,17 @@ export const answerDraftRoom = async (
     } finally {
       doc.destroy();
     }
+  };
+  /** As on the server, the draft gets a new revision only if the live document has something that is not stored yet. */
+  const store = (live: Y.Doc) => {
+    const state = Y.encodeStateAsUpdate(live);
+    const covered = durable !== undefined && encoding.toBase64(durable) === encoding.toBase64(state);
+    if (!covered) {
+      durable = state;
+      saved = readDraftDocument(live);
+      revision += 1;
+    }
+    return { status: covered ? "covered" : "saved", durable: snapshot(state) };
   };
   if (options.stored && options.mode === "shared") openRoom(options.stored);
 
@@ -222,9 +234,9 @@ export const answerDraftRoom = async (
       }
       if (call === "POST /intent" && saved && options.recipients) {
         const body = request.postDataJSON();
-        // Letters in the live document that no save has stored yet make a revision of their own first.
-        const unstored = document && JSON.stringify(readDraftDocument(document)) !== JSON.stringify(snapshot(durable!).content);
-        const refused = outdated(unstored ? 0 : body.expectedRevision);
+        // Letters that are not stored yet are stored first, and the change is refused then.
+        const refused =
+          outdated(body.expectedRevision) ?? (document && store(document).status === "saved" ? outdated(body.expectedRevision) : null);
         if (refused) return route.fulfill(refused);
         if (body.intent === intent) return route.fulfill({ json: now(saved) });
         intent = body.intent;
@@ -267,11 +279,12 @@ export const answerDraftRoom = async (
           },
         });
       if (document && call === "POST /document/snapshot") {
-        durable = Y.encodeStateAsUpdate(document);
-        revision += 1;
-        const stored = snapshot(durable);
-        saved = stored.content;
-        return route.fulfill({ json: { generation: String(generation), revision, status: "saved", durable: stored } });
+        // An editor of the document before the last change: the new one is none of its business.
+        if (request.postDataJSON().generation !== String(generation))
+          return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Draft generation changed" } });
+        opened.resolve();
+        const stored = store(document);
+        return route.fulfill({ json: { generation: String(generation), revision, ...stored } });
       }
       return route.fallback();
     });
@@ -340,6 +353,8 @@ export const answerDraftRoom = async (
     },
     /** An editor has connected again after a change replaced the live document, so it hears of the new one. */
     replaced: replaced.promise,
+    /** The editor of the live document stands on the page and has saved through it once. A shared draft only. */
+    opened: options.mode === "shared" ? opened.promise : Promise.resolve(),
     /** How long the text was before and after each change the live document took, oldest first. */
     published: (): readonly { before: number; after: number }[] => published,
     /**
@@ -363,6 +378,17 @@ export const answerDraftRoom = async (
     },
     /** The next `times` answers to `call` are a server error. */
     fail: (call: string, times = 1) => void failing.set(call, times),
+    /** Somebody else writes in the live document; the connected pages get it. */
+    write: (change: (live: Y.Doc) => void) => {
+      if (!document) throw new Error("This draft has no live document");
+      const before = Y.encodeStateVector(document);
+      change(document);
+      sequence += 1;
+      const payload = encoding.toBase64(Y.encodeStateAsUpdate(document, before));
+      for (const { sockets } of lines.values())
+        for (const socket of sockets)
+          push(socket, "syncPush", { updates: [{ payload, generation: String(generation), cursor: cursor() }] });
+    },
     /** What the server has of the draft now: the live document, or the last save where one writes at a time. */
     content: (): DraftEditableContent | undefined => (document ? readDraftDocument(document) : saved),
   };

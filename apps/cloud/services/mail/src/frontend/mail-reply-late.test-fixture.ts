@@ -248,6 +248,8 @@ export const untilStored = async (page: Page, room: Room, body: string) => {
     await Bun.sleep(50);
   }
   expect(room.content()?.body).toBe(body);
+  // A new reply gets another editor once its live document is open. A menu pressed in that moment can leave the screen.
+  await room.opened;
 };
 export const stored = (room: Room) => {
   const draft = room.content();

@@ -882,11 +882,12 @@ export default function MailReplyBox(props: {
       // Asking for what the draft is already changes nothing, and the lost change could still come. So it is asked for
       // once more first, and the way back follows.
       const intent = before && draft.intent === chosen ? before.intent : chosen;
-      setLost({ draftId: id, intent, revision: draft.revision, content: controls()?.content() ?? "" });
+      const asked = draft.revision;
+      setLost({ draftId: id, intent, revision: asked, content: controls()?.content() ?? "" });
       const changed = await answered(
         apiClient.mailboxes[":mailboxId"].drafts[":draftId"].intent.$post({
           param: { mailboxId: props.mailboxId, draftId: id },
-          json: { intent, expectedRevision: draft.revision },
+          json: { intent, expectedRevision: asked },
         }),
       );
       if (replaced()) return null;
@@ -899,8 +900,9 @@ export default function MailReplyBox(props: {
         if (changed.status < 500) setLost(before);
         // Only the server knows who gets the reply now, so the draft is read again.
         draft = await answered(readDraft(id, t().modeSwitchFailed));
-        // The way goes on if the lost change was faster than this one, or if the person has chosen another way meanwhile.
-        if (before ? late() : intent === chosen) refused = reason;
+        // The way goes on if the draft was faster, such as with a colleague's letters or with the lost change: the last
+        // choice counts for the draft as it is now. It also goes on if the person has chosen another way meanwhile.
+        if (draft.revision === asked && (before || intent === chosen)) refused = reason;
       }
     }
     if (!late()) setLost(null);

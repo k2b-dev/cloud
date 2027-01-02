@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { settled, waitInPage } from "../../../../../../packages/ui/test/browser";
+import { DRAFT_BODY } from "../lib/draft-document";
 import { INTENT_ANSWER } from "./mail-draft-room.test-fixture";
 import {
   addressed,
@@ -207,6 +208,74 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
           await close(page);
         }
       }, 60_000);
+
+  for (const width of WIDTHS)
+    for (const last of ["Reply all", "Reply after Reply all failed"] as const)
+      test(`${last} counts although somebody else writes in the draft meanwhile, at ${width} px`, async () => {
+        const mail = await openMail(width, { mode: "shared" });
+        const { page, room } = mail;
+        const held = () => mail.hold("/drafts/DrfNew/intent");
+        try {
+          await longReply(mail, "shared");
+          const all = held();
+          await replyAll(page);
+          await all.reached;
+          let change = all;
+          if (last !== "Reply all") {
+            // The server may still carry the failed change out, so Mail asks for it once more before the way back.
+            const again = held();
+            change = held();
+            await reply(page, MESSAGE.customer);
+            await all.answer("failed");
+            await again.answer("late");
+            await change.reached;
+          }
+          room.write((live) => live.getText(DRAFT_BODY).insert(LONG.length, "\nVon Jonas"));
+          const refused = page.waitForResponse((response) => response.url().endsWith("/drafts/DrfNew/intent") && response.status() === 409);
+          await change.answer("late");
+          await refused;
+          await changeIsOver(page);
+          await editorHasFocus(page);
+          await page.keyboard.type("X");
+          const words = `${withMark("X")}\nVon Jonas`;
+          const everybody = last === "Reply all";
+          expect({ to: await addressed(page), text: await written(page), failed: await switchFailed(page).count() }).toEqual({
+            to: everybody ? `${CUSTOMER.name} +1` : CUSTOMER.name,
+            text: words,
+            failed: 0,
+          });
+          await untilStored(page, room, words);
+          expect(stored(room)).toEqual({ to: [CUSTOMER.address], cc: everybody ? [COPY.address] : [], body: words });
+          expect(errorsOf.get(page)).toEqual([]);
+        } finally {
+          await close(page);
+        }
+      }, 60_000);
+
+  for (const width of WIDTHS)
+    test(`Reply all chosen while the live document of the reply is still opening counts, at ${width} px`, async () => {
+      const mail = await openMail(width, { mode: "shared" });
+      const { page, room } = mail;
+      try {
+        const opening = room.hold("GET /document");
+        await reply(page, MESSAGE.customer);
+        await answers(page, CUSTOMER.name);
+        await editorHasFocus(page);
+        await page.keyboard.type("Nur an dich");
+        await opening.reached;
+        await replyAll(page);
+        opening.release();
+        await page.locator(".reply .mail-target").getByText("+1").waitFor();
+        await changeIsOver(page);
+        await editorHasFocus(page);
+        await page.keyboard.type("!");
+        await untilStored(page, room, "Nur an dich!");
+        expect(stored(room)).toEqual({ to: [CUSTOMER.address], cc: [COPY.address], body: "Nur an dich!" });
+        expect(await switchFailed(page).count()).toBe(0);
+      } finally {
+        await close(page);
+      }
+    }, 60_000);
 
   /** The live document of the reply ends, as it does on the server: the open editor has heard of it then. */
   const replacedByTheServer = async (mail: Mail) => {
