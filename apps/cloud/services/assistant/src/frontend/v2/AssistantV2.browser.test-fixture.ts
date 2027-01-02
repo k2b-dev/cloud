@@ -340,8 +340,6 @@ export type StoredDraft = {
 type Scene = {
   /** Two messages wait in the queue, although Gustav does not work. */
   queued?: boolean;
-  /** The queue of the open chat, when the test brings its own. */
-  queue?: typeof FIXTURE_QUEUE;
   /** What the server holds as the person's text, with its version. Without it, every save is taken. */
   draft?: StoredDraft;
   recording?: boolean;
@@ -381,7 +379,7 @@ type Scene = {
   locale?: "de" | "en";
   /** Gustav's last answer was interrupted. */
   interrupted?: boolean;
-  /** The queued messages in place of the scene's own. */
+  /** The queue of the open chat, when the test brings its own, as the server sends it. */
   queue?: readonly unknown[];
 };
 export type ServedPage = {

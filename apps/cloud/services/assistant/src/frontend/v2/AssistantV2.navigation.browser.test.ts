@@ -971,6 +971,9 @@ describe("Assistant on v2", () => {
       try {
         const input = page.locator(".gp-body--settings").getByRole("textbox", { name: "So nennt dich Gustav", exact: true });
         await input.waitFor();
+        // Without the bar the page ends as every other view does. While the bar is there, its room hides a padding of their own.
+        const padding = await page.locator(".gp-body--settings").evaluate((body) => getComputedStyle(body).paddingBottom);
+        expect(padding).toBe("24px");
         await input.fill("Mira Solberg");
         const bar = page.locator('[data-k2-part="UnsavedBar"]');
         await bar.waitFor();

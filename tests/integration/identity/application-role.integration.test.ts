@@ -21,6 +21,7 @@ import { chatMemoryOwner, giveAgentForMemory } from "../../../packages/cloud/src
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { migrateRecordings } from "../../../packages/cloud/src/ai/dictations-migrate";
+import { migrateAiGateways } from "../../../packages/cloud/src/ai/gateway-migrate";
 import { beginAiCall, finishAiCall } from "../../../packages/cloud/src/ai/inference-calls";
 import { aiMemories } from "../../../packages/cloud/src/ai/memories";
 import { createCloudAiMemoryTool } from "../../../packages/cloud/src/ai/memory-tool";
@@ -29,6 +30,7 @@ import { migrateMessageDraftFiles } from "../../../packages/cloud/src/ai/message
 import { migrateMessageDrafts } from "../../../packages/cloud/src/ai/message-drafts-migrate";
 import { aiSettingsFixture } from "../../../packages/cloud/src/ai/model-fixture";
 import { countAiOpenQuestions } from "../../../packages/cloud/src/ai/open-questions";
+import { migrateAiQuotas } from "../../../packages/cloud/src/ai/quotas-migrate";
 import { createAiShortId } from "../../../packages/cloud/src/ai/short-id";
 import { aiConversations } from "../../../packages/cloud/src/ai/store";
 import { type AiUsageAttribution, recordAiStructuredRun } from "../../../packages/cloud/src/ai/structured-runs";
@@ -55,11 +57,13 @@ const AGENT_TABLES = ["ai.agent_access", "ai.agent_changeover", "ai.agent_jobs",
 const MESSAGE_TABLES = ["ai.message_drafts", "ai.message_sends"];
 /** What learning cost each person in a month. Learning runs in Core. */
 const LEARNING_TABLE = "ai.memory_learning_bookings";
+/** Which accounts of a person may use their AI models. Core serves the models to programs, and the list of the accounts. */
+const GATEWAY_TABLES = ["ai.gateway_access", "ai.gateways"];
 /**
  * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
  * toReleaseSchema() fails as long as a new table counts as one of the release.
  */
-const ONLY_CORE = [...AGENT_TABLES.filter((name) => name !== "ai.agent_access"), ...MESSAGE_TABLES, LEARNING_TABLE];
+const ONLY_CORE = [...AGENT_TABLES.filter((name) => name !== "ai.agent_access"), ...MESSAGE_TABLES, LEARNING_TABLE, ...GATEWAY_TABLES];
 /** Functions that run with the rights of Core and that every role may call, with the reason. Every other one is for Core alone. */
 const OPEN_TO_EVERY_ROLE = {
   "ai.entry_manages_agent(uuid)": "The condition of a trigger runs with the rights of whoever writes",
@@ -188,6 +192,8 @@ databaseSuite()("an application with a database role of its own", () => {
     await migrateMessageDrafts(sql);
     await migrateMessageDraftFiles(sql);
     await migrateRecordings(sql);
+    await migrateAiGateways();
+    await migrateAiQuotas();
     await migrateCloudAgents();
     await changeOver();
     await changeOverToAgents();
@@ -536,6 +542,35 @@ databaseSuite()("an application with a database role of its own", () => {
       ).toBe("23514");
     } finally {
       await agents.cleanUp();
+    }
+  });
+
+  test("it sees no AI gateway, and the entry there goes with the grant, the account and the person that it deletes", async () => {
+    const people = prepareAgents();
+    try {
+      const userId = await people.addPerson();
+      await sql`INSERT INTO ai.gateways (user_id) VALUES (${userId}::uuid)`;
+      const add = async () => {
+        const serviceAccountId = valueOf(await serviceAccounts.createStandalone({ name: "Robot" })).id;
+        const { id } = valueOf(await createAccess({ principal: { type: "service_account", serviceAccountId }, permission: "read" }));
+        await sql`INSERT INTO ai.gateway_access (access_id, user_id) VALUES (${id}::uuid, ${userId}::uuid)`;
+        return { id, serviceAccountId };
+      };
+      const [grant, account, last] = [await add(), await add(), await add()];
+      const left = async () => (await sql<{ id: string }[]>`SELECT access_id AS id FROM ai.gateway_access`).map(({ id }) => id).sort();
+      for (const name of GATEWAY_TABLES)
+        for (const statement of [`SELECT 1 FROM ${name}`, `DELETE FROM ${name}`])
+          expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
+      expect(await left()).toEqual([grant.id, account.id, last.id].sort());
+      await asApplication(async () => valueOf(await deleteAccess({ id: grant.id })));
+      expect(await left()).toEqual([account.id, last.id].sort());
+      await asApplication(async () => valueOf(await serviceAccounts.delete({ id: account.serviceAccountId })));
+      expect(await left()).toEqual([last.id]);
+      expect(await refused(() => sql.begin((tx) => deletePerson(tx, userId)))).toBeNull();
+      expect(await left()).toEqual([]);
+      expect(await sql`SELECT 1 FROM ai.gateways`).toHaveLength(0);
+    } finally {
+      await people.cleanUp();
     }
   });
 
