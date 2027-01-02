@@ -244,10 +244,16 @@ databaseSuite()("the tables of the chats", () => {
     await own.cleanUp();
   }, 30_000);
 
-  test("an installation from before agents starts with both forms, and gets the rules all at once or not at all", async () => {
+  test.each([
+    ["an installation from before agents", false],
+    ["one whose earlier start stopped before it took the key from the requests", true],
+  ])("%s starts with both forms, and gets the rules all at once or not at all", async (_name, keyIsLeft) => {
     const fresh = await definitions();
     const [anna, ben] = [await agents.addPerson("Anna"), await agents.addPerson("Ben")];
     await toChatsFromBefore();
+    if (keyIsLeft)
+      await sql`ALTER TABLE ai.conversation_creations DROP CONSTRAINT ai_conversation_creations_typed_owner,
+        ADD PRIMARY KEY (owner_user_id, request_id)`.simple();
     // cloud-v0.102.0 has nothing of agents at a chat. Dropping a column takes its index and its reference along.
     await sql`DROP TRIGGER chat_agent_kept ON ai.conversations; DROP TRIGGER chat_fits_agent ON ai.conversations;
       DROP TRIGGER ai_live_conversations_changed ON ai.conversations;

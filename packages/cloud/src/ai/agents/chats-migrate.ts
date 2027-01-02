@@ -178,12 +178,15 @@ export const switchOnChatRules = async (db: SQL): Promise<void> => {
       await tx`DO $$ BEGIN
         ALTER TABLE ai.conversations ALTER COLUMN agent_id SET NOT NULL,
           ADD CONSTRAINT ai_conversations_main_check CHECK (NOT is_main OR archived_at IS NULL);
-        -- A release had it for service accounts, and so no key of people alone. Its index and its check go with it.
+        -- A release had it for service accounts, and so no key of people alone. Its index and its check go with it. The key
+        -- is still there when the start that added the column did not get to its end.
         IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'ai.conversation_creations'::regclass
           AND attname = 'owner_service_account_id' AND NOT attisdropped) THEN
           DROP INDEX IF EXISTS ai.idx_ai_conversation_creations_user;
-          ALTER TABLE ai.conversation_creations DROP COLUMN owner_service_account_id,
-            DROP CONSTRAINT IF EXISTS conversation_creations_pkey, ADD PRIMARY KEY (owner_user_id, request_id);
+          ALTER TABLE ai.conversation_creations DROP COLUMN owner_service_account_id;
+          IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'ai.conversation_creations'::regclass AND contype = 'p') THEN
+            ALTER TABLE ai.conversation_creations ADD PRIMARY KEY (owner_user_id, request_id);
+          END IF;
         END IF;
       END $$`.simple();
     });
