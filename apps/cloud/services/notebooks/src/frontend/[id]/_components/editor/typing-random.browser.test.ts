@@ -21,6 +21,8 @@ afterAll(async () => {
 });
 
 const STEPS = 60;
+/** Every tenth step is one of these, so that none of them is left to chance. */
+const AT_LEAST_ONCE = ["formula", "point", "line", "drag"] as const;
 /** The end of the note, where only the second person writes. */
 const THEIR_LINE = "A quote with **strong** words";
 
@@ -147,38 +149,36 @@ test.each([1, 2])(
     const done: string[] = [];
     try {
       for (let step = 0; step < STEPS; step++) {
-        const name = pick([
-          "text",
-          "cell",
-          "cell",
-          "heading",
-          "list",
-          "write",
-          "write",
-          "write",
-          "write",
-          "erase",
-          "enter",
-          "tab",
-          "move",
-          "menu",
-          "undo",
-          "peer",
-          "line",
-          "line",
-          "formula",
-          "point",
-          "point",
-          "drag",
-          "operator",
-        ] as const);
+        const name =
+          AT_LEAST_ONCE[step / 10] ??
+          pick([
+            "text",
+            "cell",
+            "cell",
+            "heading",
+            "list",
+            "write",
+            "write",
+            "write",
+            "write",
+            "erase",
+            "enter",
+            "tab",
+            "move",
+            "menu",
+            "undo",
+            "peer",
+            "line",
+            "line",
+            "formula",
+            "point",
+            "point",
+            "drag",
+            "operator",
+          ] as const);
         done.push(name);
         await actions[name]();
       }
-      expect(done).toContain("line");
-      expect(done).toContain("formula");
-      expect(done).toContain("point");
-      expect(done).toContain("drag");
       await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.peerText() === window.noteHarness.text());
       let before = "";
       for (let step = 0; step < STEPS * 2; step++) {
