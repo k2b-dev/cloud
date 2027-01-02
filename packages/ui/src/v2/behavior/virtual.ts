@@ -596,6 +596,8 @@ export const useVirtualRows = (options: {
   let passed: number | undefined;
   /** The window that settles next goes by the heights the rows have on the page. */
   let measured = false;
+  /** Somebody else has just set the offset (`moved`). */
+  let given = false;
   const sync = () => {
     const root = options.root();
     // out of sight the list keeps the window it was last seen with; asked of the page, since the list learns that it
@@ -992,8 +994,8 @@ export const useVirtualRows = (options: {
         heldAt = undefined;
         origin = startIn(next);
         // A narrow page scrolls as a whole, and the wide one its column again: the browser brings back the column's old
-        // offset, moved by what changed above the list in between.
-        const was = left.get(next);
+        // offset, moved by what changed above the list in between. An offset just given to the list (`moved`) stays.
+        const was = given ? undefined : left.get(next);
         if (was !== undefined && next.scrollTop > 0 && !restore()) next.scrollTop = origin + was;
         target = next === document.documentElement ? window : next;
         disconnect = core?.connect(next);
@@ -1368,6 +1370,18 @@ export const useVirtualRows = (options: {
       queueMicrotask(() => {
         if (!visible()) measureWindow?.();
       });
+    },
+    /** The offset that is set again once the rows that change now have settled. */
+    pending: () => (recycling ? retainedOffset : undefined),
+    /**
+     * The list stands elsewhere in its column, or another box scrolls it, now at `offset`. It takes its place from there at
+     * once: until the next frame it would draw the rows of the place before.
+     */
+    moved: (offset: number) => {
+      given = true;
+      measureWindow?.();
+      given = false;
+      if (recycling) retainedOffset = offset;
     },
     startsAt: () => view().top,
     approaching: () => view().top + view().height + VIRTUAL_PREFETCH_PX,
