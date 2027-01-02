@@ -5,7 +5,7 @@ section: Work
 order: 112
 description: Test incoming-mail rules with feat/code, use the Mail CLI, and integrate drafts and attachments through capabilities.
 tags: [mail, automation, code, cli, capabilities]
-updated: 2026-12-28
+updated: 2027-01-02
 ---
 
 # Automate Mail
@@ -221,11 +221,13 @@ for resource targeting and application integration.
 
 ### Draft suggestions from Gustav
 
-A service account's `draft.create` produces a real draft marked
-`suggestion: true`. A person's first content, recipient, sender, signature,
-format, or attachment edit adopts it permanently. Opening or sending without
-an edit does not adopt it. Service-account edits to an adopted suggestion return
-`DRAFT_ADOPTED` (409); do not replace the person's work.
+The `draft.create` of a service account with rights of its own produces a real
+draft marked `suggestion: true`. A person's first content, recipient, sender,
+signature, format, or attachment edit adopts it permanently. Opening or sending
+without an edit does not adopt it. Edits of such an account to an adopted
+suggestion return `DRAFT_ADOPTED` (409); do not replace the person's work. A
+program with all rights of a person counts as this person: its drafts are no
+suggestions, its edit adopts one, and it can edit an adopted one.
 
 Each conversation has one open reply draft, including a suggestion. Creation
 without new content returns it; autonomous creation against another author's or
