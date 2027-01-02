@@ -323,6 +323,12 @@ const subjectAppAccess = async (
 const mayGive = (authority: MandateMutationAuthority, mandate: Pick<Mandate, "subject" | "personId">): boolean =>
   authority.kind !== "workload" && (authority.userId === mandate.personId || (authority.kind === "admin" && !isAccountOfPerson(mandate)));
 
+/**
+ * The mandate of an agent, and not a registration of this type with a list, from before the type belonged to agents. Such a
+ * registration is never confirmed and never goes on, but its person can still end it.
+ */
+const isMandateOfAgent = (mandate: Mandate): boolean => isAgentWorkload(mandate) && mandate.policy === null;
+
 /** See `ai/agents/agent-mandates-migrate`. The database refuses the same from a version that does not know this type. */
 const agentMandateDenied = () => fail(err.forbidden("The mandate of an agent comes and ends with the agent. Nobody changes it."));
 
@@ -405,7 +411,7 @@ const changedRow = async (
   const current = await load(mandateId, db);
   if (!current) return fail(err.notFound("Mandate"));
   if (!mutationAccess(current, authority)) return fail(err.forbidden("Cannot change this mandate"));
-  if (isAgentWorkload(current)) return agentMandateDenied();
+  if (isMandateOfAgent(current)) return agentMandateDenied();
   if (current.revision !== expectedRevision) return fail(err.conflict("Mandate revision changed"));
   if (current.state === "revoked") return fail(err.conflict("Mandate is revoked"));
   const result = await update(current);
@@ -702,6 +708,7 @@ const setMandateState = async (
   const db = options.db ?? sql;
   return changedRow(input.mandateId, input.expectedRevision, input.authority, db, async (current) => {
     if (state === "active" && input.authority.kind === "workload") return fail(err.forbidden("Workloads cannot resume mandates"));
+    if (state === "active" && isAgentWorkload(current)) return agentMandateDenied();
     if (state === "active" && isAccountOfPerson(current) && current.personId !== null) {
       if (!mayGive(input.authority, current))
         return fail(err.forbidden("Only the person who owns this service account may resume the mandate"));
@@ -769,7 +776,7 @@ const revokeMandateInDb = async (
   const existing = await load(input.mandateId, db);
   if (!existing) return fail(err.notFound("Mandate"));
   if (!mutationAccess(existing, input.authority)) return fail(err.forbidden("Cannot revoke this mandate"));
-  if (isAgentWorkload(existing)) return agentMandateDenied();
+  if (isMandateOfAgent(existing)) return agentMandateDenied();
   if (existing.state === "revoked") return ok(existing);
   if (existing.revision !== input.expectedRevision) return fail(err.conflict("Mandate revision changed"));
   const [row] = await db<MandateRow[]>`

@@ -363,6 +363,72 @@ databaseSuite()("the mandate of an agent", () => {
       expect(await stateOf(agent)).toBe("paused 1");
     });
 
+    type Other = { type: "workshop.job" | "agent"; state: "active" | "paused"; waits: boolean };
+    /** As a build between two releases let somebody do: another mandate for the account of an agent. */
+    const addOther = async (agent: Agent, creator: string, { type, state, waits }: Other) => {
+      const [ownerAppId, workloadId] = [type === "agent" ? "core" : "workshop", crypto.randomUUID()];
+      const id = await sql.begin(async (tx) => {
+        await tx`SELECT set_config('cloud.agent_mandates', 'written', true)`;
+        await tx`ALTER TABLE auth.mandates DISABLE TRIGGER agent_mandate_only`;
+        const [row] = await tx<{ id: string }[]>`INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id,
+            workload_type, workload_id, policy, state, confirmed_at, confirmation_deadline, created_by_user_id)
+          VALUES ('service_account', ${agent.accountId}::uuid, ${ownerAppId}, ${type}, ${workloadId}, '{"version": 1}'::jsonb, ${state},
+            CASE WHEN ${waits} THEN NULL ELSE now() END, CASE WHEN ${waits} THEN now() + interval '10 minutes' END, ${creator}::uuid)
+          RETURNING id`;
+        await tx`ALTER TABLE auth.mandates ENABLE TRIGGER agent_mandate_only`;
+        return row!.id;
+      });
+      return { id, metadata: { automatic: true, serviceAccountId: agent.accountId, ownerAppId, workloadType: type, workloadId } };
+    };
+
+    test("every other mandate of its account ends in the same step, with an entry in the log, and only once", async () => {
+      const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+      const converted = [await agents.addPersonal(anna), await share(anna)];
+      const before = [await agents.addPersonal(ben), await share(ben)];
+      const all = [...converted.map((agent) => ({ agent, person: anna })), ...before.map((agent) => ({ agent, person: ben }))];
+      // The agents of Anna have got their mandate already, the ones of Ben get it now.
+      await takeMandates();
+      await sql`SELECT ai.give_agent_mandates(${`{${converted.map(({ id }) => id).join(",")}}`}::uuid[])`;
+      const kinds: Other[] = [
+        { type: "workshop.job", state: "active", waits: false },
+        { type: "workshop.job", state: "paused", waits: false },
+        { type: "workshop.job", state: "active", waits: true },
+        { type: "agent", state: "active", waits: true },
+      ];
+      const others: Awaited<ReturnType<typeof addOther>>[] = [];
+      for (const { agent, person } of all) for (const kind of kinds) others.push(await addOther(agent, person, kind));
+      // The account of something else keeps its mandate.
+      const key = valueOf(await serviceAccounts.createUserDelegated({ name: "Example key", delegatedUserId: anna }));
+      const [job] = await sql<{ id: string }[]>`INSERT INTO auth.mandates
+          (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+        VALUES ('service_account', ${key.id}::uuid, 'workshop', 'workshop.job', 'job', '{"version": 1}'::jsonb, ${anna}::uuid) RETURNING id`;
+      const notEnded = async (agent: Agent) => (await mandatesOf(agent)).filter(({ state }) => state !== "revoked");
+      // Two of them really worked.
+      for (const agent of converted)
+        expect((await notEnded(agent)).filter(({ state, confirmed }) => state === "active" && confirmed)).toHaveLength(2);
+
+      const reason = "The account of an agent has only the mandate of this agent";
+      const log = async (id: string) =>
+        (
+          await sql`SELECT action, outcome, reason, metadata FROM audit.events WHERE target_type = 'mandate' AND target_id = ${id} ORDER BY id`
+        ).map((row: object) => ({ ...row }));
+      const ended = async () => {
+        for (const { agent, person } of all) expect(await notEnded(agent)).toEqual([given(agent, person)]);
+        const revoked = (await Promise.all(all.map(({ agent }) => mandatesOf(agent)))).flat();
+        for (const { id, metadata } of others) {
+          expect(revoked.find((row) => row.id === id)).toMatchObject({ state: "revoked", revision: 2, revoke_reason: reason });
+          expect(await log(id)).toEqual([{ action: "mandate.revoke", outcome: "allowed", reason, metadata }]);
+        }
+        expect(await mandatesOf({ accountId: key.id })).toMatchObject([{ id: job!.id, state: "active", revision: 1 }]);
+      };
+      await migrateCloudAgents();
+      await ended();
+      const first = await rows();
+      await migrateCloudAgents();
+      await ended();
+      expect(await rows()).toEqual(first);
+    });
+
     test("two Cores that start at the same moment write each mandate once", async () => {
       const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
       const all = [await agents.addPersonal(anna), await agents.addPersonal(ben), await agents.addTeam()];
@@ -576,6 +642,120 @@ databaseSuite()("the mandate of an agent", () => {
         .unsafe(`DROP TABLE auth.example_detour; DROP FUNCTION auth.example_detour(); DROP OWNED BY ${role}; DROP ROLE ${role}`)
         .simple();
     }
+  });
+
+  describe("a registration of this type that somebody made before it belonged to agents", () => {
+    const policy = { version: 1, apps: ["mail", "workshop"], operations: ["capability.query:message.read"], actions: "deny" };
+    /** As the API stored one that waits for its application. */
+    const register = async (userId: string, values: { ownerAppId?: string; type?: string; expired?: boolean } = {}) => {
+      const { ownerAppId = "core", type = "agent", expired = false } = values;
+      const waiting = valueOf(
+        await mandates.createPending({
+          subject: { type: "user", id: userId },
+          ownerAppId,
+          workloadType: "example.job",
+          workloadId: crypto.randomUUID(),
+          policy,
+          authority: { kind: "interactive", userId },
+        }),
+      );
+      await sql.begin(async (tx) => {
+        await tx`SELECT set_config('cloud.agent_mandates', 'written', true)`;
+        await tx`UPDATE auth.mandates SET workload_type = ${type} WHERE id = ${waiting.id}::uuid`;
+        if (expired)
+          await tx`UPDATE auth.mandates SET created_at = now() - interval '2 days', confirmation_deadline = now() - interval '1 day'
+            WHERE id = ${waiting.id}::uuid`;
+      });
+      return waiting.id;
+    };
+    const read = async (id: string) => {
+      const mandate = await mandates.get(id);
+      if (!mandate) throw new Error("No mandate");
+      return mandate;
+    };
+
+    test("the cleanup ends it together with the expired ones of others", async () => {
+      const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+      const own = await mandateOf(await agents.addPersonal(anna));
+      const old = await register(anna, { expired: true });
+      const other = await register(ben, { ownerAppId: "workshop", type: "workshop.job", expired: true });
+      const waits = await register(anna);
+      expect(await read(old)).toMatchObject({ ownerAppId: "core", workloadType: "agent", state: "active", confirmedAt: null, policy });
+
+      expect(await mandates.reconcileUnconfirmed()).toBe(2);
+      for (const id of [old, other]) {
+        expect(await read(id)).toMatchObject({ state: "revoked", revokeReason: "Workload registration was not confirmed" });
+        expect((await auditOf(id)).at(-1)?.action).toBe("mandate.orphan.revoke");
+      }
+      expect((await read(waits)).state).toBe("active");
+      expect(await read(own.id)).toMatchObject({ state: "active", revision: 1 });
+      expect(await mandates.reconcileUnconfirmed()).toBe(0);
+    });
+
+    test("its person and an administrator pause and end it, and nobody lets it work", async () => {
+      const [anna, admin] = [await agents.addPerson(), await agents.addPerson()];
+      const denied = { ok: false, error: { status: 403 } };
+      for (const authority of [
+        { kind: "interactive", userId: anna },
+        { kind: "admin", userId: admin },
+        { kind: "workload", ownerAppId: "core" },
+      ] as const) {
+        const mandateId = await register(anna);
+        const confirm = async () =>
+          mandates.confirm({
+            mandateId,
+            expectedRevision: (await read(mandateId)).revision,
+            authority: { kind: "workload", ownerAppId: "core" },
+          });
+        expect(await confirm()).toMatchObject(denied);
+        expect(valueOf(await mandates.pause({ mandateId, expectedRevision: 1, authority })).state).toBe("paused");
+        for (const by of [anna, admin])
+          expect(
+            await mandates.resume({
+              mandateId,
+              expectedRevision: 2,
+              authority: { kind: by === anna ? "interactive" : "admin", userId: by },
+            }),
+          ).toMatchObject(denied);
+        expect(await confirm()).toMatchObject(denied);
+        expect(valueOf(await mandates.revoke({ mandateId, expectedRevision: 2, authority, reason: "Not needed" })).state).toBe("revoked");
+      }
+    });
+
+    test("the database lets everything through that ends it or takes something away, and refuses what would make it work", async () => {
+      const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+      const agent = await agents.addTeam();
+      const set = (id: string, change: string) => answer(sql.unsafe(`UPDATE auth.mandates SET ${change} WHERE id = '${id}'`).execute());
+      const ends = {
+        pause: "state = 'paused', revision = revision + 1, updated_at = now()",
+        // Removing an app, and a capability with a new meaning, change the list.
+        narrow: `policy = jsonb_set(policy, '{apps}', '["mail"]'), revision = revision + 1`,
+        creator: "created_by_user_id = NULL",
+        revoke: "state = 'revoked', revision = revision + 1, revoked_at = now(), revoke_reason = 'Example'",
+      };
+      const waiting = await register(anna);
+      for (const [what, change] of Object.entries(ends)) expect(await set(waiting, change), what).toBe("accepted");
+      expect(await read(waiting)).toMatchObject({ state: "revoked", revision: 4, policy: { apps: ["mail"] } });
+      expect(await answer(sql`DELETE FROM auth.mandates WHERE id = ${waiting}::uuid`.execute())).toBe("accepted");
+
+      const paused = await register(anna);
+      expect(await set(paused, ends.pause)).toBe("accepted");
+      const before = await read(paused);
+      const works = {
+        resume: "state = 'active'",
+        confirm: "confirmed_at = now(), confirmation_deadline = NULL",
+        "without a list": "policy = NULL",
+        "another person": `subject_user_id = '${ben}'`,
+        "the account of an agent": `subject_kind = 'service_account', subject_user_id = NULL, subject_service_account_id = '${agent.accountId}'`,
+        "the id of an agent": `workload_id = '${agent.shortId}'`,
+      };
+      for (const [what, change] of Object.entries(works)) expect(await set(paused, change), what).toBe(WRITTEN_BY_NOBODY);
+      expect(await read(paused)).toEqual(before);
+
+      // Whoever removes the person takes it along.
+      expect(await removePerson(anna)).toBe("ok");
+      expect(await mandates.get(paused)).toBeNull();
+    });
   });
 
   test("only for Code and for agents the database takes a mandate without a list", async () => {
