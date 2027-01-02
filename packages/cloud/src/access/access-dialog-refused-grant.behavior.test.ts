@@ -82,10 +82,10 @@ describe("nobody loses access while new access is refused", () => {
       expect(ui.state.failed()).toBe(true);
       expect(ui.closed).toEqual([]);
       // each row says why it is open
-      expect(ui.state.refusal(ui.row(anna))).toBe("Still open: access is taken away only once all new access is saved.");
+      expect(ui.state.refusal(ui.row(anna))).toBe("Still open: access is taken away only once the refused new access is saved.");
       expect(ui.state.refused()).toBe(2);
       expect(ui.state.failure()).toBe(
-        "Still open: access is taken away only once all new access is saved. Dora · Access permissions are being updated. Try again.",
+        "Still open: access is taken away only once the refused new access is saved. Dora · Access permissions are being updated. Try again.",
       );
 
       refuses = false;
@@ -371,7 +371,7 @@ describe("own service accounts in the state of the access dialog", () => {
       stored = [anna, mine, { ...other, atRest: undefined }];
       await ui.state.verify();
       stored = [anna, { ...mine, atRest: undefined }, other];
-      await expect(ui.state.verify()).rejects.toThrow("Access changed elsewhere.");
+      await expect(ui.state.verify()).rejects.toThrow("Access has changed since you opened it.");
       ui.state.discardAll();
       expect(ui.row(mine).entry?.atRest).toBeUndefined();
       expect(ui.state.changes()).toEqual([]);

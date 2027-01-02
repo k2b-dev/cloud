@@ -530,7 +530,7 @@ describe("the access dialog on v2", () => {
         await save.click();
         await dialog
           .getByRole("alert")
-          .filter({ hasText: mode === "conflict" ? "changed elsewhere" : "offline" })
+          .filter({ hasText: mode === "conflict" ? "has changed since" : "offline" })
           .first()
           .waitFor();
         if (mode === "conflict") {
