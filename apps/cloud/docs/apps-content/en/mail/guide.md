@@ -217,7 +217,8 @@ finish a draft that the program began, take back an email that it scheduled, and
 undo a move that it made, and the program can do the same with yours. The
 activity names who did what. You cannot undo the moves of a service account with
 rights of its own, and it cannot undo yours. Drafts and scheduled emails belong
-to everybody who may edit the mailbox.
+to everybody who may edit the mailbox. Only a draft that a person has taken over
+cannot be saved by a service account with rights of its own.
 
 A program can order something that runs later, such as a scheduled email. Before
 it runs, Mail checks the API key or OAuth token of the program, its account, and

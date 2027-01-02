@@ -357,7 +357,7 @@ cld --json mail send <draft-id> \
   --timeout-seconds 180
 ```
 
-Use a stable `--idempotency-key` whenever automation may retry the same send. Reusing a key with different content fails instead of sending a different message under the same operation. A key counts once for a person: the same send from the browser and from two programs with all rights of this person goes out once, also at the same moment.
+Use a stable `--idempotency-key` whenever automation may retry the same send. Reusing a key with different content fails instead of sending a different message under the same operation. The same send from the browser and from two programs with all rights of a person goes out once, also at the same moment. A key counts for the whole mailbox, so choose one that no other editor uses, for example a random one: if another editor already used it, the send fails with `IDEMPOTENCY_CONFLICT` (409) and nothing goes out.
 
 If `send` returns `DRAFT_DOCUMENT_UNAVAILABLE` (503), Mail could not prepare the
 shared draft and queued no message. Editing can remain locked for up to a minute
@@ -410,7 +410,7 @@ cld --json mail scheduled cancel <scheduled-send-id> --yes
 cld --json mail scheduled cancel <scheduled-send-id> --discard --yes
 ```
 
-Before a send of a program runs, Mail checks the API key or OAuth token that ordered it, its account, and the access to the mailbox. If one of them is gone or the token has expired, the send fails and the message goes back to the drafts with its attachments. `lastError` in `cld --json mail command get <command-id>` says what to do: sign in again, ask an administrator, or ask somebody who manages the mailbox for access. Then send the draft again.
+Before a send of a program runs, Mail checks the API key or OAuth token that ordered it, its account, and the access to the mailbox. If one of them is gone or the token has expired, the send fails and the message goes back to the drafts with its attachments. `lastError` in `cld --json mail command get <command-id>` says what to do: sign in again, ask an administrator, or ask somebody who manages the mailbox for access. Then send the draft again. If an earlier attempt may already have delivered the message, Mail looks in Sent first: a message that is there counts as sent, and while Mail cannot look, the command is `ambiguous` and the draft does not come back.
 
 Once processing begins, the item leaves the waiting list and can no longer be cancelled there. Successful delivery becomes normal sent mail.
 

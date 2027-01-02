@@ -2,7 +2,7 @@
 "@k2b/cloud-product": minor
 ---
 
-The lock on a draft and Undo in Mail are yours in the browser and in every program with all your rights. You finish a draft that your program began, take back an email that it scheduled, and undo a move that it made, and the program can do the same with yours. An account with rights of its own holds its own lock, and nobody else undoes its moves. Drafts and scheduled emails belong to everybody who may edit the mailbox.
+The lock on a draft and Undo in Mail are yours in the browser and in every program with all your rights. You finish a draft that your program began, take back an email that it scheduled, and undo a move that it made, and the program can do the same with yours. An account with rights of its own holds its own lock, and nobody else undoes its moves. Drafts and scheduled emails belong to everybody who may edit the mailbox. Only a draft that a person has taken over cannot be saved by an account with rights of its own.
 
 An email that is sent twice with the same request goes out once, also when the browser and a program send it at the same moment.
 
