@@ -381,9 +381,14 @@ databaseSuite()("Assistant chat runner persistence", () => {
       completedAt: null,
       error: null,
     });
+    // The token with which each host would call an application now.
+    const tokens: (() => string)[] = [];
     const spies = [
-      spyOn(cloudAi, "createCodeCapabilityTransport").mockReturnValue(async () => {
-        throw new Error("Unexpected Core capability dispatch");
+      spyOn(cloudAi, "createCodeCapabilityTransport").mockImplementation((current) => {
+        tokens.push(() => current().token);
+        return async () => {
+          throw new Error("Unexpected Core capability dispatch");
+        };
       }),
       answerForChats((person) => checkConversation(conversationId, person)),
       spyOn(aiConversations, "getTurn").mockImplementation(async () => activeTurn()),
@@ -420,21 +425,39 @@ databaseSuite()("Assistant chat runner persistence", () => {
         };
       },
     });
+    const callAs = (person: typeof owner, turnId: string) =>
+      host.call(
+        { turnId, callId: "run", name: "code_run", args: { code: "export default () => 1" } },
+        {
+          ...person,
+          conversationId,
+          capabilityToken: `token of ${turnId}`,
+          locale: "en",
+          timeZone: "UTC",
+          signal: new AbortController().signal,
+        },
+      );
     const runAs = async (person: typeof owner) => {
       running = { turnId: crypto.randomUUID(), user: person.user };
       await sql`INSERT INTO ai.turns(id,status,conversation_id) VALUES(${running.turnId}::uuid,'running',${conversationId}::uuid)`;
-      const context = { ...person, conversationId, locale: "en", timeZone: "UTC", signal: new AbortController().signal };
-      await host.call({ turnId: running.turnId, callId: "run", name: "code_run", args: { code: "export default () => 1" } }, context);
+      await callAs(person, running.turnId);
       return hosts.map(({ person, closed }) => [person(), closed]);
     };
     try {
       expect(await runAs(owner)).toEqual([[owner.user.id, false]]);
       // Her next message goes on with what she started.
       expect(await runAs(owner)).toEqual([[owner.user.id, false]]);
+      const earlier = running;
       expect(await runAs(stranger)).toEqual([
         [owner.user.id, true],
         [stranger.user.id, false],
       ]);
+      // Somebody still asks for the call of the owner. Its host is gone, and the one of the other person gets nothing from that.
+      const current = running;
+      running = earlier;
+      expect(await callAs(owner, earlier.turnId)).toMatchObject({ status: "lost" });
+      running = current;
+      expect(tokens.at(-1)?.()).toBe(`token of ${current.turnId}`);
       // The owner waits for the end of that code, and stops the answer meanwhile. The other person starts code again.
       const [begun, done] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
       end = { begun: begun.resolve, done: done.promise };

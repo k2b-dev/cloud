@@ -232,6 +232,8 @@ export function createAgentHost(
           if (!row) throw new Error("Code call disappeared; no replay performed");
         }
       }
+      // The chat may have a host of somebody else by now. Only the one that ran this call may know and do anything for it.
+      if (row && session?.id !== row.host_id) session = undefined;
       if (!row) {
         session = await createSession(context, call.turnId);
         if (context.capabilityToken)
