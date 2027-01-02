@@ -262,6 +262,51 @@ for (const [name, options] of Object.entries(profiles))
         await context.close();
       }
     });
+    test("the line above a table opens the menu of the whole table, and a deleted table comes back with its message", async () => {
+      const context = await browser.newContext(options);
+      try {
+        const page = await context.newPage();
+        const errors = pageErrors(page);
+        await page.goto(`${server.url.href}?line`);
+        const text = () => page.evaluate(() => window.sharedComponentHarness.view.state.doc.toString());
+        const opener = page.locator(".k2b-ste-line-menu");
+        await opener.click();
+        const menu = page.getByRole("menu").filter({ visible: true });
+        await menu.getByRole("menuitem", { name: "Tabelle löschen", exact: true }).waitFor();
+        const entries = await menu.locator('[role^="menuitem"]').evaluateAll((items) => items.map((item) => item.textContent!.trim()));
+        expect(entries).toEqual([
+          "Kopfzeile",
+          "Als Markdown bearbeiten",
+          ...(name === "phone" ? ["Kopieren", "Markdown"] : ["Tabelle kopieren", "Als Markdown kopieren"]),
+          "Tabelle löschen",
+        ]);
+        // The menu acts on the table without choosing a cell, and the focus goes back to its button.
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => document.activeElement?.matches(".k2b-ste-line-menu"));
+        expect(await page.locator(".k2b-ste-field[data-state]").count()).toBe(0);
+
+        const before = await text();
+        const remove = async () => {
+          await opener.click();
+          await menu.getByRole("menuitem", { name: "Tabelle löschen", exact: true }).click();
+          await page.locator(".k2b-ste-notice", { hasText: "Tabelle gelöscht." }).waitFor();
+          expect(await text()).not.toContain("|");
+        };
+        const undo = page.getByRole("button", { name: "Rückgängig", exact: true }).filter({ hasText: "Rückgängig" });
+        await remove();
+        await undo.click();
+        expect(await text()).toBe(before);
+        expect(await page.locator(".k2b-ste-notice").count()).toBe(0);
+        // Once the person has changed something else, Undo would take that back.
+        await remove();
+        await page.locator(".cm-line", { hasText: "Lena" }).click();
+        await page.keyboard.type("x");
+        await page.locator(".k2b-ste-notice").waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
     test("local table source keeps Markdown rows unwrapped and preserves the space below", async () => {
       const context = await browser.newContext(options);
       try {

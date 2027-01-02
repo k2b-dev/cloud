@@ -614,7 +614,12 @@ when the person who changed it leaves the cell. Pass `groupUndo` too when the
 undo steps are in Yjs: it opens an undo step and returns the function that
 closes it, so one undo takes back the title and the formulas. For a plain
 `UndoManager` that is `groupUndoSteps(undoManager)` from `@k2b/editor/collab`.
-Without `formulas`, as in Mail, the text of the other cells stays as it is. A server that plans table actions for a
+
+With `formulas`, a line above each table that a person may change shows the
+address and the stored text of the selected cell, and the menu of the whole
+table. A cell shows only the result of its formula.
+Without `formulas`, as in Mail, there is no such line, and the text of the other
+cells stays as it is. A server that plans table actions for a
 shared document passes the same function, see
 [formulas in shared tables](/en/docs/data/shared-text-table-actions#keep-formulas-on-their-cells).
 

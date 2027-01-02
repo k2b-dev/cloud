@@ -343,6 +343,31 @@ test("another person deletes the row, the column or the table: everything typed 
   }
 }, 60_000);
 
+test.each([{ chosen: false }, { chosen: true }])(
+  "a deleted table comes back as it was with Undo, and what another person wrote meanwhile stays: %o",
+  async ({ chosen }) => {
+    await using opened = await open();
+    const { page } = opened;
+    if (chosen) {
+      await cell(page, 1, 1).click();
+      await page.keyboard.type("Eve");
+      await page.keyboard.press("Enter");
+    }
+    const before = await text(page);
+    await page.locator(".k2b-ste-line-menu").click();
+    await page.getByRole("menuitem", { name: "Delete table", exact: true }).click();
+    const undo = page.locator(".k2b-ste-notice").getByRole("button", { name: "Undo", exact: true });
+    await undo.waitFor();
+    expect(await text(page)).toMatch(/^Before\n+After$/);
+    await page.evaluate(() => window.noteHarness.peerType("After", " all"));
+    await undo.click();
+    await expect.poll(() => text(page)).toBe(`${before} all`);
+    expect(await undo.count()).toBe(0);
+    expect(await page.locator(".k2b-ste-table").count()).toBe(1);
+  },
+  60_000,
+);
+
 test("undo, the search and a menu of the toolbar leave an open cell open, with the caret in its text", async () => {
   const long = "a long text that took a while to write";
   const rows = structuredClone(start);

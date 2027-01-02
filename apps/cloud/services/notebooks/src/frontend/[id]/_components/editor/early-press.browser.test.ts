@@ -433,10 +433,9 @@ const PRESSABLE: Record<string, Pressable> = {
     element: (view) => view.locator(".k2b-ste-addRow"),
     done: (page) => page.locator(".cm-content .k2b-ste-table tr").nth(3).waitFor(),
   },
-  "the button that copies a result": {
-    element: (view) => view.locator(".cm-notebook-formula-copy"),
-    // The button says how it went.
-    done: (page) => page.locator(".cm-content .cm-notebook-formula-copy").filter({ hasText: /cop/i }).waitFor(),
+  "the button with what a table can do": {
+    element: (view) => view.locator(".k2b-ste-line-menu"),
+    done: (page) => page.getByRole("menu").waitFor(),
   },
   "the arrow of a section": {
     element: (view) =>

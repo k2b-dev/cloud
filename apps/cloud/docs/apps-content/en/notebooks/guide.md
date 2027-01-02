@@ -308,6 +308,16 @@ in them. Their widths stay the same while you write. When you finish a cell with
 with more than 100 cells they adapt when you open the note again. A table with
 more columns than fit scrolls sideways.
 
+The line above a table shows the address of the selected cell, such as `B4`, and
+what stands in it. For several cells it shows the range, such as `B2:C4`. Click
+into the line to write there, with the same keys as in the cell. In a long table
+the line stays at the top of the page while a cell is selected.
+
+**…** at the right end of the line has the actions for the whole table: title
+row, copy, copy as Markdown, edit as Markdown and delete. After you delete a
+table, a message offers **Undo**. On a phone **…** shows while no cell is
+selected.
+
 Point at a cell to see the controls of its column and row. On a phone, tap the
 cell instead. The arrow in the head of a column and the small grip on its upper
 edge open the menu of the column. The grip on the left edge opens the menu of the
@@ -320,6 +330,10 @@ Start a table cell with `=` to calculate, for example `=SUM(Price)` for the
 column **Price**. While you type, the editor suggests functions and column
 names, explains each function with a short example and shows the result below
 the cell.
+
+The cell shows the result, and the line above the table shows the formula. The
+button **fx** in that line starts a formula in the selected cell. When you copy
+the cell, you copy its result.
 
 A formula can also name cells as in a spreadsheet:
 

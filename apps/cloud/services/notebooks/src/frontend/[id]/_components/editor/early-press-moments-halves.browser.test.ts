@@ -1,17 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
-import {
-  CHANGED,
-  CHANGES,
-  expectDocument,
-  holdDocument,
-  names,
-  OTHERS,
-  openPage,
-  recordCopies,
-  writable,
-} from "./early-press-moments.browser-fixture";
+import { CHANGED, CHANGES, expectDocument, holdDocument, names, OTHERS, openPage, writable } from "./early-press-moments.browser-fixture";
 import { openEarly, settle, startNoteServer } from "./note-preview.browser-fixture";
 
 let browser: Browser;
@@ -70,7 +60,6 @@ for (const across of ACROSS)
           page.setDefaultTimeout(10_000);
           let open = () => {};
           try {
-            await recordCopies(page);
             open = await holdDocument(page);
             const { preview, release, takeOver } = await openEarly(page, "press&page&comments&anew=wait");
             const drawnAnew = async () => {

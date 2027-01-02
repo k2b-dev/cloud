@@ -119,7 +119,7 @@ export const attachLine = (view: EditorView, tools: TableTools, wrap: HTMLElemen
     if (!choice) {
       active?.abort();
       active = undefined;
-      shown = "";
+      shown = address.textContent = input.textContent = "";
       return;
     }
     if (!active) begin();

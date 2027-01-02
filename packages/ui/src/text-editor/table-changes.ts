@@ -437,7 +437,7 @@ export const formatCells = (
     EditorState,
     fieldOf,
   } = tools;
-  const { findTables, formatLabels, open, queueSelection, selectionOffsets, show, sources } = tools;
+  const { findTables, formatLabels, inputOf, open, queueSelection, selectionOffsets, show, sources } = tools;
   const { sync, tableHost, tableOf, textOf, titleOf, write } = tools;
   const source = sources.get(wrap);
   if (source?.element.contains(view.dom.ownerDocument.activeElement)) {

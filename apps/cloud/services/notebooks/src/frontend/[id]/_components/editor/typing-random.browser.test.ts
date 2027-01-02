@@ -20,7 +20,7 @@ afterAll(async () => {
   server?.stop();
 });
 
-const STEPS = 40;
+const STEPS = 50;
 
 /** A small generator with a fixed seed, so every run does the same. */
 const random = (seed: number) => () => {
@@ -78,6 +78,17 @@ test.each([1, 2])(
       },
       undo: () => page.evaluate(() => window.noteHarness.undo()),
       peer: peerWord,
+      line: () => inLine(".k2b-ste-line-input"),
+      formula: async () => {
+        await inLine(".k2b-ste-line-formula");
+        await page.keyboard.type(pick(["Price + 1", "B2 * 2", "SUM(Quantity)"]));
+      },
+    };
+    /** Presses something in the line above the table of the chosen cell. */
+    const inLine = async (part: string) => {
+      const target = page.locator(`.k2b-ste-line[data-active] ${part}`);
+      if (!(await target.count())) await cell().click({ position: { x: 14, y: 12 } });
+      await target.click();
     };
     const done: string[] = [];
     try {
@@ -99,10 +110,15 @@ test.each([1, 2])(
           "menu",
           "undo",
           "peer",
+          "line",
+          "line",
+          "formula",
         ] as const);
         done.push(name);
         await actions[name]();
       }
+      expect(done).toContain("line");
+      expect(done).toContain("formula");
       let before = "";
       for (let step = 0; step < STEPS * 2; step++) {
         const text = await page.evaluate(() => window.noteHarness.text());

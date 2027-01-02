@@ -294,7 +294,8 @@ for (const fixture of [
 
 /**
  * Where and how each of the words, every tag, every sign of a list and every table row of the parity note is drawn. The
- * height starts at the title: the row of the note's symbol above it belongs to the note's page, not to the editor.
+ * height starts at the title: the row of the note's symbol above it belongs to the note's page, not to the editor. The
+ * line above a table is there only for who writes, so its height does not count either.
  */
 const drawn = (page: Page) =>
   page.evaluate((words) => {
@@ -313,7 +314,14 @@ const drawn = (page: Page) =>
       return null;
     };
     const title = find(words[0]!)!.box.y;
-    const place = (box: { x: number; y: number }) => ({ left: round(box.x), top: round(box.y - title) });
+    const lines = [...root.querySelectorAll(".k2b-ste-block")].map((block) => ({
+      y: block.getBoundingClientRect().y,
+      height: block.querySelector(".k2b-ste-table")!.getBoundingClientRect().y - block.getBoundingClientRect().y,
+    }));
+    const place = ({ x, y }: { x: number; y: number }) => {
+      const above = lines.filter((line) => line.y < y).reduce((sum, line) => sum + line.height, 0);
+      return { left: round(x), top: round(y - title - above) };
+    };
     const px = (value: string) => `${round(Number.parseFloat(value))}px`;
     const type = (style: CSSStyleDeclaration) => [style.color, px(style.fontSize), style.fontWeight].join(" ");
     /** The line a mark draws through or under the words; what stands in a box of its own takes none from around it. */
@@ -411,6 +419,7 @@ for (const [width, theme] of [
       await write.locator(".k2b-ste-table").waitFor();
       await settle(write);
       await settle(book);
+      expect([await write.locator(".k2b-ste-line").count(), await book.locator(".k2b-ste-line").count()]).toEqual([1, 0]);
       const [edit, read] = [await drawn(write), await drawn(book)];
       expect(Object.keys(read)).toEqual(Object.keys(edit));
       expect(
