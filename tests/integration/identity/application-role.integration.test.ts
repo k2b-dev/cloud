@@ -564,7 +564,12 @@ databaseSuite()("an application with a database role of its own", () => {
         ${message}::uuid, ${source}::uuid, ${asked!.id}::uuid)`;
     const { shortId } = (await aiConversations.getConversationUnchecked({ conversationId: source }))!;
 
-    const identity = { actor: { kind: "user", user: reader }, accessSubject: { type: "user", userId: reader.id } } as const;
+    const identity = {
+      actor: { kind: "user", user: reader },
+      accessSubject: { type: "user", userId: reader.id },
+      credentialKind: "session",
+      scopes: [],
+    } satisfies Parameters<typeof loadAssistantSidebarSnapshot>[0];
 
     const memoryTool = createCloudAiMemoryTool("Example answer");
     if (memoryTool.location !== "server") throw new Error("The memory tool runs on the server");
