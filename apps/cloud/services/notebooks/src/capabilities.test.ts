@@ -737,6 +737,7 @@ describe("notebooks capabilities", () => {
       "note.links",
       "note.preview",
       "note.read",
+      "note.rows",
       "note.search",
       "note.tree",
       "notebook.activity",

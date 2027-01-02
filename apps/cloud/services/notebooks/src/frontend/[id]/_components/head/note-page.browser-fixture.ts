@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseDataScalar } from "@k2b/editor/markdown/lib/data-scalar";
+import { writtenValue } from "@k2b/editor/markdown/lib/property-block";
 import { LocaleProvider } from "@k2b/ui";
 import { WorkspaceLayout } from "@k2b/ui/v2";
 import tailwind from "bun-plugin-tailwind";
@@ -9,6 +11,8 @@ import * as Y from "yjs";
 import { fontPreloadLinks } from "../../../../../../../../../scripts/fixtures/cloud-font-head";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
+import { type DatabasePage, type DatabaseRow, databaseBlocks } from "../../../../lib/database-block";
+import { DATABASE_FIRST_ROWS } from "../../../../lib/database-html";
 import { type NoteProperty, propertyKey } from "../../../../lib/note-properties";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type { Backlink } from "../../../../service/links";
@@ -59,6 +63,8 @@ export type NotePage = {
   files?: NoteHeadData["attachments"];
   /** The properties of the notebook; those of the note that the page opens with count. */
   properties?: NoteProperty[];
+  /** The notes below the one that the page opens with, as its database has them. */
+  rows?: DatabaseRow[];
 };
 
 /**
@@ -120,6 +126,58 @@ export const startNotePage = async () => {
   let properties: NoteProperty[] = [];
   /** How many notes the server counts for a question about a property. */
   let usage = { notes: 0, unfit: 0 };
+  let rows: DatabaseRow[] = [];
+  /** What the next changes of a row are answered with in place of the change. */
+  let rowRefusal: { status: number; message: string } | undefined;
+  /** The answers about rows wait for this. */
+  let rowsHeld: Promise<void> | null = null;
+  const databaseOf = (offset: number, limit: number): DatabasePage => ({
+    title: titleOf("note01"),
+    properties,
+    rows: rows.slice(offset, offset + limit),
+    total: rows.length,
+    offset,
+  });
+  /** The rows of the open note, as the server keeps them. */
+  const answerRows = async (request: Request, url: URL): Promise<Response> => {
+    await rowsHeld;
+    if (request.method === "GET")
+      return Response.json(databaseOf(Number(url.searchParams.get("offset")), Number(url.searchParams.get("limit"))));
+    if (rowRefusal) return Response.json({ message: rowRefusal.message }, { status: rowRefusal.status });
+    if (request.method === "POST") {
+      const row: DatabaseRow = {
+        id: `new${String(rows.length).padStart(3, "0")}`,
+        title: "Untitled note",
+        icon: null,
+        locked: false,
+        values: [],
+      };
+      rows = [...rows, row];
+      return Response.json({ row, hash: `hash-${row.id}` });
+    }
+    const id = /\/rows\/(\w+)/.exec(url.pathname)?.[1];
+    const row = rows.find((other) => other.id === id);
+    if (!row) return Response.json({ message: "This note does not exist." }, { status: 404 });
+    if (request.method === "DELETE") {
+      rows = rows.filter((other) => other !== row);
+      return Response.json({ id });
+    }
+    const change: { property: string; written: string; ifWritten?: string } | { title: string; ifTitle?: string } = await request.json();
+    const conflict = Response.json({ message: "Somebody has changed it since." }, { status: 409 });
+    let next: DatabaseRow;
+    if ("title" in change) {
+      if (change.ifTitle !== undefined && change.ifTitle !== row.title) return conflict;
+      next = { ...row, title: change.title };
+    } else {
+      const { property, written, ifWritten } = change;
+      const stands = row.values.find((value) => value.key === property)?.value;
+      if (ifWritten !== undefined && ifWritten !== (stands === undefined ? "" : writtenValue(stands))) return conflict;
+      const others = row.values.filter((value) => value.key !== property);
+      next = { ...row, values: written ? [...others, { key: property, value: parseDataScalar(written) ?? written }] : others };
+    }
+    rows = rows.map((other) => (other === row ? next : other));
+    return Response.json(next);
+  };
   const open = new Set<Bun.ServerWebSocket<{ peer: string }>>();
   const state = (noteId: string) => Buffer.from(Y.encodeStateAsUpdate(docs.get(noteId)!)).toString("base64");
   const text = (noteId = "note01") => docs.get(noteId)!.getText("codemirror").toString();
@@ -173,12 +231,26 @@ export const startNotePage = async () => {
     const ctx = { ...notesContext(list, canWrite ? "write" : "read"), selectedNoteId: noteId };
     ctx.notebook = { ...ctx.notebook, id: "book01" };
     const head = headOf(noteId);
+    const line = databaseBlocks(content)[0]?.line;
+    const drawn =
+      line === undefined || mode === "source"
+        ? null
+        : renderNotebookBook({
+            markdown: content,
+            notebookId: "book01",
+            noteId,
+            locale,
+            linkMode: readOnly ? "readonly" : "write",
+            databases: new Map([[line, { ...databaseOf(0, DATABASE_FIRST_ROWS), limit: DATABASE_FIRST_ROWS }]]),
+          });
+    const blocks = drawn && { markdown: content, blocks: drawn.blocks, diagnostics: [], headings: [] };
     const note: NoteView = {
       text: content,
       early: earlyViewOf(content, {
         locale,
         mode,
         editable: !readOnly,
+        ...(blocks ? { blocks } : {}),
         head: noteHeadHtml(headState(head), {
           now: NOW,
           timeZone: ctx.dateConfig.timeZone ?? "UTC",
@@ -206,6 +278,7 @@ export const startNotePage = async () => {
         readOnly,
         canWrite,
         liveDictation: dictation && !readOnly,
+        ...(blocks ? { early: { blocks, complete: true, imageSizes: {} } } : {}),
         initialAnnotations: annotationsOf(noteId),
         initialHref: `/app/notebooks/book01/notes/${noteId}`,
         initialDetail: detailOf(noteId),
@@ -268,6 +341,7 @@ export const startNotePage = async () => {
           },
         });
       }
+      if (url.pathname.startsWith("/api/notebooks/book01/notes/note01/database")) return answerRows(request, url);
       if (url.pathname === `/api/notebooks/book01/notes/${noteId}/document`)
         return Response.json({
           generation: "0",
@@ -364,6 +438,9 @@ export const startNotePage = async () => {
       refusal = null;
       calls.length = 0;
       properties = page.properties ?? [];
+      rows = page.rows ?? [];
+      rowRefusal = undefined;
+      rowsHeld = null;
       return `http://127.0.0.1:${server.port}/app/notebooks/book01/notes/note01`;
     },
     /** The answers with another note wait until the returned function is called. */
@@ -398,6 +475,25 @@ export const startNotePage = async () => {
     /** Someone else changes the properties; the pages learn it from the live message (`workspaceChanged`). */
     define: (next: NoteProperty[]) => {
       properties = next;
+    },
+    /** The rows of the open note as the server has them. */
+    rows: () => rows,
+    /** Someone else changes the rows; the pages learn it from the live message. */
+    putRows: (next: DatabaseRow[]) => {
+      rows = next;
+    },
+    refuseRows: (answer: typeof rowRefusal) => {
+      rowRefusal = answer;
+    },
+    holdRows: () => {
+      let release = () => {};
+      rowsHeld = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        rowsHeld = null;
+        release();
+      };
     },
     stop: () => server.stop(true),
   };

@@ -446,6 +446,7 @@ All commands support the global options `--json`, `--profile`, `--server`, and `
 | `create <name>` | Empty notebook, or `--template <id>`. |
 | `templates`, `update`, `delete`, `export` | Notebook templates, settings, deletion, ZIP export. |
 | `page-templates list\|use\|save\|rename\|delete` | Page templates of a notebook. |
+| `database rows <note>` | The notes below a note, at any depth, with the values of their properties; `--page`, `--per-page`. |
 | `properties list\|create\|change\|delete` | Properties that the notes of a notebook can have; `--kind` is `text`, `number`, `euro`, `percent`, `date`, or `checkbox`. |
 | `comments list\|show\|add\|reply\|accept\|reject\|resolve\|…` | Comments on the text; see [comments.md](comments.md). |
 | `discussion list\|add\|update\|delete` | Page discussion of a note. |
@@ -468,6 +469,7 @@ Treat JSON fields as the contract and tolerate additional fields.
 - `write --json` returns `{ action: "created" | "updated" | "unchanged", note, contentHash, mirrorPath? }`. `edit --json` returns `{ note, content, changed, beforeHash, afterHash, firstLine, blocks, mirrorPath? }`, numbered like `cat --json`; through a mirror file, as the refreshed file shows them. `mv --json` returns `{ note, mirrorPath? }`.
 - `pull --json` returns `{ root, notebook, notes, written, removed, kept: [{ path, reason }], attachments: { downloaded, removed } }`. Reasons are `local-changes`, `changed-on-both-sides`, `deleted-on-server`, and `path-occupied`.
 - `stat --json` and `cat --json` also name the note's `properties`: `[{ key, name, kind, value, text, fits }]`, where `text` is the value in your language and `fits` is `false` for a value that does not fit the kind. `properties list --json` returns `[{ key, name, kind }]`.
+- `database rows --json` returns `{ total, offset, data: [{ noteId, title, locked, properties, permalink }] }`, where `properties` holds those with a value, in the form that `stat` uses. Ask for the next `--page` while `offset` and the rows you have are fewer than `total`.
 - `attach --json` returns `{ attachment, markdown }`.
 - Errors in `--json` mode are printed to stderr as `{ "error": { "message", "status", "exitCode" } }`.
 

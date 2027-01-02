@@ -322,6 +322,43 @@ made from the first name. If you copy a note into another notebook, its values
 go to the properties with the same name and kind there, and Notebooks creates
 the ones that are missing.
 
+### Show the notes below a note as a table
+
+A database shows every note below the open one as a row, however deep the note
+lies. Type `/` in the text and choose **Database**. A note can show one.
+
+The first column holds the titles. Choose a title to open its note. Every other
+column shows a [property](#give-notes-properties):
+
+- Choose **+** at the right end of the head and then a property of the notebook,
+  or **New property**. No note changes. A note gets the property when you give it
+  a value.
+- Choose the name of a column to move it, to add one beside it or to remove it.
+  The values stay in the notes when you remove a column.
+
+Choose a cell and type to replace its value. **Enter**, **F2** or a second press
+opens the cell with what it holds. A date opens the calendar, and a box changes
+with one press. The change stands in the note of that row. If it cannot be
+saved, the cell shows the old value again, and a message tells you why.
+
+| Key | What it does |
+| --- | --- |
+| Arrow keys, **Tab** | Go to another cell |
+| **Enter** in an open cell | Save and go to the row below |
+| **Esc** | Leave an open cell unchanged, or go from the table to the text below it |
+| **Delete** | Empty the cell |
+| **Ctrl**+**Enter**, **⌘**+**Enter** on a Mac | Open the note of the row |
+| **Ctrl**+**Z**, **⌘**+**Z** on a Mac | Undo your last change |
+
+To change a title, press beside it and type. **New** and the last row of the
+table add a note directly below the open one, ready for its title. Undo removes
+the new note again, as long as nobody else has changed it and you may delete
+notes in this notebook.
+
+You see the changes of other people without a reload. Notes you can only read,
+Book, the PDF and printed notes show the same table. Book shows 50 rows on a
+page, and a PDF holds the first 1,000.
+
 ### Write and format text
 
 The first button of the bar names the style of the line you are in, for example

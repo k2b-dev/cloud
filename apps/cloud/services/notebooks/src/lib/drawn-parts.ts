@@ -107,7 +107,7 @@ export const drawnInEditor = (md: string | null): PlacedParts => {
 };
 
 /** The blocks that show something else in place of their text. */
-const DIRECTIVE = /^ {0,3}:::(?:query|toc|data|chart|map)/m;
+const DIRECTIVE = /^ {0,3}:::(?:query|toc|data|chart|map|database)/m;
 
 /** A longer note is never drawn as a whole for the words around a link: that takes longer than others should wait. */
 const LONGEST = 50_000;

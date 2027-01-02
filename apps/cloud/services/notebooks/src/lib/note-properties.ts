@@ -13,6 +13,15 @@ export type NoteProperty = {
 };
 
 export const PROPERTY_KINDS = VALUE_KINDS;
+/** The sign of each kind, a Tabler name. */
+export const KIND_ICONS: Record<ValueKind, string> = {
+  text: "align-left",
+  number: "hash",
+  euro: "currency-euro",
+  percent: "percentage",
+  date: "calendar",
+  checkbox: "checkbox",
+};
 /** A data block, and so the block of the values, holds 64 entries. */
 export const PROPERTY_LIMIT = 50;
 export const PROPERTY_NAME_MAX = 60;

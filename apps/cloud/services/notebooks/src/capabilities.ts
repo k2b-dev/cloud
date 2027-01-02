@@ -49,6 +49,8 @@ import {
   NotePreviewDataSchema,
   NotePreviewInputSchema,
   NoteReadInputSchema,
+  NoteRowsDataSchema,
+  NoteRowsInputSchema,
   NoteSummaryDataSchema,
   NoteTreeDataSchema,
   NoteTreeInputSchema,
@@ -77,6 +79,7 @@ import { resolveNotebookApiKeyPermission } from "./service/api-key-permissions";
 import { loadBookBlockPreview } from "./service/book";
 import * as commentStore from "./service/comments";
 import * as noteLinks from "./service/links";
+import { readUnchecked as readDatabase } from "./service/note-database";
 import * as notePropertyDefinitions from "./service/note-property-definitions";
 import type { Notebook, NotebookWithPermission } from "./service/notebooks";
 import * as notebookStore from "./service/notebooks";
@@ -771,6 +774,35 @@ const runNoteLinks = async (input: z.infer<typeof NoteLinksInputSchema>, context
       icon: "ti ti-file-text",
     })),
   });
+};
+
+const runNoteRows = async (input: z.infer<typeof NoteRowsInputSchema>, context: CapabilityExecutionContext) => {
+  const cursor = decodeNotebookOffset(input.cursor, input.limit, context.locale);
+  if (!cursor.ok) return cursor;
+  const resolved = await requireNoteByShortId(input.noteId, context);
+  if (!resolved.ok) return resolved;
+  const { note, notebook } = resolved.data;
+  const offset = cursor.data;
+  const page = await readDatabase(notebook.id, { notes: { below: note.id }, offset, limit: input.limit });
+  const data = page.rows.map((row) => ({
+    ref: { type: "notebooks.note" as const, id: row.id },
+    noteId: row.id,
+    title: row.title,
+    locked: row.locked,
+    properties: page.properties.flatMap(({ key, name }) => {
+      const value = row.values.find((entry) => entry.key === key)?.value;
+      return value === undefined ? [] : [{ key, name, value }];
+    }),
+    links: [{ rel: "open" as const, href: `/app/notebooks/${notebook.shortId}/notes/${row.id}` }],
+  }));
+  const result = (count: number) => ({
+    data: data.slice(0, count),
+    page: capabilityPage(count > 0 && offset + count < page.total ? encodeOffsetCursor(offset + count) : undefined),
+    refs: data.slice(0, count).map((entry) => ({ type: "notebooks.note", id: entry.noteId, title: entry.title, icon: "ti ti-file-text" })),
+  });
+  let count = data.length;
+  while (count > 1 && notebookEnvelopeBytes(result(count)) > ENVELOPE_DATA_BUDGET) count--;
+  return ok(result(count));
 };
 
 const mapComment = (comment: commentStore.NoteComment, notebook: Notebook, note: Note, permission: PermissionLevel) => ({
@@ -1477,6 +1509,15 @@ export const notebooksCapabilities = defineCapabilities({
       data: NoteLinksDataSchema,
       openWorld: false,
       run: runNoteLinks,
+    },
+    "note.rows": {
+      title: "Read the rows of a database",
+      description:
+        "Read the notes below one note, at any depth, with the values of their properties, as its database shows them in a table. Follow page.nextCursor for more rows. Change a value with set-property of note.edit on the note of the row.",
+      input: NoteRowsInputSchema,
+      data: NoteRowsDataSchema,
+      openWorld: false,
+      run: runNoteRows,
     },
     "comment.list": {
       title: "List page discussion",

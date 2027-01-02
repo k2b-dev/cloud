@@ -1333,6 +1333,7 @@ const app = new Hono<AuthContext>()
   .route("/notes/:noteId/annotations", annotationRoutes)
   .route("/:id/callouts", calloutRoutes)
   .route("/:id/properties", propertyRoutes)
+  .route("/:id/notes/:noteId/database", databaseRoutes)
 
   // ==========================
   // NOTEBOOKS

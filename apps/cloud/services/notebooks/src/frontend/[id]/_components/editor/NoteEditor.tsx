@@ -72,7 +72,7 @@ import {
   stayOnNotebookPage,
 } from "../../../lib/soft-navigation";
 import { extractTags } from "../../../lib/tag-extract";
-import { holdsUnsent, whileUnsent } from "../../../lib/unsent-words";
+import { holdsUnsent, reportUnsent, whileUnsent } from "../../../lib/unsent-words";
 import type { YjsProviderOptions } from "../../../lib/yjs";
 import { readDocumentAhead } from "../../../lib/yjs/document-read";
 import { applyToYText, changesBetween, rebaseOnto } from "../../../lib/yjs/lazy-collab";
@@ -84,6 +84,8 @@ import {
 } from "../../../lib/yjs/offline";
 import { notebookWorkspaceMessages } from "../../messages";
 import { createEditorComments } from "../comments/EditorComments";
+import { DatabasePanels } from "../database/DatabasePanels";
+import { NoteDatabase } from "../database/note-database";
 import {
   ACTIVE_HEADING_EVENT,
   type ActiveHeadingEventDetail,
@@ -813,7 +815,34 @@ function EditorInstance(
     if (!response.ok) throw new Error(queryBlockMessages.resolve([locale()]).t.failed);
     return response.json();
   };
+  /** Steps of the database from before collaboration runs; its history takes them as soon as it does. */
+  const waitingSteps: { undo: () => boolean; redo: () => boolean }[] = [];
+  const [databaseUnsent, setDatabaseUnsent] = createSignal(false);
+  onCleanup(reportUnsent(databaseUnsent));
+  const database = new NoteDatabase({
+    notebookId: props.notebookId,
+    noteId: props.noteId,
+    locale,
+    dateConfig: props.dateConfig,
+    writable: () => !props.readOnly && !syncEnded.ended(),
+    addStep: (step) => {
+      if (collabActive()) provider?.addUndoStep(step);
+      else {
+        waitingSteps.push(step);
+        startCollaboration();
+      }
+      structureChanged();
+    },
+    history: (direction) => {
+      if (!collabActive() && direction === "undo" && waitingSteps.length > 0) waitingSteps.pop()!.undo();
+      else runHistory(direction);
+    },
+    tabMovesFocus: () => !tabKeys.indents(),
+    onUnsent: setDatabaseUnsent,
+  });
+  createEffect(on([() => syncEnded.ended(), locale], () => queueMicrotask(() => !disposed && database.update()), { defer: true }));
   const blockPreviews = createQueryBlockPreviews({
+    live: database,
     notebookId: props.notebookId,
     noteId: props.noteId,
     readOnly: !!props.readOnly,
@@ -920,6 +949,7 @@ function EditorInstance(
     });
     undoManager?.stopCapturing();
     setCollabActive(true);
+    for (const step of waitingSteps.splice(0)) provider?.addUndoStep(step);
     syncState.unsentChanged();
     followUnsent();
     syncEnded.refresh();
@@ -2091,6 +2121,9 @@ function EditorInstance(
       {/* Files dropped anywhere on the note's page upload and land at the cursor; while they are dragged, the note's
           frame shows where they go. */}
       <NoteDropTarget label={t().dropToInsert} disabled={props.readOnly || !deviceReady() || !!syncEnded.ended()} onFiles={uploadFiles} />
+      <Show when={!props.readOnly}>
+        <DatabasePanels database={database} notebookId={props.notebookId} dateConfig={props.dateConfig} />
+      </Show>
       <Show when={tabKeys.indents()}>
         <p id={tabKeys.hintId} class="sr-only">
           {t().tabIndentHint}

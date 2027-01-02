@@ -10,6 +10,7 @@
 @import "./note.port.css";
 @import "./note-look.port.css";
 @import "./note-head.port.css";
+@import "./note-database.port.css";
 @import "./versions.port.css";
 @import "./graph.port.css";
 @source "../**/*.{ts,tsx}";
@@ -188,10 +189,11 @@
 .notebook-document-surface .k2b-ste-table {
   --k2b-ste-room: var(--notebook-room);
 }
-/* A chart, and a list of notes drawn as a table, take the full width as a table does. */
+/* A chart, a database, and a list of notes drawn as a table, take the full width as a table does. */
 .notebook-document-surface
   :is(
     .cm-query-block-widget:has(.notebook-book-chart, .md-table-wrap),
+    .cm-live-block,
     .notebook-book-content:not(.cm-query-block-preview) > :is(.notebook-book-chart, .notebook-book-query:has(.md-table-wrap))
   ) {
   margin-inline-end: calc(-1 * var(--notebook-room));

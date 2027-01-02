@@ -22,6 +22,9 @@ import sanitizeHtml from "sanitize-html";
 import type { NoteQueryResult } from "../service/note-query";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "./book-renderer-messages";
 import { notebookChartOptions } from "./chart-options";
+import { type DrawnDatabase, databaseBlocks, shownColumns } from "./database-block";
+import { cellValue, databaseHtml, symbolHtml } from "./database-html";
+import { databaseMessages } from "./database-messages";
 import { headingText, inlineMarksSyntax, inlineMathSyntax, sizedImageSyntax } from "./heading-text";
 import { type NotebookMapImage, type NotebookMapState, parseNotebookMapBlocks, renderNotebookMapFigure } from "./map-blocks";
 import { notebookMapMessages } from "./map-messages";
@@ -81,7 +84,9 @@ export type NotebookBookInput = {
   noteId?: string;
   /** Authorized results from the service, keyed by the query's one-based source line. */
   queryResults?: ReadonlyMap<number, NoteQueryResult>;
-  /** Show each query as its definition, as a version preview does: today's results would not be that version's. */
+  /** The rows of the note's database for this reader, keyed by the block's one-based source line. */
+  databases?: ReadonlyMap<number, DrawnDatabase>;
+  /** Show each query and database as its definition, as a version preview does: today's results would not be that version's. */
   querySource?: boolean;
   references?: BookReferences;
   mapState?: NotebookMapState;
@@ -248,6 +253,18 @@ export const renderNotebookBook = (
     if (field === "$tags") return t.tags;
     return field;
   };
+  const pager = (
+    line: number,
+    { offset, limit, total, shown }: { offset: number; limit: number; total: number; shown: number },
+  ): string => {
+    const pages = Math.ceil(total / limit);
+    const page = Math.floor(offset / limit) + 1;
+    const number = new Intl.NumberFormat(locale);
+    const button = (target: number, label: string, icon: string) =>
+      `<button type="button" class="notebook-query-pager__button" data-query-line="${line}" data-query-page="${target}" aria-label="${escape(label)}" title="${escape(label)}"${target < 1 || target > pages ? " disabled" : ""}><i class="ti ${icon}" aria-hidden="true"></i></button>`;
+    const range = t.queryRange({ from: number.format(offset + 1), to: number.format(offset + shown), total: number.format(total) });
+    return `<nav class="notebook-query-pager" aria-label="${escape(t.queryPages)}">${button(page - 1, t.previousPage, "ti-chevron-left")}<span class="notebook-query-pager__range" role="status">${escape(range)}</span>${button(page + 1, t.nextPage, "ti-chevron-right")}</nav>`;
+  };
   const renderQuery = (query: QueryBlock): string => {
     const result = input.queryResults?.get(query.line);
     if (!result || result.diagnostics.length)
@@ -289,24 +306,48 @@ export const renderNotebookBook = (
             .join(
               "",
             )}${`<tr class="notebook-query-filler" aria-hidden="true"><td colspan="${query.columns.length}">&nbsp;</td></tr>`.repeat(fillers)}</tbody></table></div>`;
-    if (paged) {
-      const offset = result.offset!;
-      const pages = Math.ceil(result.total / result.limit);
-      const page = Math.floor(offset / result.limit) + 1;
-      const number = new Intl.NumberFormat(locale);
-      const button = (target: number, label: string, icon: string) =>
-        `<button type="button" class="notebook-query-pager__button" data-query-line="${query.line}" data-query-page="${target}" aria-label="${escape(label)}" title="${escape(label)}"${target < 1 || target > pages ? " disabled" : ""}><i class="ti ${icon}" aria-hidden="true"></i></button>`;
-      const range = t.queryRange({
-        from: number.format(offset + 1),
-        to: number.format(offset + result.items.length),
-        total: number.format(result.total),
-      });
-      return `<div class="notebook-book-query" data-query-line="${query.line}">${body}<nav class="notebook-query-pager" aria-label="${escape(t.queryPages)}">${button(page - 1, t.previousPage, "ti-chevron-left")}<span class="notebook-query-pager__range" role="status">${escape(range)}</span>${button(page + 1, t.nextPage, "ti-chevron-right")}</nav></div>`;
-    }
+    if (paged)
+      return `<div class="notebook-book-query" data-query-line="${query.line}">${body}${pager(query.line, { ...result, offset: result.offset!, shown: result.items.length })}</div>`;
     const count = result.truncated
       ? `<p class="notebook-book-empty">${escape(t.queryCount({ shown: result.items.length, total: result.total }))}</p>`
       : "";
     return `<div class="notebook-book-query" data-query-line="${query.line}">${body}${count}</div>`;
+  };
+
+  const databases = databaseBlocks(markdown);
+  /** The notes below this one as a table: the one people write in while the note is open, a plain one in Book and a PDF. */
+  const renderDatabase = (line: number, block: string): string => {
+    const words = databaseMessages.resolve([locale]).t;
+    const message = (said: string) => `<p class="notebook-book-diagnostic" role="status">${escape(said)}</p>`;
+    if (line !== databases[0]?.line) return omission("invalid_block", "database", blockLabel(line)) + message(words.second) + source(block);
+    if (input.querySource) return source(block);
+    const page = input.databases?.get(line);
+    if (!page) return omission("not_rendered", "database", blockLabel(line)) + message(words.unavailable);
+    const columns = shownColumns(databases[0].columns, page.properties);
+    const { title, total, rows, offset, limit } = page;
+    if (linkMode !== "book") {
+      const frame = { title, columns, total, locale, writable: linkMode === "write" };
+      const html = databaseHtml(frame, rows, (id) => `/app/notebooks/${notebookId}/notes/${id}?mode=${linkMode}`);
+      return `${prefix}CHART${chartSlots.push(html) - 1}END`;
+    }
+    const what = `<p class="notebook-book-empty">${escape(words.what({ title: title || words.untitled }))}</p>`;
+    if (total === 0) return `${what}<p class="notebook-book-empty">${escape(words.empty)}</p>`;
+    const head = [words.title, ...columns.map(({ name }) => name)].map((name) => `<th scope="col">${escape(name)}</th>`).join("");
+    const body = rows.map((row) => {
+      const href = resolveUrl(`note://${row.id}`);
+      const name = escape(row.title || words.untitled);
+      const link = href ? renderMarkdownLink({ href, html: name, reference: { kind: "note" }, locale }) : name;
+      const cells = columns.map((column) => `<td>${escape(cellValue(row, column, locale)?.text ?? "")}</td>`).join("");
+      return `<tr><td>${row.icon ? `${symbolHtml(row.icon)} ` : ""}${link}</td>${cells}</tr>`;
+    });
+    const table = `<div class="md-table-wrap"><table class="md-table"><thead><tr>${head}</tr></thead><tbody>${body.join("")}</tbody></table></div>`;
+    const rest =
+      total <= limit
+        ? ""
+        : input.print
+          ? `<p class="notebook-book-empty">${escape(words.more({ shown: rows.length, total }))}</p>`
+          : pager(line, { offset, limit, total, shown: rows.length });
+    return `<div class="notebook-book-query" data-query-line="${line}">${what}${table}${rest}</div>`;
   };
 
   // Links to notes, headings and attachments are references; any other relative URL is a page or file of Cloud.
@@ -595,7 +636,7 @@ export const renderNotebookBook = (
     }
     // A quote is literal, so a ">" here opens a notice.
     const notice = /^ {0,3}(?::::|>)/.test(line) ? scanMarkdownInfoBlock(markdown.slice(lineOffsets[index])) : null;
-    const opener = notice ? null : /^ {0,3}:::(query|toc|data|chart|map)[ \t]*$/.exec(line);
+    const opener = notice ? null : /^ {0,3}:::(query|toc|data|chart|map|database)[ \t]*$/.exec(line);
     if (!notice && !opener) {
       // Source positions are optional for nested Markdown, but never guessed.
       // Canonical heading IDs still cover every heading in the rendered TOC.
@@ -623,7 +664,8 @@ export const renderNotebookBook = (
       "",
       slot(() => {
         const preview = (html: string) => {
-          if (kind === "query" || kind === "toc" || kind === "chart" || kind === "map") blockHtml.set(start + 1, html);
+          if (kind === "query" || kind === "toc" || kind === "chart" || kind === "map" || kind === "database")
+            blockHtml.set(start + 1, html);
           return html;
         };
         if (kind === "map") {
@@ -673,7 +715,7 @@ export const renderNotebookBook = (
         }
         if (!closed)
           return preview(
-            diagnostic(start + 1, kind === "query" || kind === "toc" || kind === "data" ? kind : "callout") +
+            diagnostic(start + 1, kind === "query" || kind === "toc" || kind === "data" || kind === "database" ? kind : "callout") +
               source(lines.slice(start, index).join("\n")),
           );
         if (kind === "query") {
@@ -681,6 +723,7 @@ export const renderNotebookBook = (
           if (query && input.querySource) return preview(source(blockLines.join("\n")));
           return preview(query ? renderQuery(query) : diagnostic(start + 1, kind) + source(body));
         }
+        if (kind === "database") return preview(renderDatabase(start + 1, blockLines.join("\n")));
         if (kind === "toc")
           return preview(tocs.has(start + 1) ? `<div data-book-toc="${start + 1}"></div>` : diagnostic(start + 1, kind) + source(body));
         if (kind === "data") {

@@ -14,6 +14,7 @@ export const queryBlockMessages = i18n.define({
       chart: "Chart",
       map: "Map",
       query: "Note query",
+      database: "Database",
       toc: "Table of contents",
     },
     de: {
@@ -27,6 +28,7 @@ export const queryBlockMessages = i18n.define({
       chart: "Diagramm",
       map: "Karte",
       query: "Notizabfrage",
+      database: "Datenbank",
       toc: "Inhaltsverzeichnis",
     },
   },

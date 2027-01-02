@@ -301,7 +301,8 @@ const combineConditions = (filters: QueryFilter[], match: "all" | "any") => {
     .reduce((combined, condition) => sql`${combined} ${match === "all" ? sql`AND` : sql`OR`} ${condition}`, conditions[0]!);
 };
 
-const scopeCondition = (params: { notebookId: string; noteId: string; scope: QueryBlock["scope"] }) => {
+/** The notes that stand in this scope of a note. `n` is the row of `notebooks.notes` that is asked about. */
+export const scopeCondition = (params: { notebookId: string; noteId: string; scope: QueryBlock["scope"] }) => {
   switch (params.scope) {
     case "notebook":
       return sql`true`;

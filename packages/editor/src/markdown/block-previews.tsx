@@ -16,6 +16,7 @@ import {
   revealSource,
   SOURCE_TOGGLE,
   showsSource,
+  sourceToggleHtml,
   sourceZone,
   toggleHtml,
 } from "./_lib/drawn-blocks";
@@ -52,7 +53,23 @@ export type BlockPreviewPlaceholder = {
   estimatedHeight: number;
   html: (status: string) => string;
 };
+/**
+ * What keeps a block up to date that people write in, such as a table of notes. Its element stays for as long as the
+ * block shows: a new drawing never replaces it, and a change of its source is only told.
+ */
+export type LiveBlock = {
+  /** `content` holds what the page drew for the block, or nothing. Returns what ends it. */
+  connect: (content: HTMLElement, source: string, view: EditorView) => () => void;
+  /** Somebody changed the source of the block, which still shows. It runs while the editor updates. */
+  changed: (source: string) => void;
+  /** Its height while it is not drawn. */
+  height: () => number | undefined;
+};
 type BlockDrawing = {
+  /** The kind whose first block in a note keeps its element (`LiveBlock`). */
+  liveType?: BlockPreviewRange["type"];
+  /** Without it, as in a page without a view, such a block is only drawn. */
+  live?: LiveBlock;
   readOnly: boolean;
   charts: MarkdownChartOptions;
   messages: (locale: string) => BlockPreviewMessages;
@@ -308,6 +325,56 @@ class QueryBlockWidget extends HtmlWidget {
   }
 }
 
+/** A block that keeps its element while it shows (`LiveBlock`). */
+class LiveBlockWidget extends HtmlWidget {
+  private end?: () => void;
+
+  constructor(
+    private options: BlockDrawing,
+    private type: BlockPreviewRange["type"],
+    private source: string,
+    private drawing: string | undefined,
+    private locale: string,
+  ) {
+    super();
+  }
+
+  override eq(other: WidgetType) {
+    return other instanceof LiveBlockWidget && other.type === this.type && other.source === this.source && other.locale === this.locale;
+  }
+
+  override html() {
+    const t = this.options.messages(this.locale);
+    const content = this.drawing ?? `<p class="text-sm text-dimmed" role="status">${escapeHtml(t.loading)}</p>`;
+    return `<div class="cm-live-block" contenteditable="false" role="group" aria-label="${escapeHtml(t[this.type])}">${sourceToggleHtml(t.showSource)}<div class="cm-live-block-content">${content}</div></div>`;
+  }
+
+  protected override connect(wrapper: HTMLElement, view: EditorView) {
+    connectDrawnBlock(wrapper, view);
+    const content = wrapper.querySelector<HTMLElement>(".cm-live-block-content")!;
+    if (this.drawing === undefined) content.replaceChildren();
+    this.end = this.options.live?.connect(content, this.source, view);
+  }
+
+  override updateDOM(_element: HTMLElement, _view: EditorView, from?: WidgetType) {
+    if (!this.options.live || !(from instanceof LiveBlockWidget) || from.type !== this.type || from.locale !== this.locale) return false;
+    this.options.live.changed(this.source);
+    return true;
+  }
+
+  protected override disconnect() {
+    this.end?.();
+  }
+
+  override ignoreEvent() {
+    return true;
+  }
+
+  override get estimatedHeight() {
+    return this.options.live?.height() ?? Number(/data-height="(\d+)"/.exec(this.drawing ?? "")?.[1] ?? 200);
+  }
+}
+
 type BlockState = { blocks: DecorationSet; besides: DecorationSet; snapshot: PreviewSnapshot; ranges: BlockPreviewRange[] };
 
 /**
@@ -359,6 +426,12 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
     }
     const source = document.slice(block.from, block.to);
     const html = result?.blocks.find((entry) => entry.line === block.line)?.html ?? drawnBlocks.current.get(keys[index]!);
+    if (block.type === options.liveType && blocks.find(({ type }) => type === block.type) === block) {
+      const drawn = drawInPlace(state, new LiveBlockWidget(options, block.type, source, html, next.locale), block.from, block.to, "whole");
+      ranges.push(drawn.block);
+      besides.push(...drawn.edges);
+      continue;
+    }
     const placeholder = options.placeholder?.(block, source, next.locale, state.readOnly) ?? null;
     const frame =
       block.type === "chart" ? chartBlockFrame(source.split("\n").slice(1, block.closed ? -1 : undefined), options.charts) : null;
@@ -434,7 +507,11 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
     return new Map([...pages()].filter(([line]) => lines.has(line)));
   };
   const [ready, setReady] = createSignal(true);
-  const hasBlocks = createMemo(() => extractNotebookDirectiveRanges(markdown()).length > 0);
+  // The live block of the note asks for what it shows itself.
+  const hasBlocks = createMemo(() => {
+    const blocks = extractNotebookDirectiveRanges(markdown());
+    return blocks.length > (options.live && blocks.some(({ type }) => type === options.liveType) ? 1 : 0);
+  });
   const previews = query.create({
     source: options.source,
     ...(options.initial?.complete ? { initial: { source: options.source(), data: options.initial.result } } : {}),

@@ -12,6 +12,7 @@ import * as comments from "./comments";
 import * as exporter from "./export";
 import * as favorites from "./favorites";
 import * as links from "./links";
+import * as noteDatabase from "./note-database";
 import * as notePaths from "./note-paths";
 import * as propertyDefinitions from "./note-property-definitions";
 import * as noteQuery from "./note-query";
@@ -180,6 +181,12 @@ export const notebooksService = {
     change: propertyDefinitions.change,
     remove: propertyDefinitions.remove,
     resolveEdits: propertyDefinitions.resolveEdits,
+  },
+  database: {
+    read: noteDatabase.read,
+    createRow: noteDatabase.createRow,
+    changeRow: noteDatabase.changeRow,
+    takeBack: noteDatabase.takeBack,
   },
   template: {
     list: templates.list,

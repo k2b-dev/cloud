@@ -268,6 +268,34 @@ are gone. In the terminal, use `cld notebooks properties` and
 `cld notebooks edit --set-property`. The export of a notebook holds the
 properties in `notebook.json`.
 
+## Read the rows of a database
+
+A [database](/en/apps/notebooks/guide#show-the-notes-below-a-note-as-a-table) shows the
+notes below a note, at any depth, as a table. The block in the note names the
+keys of its columns and nothing else:
+
+```text
+:::database
+columns: status, due
+:::
+```
+
+- `GET /api/notebooks/{id}/notes/{noteId}/database` returns the rows with the
+  stored values of each note, all properties of the notebook and the number of
+  rows in `total`. Add `offset` and `limit`, at most 500. The oldest note comes
+  first. It needs Read, and works for every note, with or without the block.
+- `POST /api/notebooks/{id}/notes/{noteId}/database/rows` creates a note
+  directly below this note. It needs Edit, like the request below.
+- `PATCH /api/notebooks/{id}/notes/{noteId}/database/rows/{rowId}` changes a
+  title with `{ "title": "…" }`, or a value with
+  `{ "property": "status", "written": "open" }`. With `ifTitle` or `ifWritten` it
+  changes nothing and answers 409 if somebody else was faster.
+
+A change goes into the text of that note, like one that a person types there.
+Assistants read the rows with the capability `note.rows` and change a value
+with `set-property` of `note.edit`. In the terminal, use
+`cld notebooks database rows`.
+
 ## Change how the boxes of a notebook look
 
 A notebook keeps one look for each kind of box, such as `recipe` for

@@ -7,6 +7,8 @@ import { queryBlockMessages } from "./query-block-messages";
 /** How the editor and the page's early view draw query, contents, chart and map blocks. */
 export const notebookBlockDrawing = (notebookId: string) => ({
   charts: notebookChartOptions,
+  // People write in the table of a note's pages, so its element stays (`note-database.ts`).
+  liveType: "database" as const,
   messages: (locale: string) => queryBlockMessages.resolve([locale]).t,
   placeholder: (block: BlockPreviewRange, source: string, locale: string, readOnly: boolean): BlockPreviewPlaceholder | null => {
     const map = block.type === "map" ? (parseNotebookMapBlocks(source).blocks[0]?.document ?? null) : null;

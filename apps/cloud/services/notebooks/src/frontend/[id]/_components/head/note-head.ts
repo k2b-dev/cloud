@@ -1,5 +1,4 @@
 import type { PropertyValue } from "@k2b/editor/markdown/lib/property-block";
-import type { ValueKind } from "@k2b/editor/values";
 import { highlight } from "@k2b/stdlib";
 import { personColor } from "@k2b/ui";
 import type { NotebookActivityActor } from "../../../../lib/activity-actions";
@@ -234,15 +233,6 @@ const contentsHtml = (state: NoteHeadState, locale: string): string => {
             : `<p class="nb-contents-failed"><span>${highlight.escape(t.compareFailed)}</span> <button type="button" data-nb-compare="" aria-busy="${state.compare === "comparing"}">${highlight.escape(t.retry)}</button></p>`
         }`
   }</nav>`;
-};
-
-export const KIND_ICONS: Record<ValueKind, string> = {
-  text: "align-left",
-  number: "hash",
-  euro: "currency-euro",
-  percent: "percentage",
-  date: "calendar",
-  checkbox: "checkbox",
 };
 
 /** A property this note shows. */

@@ -14,6 +14,7 @@ Every construct that Notebooks renders, with one compact example each. Read this
 - [Named blocks](#named-blocks)
 - [Data blocks](#data-blocks)
 - [Note properties](#note-properties)
+- [Databases](#databases)
 - [Charts](#charts)
 - [Contents and queries](#contents-and-queries)
 - [Complete example](#complete-example)
@@ -171,6 +172,20 @@ The properties of a note stand in this block, before its title. No other block c
 Each line is the fixed key of a property and its value. The notebook holds the name and the kind of each key: `cld notebooks properties list <notebook>`. A key without a property in the notebook is kept but not shown. Numbers use a decimal point, percent is stored as `12` for 12 %, dates as `2027-01-15`, and yes/no as `true` or `false`. A value that does not fit its kind is shown as it is written, with a warning sign.
 
 Set values with `cld notebooks edit <note> --set-property "Status=open"`, which creates and removes the block for you. Keep the block when you `write` a whole note, or its values are gone. Queries do not read these values yet.
+
+## Databases
+
+A database shows the notes below a note as a table, at any depth. Each row is a note; the first column is its title and every other one a property of the notebook:
+
+```markdown
+:::database
+columns: status, due
+:::
+```
+
+`columns` names the keys of the properties, in their order. The block holds no values and no rows: a value stands in its own note, and a new note below this one is a new row. A note shows one database; a second block shows a message. Keep lines of the block that you do not know.
+
+Read the rows with `cld notebooks database rows <note>`, and change a value in the note of the row with `cld notebooks edit <noteId> --set-property "Status=open"`. To add a row, `write` a new note below the note with the database.
 
 ## Charts
 

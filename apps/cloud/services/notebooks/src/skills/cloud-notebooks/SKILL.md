@@ -18,6 +18,7 @@ Load only needed capabilities; preserve typed IDs, hashes and revisions.
 - Search with `notebooks.note.search`; select notebooks with `notebooks.notebook.browse`. Use `notebooks.notebook.read` for configuration/homepage.
 - Browse roots or a parent's children with `notebooks.note.children`. Use `notebooks.note.tree` only for the whole hierarchy; follow its cursor, since one page is not the whole notebook.
 - Read with `notebooks.note.read` from offset zero, following nextContentOffset until null. Windows must share contentHash; restart if it changes. Keep this whole-source hash, never a window's hash; nonzero offsets are incomplete source.
+- Use `notebooks.note.rows` to read the notes below a note as the rows of its database, with the values of their properties. Change a value with the `set-property` operation of `notebooks.note.edit` on the note of the row. A `:::database` block in a note names only the keys of its columns; keep it as it is.
 - Use `notebooks.note.links` for links/backlinks; `notebooks.tag.list` then `notebooks.tag.notes` for tags. Never invent a `note://` target.
 
 ## Edit the smallest necessary part

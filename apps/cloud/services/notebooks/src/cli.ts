@@ -56,6 +56,7 @@ import {
   writeManifest,
 } from "./cli-mirror";
 import type { Annotation, AnnotationProjection } from "./lib/annotation-contracts";
+import type { DatabasePage } from "./lib/database-block";
 import { NOTE_DELETE_PERMISSIONS } from "./lib/note-delete-permission";
 import {
   applyNoteEdits,
@@ -67,7 +68,7 @@ import {
 } from "./lib/note-edit";
 import { compareNoteOrder } from "./lib/note-order";
 import { noteSlug } from "./lib/note-path";
-import { findProperty, type NoteProperty, noteProperties, PROPERTY_KINDS, propertyEdit } from "./lib/note-properties";
+import { findProperty, type NoteProperty, noteProperties, PROPERTY_KINDS, propertyEdit, propertyValues } from "./lib/note-properties";
 import { hasNoteTitleHeading, withNoteTitle } from "./lib/note-title";
 import { normalizePageTemplateName } from "./lib/page-templates";
 import { PRESENTATION_MODES } from "./lib/presentation-mode";
@@ -2634,6 +2635,52 @@ function notebooksCommands(locale?: string) {
           },
         }),
       ),
+      command("database rows", {
+        summary: t({
+          en: "List the notes below a note with the values of their properties, as its database shows them",
+          de: "Die Notizen unter einer Notiz mit den Werten ihrer Eigenschaften auflisten, wie ihre Datenbank sie zeigt",
+        }),
+        description: t({
+          en: 'Notes at any depth are rows, the oldest first. Change a value in the note of a row: `cld notebooks edit <id> --set-property "Status=open"`.',
+          de: 'Notizen auf jeder Ebene sind Zeilen, die älteste zuerst. Einen Wert änderst du in der Notiz der Zeile: `cld notebooks edit <id> --set-property "Status=offen"`.',
+        }),
+        args: noteArg,
+        flags: pageFlags,
+        examples: ['cld notebooks database rows "Team:Projects"', "cld notebooks database rows Ab12Cd --json"],
+        async run({ ctx, args, flags }) {
+          const target = await resolveNote(ctx, args.note);
+          const perPage = flags.perPage ?? 100;
+          const page = await ctx.readJson<DatabasePage>(
+            await ctx.fetch(withQuery(noteApi(target, "/database"), { offset: ((flags.page ?? 1) - 1) * perPage, limit: perPage })),
+          );
+          const rows = page.rows.map((row) => ({ ...row, shown: propertyValues(row.values, page.properties, locale ?? "en") }));
+          const used = page.properties.filter(({ key }) => rows.some(({ shown }) => shown.some((value) => value.key === key)));
+          printRows(
+            ctx,
+            {
+              total: page.total,
+              offset: page.offset,
+              data: rows.map(({ id, title, locked, shown }) => ({
+                noteId: id,
+                title,
+                locked,
+                properties: shown.map(({ key, name, kind, value, text, unfit }) => ({ key, name, kind, value, text, fits: !unfit })),
+                permalink: cloudResourceUrl(ctx, { type: "notebooks.note", id }),
+              })),
+            },
+            rows.map(({ id, title, shown }) => ({
+              noteId: id,
+              title,
+              ...Object.fromEntries(shown.map(({ key, text }) => [`value:${key}`, text])),
+            })),
+            [
+              { key: "noteId", label: "ID" },
+              { key: "title", label: t({ en: "TITLE", de: "TITEL" }) },
+              ...used.map(({ key, name }) => ({ key: `value:${key}`, label: name })),
+            ],
+          );
+        },
+      }),
       command("properties list", {
         summary: t({
           en: "List the properties that the notes of a notebook can have",

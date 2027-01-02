@@ -191,6 +191,35 @@ export const NoteLinksDataSchema = z
   )
   .max(100);
 
+export const NoteRowsInputSchema = z
+  .object({
+    noteId: ResourceShortIdSchema.describe("Note whose database you want: the rows are the notes below it, at any depth."),
+    cursor: CursorSchema,
+    limit: LimitSchema,
+  })
+  .strict();
+export const NoteRowsDataSchema = z
+  .array(
+    z.strictObject({
+      ref: resourceRef("notebooks.note"),
+      noteId: ResourceShortIdSchema,
+      title: z.string(),
+      locked: z.boolean().describe("A locked note cannot be changed"),
+      properties: z
+        .array(
+          z.strictObject({
+            key: z.string().describe("Key of the property; set-property of note.edit takes it"),
+            name: z.string(),
+            value: z.union([z.string(), z.number(), z.boolean()]),
+          }),
+        )
+        .max(PROPERTY_LIMIT)
+        .describe("Properties with a value in this note"),
+      links: ResourceLinksSchema,
+    }),
+  )
+  .max(100);
+
 const CommentDataShape = {
   id: ResourceShortIdSchema,
   notebookId: ResourceShortIdSchema,

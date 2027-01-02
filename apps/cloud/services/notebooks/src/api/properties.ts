@@ -33,13 +33,13 @@ const UsageQuerySchema = z.object({
   kind: KindSchema.optional().describe("Count the values that do not fit this kind; without it, the present kind"),
 });
 
-const activityActor = (c: Context<AuthContext>): NotebookActivityIdentity => {
+export const activityActor = (c: Context<AuthContext>): NotebookActivityIdentity => {
   const actor = c.get("actor");
   return actor.kind === "user" ? { kind: "user", id: actor.user.id } : { kind: "service_account", id: actor.serviceAccount.id };
 };
 
 /** Without the right to read the notebook, the answer is the one for a notebook that does not exist. */
-const findPropertyNotebook = async (c: Context<AuthContext>, requiredLevel: NotebookMinimum): Promise<Result<Notebook>> => {
+export const findNotebook = async (c: Context<AuthContext>, requiredLevel: NotebookMinimum): Promise<Result<Notebook>> => {
   const { t } = notebookApiMessages.resolve([getLocale(c)]);
   const notebook = await notebooksService.notebook.getByShortId({ shortId: c.req.param("id")! });
   const permissions = c.get("notebookPermissions");
@@ -72,7 +72,7 @@ export const propertyRoutes = new Hono<AuthContext>()
       responses: { 200: jsonResponse(z.array(NotePropertySchema), "Properties of the notebook"), 404: refusals[404] },
     }),
     async (c) => {
-      const notebook = await findPropertyNotebook(c, "read");
+      const notebook = await findNotebook(c, "read");
       if (!notebook.ok) return respond(c, notebook);
       return respond(c, notebooksService.property.list(params(c, notebook.data)));
     },
@@ -94,7 +94,7 @@ export const propertyRoutes = new Hono<AuthContext>()
     }),
     v("json", CreatePropertySchema),
     async (c) => {
-      const notebook = await findPropertyNotebook(c, "write");
+      const notebook = await findNotebook(c, "write");
       if (!notebook.ok) return respond(c, notebook);
       return respond(c, notebooksService.property.create({ ...params(c, notebook.data), ...c.req.valid("json"), actor: activityActor(c) }));
     },
@@ -111,7 +111,7 @@ export const propertyRoutes = new Hono<AuthContext>()
     }),
     v("query", UsageQuerySchema),
     async (c) => {
-      const notebook = await findPropertyNotebook(c, "write");
+      const notebook = await findNotebook(c, "write");
       if (!notebook.ok) return respond(c, notebook);
       return respond(
         c,
@@ -136,7 +136,7 @@ export const propertyRoutes = new Hono<AuthContext>()
     }),
     v("json", ChangePropertySchema),
     async (c) => {
-      const notebook = await findPropertyNotebook(c, "write");
+      const notebook = await findNotebook(c, "write");
       if (!notebook.ok) return respond(c, notebook);
       return respond(
         c,
@@ -160,7 +160,7 @@ export const propertyRoutes = new Hono<AuthContext>()
       responses: { 200: jsonResponse(NotePropertySchema, "The deleted property"), ...refusals },
     }),
     async (c) => {
-      const notebook = await findPropertyNotebook(c, "write");
+      const notebook = await findNotebook(c, "write");
       if (!notebook.ok) return respond(c, notebook);
       return respond(
         c,

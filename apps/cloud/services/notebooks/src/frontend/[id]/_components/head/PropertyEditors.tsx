@@ -7,6 +7,7 @@ import { Canvas, DatePicker, Field, Input, Popover } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
+  KIND_ICONS,
   type NoteProperty,
   PROPERTY_KINDS,
   PROPERTY_NAME_MAX,
@@ -27,7 +28,7 @@ import {
   type PropertyAddEventDetail,
 } from "./head-events";
 import type { NoteHeadStore } from "./head-store";
-import { type HeadProperty, KIND_ICONS } from "./note-head";
+import type { HeadProperty } from "./note-head";
 import { notePropertyMessages } from "./property-messages";
 
 type Panel = { kind: "settings" | "date"; key: string } | { kind: "add" };
@@ -42,7 +43,7 @@ const selectorOf = (panel: Panel) =>
 const valueSelector = (key: string) => `[data-nb-value="${CSS.escape(key)}"]`;
 
 /** The kinds as a grid of buttons; a press chooses one. */
-const Kinds = (props: { chosen?: ValueKind; busy?: boolean; onPick: (kind: ValueKind) => void }) => {
+export const PropertyKinds = (props: { chosen?: ValueKind; busy?: boolean; onPick: (kind: ValueKind) => void }) => {
   const locale = useLocale();
   const kinds = () => propertyMessages.resolve([locale()]).t;
   return (
@@ -66,7 +67,7 @@ const Kinds = (props: { chosen?: ValueKind; busy?: boolean; onPick: (kind: Value
   );
 };
 
-const Choice = (props: { icon: string; danger?: boolean; onClick: () => void; children: JSX.Element }) => (
+export const PropertyChoice = (props: { icon: string; danger?: boolean; onClick: () => void; children: JSX.Element }) => (
   <button type="button" class="nb-prop-choice" data-danger={props.danger ? "" : undefined} onClick={() => props.onClick()}>
     <i class={`ti ti-${props.icon}`} aria-hidden="true" />
     {props.children}
@@ -287,9 +288,9 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
           />
         </Field>
         <p>{t().everyNote}</p>
-        <Kinds chosen={panel.property.kind} onPick={(kind) => void changeKind(panel.property, kind)} />
+        <PropertyKinds chosen={panel.property.kind} onPick={(kind) => void changeKind(panel.property, kind)} />
         <div>
-          <Choice
+          <PropertyChoice
             icon="x"
             onClick={() => {
               close();
@@ -298,10 +299,10 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
             }}
           >
             {t().removeHere}
-          </Choice>
-          <Choice icon="trash" danger onClick={() => void remove(panel.property)}>
+          </PropertyChoice>
+          <PropertyChoice icon="trash" danger onClick={() => void remove(panel.property)}>
             {t().deleteProperty}
-          </Choice>
+          </PropertyChoice>
         </div>
       </div>
     );
@@ -402,15 +403,15 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
               <div class="nb-prop-choices">
                 <For each={rest()}>
                   {(property) => (
-                    <Choice icon={KIND_ICONS[property.kind]} onClick={() => addToNote(property.key)}>
+                    <PropertyChoice icon={KIND_ICONS[property.kind]} onClick={() => addToNote(property.key)}>
                       {property.name}
-                    </Choice>
+                    </PropertyChoice>
                   )}
                 </For>
               </div>
-              <Choice icon="plus" onClick={() => setFresh(true)}>
+              <PropertyChoice icon="plus" onClick={() => setFresh(true)}>
                 {t().newProperty}
-              </Choice>
+              </PropertyChoice>
             </div>
           }
         >
@@ -429,7 +430,7 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
               }}
             />
           </Field>
-          <Kinds busy={creating.loading()} onPick={create} />
+          <PropertyKinds busy={creating.loading()} onPick={create} />
           <p>{t().everyNote}</p>
         </Show>
       </div>
