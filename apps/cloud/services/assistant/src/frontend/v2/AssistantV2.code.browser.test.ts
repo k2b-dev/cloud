@@ -344,6 +344,15 @@ describe("Assistant on v2", () => {
     const row = [...(table?.querySelectorAll<HTMLAnchorElement>(".cp-rr") ?? [])].find((link) => link.getBoundingClientRect().top >= top);
     return row?.getAttribute("href") ?? null;
   };
+  /** How far below the top of the runs scroller's view the row of the link `place` stands, in px. */
+  const fromTop = (place: string | null) => {
+    const table = document.querySelector('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"] .cp-rtable');
+    let at = table?.parentElement ?? null;
+    while (at && !(/(auto|scroll)/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight)) at = at.parentElement;
+    const top = at ? at.getBoundingClientRect().top : 0;
+    const row = [...(table?.querySelectorAll(".cp-rr") ?? [])].find((link) => link.getAttribute("href") === place);
+    return row ? row.getBoundingClientRect().top - top : null;
+  };
   /**
    * Logs, from the next document on, every scrollTop write to the runs scroller: when, the offset asked for, the offset
    * it took and the scroll height then. Only the test reads the log (`__runsScrollWrites`); the page stays as it was.
@@ -400,14 +409,20 @@ describe("Assistant on v2", () => {
     };
   };
   /**
-   * Waits until the list's first row in view is `place`. When it never gets there, the failure names the row it stands
-   * at, the stored place, the scroller's offsets, the window's and the restore's scroll writes (see #6010).
+   * Waits until the list's first row in view is `place`, as far below the top of the view as it stood (`spot`, less than
+   * a px off for the rounding of scroll offsets). The row alone is not enough: a list still on its way back, waiting for
+   * its last rows, already shows it first a few px lower, and a click then meets a moving list, which the click's retry
+   * scrolls. When the list never gets there, the failure names the row it stands at, the stored place, the scroller's
+   * offsets, the window's and the restore's scroll writes (see #6010).
    */
-  const standsAt = async (page: Page, place: string | null) => {
-    await page.waitForFunction(`(${firstRunInView})() === ${JSON.stringify(place)}`).catch(() => undefined);
+  const standsAt = async (page: Page, place: string | null, spot: number) => {
+    const href = JSON.stringify(place);
+    await page.waitForFunction(`(${firstRunInView})() === ${href} && Math.abs((${fromTop})(${href}) - ${spot}) < 1`).catch(() => undefined);
     const first = await page.evaluate(firstRunInView);
-    const evidence = first === place ? undefined : { firstRunInView: first, ...(await page.evaluate(runsRestoreEvidence)) };
-    expect(first, evidence && `the runs list stands elsewhere:\n${JSON.stringify(evidence, null, 2)}`).toBe(place);
+    const now = await page.evaluate(fromTop, place);
+    const there = first === place && now !== null && Math.abs(now - spot) < 1;
+    const evidence = there ? undefined : { firstRunInView: first, spot, now, ...(await page.evaluate(runsRestoreEvidence)) };
+    expect(evidence, `the runs list stands elsewhere:\n${JSON.stringify(evidence, null, 2)}`).toBeUndefined();
   };
   /** Resolves once the page has asked Core for `count` pages of runs; the test's deadline bounds it. */
   const runPagesReach = (page: Page, calls: string[], count: number) =>
@@ -629,11 +644,13 @@ describe("Assistant on v2", () => {
         await settled(page);
         const place = await page.evaluate(firstRunInView);
         expect(place).toMatch(/[?&]run=/);
+        const spot = await page.evaluate(fromTop, place);
+        if (spot === null) throw new Error("the run in view has no row");
         await logRunsScrollWrites(page);
         await page.reload();
         await page.waitForSelector('body[data-ready="true"]');
         // The three pages load again, then the list stands at its place.
-        await standsAt(page, place);
+        await standsAt(page, place, spot);
         expect(pages()).toBeGreaterThanOrEqual(2 * before);
         // An older run's detail, then Back: the list stands where it stood.
         await pane.locator(`.cp-rr[href="${place}"]`).click();
@@ -641,7 +658,7 @@ describe("Assistant on v2", () => {
         await pane.locator(".cp-rdet h2").waitFor();
         await page.goBack();
         await page.waitForURL((url) => !url.searchParams.has("run"));
-        await standsAt(page, place);
+        await standsAt(page, place, spot);
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
