@@ -110,13 +110,15 @@ pressed or typed anything since:
 - after an action of the menu or a paste that adds a column, to its result.
 
 What a person types while such a paste is on its way to the server waits, and
-then goes into the cell where they typed it. If they typed it over a pasted cell,
-the paste stays and `onRecovery` receives the text.
+then goes into the cell where they typed it. The cell shows the latest text, and
+coming back to it goes on from there. If they typed it over a pasted cell, the
+paste stays and `onRecovery` receives the text.
 
 A person who had only selected the cell and types nothing gets no message.
 Letters that wait for the person's own move of a row or a column go into the
-cell when the move is done. They come back in the same way if the cell holds
-something else by then, or if the editor became read-only.
+cell when the move is done. Until then the cell shows the latest text, coming back
+to it goes on from there, and Undo takes it back. They come back in the same way
+if the cell holds something else by then, or if the editor became read-only.
 
 The cell menu inserts, moves or deletes rows and columns, changes alignment,
 toggles the header, copies the table or its Markdown, and deletes the table.
