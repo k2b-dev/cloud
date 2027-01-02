@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { hasChatsFromBefore } from "@k2b/cloud/ai";
+import { createAiShortId, hasChatsFromBefore } from "@k2b/cloud/ai";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { toChatsFromBefore } from "../../../../../scripts/fixtures/agents";
 
@@ -52,7 +52,7 @@ export const addOldChat = async ({
   const id = crypto.randomUUID();
   await sql`INSERT INTO ai.conversations (id, short_id, title, description, created_by_user_id, created_by_service_account_id, archived_at,
       place_type, place_id, place_title, draft_content, draft_revision, draft_updated_at, created_at, updated_at, last_viewed_at, last_used_at)
-    VALUES (${id}::uuid, ${shortId()}, ${title}, 'What it is about', ${person}::uuid, ${account}::uuid, ${archived ? at(9) : null}::timestamptz,
+    VALUES (${id}::uuid, ${createAiShortId()}, ${title}, 'What it is about', ${person}::uuid, ${account}::uuid, ${archived ? at(9) : null}::timestamptz,
       ${place?.type ?? null}, ${place?.id ?? null}, ${place?.title ?? null}, ${json(draft?.content ?? [])}::text::jsonb, ${draft?.revision ?? 0},
       ${draft ? at(5) : null}::timestamptz, ${at(1)}::timestamptz, ${at(6)}::timestamptz, ${at(7)}::timestamptz, ${at(8)}::timestamptz)`;
   return id;
