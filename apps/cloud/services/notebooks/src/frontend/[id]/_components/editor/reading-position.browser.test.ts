@@ -78,16 +78,22 @@ window.run = async ({ focus, keep, focusOnHide, unnoticedScroll }) => {
 
 /** Writes short lines above the text at the top, one after the other, and says how far the text ever stood from its place. */
 window.writeAbove = async () => {
-  const place = () => lines().find((line) => line.textContent.startsWith("Paragraph 40:")).getBoundingClientRect().top - portTop();
+  const row = () => lines().find((line) => line.textContent.startsWith("Paragraph 40:"));
+  const place = () => row().getBoundingClientRect().top - portTop();
   const far = [];
   // The height of a line is no whole number of pixels, so each start stands at another fraction of one.
   for (let start = 0; start < 5; start++) {
-    port.scrollTop = 0;
-    for (let i = 0; i < 4; i++) {
-      const line = view.state.doc.line(79 + start * 4);
-      port.scrollTop += Math.round(view.coordsAtPos(line.from).top - portTop()) + 40;
+    // The editor draws only what is near the port, so until the paragraph is drawn its height map says where to scroll.
+    const line = view.state.doc.line(79 + start * 4);
+    const wanted = -40 - 4 * start;
+    let away;
+    for (let i = 0; i < 20 && away !== 0; i++) {
+      const top = row() ? place() : view.documentTop + view.lineBlockAt(line.from).top - portTop();
+      port.scrollTop += Math.round(top - wanted);
       for (let j = 0; j < 3; j++) await frame();
+      away = row() ? Math.round(place() - wanted) : undefined;
     }
+    if (away !== 0) throw new Error("Paragraph 40 does not come to its place: " + away);
     const before = place();
     for (let i = 0; i < 4; i++) {
       const at = view.state.doc.line(75 + start * 4).from;
