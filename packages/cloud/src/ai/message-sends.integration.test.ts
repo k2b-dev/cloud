@@ -398,6 +398,33 @@ suiteFor(
       WHERE turn_id = (SELECT id FROM ai.turns WHERE conversation_id = ${chat.id}::uuid ORDER BY created_at DESC LIMIT 1)`;
     expect([...files]).toEqual([{ path: "/plan.txt", words: "stays!" }]);
   });
+  test("a page from before that asks to edit a waiting message deletes nothing: the message, its file and its place stay", async () => {
+    const written = await anna("PUT", "/files/content", { path: "/receipt.txt", content: "before" });
+    const { path, mediaType, size, version } = written.body.file;
+    await busy();
+    const first = await send({ content: [...text("Check it"), { type: "file", path, mediaType, size, version }], queue: true });
+    const second = await send({ content: text("And the price?"), queue: true });
+    expect([first.status, second.status]).toEqual([200, 200]);
+    await save("Something newer", 0);
+    const everything = async () => ({
+      messages: [...(await sql`SELECT * FROM ai.queued_messages WHERE conversation_id = ${chat.id}::uuid ORDER BY id`)],
+      files: [
+        ...(await sql`SELECT file.* FROM ai.queued_message_files file JOIN ai.queued_messages message ON message.id = file.message_id
+          WHERE message.conversation_id = ${chat.id}::uuid`),
+      ],
+      listed: (await anna("GET", "/queue")).body,
+      draft: await stored(),
+    });
+    const before = await everything();
+    expect(before.messages).toHaveLength(2);
+    expect(before.files).toMatchObject([{ message_id: first.body.id, path: "/receipt.txt", size: 6 }]);
+    for (const query of ["for=edit&draftRevision=1", "for=edit"])
+      expect(await anna("DELETE", `/queue/${first.body.id}?${query}`)).toMatchObject({ status: 409, body: { code: "client_outdated" } });
+    expect(await everything()).toEqual(before);
+    // To remove the message is another request, and it still does that.
+    expect((await anna("DELETE", `/queue/${first.body.id}`)).status).toBe(200);
+    expect(await times("Check it")).toBe(0);
+  });
   test("a message that would not fit behind the newer text stays in the queue", async () => {
     await busy();
     const long = "word ".repeat(2_500).trim();

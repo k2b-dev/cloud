@@ -86,7 +86,7 @@ import { aiMemoryRoutes } from "./memory-routes";
 import { createCloudAiMemoryTool } from "./memory-tool";
 import { aiMessageDraftFileRoutes } from "./message-draft-file-routes";
 import { messageDraftMessages } from "./message-draft-messages";
-import { aiMessageDraftRoutes, formerMessageClient, messageDraftRefusal, readsDraftSeparately } from "./message-draft-routes";
+import { aiMessageDraftRoutes, formerMessageClient, messageDraftRefusal, readsDraftSeparately, refuse } from "./message-draft-routes";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import type { AiOriginViewer } from "./message-origin";
 import {
@@ -1204,6 +1204,8 @@ export const aiRoutes = (() => {
         if (ctx instanceof Response) return ctx;
         const conversation = await loadConversation(c, ctx);
         if (!conversation || !z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
+        // A page from before every person had a draft of their own moves the message into the draft this way. It would be gone.
+        if (c.req.query("for") !== undefined) return refuse(c, 409, "client_outdated", messageDraftMessages(getLocale(c)).pageOutdated);
         if (!(await updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "cancel"))) return notFound(c);
         wakeAiMessageQueue(conversation.id);
         return respond(c, ok({ ok: true }));
