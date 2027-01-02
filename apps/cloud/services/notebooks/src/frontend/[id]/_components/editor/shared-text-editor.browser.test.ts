@@ -519,6 +519,7 @@ describe("Notebook on the shared text editor", () => {
       await page.locator(".k2b-ste-addColumn").click();
       await page.waitForFunction(() => document.querySelector('.k2b-ste-cell[data-r="3"][data-c="3"]'));
       expect(await activeCell(page)).toBe("3,3");
+      await page.waitForFunction(() => window.noteHarness.sent());
       expect(await page.evaluate(() => window.noteHarness.posts())).toBe(1);
       expect(await text(page)).toContain("| Design | 2 | =Hours*50 |");
       expect(await text(page)).toContain("After the table.");
@@ -535,6 +536,8 @@ describe("Notebook on the shared text editor", () => {
       await toolbarButton(page, "Edit table").click();
       await page.getByRole("menuitem", { name: "Insert column right", exact: true }).click();
       await page.waitForFunction(() => document.querySelectorAll('.k2b-ste-cell[data-r="0"][data-c="3"]').length === 1);
+      // The column stands there at once, and in the note once the server has answered.
+      await page.waitForFunction(() => window.noteHarness.sent());
       expect(await page.evaluate(() => window.noteHarness.posts())).toBe(1);
       expect(await text(page)).toContain("| --- | ---: | --- | ---: |");
       // Formulas still evaluate against their columns by name.
