@@ -255,22 +255,26 @@ suite("Service accounts of a base and of an HTTP source", () => {
       expect(await sql`SELECT 1 FROM auth.access WHERE id IN ${sql(entries.map(({ id }) => id))}`).toHaveLength(0);
     });
 
+    // The row where the deletion and the new account wait for each other. Both may share the base while a source goes.
     const removals = {
-      "the source": (base: Base) => () => anna.api(`/bases/${base.shortId}/sources/${base.source}`, "DELETE"),
-      "the base": (base: Base) => () => anna.api(`/bases/${base.shortId}`, "DELETE"),
+      "the source": {
+        at: (base: Base) => `/bases/${base.shortId}/sources/${base.source}`,
+        row: (base: Base) => sql`SELECT 1 FROM pulse.sources WHERE short_id = ${base.source} FOR UPDATE`,
+      },
+      "the base": {
+        at: (base: Base) => `/bases/${base.shortId}`,
+        row: (base: Base) => sql`SELECT 1 FROM pulse.bases WHERE id = ${base.id}::uuid FOR UPDATE`,
+      },
     };
-    for (const [what, removal] of Object.entries(removals))
+    for (const [what, { at, row }] of Object.entries(removals))
       test.each([
         ["before", 404],
         ["after", 201],
       ] as const)(`a new account at the same moment leaves nothing, with the deletion of ${what} %s it`, async (order, expected) => {
         const base = await controlOnly("Jetty");
         const add = () => anna.api(accountsAt("source", base.source), "POST", { name: "Late", level: "write", key: { expiresAt: null } });
-        const remove = removal(base);
-        const answers = await inLockOrder(
-          (holder) => holder`SELECT 1 FROM pulse.bases WHERE id = ${base.id}::uuid FOR UPDATE`,
-          order === "before" ? [remove, add] : [add, remove],
-        );
+        const remove = () => anna.api(at(base), "DELETE");
+        const answers = await inLockOrder((holder) => holder`${row(base)}`, order === "before" ? [remove, add] : [add, remove]);
         const [removed, added] = order === "before" ? answers : answers.toReversed();
         expect({ removed: removed!.ok, added: added!.status }).toEqual({ removed: true, added: expected });
         expect(

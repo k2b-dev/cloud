@@ -229,7 +229,8 @@ const paths = (fixture: Fixture) => ({
  * (#4637; before, the stand-in read only the first 100 entries, and each page cost 10 statements and re-read the
  * whole period).
  * The names of who holds a claim or acted come from the shared names of a history, in one statement of their own (+1). The
- * open task has three such reads: its claim, its comments and its history (+3).
+ * open task has three such reads: its claim, its comments and its history (+3). Its history also asks once whether the
+ * account that holds the claim still works (+1).
  */
 const STATEMENTS = {
   home: 9,
@@ -246,11 +247,11 @@ const STATEMENTS = {
   week: 32,
   day: 43,
   // The detail reads the task, its comments and the first entries of its history (+1). Only settings load the list of members.
-  "list with item": 53,
+  "list with item": 54,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
-  settings: 25,
+  settings: 22,
   // Only Integrations reads destination columns: fixed for 6 or 100 reachable Spaces.
-  "settings integrations": 29,
+  "settings integrations": 26,
   calendar: 9,
   "calendar month": 9,
   // The account admin field removes two group-mapping reads from the administration's first view (17 → 15).
@@ -725,19 +726,20 @@ suite("every Spaces page's first view (integration)", () => {
       expect(response.status).toBe(200);
       return /Deletes [^<]*undone\./.exec(await response.text())?.[0];
     };
+    const accountsEnd = "Its service accounts end too, and programs with their API keys stop working. This cannot be undone.";
     // only open tasks: no done items, tags or templates named
-    expect(await line()).toBe("Deletes 3 open items and every comment. This cannot be undone.");
+    expect(await line()).toBe(`Deletes 3 open items and every comment. ${accountsEnd}`);
     await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, rank, completed_at)
       VALUES (${shortId()}, ${space!.id}::uuid, ${space!.column_id}::uuid, 'Finished', 9 * 1024, ${NOW}::timestamptz)`;
     await sql`INSERT INTO spaces.tags (short_id, space_id, name, color) VALUES (${shortId()}, ${space!.id}::uuid, 'Only tag', '#6366f1')`;
     await sql`INSERT INTO spaces.item_templates (short_id, space_id, kind, name)
       VALUES (${shortId()}, ${space!.id}::uuid, 'task', 'Weekly'), (${shortId()}, ${space!.id}::uuid, 'event', 'Review')`;
-    expect(await line()).toBe("Deletes 3 open and 1 done item, 1 tag, 2 templates, and every comment. This cannot be undone.");
+    expect(await line()).toBe(`Deletes 3 open and 1 done item, 1 tag, 2 templates, and every comment. ${accountsEnd}`);
     // nothing left but the Space itself
     await sql`DELETE FROM spaces.items WHERE space_id = ${space!.id}::uuid`;
     await sql`DELETE FROM spaces.tags WHERE space_id = ${space!.id}::uuid`;
     await sql`DELETE FROM spaces.item_templates WHERE space_id = ${space!.id}::uuid`;
-    expect(await line()).toBe("Deletes this Space and every comment. This cannot be undone.");
+    expect(await line()).toBe(`Deletes this Space and every comment. ${accountsEnd}`);
   });
 
   // The test database ran every migration once already; a second run adds nothing and keeps the admin's name index.

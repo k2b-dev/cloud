@@ -95,7 +95,7 @@ for (const width of sizes) {
       const dialog = await openDialog();
       const options = page.getByRole("option");
       await openSearch(page, dialog);
-      await page.getByText("Nothing found", { exact: true }).first().waitFor();
+      await page.getByText("Nothing to choose yet.", { exact: true }).first().waitFor();
       expect(await options.count()).toBe(0);
       await closeSearch(page);
 
