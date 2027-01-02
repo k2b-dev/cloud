@@ -2,7 +2,7 @@ import { Button, InlineGuidance, useLocale } from "@k2b/ui";
 import { For, Show } from "solid-js";
 import { CloudAvatar } from "../account/Avatar";
 import { accessMessages } from "./messages";
-import { serviceAccountKindDisplay } from "./service-account-kind";
+import { ownerOfFound, serviceAccountKindDisplay } from "./service-account-kind";
 
 export { createGroupCoverage, type GroupCoverage } from "./group-coverage";
 
@@ -94,7 +94,7 @@ export function GroupCoveragePanel(props: { coverage: GroupCoverage; groupName: 
           <For each={shown()}>
             {(member) => {
               if (member.kind === "service_account") {
-                const kind = () => serviceAccountKindDisplay(member.serviceAccount.kind, t());
+                const kind = () => serviceAccountKindDisplay(ownerOfFound(member.serviceAccount), t());
                 return (
                   <li class="flex min-w-0 items-center gap-2 text-sm">
                     <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full not-dark:bg-zinc-200 text-secondary dark:bg-zinc-700">

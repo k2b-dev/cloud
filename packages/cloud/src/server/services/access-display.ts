@@ -1,4 +1,6 @@
+import type { ServiceAccountOwnerWord } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
+import { serviceAccountOwnerWordSql } from "../../services/accounts/group-sql";
 import { toPgUuidArray } from "../../services/postgres";
 import type { ServiceAccountKind } from "../../services/service-accounts";
 import type { Principal } from "./access";
@@ -20,8 +22,8 @@ export const namedUsers = async (ids: readonly string[], db = sql) => {
 /**
  * Resolve display names for access entries.
  * Missing principals and audiences have no displayName; render with principalLabel.
- * Includes serviceAccountKind for existing service-account principals, and the name of the person who owns the account. Hand
- * that name only to somebody who may read the whole list; `toAccessMember()` leaves it out.
+ * Existing service-account principals get serviceAccountOwner, the older serviceAccountKind, and the name of the person who
+ * owns the account. Hand that name only to somebody who may read the whole list; `toAccessMember()` leaves it out.
  */
 export const resolveDisplayNames = async <
   T extends {
@@ -29,6 +31,7 @@ export const resolveDisplayNames = async <
     displayName?: string;
     groupLabel?: string;
     avatarHash?: string | null;
+    serviceAccountOwner?: ServiceAccountOwnerWord;
     serviceAccountKind?: ServiceAccountKind;
     serviceAccountHandle?: string;
     serviceAccountDescription?: string;
@@ -44,6 +47,7 @@ export const resolveDisplayNames = async <
     | "displayName"
     | "groupLabel"
     | "avatarHash"
+    | "serviceAccountOwner"
     | "serviceAccountKind"
     | "serviceAccountHandle"
     | "serviceAccountDescription"
@@ -53,6 +57,7 @@ export const resolveDisplayNames = async <
     displayName?: string;
     groupLabel?: string;
     avatarHash?: string | null;
+    serviceAccountOwner?: ServiceAccountOwnerWord;
     serviceAccountKind?: ServiceAccountKind;
     serviceAccountHandle?: string;
     serviceAccountDescription?: string;
@@ -95,6 +100,7 @@ export const resolveDisplayNames = async <
       title: string | null;
       handle: string | null;
       status: string;
+      owner_word: ServiceAccountOwnerWord;
       owner_name: string | null;
     }
   >();
@@ -107,10 +113,12 @@ export const resolveDisplayNames = async <
         title: string | null;
         handle: string | null;
         status: string;
+        owner_word: ServiceAccountOwnerWord;
         owner_name: string | null;
       }[]
     >`
       SELECT account.id, account.name, account.kind, account.title, account.handle, account.status,
+        ${serviceAccountOwnerWordSql(sql`account`)} AS owner_word,
         COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS owner_name
       FROM auth.service_accounts account
       LEFT JOIN auth.users owner ON owner.id = account.owned_by_user_id
@@ -128,6 +136,7 @@ export const resolveDisplayNames = async <
         displayName: _name,
         groupLabel: _label,
         avatarHash: _avatar,
+        serviceAccountOwner: _ownerWord,
         serviceAccountKind: _kind,
         serviceAccountHandle: _handle,
         serviceAccountHref: _href,
@@ -138,6 +147,7 @@ export const resolveDisplayNames = async <
       let displayName: string | undefined;
       let groupLabel: string | undefined;
       let avatarHash: string | null | undefined;
+      let serviceAccountOwner: ServiceAccountOwnerWord | undefined;
       let serviceAccountKind: ServiceAccountKind | undefined;
       let ownerName: string | null | undefined;
       switch (entry.principal.type) {
@@ -158,10 +168,12 @@ export const resolveDisplayNames = async <
             return {
               ...rest,
               ...(await presentCode(serviceAccount)),
+              serviceAccountOwner: serviceAccount.owner_word,
               serviceAccountKind: serviceAccount.kind,
             };
           }
           displayName = serviceAccount?.name;
+          serviceAccountOwner = serviceAccount?.owner_word;
           // An account of a person with rights of its own has no kind to show.
           serviceAccountKind = serviceAccount?.kind ?? undefined;
           ownerName = serviceAccount?.owner_name;
@@ -177,6 +189,7 @@ export const resolveDisplayNames = async <
         displayName,
         ...(groupLabel !== undefined ? { groupLabel } : {}),
         avatarHash,
+        ...(serviceAccountOwner ? { serviceAccountOwner } : {}),
         serviceAccountKind,
         ...(ownerName ? { serviceAccountOwnerName: ownerName } : {}),
       };

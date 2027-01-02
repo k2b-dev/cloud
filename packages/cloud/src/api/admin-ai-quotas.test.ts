@@ -42,6 +42,17 @@ test("reject invalid quota values, duplicate scopes and public grants", () => {
   ])
     expect(AiQuotaConfigSchema.safeParse({ ...config, rules }).success).toBe(false);
 });
+test("a grant may say whose account it is, as the picker hands it over", () => {
+  const principal = { type: "service_account", serviceAccountId: "11111111-1111-4111-8111-111111111111" };
+  const grant = (display: object) => ({
+    enabled: false,
+    revision: 0,
+    rules: [{ scope: "*", hours: 24, anchor: "2026-09-16T00:00:00Z", grants: [{ principal, limit: 1, ...display }] }],
+  });
+  for (const display of [{}, { serviceAccountKind: "agent" }, { serviceAccountKind: "agent", serviceAccountOwner: "organization" }])
+    expect(AiQuotaConfigSchema.safeParse(grant(display)).success).toBe(true);
+  expect(AiQuotaConfigSchema.safeParse(grant({ serviceAccountOwner: "app" })).success).toBe(false);
+});
 test("cost configuration accepts fractional amounts and rejects invalid emergency thresholds", () => {
   const config = {
     enabled: true,

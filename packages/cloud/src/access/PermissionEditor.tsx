@@ -2,7 +2,14 @@ import { Button, IconButton, Placeholder, prompts, Select, SelectChip, Tooltip, 
 import { For, Show } from "solid-js";
 import { CloudAvatar } from "../account/Avatar";
 import type { CloudResourceRef } from "../contracts/capabilities";
-import type { AccessEntry, PermissionLevel, Principal, ServiceAccountKind, ServiceAccountStatus } from "../contracts/shared";
+import type {
+  AccessEntry,
+  PermissionLevel,
+  Principal,
+  ServiceAccountKind,
+  ServiceAccountOwnerWord,
+  ServiceAccountStatus,
+} from "../contracts/shared";
 import { createGroupCoverage, type GroupCoverage, GroupCoveragePanel, GroupCoverageToggle } from "./GroupCoverage";
 import { accessMessages } from "./messages";
 import PrincipalAvatar from "./PrincipalAvatar";
@@ -10,7 +17,7 @@ import PrincipalPicker, { principalKey } from "./PrincipalPicker";
 import { createPermissionEditorState } from "./permission-editor-state";
 import { type AllowedLevel, defaultLabels, type GrantableLevel, levelKey, type ResolvedLevel } from "./permission-levels";
 import { ServiceAccountLookup } from "./ServiceAccountLookup";
-import { ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
+import { isCodeAccount, ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Public API
@@ -48,7 +55,12 @@ export type PermissionEditorProps = {
   grantAccess: (
     principal: Principal,
     permission: GrantableLevel,
-    display?: { displayName: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind },
+    display?: {
+      displayName: string;
+      avatarHash?: string | null;
+      serviceAccountOwner?: ServiceAccountOwnerWord;
+      serviceAccountKind?: ServiceAccountKind;
+    },
     scope?: string,
   ) => Promise<AccessEntry>;
 
@@ -127,8 +139,10 @@ const getPrincipalIcon = (entry: AccessEntry, t: ReturnType<typeof accessMessage
       return "ti-user";
     case "group":
       return "ti-users-group";
-    case "service_account":
-      return entry.serviceAccountKind ? serviceAccountKindDisplay(entry.serviceAccountKind, t).icon : "ti-key";
+    case "service_account": {
+      const shown = serviceAccountKindDisplay(entry, t);
+      return shown.label ? shown.icon : "ti-key";
+    }
     case "authenticated":
       return "ti-lock-open-2";
     case "public":
@@ -228,7 +242,7 @@ export default function PermissionEditor(props: PermissionEditorProps) {
                   onSelect={(principal, display) => {
                     if (!canStart()) return;
                     setDraft({ principal, display });
-                    setDraftLevel(allowed(principal, display.serviceAccountKind)[0]?.key ?? "read");
+                    setDraftLevel(allowed(principal, display)[0]?.key ?? "read");
                   }}
                 />
               }
@@ -257,7 +271,7 @@ export default function PermissionEditor(props: PermissionEditorProps) {
             aria-label={t().newPermission}
             value={draftLevel}
             disabled={saving()}
-            options={allowed(draft()?.principal ?? { type: "user", userId: "" }, draft()?.display.serviceAccountKind).map((option) => ({
+            options={allowed(draft()?.principal ?? { type: "user", userId: "" }, draft()?.display).map((option) => ({
               value: option.key,
               label: option.label,
             }))}
@@ -275,7 +289,7 @@ export default function PermissionEditor(props: PermissionEditorProps) {
                 void grant(
                   selection.principal,
                   selection.display,
-                  allowed(selection.principal, selection.display.serviceAccountKind).find((option) => option.key === draftLevel()),
+                  allowed(selection.principal, selection.display).find((option) => option.key === draftLevel()),
                 );
             }}
           >
@@ -333,7 +347,7 @@ export default function PermissionEditor(props: PermissionEditorProps) {
 
       <Show when={canEdit() && props.target && props.allowServiceAccounts !== false}>
         <ServiceAccountLookup
-          empty={!entries.some((entry) => entry.serviceAccountKind === "code")}
+          empty={!entries.some(isCodeAccount)}
           target={props.target!}
           disabled={busy()}
           add={async (account) => {
@@ -483,8 +497,7 @@ function AccessEntryRow(props: {
                     : props.entry.principal.type === "authenticated"
                       ? (props.signedInDescription ?? t().signedInPermission({ level: display().label.toLocaleLowerCase(locale()) }))
                       : props.entry.principal.type === "service_account"
-                        ? (props.entry.serviceAccountKind && serviceAccountKindDisplay(props.entry.serviceAccountKind, t()).label) ||
-                          t().organizationServiceAccount
+                        ? serviceAccountKindDisplay(props.entry, t()).label || t().organizationServiceAccount
                         : "")}
               <Show when={props.ownEntry}> · {t().you}</Show>
             </span>
@@ -493,12 +506,7 @@ function AccessEntryRow(props: {
             <span class="truncate text-xs text-dimmed">({t().anyoneWithLink})</span>
           </Show>
           <Show
-            when={
-              !props.expanded &&
-              props.entry.principal.type === "service_account" &&
-              props.entry.serviceAccountKind &&
-              serviceAccountKindDisplay(props.entry.serviceAccountKind, t()).label
-            }
+            when={!props.expanded && props.entry.principal.type === "service_account" && serviceAccountKindDisplay(props.entry, t()).label}
           >
             {(label) => <span class="truncate text-xs text-dimmed">({label()})</span>}
           </Show>
@@ -608,7 +616,7 @@ function AccessEntryRow(props: {
           </Tooltip.Anchor>
         </Show>
       </div>
-      <Show when={props.entry.serviceAccountKind === "code"}>
+      <Show when={isCodeAccount(props.entry)}>
         <p class={props.expanded ? "pb-2 pl-11 text-[13px] text-dimmed" : "pb-1 pl-9 text-xs text-dimmed"}>{t().codeAccessAuthority}</p>
       </Show>
       <Show when={ownerAndPauseLine(props.entry, t())}>

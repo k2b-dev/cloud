@@ -3,6 +3,7 @@ import {
   CODE_ACCOUNT_HANDLE_PATTERN,
   type EntityKind,
   type EntityListItem,
+  type ServiceAccountOwnerWord,
   type UserProfile,
   type UserProvider,
 } from "../../contracts/shared";
@@ -18,6 +19,7 @@ import {
   ownAccountOfPersonSql,
   recursiveGroupIdsSubquery,
   recursiveServiceAccountGroupIdsSubquery,
+  serviceAccountOwnerWordSql,
   signInAccountOfAppSql,
 } from "./group-sql";
 import { adminSql } from "./identity";
@@ -50,6 +52,7 @@ export type EntityListParams = {
   serviceAccountIds?: string[];
   serviceAccountKinds?: ServiceAccountKind[];
   /**
+   * A filter, not the word that a list shows (`ServiceAccountOwnerWord`).
    * Only service accounts that the organization owns, or with `me` only those of `ownAccountsOf` with rights of their own.
    */
   serviceAccountOwner?: "organization" | "me";
@@ -425,6 +428,7 @@ const mapEntityRow = (row: DbRow): EntityListItem => {
         id: String(row.id),
         name: String(row.name ?? ""),
         kind: serviceAccountKind(row.service_account_kind),
+        serviceAccountOwner: row.service_account_owner_word as ServiceAccountOwnerWord,
         status: row.status as ServiceAccountStatus,
         delegatedUserId: typeof row.delegated_user_id === "string" ? row.delegated_user_id : null,
         appId: typeof row.app_id === "string" ? row.app_id : null,
@@ -628,6 +632,7 @@ export const list = async (
           NULL::text AS code_title,
           NULL::text AS code_handle,
           NULL::text AS service_account_kind,
+          NULL::text AS service_account_owner_word,
           NULL::text AS status,
           NULL::uuid AS delegated_user_id,
           NULL::text AS app_id,
@@ -663,6 +668,7 @@ export const list = async (
           NULL::text AS code_title,
           NULL::text AS code_handle,
           NULL::text AS service_account_kind,
+          NULL::text AS service_account_owner_word,
           NULL::text AS status,
           NULL::uuid AS delegated_user_id,
           NULL::text AS app_id,
@@ -703,6 +709,7 @@ export const list = async (
           sa.title AS code_title,
           sa.handle AS code_handle,
           sa.kind AS service_account_kind,
+          ${serviceAccountOwnerWordSql()} AS service_account_owner_word,
           sa.status,
           sa.delegated_user_id,
           sa.app_id,

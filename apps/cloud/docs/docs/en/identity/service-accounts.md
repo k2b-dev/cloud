@@ -390,7 +390,9 @@ that no longer count. For a query over accounts instead of one caller, such as
 If your rule depends on whose account it is, do not compare `kind`. For a query that
 calls `auth.service_accounts` `sa`, `@k2b/cloud/server` has one condition for each
 sort: `organizationAccountSql()`, `ownAccountOfPersonSql()`, `accountOfObjectSql()`
-and `signInAccountOfAppSql()`. The account of a Code is none of these.
+and `signInAccountOfAppSql()`. The account of a Code is none of these. To only show whose
+account it is, select `serviceAccountOwnerWordSql()`; see
+[Show names instead of IDs](/en/docs/identity/authorization#show-names-instead-of-ids).
 
 Whether the owner's kind of account is disabled is a setting that the database
 cannot read. A sign-in checks it. For work that you stored for an account and run
@@ -1044,8 +1046,9 @@ cld spaces access search-principals "Release bot" --kind service_account
 
 The REST API takes the same principal:
 `{"principal":{"type":"service_account","serviceAccountId":"<id>"},"permission":"write"}`.
-The account's access entries carry `serviceAccountKind`, which the permission
-editor shows next to the name, and `cld spaces access list "Roadmap"` shows its
+The account's access entries carry `serviceAccountOwner: "organization"`, which the
+permission editor shows next to the name. They also carry the older `serviceAccountKind`
+until the next major version. `cld spaces access list "Roadmap"` shows its
 grant with type `service account`; see
 [Application CLI modules](/en/docs/platform/cli-modules#add-access-commands).
 

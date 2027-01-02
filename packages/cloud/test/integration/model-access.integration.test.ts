@@ -96,9 +96,10 @@ suite("Assistant model grants using normal Cloud access", () => {
     );
     await expect(aiModelAccess.assertAllowed("limited", subject())).resolves.toBeUndefined();
     await expect(aiModelAccess.assertAllowed("limited", { type: "service_account", serviceAccountId })).resolves.toBeUndefined();
-    // The permission editor names the account by its kind.
+    // The permission editor names the account by whose it is.
     expect((await aiModelAccess.listForAdmin()).limited?.entries.find((entry) => entry.principal.type === "service_account")).toMatchObject(
       {
+        serviceAccountOwner: "object",
         serviceAccountKind: "resource_bound",
       },
     );

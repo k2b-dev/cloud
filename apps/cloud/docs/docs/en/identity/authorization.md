@@ -160,6 +160,11 @@ component from `@k2b/cloud/account/ui` forwards `serviceAccountKinds` and
 `serviceAccountStatus` when `includeServiceAccounts` is enabled. Omit these
 filters when listing direct members that may need removal after being disabled.
 
+Each service account in the answer has `serviceAccountOwner`: `organization`, `person`, `object`,
+or `code`; see [Show names instead of IDs](#show-names-instead-of-ids). Do not confuse it with the
+filter `service_account_owner` above, which chooses the accounts that are found. The older `kind`
+stays until the next major version.
+
 To offer a person their own accounts before they type, request
 `kinds=service_account&service_account_owner=me&service_account_status=active` without
 `search`. `per_page` limits the answer, and `exclude_service_account_ids` leaves out the
@@ -562,8 +567,10 @@ top level and so become its first manager.
 
 Check every change of an existing grant with `ensureManagerRemains()` from
 `@k2b/cloud/server`, including on administration routes. Lock the target,
-authorize in that transaction and read its entries with `serviceAccountKind`, or
-with `serviceAccountFacts` (`owner` and `managedBy`). Both give the same answer.
+authorize in that transaction and read its entries with `serviceAccountFacts`
+(`owner` and `managedBy`). Entries with only the older `serviceAccountKind` give the
+same answer until the next major version removes it. `serviceAccountOwner` is for
+display; do not store it or take it from a request for this check.
 
 ```ts
 const authority = auth.getAuthority(c);
@@ -610,9 +617,9 @@ their own older check; see
 Call `resolveDisplayNames()` when adapter entries do not include names. It also
 accepts `{principal}` records for a proposed grant, preserves supplied fields,
 and adds optional `displayName`, optional `avatarHash`, and, for service-account
-principals, `serviceAccountKind`. A person's `displayName` is their display
-name, or their login name when they have none, so every permission editor names
-people the same way. Authorize the resource operation
+principals, `serviceAccountOwner` and the older `serviceAccountKind`. A person's
+`displayName` is their display name, or their login name when they have none, so every
+permission editor names people the same way. Authorize the resource operation
 before resolving names. Finish the grant transaction before calling the resolver:
 it can read other principal tables and registry metadata. If a registry read
 fails or expires, managers still see the stored Code title snapshot and handle.
@@ -620,6 +627,25 @@ Other viewers see the generic Code type label; translated type details and
 resource links require registry metadata.
 A confirmation should show both name and principal ID;
 names are presentation, never identity or authorization.
+
+`serviceAccountOwner` says whose account it is, in the one word a list needs:
+
+| Value | The account belongs to |
+| --- | --- |
+| `organization` | The organization |
+| `person` | A person, with rights of its own or with all rights of that person |
+| `object` | An object, such as a mailbox, or an application that signs in with it |
+| `code` | Code of an object or an application, also after that Code was deleted |
+
+A deleted account has none. The word is for reading. Never decide about access with it.
+If your own query lists accounts, select `serviceAccountOwnerWordSql()` from
+`@k2b/cloud/server`; it expects `auth.service_accounts` as `sa`, or takes another alias. For an
+account that you already loaded, use `serviceAccountOwnerWord(account)` from
+`@k2b/cloud/services`. Both give the same word.
+
+`serviceAccountKind` is the older field. It goes with the next major version. Until then both
+are filled, and the components of Cloud read `serviceAccountKind` only if
+`serviceAccountOwner` is missing. An application that fills only the older field keeps its look.
 
 Missing principals have no `displayName`; audiences carry no stored name.
 Use `principalLabel(entry, locale)` from `@k2b/cloud/shared` or
@@ -679,7 +705,7 @@ must not display raw keys or own secret lifecycle.
 For assignment forms that need identity selection without permission levels,
 use `PrincipalPicker` from `@k2b/cloud/access/ui`. Its `onSelect` callback returns
 a `Principal` and display metadata: `displayName`, optional `avatarHash`, and,
-for service accounts, `serviceAccountKind`. The consumer owns persistence and authorization.
+for service accounts, `serviceAccountOwner` and the older `serviceAccountKind`. The consumer owns persistence and authorization.
 Pass `existing` to exclude already selected principals. Users and groups are
 searched through Accounts after two characters; personal Linux groups are left
 out, so people are granted directly. All signed-in users are
@@ -699,9 +725,11 @@ chat. It holds the chosen principals as chips, each removable by its name, with 
 (`PickedPrincipal[]`). "Add" opens the search beside the field; on the phone it is a sheet. The search is the same
 directory search with the same options (`existing`, `target`, `allowAuthenticated`, `allowPublic`,
 `allowServiceAccounts`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
-`takenReason`, `findServiceAccount`). Only this picker also has `serviceAccountOwner="organization"`, for a resource that
-accepts no account of a person or an object. It leaves these accounts out of the search. Code is still found by its exact
-handle. The search waits 200 ms after typing and aborts an older search. Each match shows its
+`takenReason`, `findServiceAccount`). On both pickers, the prop `serviceAccountOwner="organization"` is a filter,
+for a resource that accepts no account of a person or an object. It leaves these accounts out of the search. Code is still
+found by its exact handle. The field `display.serviceAccountOwner` of a chosen principal has the same name, but it says
+whose account was chosen and can be any of the [four words](#show-names-instead-of-ids).
+The search waits 200 ms after typing and aborts an older search. Each match shows its
 face (a person's avatar, a group's or a Code account's mark) and its kind. A principal already on the list stays
 dimmed with `takenReason`, or is left out without one. The keyboard moves from the search into the list, and Space
 picks. With `single`, a pick replaces the one before and closes the search; the v2 `PermissionEditor` adds this way:
@@ -939,7 +967,7 @@ Pass the resource reference as `target: { type, id }`. The shared dialog
 provides **Add service account** and exact handle lookup automatically, including
 the same lookup from the search for people. It sends this target to Core, which
 checks current Manage and applies the shared rate limit. Applications do not
-implement a lookup callback. Code accounts (`serviceAccountKind: "code"`) appear in that section,
+implement a lookup callback. Code accounts (`serviceAccountOwner: "code"`) appear in that section,
 never offer Manage, and the section shows one note, naming the resource,
 which includes "Whoever edits the code acts with this right." while accounts
 are listed. The empty section explains how to add one; the note and empty text
@@ -1025,8 +1053,8 @@ before confirmation finishes, the pending change is not sent.
 
 A `code` service account receives `read` or `write` through the target's normal
 `grantAccess` callback, just like another principal. Pass
-`serviceAccountKind: "code"` in both selected display metadata and stored
-`AccessEntry` rows. `PermissionEditor` shows ordinary editable rows, filters out
+`serviceAccountOwner: "code"` in both selected display metadata and stored
+`AccessEntry` rows; rows with only the older `serviceAccountKind: "code"` work the same. `PermissionEditor` shows ordinary editable rows, filters out
 Manage even when `allowedLevels` includes it, and uses the normal update and
 revoke callbacks. Each row explains that anyone editing the Code acts with
 this permission. Existing loading, save, failure and retry feedback applies.
@@ -1232,15 +1260,17 @@ Picker and entity-search results for resource-bound accounts show the app,
 resource type, and resource ID instead of the label, because several such
 accounts often share a name.
 
-A row reads the kind from the entry's `serviceAccountKind`. Return entries
-from `resolveDisplayNames()`, or select `auth.service_accounts.kind` next to
-the name, both from the list and from `grantAccess`. A form that keeps new
-grants as a draft builds the entry from the `display` argument of
-`grantAccess`, which carries the kind the picker showed. An entry without a
-kind, or with a kind that the app's `@k2b/cloud` version does not know yet,
-shows a key icon and no label. A form that renders its own rows for
-`PrincipalPicker` selections, such as the AI cost limit rules, keeps
-`serviceAccountKind` from `onSelect` and uses the same icons and labels.
+A row reads `serviceAccountOwner` of the entry, and the older `serviceAccountKind` only if
+that is missing. Return entries from `resolveDisplayNames()`, or select
+`serviceAccountOwnerWordSql()` next to the name, both from the list and from
+`grantAccess`. A form that keeps new grants as a draft builds the entry from the
+`display` argument of `grantAccess`, which carries what the picker showed. An entry
+with neither field, or with a value that the app's `@k2b/cloud` version does not
+know yet, shows a key icon and no label. Only `user_delegated` in the older field
+tells the program with all rights of a person from an account with rights of its own, so
+return both fields until the next major version. A form that renders its own rows for
+`PrincipalPicker` selections, such as the AI cost limit rules, keeps both fields
+from `onSelect` and uses the same icons and labels.
 
 On narrow screens the name and the label stay on one line. When both do not
 fit, each gets an equal share and the shorter one stays whole.

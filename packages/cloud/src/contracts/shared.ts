@@ -287,6 +287,13 @@ export type GroupRelations = z.infer<typeof GroupRelationsSchema>;
 
 export const ServiceAccountKindSchema = z.enum(["user_delegated", "resource_bound", "standalone", "agent", "code"]);
 export type ServiceAccountKind = z.infer<typeof ServiceAccountKindSchema>;
+/**
+ * Whose account it is, in the one word that a list shows beside the name: of the organization, of a person, of an object
+ * or an app, or of a Code. For reading only, it never decides about access. `serviceAccountOwnerWord()` and
+ * `serviceAccountOwnerWordSql()` compute it.
+ */
+export const ServiceAccountOwnerWordSchema = z.enum(["organization", "person", "object", "code"]);
+export type ServiceAccountOwnerWord = z.infer<typeof ServiceAccountOwnerWordSchema>;
 export { isAgentServiceAccountKind } from "./service-account-kinds";
 
 /** Minimal server-verified identity of the credential presented to Core. */
@@ -336,6 +343,8 @@ export const EntityListItemSchema = z.discriminatedUnion("kind", [
       name: z.string(),
       /** Null for an account of the person who asks, with rights of its own. Nobody else finds it. */
       kind: ServiceAccountKindSchema.nullable(),
+      /** Whose account it is. A Core from before this field leaves it out. */
+      serviceAccountOwner: ServiceAccountOwnerWordSchema.optional(),
       status: ServiceAccountStatusSchema,
       delegatedUserId: z.uuid().nullable(),
       appId: z.string().nullable(),
@@ -623,7 +632,9 @@ export const AccessEntrySchema = z.object({
   /** Explicit group label, kept verbatim in every locale. */
   groupLabel: z.string().optional(),
   avatarHash: z.string().nullable().optional(),
-  /** Kind of a `service_account` principal; presentation only, never authorization. */
+  /** Whose account a `service_account` principal is; presentation only, never authorization. */
+  serviceAccountOwner: ServiceAccountOwnerWordSchema.optional(),
+  /** The older kind of a `service_account` principal. It goes with the next major version; read `serviceAccountOwner`. */
   serviceAccountKind: ServiceAccountKindSchema.optional(),
   serviceAccountHandle: z.string().optional(),
   serviceAccountDescription: z.string().optional(),
@@ -649,6 +660,7 @@ export const AccessMemberSchema = AccessEntrySchema.pick({
   displayName: true,
   groupLabel: true,
   avatarHash: true,
+  serviceAccountOwner: true,
   serviceAccountKind: true,
   atRest: true,
 });
@@ -661,6 +673,7 @@ export const toAccessMember = (entry: AccessEntry): AccessMember => ({
   ...(entry.displayName === undefined ? {} : { displayName: entry.displayName }),
   ...(entry.groupLabel === undefined ? {} : { groupLabel: entry.groupLabel }),
   ...(entry.avatarHash === undefined ? {} : { avatarHash: entry.avatarHash }),
+  ...(entry.serviceAccountOwner === undefined ? {} : { serviceAccountOwner: entry.serviceAccountOwner }),
   ...(entry.serviceAccountKind === undefined ? {} : { serviceAccountKind: entry.serviceAccountKind }),
   ...(entry.atRest ? { atRest: true } : {}),
 });
