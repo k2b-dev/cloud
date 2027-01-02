@@ -44,6 +44,12 @@ const place = (page: Page, anchor: number, head = anchor) =>
   );
 const text = (page: Page) => page.evaluate(() => window.noteHarness.editorText());
 
+/** A small generator with a fixed seed, so every run does the same. */
+const random = (seed: number) => () => {
+  seed = (seed * 1664525 + 1013904223) >>> 0;
+  return seed / 2 ** 32;
+};
+
 /** Every shape that a quote has beside other blocks. The first line of each is the title. */
 const SHAPES = {
   "a quote": "# Title\n\nAbove\n\n> One line\n> and two\n\nBelow",
@@ -137,6 +143,31 @@ test("the arrow keys, Home and End lead through the words and never into a sign"
     }
   }
 }, 120_000);
+
+test("random keys with and without Shift never leave the caret in front of a hidden sign", async () => {
+  const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].flatMap((key) => [key, `Shift+${key}`]);
+  for (const [name, note] of Object.entries(SHAPES)) {
+    const page = await open(note);
+    const next = random(7804);
+    const [title, ...lines] = places(note);
+    const inWords = (at: number) =>
+      at <= title!.end || lines.some(({ start, end }) => (at >= start && at <= end) || at === listEntry(note, start));
+    const done: string[] = [];
+    try {
+      await place(page, lines[0]!.start);
+      for (let step = 0; step < 120; step++) {
+        const key = keys[Math.floor(next() * keys.length)]!;
+        await page.keyboard.press(key);
+        done.push(key);
+        const { anchor, head } = await page.evaluate(() => window.noteHarness.blocks());
+        if (anchor === head) expect(inWords(head), `${name}, at ${head} after ${done.slice(-4).join(", ")}`).toBe(true);
+      }
+      expect(await text(page)).toBe(note);
+    } finally {
+      await page.close();
+    }
+  }
+}, 60_000);
 
 test("a click at the very left of a line goes to its first letter, and typing at once writes there", async () => {
   for (const width of [1000, 390])
@@ -289,11 +320,6 @@ test.if(browserName === "chromium")(
   60_000,
 );
 
-/** A small generator with a fixed seed, so every run does the same. */
-const random = (seed: number) => () => {
-  seed = (seed * 1664525 + 1013904223) >>> 0;
-  return seed / 2 ** 32;
-};
 const paste = (page: Page, text: string, html = "") =>
   page.evaluate(
     ([text, html]) => {
