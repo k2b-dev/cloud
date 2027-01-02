@@ -393,10 +393,15 @@ describe("the settings of the account in the Cloud search", () => {
       ] as const) {
         const items = await searchAccountSettings(
           {
-            actor: {
-              kind: "user",
-              user,
-              delegation: { kind: "invocation", callingAppId: "core", credentialKind: "session", invocationId: "test" },
+            authority: {
+              actor: {
+                kind: "user",
+                user,
+                delegation: { kind: "invocation", callingAppId: "core", credentialKind: "session", invocationId: "test" },
+              },
+              accessSubject: { type: "user", userId: user.id },
+              credentialKind: "invocation",
+              scopes: [],
             },
             origin: "http",
             via: null,
