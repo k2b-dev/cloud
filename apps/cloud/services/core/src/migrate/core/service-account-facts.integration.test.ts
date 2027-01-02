@@ -61,10 +61,11 @@ const expected: Record<keyof typeof account, Facts> = {
   codeOddName: own(null),
 };
 
-const factsSql = sql`CASE WHEN owned_by_user_id IS NOT NULL THEN 'person ' || owned_by_user_id WHEN owned_by_type IS NOT NULL THEN owned_by_type || '/' || owned_by_id END AS owner,
+const factsSql =
+  () => sql`CASE WHEN owned_by_user_id IS NOT NULL THEN 'person ' || owned_by_user_id WHEN owned_by_type IS NOT NULL THEN owned_by_type || '/' || owned_by_id END AS owner,
   account_access AS access, managed_by_app || COALESCE(' for ' || managed_for_type || '/' || managed_for_id, '') AS managed`;
 const facts = async (accountId: string) => {
-  const [row] = await sql<Facts[]>`SELECT ${factsSql} FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
+  const [row] = await sql<Facts[]>`SELECT ${factsSql()} FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
   return row ? { ...row } : null;
 };
 
@@ -377,7 +378,8 @@ databaseSuite()("the facts about a service account", () => {
         key: "person [mail:read] write, 8",
         oauth: "person [mail:read] write, 2",
         passedOn: "person [mail:read] write, 2",
-        mandate: "person [] write, 7",
+        // Only for an account with all rights of its person, one more statement asks whether the mandate still counts.
+        mandate: "person [] write, 8",
       },
       object: itself("read"),
       // The app signs in with it, so what is shared with it does not count.

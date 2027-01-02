@@ -4,7 +4,7 @@ import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
-import { accessScopeFor } from "./access-control";
+import { accessScopeFor } from "./access.test-fixture";
 import { listBases } from "./base-management";
 import { seedActiveBaseStore } from "./base-store.test-fixture";
 

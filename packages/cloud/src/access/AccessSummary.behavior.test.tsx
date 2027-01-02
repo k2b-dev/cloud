@@ -9,16 +9,16 @@ const mia = entry("1", { type: "user", userId: "u1" }, "admin", { displayName: "
 const logistik = entry("2", { type: "group", groupId: "g1" }, "write", { displayName: "Logistik" });
 const lagerbot = entry("3", { type: "service_account", serviceAccountId: "s1" }, "read", {
   displayName: "Lagerbot",
-  serviceAccountKind: "agent",
+  serviceAccountOwner: "organization",
 });
 const code = (id: string) =>
   entry(id, { type: "service_account", serviceAccountId: `c${id}` }, "write", {
     displayName: `Code ${id}`,
-    serviceAccountKind: "code",
+    serviceAccountOwner: "code",
   });
 const apiKey = entry("6", { type: "service_account", serviceAccountId: "k1" }, "read", {
   displayName: "Einkauf 2027",
-  serviceAccountKind: "resource_bound",
+  serviceAccountOwner: "object",
 });
 
 describe("AccessSummary", () => {
@@ -59,7 +59,8 @@ describe("AccessSummary", () => {
   test("an account that Cloud describes has this word, as in the dialog", async () => {
     const empfang = entry("16", { type: "service_account", serviceAccountId: "a1" }, "read", {
       displayName: "Empfang",
-      serviceAccountKind: "agent",
+      serviceAccountOwner: "organization",
+      serviceAccountAccess: "own",
       serviceAccountDescription: "Agent",
       serviceAccountManagedByApp: true,
     });

@@ -445,21 +445,23 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const codeOpen = () => mainView() === "code";
   const [approvalsRendered, setApprovalsRendered] = createSignal(props.approvals.open);
   const [codeRendered, setCodeRendered] = createSignal(Boolean(props.code?.open));
-  const openApprovals = () => {
-    if (approvalsOpen()) return;
+  /** Gustav's settings, while they are open, ask first when opening something else would lose an open change. */
+  let prefsMayLeave: ((href: string) => Promise<boolean>) | undefined;
+  const openApprovals = async () => {
+    if (approvalsOpen() || (prefsMayLeave && !(await prefsMayLeave(basePath)))) return;
     navigationRequest++;
     setApprovalsRendered(false);
     setMainView("approvals");
     navigate(approvalsHref, { scroll: "manual", viewTransition: false });
   };
   const codeDetailShown = () => codeOpen() && codeRendered() && Boolean(props.code?.detail);
-  const openCode = () => {
+  const openCode = async () => {
     // A personal Code page leads back to the list, which the server renders with its counts.
     if (codeDetailShown()) {
       void swapPage(codeHref);
       return;
     }
-    if (codeOpen()) return;
+    if (codeOpen() || (prefsMayLeave && !(await prefsMayLeave(basePath)))) return;
     navigationRequest++;
     setCodeRendered(false);
     setMainView("code");
@@ -1380,7 +1382,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         mentionsFor(conversationId).length === 0,
     );
   };
-  const createAndFocusConversation = async () => {
+  const createAndFocusConversation = async () => (prefsMayLeave && !(await prefsMayLeave(basePath)) ? false : newChat());
+  const newChat = async () => {
     if (!artifactWorkspace.canLeave()) return false;
     if (!activeChatIsBlank()) return createConversation(true);
     // The approvals and Code views open over the chat they came from; New chat returns to that empty chat instead of a
@@ -1397,7 +1400,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   onMount(() => {
     onCleanup(
       registerCommandHandler("assistant.chat.compose", ChatComposeInputSchema, async () => {
-        if (!(await createAndFocusConversation())) throw new Error(assistantCommandMessages.resolve([locale()]).t.failed);
+        if (prefsMayLeave && !(await prefsMayLeave(basePath))) return;
+        if (!(await newChat())) throw new Error(assistantCommandMessages.resolve([locale()]).t.failed);
       }),
     );
     void consumeCommandLink();
@@ -1428,6 +1432,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   trackNavigation(chat.loadingConversation);
   const openAndFocusConversation = async (conversationId: string) => {
     if (conversationId !== chat.activeConversationId() && !artifactWorkspace.canLeave()) return false;
+    if (prefsMayLeave && !(await prefsMayLeave(basePath))) return false;
     const requestId = ++navigationRequest;
     setMainView(null);
     const result = await chat.openConversation(conversationId);
@@ -3691,6 +3696,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     chat,
     mainView,
     openPrefs,
+    mayLeavePrefs: (href: string) => prefsMayLeave?.(href) ?? true,
+    guardPrefs: (mayLeave: typeof prefsMayLeave) => {
+      prefsMayLeave = mayLeave;
+    },
     prefsTab,
     prefsSkill,
     openSkill,

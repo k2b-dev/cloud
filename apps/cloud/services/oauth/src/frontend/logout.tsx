@@ -17,7 +17,7 @@ export default ssr<AuthContext>(async (c) => {
   }
   const action = `/oauth/logout${query.size ? `?${query}` : ""}`;
   return () => (
-    <AuthorizationPage c={c} person={signedInName(c.get("actor"))} title={t.signOut} heading={t.signOutHint}>
+    <AuthorizationPage c={c} person={signedInName(c)} title={t.signOut} heading={t.signOutHint}>
       <form id={SIGN_OUT_FORM} method="post" action={action} hidden />
       {/* the question and its answers: one block below the head, with its own top edge */}
       <Band>

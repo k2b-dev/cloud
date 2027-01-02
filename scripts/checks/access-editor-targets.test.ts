@@ -60,16 +60,11 @@ test("nested opaque spreads invalidate earlier targets while empty spreads prese
   expect(checkSource("app.tsx", `<AccessDialog target={ref} {...{}} />; openAccessDialog({target: ref, ...{}});`)).toEqual([]);
 });
 
-test("identity-only service account kinds are parsed independent of spacing or order", () => {
+test("a picker that also offers the personal accounts of people picks an identity", () => {
   expect(
-    checkSource(
-      "app.tsx",
-      `<PrincipalPicker serviceAccountKinds={['agent', 'standalone']} />; <PrincipalPicker serviceAccountKinds={["agent"]} />;`,
-    ),
+    checkSource("app.tsx", `<PrincipalPicker personalAccountAccess="owner" />; <PrincipalPicker personalAccountAccess={'owner'} />`),
   ).toEqual([]);
-  expect(
-    checkSource("app.tsx", `<PrincipalPicker serviceAccountKinds={["agent", "code"]} />; <PrincipalPicker serviceAccountKinds={[]} />;`),
-  ).toHaveLength(2);
+  expect(checkSource("app.tsx", `<PrincipalPicker personalAccountAccess={chosen} />; <PrincipalPicker />`)).toHaveLength(2);
 });
 
 test("a picker for accounts of the organization alone picks an identity", () => {
@@ -79,11 +74,9 @@ test("a picker for accounts of the organization alone picks an identity", () => 
 });
 
 test("an explicit Code lookup is not disabled by its directory-only filters", () => {
-  expect(
-    checkSource("app.tsx", `<PrincipalPicker findServiceAccount={lookup} serviceAccountKinds={["agent", "standalone"]} />`),
-  ).toHaveLength(1);
+  expect(checkSource("app.tsx", `<PrincipalPicker findServiceAccount={lookup} personalAccountAccess="owner" />`)).toHaveLength(1);
   expect(checkSource("app.tsx", `<PrincipalPicker findServiceAccount={lookup} allowServiceAccounts={false} />`)).toHaveLength(1);
-  expect(checkSource("app.tsx", `<PrincipalPicker target={ref} findServiceAccount={lookup} serviceAccountKinds={["agent"]} />`)).toEqual(
+  expect(checkSource("app.tsx", `<PrincipalPicker target={ref} findServiceAccount={lookup} serviceAccountOwner="organization" />`)).toEqual(
     [],
   );
 });

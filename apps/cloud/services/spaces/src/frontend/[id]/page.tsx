@@ -1,4 +1,4 @@
-import { type AuthContext, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, authorizedId, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { appAccessAuthority } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { spaceRequest, spaceRule } from "@/permissions";
@@ -25,7 +25,8 @@ export default ssr<AuthContext>(async (c) => {
   // Addresses from before v2 (`sort=deadline&sortDesc=true`) open the same list in the v2 address.
   const legacy = legacyFilterHref(new URL(c.req.url));
   if (legacy) return c.redirect(legacy);
-  const user = expectUserBackedActor(c);
+  const { person: user } = auth.getCaller(c);
+  if (!user) return ssr.error(c, 403);
   const mailAvailable = isMailInvitationIntegrationAvailable(appAccessAuthority(c));
   const request = spaceRequest(c);
   const statePromise = loadSpacesWorkspaceState({

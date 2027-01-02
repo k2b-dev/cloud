@@ -43,7 +43,6 @@ suite("Mail local-group machine assignees", () => {
           expect(found.find((row) => row.id === account.id)).toMatchObject({
             displayName: account.name,
             type: "service_account",
-            serviceAccountKind: kind,
             scope: "mailbox",
             permission: "write",
             source: { type: "group", groupId: parent.id, groupName: parent.name },

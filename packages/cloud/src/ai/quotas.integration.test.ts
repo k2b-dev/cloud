@@ -448,13 +448,25 @@ suite("Assistant quota PostgreSQL boundaries", () => {
       await sql`ALTER TABLE auth.service_account_groups_unavailable RENAME TO service_account_groups`;
     }
   });
-  test("admin config names service-account grants by their current name and kind", async () => {
+  test("admin config names service-account grants by their current name, and nothing else about the account", async () => {
     const principal = { type: "service_account" as const, serviceAccountId: service };
     // The rules dialog sends its display metadata back; administration resolves it again on every read.
-    await save([{ ...rule("*", 100), grants: [{ principal, displayName: "Old name", serviceAccountKind: "standalone", limit: 100 }] }]);
-    expect((await quotaAdminConfig()).rules[0]?.grants).toEqual([
-      { principal, limit: 100, displayName: "Service", serviceAccountKind: "agent" },
-    ]);
+    await save([{ ...rule("*", 100), grants: [{ principal, displayName: "Old name", limit: 100 }] }]);
+    expect((await quotaAdminConfig()).rules[0]?.grants).toEqual([{ principal, limit: 100, displayName: "Service" }]);
+  });
+  test("a limit that was stored with the kind of its account still loads, still counts, and loses the kind when it is saved", async () => {
+    const principal = { type: "service_account" as const, serviceAccountId: service };
+    await save([{ ...rule("*", 100), grants: [{ principal, limit: 7 }] }]);
+    const stored = async () =>
+      (await sql<{ rules: { grants: object[] }[] }[]>`SELECT rules FROM ai.cost_config WHERE singleton`)[0]!.rules[0]!.grants;
+    await sql`UPDATE ai.cost_config SET rules = jsonb_set(rules, '{0,grants,0,serviceAccountKind}', '"agent"') WHERE singleton`;
+    expect(await stored()).toEqual([{ principal, limit: 7, serviceAccountKind: "agent" }]);
+
+    expect((await aiQuotas.snapshot({ type: "service_account", serviceAccountId: service }, "a")).balances[0]).toMatchObject({ limit: 7 });
+    const config = await aiQuotas.config();
+    expect((await quotaAdminConfig()).rules[0]?.grants).toEqual([{ principal, limit: 7, displayName: "Service" }]);
+    await aiQuotas.save(config, user);
+    expect(await stored()).toEqual([{ principal, limit: 7 }]);
   });
   test("fixed half-open UTC windows have no reset job or DST drift", () => {
     const b = quotaWindow("2026-09-01T00:00:00.000Z", 5, new Date("2026-09-01T05:00:00Z"));

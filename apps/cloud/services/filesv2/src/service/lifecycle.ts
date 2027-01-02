@@ -1,5 +1,4 @@
 import { sql } from "@k2b/cloud";
-import type { RequestActor } from "@k2b/cloud/server";
 import { type AccountIdentityReconciliation, type accountIdentities, audit } from "@k2b/cloud/services";
 import { type DirectoryOptions, FilegateError, type Node, type TransferResult } from "@k2b/filegate";
 import type {
@@ -33,6 +32,7 @@ import { createActivityObservations } from "./activity-observations";
 import type { readConfiguration } from "./configuration";
 import { FilesError } from "./errors";
 import type { FilesFilegate, FilesRoot } from "./filegate-facade";
+import type { FilesActor } from "./machine-access";
 import { basePath, joinPath, relativePath, strictName } from "./paths";
 import { rootSummary as summary } from "./root-summary";
 import { newLocalRoot, S3_ROOT, storageLocationKey, storageServer } from "./s3-root";
@@ -172,7 +172,7 @@ async function verifyCreation(root: FilesRoot, node: Node, base: NewBinding, dae
 
 export function createDirectoryLifecycle(deps: Dependencies) {
   async function admin(
-    actor: RequestActor,
+    actor: FilesActor,
     area: Area,
     target?: { kind?: BaseKind; name?: string; identityId?: string; root?: string; archiveId?: string },
   ) {
@@ -705,7 +705,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     const operation = await operations.insert(value, call, await plannedMkdirs(root, value));
     return perform(config, root, operation);
   }
-  async function archiveById(actor: RequestActor, id: string) {
+  async function archiveById(actor: FilesActor, id: string) {
     const op = await operations.get(id);
     if (!op || op.action !== "archive") throw new FilesError("not_found", 404);
     const state = await admin(actor, op.area, { root: op.root });
@@ -716,7 +716,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
    * `permanent`: the caller deletes for good. A name that leads to object storage now may have meant a Filegate directory
    * when the administrator confirmed it, so a request without the key of the shown storage is refused there.
    */
-  async function location(actor: RequestActor, input: AdminLocator, permanent = false) {
+  async function location(actor: FilesActor, input: AdminLocator, permanent = false) {
     const state = await admin(actor, input.area, input);
     if (permanent && !input.archiveId && input.locationKey === undefined && state.root.s3) throw new FilesError("location_key_required");
     const relative = relativePath(input.path);

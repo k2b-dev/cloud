@@ -1,8 +1,8 @@
-import { Avatar, Button, IconButton, Placeholder, prompts, Select, SelectChip, Tooltip, useLocale } from "@k2b/ui";
+import { Button, IconButton, Placeholder, prompts, Select, SelectChip, Tooltip, useLocale } from "@k2b/ui";
 import { For, Show } from "solid-js";
 import { CloudAvatar } from "../account/Avatar";
 import type { CloudResourceRef } from "../contracts/capabilities";
-import type { AccessEntry, PermissionLevel, Principal, ServiceAccountKind, ServiceAccountStatus } from "../contracts/shared";
+import type { AccessEntry, PermissionLevel, Principal, ServiceAccountStatus } from "../contracts/shared";
 import type { DraftDisplay } from "./access-draft";
 import { createGroupCoverage, type GroupCoverage, GroupCoveragePanel, GroupCoverageToggle } from "./GroupCoverage";
 import { accessMessages } from "./messages";
@@ -11,7 +11,7 @@ import PrincipalPicker, { principalKey } from "./PrincipalPicker";
 import { createPermissionEditorState } from "./permission-editor-state";
 import { type AllowedLevel, defaultLabels, type GrantableLevel, levelKey, type ResolvedLevel } from "./permission-levels";
 import { ServiceAccountLookup } from "./ServiceAccountLookup";
-import { serviceAccountKindDisplay, serviceAccountWord } from "./service-account-kind";
+import { isCodeAccount, ownerAndPauseLine, serviceAccountKindDisplay, serviceAccountWord } from "./service-account-kind";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Public API
@@ -45,7 +45,7 @@ export type PermissionEditorProps = {
 
   /** Grant access. The caller closes over the resource id. The optional
    *  display metadata lets deferred form drafts retain the selected name
-   *  and, for service accounts, the kind shown in the row. */
+   *  and, for service accounts, whose account the row shows. */
   grantAccess: (principal: Principal, permission: GrantableLevel, display?: DraftDisplay, scope?: string) => Promise<AccessEntry>;
 
   /** Update an existing entry's permission level and, for a scoped level, its scope. */
@@ -74,8 +74,6 @@ export type PermissionEditorProps = {
   /** Allow granting service accounts. Defaults to true.
    *  Disable only when the resource documents a user-backed identity requirement. */
   allowServiceAccounts?: boolean;
-  /** Optional directory filters for the resource's accepted credential kinds. */
-  serviceAccountKinds?: ServiceAccountKind[];
   /** Grant selection defaults to active accounts; existing entries are unaffected. */
   serviceAccountStatus?: ServiceAccountStatus;
 
@@ -123,8 +121,10 @@ const getPrincipalIcon = (entry: AccessEntry, t: ReturnType<typeof accessMessage
       return "ti-user";
     case "group":
       return "ti-users-group";
-    case "service_account":
-      return entry.serviceAccountKind ? serviceAccountKindDisplay(entry.serviceAccountKind, t).icon : "ti-key";
+    case "service_account": {
+      const shown = serviceAccountKindDisplay(entry, t);
+      return shown.label ? shown.icon : "ti-key";
+    }
     case "authenticated":
       return "ti-lock-open-2";
     case "public":
@@ -215,7 +215,6 @@ export default function PermissionEditor(props: PermissionEditorProps) {
                   allowPublic={allowPublic()}
                   allowAuthenticated={allowAuthenticated()}
                   allowServiceAccounts={props.allowServiceAccounts}
-                  serviceAccountKinds={props.serviceAccountKinds}
                   serviceAccountStatus={props.serviceAccountStatus ?? "active"}
                   placeholder={props.placeholder}
                   signedIn={props.signedIn}
@@ -329,7 +328,7 @@ export default function PermissionEditor(props: PermissionEditorProps) {
 
       <Show when={canEdit() && props.target && props.allowServiceAccounts !== false}>
         <ServiceAccountLookup
-          empty={!entries.some((entry) => entry.serviceAccountKind === "code")}
+          empty={!entries.some(isCodeAccount)}
           target={props.target!}
           disabled={busy()}
           add={async (account) => {
@@ -350,7 +349,6 @@ export default function PermissionEditor(props: PermissionEditorProps) {
           allowPublic={allowPublic()}
           allowAuthenticated={allowAuthenticated()}
           allowServiceAccounts={props.allowServiceAccounts}
-          serviceAccountKinds={props.serviceAccountKinds}
           serviceAccountStatus={props.serviceAccountStatus ?? "active"}
           placeholder={props.placeholder}
           signedIn={props.signedIn}
@@ -442,26 +440,20 @@ function AccessEntryRow(props: {
               </div>
             }
           >
-            {/* The account behind an object's API keys shows the key, as in the expanded rows. */}
-            <Show
-              when={!(props.entry.serviceAccountKind === "resource_bound" && !props.entry.avatarHash)}
-              fallback={<Avatar name={displayName()} icon="ti ti-key" shape="square" size="xs" class="h-7 w-7" />}
-            >
-              <CloudAvatar
-                username={displayName()}
-                userId={
-                  props.entry.principal.type === "user"
-                    ? props.entry.principal.userId
-                    : props.entry.principal.type === "service_account"
-                      ? props.entry.principal.serviceAccountId
-                      : undefined
-                }
-                avatarHash={props.entry.avatarHash}
-                kind={props.entry.principal.type === "service_account" ? "service_account" : "user"}
-                size="xs"
-                class="h-7 w-7"
-              />
-            </Show>
+            <CloudAvatar
+              username={displayName()}
+              userId={
+                props.entry.principal.type === "user"
+                  ? props.entry.principal.userId
+                  : props.entry.principal.type === "service_account"
+                    ? props.entry.principal.serviceAccountId
+                    : undefined
+              }
+              avatarHash={props.entry.avatarHash}
+              kind={props.entry.principal.type === "service_account" ? "service_account" : "user"}
+              size="xs"
+              class="h-7 w-7"
+            />
           </Show>
         </Show>
 
@@ -602,11 +594,13 @@ function AccessEntryRow(props: {
           </Tooltip.Anchor>
         </Show>
       </div>
-      <Show when={props.entry.serviceAccountKind === "code"}>
+      <Show when={isCodeAccount(props.entry)}>
         <p class={props.expanded ? "pb-2 pl-11 text-[13px] text-dimmed" : "pb-1 pl-9 text-xs text-dimmed"}>{t().codeAccessAuthority}</p>
       </Show>
-      <Show when={props.entry.atRest}>
-        <p class={props.expanded ? "pb-2 max-sm:pl-11 text-[13px] text-dimmed sm:pl-13" : "pb-1 pl-9 text-xs text-dimmed"}>{t().atRest}</p>
+      <Show when={ownerAndPauseLine(props.entry, t())}>
+        <p class={props.expanded ? "pb-2 max-sm:pl-11 text-[13px] text-dimmed sm:pl-13" : "pb-1 pl-9 text-xs text-dimmed"}>
+          {ownerAndPauseLine(props.entry, t())}
+        </p>
       </Show>
       <Show when={props.expanded && props.lastManager && props.canEdit}>
         <p class="pb-2 max-sm:pl-11 text-[13px] text-dimmed sm:pl-13">{t().lastManager({ level: manageLabel() })}</p>

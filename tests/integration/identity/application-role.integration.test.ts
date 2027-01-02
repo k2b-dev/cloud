@@ -44,7 +44,11 @@ import { setRequestAccount, withRequestSql } from "../../../packages/cloud/src/r
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
 import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
 import { deletePerson } from "../../../packages/cloud/src/services/account-lifecycle/delete-person";
-import { type InvocationPrincipalClaims, resolveInvocationAuthority } from "../../../packages/cloud/src/services/identity/invocation-actor";
+import {
+  currentMandateAuthority,
+  type InvocationPrincipalClaims,
+  resolveInvocationAuthority,
+} from "../../../packages/cloud/src/services/identity/invocation-actor";
 import { resolveResourceReaders } from "../../../packages/cloud/src/services/identity/resource-readers";
 import { endMissingAccounts } from "../../../packages/cloud/src/services/service-account-end";
 import { accountsWithoutObject, takeOverServiceAccounts, takeovers } from "../../../packages/cloud/src/services/service-account-takeover";
@@ -535,6 +539,26 @@ databaseSuite()("an application with a database role of its own", () => {
       return { ...ofAccount(id, userId), ...mandate!, credential_kind: "mandate" };
     };
     const ofKey = await underMandate(key.id, person);
+    const ofRobot = await underMandate(robot.id);
+    const [ofPerson] = await sql<{ mandate_id: string; mandate_revision: number }[]>`
+      INSERT INTO auth.mandates (subject_kind, subject_user_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+      VALUES ('user', ${person}::uuid, 'inventory', 'inventory.job', ${person}, '{"version": 1}'::jsonb, ${person}::uuid)
+      RETURNING id AS mandate_id, revision::int AS mandate_revision`;
+    /** Who acts, and whose access counts, for a link that somebody made under each of the three mandates. */
+    const linked = () =>
+      asApplication(async () => {
+        const found: (string[] | null)[] = [];
+        for (const [type, id, { mandate_id, mandate_revision }] of [
+          ["user", person, ofPerson!],
+          ["service_account", robot.id, ofRobot],
+          ["service_account", key.id, ofKey],
+        ] as const) {
+          const subject = { type, id };
+          const authority = await currentMandateAuthority({ subject, mandateId: mandate_id!, mandateRevision: mandate_revision! });
+          found.push(authority && [authority.sub, authority.access_subject_id]);
+        }
+        return found;
+      });
     const calls: Record<string, InvocationPrincipalClaims> = {
       "a person": {
         ...call,
@@ -545,7 +569,7 @@ databaseSuite()("an application with a database role of its own", () => {
         credential_kind: "session",
       },
       "an account with access of its own": { ...ofAccount(robot.id), credential_kind: "api_key", credential_id: crypto.randomUUID() },
-      "the same under a mandate": await underMandate(robot.id),
+      "the same under a mandate": ofRobot,
       "an account with all rights of its person": {
         ...ofAccount(key.id, person),
         credential_kind: "api_key",
@@ -564,6 +588,7 @@ databaseSuite()("an application with a database role of its own", () => {
       await sql.unsafe(`REVOKE ALL ON auth.mandates FROM ${role}`).simple();
       expect(await refusedCalls()).toEqual(["that under a mandate"]);
       expect(await refusedCalls()).toEqual(["that under a mandate"]);
+      expect(await linked()).toEqual([null, null, null]);
       // One line, and its command is enough, at once.
       const [line, ...more] = warnings.mock.calls
         .map((logged) => logged.join(" "))
@@ -573,6 +598,18 @@ databaseSuite()("an application with a database role of its own", () => {
       expect(grants).toContain(command);
       await sql.unsafe(command).simple();
       expect(await refusedCalls()).toEqual([]);
+      expect(await linked()).toEqual([
+        [person, person],
+        [robot.id, robot.id],
+        [key.id, person],
+      ]);
+      // A link for somebody else than the mandate names.
+      const { mandate_id, mandate_revision } = ofKey;
+      for (const subject of [
+        { type: "service_account" as const, id: robot.id },
+        { type: "user" as const, id: person },
+      ])
+        expect(await currentMandateAuthority({ subject, mandateId: mandate_id!, mandateRevision: mandate_revision! })).toBeNull();
     } finally {
       warnings.mockRestore();
     }
@@ -594,6 +631,7 @@ databaseSuite()("an application with a database role of its own", () => {
     expect(
       await between(() => sql`UPDATE auth.mandates SET state = 'paused', revision = revision + 1 WHERE id = ${ofKey.mandate_id!}::uuid`),
     ).toBeNull();
+    expect((await linked())[2]).toBeNull();
   });
 
   test("without that right only agents count as stopped, and with exactly the columns that the notes name they work", async () => {

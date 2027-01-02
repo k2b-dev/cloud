@@ -1,11 +1,11 @@
 import { Combobox, type ComboboxOption, useLocale } from "@k2b/ui";
 import { createSignal, type JSX } from "solid-js";
 import type { CloudResourceRef } from "../contracts/capabilities";
-import type { Principal, ServiceAccountKind, ServiceAccountStatus } from "../contracts/shared";
+import type { Principal, ServiceAccountAccess, ServiceAccountOwnerWord, ServiceAccountStatus } from "../contracts/shared";
 import type { DraftDisplay } from "./access-draft";
 import { accessMessages } from "./messages";
 import { principalKey } from "./principal-key";
-import { type PrincipalSearchEntry, pickedDisplay, searchPrincipals } from "./principal-search";
+import { type PrincipalSearchEntry, pickedDisplay, RESULTS, searchPrincipals } from "./principal-search";
 
 export { principalKey };
 
@@ -17,7 +17,8 @@ type Entity =
       serviceAccount: {
         id: string;
         name: string;
-        kind: ServiceAccountKind;
+        serviceAccountOwner: ServiceAccountOwnerWord;
+        serviceAccountAccess: ServiceAccountAccess;
         appId: string | null;
         resourceType: string | null;
         resourceId: string | null;
@@ -48,9 +49,21 @@ export default function PrincipalPicker(props: {
   allowServiceAccounts?: boolean;
   /** Directory kinds on offer, such as only groups for a group rule; defaults to people and groups. */
   kinds?: readonly ("user" | "group")[];
-  /** Optional directory filters for the resource's accepted credential kinds. */
-  serviceAccountKinds?: ServiceAccountKind[];
   serviceAccountStatus?: ServiceAccountStatus;
+  /** A filter: finds only service accounts of the organization. Whose account a result is says `display.serviceAccountOwner`. */
+  serviceAccountOwner?: "organization";
+  /** `true` also finds the shared agents that the signed-in person manages, `false` leaves them out. */
+  allowSharedAgents?: boolean;
+  /**
+   * For an administrator: also finds the accounts that act with all rights of their person, such as that of a personal API
+   * key, and leaves out the administrator's own accounts with rights of their own. Nobody else gets an account of a person.
+   */
+  personalAccountAccess?: "owner";
+  /**
+   * Also finds the signed-in person's own service accounts, and offers them before anything is typed. Only for a resource
+   * whose server passes `resourceAccess` and `requestedBy` to `createAccess()`.
+   */
+  ownAccounts?: boolean;
   /** Offers only the service accounts this returns `true` for, such as active accounts the resource can accept. */
   serviceAccountFilter?: (account: PrincipalPickerServiceAccount) => boolean;
   disabled?: boolean;
@@ -80,6 +93,7 @@ export default function PrincipalPicker(props: {
   type Entry = PrincipalSearchEntry;
   let selectable = new Map<string, Entry>();
   const [lastQuery, setLastQuery] = createSignal("");
+  const [moreOwn, setMoreOwn] = createSignal(false);
   const load = async (search: string, signal: AbortSignal): Promise<ComboboxOption[]> => {
     setLastQuery(search.trim());
     const entries = await searchPrincipals(search, props, signal, locale());
@@ -92,12 +106,19 @@ export default function PrincipalPicker(props: {
       search.length < 2 || (e.principal.type !== "authenticated" && e.principal.type !== "public") || e.label.toLowerCase().includes(query);
     const shown = entries.filter((e) => taken(e) !== null && found(e));
     if (signal.aborted) return [];
+    setMoreOwn(query.length < 2 && entries.filter((e) => e.own).length === RESULTS);
     selectable = new Map(shown.filter((e) => taken(e) === undefined).map((e) => [principalKey(e.principal), e]));
     return shown.map((e): ComboboxOption => {
       const reason = taken(e);
       return typeof reason === "string"
         ? { id: principalKey(e.principal), label: e.label, icon: e.icon, description: reason, disabled: true }
-        : { id: principalKey(e.principal), label: e.label, icon: e.icon, description: e.description, badge: e.badge };
+        : {
+            id: principalKey(e.principal),
+            label: e.label,
+            icon: e.icon,
+            description: e.own ? `${e.description} · ${t().cannotManage}` : e.description,
+            badge: e.badge,
+          };
     });
   };
   return (
@@ -115,6 +136,7 @@ export default function PrincipalPicker(props: {
             : t().addBasic)
       }
       fetchData={load}
+      footer={moreOwn() ? t().moreOwnAccounts : undefined}
       empty={typeof props.empty === "function" ? props.empty(lastQuery()) : props.empty}
       onSelect={(option) => {
         const entry = selectable.get(option.id);

@@ -65,13 +65,14 @@ const QUESTIONS: Record<string, { query: string; for: Shown[] }> = {
   "a part of the name": { query: "search=desk&per_page=100", for: ["private_chats"] },
   "everything that somebody finds": { query: "per_page=100", for: ["team", "private_chats"] },
   "all service accounts": { query: "kinds=service_account&per_page=100", for: ["team", "private_chats"] },
-  "the kinds that the access dialogs ask for": {
-    query: "kinds=user,group,service_account&service_account_kinds=agent,standalone&service_account_status=active&per_page=100",
+  "what the access dialogs ask for": {
+    query:
+      "kinds=user,group,service_account&service_account_owner=organization&shared_agents=true&service_account_status=active&per_page=100",
     for: ["team", "private_chats"],
   },
-  "the accounts of objects": { query: "service_account_kinds=resource_bound&per_page=100", for: [] },
-  "every kind that exists": {
-    query: "service_account_kinds=user_delegated,resource_bound,standalone,agent,code&per_page=100",
+  "also the accounts with which apps sign in": { query: "sign_in_accounts_of_apps=true&per_page=100", for: ["team", "private_chats"] },
+  "also the accounts with all rights of their person": {
+    query: "personal_account_access=owner&per_page=100",
     for: ["team", "private_chats"],
   },
   "only accounts of the organization": { query: "service_account_owner=organization&per_page=100", for: [] },
@@ -296,7 +297,7 @@ suiteFor(
     for (const { accountId, shortId } of Object.values(shown))
       for (const query of [
         `service_account_ids=${accountId}`,
-        `service_account_ids=${accountId}&service_account_kinds=agent`,
+        `service_account_ids=${accountId}&shared_agents=true`,
         `service_account_ids=${accountId}&kinds=service_account&per_page=1`,
         `search=${accountId}&kinds=service_account`,
         `search=${shortId}&kinds=service_account`,
@@ -469,7 +470,7 @@ suiteFor(
         { kinds: ["service_account"] },
         { search: AGENTS.team },
         { serviceAccountIds: ids },
-        { serviceAccountKinds: ["agent", "resource_bound"] },
+        { personalAccountAccess: "owner" },
         { serviceAccountOwner: "organization" },
       ]) {
         const text = JSON.stringify(await list(config));

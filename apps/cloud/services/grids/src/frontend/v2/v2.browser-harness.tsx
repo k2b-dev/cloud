@@ -10,6 +10,7 @@ import {
   FIXTURE_TIME_ZONE,
   SWITCHER,
   WERKSTATT_ACCESS,
+  WERKSTATT_ACCOUNT_ACCESS,
   WERKSTATT_BASE,
   WERKSTATT_RETENTION,
   WERKSTATT_STORAGE,
@@ -42,7 +43,7 @@ import TrashScreen from "./trash/TrashScreen";
 /**
  * The Grids v2 screens for a browser test, rendered for the page's address as the server renders them, from the
  * fixtures of the base "Werkstatt". Each screen adds its address here. The base pages read the stored bases of
- * `_fixtures/bases.ts`; `?as=read` shows them to a reader.
+ * `_fixtures/bases.ts`; `?as=read` shows them to a reader, `?as=write` to an editor. `?lang=en` speaks English.
  */
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
@@ -57,7 +58,10 @@ const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_BASE.le
 const found = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
 // `?viele`: the base with more tables and longer changes than a screen holds
 const stored = found && params.has("viele") ? crowded(found) : found;
-const base = stored && params.get("as") === "read" ? { ...stored, permission: "read" as const } : stored;
+const as = (["read", "write"] as const).find((level) => level === params.get("as"));
+const base = stored && as ? { ...stored, permission: as } : stored;
+const locale = params.get("lang") === "en" ? "en" : "de";
+document.documentElement.lang = locale;
 const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) => tab === (area ?? "allgemein")) : undefined;
 const nav = werkstattBaseCode();
 const selected = nav.pages.find((item) => item.href === query.page);
@@ -94,7 +98,7 @@ performance.mark("grids-render-start");
 // a test unmounts the page with `__k2GridsDispose()`, as leaving it in Cloud does, to see what still runs after
 const dispose = render(
   () => (
-    <LocaleProvider locale="de">
+    <LocaleProvider locale={locale}>
       {base && tableId === "-" && area === "papierkorb" && configTab === "frist" ? (
         // `?empty`, `?failed` and `?viele` (more than a page and the limit of 20); `?as=read` for a reader
         <ExpiredScreen
@@ -187,7 +191,7 @@ const dispose = render(
           base={base}
           bases={SWITCHER}
           tab={settingsTab}
-          entries={WERKSTATT_ACCESS}
+          entries={params.has("konten") ? WERKSTATT_ACCOUNT_ACCESS : WERKSTATT_ACCESS}
           // `?stumm`: rsql and the retention tables cannot answer
           storage={params.has("stumm") ? null : WERKSTATT_STORAGE}
           retention={params.has("stumm") ? null : WERKSTATT_RETENTION}
@@ -240,7 +244,7 @@ if (pageMenuSlot) {
   pageMenuSlot.replaceWith(own);
   render(
     () => (
-      <LocaleProvider locale="de">
+      <LocaleProvider locale={locale}>
         <PageMenuButton hostsMenu />
       </LocaleProvider>
     ),

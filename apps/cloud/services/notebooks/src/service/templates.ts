@@ -1,3 +1,4 @@
+import { AccessMutationBusyError } from "@k2b/cloud/server";
 import { errorText } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import * as Y from "yjs";
@@ -305,6 +306,8 @@ export const instantiate = async (
   } catch (error) {
     await notebooks.remove({ id: notebook.id });
     if (error instanceof TemplateError) return fail(error.resultError);
+    // Its answer asks the person to try again.
+    if (error instanceof AccessMutationBusyError) throw error;
     console.error("template instantiation failed", { error: errorText(error) });
     return fail(err.internal(t.templateFailed));
   }

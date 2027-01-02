@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { ServiceAccountSchema, UserSchema } from "@k2b/cloud/contracts";
-import type { RequestActor } from "@k2b/cloud/server";
-import { actingPrincipal, capPermission, subjectPrincipal } from "./access";
+import type { AccessSubject, RequestActor } from "@k2b/cloud/server";
+import type { ServiceAccount } from "@k2b/cloud/services";
+import { actingPrincipal, auditActor, capPermission, subjectPrincipal } from "./access";
+import { contextPrincipal } from "./resource-access";
 
 const id = "12345678-1234-4234-8234-123456789012";
 const person = UserSchema.parse({
@@ -69,7 +71,90 @@ describe("conversation credential authority", () => {
       expect(capPermission(permission, delegated)).toBe(permission === "none" ? "none" : "read");
     }
     expect(capPermission("admin", { ...delegated, scopes: [] })).toBe("none");
-    expect(actingPrincipal(delegated)).toEqual({ type: "service_account", id: account.id });
     expect(subjectPrincipal({ type: "user", userId: id, delegatedByServiceAccountId: account.id })).toEqual({ type: "user", id });
   });
+});
+
+test("every sort of caller stands in Chat, in the audit log and in the cache as before", () => {
+  const mine: AccessSubject = { type: "user", userId: id, delegatedByServiceAccountId: account.id };
+  const its: AccessSubject = { type: "service_account", serviceAccountId: account.id };
+  const program = (
+    facts: Partial<ServiceAccount>,
+    delegated = false,
+    scopes: { scopes: string[]; unscoped?: true } = { scopes: ["write", "read"] },
+  ) => ({
+    actor: {
+      kind: "service_account",
+      serviceAccount: { ...account, owner: { kind: "organization" }, access: "own", managedBy: null, ...facts },
+      delegatedUser: delegated ? person : null,
+      ...scopes,
+    } satisfies RequestActor,
+    accessSubject: delegated ? mine : its,
+  });
+  const ofPerson = { kind: "person", userId: id } as const;
+  const ofObject = { kind: "resource", ref: { type: "inventory.item", id: "made-up" } } as const;
+  const ofApp = { kind: "resource", ref: { type: "cloud.app", id: "inventory" } } as const;
+  const inBrowser = { actor: { kind: "user", user: person } satisfies RequestActor, accessSubject: { type: "user", userId: id } as const };
+  type Expected = { stored: ReturnType<typeof actingPrincipal>; audited: ReturnType<typeof auditActor>; cached: string };
+  const asPerson: Expected = {
+    stored: { type: "user", id },
+    audited: { userId: id, uid: "lea", provider: "local", roles: ["user"] },
+    cached: `user:${id}`,
+  };
+  const asAccount: Expected = {
+    stored: { type: "service_account", id: account.id },
+    audited: { uid: account.id, provider: "service_account" },
+    cached: `service_account:${account.id}:scopes=read,write`,
+  };
+  const code = program({
+    kind: "code",
+    name: "code:inventory.item:made-up",
+    title: "Hidden title",
+    owner: ofObject,
+    managedBy: { appId: "core", for: { type: "core.code", id: "made-up" } },
+  });
+  const underMandate = {
+    kind: "invocation",
+    callingAppId: "core",
+    credentialKind: "mandate",
+    invocationId: "12345678-1234-4234-8234-123456789014",
+    mandateId: "12345678-1234-4234-8234-123456789015",
+    mandateRevision: 1,
+    workloadType: "code.version",
+    workloadId: "made-up",
+  } as const;
+  const rows: [string, { actor: RequestActor; accessSubject: AccessSubject }, Expected][] = [
+    ["a person in the browser", inBrowser, asPerson],
+    ["the Cloud app on a phone", { ...inBrowser, actor: { ...inBrowser.actor, sessionKind: "app" } }, asPerson],
+    ["a program that a person connected", { ...inBrowser, actor: { ...inBrowser.actor, oauthScopes: ["read"] } }, asPerson],
+    // It acts itself, and reads what its person may read.
+    [
+      "a program with all rights of a person",
+      program({ kind: "user_delegated", delegatedUserId: id, owner: ofPerson, access: "owner" }, true),
+      { ...asAccount, cached: `user:${id}:scopes=read,write` },
+    ],
+    [
+      "a person's own account",
+      program({ kind: null, owner: ofPerson }, false, { scopes: [], unscoped: true }),
+      { ...asAccount, cached: `service_account:${account.id}:unscoped` },
+    ],
+    [
+      "the account of an object",
+      program({ kind: "resource_bound", appId: "inventory", resourceType: "item", resourceId: "made-up", owner: ofObject }),
+      asAccount,
+    ],
+    ["Code", code, asAccount],
+    ["Code under a mandate, without a key", { ...code, actor: { ...code.actor, credentialId: null, delegation: underMandate } }, asAccount],
+    ["an account of the organization", program({}), asAccount],
+    [
+      "the account with which an app signs in",
+      program({ kind: "resource_bound", appId: "inventory", resourceType: "cloud.app", resourceId: "inventory", owner: ofApp }),
+      asAccount,
+    ],
+  ];
+  for (const [who, context, expected] of rows)
+    expect({ who, stored: actingPrincipal(context), audited: auditActor(context), cached: contextPrincipal(context) }).toEqual({
+      who,
+      ...expected,
+    });
 });

@@ -274,9 +274,11 @@ suiteFor(
     const deletedId = crypto.randomUUID();
     const user = (userId: string) => ({ type: "user" as const, userId });
     const account = (serviceAccountId: string) => ({ type: "service_account" as const, serviceAccountId });
-    const active = [user(userId.toUpperCase()), account(activeAccountId), account(delegatedActiveId)];
+    const active = [user(userId), account(activeAccountId), account(delegatedActiveId)];
     const principals = [
-      ...active,
+      // An ID in capitals is the same one, and the provider and the answer have it in small letters.
+      user(userId.toUpperCase()),
+      ...active.slice(1),
       user(expiredId),
       user(disabledCategoryId),
       account(disabledAccountId),

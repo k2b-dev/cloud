@@ -439,6 +439,9 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   console.log("  ✓ contacts.contact_favorites table");
 
+  // Who wrote a note for its author. The ID stays after the account is deleted, so its name can still be shown.
+  await addColumns(sql, "contacts.contact_notes", { author_service_account_id: "UUID" });
+
   await sql`
     CREATE TABLE IF NOT EXISTS contacts.capability_action_results (
       actor_key TEXT NOT NULL,

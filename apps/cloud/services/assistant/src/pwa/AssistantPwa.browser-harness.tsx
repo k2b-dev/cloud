@@ -424,6 +424,24 @@ const detailOf = (id: string): Detail | null => {
       ],
       activeTurn: null,
     };
+  // `turns=1`: a chat of three questions; the first answer was stopped by the person. `turns=open`: the third has none.
+  if (id === "pflege" && params.get("turns"))
+    return {
+      ...base,
+      messages: [
+        stored(id, 1, { role: "user", content: [{ type: "text", text: "Wie pflege ich Samtbezüge?" }] }, "turn-1"),
+        {
+          ...stored(id, 2, { role: "assistant", content: [{ type: "text", text: "Nur trocken bürsten." }] }, "turn-1"),
+          stopReason: "aborted",
+          loopDoneReason: "aborted" as const,
+        },
+        stored(id, 3, { role: "user", content: [{ type: "text", text: "Und Leder?" }] }, "turn-2"),
+        stored(id, 4, { role: "assistant", content: [{ type: "text", text: "Leder braucht Fett." }] }, "turn-2"),
+        stored(id, 5, { role: "user", content: [{ type: "text", text: "Und Leinen?" }] }, "turn-3"),
+        stored(id, 6, { role: "assistant", content: [{ type: "text", text: "Leinen darf feucht werden." }] }, "turn-3"),
+      ].slice(0, params.get("turns") === "open" ? 5 : 6),
+      activeTurn: null,
+    };
   if (id === "pflege")
     return {
       ...base,
@@ -962,6 +980,12 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   }
   const asked = /\/sends\/([^/]+)$/.exec(url.pathname);
   if (asked) return json({ sent: harness.sent().some(({ key }) => key === asked[1]) ? { turn: null, message: null } : null });
+  const retried = /\/conversations\/(\w+)\/messages\/[\w-]+-m(\d+)\/retry$/.exec(url.pathname);
+  if (retried && method === "POST")
+    return json({
+      turn: { id: "turn-new", status: "completed" },
+      message: stored(retried[1]!, Number(retried[2]), { role: "user", content: [{ type: "text", text: "Noch einmal" }] }, "turn-new"),
+    });
   if (/\/viewed$/.test(url.pathname)) return json({});
   return json({});
 };

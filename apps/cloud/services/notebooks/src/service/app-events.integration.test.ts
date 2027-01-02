@@ -575,7 +575,7 @@ suite("Notebooks declared resource event producers", () => {
       name: "Import",
       appId: "notebooks",
       resourceType: "notebook",
-      resourceId: book.id,
+      resourceId: book.shortId,
     });
     if (!account.ok) throw new Error(account.error.message);
     // Its own account may manage it, because the application names the object.

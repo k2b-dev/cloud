@@ -8,6 +8,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import type { ChatContext } from "./access";
+import { callerOf } from "./caller";
 import {
   DISCUSSION_CONCURRENCY,
   DiscussionReadStopped,
@@ -67,7 +68,7 @@ export const accessKey = (principal: string, ref: ResourceRef, locale = "en") =>
 export const authorizationKey = (principal: string, ref: ResourceRef) =>
   `chat:authorization:v1:${JSON.stringify([principal, ref.type, ref.id])}`;
 /** The same partition as the id of Cloud's LiveViewer: a key without scopes is not a key with an empty list. */
-export const credentialSuffix = (actor: ChatContext["actor"], scopes: readonly string[]) =>
+export const credentialSuffix = (actor: ChatContext["actor"], scopes: readonly string[] = "scopes" in actor ? actor.scopes : []) =>
   ("unscoped" in actor && actor.unscoped ? ":unscoped" : `:scopes=${[...new Set(scopes)].sort().join(",")}`) + limitSuffix(actor);
 /** What a sign-in with a limit may read under its mandate must not answer for the person without this limit, or back. */
 const limitSuffix = ({ delegation }: ChatContext["actor"]) =>
@@ -76,9 +77,8 @@ export const contextPrincipal = (context: ChatContext) => {
   if (context.credentialPrincipal) return context.credentialPrincipal;
   const subject = context.accessSubject;
   const principal = subject.type === "user" ? `user:${subject.userId}` : `service_account:${subject.serviceAccountId}`;
-  return context.actor.kind === "service_account"
-    ? principal + credentialSuffix(context.actor, context.actor.scopes)
-    : principal + limitSuffix(context.actor);
+  // Under a mandate the sign-in names no scopes, so the actor says what the program may do.
+  return principal + (callerOf(context).account.kind === "person" ? limitSuffix(context.actor) : credentialSuffix(context.actor));
 };
 // Identity hints discard authority; inactive discussion keys do not call their owner.
 const invalidationKey = (principal: string, ref: ResourceRef) => `${authorizationKey(principal, ref)}:generation`;

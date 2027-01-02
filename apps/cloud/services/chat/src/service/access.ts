@@ -28,6 +28,7 @@ import { toPgTextArray } from "@k2b/cloud/services";
 import type { SQLQuery } from "bun";
 import { app } from "../config";
 import { chatMessages } from "../messages";
+import { callerOf } from "./caller";
 import { type ResourceDecision, type ResourceRef, readResource } from "./resource-access";
 
 export type ChatContext = {
@@ -69,16 +70,22 @@ export const requireWriteScope = (input: ChatContext) => {
   const allowed = hasPermission(actorCredentialScopeCeiling(input.authority ?? input.caller?.authority ?? input.actor, null), "write");
   return allowed ? ok(true) : fail(err.forbidden(messages(input).forbidden));
 };
-export const actingPrincipal = (actor: RequestActor) =>
-  actor.kind === "user" ? { type: "user" as const, id: actor.user.id } : { type: "service_account" as const, id: actor.serviceAccount.id };
+/** The account that acts, as Chat stores it. */
+export const actingPrincipal = (context: Pick<ChatContext, "actor" | "accessSubject">) => {
+  const { account } = callerOf(context);
+  return { type: account.kind === "person" ? ("user" as const) : account.kind, id: account.id };
+};
 export const subjectPrincipal = (subject: AccessSubject) =>
   subject.type === "user"
     ? { type: "user" as const, id: subject.userId }
     : { type: "service_account" as const, id: subject.serviceAccountId };
-export const auditActor = (actor: RequestActor) =>
-  actor.kind === "user"
-    ? { userId: actor.user.id, uid: actor.user.uid, provider: actor.user.provider, roles: actor.user.roles }
-    : { uid: actor.serviceAccount.id, provider: "service_account" };
+/** The account that acts, as the audit log stores it: a program stands there itself, also one with all rights of a person. */
+export const auditActor = (context: Pick<ChatContext, "actor" | "accessSubject">) => {
+  const { account, person } = callerOf(context);
+  return account.kind === "person" && person
+    ? { userId: person.id, uid: person.uid, provider: person.provider, roles: person.roles }
+    : { uid: account.id, provider: "service_account" };
+};
 
 export const permissionFromRank = (rank: number): PermissionLevel =>
   rank >= 3 ? "admin" : rank >= 2 ? "write" : rank >= 1 ? "read" : "none";

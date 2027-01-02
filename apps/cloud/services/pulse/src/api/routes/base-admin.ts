@@ -1,4 +1,12 @@
-import { type AuthContext, auth, jsonResponse, REQUEST_IDLE_TIMEOUT_SECONDS, requiresAdmin, setRequestTimeout } from "@k2b/cloud/server";
+import {
+  AccessMutationBusyError,
+  type AuthContext,
+  auth,
+  jsonResponse,
+  REQUEST_IDLE_TIMEOUT_SECONDS,
+  requiresAdmin,
+  setRequestTimeout,
+} from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
@@ -74,6 +82,7 @@ const routes = new Hono<AuthContext>()
   )
   .onError((error, c) => {
     if (error instanceof BaseAdminError || error instanceof StoreAdminError) return c.json({ code: error.code }, error.status);
+    if (error instanceof AccessMutationBusyError) return c.json({ code: "BASE_BUSY" }, 409);
     if (error instanceof BaseStoreError || error instanceof StoreQueryError)
       return c.json(
         { code: error instanceof BaseStoreError && error.code === "STORE_NOT_CONFIGURED" ? "STORE_NOT_CONFIGURED" : "STORE_UNAVAILABLE" },
@@ -82,13 +91,9 @@ const routes = new Hono<AuthContext>()
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ code: "INVALID_INPUT" }, 400);
     return c.json({ code: "ADMIN_REQUEST_FAILED" }, 500);
   })
-  .get("/policy", metadata("Read Pulse base policy", PulsePolicySchema), async (c) =>
-    c.json(await getPolicy({ actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
-  )
+  .get("/policy", metadata("Read Pulse base policy", PulsePolicySchema), async (c) => c.json(await getPolicy(auth.getAuthority(c))))
   .put("/policy", metadata("Update Pulse base policy", PulsePolicySchema, PulsePolicyUpdateSchema), async (c) =>
-    c.json(
-      await setPolicy({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, PulsePolicyUpdateSchema.parse(await c.req.json())),
-    ),
+    c.json(await setPolicy(auth.getAuthority(c), PulsePolicyUpdateSchema.parse(await c.req.json()))),
   )
   .get(
     "/bases",
@@ -102,29 +107,25 @@ const routes = new Hono<AuthContext>()
         disk: z.object({ freeBytes: z.number(), totalBytes: z.number(), measuredAt: z.string() }).nullable(),
       }),
     ),
-    async (c) => c.json(await listAdminBases({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, page.parse(c.req.query()))),
+    async (c) => c.json(await listAdminBases(auth.getAuthority(c), page.parse(c.req.query()))),
   )
   .put("/bases/:baseId/limits", metadata("Update Pulse base limits", AdminBaseRowSchema, LimitsUpdateSchema), async (c) =>
-    c.json(
-      await updateBaseLimits({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.param("baseId"), await c.req.json()),
-    ),
+    c.json(await updateBaseLimits(auth.getAuthority(c), c.req.param("baseId"), await c.req.json())),
   )
   .post("/bases/:baseId/retry", auth.requireOAuthScope("admin"), metadata("Retry Pulse base operation", AdminBaseRowSchema), async (c) =>
-    c.json(await adminBaseAction({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.param("baseId"), "retry")),
+    c.json(await adminBaseAction(auth.getAuthority(c), c.req.param("baseId"), "retry")),
   )
   .post(
     "/bases/:baseId/recheck",
     auth.requireOAuthScope("admin"),
     metadata("Recheck Pulse base after restore", AdminBaseRowSchema),
-    async (c) =>
-      c.json(await adminBaseAction({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.param("baseId"), "recheck")),
+    async (c) => c.json(await adminBaseAction(auth.getAuthority(c), c.req.param("baseId"), "recheck")),
   )
   .post(
     "/bases/:baseId/recreate",
     auth.requireOAuthScope("admin"),
     metadata("Recreate an empty Pulse base store", AdminBaseRowSchema),
-    async (c) =>
-      c.json(await adminBaseAction({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.param("baseId"), "recreate")),
+    async (c) => c.json(await adminBaseAction(auth.getAuthority(c), c.req.param("baseId"), "recreate")),
   )
   .get(
     "/orphans",
@@ -138,14 +139,13 @@ const routes = new Hono<AuthContext>()
         { name: "after", in: "query", schema: { type: "string", pattern: orphanNamePattern, default: "" } },
       ],
     }),
-    async (c) =>
-      c.json(await listOrphans({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, orphanPage.parse(c.req.query()))),
+    async (c) => c.json(await listOrphans(auth.getAuthority(c), orphanPage.parse(c.req.query()))),
   )
   .delete(
     "/orphans/:database",
     auth.requireOAuthScope("admin"),
     metadata("Delete an orphan Pulse database", z.object({ ok: z.literal(true) })),
-    async (c) => c.json(await deleteOrphan({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.param("database"))),
+    async (c) => c.json(await deleteOrphan(auth.getAuthority(c), c.req.param("database"))),
   )
   .get(
     "/targets",
@@ -153,16 +153,12 @@ const routes = new Hono<AuthContext>()
       "List internal targets per base",
       z.object({ items: z.array(TargetSchema), total: z.number(), nextOffset: z.number().nullable() }),
     ),
-    async (c) =>
-      c.json(await listInternalTargets({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, page.parse(c.req.query()))),
+    async (c) => c.json(await listInternalTargets(auth.getAuthority(c), page.parse(c.req.query()))),
   )
   .post("/targets", metadata("Release an internal target for a base", TargetSchema, TargetInput, 201), async (c) =>
-    c.json(
-      await addInternalTarget({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, TargetInput.parse(await c.req.json())),
-      201,
-    ),
+    c.json(await addInternalTarget(auth.getAuthority(c), TargetInput.parse(await c.req.json())), 201),
   )
   .delete("/targets/:targetId", metadata("Revoke an internal target", z.object({ ok: z.literal(true) })), async (c) =>
-    c.json(await removeInternalTarget({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.param("targetId"))),
+    c.json(await removeInternalTarget(auth.getAuthority(c), c.req.param("targetId"))),
   );
 export default routes;

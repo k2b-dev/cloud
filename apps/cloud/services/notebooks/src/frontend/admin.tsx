@@ -63,6 +63,7 @@ const loadDetail = async (
         avatarHash: entry.avatarHash ?? null,
       },
       permission: entry.permission,
+      ...(entry.atRest ? { atRest: entry.atRest } : {}),
     })),
     accessTotal: access.total,
     historyVisible,

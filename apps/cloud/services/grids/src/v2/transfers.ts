@@ -14,7 +14,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { app } from "../config";
 import { unwrap } from "../engine/rsql-store";
-import { type BaseCaller, basePrincipalCondition, requireBase, scopeCap } from "./access";
+import { type BaseCaller, basePrincipalCondition, baseTransaction, requireBase, scopeCap } from "./access";
 import { actorIdOf, personIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS } from "./platform-store";
 import {
@@ -164,7 +164,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
   }
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) return fail(err.unavailable("The base has no finite storage budget."));
   const reservation = Math.max(TRANSFER_CHUNK_BYTES, input.kind === "import" ? input.bytes : maxBytes);
-  const stored = await sql.begin(async (tx): Promise<Result<TransferRow>> => {
+  const stored = await baseTransaction(async (tx): Promise<Result<TransferRow>> => {
     await tx`INSERT INTO grids.transfer_owners(owner) VALUES(${ownerOf(caller)}) ON CONFLICT DO NOTHING`;
     await tx`SELECT owner FROM grids.transfer_owners WHERE owner=${ownerOf(caller)} FOR UPDATE`;
     if (input.kind === "import" && !(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx)))
@@ -223,7 +223,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
     const name = input.kind === "import" ? input.name : source!.name;
     const [row] = await tx<TransferRow[]>`INSERT INTO grids.transfers
       (owner,subject,actor_id,actor_user_id,request_key,kind,source_base_id,target_base_id,name,file_name,max_bytes,expected_bytes,reserved_bytes,status,stage,expires_at)
-      VALUES(${ownerOf(caller)},${JSON.stringify(caller.accessSubject)}::text::jsonb,${actorIdOf(caller.actor)},${personIdOf(caller) ?? null}::uuid,
+      VALUES(${ownerOf(caller)},${JSON.stringify(caller.accessSubject)}::text::jsonb,${actorIdOf(caller)},${personIdOf(caller) ?? null}::uuid,
         ${input.key}::uuid,${input.kind},${access?.id ?? null}::uuid,
         ${input.kind === "import" ? crypto.randomUUID() : null}::uuid,${name},${input.kind === "import" ? input.fileName : exportFileName(name, source!.created_at)},
         ${maxBytes},${input.kind === "import" ? input.bytes : null},${reservation},${input.kind === "import" ? "uploading" : "queued"},${input.kind === "import" ? "upload" : "snapshot"},

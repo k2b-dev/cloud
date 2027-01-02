@@ -71,14 +71,13 @@ suite("Contacts access members", () => {
         { id: string }[]
       >`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Agent ${suffix}`}, 'agent') RETURNING id`;
       const [bound] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-        VALUES (${`Bound ${suffix}`}, 'resource_bound', 'contacts', 'contact_book', ${closed.id}) RETURNING id`;
+        VALUES (${`Bound ${suffix}`}, 'resource_bound', 'contacts', 'book', ${closed.short_id}) RETURNING id`;
       accountIds.push(...delegated.map((row) => row.id), agent!.id, bound!.id);
 
       accessIds.push(
         await grant(shared.id, { userId: owner }, "admin"),
         await grant(shared.id, { userId: reader }, "read"),
         await grant(shared.id, { serviceAccountId: agent!.id }, "write"),
-        await grant(shared.id, { serviceAccountId: bound!.id }, "read"),
         await grant(shared.id, "public", "read"),
         await grant(signedIn.id, "authenticated", "read"),
         await grant(closed.id, { userId: owner }, "admin"),
@@ -95,7 +94,7 @@ suite("Contacts access members", () => {
       const listed = await asReader(`/books/${shared.short_id}/access/members`);
       expect(listed.status).toBe(200);
       const members = (await listed.json()) as Record<string, unknown>[];
-      expect(members).toHaveLength(5);
+      expect(members).toHaveLength(4);
       expect(members).toContainEqual(
         expect.objectContaining({ principal: { type: "user", userId: owner }, permission: "admin", displayName: "Jana Berger" }),
       );
@@ -109,7 +108,8 @@ suite("Contacts access members", () => {
       expect((await asAgent(`/books/${shared.short_id}/access/members`)).status).toBe(200);
       // The managers' list with grant IDs stays theirs.
       expect((await asReader(`/books/${shared.short_id}/access`)).status).toBe(403);
-      // A key bound to another book holds nothing here, even with a grant.
+      // The account of another book reads this one only because it is public, and that is no access of its own.
+      expect((await asBound(`/books/${shared.short_id}/contacts`)).status).toBe(200);
       expect((await asBound(`/books/${shared.short_id}/access/members`)).status).toBe(403);
 
       // Reading only through public access never shows who else has access.

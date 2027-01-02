@@ -4,7 +4,8 @@ import type { ServiceAccount } from "@k2b/cloud/services";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
-import { type AccessScope, accessScopeFor } from "./access-control";
+import { accessScopeFor } from "./access.test-fixture";
+import type { AccessScope } from "./access-control";
 import { getBase, listBases } from "./base-management";
 
 const suite = databaseSuite();

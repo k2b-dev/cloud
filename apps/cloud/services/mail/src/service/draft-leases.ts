@@ -11,7 +11,7 @@ import {
   type DraftLeaseHolder,
 } from "../contracts";
 import { requireDraftAccess } from "./access";
-import { actingAccount, type MailRequestContext } from "./auth";
+import { actingAccount, callerOf, type MailRequestContext, type PersonalPrincipal } from "./auth";
 import { mailLive } from "./live";
 
 const DRAFT_LEASE_STATE_TTL_MS = 30_000;
@@ -64,11 +64,21 @@ const withLeaseState = async <T>(draftId: string, operation: () => Promise<Resul
   return result ?? leaseError(DRAFT_LEASE_ERROR_CODES.BUSY, "Draft lease state is being updated; retry the request");
 };
 
-const sameSignIn = (current: DraftLeaseHolder, asking: DraftLeaseHolder): boolean =>
+/** Who takes the lease, as others see it. Code never does, so the name is never the title of an object, which must not be stored. */
+const leaseHolder = (context: MailRequestContext): DraftLeaseHolder => {
+  const { account, person } = callerOf(context);
+  return {
+    ...actingAccount(context),
+    displayName: account.kind === "person" && person ? person.displayName : account.name,
+    avatarHash: person?.avatarHash ?? null,
+  };
+};
+
+const sameSignIn = (current: DraftLeaseHolder, asking: PersonalPrincipal): boolean =>
   current.kind === asking.kind && current.id === asking.id;
 
 /** A person and the programs with all their rights are one holder, like the tabs and devices of a person. */
-const sameHolder = async (current: DraftLeaseHolder, asking: DraftLeaseHolder): Promise<boolean> =>
+const sameHolder = async (current: DraftLeaseHolder, asking: PersonalPrincipal): Promise<boolean> =>
   sameSignIn(current, asking) || serviceAccounts.isOwnActor(await serviceAccounts.ownActors(asking), current.kind, current.id);
 
 const resolveAuthorizedDraft = async (params: {
@@ -174,7 +184,7 @@ export const acquireDraftLease = async (params: {
   takeover?: boolean;
   editorId?: string;
 }): Promise<Result<AcquiredDraftLease>> => {
-  const holder = actingAccount(params.context);
+  const holder = leaseHolder(params.context);
   const draft = await resolveAuthorizedDraft({ ...params, permission: "write" });
   if (!draft.ok) return draft;
   return withLeaseState(draft.data, async () => {
@@ -290,7 +300,7 @@ export const requireDraftLeaseAvailable = async (params: {
   }
 };
 
-const ownedEntry = async (draftId: string, holder: DraftLeaseHolder, token: string): Promise<DraftLeaseEntry | null> => {
+const ownedEntry = async (draftId: string, holder: PersonalPrincipal, token: string): Promise<DraftLeaseEntry | null> => {
   const entry = await currentEntry(draftId);
   return entry && entry.value.token === token && (await sameHolder(entry.value.holder, holder)) ? entry.value : null;
 };

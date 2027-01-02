@@ -558,7 +558,7 @@ test("lists app credentials across apps with bounded pagination and admin access
   expect(response.headers.get("Cache-Control")).toBe("no-store, no-transform");
   expect(received).toEqual({
     pagination: { page: 2, perPage: 20 },
-    filter: { serviceAccountKind: "resource_bound", resourceType: "cloud.app" },
+    filter: { resourceType: "cloud.app" },
   });
   expect((await routes.request("/workloads/credentials?perPage=501")).status).toBe(400);
 });

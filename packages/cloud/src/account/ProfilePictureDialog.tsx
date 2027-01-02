@@ -71,6 +71,9 @@ export type ProfilePictureDialogOptions = {
   signal?: AbortSignal;
 };
 
+/** What the choice of a picture asks before something is lost. */
+type PictureQuestion = { title: string; description: string; confirm: string; cancel: string; danger: true };
+
 type Way = "photo" | "built" | "initials";
 type Messages = ReturnType<typeof profilePictureMessages.resolve>["t"];
 type Part = { key: keyof PersonAvatar | keyof RobotAvatar; label: string; options: readonly string[]; labels?: string; crop?: AvatarCrop };
@@ -333,12 +336,17 @@ function Builder(props: {
   );
 }
 
-function ProfilePictureDialog(
-  props: ProfilePictureDialogOptions & {
+/**
+ * The choice of a picture without a window of its own: its content, and what the buttons around it do. A dialog that has a
+ * task of its own shows it as one of its steps, so no second window opens above the first. `close` gets the new state
+ * when something changed on the server.
+ */
+export const createProfilePicture = (
+  props: Omit<ProfilePictureDialogOptions, "signal"> & {
     close: (state?: ProfilePictureState) => void;
-    setDismissHandler: (handler: () => void | Promise<void>) => void;
+    ask: (question: PictureQuestion) => Promise<boolean | undefined>;
   },
-): JSX.Element {
+) => {
   const locale = useLocale();
   const t = createMemo(() => profilePictureMessages.resolve([locale()]).t);
   // The dialog opens on demand. A confirmed deletion replaces the initial picture even when the user cancels.
@@ -399,17 +407,17 @@ function ProfilePictureDialog(
   const requestClose = async () => {
     if (busy()) return;
     if (touched()) {
-      const discard = await prompts.confirm(t().discardBody, {
+      const discard = await props.ask({
         title: t().discardTitle,
-        variant: "danger",
-        confirmText: t().discardConfirm,
-        cancelText: t().discardCancel,
+        description: t().discardBody,
+        confirm: t().discardConfirm,
+        cancel: t().discardCancel,
+        danger: true,
       });
       if (!discard || busy()) return;
     }
     props.close(changedOnServer());
   };
-  props.setDismissHandler(requestClose);
 
   const change = (next: AvatarConfig, label: string) => {
     const before = draft();
@@ -501,11 +509,12 @@ function ProfilePictureDialog(
 
   const deletePhoto = async () => {
     if (busy()) return;
-    const confirmed = await prompts.confirm(t().deleteQuestion, {
+    const confirmed = await props.ask({
       title: t().photoDelete,
-      variant: "danger",
-      confirmText: t().photoDelete,
-      cancelText: t().cancel,
+      description: t().deleteQuestion,
+      confirm: t().photoDelete,
+      cancel: t().cancel,
+      danger: true,
     });
     if (!confirmed || busy()) return;
     setDeleting(true);
@@ -628,107 +637,143 @@ function ProfilePictureDialog(
     </div>
   );
 
-  return (
-    <PanelDialog>
-      <PanelDialog.Header title={t().title} close={requestClose} />
-      <PanelDialog.Body>
-        {/* While a save or a deletion runs, the choices hold still, so the saved picture is the one on screen. */}
-        <div class="cloud-profile-picture" inert={busy() ? true : undefined} aria-busy={busy() ? "true" : undefined}>
-          <Switch>
-            <Match when={state.error()}>
-              <div class="cloud-profile-picture__pane" role="alert">
-                <p>{t().loadFailed}</p>
-                <Button type="button" variant="secondary" size="sm" onClick={() => void state.refresh()}>
-                  {t().retry}
-                </Button>
-              </div>
-            </Match>
-            <Match when={!ready()}>
-              <div class="cloud-profile-picture__pane" role="status" aria-label={t().loading}>
-                <span class="cloud-profile-picture__placeholder" />
-              </div>
-            </Match>
-            <Match when={ready()}>
-              <div class="k2-ui cloud-profile-picture__ways" role="radiogroup" aria-label={t().ways}>
-                <For each={ways}>
-                  {(kind) => (
-                    <TileButton
-                      type="radio"
-                      name={wayId}
-                      value={kind}
-                      label={
-                        kind === "photo"
-                          ? t().photo
-                          : kind === "built"
-                            ? props.subject === "person"
-                              ? t().avatar
-                              : t().robot
-                            : t().initials
-                      }
-                      description={loaded()?.kind === kind ? t().active : undefined}
-                      icon={kind === "photo" ? "photo" : kind === "initials" ? "abc" : square ? "robot" : "user-circle"}
-                      checked={current() === kind}
-                      onChange={(next) => {
-                        setWay(next);
-                        setSaveError(false);
-                      }}
-                    />
-                  )}
-                </For>
-              </div>
-              {/* Every kind stays mounted, so a crop or a draft survives a look at another kind. */}
-              <div class="cloud-profile-picture__body">
-                <div hidden={current() !== "photo"}>{photoPane()}</div>
-                <div hidden={current() !== "built"}>
-                  <Show when={draft()}>
-                    {(config) => <Builder subject={props.subject} draft={config()} onChange={change} onRandom={randomize} t={t()} />}
-                  </Show>
-                </div>
-                <div hidden={current() !== "initials"}>
-                  <div class="cloud-profile-picture__pane">
-                    <div class="cloud-profile-picture__builder">
-                      <div class="cloud-profile-picture__preview">
-                        <span class="cloud-profile-picture__big">
-                          <Avatar name={props.name} style={{ width: "100%", height: "100%", "font-size": "0.38em" }} />
-                        </span>
-                      </div>
-                      <div class="cloud-profile-picture__parts">
-                        <strong>{t().yourInitials}</strong>
-                        <p>{t().initialsInfo}</p>
-                      </div>
-                    </div>
+  // While a save or a deletion runs, the choices hold still, so the saved picture is the one on screen.
+  const content = (): JSX.Element => (
+    <div class="cloud-profile-picture" inert={busy() ? true : undefined} aria-busy={busy() ? "true" : undefined}>
+      <Switch>
+        <Match when={state.error()}>
+          <div class="cloud-profile-picture__pane" role="alert">
+            <p>{t().loadFailed}</p>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void state.refresh()}>
+              {t().retry}
+            </Button>
+          </div>
+        </Match>
+        <Match when={!ready()}>
+          <div class="cloud-profile-picture__pane" role="status" aria-label={t().loading}>
+            <span class="cloud-profile-picture__placeholder" />
+          </div>
+        </Match>
+        <Match when={ready()}>
+          <div class="k2-ui cloud-profile-picture__ways" role="radiogroup" aria-label={t().ways}>
+            <For each={ways}>
+              {(kind) => (
+                <TileButton
+                  type="radio"
+                  name={wayId}
+                  value={kind}
+                  label={
+                    kind === "photo" ? t().photo : kind === "built" ? (props.subject === "person" ? t().avatar : t().robot) : t().initials
+                  }
+                  description={loaded()?.kind === kind ? t().active : undefined}
+                  icon={kind === "photo" ? "photo" : kind === "initials" ? "abc" : square ? "robot" : "user-circle"}
+                  checked={current() === kind}
+                  onChange={(next) => {
+                    setWay(next);
+                    setSaveError(false);
+                  }}
+                />
+              )}
+            </For>
+          </div>
+          {/* Every kind stays mounted, so a crop or a draft survives a look at another kind. */}
+          <div class="cloud-profile-picture__body">
+            <div hidden={current() !== "photo"}>{photoPane()}</div>
+            <div hidden={current() !== "built"}>
+              <Show when={draft()}>
+                {(config) => <Builder subject={props.subject} draft={config()} onChange={change} onRandom={randomize} t={t()} />}
+              </Show>
+            </div>
+            <div hidden={current() !== "initials"}>
+              <div class="cloud-profile-picture__pane">
+                <div class="cloud-profile-picture__builder">
+                  <div class="cloud-profile-picture__preview">
+                    <span class="cloud-profile-picture__big">
+                      <Avatar name={props.name} style={{ width: "100%", height: "100%", "font-size": "0.38em" }} />
+                    </span>
+                  </div>
+                  <div class="cloud-profile-picture__parts">
+                    <strong>{t().yourInitials}</strong>
+                    <p>{t().initialsInfo}</p>
                   </div>
                 </div>
               </div>
-            </Match>
-          </Switch>
-        </div>
-      </PanelDialog.Body>
+            </div>
+          </div>
+        </Match>
+      </Switch>
+    </div>
+  );
+  /** Takes the last choices of a built picture back. Belongs near the picture or its buttons. */
+  const historyButtons = (): JSX.Element => (
+    <div class="cloud-profile-picture__history">
+      <Show when={current() === "built" && ready()}>
+        <IconButton type="button" size="sm" label={t().undo} onClick={undo} disabled={busy() || !history().length}>
+          <i class="ti ti-arrow-back-up" aria-hidden="true" />
+        </IconButton>
+        <IconButton type="button" size="sm" label={t().reset} onClick={reset} disabled={busy() || same(draft(), base())}>
+          <i class="ti ti-restore" aria-hidden="true" />
+        </IconButton>
+      </Show>
+    </div>
+  );
+  return {
+    words: t,
+    content,
+    historyButtons,
+    busy,
+    saving,
+    saveFailed: saveError,
+    canSave,
+    touched,
+    save,
+    /** Goes back without the choice, after a question when the person chose something. */
+    leave: requestClose,
+  };
+};
+
+function ProfilePictureDialog(
+  props: ProfilePictureDialogOptions & {
+    close: (state?: ProfilePictureState) => void;
+    setDismissHandler: (handler: () => void | Promise<void>) => void;
+  },
+): JSX.Element {
+  const picture = createProfilePicture({
+    ...props,
+    ask: (question) =>
+      prompts.confirm(question.description, {
+        title: question.title,
+        variant: "danger",
+        confirmText: question.confirm,
+        cancelText: question.cancel,
+      }),
+  });
+  const t = picture.words;
+  props.setDismissHandler(picture.leave);
+  return (
+    <PanelDialog>
+      <PanelDialog.Header title={t().title} close={picture.leave} />
+      <PanelDialog.Body>{picture.content()}</PanelDialog.Body>
       <PanelDialog.Footer>
-        <div class="cloud-profile-picture__history">
-          <Show when={current() === "built" && ready()}>
-            <IconButton type="button" size="sm" label={t().undo} onClick={undo} disabled={busy() || !history().length}>
-              <i class="ti ti-arrow-back-up" aria-hidden="true" />
-            </IconButton>
-            <IconButton type="button" size="sm" label={t().reset} onClick={reset} disabled={busy() || same(draft(), base())}>
-              <i class="ti ti-restore" aria-hidden="true" />
-            </IconButton>
-          </Show>
-        </div>
-        <div class="cloud-profile-picture__status" role={saveError() ? "alert" : "status"} data-error={saveError() ? "true" : undefined}>
+        {picture.historyButtons()}
+        <div
+          class="cloud-profile-picture__status"
+          role={picture.saveFailed() ? "alert" : "status"}
+          data-error={picture.saveFailed() ? "true" : undefined}
+        >
           <Show
-            when={saveError()}
-            fallback={touched() ? t().unsaved : props.subject === "person" ? t().visiblePerson : t().visibleServiceAccount}
+            when={picture.saveFailed()}
+            fallback={picture.touched() ? t().unsaved : props.subject === "person" ? t().visiblePerson : t().visibleServiceAccount}
           >
             <i class="ti ti-alert-circle" aria-hidden="true" />
             <span>{t().saveFailed}</span>
-            <button type="button" class="cloud-profile-picture__retry" onClick={() => void save()}>
+            <button type="button" class="cloud-profile-picture__retry" onClick={() => void picture.save()}>
               {t().retry}
             </button>
           </Show>
         </div>
         <div class="cloud-profile-picture__actions">
-          <Button type="button" variant="ghost" size="md" onClick={requestClose} disabled={busy()}>
+          <Button type="button" variant="ghost" size="md" onClick={picture.leave} disabled={picture.busy()}>
             {t().cancel}
           </Button>
           <Button
@@ -736,9 +781,9 @@ function ProfilePictureDialog(
             variant="primary"
             size="md"
             class="cloud-profile-picture__save"
-            onClick={() => void save()}
-            disabled={!canSave()}
-            loading={saving()}
+            onClick={() => void picture.save()}
+            disabled={!picture.canSave()}
+            loading={picture.saving()}
             loadingLabel={t().saving}
           >
             <i class="ti ti-check" aria-hidden="true" />

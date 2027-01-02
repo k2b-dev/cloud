@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import * as publicAi from "@k2b/cloud/ai";
 import { aiConversations, aiWakeups, createAiProvider } from "@k2b/cloud/ai";
 import { type AiChatTurnAdmission, enqueueAutomationChatMessage, type QueuedChatSubmission } from "@k2b/cloud/ai/runtime";
+import type { RequestAuthority } from "@k2b/cloud/server";
 import { accounts, coreSettings } from "@k2b/cloud/services";
 import { giveChatTo } from "../../../../../scripts/fixtures/agents";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
@@ -10,6 +11,7 @@ import { AiTurnExecutor, aiModelFixture, aiSettingsFixture } from "../../../../.
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { admitCodeChatTurn } from "./ai-chat-budget";
 import { validateQueuedChatStart } from "./ai-chat-queue";
+import { accountsOf, callersOf } from "./callers.test-fixture";
 import { codeSettings } from "./code/settings";
 
 const owner = "5d000000-0000-4000-8000-000000000001";
@@ -134,6 +136,30 @@ suiteFor(
     await expect(validate(f)).rejects.toMatchObject({ code: "source_restricted" });
     await expect(admitCodeChatTurn(f.worker)).rejects.toMatchObject({ code: "not_allowed" });
     expect(await sql`SELECT 1 FROM code.chat_turn_budgets WHERE turn_id=${f.worker.turnId}::uuid`).toHaveLength(0);
+  });
+
+  test("only the person in the browser set the alarm: a turn of an account or of the phone is refused at both boundaries", async () => {
+    const f = await fixture();
+    const user = await accounts.users.get({ id: owner });
+    if (!user) throw new Error("Alarm owner missing");
+    const { browser, phone } = callersOf(user);
+    const as = ({ actor }: RequestAuthority) => {
+      const runConfig = { ...f.submission.runConfig, actor };
+      return { ...f, submission: { ...f.submission, runConfig }, worker: { ...f.worker, runConfig } };
+    };
+    const refused = [["phone", phone] as const, ...accountsOf(user)];
+    for (const [who, authority] of refused) {
+      const turn = as(authority);
+      const answers = await Promise.allSettled([validate(turn), admitCodeChatTurn(turn.worker)]);
+      expect([who, ...answers]).toMatchObject([
+        who,
+        { status: "rejected", reason: { code: "source_restricted" } },
+        { status: "rejected", reason: { code: "not_allowed" } },
+      ]);
+    }
+    const own = as(browser);
+    await validate(own);
+    await admitCodeChatTurn(own.worker);
   });
 
   test.each(["owner", "origin", "hash"] as const)("a changed receipt %s is rejected at both admission boundaries", async (field) => {

@@ -1,4 +1,4 @@
-import { lazySync, sql } from "@k2b/cloud";
+import { busyOnLockConflict, lazySync, sql } from "@k2b/cloud";
 import { latestTopicCursor } from "@k2b/cloud/services";
 import { createPgOutbox } from "@k2b/cloud/services/outbox";
 import type { SQL, TransactionSQL } from "bun";
@@ -44,6 +44,14 @@ export const workspaceTransaction = async <const T>(run: SQL.TransactionContextC
   void workspaceOutbox.notify();
   return result;
 };
+
+/**
+ * For every transaction that locks the notebook itself. A change of access holds an account first and then waits for the
+ * notebook, while the deletion of a notebook holds the notebook and then waits for its accounts. When PostgreSQL ends one
+ * of them, or a third one that only waited, nothing of it is saved and the person can try again.
+ */
+export const notebookTransaction: typeof workspaceTransaction = (run, database) =>
+  busyOnLockConflict(() => workspaceTransaction(run, database));
 
 // Only enqueue here. The lifecycle dispatcher publishes committed rows, including
 // those left by a stopped process. Every hint is a reference-only invalidation:

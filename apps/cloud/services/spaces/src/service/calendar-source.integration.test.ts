@@ -217,7 +217,7 @@ suite("Spaces Cloud calendar source", () => {
         name: "Calendar key",
         appId: "spaces",
         resourceType: "space",
-        resourceId: own.id,
+        resourceId: own.short_id,
       });
       if (!account.ok) throw new Error(account.error.message);
       accountId = account.data.id;

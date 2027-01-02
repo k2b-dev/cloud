@@ -4,8 +4,7 @@ import { connectTestNats, testFor, testSyncNamespace } from "../../../../../../s
 import { migrate } from "../migrate";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
 import { settingsFixture } from "../store/settings.test-fixture";
-import { machineScope, userScope } from "./access.test-fixture";
-import { accessScopeFor } from "./access-control";
+import { accessScopeFor, machineScope, userScope } from "./access.test-fixture";
 import { updateBaseLimits } from "./base-admin";
 import { createBase } from "./base-management";
 import { setPolicy } from "./base-policy";
@@ -32,7 +31,7 @@ dbTest(
     bindProcessSync(sync);
     try {
       for (const scope of [userScope(user!.id), agent]) {
-        const result = await createBase({ name: "Created by policy", user: scope, agent: "subject" in scope });
+        const result = await createBase({ name: "Created by policy", user: scope });
         expect(result.ok).toBe(true);
         if (!result.ok) throw new Error("CREATE_FAILED");
         ids.push(result.data.id);
@@ -44,7 +43,7 @@ dbTest(
         expect(grant?.service_account_id).toBe("subject" in scope ? account!.id : null);
       }
       await setPolicy(identity, { baseCreation: "people" });
-      expect(await createBase({ name: "Denied agent", user: agent, agent: true })).toMatchObject({
+      expect(await createBase({ name: "Denied agent", user: agent })).toMatchObject({
         ok: false,
         error: { status: 403, code: "PULSE_BASE_CREATION_NOT_ALLOWED" },
       });
@@ -64,6 +63,9 @@ dbTest(
             resourceId: null,
             createdBy: user!.id,
             createdAt: "2026-10-17T12:00:00.000Z",
+            owner: { kind: "person", userId: user!.id },
+            access: "owner",
+            managedBy: null,
           },
           scopes: ["write"],
           delegatedUser: identity.actor.user,
@@ -72,21 +74,21 @@ dbTest(
       );
       expect(delegated.ok).toBe(true);
       if (!delegated.ok) throw new Error("DELEGATED_SCOPE_FAILED");
-      expect(await createBase({ name: "Denied delegated agent", user: delegated.data, agent: true, isCloudAdmin: true })).toMatchObject({
+      expect(await createBase({ name: "Denied delegated agent", user: delegated.data })).toMatchObject({
         ok: false,
         error: { status: 403, code: "PULSE_BASE_CREATION_NOT_ALLOWED" },
       });
-      const person = await createBase({ name: "Allowed person", user: userScope(user!.id), agent: false });
+      const person = await createBase({ name: "Allowed person", user: userScope(user!.id) });
       expect(person.ok).toBe(true);
       if (!person.ok) throw new Error("PERSON_CREATE_FAILED");
       ids.push(person.data.id);
       await setPolicy(identity, { baseCreation: "admins" });
-      expect(await createBase({ name: "Denied person", user: userScope(user!.id), agent: false })).toMatchObject({
+      expect(await createBase({ name: "Denied person", user: userScope(user!.id) })).toMatchObject({
         ok: false,
         error: { status: 403 },
       });
       await setPolicy(identity, { baseCreation: "everyone", maxBases: 1 });
-      const limited = await createBase({ name: "Over maximum", user: userScope(user!.id), agent: false });
+      const limited = await createBase({ name: "Over maximum", user: userScope(user!.id) });
       expect(limited).toMatchObject({ ok: false, error: { code: "PULSE_BASE_LIMIT_REACHED", status: 409 } });
       if (!limited.ok)
         expect(limited.error.message).toContain("A Cloud admin can raise the maximum under Administration -> Pulse -> Bases");

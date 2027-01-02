@@ -12,7 +12,7 @@ if (!isServer)
       editor = props;
       return null;
     },
-    ResourceApiKeys: () => null,
+    ServiceAccounts: () => null,
   }));
 const load = async () => {
   const dom = createDomTestHarness();
@@ -77,7 +77,7 @@ describe("Contact book settings reconciliation", () => {
       dispose = render(
         () => (
           <BookSettingsForm
-            context={() => ({ book, accessEntries: [], apiKeys: [], tags: [] })}
+            context={() => ({ book, accessEntries: [], tags: [] })}
             onClose={() => {}}
             onDeleted={() => {}}
             onWorkspaceChange={() => {}}
@@ -154,7 +154,7 @@ describe("Contact book settings reconciliation", () => {
       dispose = render(
         () => (
           <BookSettingsForm
-            context={() => ({ book, accessEntries: [mia, lea, ben], apiKeys: [], tags: [] })}
+            context={() => ({ book, accessEntries: [mia, lea, ben], tags: [] })}
             initialTab="access"
             onClose={() => {}}
             onDeleted={() => {}}

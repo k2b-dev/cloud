@@ -77,7 +77,7 @@ export const createMachines = (props: {
     // Code and an account that an app looks after never manage, such as the account of an agent.
     const neverManages = () => {
       const account = who()[0]?.display;
-      return account?.serviceAccountKind === "code" || account?.serviceAccountManagedByApp === true;
+      return account?.serviceAccountOwner === "code" || account?.serviceAccountManagedByApp === true;
     };
     const level = (): Level => (neverManages() && chosenLevel() === "admin" ? "write" : chosenLevel());
     let saved = false;

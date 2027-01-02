@@ -1,4 +1,11 @@
-import type { AccessSubject, AuthContext, RequestAuthority, RequestCredentialKind } from "@k2b/cloud/server";
+import {
+  type AccessSubject,
+  type AuthContext,
+  type RequestAuthority,
+  type RequestCaller,
+  type RequestCredentialKind,
+  requestCaller,
+} from "@k2b/cloud/server";
 
 export type ArtifactIdentity = {
   /** The request itself, resolved by the middleware. It keeps the limits of the sign-in and how the person acts. */
@@ -33,6 +40,13 @@ export class ArtifactError extends Error {
     super(message);
   }
 }
+
+/** Which account acts, and the person whose rights apply. Without the sign-in, which not every identity keeps. */
+export const callerOf = ({
+  actor,
+  accessSubject,
+}: Pick<ArtifactIdentity, "actor" | "accessSubject">): Pick<RequestCaller, "account" | "person"> =>
+  requestCaller({ actor, accessSubject, credentialKind: "invocation", scopes: [] });
 
 /** The person whose rights apply, in the browser and in a program with all their rights. An account with own rights has none. */
 export function user(identity: Pick<ArtifactIdentity, "accessSubject">): { id: string } {

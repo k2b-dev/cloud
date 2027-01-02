@@ -451,11 +451,16 @@ export const ConversationPageSchema = z.object({
 export const MemberSchema = z.object({
   accessId: z.uuid(),
   principal: MemberPrincipalSchema,
-  serviceAccountKind: z.enum(["standalone", "agent", "resource_bound", "user_delegated", "code"]).optional(),
+  /** Whose account a service account is, for reading. Never decide about access with it. */
+  serviceAccountOwner: z.enum(["organization", "person", "object", "code"]).optional(),
   /** What the account is, in the reader's language, when Cloud has a word for it, such as "Agent". */
   serviceAccountDescription: z.string().optional(),
   /** An app looks after the account, so it cannot manage the chat. */
   serviceAccountManagedByApp: z.literal(true).optional(),
+  /** The person who owns the service account. Only whoever manages the chat gets it. */
+  serviceAccountOwnerName: z.string().optional(),
+  /** The service account belongs to the person who reads the list. */
+  yours: z.literal(true).optional(),
   displayName: z.string(),
   avatarHash: z.string().nullable().optional(),
   guest: z.boolean(),
@@ -477,6 +482,8 @@ export const MemberPreviewSchema = z.object({
   joining: z.number().int().nonnegative(),
   throughGroups: z.number().int().nonnegative(),
   memberCount: z.number().int().nonnegative(),
+  /** The accounts of paused members that get access again. They are in the chat already, so `joining` leaves them out. */
+  renewed: z.array(z.uuid()).min(1).optional(),
 });
 export const ChangeSchema = z.object({ added: z.number().int() });
 export const MemberRemovalSchema = z.object({ success: z.literal(true), keptThroughGroup: z.boolean() });

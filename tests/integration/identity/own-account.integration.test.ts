@@ -497,12 +497,15 @@ suiteFor(
     }
   });
 
-  const setPerson = (set: SQLQuery) => (person: string) => sql`UPDATE auth.users SET ${set} WHERE id = ${person}::uuid`;
+  const setPerson = (set: () => SQLQuery) => (person: string) => sql`UPDATE auth.users SET ${set()} WHERE id = ${person}::uuid`;
   const category = (enabled: boolean) => async () => settings.set("user.category.login.enabled", enabled);
   const states: Record<string, { end: (person: string) => Promise<unknown>; back?: (person: string) => Promise<unknown>; signsIn?: true }> =
     {
-      locked: { end: setPerson(sql`status = 'locked'`), back: setPerson(sql`status = 'active'`) },
-      expired: { end: setPerson(sql`account_expires = now() - interval '1 second'`), back: setPerson(sql`account_expires = NULL`) },
+      locked: { end: setPerson(() => sql`status = 'locked'`), back: setPerson(() => sql`status = 'active'`) },
+      expired: {
+        end: setPerson(() => sql`account_expires = now() - interval '1 second'`),
+        back: setPerson(() => sql`account_expires = NULL`),
+      },
       disabled: { end: category(false), back: category(true) },
       deleted: { end: (person) => sql`DELETE FROM auth.users WHERE id = ${person}::uuid` },
       // The account has its own key, so only what is open ends.
@@ -753,7 +756,9 @@ suiteFor(
     const account = await addAccount(mia, name);
     const ofGuest = await addAccount(guest, `${name} of a guest`);
     const Answer = z.object({
-      items: z.array(z.object({ serviceAccount: z.object({ id: z.string(), kind: z.string().nullable() }) })),
+      items: z.array(
+        z.object({ serviceAccount: z.object({ id: z.string(), serviceAccountOwner: z.string(), serviceAccountAccess: z.string() }) }),
+      ),
       pagination: z.object({ total: z.number() }),
     });
     const queries: Record<string, URLSearchParams> = {
@@ -776,15 +781,15 @@ suiteFor(
         const { items, pagination } = Answer.parse(JSON.parse(answer.text));
         found[label] = {
           ids: items.map((item) => item.serviceAccount.id),
-          kinds: items.map((item) => item.serviceAccount.kind),
+          whose: items.map(({ serviceAccount }) => [serviceAccount.serviceAccountOwner, serviceAccount.serviceAccountAccess]),
           total: pagination.total,
         };
       }
       return found;
     };
     const everywhere = (value: unknown) => Object.fromEntries(Object.keys(queries).map((label) => [label, value]));
-    expect(await searches(mia)).toEqual(everywhere({ ids: [account.id], kinds: [null], total: 1 }));
-    expect(await searches(administrator)).toEqual(everywhere({ ids: [], kinds: [], total: 0 }));
+    expect(await searches(mia)).toEqual(everywhere({ ids: [account.id], whose: [["person", "own"]], total: 1 }));
+    expect(await searches(administrator)).toEqual(everywhere({ ids: [], whose: [], total: 0 }));
     // A guest finds only the own one, which has another id.
     expect(await searches(guest)).toMatchObject({ "part of the name": { ids: [ofGuest.id], total: 1 }, "the id": { ids: [], total: 0 } });
 

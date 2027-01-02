@@ -50,7 +50,8 @@ type Level = { permission: "read" | "write"; scope?: "mailbox" | "assigned" };
 const Entry = AccessEntrySchema.pick({
   displayName: true,
   permission: true,
-  serviceAccountKind: true,
+  serviceAccountOwner: true,
+  serviceAccountAccess: true,
   serviceAccountDescription: true,
   serviceAccountManagedByApp: true,
 }).extend({
@@ -331,7 +332,7 @@ suiteFor(
       const shown = (agent: Agent, { permission, scope }: Level) => ({
         displayName: agent.name,
         permission,
-        serviceAccountKind: "agent",
+        serviceAccountOwner: "organization",
         serviceAccountDescription: "Agent",
         serviceAccountManagedByApp: true,
         // Mail names the scope only when it is not the whole mailbox.

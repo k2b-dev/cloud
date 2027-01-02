@@ -287,6 +287,16 @@ export type GroupRelations = z.infer<typeof GroupRelationsSchema>;
 
 export const ServiceAccountKindSchema = z.enum(["user_delegated", "resource_bound", "standalone", "agent", "code"]);
 export type ServiceAccountKind = z.infer<typeof ServiceAccountKindSchema>;
+/**
+ * Whose account it is, in the one word that a list shows beside the name: of the organization, of a person, of an object
+ * or an app, or of a Code. It is for reading and gives nobody access. One rule asks it: `isManagerEntry()`, for the last
+ * manager, where an entry has no facts. `serviceAccountOwnerWord()` and `serviceAccountOwnerWordSql()` compute it.
+ */
+export const ServiceAccountOwnerWordSchema = z.enum(["organization", "person", "object", "code"]);
+export type ServiceAccountOwnerWord = z.infer<typeof ServiceAccountOwnerWordSchema>;
+/** `own`: only what was shared with this account. `owner`: all current rights of the person who owns it. */
+export const ServiceAccountAccessSchema = z.enum(["own", "owner"]);
+export type ServiceAccountAccess = z.infer<typeof ServiceAccountAccessSchema>;
 export { isAgentServiceAccountKind } from "./service-account-kinds";
 
 /** Minimal server-verified identity of the credential presented to Core. */
@@ -296,8 +306,10 @@ export const RequestIdentitySchema = z.discriminatedUnion("kind", [
     kind: z.literal("service_account"),
     id: z.uuid(),
     name: z.string(),
-    /** Null for an account of a person with rights of its own. */
-    serviceAccountKind: ServiceAccountKindSchema.nullable(),
+    /** Whose account it is. */
+    serviceAccountOwner: ServiceAccountOwnerWordSchema,
+    /** `owner`: it acts with all rights of its person. `own`: it has only the access it was given. */
+    serviceAccountAccess: ServiceAccountAccessSchema,
   }),
 ]);
 export type RequestIdentity = z.infer<typeof RequestIdentitySchema>;
@@ -335,14 +347,15 @@ export const EntityListItemSchema = z.discriminatedUnion("kind", [
       id: z.uuid(),
       name: z.string(),
       /**
-       * Only for showing the account. Null for an account of the person who asks, with rights of its own. Nobody else finds
-       * it. The account of an agent is shown as `agent`, and only a person who manages the agent finds it.
+       * Whose account it is. A person finds only their own accounts with rights of their own, never those of others. Of the
+       * agents, a person finds only the shared ones that they manage.
        */
-      kind: ServiceAccountKindSchema.nullable(),
+      serviceAccountOwner: ServiceAccountOwnerWordSchema,
+      /** `owner`: it acts with all rights of its person. `own`: it has only the access it was given. */
+      serviceAccountAccess: ServiceAccountAccessSchema,
       /** An app looks after the account, such as that of an agent. Nobody can give it "Manage". */
       managedByApp: z.literal(true).optional(),
       status: ServiceAccountStatusSchema,
-      delegatedUserId: z.uuid().nullable(),
       appId: z.string().nullable(),
       resourceType: z.string().nullable(),
       resourceId: z.string().nullable(),
@@ -436,10 +449,6 @@ export const ServiceAccountOwnerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("organization") }),
 ]);
 export type ServiceAccountOwner = z.infer<typeof ServiceAccountOwnerSchema>;
-
-/** `own`: only what was shared with this account. `owner`: all current rights of the person who owns it. */
-export const ServiceAccountAccessSchema = z.enum(["own", "owner"]);
-export type ServiceAccountAccess = z.infer<typeof ServiceAccountAccessSchema>;
 
 /** The app that looks after an account, and the thing the account exists for. */
 export const ServiceAccountManagerSchema = z.object({ appId: z.string(), for: ServiceAccountThingSchema.nullable() });
@@ -591,18 +600,19 @@ export const AccountActivityListResponseSchema = z.object({
 });
 export type AccountActivityListResponse = z.infer<typeof AccountActivityListResponseSchema>;
 
+/** An ID counts the same in capital and small letters, so it is read in small letters, as PostgreSQL returns it. */
 export const AuthenticatedPrincipalSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("user").describe("One user account."),
-    userId: z.uuid().describe("Exact user ID returned by the Accounts directory."),
+    userId: z.uuid().toLowerCase().describe("Exact user ID returned by the Accounts directory."),
   }),
   z.object({
     type: z.literal("group").describe("Members of one group."),
-    groupId: z.uuid().describe("Exact group ID returned by the Accounts directory."),
+    groupId: z.uuid().toLowerCase().describe("Exact group ID returned by the Accounts directory."),
   }),
   z.object({
     type: z.literal("service_account").describe("One service account."),
-    serviceAccountId: z.uuid().describe("Exact service account ID returned by the Accounts directory."),
+    serviceAccountId: z.uuid().toLowerCase().describe("Exact service account ID returned by the Accounts directory."),
   }),
   z.object({ type: z.literal("authenticated").describe("Every authenticated identity; no directory ID is needed.") }),
 ]);
@@ -627,14 +637,16 @@ export const AccessEntrySchema = z.object({
   /** Explicit group label, kept verbatim in every locale. */
   groupLabel: z.string().optional(),
   avatarHash: z.string().nullable().optional(),
-  /** Kind of a `service_account` principal; presentation only, never authorization. */
-  serviceAccountKind: ServiceAccountKindSchema.optional(),
+  /** Whose account a `service_account` principal is; presentation only, never authorization. */
+  serviceAccountOwner: ServiceAccountOwnerWordSchema.optional(),
+  /** `owner`: the account of a `service_account` principal acts with all rights of its person. Presentation only, too. */
+  serviceAccountAccess: ServiceAccountAccessSchema.optional(),
   serviceAccountHandle: z.string().optional(),
   serviceAccountDescription: z.string().optional(),
   serviceAccountHref: z.string().optional(),
   /** An app looks after the account, such as that of an agent. Nobody can give it "Manage". */
   serviceAccountManagedByApp: z.literal(true).optional(),
-  /** The person who owns the account of a `service_account` principal, for whoever may read the list. */
+  /** The person who owns the account of a `service_account` principal. Only for people who manage the access of the object. */
   serviceAccountOwnerName: z.string().optional(),
   /**
    * A narrower part of the resource the grant covers, defined by the application, such as Mail's
@@ -646,7 +658,8 @@ export type AccessEntry = z.infer<typeof AccessEntrySchema>;
 
 /**
  * Who has access to a resource and with which role, as everyone with member access may read it: names and roles
- * only, without grant IDs, dates, or scopes. Nobody can change a grant from it.
+ * only, without grant IDs, dates, or scopes. An entry that gives no access now says so, but not why. Nobody can change a
+ * grant from it.
  */
 export const AccessMemberSchema = AccessEntrySchema.pick({
   principal: true,
@@ -654,8 +667,10 @@ export const AccessMemberSchema = AccessEntrySchema.pick({
   displayName: true,
   groupLabel: true,
   avatarHash: true,
-  serviceAccountKind: true,
+  serviceAccountOwner: true,
+  serviceAccountAccess: true,
   serviceAccountDescription: true,
+  atRest: true,
 });
 export type AccessMember = z.infer<typeof AccessMemberSchema>;
 
@@ -666,8 +681,10 @@ export const toAccessMember = (entry: AccessEntry): AccessMember => ({
   ...(entry.displayName === undefined ? {} : { displayName: entry.displayName }),
   ...(entry.groupLabel === undefined ? {} : { groupLabel: entry.groupLabel }),
   ...(entry.avatarHash === undefined ? {} : { avatarHash: entry.avatarHash }),
-  ...(entry.serviceAccountKind === undefined ? {} : { serviceAccountKind: entry.serviceAccountKind }),
+  ...(entry.serviceAccountOwner === undefined ? {} : { serviceAccountOwner: entry.serviceAccountOwner }),
+  ...(entry.serviceAccountAccess === undefined ? {} : { serviceAccountAccess: entry.serviceAccountAccess }),
   ...(entry.serviceAccountDescription === undefined ? {} : { serviceAccountDescription: entry.serviceAccountDescription }),
+  ...(entry.atRest ? { atRest: true } : {}),
 });
 
 export const NotebookPresenceParticipantSchema = z.object({

@@ -15,6 +15,7 @@ export { appAccessAdapter } from "./app-access-adapter";
 export { appAccessMessages } from "./app-access-messages";
 export { codeSharing } from "./code-sharing";
 export { isManagerEntry, type ManagerCandidate } from "./managers";
+export { accessMessages } from "./messages";
 export type { AllowedLevel, GrantableLevel } from "./PermissionEditor";
 export { default as PermissionEditor } from "./PermissionEditor";
 export { default as PrincipalPicker, type PrincipalPickerServiceAccount, principalKey } from "./PrincipalPicker";

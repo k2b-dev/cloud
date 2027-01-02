@@ -22,7 +22,7 @@ const attempt = async <T,>(read: () => Promise<T>): Promise<T | null> => {
 
 /** Pulse in the administration on v2. `?view=` names the section; the admin bar shows the sections one level in. */
 const page = ssr<AuthContext>(async (c) => {
-  const identity = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const identity = auth.getAuthority(c);
   const requested = c.req.query("view");
   const view: AdminView = ADMIN_VIEWS.find((item) => item === requested) ?? "store";
   // Only Postgres reads: a slow or unavailable ClickHouse must never delay this page.

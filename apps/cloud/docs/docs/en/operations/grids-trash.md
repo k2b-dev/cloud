@@ -5,7 +5,7 @@ section: Operations
 order: 822
 description: Preserve deleted drafts and bases, and recover interrupted removals from trash.
 tags: [operations, grids, sqlite, retention]
-updated: 2026-12-24
+updated: 2027-01-02
 ---
 
 # Operate Grids v2 trash
@@ -65,6 +65,9 @@ A v2 base's Code is also retained in trash. Its owner is unavailable to new
 runs there; restoring the base does not restore revoked Code-account grants.
 Code may be paused as "owner not found"; after restoring the base, someone must
 activate it again.
+The base's own [service accounts](/en/apps/grids/guide#give-a-program-access-to-a-base)
+do not reach it in the trash. They work again after a restore and end when the base
+is removed permanently.
 Only a completed physical base purge reports the owner deletion to Core for
 durable Code and account cleanup. An interrupted purge leaves that report
 pending until storage removal completes.
@@ -75,7 +78,8 @@ purge intent before touching storage. A failed removal retains
 `purgeStartedAt` in the trash:
 restore is then refused, and repeating purge with the same deletion UUID
 finishes cleanup. `PURGE_PENDING` (409) asks for another bounded cleanup turn;
-each turn removes at most 20 storage copies within five seconds.
+each turn removes at most 20 storage copies within five seconds. The answer is the
+same when another request held the base or one of its service accounts.
 The existing minute maintenance tick also resumes committed base-purge intents
 after a 30-second grace period. Each pass visits at most 12 bases (one minute
 divided by the five-second page budget), skipping bases locked by another

@@ -1,5 +1,8 @@
 import { i18n } from "@k2b/stdlib";
 
+/** The change is in the note already, so a caller that repeats it writes it twice. Every surface says so in words of its own. */
+export const NOTE_VERSION_NOT_STORED = "NOTE_VERSION_NOT_STORED";
+
 export const notebookServiceMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -50,7 +53,7 @@ export const notebookServiceMessages = i18n.define({
       selfParent: "A note cannot be moved below itself.",
       concurrentEdit: "The note changed in the meantime. Reload it and try again.",
       syncEditFailed: "The note could not be synchronized before editing. Reload it and try again.",
-      persistEditFailed: "The edit could not be saved.",
+      persistEditFailed: "The change is in the note, but its version could not be stored yet. Read the note before you repeat the change.",
       invalidTitleTemplate: "Invalid default note title template",
       titleTemplateTooLarge: "The default note title template is too large.",
       titleTemplateTagNotAllowed: ({ tag }: { tag: string }) => `The Liquid tag "${tag}" is not allowed.`,
@@ -59,9 +62,8 @@ export const notebookServiceMessages = i18n.define({
       notebookOrAccessNotFound: "Notebook or access entry not found",
       accessPrincipalConflict: "This person or group already has access to this notebook.",
       accessCreateFailed: "The access entry could not be created.",
-      apiKeyNotFound: "API key not found",
-      apiKeyCreateFailed: "The API key could not be created.",
-      apiKeyRevoked: "API key revoked.",
+      apiKeysMoved: ({ notebook }: { notebook: string }) =>
+        `The API keys of a notebook are service accounts now. In the terminal, run “cld plugins install service-accounts” and then “cld service-accounts ls notebooks.notebook ${notebook}”. If you choose a profile with --profile, add it to both commands. You can also open the settings of the notebook.`,
       snapshotEndpointUrl: "Enter a valid S3 endpoint, for example https://nbg1.your-objectstorage.com.",
       snapshotEndpointProtocol: "The S3 endpoint must use HTTP or HTTPS.",
       snapshotEndpointLocation: ({ endpoint, region }: { endpoint: string; region: string }) =>
@@ -131,7 +133,8 @@ export const notebookServiceMessages = i18n.define({
       selfParent: "Eine Notiz kann nicht unter sich selbst verschoben werden.",
       concurrentEdit: "Die Notiz wurde zwischenzeitlich geändert. Lade sie neu und versuche es erneut.",
       syncEditFailed: "Die Notiz konnte vor der Bearbeitung nicht synchronisiert werden. Lade sie neu und versuche es erneut.",
-      persistEditFailed: "Die Änderung konnte nicht gespeichert werden.",
+      persistEditFailed:
+        "Die Änderung steht in der Notiz, aber ihre Version konnte noch nicht gespeichert werden. Lies die Notiz, bevor du die Änderung wiederholst.",
       invalidTitleTemplate: "Ungültige Vorlage für den Standardtitel neuer Notizen",
       titleTemplateTooLarge: "Die Vorlage für den Standardtitel neuer Notizen ist zu groß.",
       titleTemplateTagNotAllowed: ({ tag }) => `Der Liquid-Tag „${tag}“ ist nicht zulässig.`,
@@ -140,9 +143,8 @@ export const notebookServiceMessages = i18n.define({
       notebookOrAccessNotFound: "Notizbuch oder Zugriffseintrag nicht gefunden",
       accessPrincipalConflict: "Diese Person oder Gruppe hat bereits Zugriff auf das Notizbuch.",
       accessCreateFailed: "Der Zugriffseintrag konnte nicht erstellt werden.",
-      apiKeyNotFound: "API Key nicht gefunden",
-      apiKeyCreateFailed: "Der API Key konnte nicht erstellt werden.",
-      apiKeyRevoked: "API Key widerrufen.",
+      apiKeysMoved: ({ notebook }) =>
+        `Die API-Schlüssel eines Notizbuchs sind jetzt Dienstkonten. Im Terminal geht es mit „cld plugins install service-accounts“ und danach „cld service-accounts ls notebooks.notebook ${notebook}“. Wenn du mit --profile ein Profil wählst, gib es bei beiden Befehlen an. Du kannst auch die Einstellungen des Notizbuchs öffnen.`,
       snapshotEndpointUrl: "Gib einen gültigen S3-Endpunkt ein, zum Beispiel https://nbg1.your-objectstorage.com.",
       snapshotEndpointProtocol: "Der S3-Endpunkt muss HTTP oder HTTPS verwenden.",
       snapshotEndpointLocation: ({ endpoint, region }) =>

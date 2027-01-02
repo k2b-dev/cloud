@@ -1,8 +1,7 @@
 import { sql } from "@k2b/cloud";
-import { userFromActor } from "@k2b/cloud/server";
-import { err, fail, ok } from "@k2b/stdlib";
+import { ok } from "@k2b/stdlib";
 import type { DirectoryCounts, DirectoryItem, DirectoryOptions } from "../directory";
-import { capByCredential, readableBookScope } from "./access";
+import { capByCredential, mayReadBooks, personIdOf } from "./access";
 import * as books from "./books";
 import { buildSearchPattern, mapManualSearchCondition } from "./contacts";
 import { listKeysForContacts } from "./favorites";
@@ -22,15 +21,14 @@ const presence = (filter: DirectoryOptions["email"], count: Bun.SQL.Query<unknow
     : filter === "yes"
       ? sql`EXISTS(${values})`
       : sql`coalesce(${count},0)=0 AND (${count} IS NOT NULL OR NOT EXISTS(${values}))`;
-const favorite = (userId: string) =>
-  sql`EXISTS(SELECT 1 FROM contacts.contact_favorites f WHERE f.user_id=${userId} AND f.book_id=c.book_id::text AND f.contact_id=c.id)`;
+/** Favorites belong to people, so an account with rights of its own has none. */
+const favorite = (userId: string | null) =>
+  sql`EXISTS(SELECT 1 FROM contacts.contact_favorites f WHERE f.user_id=${userId}::uuid AND f.book_id=c.book_id::text AND f.contact_id=c.id)`;
 const authorizedBooks = async (caller: BookCaller) => {
-  const scope = readableBookScope(caller);
-  if (!scope.ok) return scope;
-  const user = userFromActor(caller.actor);
-  if (!user) return fail(err.forbidden("Access denied"));
-  const readable = await books.list({ subject: caller.accessSubject, ...scope.data });
-  return ok({ readable, ids: toPgUuidArray(readable.map((b) => b.id)), userId: user.id });
+  const allowed = mayReadBooks(caller.actor);
+  if (!allowed.ok) return allowed;
+  const readable = await books.list({ subject: caller.accessSubject });
+  return ok({ readable, ids: toPgUuidArray(readable.map((b) => b.id)), userId: personIdOf(caller.accessSubject) });
 };
 
 export async function navigation(caller: BookCaller) {
@@ -63,7 +61,7 @@ export async function counts(caller: BookCaller) {
       ), favorites AS (
         SELECT c.book_id,count(*)::int AS amount
         FROM contacts.contact_favorites f JOIN contacts.contacts c ON c.id=f.contact_id AND c.book_id::text=f.book_id
-        WHERE f.user_id=${userId} AND c.book_id=ANY(${ids}::uuid[]) GROUP BY c.book_id
+        WHERE f.user_id=${userId}::uuid AND c.book_id=ANY(${ids}::uuid[]) GROUP BY c.book_id
       )
       SELECT b.short_id AS id,t.total,coalesce(companies.amount,0) AS companies,coalesce(f.amount,0) AS favorites
       FROM totals t JOIN contacts.books b ON b.id=t.book_id LEFT JOIN favorites f ON f.book_id=t.book_id
@@ -91,7 +89,7 @@ export async function page(caller: BookCaller, options: DirectoryOptions) {
 }
 
 const PAGE_SIZE = 100;
-export async function readRows(ids: string, userId: string, options: DirectoryOptions) {
+export async function readRows(ids: string, userId: string | null, options: DirectoryOptions) {
   const pattern = buildSearchPattern(options.search);
   const match = pattern
     ? sql`EXISTS (SELECT 1 FROM (SELECT c.id) original
@@ -155,11 +153,11 @@ export async function readRows(ids: string, userId: string, options: DirectoryOp
 export type DirectoryContact = Contact & { bankEndings: string[]; favorite: boolean };
 
 /** Project an already authorized contact for the signed-in directory. Use internal IDs for the viewer's star. */
-export async function directoryContact(contact: Contact, actor: BookCaller["actor"]): Promise<DirectoryContact> {
-  const user = userFromActor(actor);
+export async function directoryContact(contact: Contact, subject: BookCaller["accessSubject"]): Promise<DirectoryContact> {
+  const userId = personIdOf(subject);
   const [[projected], stars] = await Promise.all([
     projectContacts([contact]),
-    user ? listKeysForContacts({ userId: user.id, contacts: [contact] }) : [],
+    userId ? listKeysForContacts({ userId, contacts: [contact] }) : [],
   ]);
   return {
     ...projected!,

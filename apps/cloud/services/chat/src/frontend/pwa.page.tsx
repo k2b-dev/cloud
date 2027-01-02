@@ -1,4 +1,4 @@
-import { type AuthContext, getDateConfig, getLocale, getUserBackedActor } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { PwaLayout } from "@k2b/cloud/ssr";
 import { getCookie } from "hono/cookie";
 import { ssr } from "../config";
@@ -63,7 +63,7 @@ export default ssr<AuthContext>(async (c) => {
         chatId={chatId}
         view={thread}
         threadsPage={chatId !== null && c.req.path.endsWith("/threads")}
-        guest={getUserBackedActor(c)?.profile === "guest"}
+        guest={auth.getCaller(c).person?.profile === "guest"}
         panel={chatId && view.open && c.req.query("panel") === "info" ? "info" : null}
         viewerId={accessSubject.userId}
         dateConfig={getDateConfig(c)}

@@ -1,4 +1,12 @@
-import { type AccessSubject, actorCredentialScopeCeiling, type PermissionLevel, type RequestActor } from "@k2b/cloud/server";
+import {
+  type AccessSubject,
+  actorCredentialScopeCeiling,
+  type PermissionLevel,
+  type RequestActor,
+  type RequestAuthority,
+  type RequestCaller,
+  requestCaller,
+} from "@k2b/cloud/server";
 import { MAIL_APP_ID } from "../app-identity";
 import type { ActorRef } from "../contracts";
 
@@ -41,8 +49,23 @@ export const onlyForPeople = (subject: "reminders" | "acknowledgement", message:
   subject,
 });
 
-export const userBackedActor = (context: MailRequestContext) =>
-  context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser;
+/**
+ * The request in the form in which Cloud reads it, made from what Mail's services keep of it. They do not keep the sign-in,
+ * and its scopes stand in the actor, where `actorCredentialScopeCeiling()` reads them.
+ */
+export const projectedAuthority = ({ actor, accessSubject }: MailRequestContext): RequestAuthority => ({
+  actor,
+  accessSubject,
+  credentialKind: "invocation",
+  scopes: [],
+});
+
+/** Which account acts, and the person whose rights apply. Without the sign-in, which the services do not keep. */
+export const callerOf = (context: MailRequestContext): Pick<RequestCaller, "account" | "person"> =>
+  requestCaller(projectedAuthority(context));
+
+/** The person whose rights apply: signed in themselves, or through a program with all their rights. Null for an account with rights of its own. */
+export const userBackedActor = (context: MailRequestContext) => callerOf(context).person;
 
 /**
  * Whose personal Mail state a request reads and changes: hidden and pinned mailboxes, saved views and "Mine". It belongs to
@@ -55,13 +78,10 @@ export const personalPrincipal = ({ accessSubject }: Pick<MailRequestContext, "a
     ? { kind: "user", id: accessSubject.userId }
     : { kind: "service_account", id: accessSubject.serviceAccountId };
 
-/** Who acts, as a history stores and shows it: the person in the browser, or the account of the program. It says nothing about rights. */
-export const actingAccount = (context: MailRequestContext): PersonalPrincipal & { displayName: string; avatarHash: string | null } => {
-  const { actor } = context;
-  const avatarHash = userBackedActor(context)?.avatarHash ?? null;
-  return actor.kind === "user"
-    ? { kind: "user", id: actor.user.id, displayName: actor.user.displayName, avatarHash }
-    : { kind: "service_account", id: actor.serviceAccount.id, displayName: actor.serviceAccount.name, avatarHash };
+/** Who acts, as a history stores it: the person in the browser, or the account of the program. It says nothing about rights. */
+export const actingAccount = (context: MailRequestContext): PersonalPrincipal => {
+  const { account } = callerOf(context);
+  return { kind: account.kind === "person" ? "user" : account.kind, id: account.id };
 };
 
 export const isPlatformAdmin = (context: MailRequestContext): boolean => userBackedActor(context)?.roles.includes("admin") ?? false;
@@ -70,6 +90,7 @@ export const capByCredentialScopes = (context: MailRequestContext, permission: P
   return minPermission(permission, actorCredentialScopeCeiling(context.actor, MAIL_APP_ID));
 };
 
+/** Reads the key and the end that the actor carries for this very call. `requestCaller` names the end of the original sign-in, which can be later. */
 export const durableCredentialSnapshot = (context: MailRequestContext): DurableCredentialSnapshot | null => {
   if (context.actor.kind === "user") return { scopes: [], credentialId: null, credentialExpiresAt: null };
   const credentialId = context.actor.credentialId ?? null;

@@ -59,7 +59,7 @@ const storage = (id: string): MachineStorage => ({
 });
 const picked = (id: string): PickedPrincipal => ({
   principal: { type: "service_account", serviceAccountId: id },
-  display: { displayName: id, serviceAccountKind: "agent" },
+  display: { displayName: id, serviceAccountOwner: "organization" },
 });
 
 describe("machine forms retry the current draft; revocations keep their confirmed intent", () => {

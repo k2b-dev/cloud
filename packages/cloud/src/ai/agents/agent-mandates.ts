@@ -1,7 +1,7 @@
 import type { SQL } from "bun";
 import { sql } from "../../runtime/clients";
 import { audit } from "../../services/audit";
-import { readMandates } from "../../services/identity/invocation-actor";
+import { readMandates } from "../../services/identity/mandate-reads";
 import { violatedConstraint } from "../../services/postgres";
 import { requireCoreForPerson } from "../../services/service-accounts";
 import { AGENT_MANDATE_WORKLOAD_TYPE, AGENT_RESOURCE_TYPE, AGENT_STAYS_STOPPED_CONSTRAINT } from "./contracts";

@@ -1,5 +1,5 @@
 import { getLiveDictationStatus } from "@k2b/cloud/ai";
-import { type AuthContext, getDateConfig, getLocale, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "@k2b/cloud/server";
 import { appAccessAuthority, coreSettings } from "@k2b/cloud/services";
 import { publicCloudOrigin, readThemePreferenceFromCookieHeader } from "@k2b/cloud/shared";
 import { Layout, requestPath } from "@k2b/cloud/ssr";
@@ -30,8 +30,7 @@ export default ssr<AuthContext>(async (c) => {
     const mailboxShortId = c.req.param("mailboxId") ?? "";
     const mailboxId = await resolveSsrMailboxId(mailboxShortId);
     if (!mailboxId) return ssr.error(c, 404);
-    const actor = c.get("actor");
-    const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
+    const user = auth.getCaller(c).person;
     if (!user) return ssr.error(c, 403);
     const context = requestContext(c);
     const readable = await mailboxAccess.requireMailboxAccess(context, mailboxId, "read");

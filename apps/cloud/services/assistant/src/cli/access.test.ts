@@ -3,13 +3,13 @@ import type { CloudCliContext } from "@k2b/cloud/cli";
 import assistant from "../cli";
 
 const machineId = "11111111-1111-4111-8111-111111111111";
-const entry = (kind: "standalone" | "agent" = "agent") => ({
+const entry = () => ({
   id: "Ac2345",
   shortId: "Ac2345",
   principal: { type: "service_account" as const, serviceAccountId: machineId },
   permission: "admin",
   displayName: "Build agent",
-  serviceAccountKind: kind,
+  serviceAccountOwner: "organization",
   createdAt: "1970-01-01T00:00:00.000Z",
 });
 const session = (
@@ -18,7 +18,6 @@ const session = (
     flags?: CloudCliContext["flags"];
     recipient?: string;
     entries?: ReturnType<typeof entry>[];
-    kind?: "standalone" | "agent";
     directory?: "denied" | "ambiguous";
     output?: "text" | "json";
   } = {},
@@ -51,7 +50,7 @@ const session = (
         if (options.directory === "denied") return Response.json({ error: "Directory requires a user-backed identity" }, { status: 403 });
         const principal = {
           kind: "service_account",
-          serviceAccount: { id: machineId, name: "Build agent", kind: options.kind ?? "agent" },
+          serviceAccount: { id: machineId, name: "Build agent", serviceAccountOwner: "organization" },
         };
         return Response.json({
           items:
@@ -63,8 +62,8 @@ const session = (
       const item = { id: "Rs2345", shortId: "Rs2345", name: "Build resources", permission: "admin" };
       if (path.startsWith("/api/ai/skills?")) return Response.json({ skills: [item] });
       if (path === base && method === "GET") return Response.json({ skill: item });
-      if (path === `${base}/access` && method === "GET") return Response.json({ access: options.entries ?? [entry(options.kind)] });
-      if (path === `${base}/access` && method === "POST") return Response.json({ access: entry(options.kind) }, { status: 201 });
+      if (path === `${base}/access` && method === "GET") return Response.json({ access: options.entries ?? [entry()] });
+      if (path === `${base}/access` && method === "POST") return Response.json({ access: entry() }, { status: 201 });
       if (path === `${base}/access/Ac2345` && (method === "PATCH" || method === "DELETE")) return Response.json({ updated: true });
       throw new Error(`Unexpected request ${method} ${path}`);
     },
@@ -90,27 +89,25 @@ const session = (
   return { ctx, requests, values, printed, tables, base };
 };
 
-for (const kind of ["standalone", "agent"] as const) {
-  test(`Skill access resolves ${kind} exact names to UUIDs and returns name/kind`, async () => {
-    const run = session("grant", { kind, flags: { "service-account": "Build agent", permission: "write" } });
-    await assistant.run(run.ctx);
-    expect(run.requests.find((r) => r.method === "POST")).toEqual({
-      path: `${run.base}/access`,
-      method: "POST",
-      body: { principal: { type: "service_account", serviceAccountId: machineId }, permission: "write" },
-    });
-    expect(run.values[0]).toMatchObject({ entry: { displayName: "Build agent", serviceAccountKind: kind } });
+test("Skill access resolves exact names to UUIDs and returns the name and whose account it is", async () => {
+  const run = session("grant", { flags: { "service-account": "Build agent", permission: "write" } });
+  await assistant.run(run.ctx);
+  expect(run.requests.find((r) => r.method === "POST")).toEqual({
+    path: `${run.base}/access`,
+    method: "POST",
+    body: { principal: { type: "service_account", serviceAccountId: machineId }, permission: "write" },
   });
-  test(`Skill access list displays ${kind} names and kind`, async () => {
-    const run = session("list", { kind, output: "text" });
-    await assistant.run(run.ctx);
-    expect(run.tables[0]?.[0]).toMatchObject({
-      principal: "Build agent",
-      type: "service account",
-      accessId: "Ac2345",
-    });
+  expect(run.values[0]).toMatchObject({ entry: { displayName: "Build agent", serviceAccountOwner: "organization" } });
+});
+test("Skill access list displays the name and the type", async () => {
+  const run = session("list", { output: "text" });
+  await assistant.run(run.ctx);
+  expect(run.tables[0]?.[0]).toMatchObject({
+    principal: "Build agent",
+    type: "service account",
+    accessId: "Ac2345",
   });
-}
+});
 test(`Skill UUID grants work without directory access; names preserve directory denial`, async () => {
   const uuid = session("grant", { directory: "denied", flags: { "service-account": machineId, permission: "read" } });
   await assistant.run(uuid.ctx);

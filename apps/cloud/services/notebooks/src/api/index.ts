@@ -11,7 +11,6 @@ import {
   PaginationQuerySchema,
   PaginationResponseSchema,
   parsePagination,
-  ServiceAccountCredentialSchema,
   toAccessMember,
   UpdateAccessSchema,
 } from "@k2b/cloud/contracts";
@@ -21,7 +20,6 @@ import {
   actorCredentialScopeCeiling,
   auth,
   contentDisposition,
-  expectUserBackedActor,
   getDateConfig,
   getLocale,
   getTimeZone,
@@ -86,7 +84,7 @@ import { loadBookBlockPreview } from "../service/book";
 import { loadBookRoute } from "../service/book-route";
 import { readEarlyBlocks } from "../service/first-view";
 import { actingAccount } from "../service/history-names";
-import { localizeNotebookSnapshotField, notebookServiceMessages } from "../service/messages";
+import { localizeNotebookSnapshotField, NOTE_VERSION_NOT_STORED, notebookServiceMessages } from "../service/messages";
 import type { NotePathCandidate, NotePathProblem } from "../service/note-paths";
 import { notePdfPhaseMs, renderNotePdf } from "../service/note-pdf";
 import type { Notebook } from "../service/notebooks";
@@ -149,19 +147,11 @@ const UpdateNotebookSchema = z
   })
   .strict();
 
-const NotebookApiKeySchema = ServiceAccountCredentialSchema.extend({
-  permission: z.enum(["none", "read", "write", "admin"]),
-});
-
-const CreateNotebookApiKeySchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  expiresAt: z.string().datetime().nullable().optional(),
-  permission: z.enum(["read", "write", "admin"]).default("read"),
-});
-
-const CreateNotebookApiKeyResponseSchema = z.object({
-  credential: NotebookApiKeySchema,
-  token: z.string(),
+const AccessListQuerySchema = z.object({
+  ownAccounts: z
+    .enum(["true", "false"])
+    .optional()
+    .describe("With `false`, the service accounts of the notebook itself are left out. They have a list of their own"),
 });
 
 const NoteSchema = z.object({
@@ -948,16 +938,8 @@ const localizeResult = <T>(result: Result<T>, locale: string): Result<T> => {
 
 const localizeMutationResult = <T>(result: MutationResult<T>, locale: string): MutationResult<T> => {
   if (result.ok) return result;
+  if (result.code === NOTE_VERSION_NOT_STORED) return { ...result, error: notebookServiceMessages.resolve([locale]).t.persistEditFailed };
   return { ...result, error: fallbackServiceMessage(locale, result.status, result.error) };
-};
-
-const localizeMessageResult = <T extends { message: string }>(
-  result: Result<T>,
-  locale: string,
-  messageKey: "apiKeyRevoked" | "snapshotUploaded",
-): Result<T> => {
-  const localized = localizeResult(result, locale);
-  return localized.ok ? ok({ ...localized.data, message: notebookServiceMessages.resolve([locale]).t[messageKey] }) : localized;
 };
 
 const localizeSnapshotConfig = <T extends { missing: string[] }>(config: T, locale: string): T => ({
@@ -1562,6 +1544,7 @@ const app = new Hono<AuthContext>()
         200: jsonResponse(NotebookSchema, "Updated notebook"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Notebook not found"),
+        409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
       },
     }),
     v("json", UpdateNotebookSchema),
@@ -1605,6 +1588,7 @@ const app = new Hono<AuthContext>()
         200: jsonResponse(MessageResponseSchema, "Notebook deleted"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Notebook not found"),
+        409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
       },
     }),
     async (c) => {
@@ -1993,8 +1977,6 @@ const app = new Hono<AuthContext>()
                 {},
                 {
                   permissions,
-                  actor: c.get("actor"),
-                  accessSubject: c.get("accessSubject"),
                   authority: auth.getAuthority(c),
                   locale,
                   requestId,
@@ -2235,7 +2217,7 @@ const app = new Hono<AuthContext>()
         400: jsonResponse(ErrorResponseSchema, "Invalid name or page too long"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Notebook or page not found"),
-        409: jsonResponse(ErrorResponseSchema, "Name taken or template limit reached"),
+        409: jsonResponse(ErrorResponseSchema, "Name taken, template limit reached, or something changed at the same time. Try again"),
       },
     }),
     v("json", CreatePageTemplateSchema),
@@ -2271,7 +2253,7 @@ const app = new Hono<AuthContext>()
         400: jsonResponse(ErrorResponseSchema, "Invalid name, page too long, or a built-in template"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Notebook, template or page not found"),
-        409: jsonResponse(ErrorResponseSchema, "Name taken"),
+        409: jsonResponse(ErrorResponseSchema, "Name taken, or something changed at the same time. Try again"),
       },
     }),
     v("param", z.object({ id: z.string(), templateId: PageTemplateIdSchema })),
@@ -2312,6 +2294,7 @@ const app = new Hono<AuthContext>()
         400: jsonResponse(ErrorResponseSchema, "A built-in template"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Notebook or template not found"),
+        409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
       },
     }),
     v("param", z.object({ id: z.string(), templateId: PageTemplateIdSchema })),
@@ -2453,8 +2436,8 @@ const app = new Hono<AuthContext>()
     v("query", z.object({ expectedUserId: z.uuid(), generation: noteGenerationSchema.optional() })),
     async (c) => {
       c.header("Cache-Control", "no-store");
-      const actor = c.get("actor");
-      if (actor?.kind !== "user" || actor.user.id !== c.req.valid("query").expectedUserId)
+      const { account } = auth.getCaller(c);
+      if (account.kind !== "person" || account.id !== c.req.valid("query").expectedUserId)
         return respond(c, fail(err.forbidden(messages(c).accessDenied)));
       const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
@@ -2925,6 +2908,10 @@ const app = new Hono<AuthContext>()
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Note not found"),
         409: jsonResponse(ErrorResponseSchema, "Edit conflict"),
+        500: jsonResponse(
+          ErrorResponseSchema,
+          "`NOTE_VERSION_NOT_STORED`: the change is in the note, but its version is not stored yet. Read the note before you repeat the change",
+        ),
       },
     }),
     v("json", EditNoteContentSchema),
@@ -3412,6 +3399,7 @@ const app = new Hono<AuthContext>()
         400: jsonResponse(ErrorResponseSchema, "Target note must be empty"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Note not found"),
+        409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
       },
     }),
     v("json", z.object({ yjsSnapshot: z.string() })),
@@ -3459,6 +3447,10 @@ const app = new Hono<AuthContext>()
         403: jsonResponse(ErrorResponseSchema, "No write access or note is locked"),
         404: jsonResponse(ErrorResponseSchema, "Note or version not found"),
         409: jsonResponse(ErrorResponseSchema, "Note stream conflict, or another restore of this note is still running"),
+        500: jsonResponse(
+          ErrorResponseSchema,
+          "`NOTE_VERSION_NOT_STORED`: the change is in the note, but its version is not stored yet. Read the note before you repeat the change",
+        ),
       },
     }),
     async (c) => {
@@ -3770,107 +3762,16 @@ const app = new Hono<AuthContext>()
     },
   )
 
-  // ==========================
-  // RESOURCE API KEYS
-  // ==========================
-
-  .get(
-    "/:id/api-keys",
-    describeRoute({
-      tags: ["Notebooks"],
-      summary: "List notebook API keys",
-      description: "List active resource-bound API keys for this notebook. Requires admin permission.",
-      ...requiresAuth,
-      responses: {
-        200: jsonResponse(z.object({ items: z.array(NotebookApiKeySchema) }), "Notebook API keys"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "Notebook not found"),
-      },
-    }),
-    async (c) => {
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
-
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "admin");
-      if (error) return error;
-
-      return respond(c, async () => ok({ items: await notebooksService.notebook.access.apiKeys.list({ notebookId: notebook!.id }) }));
-    },
-  )
-
-  .post(
-    "/:id/api-keys",
-    // A resource API key outlives the phone: the mobile app cannot create one.
-    auth.rejectAppSession,
-    describeRoute({
-      tags: ["Notebooks"],
-      summary: "Create notebook API key",
-      description: "Create a resource-bound API key for this notebook. The raw token is returned once. Requires admin permission.",
-      ...requiresAuth,
-      responses: {
-        201: jsonResponse(CreateNotebookApiKeyResponseSchema, "Notebook API key created"),
-        400: jsonResponse(ErrorResponseSchema, "Failed to create API key"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "Notebook not found"),
-      },
-    }),
-    v("json", CreateNotebookApiKeySchema),
-    async (c) => {
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
-      const user = userResult.data;
-      const data = c.req.valid("json");
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "admin");
-      if (error) return error;
-
-      return respond(
-        c,
-        localizeResult(
-          await notebooksService.notebook.access.apiKeys.create({
-            notebookId: notebook!.id,
-            actor: user,
-            notebookName: notebook!.name,
-            data: {
-              name: data.name,
-              expiresAt: data.expiresAt,
-              permission: data.permission,
-            },
-          }),
-          getLocale(c),
-        ),
-        201,
-      );
-    },
-  )
-
-  .delete(
-    "/:id/api-keys/:credentialId",
-    describeRoute({
-      tags: ["Notebooks"],
-      summary: "Revoke notebook API key",
-      description: "Revoke a resource-bound API key for this notebook. Requires admin permission.",
-      ...requiresAuth,
-      responses: {
-        200: jsonResponse(MessageResponseSchema, "Notebook API key revoked"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "API key not found"),
-      },
-    }),
-    async (c) => {
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
-      const user = userResult.data;
-      const credentialId = c.req.param("credentialId")!;
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "admin");
-      if (error) return error;
-
-      const result = localizeMessageResult(
-        await notebooksService.notebook.access.apiKeys.revoke({ notebookId: notebook!.id, credentialId, actor: user }),
-        getLocale(c),
-        "apiKeyRevoked",
-      );
-      return respond(c, result);
-    },
+  // Older `cld` programs still call these routes, and print this message.
+  .on(["GET", "POST", "DELETE"], ["/:id/api-keys", "/:id/api-keys/:credentialId"], (c) =>
+    respond(
+      c,
+      fail({
+        code: "API_KEYS_MOVED",
+        status: 410 as const,
+        message: notebookServiceMessages.resolve([getLocale(c)]).t.apiKeysMoved({ notebook: c.req.param("id") }),
+      }),
+    ),
   )
 
   // ==========================
@@ -3891,6 +3792,7 @@ const app = new Hono<AuthContext>()
         404: jsonResponse(ErrorResponseSchema, "Notebook not found"),
       },
     }),
+    v("query", AccessListQuerySchema),
     async (c) => {
       let notebookId = c.req.param("id")!;
 
@@ -3901,6 +3803,7 @@ const app = new Hono<AuthContext>()
       const viewer = getNotebookAccessSubject(c).user;
       const entries = await notebooksService.notebook.access.list({
         notebookId,
+        withoutOwnAccounts: c.req.valid("query").ownAccounts === "false",
         display: { canManageTarget: true, cloudAdmin: Boolean(viewer && hasRole(viewer, "admin")), locale: getLocale(c) },
       });
       return respond(c, ok(entries.items));
@@ -4394,7 +4297,10 @@ const appWithExport = appWithAttachments
       const { notebook, error } = await checkNotebookAccess(c, notebookId, "admin");
       if (error) return error;
       notebookId = notebook!.id;
-      return respond(c, localizeMessageResult(await notebooksService.backup.runS3({ notebookId }), getLocale(c), "snapshotUploaded"));
+      const locale = getLocale(c);
+      const uploaded = localizeResult(await notebooksService.backup.runS3({ notebookId }), locale);
+      const message = notebookServiceMessages.resolve([locale]).t.snapshotUploaded;
+      return respond(c, uploaded.ok ? ok({ ...uploaded.data, message }) : uploaded);
     },
   );
 
@@ -4582,6 +4488,8 @@ const appWithAdmin = appWithLimits
     async (c) => {
       const denied = requireAdmin(c);
       if (denied) return denied;
+      const userResult = requireUserBackedActor(c);
+      if (!userResult.ok) return respond(c, userResult);
       const key = c.req.param("key")!;
       if (!key.startsWith(NOTEBOOKS_SETTING_PREFIX)) {
         return respond(c, fail(err.badInput(messages(c).settingOutsideNamespace({ key }))));
@@ -4589,7 +4497,7 @@ const appWithAdmin = appWithLimits
       const { value, replaceUnreadable } = c.req.valid("json");
       const result =
         key === "notebooks.snapshot_cron" && typeof value === "string"
-          ? await notebooksService.backup.updateCron(value, { replaceUnreadable, actorId: expectUserBackedActor(c).id })
+          ? await notebooksService.backup.updateCron(value, { replaceUnreadable, actorId: userResult.data.id })
           : await settingsService.entry.update({
               key,
               value,
@@ -4597,7 +4505,7 @@ const appWithAdmin = appWithLimits
               audit: {
                 action: "settings.update",
                 outcome: "allowed",
-                actor: { userId: expectUserBackedActor(c).id },
+                actor: { userId: userResult.data.id },
                 target: { type: "setting", id: key },
               },
             });

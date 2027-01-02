@@ -16,6 +16,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const viewsRoute = grids("src/frontend/v2/views/views-route.integration.test.ts");
   const entryRoute = grids("src/frontend/v2/bases/entry-route.integration.test.ts");
   const uploadSignIns = grids("src/v2/upload-sign-ins.integration.test.ts");
+  const baseServiceAccounts = grids("src/api/base-service-accounts.integration.test.ts");
   const ownSync = grids(
     "src/v2/file-sweep.integration.test.ts",
     "src/v2/file-capabilities.integration.test.ts",
@@ -36,6 +37,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     ...viewsRoute,
     ...entryRoute,
     ...uploadSignIns,
+    ...baseServiceAccounts,
     ...ownSync,
     ...transfers,
     ...destructions,
@@ -65,6 +67,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     { name: "destruction", files: destructions, flags: ["--timeout", "30000"] },
     // Real sessions and API keys through Core's routes, with a database of its own: a process of its own as well.
     { name: "upload-sign-ins", files: uploadSignIns, flags: ["--timeout", "30000"] },
+    { name: "base-service-accounts", files: baseServiceAccounts, flags: ["--timeout", "30000"] },
   ];
   // These processes start in the repository root, so the `bunfig.toml` of Grids does not apply to them.
   const preloads = [

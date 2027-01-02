@@ -289,12 +289,12 @@ describe("AccessDialog in a browser", () => {
         await settled(page);
         expect((await dialog.boundingBox())?.width).toBe(before?.width);
         const mia = dialog.locator("li", { hasText: "Mia Hoffmann" });
-        // "Eigenes Konto" stands once, read from the page's shell data: beside the name on a wide screen, before the e-mail on a phone.
+        // "Du" stands once, read from the page's shell data: beside the name on a wide screen, before the e-mail on a phone.
         expect(
           await mia.evaluate(
             (row) =>
               Array.from(row.querySelectorAll("span")).filter(
-                (span) => /^Eigenes Konto( · )?$/.test(span.textContent ?? "") && span.getClientRects().length > 0,
+                (span) => /^Du( · )?$/.test(span.textContent ?? "") && span.getClientRects().length > 0,
               ).length,
           ),
         ).toBe(1);

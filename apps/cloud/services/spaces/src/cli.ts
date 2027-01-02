@@ -263,7 +263,7 @@ function spacesCommands(locale?: string) {
     const [people, services] = await Promise.all([list("user"), list("service_account")]);
     const person = people.find((candidate) => candidate.uid === ref);
     if (person) return person.id;
-    // Only standalone and agent names are unique, so a Space API key can share a name with an agent.
+    // Only standalone and agent names are unique, so an account of a Space can share a name with an agent.
     // The Space lists exact name matches first, so a shared name shows up here even when many accounts contain it.
     const accounts = services.filter((candidate) => candidate.uid.toLowerCase() === ref.toLowerCase());
     if (accounts.length > 1)

@@ -123,7 +123,7 @@ export default function DirectoryAccessSection(props: DirectoryAccessSectionProp
           allowAuthenticated={false}
           allowPublic={false}
           // every kind but Code accounts, which are found by their handle with a resource target only, never by name
-          serviceAccountKinds={["user_delegated", "resource_bound", "standalone", "agent"]}
+          personalAccountAccess="owner"
           // the directory names no agent, so the server refuses one
           allowSharedAgents={false}
           disabled={blocked()}

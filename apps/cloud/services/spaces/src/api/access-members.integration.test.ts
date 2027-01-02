@@ -71,7 +71,7 @@ suite("Spaces access members", () => {
         { id: string }[]
       >`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Agent ${suffix}`}, 'agent') RETURNING id`;
       const [bound] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-        VALUES (${`Bound ${suffix}`}, 'resource_bound', 'spaces', 'space', ${closed.id}) RETURNING id`;
+        VALUES (${`Bound ${suffix}`}, 'resource_bound', 'spaces', 'space', (SELECT short_id FROM spaces.spaces WHERE id = ${closed.id}::uuid)) RETURNING id`;
       accountIds.push(...delegated.map((row) => row.id), agent!.id, bound!.id);
 
       accessIds.push(

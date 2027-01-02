@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
 import { lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
@@ -10,7 +10,7 @@ import { type Page, type PageQuery, type TitleItem, type TitleQuery, tablePage, 
 import { GridsDbError, type GridsErrorDetails } from "../engine/store";
 import { activeTableIdentity } from "../engine/table-lifetimes";
 import type { TrashedRow } from "../engine/trash";
-import { type BaseCaller, requireBase } from "./access";
+import { type BaseCaller, baseTransaction, requireBase } from "./access";
 import { openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { checkDestructionClaim, type DestructionClaim } from "./destruction-contracts";
@@ -226,12 +226,12 @@ export const createRecord = async (
   // a record sets only files uploaded to its base
   const files = await checkFileRefs(opened.data.base, opened.data.table, values, {
     baseId: opened.data.baseId,
-    actor: actorIdOf(caller.actor),
-    own: () => ownActorIds(caller.actor),
+    actor: actorIdOf(caller),
+    own: () => ownActorIds(caller),
   });
   if (!files.ok) return files;
   try {
-    const id = await opened.data.base.insert({ id: actorIdOf(caller.actor) }, table, values);
+    const id = await opened.data.base.insert({ id: actorIdOf(caller) }, table, values);
     void redeemFileClaims(files.data);
     const record = (await opened.data.base.get(table, id))!;
     notifyChanges(opened.data.baseId);
@@ -255,14 +255,14 @@ export const updateRecord = async (
   const { base } = opened.data;
   const files = await checkFileRefs(base, opened.data.table, input.values, {
     baseId: opened.data.baseId,
-    actor: actorIdOf(caller.actor),
-    own: () => ownActorIds(caller.actor),
+    actor: actorIdOf(caller),
+    own: () => ownActorIds(caller),
     current: () => base.get(table, Number(record)),
   });
   if (!files.ok) return files;
   try {
     if (input.options?.expectNumber !== undefined && !input.options.finalize) return fail(err.badInput("expectNumber requires finalize."));
-    await base.update({ id: actorIdOf(caller.actor) }, table, Number(record), input.values, {
+    await base.update({ id: actorIdOf(caller) }, table, Number(record), input.values, {
       ...input.options,
       expectRevision: input.revision,
     });
@@ -309,12 +309,12 @@ export const reverseRecord = async (
   const { base } = opened.data;
   const files = await checkFileRefs(base, opened.data.table, input.values ?? {}, {
     baseId: opened.data.baseId,
-    actor: actorIdOf(caller.actor),
-    own: () => ownActorIds(caller.actor),
+    actor: actorIdOf(caller),
+    own: () => ownActorIds(caller),
   });
   if (!files.ok) return files;
   try {
-    const id = await base.reverse({ id: actorIdOf(caller.actor) }, table, Number(record), input.values, {
+    const id = await base.reverse({ id: actorIdOf(caller) }, table, Number(record), input.values, {
       expectRevision: input.revision,
     });
     const row = (await base.get(table, id))!;
@@ -402,7 +402,7 @@ export const deleteRecord = async (
   if (!opened.ok) return opened;
   const { base } = opened.data;
   try {
-    await base.delete({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
+    await base.delete({ id: actorIdOf(caller) }, table, Number(record), { expectRevision: input.revision });
     notifyChanges(opened.data.baseId);
     return ok();
   } catch (error) {
@@ -481,7 +481,9 @@ export const restoreRecord = async (
   if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
   // Restore and purge intent serialize on the same base lock, including the rsql restore.
   return sql.begin(async (tx) => {
-    const [directory] = await tx`SELECT generation,object FROM grids.bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+    const [directory] = await busyOnLockConflict(
+      () => tx`SELECT generation,object FROM grids.bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`,
+    );
     if (!directory) return fail(err.notFound("Base"));
     const admitted = await requireBase(baseId, caller, "write", tx);
     if (!admitted) return fail(err.notFound("Base"));
@@ -498,7 +500,7 @@ export const restoreRecord = async (
     if (purging)
       return fail({ code: "RECORD_PURGING", message: "Removal from the trash has started. Retry that removal to finish it.", status: 409 });
     try {
-      await opened.data.restore({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
+      await opened.data.restore({ id: actorIdOf(caller) }, table, Number(record), { expectRevision: input.revision });
       notifyChanges(baseId);
       return ok({ record: (await opened.data.get(table, Number(record)))! });
     } catch (error) {
@@ -518,7 +520,7 @@ export const purgeRecord = async (
   if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
   let targetTable: Table | undefined;
   try {
-    const prepared = await sql.begin(async (tx): Promise<Result<void, RecordRefusal>> => {
+    const prepared = await baseTransaction(async (tx): Promise<Result<void, RecordRefusal>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
       const [directory] = await tx`SELECT generation,object FROM grids.bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
       const admitted = directory ? await requireBase(baseId, caller, "admin", tx) : null;
@@ -569,12 +571,12 @@ export const purgeRecord = async (
         WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
       await tx`INSERT INTO grids.record_purges (base_id,generation,table_name,row_id,revision,deletion_id,started_by)
         VALUES (${baseId}::uuid,${directory.generation},${table},${record}::bigint,${input.revision},
-          ${saved.deletion.deletionId}::uuid,${actorIdOf(caller.actor)})`;
+          ${saved.deletion.deletionId}::uuid,${actorIdOf(caller)})`;
       await audit.record(
         {
           action: "grids.record.purge",
           outcome: "allowed",
-          actor: { userId: personIdOf(caller), uid: actorIdOf(caller.actor) },
+          actor: { userId: personIdOf(caller), uid: actorIdOf(caller) },
           target: { type: "grids_v2_base", id: baseId },
           metadata: {
             table,
@@ -583,7 +585,7 @@ export const purgeRecord = async (
             revision: input.revision,
             deletionId: saved.deletion.deletionId,
             minimumDays: policy?.minimum_days ?? null,
-            ...accountInAudit(caller.actor),
+            ...accountInAudit(caller),
             ...(input.review ? { source: "retention_review" } : {}),
           },
         },
@@ -655,7 +657,7 @@ export const purgeRecord = async (
             {
               action: "grids.record.purge",
               outcome: "denied",
-              actor: { userId: personIdOf(caller), uid: actorIdOf(caller.actor) },
+              actor: { userId: personIdOf(caller), uid: actorIdOf(caller) },
               target: { type: "grids_v2_base", id: baseId },
               reason: allowed.error.message,
               error: allowed.error,
@@ -664,7 +666,7 @@ export const purgeRecord = async (
                 record,
                 revision: input.revision,
                 deletionId: intent.deletion_id,
-                ...accountInAudit(caller.actor),
+                ...accountInAudit(caller),
               },
             },
             tx,
@@ -672,7 +674,7 @@ export const purgeRecord = async (
         }
         if (!allowed.ok) return allowed;
         if (claim) await advanceDestructionFence(opened.data.store, claim);
-        await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), {
+        await opened.data.purge({ id: actorIdOf(caller) }, table, Number(record), {
           expectRevision: input.revision,
           destruction: claim,
         });

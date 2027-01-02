@@ -8,7 +8,6 @@ import "../../../../../../scripts/fixtures/authorization-preload";
 import { contactsCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
 import { contactBook } from "../permissions";
-import { CONTACT_BOOK_RESOURCE_TYPE, CONTACTS_APP_ID } from "./access";
 
 const suite = suiteFor("database", "nats", "valkey");
 setDefaultTimeout(30_000);
@@ -57,8 +56,8 @@ suite("who gains and who loses access when a contact moves", () => {
   const keyOf = async (bookId: string) => {
     const account = await serviceAccounts.createResourceBound({
       name: "Key without an entry",
-      appId: CONTACTS_APP_ID,
-      resourceType: CONTACT_BOOK_RESOURCE_TYPE,
+      appId: "contacts",
+      resourceType: "book",
       resourceId: bookId,
     });
     if (!account.ok) throw new Error(account.error.message);
@@ -292,34 +291,44 @@ suite("who gains and who loses access when a contact moves", () => {
     });
   });
 
-  test("a key that belongs to one book has no access in another one, also if that one is public", async () => {
+  test("a key of one book also reads a public one, so a move names it only if its rights change", async () => {
     const everyone: Principal = { type: "public" };
-    const own = await book([[mia, "admin"]]);
+    const [reads, writes] = [await book([[mia, "admin"]]), await book([[mia, "admin"]])];
     const open = await book([
       [mia, "admin"],
-      [everyone, "read"],
+      [everyone, "write"],
     ]);
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-      VALUES ('Key of the book', 'resource_bound', ${CONTACTS_APP_ID}, ${CONTACT_BOOK_RESOURCE_TYPE}, ${own.id}) RETURNING id`;
+      VALUES ('Key of the book', 'resource_bound', 'contacts', 'book', ${reads.id}) RETURNING id`;
     accountIds.push(account!.id);
-    await share(own.id, [[{ type: "service_account", serviceAccountId: account!.id }, "read"]]);
-    expect(says(await question(own, open))).toContain("No longer shared with: Key of the book (1).");
-    // The way back lets the key read the contact, which it could not in the public book.
-    expect(says(await question(open, own))).toContain("Newly shared with: Key of the book (1).");
+    const key: Principal = { type: "service_account", serviceAccountId: account!.id };
+    await share(reads.id, [[key, "read"]]);
+    await share(writes.id, [[key, "write"]]);
+    // Through a public share, the key only reads, also where everybody may write.
+    const everybodyIsNew = "Newly shared with: everyone, even without signing in (1).";
+    expect(says(await question(reads, open))).toEqual([everybodyIsNew]);
+    expect(says(await question(writes, open))).toEqual([everybodyIsNew, "Still shared, but with other rights: Key of the book (1)."]);
   });
 
-  test("a key without an entry reads only its own book while that is public, so a move changes its access", async () => {
+  test("a key without an entry reads every public book, so a move between two of them changes nothing for it", async () => {
     const shared: Grants = [
       [mia, "admin"],
       [{ type: "public" }, "read"],
     ];
     const [own, other] = [await book(shared), await book(shared)];
     expect((await question(own, other)).ask).toBeUndefined();
-    await keyOf(own.id);
+    const signedIn = await (await keyOf(own.id)).signIn();
+    if (!signedIn) throw new Error("The key does not sign in");
+    const permissions = createPermissionContext(signedIn);
+    for (const { id } of [own, other])
+      expect([(await permissions.require(contactBook, id, "read")).ok, (await permissions.require(contactBook, id, "write")).ok]).toEqual([
+        true,
+        false,
+      ]);
     for (const review of [await question(own, other), await question(other, own)]) {
-      expect(review.ask).toBe("changes_access");
+      expect(review.ask).toBeUndefined();
+      expect(says(review)).toEqual([]);
       // The members of the book do not see this key, so the question does not name it.
-      expect(says(review)).toEqual(["The two books are shared differently, so who can see or change the contact may change."]);
       expect(JSON.stringify(review)).not.toContain("Key without an entry");
     }
   });
@@ -395,7 +404,7 @@ suite("who gains and who loses access when a contact moves", () => {
       // Most entries are the same in both books, because otherwise every pair would differ at the first look.
       const other = below(2) === 0 ? below(principals.length) : -1;
       const grants = principals.map((principal, position) => {
-        // Half of the keys lost their entry, so that in some pairs nothing but the rights of such a key changes.
+        // Half of the keys lost their entry. Such a key gets only what is public.
         if (keys.includes(principal) && below(2) === 0) return [[], []] as const;
         const before = entry(principal);
         return [before, position === other ? entry(principal) : before] as const;
@@ -425,15 +434,12 @@ suite("who gains and who loses access when a contact moves", () => {
     expect(results.filter(({ changed, ask }) => changed.length > 0 && ask !== "changes_access")).toEqual([]);
     // The pairs reach every kind of account whose rights a move can change, and some pairs change nothing.
     expect(new Set(results.flatMap(({ changed }) => changed))).toEqual(
-      new Set([
-        ...Object.keys(everybody).filter((name) => name !== "a key of a third book"),
-        "a key of the old book",
-        "a key of the new book",
-      ]),
+      new Set([...Object.keys(everybody), "a key of the old book", "a key of the new book"]),
     );
     expect(results.some(({ ask }) => ask === undefined)).toBe(true);
-    // Here the entries of both books are the same, and only a key without an entry has other rights.
-    expect(results.some(({ changed, hidden }) => hidden && changed.length > 0)).toBe(true);
+    // Where the entries of both books are the same and the keys have none, nobody gets other rights.
+    expect(results.filter(({ hidden }) => hidden).map(({ changed }) => changed)).toContainEqual([]);
+    expect(results.filter(({ changed, hidden }) => hidden && changed.length > 0)).toEqual([]);
   }, 60_000);
 
   test("names a book that everybody can read, and a service account", async () => {

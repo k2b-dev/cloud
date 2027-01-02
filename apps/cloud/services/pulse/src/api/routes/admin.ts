@@ -50,17 +50,17 @@ const routes = new Hono<AuthContext>()
     return c.json({ code: "STORE_REQUEST_FAILED" }, 500);
   })
   .get("/", auth.requireRole("admin"), metadata("Read Pulse store status", StoreStatusSchema), async (c) =>
-    c.json(await storeAdmin.status({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.raw.signal)),
+    c.json(await storeAdmin.status(auth.getAuthority(c), c.req.raw.signal)),
   )
   .put("/", auth.requireRole("admin"), metadata("Check and save the Pulse store", StoreStatusSchema, StoreSaveInput), async (c) => {
     const parsed = StoreSaveInput.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ code: "INVALID_INPUT" }, 400);
-    const value = await storeAdmin.save({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, parsed.data, c.req.raw.signal);
+    const value = await storeAdmin.save(auth.getAuthority(c), parsed.data, c.req.raw.signal);
     return value.status?.ok ? c.json(value) : c.json({ code: "STORE_CHECK_FAILED", status: value.status }, 422);
   })
   // A diagnostic failure is a successful check request: HTTP 200, status.ok=false.
   .post("/check", auth.requireRole("admin"), metadata("Check the Pulse store", StoreCheckSchema), async (c) =>
-    c.json(await storeAdmin.check({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.raw.signal)),
+    c.json(await storeAdmin.check(auth.getAuthority(c), c.req.raw.signal)),
   )
   // POST keeps the chosen password (and its verifier) out of gateway/proxy URL logs.
   .post(
@@ -70,7 +70,7 @@ const routes = new Hono<AuthContext>()
     async (c) => {
       const parsed = StoreSetupInput.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ code: "INVALID_INPUT" }, 400);
-      return c.json(await storeAdmin.setupSql({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, parsed.data));
+      return c.json(await storeAdmin.setupSql(auth.getAuthority(c), parsed.data));
     },
   );
 export default routes;

@@ -1117,7 +1117,7 @@ describe("spaces capabilities", () => {
       {
         id: blockerUuid,
         kind: "service_account",
-        serviceAccountKind: "agent",
+        serviceAccountOwner: "organization",
         displayName: "Spaces agent",
         avatarHash: null,
         uid: "Spaces agent",
@@ -1135,14 +1135,13 @@ describe("spaces capabilities", () => {
           {
             id: userId,
             kind: "user",
-            serviceAccountKind: undefined,
             displayName: user.displayName,
             description: "spaces-user · direct access",
           },
           {
             id: blockerUuid,
             kind: "service_account",
-            serviceAccountKind: "agent",
+            serviceAccountOwner: "organization",
             displayName: "Spaces agent",
             description: "agent · direct access",
           },
@@ -1454,15 +1453,15 @@ describe("spaces capabilities", () => {
     });
   });
 
-  for (const serviceAccountKind of ["standalone", "agent"] as const) {
-    test(`review resolves a selected ${serviceAccountKind} beyond the first directory page`, async () => {
+  for (const serviceAccountOwner of ["organization", "object"] as const) {
+    test(`review resolves a selected account (${serviceAccountOwner}) beyond the first directory page`, async () => {
       spyOn(spacesService.item, "get").mockResolvedValue(task);
       spyOn(spacesService.space, "get").mockResolvedValue(space);
       spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
       const selected = {
         id: serviceAccountId,
         kind: "service_account" as const,
-        serviceAccountKind,
+        serviceAccountOwner,
         displayName: "Zebra helper",
         uid: "Zebra helper",
         avatarHash: null,
@@ -3037,7 +3036,12 @@ test("declares compatible discussions and standard reader views", () => {
   expect(discussionsIssues(manifest)).toEqual([]);
   for (const type of ["space", "item"]) expect(typeViewIssues(manifest, type)).toEqual([]);
   expect(manifest.discussions).toEqual({ item: "item", containers: "space.containers", activity: "space.activity" });
-  expect(manifest.resourceTypes).toContainEqual({ type: "space", view: true, readable: true });
+  expect(manifest.resourceTypes).toContainEqual({
+    type: "space",
+    view: true,
+    readable: true,
+    serviceAccountLevels: ["read", "write", "admin"],
+  });
   expect(manifest.resourceTypes).toContainEqual({ type: "item", container: "space", view: true, readable: true });
 });
 

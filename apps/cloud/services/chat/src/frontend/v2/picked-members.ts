@@ -12,7 +12,7 @@ export const pickedOf = (chosen: readonly ChosenMember[]): PickedPrincipal[] =>
     principal: member.principal,
     display: {
       displayName: member.displayName,
-      ...(member.serviceAccountKind ? { serviceAccountKind: member.serviceAccountKind } : {}),
+      ...(member.serviceAccountOwner ? { serviceAccountOwner: member.serviceAccountOwner } : {}),
       ...(member.serviceAccountDescription ? { serviceAccountDescription: member.serviceAccountDescription } : {}),
     },
   }));
@@ -25,7 +25,7 @@ export const membersOf = (picked: readonly PickedPrincipal[]): ChosenMember[] =>
           {
             principal,
             displayName: display.displayName,
-            ...(display.serviceAccountKind ? { serviceAccountKind: display.serviceAccountKind } : {}),
+            ...(display.serviceAccountOwner ? { serviceAccountOwner: display.serviceAccountOwner } : {}),
             ...(display.serviceAccountDescription ? { serviceAccountDescription: display.serviceAccountDescription } : {}),
           },
         ]

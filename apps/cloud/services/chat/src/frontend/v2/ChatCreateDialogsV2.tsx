@@ -7,14 +7,8 @@ import { MEMBER_PAGE_SIZE } from "../../service/contracts";
 import { type AddPeopleProps, createAddPeople, DISCOVERABLE_FROM, QUIET_FROM } from "../AddPeopleDialog";
 import { createChannelForm, type EditProps } from "../ChannelDialogs";
 import { useChatMessages } from "../chat-dialog";
-import {
-  accountKindLabel,
-  type ChosenMember,
-  chatAccountFilter,
-  type MemberPickerProps,
-  MemberSearch,
-  removeChosen,
-} from "../MemberPicker";
+import { type ChosenMember, type MemberPickerProps, MemberSearch, removeChosen } from "../MemberPicker";
+import { offeredMembers } from "../member-accounts";
 import { type Shown, show } from "./chat-v2-show";
 import { membersOf, pickedOf } from "./picked-members";
 
@@ -61,9 +55,7 @@ function MembersV2(props: MemberPickerProps): JSX.Element {
             value={pickedOf(props.chosen)}
             onChange={(picked) => props.onChange(membersOf(picked).slice(0, MEMBER_PAGE_SIZE))}
             existing={[...props.excluded]}
-            allowServiceAccounts
-            serviceAccountFilter={chatAccountFilter(props.conversationId)}
-            allowAuthenticated={false}
+            {...offeredMembers}
             disabled={props.disabled}
           />
         </Field>
@@ -90,10 +82,7 @@ export function GuestMembersV2(props: MemberPickerProps & { hint?: string; error
             {(member) => (
               <Row
                 {...chosenFace(member)}
-                lines={[
-                  member.displayName,
-                  member.serviceAccountKind ? accountKindLabel(t, member.serviceAccountKind, member.serviceAccountDescription) : "",
-                ]}
+                lines={[member.displayName]}
                 end={
                   <Button
                     danger={false /* takes a name off a list that is only being made */}
@@ -150,14 +139,13 @@ export function AddPeopleDialogV2(props: AddPeopleProps & Shown<string>): JSX.El
         chosen={form.chosen()}
         excluded={[{ type: "user", userId: props.viewerId }]}
         people={props.store.people}
-        conversationId={props.conversation.id}
         disabled={form.busy() || form.added() || !!form.intent.pending()}
         onChange={form.setChosen}
       />
       <Show when={form.chosen().length > 0}>
         {/* The last answer stays while the next one loads, so the words change in place. */}
         <Show
-          when={form.previewError()}
+          when={form.peopleError()}
           fallback={
             <Show when={form.preview()} fallback={<Text type="meta">{t().previewLoading}</Text>}>
               {(answer) => {
@@ -165,6 +153,9 @@ export function AddPeopleDialogV2(props: AddPeopleProps & Shown<string>): JSX.El
                 return (
                   <>
                     <Text>{answer().joining > 0 ? t().joining({ count: answer().joining }) : t().alreadyMembers}</Text>
+                    <Show when={form.renewed().length > 0}>
+                      <Text>{t().pausedCountsAgain({ names: form.renewed() })}</Text>
+                    </Show>
                     <Show when={before() < QUIET_FROM && answer().memberCount >= QUIET_FROM}>
                       <Text type="meta">{t().quietChat}</Text>
                     </Show>
@@ -178,7 +169,7 @@ export function AddPeopleDialogV2(props: AddPeopleProps & Shown<string>): JSX.El
           }
         >
           <Notice tone="bad" actions={[{ label: t().retry, onClick: form.retryPreview }]}>
-            {form.previewError()}
+            {form.peopleError()}
           </Notice>
         </Show>
       </Show>

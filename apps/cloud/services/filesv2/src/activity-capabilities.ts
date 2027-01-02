@@ -1,4 +1,5 @@
 import { CAPABILITY_MAX_RESULT_BYTES, type CapabilityExecutionContext, capabilityPage } from "@k2b/cloud/contracts";
+import { requestCaller } from "@k2b/cloud/server";
 import { err, fail, ok } from "@k2b/stdlib";
 import { ActivityInput, ShareAccessInput } from "./activity-contracts";
 import {
@@ -14,7 +15,8 @@ import { capabilityCall } from "./files-call";
 import { filesService } from "./service";
 
 async function read<T>(context: CapabilityExecutionContext, run: () => Promise<T>) {
-  if (context.actor.kind !== "user") return fail(err.forbidden("File history requires a signed-in user."));
+  if (!context.authority || requestCaller(context.authority).account.kind !== "person")
+    return fail(err.forbidden("File history requires a signed-in user."));
   try {
     const data = await run();
     const next = data && typeof data === "object" && "next" in data ? data.next : undefined;

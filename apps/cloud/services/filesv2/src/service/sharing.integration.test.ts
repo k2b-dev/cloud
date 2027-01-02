@@ -6,7 +6,7 @@ import { AccountIdentityError } from "@k2b/cloud/services";
 import type { ExecutionIdentity, Node, Session, WriteOptions } from "@k2b/filegate";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
-import { testCall } from "../../test/files-call";
+import { filesActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import type { BaseSummary } from "../contracts";
 import { type Binding, bindings } from "../data/bases";
@@ -239,7 +239,7 @@ suite("share authority, public privacy and durable inbox budgets", () => {
       },
       async creatorActor() {
         if (inactiveCreator) throw new AccountIdentityError("identity_unavailable");
-        return actor;
+        return filesActor(actor);
       },
       async validateUploadTarget(current, path) {
         validatedTargets.push({ target: current.target, path, root: current.root.name, server: current.state.config.url });

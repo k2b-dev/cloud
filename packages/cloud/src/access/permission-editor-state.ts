@@ -10,7 +10,7 @@ import type { PermissionEditorProps } from "./PermissionEditor";
 import { type GrantableLevel, type ResolvedLevel, resolveAllowedLevels } from "./permission-levels";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
-import { serviceAccountNeverManages } from "./service-account-kind";
+import { type AccountOwner, cannotManage } from "./service-account-kind";
 
 /** What a look of the editor does where the rules need the page: ask, report an error, move the focus. */
 export type PermissionEditorView = {
@@ -53,13 +53,19 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
   const canEdit = () => props.canEdit !== false;
   const allowPublic = () => props.allowPublic === true;
   const allowAuthenticated = () => props.allowAuthenticated !== false;
-  const allowed = (principal: Principal, display?: DraftDisplay) => {
+  const allowed = (principal: Principal, chosen?: AccountOwner) => {
     const levels = resolveAllowedLevels(
       typeof props.allowedLevels === "function" ? props.allowedLevels(principal) : props.allowedLevels,
       t(),
     );
-    const account = display ?? entries.find((entry) => principalKey(entry.principal) === principalKey(principal));
-    return account && serviceAccountNeverManages(account) ? levels.filter((option) => option.level !== "admin") : levels;
+    const entry = entries.find((entry) => principalKey(entry.principal) === principalKey(principal));
+    const account = {
+      serviceAccountOwner: chosen?.serviceAccountOwner ?? entry?.serviceAccountOwner,
+      serviceAccountManagedByApp: chosen?.serviceAccountManagedByApp ?? entry?.serviceAccountManagedByApp,
+      permission: entry?.permission,
+      ...(entry?.serviceAccountOwnerName === undefined ? {} : { serviceAccountOwnerName: entry.serviceAccountOwnerName }),
+    };
+    return cannotManage(account) ? levels.filter((option) => option.level !== "admin") : levels;
   };
   const labelOf = (entry: AccessEntry) =>
     entry.principal.type === "authenticated" && props.signedIn ? props.signedIn.label : principalLabel(entry, locale());
@@ -90,7 +96,7 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
       return;
     }
     const first = choice ?? allowed(principal, display)[0];
-    if (serviceAccountNeverManages(display) && first?.level === "admin") return;
+    if (cannotManage(display) && first?.level === "admin") return;
     if (!first) return;
     const id = `pending:${key}`;
     let granted = false;
@@ -115,7 +121,8 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
         displayName: entry.displayName ?? display.displayName,
         groupLabel: entry.groupLabel ?? display.groupLabel,
         avatarHash: entry.avatarHash !== undefined ? entry.avatarHash : display.avatarHash,
-        serviceAccountKind: entry.serviceAccountKind ?? display.serviceAccountKind,
+        serviceAccountOwner: entry.serviceAccountOwner ?? display.serviceAccountOwner,
+        serviceAccountAccess: entry.serviceAccountAccess ?? display.serviceAccountAccess,
         serviceAccountDescription: entry.serviceAccountDescription ?? display.serviceAccountDescription,
         serviceAccountManagedByApp: entry.serviceAccountManagedByApp ?? display.serviceAccountManagedByApp,
       };

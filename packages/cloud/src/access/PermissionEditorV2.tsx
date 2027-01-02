@@ -10,7 +10,7 @@ import { PrincipalPickerV2 } from "./PrincipalPickerV2";
 import { createPermissionEditorState } from "./permission-editor-state";
 import { levelKey, type ResolvedLevel } from "./permission-levels";
 import { principalFace } from "./principal-face";
-import { serviceAccountKindDisplay, serviceAccountWord } from "./service-account-kind";
+import { isCodeAccount, ownerAndPauseLine, serviceAccountKindDisplay, serviceAccountWord } from "./service-account-kind";
 
 /** Who receives access through a group, behind its "Members" button, so opening it moves nothing on the page. */
 function GroupMembers(props: { coverage: GroupCoverage; groupName: string; disabled: boolean }) {
@@ -62,11 +62,13 @@ function GroupMembers(props: { coverage: GroupCoverage; groupName: string; disab
               {(member) =>
                 member.kind === "service_account" ? (
                   <Row
-                    {...principalFace({ type: "service_account", serviceAccountId: member.serviceAccount.id }, member.serviceAccount.name, {
-                      serviceAccountKind: member.serviceAccount.kind ?? undefined,
-                    })}
+                    {...principalFace(
+                      { type: "service_account", serviceAccountId: member.serviceAccount.id },
+                      member.serviceAccount.name,
+                      member.serviceAccount,
+                    )}
                     lines={[member.serviceAccount.name]}
-                    meta={serviceAccountKindDisplay(member.serviceAccount.kind, access()).label}
+                    meta={serviceAccountKindDisplay(member.serviceAccount, access()).label}
                   />
                 ) : (
                   <Row
@@ -140,7 +142,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
           : entry.principal.type === "public"
             ? t().anyoneWithLink
             : entry.principal.type === "service_account"
-              ? entry.serviceAccountKind === "code"
+              ? isCodeAccount(entry)
                 ? t().codeAccessAuthority
                 : (serviceAccountWord(entry, t()) ?? t().organizationServiceAccount)
               : "");
@@ -163,9 +165,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
         ? feedback()!.message
         : state.canEdit() && lastManager()
           ? t().lastManager({ level: manage() })
-          : entry().atRest
-            ? t().atRest
-            : kindLine(entry(), allowed());
+          : ownerAndPauseLine(entry(), t()) || kindLine(entry(), allowed());
     // Track the button itself: a DOM wrapper would interrupt the row-end spacing rules.
     const Remove = () => {
       const button = children(() => (
@@ -282,7 +282,6 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
         allowPublic={state.allowPublic()}
         allowAuthenticated={state.allowAuthenticated()}
         allowServiceAccounts={props.allowServiceAccounts}
-        serviceAccountKinds={props.serviceAccountKinds}
         serviceAccountStatus={props.serviceAccountStatus ?? "active"}
         signedIn={props.signedIn}
         disabled={state.saving()}

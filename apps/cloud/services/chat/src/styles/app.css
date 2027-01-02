@@ -189,6 +189,11 @@
   align-items: baseline;
   gap: 0.25rem;
 }
+/* Whose account it is, and why it pauses, stand below its name. */
+.chat-member-row__name--account {
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: row;
+}
 .chat-member-row__remove-slot {
   display: inline-flex;
   width: 1.75rem;

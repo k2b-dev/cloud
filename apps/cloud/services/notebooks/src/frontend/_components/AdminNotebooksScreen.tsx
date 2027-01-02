@@ -64,8 +64,8 @@ export type AdminNotebookDetail = {
   lastActivityAt: string | null;
   /** The changes on each of the last 30 days, oldest first; the last is today. */
   changesPerDay: number[];
-  /** Who has access and how, up to the first 50; `accessTotal` says how many there are in all. */
-  access: { principal: AdminNotebookPrincipal; permission: string }[];
+  /** Who has access and how, up to the first 50; `accessTotal` says how many there are in all. One with `atRest` gives nothing now. */
+  access: { principal: AdminNotebookPrincipal; permission: string; atRest?: true }[];
   accessTotal: number;
   /** The viewer may read the history: it names notes, so it needs their own access to the notebook. */
   historyVisible: boolean;
@@ -457,7 +457,7 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                                   </span>
                                 )}
                                 <span class="nb-ad-lname">{face(entry.principal).name}</span>
-                                <span class="nb-ad-lmeta">{`${kindWord(entry.principal.kind)} · ${permissionWord(entry.permission)}`}</span>
+                                <span class="nb-ad-lmeta">{`${kindWord(entry.principal.kind)} · ${entry.atRest ? t().permissionPaused : permissionWord(entry.permission)}`}</span>
                               </li>
                             )}
                           </For>

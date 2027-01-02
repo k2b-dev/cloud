@@ -3,6 +3,7 @@ import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import { type CapabilityExecutionContext, UserSchema } from "@k2b/cloud/contracts";
 import type { SQL } from "bun";
 import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
+import { accountsOf } from "../callers.test-fixture";
 import type { CodeContext } from "./access";
 import { codeAuthoringServices } from "./authoring";
 import { CodeChatBindingSchema, requireCodeChatOwner, resolveCodeChatDestination } from "./chat-binding";
@@ -154,6 +155,26 @@ test.each(["session", "foreign-subject", "foreign-app"])("the bound destination 
   const fixture = bindingDb([]);
   expect(await resolveCodeChatDestination(ctx, fixture.db)).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
   expect(fixture.calls).toHaveLength(0);
+});
+
+test("the bound destination is for a run of the person, never for an account, also not for a program with all their rights", async () => {
+  const { actor: run, ...ctx } = runContext();
+  for (const [who, authority] of accountsOf(user)) {
+    const actor = { ...authority.actor, delegation: run.delegation };
+    const fixture = bindingDb([]);
+    const answer = await resolveCodeChatDestination(
+      {
+        ...ctx,
+        actor,
+        accessSubject: authority.accessSubject,
+        user: actor.kind === "user" ? actor.user : actor.delegatedUser,
+        authority: { ...authority, actor, credentialKind: "invocation" },
+      },
+      fixture.db,
+    );
+    expect([who, answer]).toMatchObject([who, { ok: false, error: { code: "FORBIDDEN" } }]);
+    expect(fixture.calls).toHaveLength(0);
+  }
 });
 
 test("the bound destination requires a current run and unchanged owner", async () => {

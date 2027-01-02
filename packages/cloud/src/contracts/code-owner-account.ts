@@ -12,9 +12,10 @@ export const CODE_OWNER_LOOKUP_TIMEOUT_MS = 2_000;
 export const CodeOwnerAccountSchema = z.strictObject({
   principal: z.strictObject({ type: z.literal("service_account"), serviceAccountId: z.uuid() }),
   status: ServiceAccountStatusSchema,
-  display: z.strictObject({
+  display: z.object({
     displayName: z.string(),
-    serviceAccountKind: z.literal("code"),
+    /** A Core from before sends `serviceAccountKind` instead. Until Cloud refuses such a Core (#7496), this reads its answer too. */
+    serviceAccountOwner: z.literal("code").default("code"),
     serviceAccountDescription: z.string(),
     serviceAccountHref: z.string().optional(),
     serviceAccountHandle: z.string().optional(),

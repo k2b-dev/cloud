@@ -31,8 +31,9 @@ or `--base <id-or-exact-name>`. Omit it after `use` selects a default.
 Each base has its own access, retention, and ClickHouse database. By default,
 people and service accounts with write or admin credential scope can create bases and
 receive `admin` access. A personal API key creates for its person. Cloud
-administrators can restrict this policy. Source-bound credentials cannot create
-bases. Managing source tokens remains limited to people.
+administrators can restrict this policy. Code, the service account of an object or an
+app, and a service account of a person with rights of its own cannot create bases.
+Only people manage the service accounts of a base or a source.
 
 `get` includes the base icon, color, and IANA timezone. A base admin can use
 `update --icon <icon> --color <color> --timezone Europe/Berlin`. Icons use the
@@ -47,8 +48,9 @@ Cloud administration shows amounts and state without measurement contents.
 ## Configure sources and send data
 
 ```sh
-cld pulse sources create --name importer --kind http_ingest
-cld pulse source-tokens create importer --name production --output-file ./pulse.token
+cld pulse sources create --name importer --kind http_ingest --json
+cld plugins install service-accounts
+cld service-accounts add pulse.source <source-id> --name production --level write --out ./pulse.token
 cld pulse ingest --source importer --file batch.json
 cld pulse sources list --json
 
@@ -59,9 +61,11 @@ cld pulse sources scrape node --json
 cld pulse sources scrapes node --json
 ```
 
-`source-tokens create` requires a new `--output-file`, writes mode `0600`, and
-prints only ID, name, and path, including in JSON/JSONL. Never print the token
-or read it into agent context. Send it from the collector's secret store.
+An external collector signs in with a service account of its source. `cld
+service-accounts` is a plugin of its own. It needs the ID of the source and a person
+who manages the base, signed in with the `admin` scope. `--out` writes the key to a
+new file with mode `0600`. Without it, the key is printed once. The key ends after 90
+days unless you pass `--expires never` or a date. Never print the key or read it into agent context. Send it from the collector's secret store.
 
 Scrape filters match exact family names or `prefix*`. Repeat `--metric-filter`
 on create or update; use `--clear-metric-filters` only on update to include all
@@ -77,7 +81,7 @@ and time. `sources scrapes` adds attempt counts, duration, and success.
 
 CLI ingest uses authenticated base/source access and has no idempotency flag.
 For retry-safe collector delivery, use `POST /api/pulse/ingest` with a source
-token and an `Idempotency-Key` from the first attempt. See [Ingest](ingest.md)
+API key and an `Idempotency-Key` from the first attempt. See [Ingest](ingest.md)
 for reservation, 24-hour lifetime, pending retries, and partial-write failures.
 
 ## Change retention and access
@@ -104,29 +108,48 @@ service account is capped by its credential scopes. Managing access, deleting, o
 clearing needs base `admin` access and an `admin` credential scope.
 
 Choose one principal with `--user`, `--group`, `--service-account`, or
-`--authenticated`. There is no public selector. `access grant` fails if the
-direct entry exists; `access set` creates or updates it. `set` and `revoke`
+`--authenticated`. There is no public selector. `access grant` answers `409` if the
+principal already has an entry that counts. An entry shown as `(paused)` gives no
+access now. There are two cases:
+
+- It belongs to a service account of a person with rights of its own. The entry
+  through which this person managed the base no longer gives Manage. The entry counts
+  again by itself when that entry gives Manage again. If the person manages the base
+  another way, `grant` or `set` by this person makes it count again with the new level,
+  also `set --access-id`. `set --access-id` by anybody else changes only the level and
+  leaves it paused. If the entry through which the person managed the base is removed,
+  this one is removed too.
+- An app signs in with the service account. Nothing makes this entry count, and
+  `grant` answers `403`. Remove it.
+
+Only the person who owns the service account of a person can add it. Everybody else gets
+the same answer as for an account that does not exist, or `409` if the account already
+has an entry that counts. `access list` shows the owner.
+
+Otherwise `access set` creates or updates the entry. `set` and `revoke`
 also accept `--access-id`. Lists show direct entries without expanding inherited
-access; add `--include-service-accounts` to include source-bound entries.
+access. Their text leaves out the accounts of objects: of a source, of a base and of
+objects in other applications, such as a Space. Add `--include-service-accounts` to
+see them. `--json` always returns every entry.
 
 ## Delete or clear deliberately
 
 Read the exact target and obtain explicit user approval before deletion or
-clearing. `delete`, `clear-data`, `sources delete`, `source-tokens revoke`,
-and `access revoke` require `--yes`.
+clearing. `delete`, `clear-data`, `sources delete`, and `access revoke`
+require `--yes`.
 
 `clear-data` discards measurements while preserving the base, settings,
-sources, tokens, and access. It runs asynchronously. Inspect `get --json` and
+sources, service accounts, and access. It runs asynchronously. Inspect `get --json` and
 its store state and clear completion/failure fields before treating it as done.
 A checkpoint mismatch or missing database blocks clearing until a Cloud
 administrator repairs it; see [Administration](admin.md).
 
-`delete` starts asynchronous deletion and revokes source tokens and database
-read access. Normal CLI `list` and `get` exclude deleting bases. The Pulse
+`delete` starts asynchronous deletion and ends the service accounts of the base
+and its sources and database read access. Normal CLI `list` and `get` exclude deleting bases. The Pulse
 base list retains them for base administrators, and `admin bases list` includes
 them. Failed operations need **Retry** or `admin bases retry`.
 
-Deleting a source invalidates its credentials and removes it from the source
+Deleting a source ends its service accounts and removes it from the source
 list. Historical measurements remain; source deletion does not clear telemetry.
 
 ## Current command forms
@@ -162,10 +185,6 @@ cld pulse sources delete [base] <source> --yes
 cld pulse sources scrape [base] <source>
 cld pulse sources scrapes [base] <source>
 
-cld pulse source-tokens list [base] <source>
-cld pulse source-tokens create [base] <source> --name <label>
-  --output-file <path> [--expires-at <ISO-datetime>]
-cld pulse source-tokens revoke [base] <source> <token-id-or-name-or-prefix> --yes
 cld pulse ingest [base] --source <source> (--batch <json> | --file <path> | --stdin)
 
 cld pulse access list [base] [--include-service-accounts]
@@ -178,6 +197,7 @@ principal = --user <ref> | --group <ref> | --service-account <ref> | --authentic
 ```
 
 Metrics sources require an endpoint; scraping applies only to metrics sources.
-Source-token commands apply only to HTTP ingest sources. For `admin store`,
+`cld service-accounts ls|add|set|replace-key|rm` takes `pulse.source <source-id>` for
+an HTTP ingest source and `pulse.base <base-id>` for a base. For `admin store`,
 `admin policy`, `admin bases`, `admin orphans`, and `admin targets`, use the
 [Administration reference](admin.md).

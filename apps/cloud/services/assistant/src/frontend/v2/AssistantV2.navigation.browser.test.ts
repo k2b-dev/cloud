@@ -138,10 +138,14 @@ describe("Assistant on v2", () => {
             await settled(page);
             if (screen.name === "apps" && state === "worst" && view === wide) {
               const links = pane.locator("td.cp-pages a").first();
-              expect(await links.evaluate((link) => getComputedStyle(link).textDecorationLine)).toBe("underline");
+              // a list of links alone: the line comes with the pointer and the focus
+              const line = () => links.evaluate((link) => getComputedStyle(link).textDecorationLine);
+              expect(await line()).toBe("none");
               expect(await links.locator(".ti-external-link").count()).toBe(1);
+              await page.keyboard.press("Tab");
               await links.focus();
               await settled(page);
+              expect(await line()).toBe("underline");
               expect(
                 await links.evaluate((link) => {
                   const bounds = link.getBoundingClientRect();
@@ -303,12 +307,14 @@ describe("Assistant on v2", () => {
 
   // The chat's settings are a v2 dialog: its name, description and pin, how search finds it. A failed save keeps the
   // dialog with the reason; the saved chat says so, and the focus goes back to the chat's menu.
-  test("API access retries an unreadable status and replaces the address when disabled", async () => {
+  test("the AI gateway retries an unreadable status and replaces the address when it is switched off", async () => {
     const { page, context } = await open(wide, "/app/assistant?prefs=api-access", { open: false, prefsFailed: true });
     try {
       let available = false;
       await page.route("**/api/ai/status", (route) =>
-        available ? route.fulfill({ json: { openaiApi: { enabled: false }, options: [] } }) : route.fulfill({ status: 503, json: {} }),
+        available
+          ? route.fulfill({ json: { openaiApi: { enabled: false }, classes: [], options: [] } })
+          : route.fulfill({ status: 503, json: {} }),
       );
       await page.reload();
       const retry = page.getByRole("button", { name: "Erneut versuchen" });
@@ -909,7 +915,7 @@ describe("Assistant on v2", () => {
         expect(new URL(page.url()).search).toBe("?prefs=chat");
         await pane.getByRole("switch", { name: "Nächste Nachricht vorschlagen" }).waitFor();
         // Every tab draws its parts on the page, none of them only a dialog could hold.
-        for (const tab of ["Skills", "System-Prompt", "Freigaben", "API-Zugang", "Personalisierung"]) {
+        for (const tab of ["Skills", "System-Prompt", "Freigaben", "KI-Gateway", "Personalisierung"]) {
           await pane.getByRole("link", { name: tab }).click();
           await settled(page);
           await shoot(page, `${view.name}-prefs-${tab.toLowerCase()}`);

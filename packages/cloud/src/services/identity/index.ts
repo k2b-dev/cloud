@@ -9,7 +9,7 @@ export {
   CLOUD_SESSION_JWKS_PATH,
   CLOUD_SESSION_TOKEN_TYPE,
 } from "./constants";
-export { type ResolvedInvocationAuthority, resolveInvocationAuthority } from "./invocation-actor";
+export { currentMandateAuthority, type ResolvedInvocationAuthority, resolveInvocationAuthority } from "./invocation-actor";
 export {
   authorityFromParentInvocation,
   delegateSessionToAccount,

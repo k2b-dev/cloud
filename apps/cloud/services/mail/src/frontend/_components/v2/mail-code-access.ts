@@ -58,6 +58,7 @@ export const mailboxProjectAccess = (input: {
       },
       pendingEntries: pending,
       allowAuthenticated: false,
+      ownAccounts: true,
       allowedLevels: mailboxAccessLevels(input.locale()),
       grantAccess: async (principal, permission, _display, scope) => {
         const response = await apiClient.mailboxes[":mailboxId"].access.$post({

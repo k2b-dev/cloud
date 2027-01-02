@@ -6,7 +6,7 @@ import {
   mailAutomationExportQuerySchema,
 } from "../automation-export-contracts";
 import { isCurrentPlatformAdmin, requireMailboxPermission } from "./access";
-import { capByCredentialScopes, type MailRequestContext } from "./auth";
+import { callerOf, capByCredentialScopes, type MailRequestContext } from "./auth";
 
 /** Page by immutable version ID, including managed and disabled definitions, without the authoring list caps.
  * Never select activation authorization snapshots, credential stores or mandate credentials. */
@@ -19,7 +19,7 @@ export const exportMailAutomation = async (
     const allowed = await requireMailboxPermission(context, input.mailboxId, "admin");
     if (!allowed.ok) return allowed;
   } else if (
-    context.actor.kind !== "user" ||
+    callerOf(context).account.kind !== "person" ||
     context.actor.delegation ||
     capByCredentialScopes(context, "read") === "none" ||
     !(await isCurrentPlatformAdmin(context))

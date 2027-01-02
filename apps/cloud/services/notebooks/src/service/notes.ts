@@ -44,10 +44,11 @@ import type { NotebookPermissions } from "../permissions";
 import { buildNotebookVisibleAccessCondition } from "./access";
 import * as activity from "./activity";
 import { historyNames } from "./history-names";
+import { NOTE_VERSION_NOT_STORED, notebookServiceMessages } from "./messages";
 import { dataPropertiesForContent } from "./note-properties";
 import { reindexNoteRefsSafe } from "./note-refs";
 import { buildTextQuery } from "./search";
-import { invalidated, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
+import { invalidated, notebookTransaction, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
 import {
   applyYjsTopicEvent,
   compareStreamCursor,
@@ -1361,7 +1362,7 @@ export const save = async (params: SaveNoteParams): Promise<MutationResult<{ ver
   const requestedAtSeconds = (requestedAt ?? Date.now()) / 1000;
 
   // The note and its version commit together.
-  const { result, versionId } = await workspaceTransaction(async (tx) => {
+  const { result, versionId } = await notebookTransaction(async (tx) => {
     // Take the parent before the note so projection FKs cannot deadlock with
     // notebook deletion cascading down to this note.
     await tx`SELECT id FROM notebooks.notebooks WHERE id = ${existing.notebookId}::uuid FOR KEY SHARE`;
@@ -1504,15 +1505,25 @@ export const save = async (params: SaveNoteParams): Promise<MutationResult<{ ver
 
 type NoteTextSaved = MutationResult<{ versionId: string | null }>;
 
+// The reason can say "retry", which would write the accepted text twice. So only the log gets it.
+const versionNotStored = (cursor: string, reason: string): MutationResult<never> => {
+  log.error("Could not store the version of an accepted note edit", { cursor, error: reason });
+  return { ok: false, error: notebookServiceMessages.resolve([]).t.persistEditFailed, status: 500, code: NOTE_VERSION_NOT_STORED };
+};
+
 const noteTextFailure = (
   result: Exclude<SharedTextEditResult<NoteTextSaved>, { status: "edited" | "unchanged" }>,
 ): MutationResult<never> => {
   if (result.status === "notFound") return { ok: false, error: "Note not found", status: 404 };
   const message = result.error instanceof Error ? result.error.message : String(result.error);
-  return result.status === "syncFailed"
-    ? { ok: false, error: `Failed to synchronize note stream before editing: ${message}`, status: 409 }
-    : { ok: false, error: `Failed to persist note edit: ${message}`, status: 500 };
+  if (result.status === "syncFailed")
+    return { ok: false, error: `Failed to synchronize note stream before editing: ${message}`, status: 409 };
+  return versionNotStored(result.cursor, message);
 };
+
+/** A note that is locked or gone says so. Another refusal comes after the edit was accepted, like a store that failed. */
+const refusedVersion = (cursor: string, saved: Extract<NoteTextSaved, { ok: false }>): MutationResult<never> =>
+  saved.status === 409 ? versionNotStored(cursor, saved.error) : saved;
 
 class NoteTextAbort extends Error {
   constructor(readonly result: Extract<MutationResult<never>, { ok: false }>) {
@@ -1560,7 +1571,7 @@ export const editContent = async (params: {
     throw error;
   }
   if (result.status !== "edited" && result.status !== "unchanged") return noteTextFailure(result);
-  if (result.status === "edited" && !result.saved.ok) return result.saved;
+  if (result.status === "edited" && !result.saved.ok) return refusedVersion(result.cursor, result.saved);
   const note = await get({ id: params.noteId });
   if (!note) return { ok: false, error: "Note not found", status: 404 };
   if (result.status === "unchanged") return { ok: true, data: { ...editResult, note } };
@@ -2234,7 +2245,7 @@ export const restoreFromSnapshot = async (params: {
   const legacyTopic = await legacyYjsTopicInfo(noteId);
 
   let pendingRestoreMarker: { cursor: string; revision: string } | undefined;
-  const restored = await workspaceTransaction(async (tx): Promise<MutationResult<{ versionId: string }>> => {
+  const restored = await notebookTransaction(async (tx): Promise<MutationResult<{ versionId: string }>> => {
     await tx`SELECT id FROM notebooks.notebooks WHERE id = ${existing.notebookId}::uuid FOR KEY SHARE`;
     const [current] = await tx<(DbYjsState & { locked_at: Date | null })[]>`
       SELECT yjs_snapshot, yjs_stream_cursor, content_md, yjs_restore_revision::text,
@@ -2505,7 +2516,7 @@ const restoreInPlaceLocked = async (params: {
       ? { ok: true, data: { note, changed: false, previousVersionId: null, versionId: null } }
       : { ok: false, error: "Note not found", status: 404 };
   }
-  if (!result.saved.ok) return result.saved;
+  if (!result.saved.ok) return refusedVersion(result.cursor, result.saved);
   const note = await get({ id: params.noteId });
   return note
     ? { ok: true, data: { note, changed: true, previousVersionId, versionId: result.saved.data.versionId } }

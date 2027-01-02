@@ -469,6 +469,23 @@ test("Gustav's settings at ?prefs=<tab> render as the page's own view, so a relo
   expect(islandProps(html).initialPrefs).toMatchObject({ prefs, access: { baseUrl: "https://cloud.example.test/api/ai/openai/v1" } });
   expect(islandProps(html).initialPrefsTab).toBe("chat");
   expect(islandProps(html).initialConversationId).toBeNull();
+  // The AI gateway stands there with its accounts on the first picture, by the address that older links have too.
+  const account = { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000001" } as const;
+  spies.push(
+    spyOn(aiServer, "loadAiGatewayAccess").mockResolvedValue([
+      {
+        id: "50000000-0000-4000-8000-000000000001",
+        principal: account,
+        permission: "read",
+        createdAt: "2026-11-14T08:00:00.000Z",
+        displayName: "Dictation app",
+        lastUsedAt: null,
+      },
+    ]),
+  );
+  const gateway = await (await request("https://cloud.example.test/app/assistant?prefs=api-access")).text();
+  expect(gateway).toContain("Dictation app");
+  expect(gateway).toContain("Never used");
   // An unknown tab is no settings view.
   const unknown = await (await request("https://cloud.example.test/app/assistant?prefs=nothing")).text();
   expect(islandProps(unknown).initialPrefsTab).toBeNull();

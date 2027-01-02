@@ -6,6 +6,7 @@ export {
   organizationAccountSql,
   ownAccountOfPersonSql,
   recursiveServiceAccountGroupIdsSubquery,
+  serviceAccountOwnerWordSql,
   signInAccountOfAppSql,
 } from "../../services/accounts/group-sql";
 export type {

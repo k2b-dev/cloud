@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import type { AccessMember } from "@k2b/cloud/contracts";
 import { type AccessSubject, getEffectivePermissions, type PermissionLevel, type Principal } from "@k2b/cloud/server";
-import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
-import { type AccountBinding, CONTACT_BOOK_RESOURCE_TYPE, CONTACTS_APP_ID, isBoundElsewhere, listBookAccessMembers } from "./access";
+import { toPgUuidArray } from "@k2b/cloud/services";
+import { listBookAccessMembers } from "./access";
 
 const keyOf = (principal: Principal): string => Object.entries(principal).sort().join();
 
@@ -34,8 +34,6 @@ export type BookReaderChange = {
   lost: AccessMember[];
   /** Keep access, with more or fewer rights. */
   changed: AccessMember[];
-  /** Access changes for a key without an entry in its book. The members of a book do not see it, so the lists leave it out. */
-  unnamed: boolean;
   /** Everyone with whom the other book is shared, so also those who keep access that another entry gave them before. */
   afterwards: AccessMember[];
   /** Another value as soon as anything about the comparison changes. */
@@ -62,35 +60,8 @@ const groupLevels = async (bookId: string, groupIds: readonly string[]): Promise
   return new Map(rows.map((row) => [row.group_id, row.level]));
 };
 
-/**
- * The active accounts that belong to one of the books, with an entry or without one. A key whose entry somebody removed
- * still reads its own book if that is public, and no other book.
- */
-const accountsOf = async (bookIds: readonly string[]): Promise<AccessMember[]> => {
-  const rows = await sql<{ id: string }[]>`
-    SELECT id FROM auth.service_accounts
-    WHERE app_id = ${CONTACTS_APP_ID} AND resource_type = ${CONTACT_BOOK_RESOURCE_TYPE}
-      AND resource_id = ANY(${toPgTextArray([...bookIds])}::text[]) AND status = 'active'`;
-  return rows.map(({ id }) => ({ principal: { type: "service_account", serviceAccountId: id }, permission: "none" }));
-};
-
-/** What each service account among the members is bound to. */
-const bindingsOf = async (members: readonly AccessMember[]): Promise<Map<string, AccountBinding>> => {
-  const ids = members.flatMap(({ principal }) => (principal.type === "service_account" ? [principal.serviceAccountId] : []));
-  if (ids.length === 0) return new Map();
-  const rows = await sql<(AccountBinding & { id: string })[]>`
-    SELECT id, app_id AS "appId", resource_type AS "resourceType", resource_id AS "resourceId"
-    FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])`;
-  return new Map(rows.map(({ id, ...binding }) => [id, binding]));
-};
-
 /** The level of each member for one book, by principal. */
-const levelsIn = async (
-  bookId: string,
-  entries: readonly AccessMember[],
-  members: readonly AccessMember[],
-  bindings: ReadonlyMap<string, AccountBinding>,
-) => {
+const levelsIn = async (bookId: string, entries: readonly AccessMember[], members: readonly AccessMember[]) => {
   const subjects = members.flatMap(({ principal }): AccessSubject[] =>
     principal.type === "user"
       ? [{ type: "user", userId: principal.userId }]
@@ -107,12 +78,7 @@ const levelsIn = async (
   ]);
   const of = (...types: AccessMember["principal"]["type"][]) =>
     strongest(entries.filter(({ principal }) => types.includes(principal.type)).map(({ permission }) => permission));
-  const levels = new Map(
-    subjects.map((subject, position) => {
-      const binding = subject.type === "service_account" ? bindings.get(subject.serviceAccountId) : undefined;
-      return [keyOf(subject), binding && isBoundElsewhere(binding, bookId) ? "none" : (direct[position] ?? "none")];
-    }),
-  );
+  const levels = new Map(subjects.map((subject, position) => [keyOf(subject), direct[position] ?? "none"]));
   for (const { principal } of members) {
     if (principal.type === "group") levels.set(keyOf(principal), groups.get(principal.groupId) ?? "none");
     if (principal.type === "authenticated") levels.set(keyOf(principal), of("public", "authenticated"));
@@ -122,22 +88,13 @@ const levelsIn = async (
 };
 
 export const compareBookReaders = async (sourceBookId: string, targetBookId: string): Promise<BookReaderChange> => {
-  const [source, target, accounts] = await Promise.all([
-    listBookAccessMembers(sourceBookId),
-    listBookAccessMembers(targetBookId),
-    accountsOf([sourceBookId, targetBookId]),
-  ]);
-  const listed = new Set([...source, ...target].map(({ principal }) => keyOf(principal)));
-  const members = [...new Map([...accounts, ...source, ...target].map((member) => [keyOf(member.principal), member])).values()].sort(
+  const [source, target] = await Promise.all([listBookAccessMembers(sourceBookId), listBookAccessMembers(targetBookId)]);
+  const members = [...new Map([...source, ...target].map((member) => [keyOf(member.principal), member])).values()].sort(
     (left, right) =>
       TYPE_ORDER[left.principal.type] - TYPE_ORDER[right.principal.type] ||
       keyOf(left.principal).localeCompare(keyOf(right.principal), "en"),
   );
-  const bindings = await bindingsOf(members);
-  const [before, after] = await Promise.all([
-    levelsIn(sourceBookId, source, members, bindings),
-    levelsIn(targetBookId, target, members, bindings),
-  ]);
+  const [before, after] = await Promise.all([levelsIn(sourceBookId, source, members), levelsIn(targetBookId, target, members)]);
   const change = (member: AccessMember) => {
     const key = keyOf(member.principal);
     return { key, from: reach(before.get(key) ?? "none"), to: reach(after.get(key) ?? "none") };
@@ -150,13 +107,12 @@ export const compareBookReaders = async (sourceBookId: string, targetBookId: str
   const sharedWith = new Set(target.map(({ principal }) => keyOf(principal)));
   const state = { source: entries(source), target: entries(target), changes: members.map(change) };
   const named = (matches: (change: { from: number; to: number }) => boolean) =>
-    members.filter((member, position) => listed.has(keyOf(member.principal)) && matches(state.changes[position]!));
+    members.filter((_, position) => matches(state.changes[position]!));
   return {
     differs: state.source.join() !== state.target.join() || state.changes.some(({ from, to }) => from !== to),
     gained: named(({ from, to }) => from === 0 && to > 0),
     lost: named(({ from, to }) => from > 0 && to === 0),
     changed: named(({ from, to }) => from > 0 && to > 0 && from !== to),
-    unnamed: state.changes.some(({ key, from, to }) => from !== to && !listed.has(key)),
     afterwards: members.filter((_, position) => sharedWith.has(state.changes[position]!.key) && state.changes[position]!.to > 0),
     revision: createHash("sha256").update(JSON.stringify(state)).digest("hex"),
   };

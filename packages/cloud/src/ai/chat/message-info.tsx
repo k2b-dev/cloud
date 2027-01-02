@@ -1,6 +1,7 @@
 import { PanelDialog } from "@k2b/ui";
 import { For, Show } from "solid-js";
 import type { AiStoredMessage } from "../types";
+import { aiMessageDialogMessages } from "./message-dialog-messages";
 import { assistantResponseInfo } from "./message-info-data";
 import { aiToolIcon, displayToolName, formatWorkedDuration } from "./message-utils";
 import { aiChatMessages } from "./messages";
@@ -32,6 +33,7 @@ export const AssistantResponseInfo = (props: { entries: AiStoredMessage[]; local
   if (!info) return;
 
   const t = aiChatMessages(locale);
+  const d = aiMessageDialogMessages(locale);
   const number = (value: number) => value.toLocaleString(locale);
   const tokens = (value: number | null) => (value === null ? "–" : number(value));
   const issueSummary = info.issues.map((issue) => `${issue.count} ${issue.label}`).join(" · ");
@@ -39,30 +41,30 @@ export const AssistantResponseInfo = (props: { entries: AiStoredMessage[]; local
 
   return (
     <>
-      <PanelDialog.Section title={t.infoDetails} icon="ti ti-list-details">
+      <PanelDialog.Section title={d.infoDetails} icon="ti ti-list-details">
         <InfoRows rows={info.meta} />
       </PanelDialog.Section>
 
       <Show when={info.timing}>
         {(timing) => (
-          <PanelDialog.Section title={t.infoTiming} icon="ti ti-clock">
+          <PanelDialog.Section title={d.infoTiming} icon="ti ti-clock">
             {/* Worked = writing + tool execution; waiting for approvals and answers is listed separately. */}
             <InfoRows
               rows={[
-                { label: t.infoWorked, value: formatWorkedDuration(timing().totalElapsedMs), hint: t.infoWorkedHint },
-                { label: t.infoGeneration, value: formatWorkedDuration(timing().generationMs) },
-                { label: t.infoToolTime, value: timing().toolExecutionMs > 0 ? formatWorkedDuration(timing().toolExecutionMs) : "–" },
+                { label: d.infoWorked, value: formatWorkedDuration(timing().totalElapsedMs), hint: d.infoWorkedHint },
+                { label: d.infoGeneration, value: formatWorkedDuration(timing().generationMs) },
+                { label: d.infoToolTime, value: timing().toolExecutionMs > 0 ? formatWorkedDuration(timing().toolExecutionMs) : "–" },
                 {
-                  label: t.infoWaiting,
+                  label: d.infoWaiting,
                   value: timing().actionWaitMs > 0 ? formatWorkedDuration(timing().actionWaitMs) : "–",
-                  hint: t.infoWaitingHint,
+                  hint: d.infoWaitingHint,
                 },
-                { label: t.infoWallClock, value: formatWorkedDuration(timing().wallMs) },
+                { label: d.infoWallClock, value: formatWorkedDuration(timing().wallMs) },
                 {
-                  label: t.infoSpeed,
+                  label: d.infoSpeed,
                   value:
                     timing().outputTokensPerSecond !== undefined
-                      ? t.infoTokensPerSecond({
+                      ? d.infoTokensPerSecond({
                           value: timing().outputTokensPerSecond!.toLocaleString(locale, { maximumFractionDigits: 1 }),
                         })
                       : "–",
@@ -73,21 +75,21 @@ export const AssistantResponseInfo = (props: { entries: AiStoredMessage[]; local
         )}
       </Show>
 
-      <PanelDialog.Section title={t.infoUsage} icon="ti ti-chart-bar">
+      <PanelDialog.Section title={d.infoUsage} icon="ti ti-chart-bar">
         <InfoRows
           rows={[
-            { label: t.infoInputTokens, value: tokens(info.usage.input) },
-            { label: t.infoOutputTokens, value: tokens(info.usage.output) },
-            { label: t.infoTotalTokens, value: tokens(info.usage.total) },
-            { label: t.assistantTurns, value: number(info.turns) },
-            { label: t.toolCalls, value: number(info.toolCallCount) },
-            { label: t.toolIssues, value: info.issues.length > 0 ? `${number(issueTotal)} · ${issueSummary}` : t.none },
+            { label: d.infoInputTokens, value: tokens(info.usage.input) },
+            { label: d.infoOutputTokens, value: tokens(info.usage.output) },
+            { label: d.infoTotalTokens, value: tokens(info.usage.total) },
+            { label: d.assistantTurns, value: number(info.turns) },
+            { label: d.toolCalls, value: number(info.toolCallCount) },
+            { label: d.toolIssues, value: info.issues.length > 0 ? `${number(issueTotal)} · ${issueSummary}` : t.none },
           ]}
         />
       </PanelDialog.Section>
 
       <Show when={info.tools.length > 0}>
-        <PanelDialog.Section title={t.infoTools} icon="ti ti-tool" subtitle={t.infoToolsHint}>
+        <PanelDialog.Section title={d.infoTools} icon="ti ti-tool" subtitle={d.infoToolsHint}>
           <ul class="ai-response-info__tools">
             <For each={info.tools}>
               {(tool) => (

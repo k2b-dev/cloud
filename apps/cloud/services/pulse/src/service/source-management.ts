@@ -1,8 +1,7 @@
-import { sql } from "@k2b/cloud";
-import type { RequestActor, ServiceAccount, ServiceAccountCredential } from "@k2b/cloud/contracts";
-import { err, fail, ok, type PermissionLevel, type Result } from "@k2b/cloud/server";
-import { encryptSecret, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
-import { SQL } from "bun";
+import { busyOnLockConflict, resourceEnded, sql } from "@k2b/cloud";
+import { err, fail, ok, type RequestAuthority, type Result } from "@k2b/cloud/server";
+import { encryptSecret } from "@k2b/cloud/services";
+import { SQL, type TransactionSQL } from "bun";
 import {
   ATTENTION_SOURCES,
   type PulseSource,
@@ -13,7 +12,15 @@ import {
 } from "../contracts";
 import { withShortId } from "../lib/short-id";
 import { SourceConfigSchema } from "../metric-filters";
-import { type AccessScope, authorizeBase, baseIdFor, requireBaseActive, type UserScope } from "./access-control";
+import {
+  type AccessScope,
+  authorizeBase,
+  baseIdFor,
+  baseTransaction,
+  requireBaseActive,
+  sourceOfAccount,
+  sourceRef,
+} from "./access-control";
 import { recordBaseActivity } from "./base-activity";
 import { checkScrapeTarget } from "./scrape-target";
 import { sourceCounts } from "./source-counts";
@@ -27,21 +34,19 @@ import { iso, isoNullable } from "./telemetry-values";
  * lockers do not queue behind it, so under sustained ingest it gets the ingest transactions' lock budget, then a
  * retryable error instead of an open-ended wait.
  */
-const changeSource = <T>(run: (tx: typeof sql) => Promise<Result<T>>): Promise<Result<T>> =>
-  sql
-    .begin(async (tx) => {
-      await tx`SET LOCAL lock_timeout='30s'`.simple();
-      return run(tx);
-    })
-    .catch((error: unknown) => {
-      if (error instanceof SQL.PostgresError && error.errno === "55P03")
-        return fail(err.unavailable("The Pulse source is busy receiving data. Retry the change in a moment."));
-      throw error;
-    });
-
-export const PULSE_APP_ID = "pulse";
-export const PULSE_SOURCE_RESOURCE_TYPE = "pulse_source";
-export const PULSE_INGEST_SCOPE = "pulse:ingest";
+const changeSource = <T>(run: (tx: TransactionSQL) => Promise<Result<T>>): Promise<Result<T>> =>
+  busyOnLockConflict(() =>
+    sql
+      .begin(async (tx) => {
+        await tx`SET LOCAL lock_timeout='30s'`.simple();
+        return run(tx);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof SQL.PostgresError && error.errno === "55P03")
+          return fail(err.unavailable("The Pulse source is busy receiving data. Retry the change in a moment."));
+        throw error;
+      }),
+  );
 
 type SourceRow = {
   id: string;
@@ -82,8 +87,6 @@ type SourceScrapeRow = {
   error_message: string | null;
 };
 
-type PulseSourceApiKey = ServiceAccountCredential & { permission: PermissionLevel };
-
 type UpdateSourceParams = {
   baseId: string;
   sourceId: string;
@@ -94,7 +97,6 @@ type UpdateSourceParams = {
   bearerToken?: string | null;
   scrapeIntervalSeconds?: number | null;
   metricFilters?: string[];
-  actor?: RequestActor;
   requestId?: string;
   expectEverySeconds?: number | null;
   expectDailyBy?: string | null;
@@ -175,30 +177,6 @@ const normalizeEndpointUrl = (input: string | null | undefined): string | null =
   } catch {
     return null;
   }
-};
-
-const sourceApiKeyPermission = (scopes: string[]): PermissionLevel => {
-  if (scopes.includes("admin")) return "admin";
-  if (scopes.includes("write") || scopes.includes(PULSE_INGEST_SCOPE)) return "write";
-  if (scopes.includes("read")) return "read";
-  return "none";
-};
-
-type HttpIngestSource = { source: PulseSource; shortId: string };
-
-const ensureHttpIngestSource = async (
-  params: { baseId: string; sourceId: string },
-  db: typeof sql = sql,
-): Promise<Result<HttpIngestSource>> => {
-  const [source] = await db<SourceRow[]>`
-    SELECT *
-    FROM pulse.sources
-    WHERE NOT deleted AND id = ${params.sourceId}::uuid
-      AND base_id = ${params.baseId}::uuid
-      AND kind = 'http_ingest'::pulse.source_kind
-    FOR SHARE
-  `;
-  return source ? ok({ source: mapSource(source), shortId: source.short_id }) : fail(err.notFound("Ingest source"));
 };
 
 export const listSources = async (
@@ -374,7 +352,6 @@ export const createSource = async (params: {
   bearerToken?: string | null;
   scrapeIntervalSeconds?: number | null;
   metricFilters?: string[];
-  actor?: RequestActor;
   requestId?: string;
   expectEverySeconds?: number | null;
   expectDailyBy?: string | null;
@@ -388,7 +365,7 @@ export const createSource = async (params: {
   ) {
     return fail(err.badInput("Scrape interval must be a multiple of 60 between 60 and 86400 seconds"));
   }
-  const result = await sql.begin(async (db) => {
+  const result = await baseTransaction(async (db) => {
     const access = await activeSourceBase(params, "write", db);
     if (!access.ok) return access;
     const target = access.data;
@@ -444,7 +421,7 @@ export const createSource = async (params: {
     if (!row) return fail(err.internal("Failed to create Pulse source"));
     await recordBaseActivity(db, {
       baseId: target,
-      actor: params.actor,
+      authority: params.user.authority,
       requestId: params.requestId,
       kind: "source.created",
       data: { sourceId: row.short_id, name: row.name },
@@ -459,7 +436,6 @@ export const removeSource = async (params: {
   baseId: string;
   sourceId: string;
   user: AccessScope;
-  actor?: RequestActor;
   requestId?: string;
 }): Promise<Result<void>> => {
   const result = await changeSource(async (tx): Promise<Result<number>> => {
@@ -468,29 +444,21 @@ export const removeSource = async (params: {
     const target = access.data;
     // Ingest holds KEY SHARE while it writes; removal waits for those writes as updates do.
     await tx`SELECT 1 FROM pulse.sources WHERE id=${params.sourceId}::uuid AND base_id=${target}::uuid FOR UPDATE`;
-    await tx`
-      DELETE FROM auth.service_accounts account
-      USING pulse.sources source
-      WHERE source.id = ${params.sourceId}::uuid
-        AND source.base_id = ${target}::uuid
-        AND account.kind = 'resource_bound'
-        AND account.app_id = ${PULSE_APP_ID}
-        AND account.resource_type = ${PULSE_SOURCE_RESOURCE_TYPE}
-        AND account.resource_id = source.short_id
-    `;
     const deleted = await tx<{ short_id: string; name: string }[]>`
       UPDATE pulse.sources SET deleted=true,enabled=false,mirror_pending=true,updated_at=greatest(clock_timestamp(),updated_at+interval '1 microsecond')
       WHERE NOT deleted AND id = ${params.sourceId}::uuid
         AND base_id = ${target}::uuid RETURNING short_id,name
     `;
-    if (deleted[0])
+    if (deleted[0]) {
+      await resourceEnded(tx, sourceRef(deleted[0].short_id));
       await recordBaseActivity(tx, {
         baseId: target,
-        actor: params.actor,
+        authority: params.user.authority,
         requestId: params.requestId,
         kind: "source.removed",
         data: { sourceId: deleted[0].short_id, name: deleted[0].name },
       });
+    }
     return ok(deleted.length);
   });
   if (!result.ok) return result;
@@ -604,7 +572,7 @@ export const updateSource = async (params: UpdateSourceParams): Promise<Result<P
     if (!row) return fail(err.internal("Failed to update Pulse source"));
     await recordBaseActivity(db, {
       baseId: target,
-      actor: params.actor,
+      authority: params.user.authority,
       requestId: params.requestId,
       kind: "source.updated",
       data: { sourceId: row.short_id, name: row.name },
@@ -615,131 +583,17 @@ export const updateSource = async (params: UpdateSourceParams): Promise<Result<P
   return result;
 };
 
-export const listSourceApiKeys = async (params: {
-  baseId: string;
-  sourceId: string;
-  user: UserScope;
-}): Promise<Result<PulseSourceApiKey[]>> => {
-  const access = await authorizeBase(params.baseId, params.user, "admin");
-  if (!access.ok) return fail(access.error);
-  const source = await ensureHttpIngestSource({ baseId: baseIdFor(access.data, "admin"), sourceId: params.sourceId });
-  if (!source.ok) return fail(source.error);
-
-  const keys = await serviceAccountCredentials.listOverview({
-    pagination: { page: 1, perPage: 500 },
-    filter: {
-      serviceAccountKind: "resource_bound",
-      credentialStatus: "active",
-      appId: PULSE_APP_ID,
-      resourceType: PULSE_SOURCE_RESOURCE_TYPE,
-      resourceId: source.data.shortId,
-    },
-  });
-
-  return ok(
-    keys.items.map((item) => {
-      const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-      // Pulse compares scopes by name, so a key without scopes sends nothing here yet.
-      const scopes = credential.scopes ?? [];
-      return { ...credential, scopes, permission: sourceApiKeyPermission(scopes) };
-    }),
-  );
-};
-
-export const createSourceApiKey = async (params: {
-  baseId: string;
-  sourceId: string;
-  user: UserScope;
-  name: string;
-  expiresAt?: string | null;
-  permission: Exclude<PermissionLevel, "none">;
-}): Promise<Result<{ credential: PulseSourceApiKey; token: string }>> => {
-  const access = await authorizeBase(params.baseId, params.user, "admin");
-  if (!access.ok) return fail(access.error);
-  const active = await requireBaseActive(baseIdFor(access.data, "admin"));
-  if (!active.ok) return fail(active.error);
-  const source = await ensureHttpIngestSource({ baseId: baseIdFor(access.data, "admin"), sourceId: params.sourceId });
-  if (!source.ok) return fail(source.error);
-  const name = params.name.trim();
-  if (!name) return fail(err.badInput("API key name is required"));
-  if (params.permission !== "write") return fail(err.badInput("Source API keys can only use ingest permission"));
-
-  const serviceAccount = await serviceAccounts.getOrCreateResourceBound({
-    name: `${source.data.source.name} ingest API keys`,
-    appId: PULSE_APP_ID,
-    resourceType: PULSE_SOURCE_RESOURCE_TYPE,
-    resourceId: source.data.shortId,
-    createdBy: params.user.id,
-  });
-  if (!serviceAccount.ok) return fail(serviceAccount.error);
-
-  const created = await serviceAccountCredentials.createResourceApiToken({
-    serviceAccountId: serviceAccount.data.id,
-    actor: params.user.user,
-    name,
-    expiresAt: params.expiresAt ?? null,
-    scopes: [PULSE_INGEST_SCOPE, "write"],
-  });
-  if (!created.ok) return fail(created.error);
-
-  // Deletion changes the base state before removing source accounts: this check sees it, or deletion removes the token later.
-  const checked = await sql.begin(async (db) => {
-    const fresh = await activeSourceBase(params, "admin", db);
-    const source = fresh.ok ? await ensureHttpIngestSource({ baseId: fresh.data, sourceId: params.sourceId }, db) : fresh;
-    if (!source.ok) await serviceAccountCredentials.revoke({ credentialId: created.data.credential.id, actor: params.user.user }, { db });
-    return source;
-  });
-  if (!checked.ok) return fail(checked.error);
-
-  return ok({
-    credential: {
-      ...created.data.credential,
-      permission: sourceApiKeyPermission(created.data.credential.scopes),
-    },
-    token: created.data.token,
-  });
-};
-
-export const removeSourceApiKey = async (params: {
-  baseId: string;
-  sourceId: string;
-  credentialId: string;
-  user: UserScope;
-}): Promise<Result<void>> => {
-  const access = await authorizeBase(params.baseId, params.user, "admin");
-  if (!access.ok) return fail(access.error);
-  const active = await requireBaseActive(baseIdFor(access.data, "admin"));
-  if (!active.ok) return fail(active.error);
-  const keys = await listSourceApiKeys(params);
-  if (!keys.ok) return fail(keys.error);
-  if (!keys.data.some((key) => key.id === params.credentialId)) return fail(err.notFound("API key"));
-  return sql.begin(async (db) => {
-    const fresh = await activeSourceBase(params, "admin", db);
-    if (!fresh.ok) return fresh;
-    const source = await ensureHttpIngestSource({ baseId: fresh.data, sourceId: params.sourceId }, db);
-    if (!source.ok) return source;
-    return serviceAccountCredentials.revoke({ credentialId: params.credentialId, actor: params.user.user }, { db });
-  });
-};
-
-export const resolveIngestSourceForServiceAccount = async (
-  serviceAccount: ServiceAccount,
-): Promise<Result<{ id: string; baseId: string }>> => {
-  if (
-    serviceAccount.kind !== "resource_bound" ||
-    serviceAccount.appId !== PULSE_APP_ID ||
-    serviceAccount.resourceType !== PULSE_SOURCE_RESOURCE_TYPE ||
-    !serviceAccount.resourceId
-  ) {
-    return fail(err.forbidden("API key is not bound to a Pulse ingest source"));
-  }
+/** The source that a request of its account may send to. */
+export const resolveIngestSource = async (authority: RequestAuthority): Promise<Result<{ id: string; baseId: string }>> => {
+  const shortId = sourceOfAccount(authority);
+  if (shortId === null) return fail(err.forbidden("API key is not bound to a Pulse ingest source"));
   const [source] = await sql<{ id: string; base_id: string; enabled: boolean; writable: boolean }[]>`
     SELECT s.id, s.base_id, s.enabled,
       (EXISTS(SELECT 1 FROM pulse.base_stores store WHERE store.base_id=b.id AND store.state='active')
         AND (b.data_clear_started_at IS NULL OR b.data_clear_completed_at IS NOT NULL)) AS writable
     FROM pulse.sources s
     JOIN pulse.bases b ON b.id = s.base_id
-    WHERE s.short_id = ${serviceAccount.resourceId}
+    WHERE s.short_id = ${shortId}
       AND s.kind = 'http_ingest'::pulse.source_kind
       AND NOT s.deleted AND b.deletion_started_at IS NULL
   `;

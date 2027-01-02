@@ -3,7 +3,7 @@ import { CAPABILITY_MAX_RESULT_BYTES, type CapabilityExecutionContext } from "@k
 import * as cloudServer from "@k2b/cloud/server";
 import { Hono, type MiddlewareHandler } from "hono";
 import { hc } from "hono/client";
-import { testActor, testCall } from "../test/files-call";
+import { testActor, testAuthority, testCall } from "../test/files-call";
 import type { ActivityChain, ActivityEntry, ActivityInput, ActivityPage, ShareAccessCounts, ShareAccessInput } from "./activity-contracts";
 import { ActivityBatchContextSchema } from "./activity-contracts";
 import { ActivityChainSchema, ActivityEntrySchema, ActivityPageSchema, ActivitySideSchema } from "./activity-transport";
@@ -141,6 +141,7 @@ const client = hc<typeof app>("http://cloud.test", {
   fetch: (input: Parameters<typeof fetch>[0], init?: RequestInit) => app.request(input, init),
 });
 const context: CapabilityExecutionContext = {
+  authority: testAuthority(actor),
   actor,
   accessSubject: testCall(actor).accessSubject,
   origin: "assistant",
@@ -248,7 +249,7 @@ test("chain and share access use the same request actor and preserve absent endp
     query: { from: "2026-10-01", to: "2026-10-20" },
   });
   expect(await access.json()).toEqual(accessCounts);
-  expect(calls.map((entry) => [entry.method, entry.call.actor, entry.input])).toEqual([
+  expect(calls.map((entry) => [entry.method, entry.call.actor.authority.actor, entry.input])).toEqual([
     ["movementChain", actor, { activityId: id }],
     ["shareAccess", actor, { shareId: id, from: "2026-10-01", to: "2026-10-20", networkLimit: 50 }],
   ]);
@@ -491,27 +492,24 @@ test("history capabilities compile with documented closed inputs and positive re
   expect(filesCapabilities.queries["activity.list"].input.safeParse({ admin: true }).success).toBe(false);
 });
 test("all history capabilities reject a non-user actor before service access", async () => {
-  const nonUser: CapabilityExecutionContext = {
-    ...context,
-    user: null,
-    actor: {
-      kind: "service_account",
-      delegatedUser: null,
-      scopes: ["read"],
-      serviceAccount: {
-        id: "service",
-        name: "Studio",
-        kind: "resource_bound",
-        status: "active",
-        delegatedUserId: null,
-        appId: "assistant",
-        resourceType: "app",
-        resourceId: "app",
-        createdBy: null,
-        createdAt: "2026-10-01T00:00:00Z",
-      },
+  const program: cloudServer.RequestActor = {
+    kind: "service_account",
+    delegatedUser: null,
+    scopes: ["read"],
+    serviceAccount: {
+      id: "service",
+      name: "Studio",
+      kind: "resource_bound",
+      status: "active",
+      delegatedUserId: null,
+      appId: "assistant",
+      resourceType: "app",
+      resourceId: "app",
+      createdBy: null,
+      createdAt: "2026-10-01T00:00:00Z",
     },
   };
+  const nonUser: CapabilityExecutionContext = { ...context, user: null, authority: testAuthority(program), actor: program };
   const list = await filesCapabilities.queries["activity.list"].run({}, nonUser);
   const follow = await filesCapabilities.queries["activity.chain"].run({ activityId: id }, nonUser);
   const access = await filesCapabilities.queries["share.access"].run({ shareId: id, from: "2026-10-01", to: "2026-10-20" }, nonUser);

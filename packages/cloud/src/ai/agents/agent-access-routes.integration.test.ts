@@ -126,7 +126,7 @@ suiteFor(
     });
     expect(given.status).toBe(201);
     const { access: entry, revision } = Added.parse(given.body);
-    expect(entry).toMatchObject({ displayName: "Example program", permission: "read", serviceAccountKind: "agent" });
+    expect(entry).toMatchObject({ displayName: "Example program", permission: "read", serviceAccountOwner: "organization" });
     expect(revision).not.toBe(start.revision);
 
     const benEntry = start.access.find(({ displayName }) => displayName === "Ben Muster")!;
@@ -298,7 +298,8 @@ suiteFor(
       expect((await read(agent, locale)).access).toContainEqual(
         expect.objectContaining({
           displayName: "Front desk",
-          serviceAccountKind: "agent",
+          serviceAccountOwner: "organization",
+          serviceAccountAccess: "own",
           serviceAccountDescription: "Agent",
           serviceAccountManagedByApp: true,
         }),

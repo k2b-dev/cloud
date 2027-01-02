@@ -89,6 +89,23 @@ export const assistantApi = {
     const response = await coreClient.ai.status.$get();
     return response.ok ? response.json() : null;
   },
+  /** The person's service accounts that may use their AI models through the gateway. */
+  listGatewayAccess: async (signal?: AbortSignal) => {
+    const response = await client.gateway.access.$get({}, { init: { signal } });
+    if (!response.ok) throw await readFailure(response, "Failed to load the AI gateway");
+    return (await response.json()).access;
+  },
+  grantGatewayAccess: async (serviceAccountId: string) => {
+    const response = await client.gateway.access.$post({
+      json: { principal: { type: "service_account", serviceAccountId }, permission: "read" },
+    });
+    if (!response.ok) throw await readFailure(response, "Failed to add the service account");
+    return (await response.json()).access;
+  },
+  revokeGatewayAccess: async (accessId: string): Promise<void> => {
+    const response = await client.gateway.access[":accessId"].$delete({ param: { accessId } });
+    if (!response.ok) throw await readFailure(response, "Failed to remove the service account");
+  },
   listChatFiles: async (conversationId: string, signal?: AbortSignal) => {
     const response = await client.conversations[":conversationId"].files.$get(
       { param: { conversationId }, query: {} },

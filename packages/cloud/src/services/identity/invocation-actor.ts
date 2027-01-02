@@ -8,7 +8,6 @@ import type { AccessSubject } from "../../server/services/access";
 import { isAccountAllowed } from "../account-category-policy";
 import { isAccountExpired } from "../account-model";
 import { hasReservedEmergencyUid } from "../accounts/identity";
-import { logger } from "../logging";
 import {
   currentOwnerPerson,
   type ServiceAccount,
@@ -29,9 +28,10 @@ import {
   userProjectionSql,
   withoutAdminRole,
 } from "../session/user";
-import { hasDatabaseErrorCode } from "../storage-buckets/rows";
 import { SESSION_ACCOUNT_SCOPES } from "./invocation-authority";
-import type { CloudInvocationClaims } from "./invocation-token";
+import { invocationAuthorityFromMandate } from "./invocation-mandate";
+import type { CloudInvocationClaims, InvocationAuthority } from "./invocation-token";
+import { readMandates } from "./mandate-reads";
 import { isNestedSourceCurrent, nestedInvocationLeases } from "./nested-invocation";
 
 type ServiceAccountRow = Record<string, unknown> &
@@ -157,27 +157,41 @@ const upToWrite = ({ scopes }: SignInLimit): string[] => [
   ),
 ];
 
-/** What the database role of an application needs to read mandates. The update notes name the same. */
-const MANDATE_GRANT =
-  "GRANT SELECT (id, subject_service_account_id, owner_app_id, workload_type, workload_id, state, revision, confirmed_at, expires_at) ON auth.mandates TO application_role;";
-/** One line in the log of a process, however many calls it refuses. */
-let reported = false;
 /**
- * The mandates that `read` finds. An application with a database role of its own may not read any until somebody grants it,
- * and then none of them counts. Every other error stays one. Nothing is remembered, so a grant counts at once.
+ * Who acts under a mandate that an application stored with a link for `subject`, or `null` if this revision does not count any
+ * more: it has to be active, confirmed and before its end. The subject of a mandate never changes. An application with a
+ * database role of its own may not read which person a mandate belongs to, so the link has to name the subject. This does
+ * not check whether the mandate belongs to that person: take the subject only from what the application stored or signed.
  */
-export const readMandates = async <T>(read: () => Promise<T[]>): Promise<T[]> => {
-  try {
-    return await read();
-  } catch (error) {
-    if (!hasDatabaseErrorCode(error, ["42501"])) throw error;
-    if (!reported)
-      logger("identity").warn(
-        `This application may not read mandates, so it refuses every call that depends on one, and every agent counts as stopped. Its database role needs this right: ${MANDATE_GRANT} See https://cloud.k2b.dev/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles`,
-      );
-    reported = true;
-    return [];
-  }
+export const currentMandateAuthority = async ({
+  subject,
+  mandateId,
+  mandateRevision,
+}: {
+  subject: { type: "user" | "service_account"; id: string };
+  mandateId: string;
+  mandateRevision: number;
+}): Promise<InvocationAuthority | null> => {
+  const accountId = subject.type === "service_account" ? subject.id : null;
+  const [mandate] = await readMandates(
+    () => sql<{ workload_type: string; workload_id: string; person_id: string | null }[]>`
+      SELECT mandate.workload_type, mandate.workload_id, account.owned_by_user_id AS person_id
+      FROM auth.mandates mandate
+      LEFT JOIN auth.service_accounts account ON account.id = mandate.subject_service_account_id AND account.account_access = 'owner'
+      WHERE mandate.id = ${mandateId}::uuid AND mandate.revision = ${mandateRevision} AND mandate.state = 'active'
+        AND mandate.confirmed_at IS NOT NULL AND (mandate.expires_at IS NULL OR mandate.expires_at > clock_timestamp())
+        AND mandate.subject_service_account_id IS NOT DISTINCT FROM ${accountId}::uuid`,
+  );
+  return mandate
+    ? invocationAuthorityFromMandate({
+        subject,
+        personId: mandate.person_id,
+        mandateId,
+        mandateRevision,
+        workloadType: mandate.workload_type,
+        workloadId: mandate.workload_id,
+      })
+    : null;
 };
 
 export const resolveInvocationAuthority = async (

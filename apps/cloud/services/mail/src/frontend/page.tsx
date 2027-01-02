@@ -1,4 +1,4 @@
-import { type AuthContext, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { Layout, requestPath } from "@k2b/cloud/ssr";
 import { ssr } from "../config";
@@ -19,8 +19,7 @@ const log = logger("mail:landing");
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = mailPageMessages.resolve([locale]);
-  const actor = c.get("actor");
-  const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
+  const user = auth.getCaller(c).person;
   if (!user) return c.redirect("/");
   const context = requestContext(c);
   const link = readMailLandingLink((name) => c.req.query(name));

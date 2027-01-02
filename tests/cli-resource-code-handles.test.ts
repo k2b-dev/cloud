@@ -38,7 +38,12 @@ for (const [name, module, args, type] of [
         if (url.pathname === "/api/accounts/entities") {
           lookup = url;
           return Response.json({
-            items: [{ kind: "service_account", serviceAccount: { id: account, handle, name: "Code of Resource", kind: "code" } }],
+            items: [
+              {
+                kind: "service_account",
+                serviceAccount: { id: account, handle, name: "Code of Resource", serviceAccountOwner: "code", serviceAccountAccess: "own" },
+              },
+            ],
           });
         }
         if (init?.method === "POST") {

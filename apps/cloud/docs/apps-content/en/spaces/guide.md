@@ -5,7 +5,7 @@ section: Work
 order: 131
 description: Create your first board, share work, plan dates, and recover from common Spaces problems.
 tags: [spaces, tasks, calendar, guide]
-updated: 2026-12-29
+updated: 2027-01-02
 ---
 
 # Plan work in Spaces
@@ -33,23 +33,24 @@ Space's fields and workflow later.
 ## Share a Space
 
 Open the Space's **… → Space settings → Access**, then **Edit access**. Add the
-person, group, or service account and save the access changes. Only you can add a
-service account of your own.
+person, group, or service account and save the access changes. Your own service
+accounts stand there as soon as you select the add field, and only you can add them.
 
 | Access | What it permits |
 | --- | --- |
 | **View** (`read`) | Read items and discussions, set personal defaults, and view the calendar feed address if available |
 | **Edit** (`write`) | Also create and change items, comment, react, and edit the Space's name, statuses, tags, and templates |
-| **Manage** (`admin`) | Also manage access, API keys, GitHub previews, wormholes, and deletion |
+| **Manage** (`admin`) | Also manage access, service accounts, GitHub previews, wormholes, and deletion |
 
 An assignment does not share the Space. If someone is absent from **Assigned**,
-check their access first. Service accounts need direct access. A Space API key
-can only be assigned within its own Space. Personal API keys cannot be assignees:
-when one of them claims a task, its person is assigned.
+check their access first. Service accounts need direct access. A service
+account of a Space can only be assigned within its own Space. Personal API keys
+cannot be assignees: when one of them claims a task, its person is assigned.
 
 Give another account **Manage** before removing the last manager. Spaces refuses
-a change that would leave it without a manager. For integration credentials,
-see [share with a service account](/en/apps/spaces/automation#share-a-space-with-a-service-account).
+a change that would leave it without a manager. A program gets an account and a key
+of its own, see [connect a program to one Space](/en/apps/spaces/automation#connect-a-program-to-one-space).
+Deleting the Space deletes its service accounts, and their keys stop working.
 
 ## Use Spaces
 
@@ -142,6 +143,13 @@ A task that your personal API key claims is yours too. You find it under
 **For me**, and you can report progress or release it here. The same holds for
 comments and reactions. The name says which key it was, such as "Anna via
 Backup script".
+
+If a service account that holds a task is disabled or deleted, the task is free.
+You can take it if you may edit it and it is open and not blocked. The activity of
+the task says why it is free. If somebody enables the account again, it holds the
+task again, unless the task was taken, completed, made an event or moved to another
+Space before, or the account was taken off it. A task of a person whose account was
+deleted is free too.
 
 **Take over** makes you the current worker and replaces the previous worker's
 assignment. Completing or transferring another worker's claimed task asks for

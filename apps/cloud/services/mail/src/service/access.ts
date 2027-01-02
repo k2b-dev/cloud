@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
 import {
   type AccessMember,
   type CapabilityExecutionContext,
@@ -22,6 +22,7 @@ import {
   ensureManagerRemains,
   getEffectivePermissions,
   hasPermission,
+  isAppSessionActor,
   listUsersWithAccess,
   lockAccessMutationAuthority,
   type PermissionContext,
@@ -31,18 +32,33 @@ import {
   renewAccess,
   resolveDisplayNames,
   updateAccess,
-  userFromActor,
 } from "@k2b/cloud/server";
 import { accounts, audit, toPgTextArray } from "@k2b/cloud/services";
 import { organizationAccountSql } from "@k2b/cloud/services/accounts/group-sql";
 import { resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { type ServiceAccountFactsRow, serviceAccountFacts, serviceAccountFactsSql } from "@k2b/cloud/services/service-accounts";
 import { err, fail, ok, type Result, tryCatch, unwrap } from "@k2b/stdlib";
+import type { TransactionSQL } from "bun";
 import { z } from "zod";
 import { MAIL_APP_ID, MAILBOX_RESOURCE_TYPE } from "../app-identity";
-import { auditActorFromRequest, capByCredentialScopes, type MailRequestContext, userBackedActor, type WholeMailRequest } from "./auth";
+import {
+  auditActorFromRequest,
+  capByCredentialScopes,
+  isPlatformAdmin,
+  type MailRequestContext,
+  projectedAuthority,
+  userBackedActor,
+  type WholeMailRequest,
+} from "./auth";
 
 type SqlClient = typeof sql;
+
+/**
+ * For a request that locks a mailbox. The deletion of a mailbox holds it and waits for its service accounts, while a change
+ * of access holds an account and waits for the mailbox. PostgreSQL can end any request that waits with them. It has
+ * changed nothing then, and the person can try again.
+ */
+export const mailboxTransaction = <T>(run: (tx: TransactionSQL) => Promise<T>): Promise<T> => busyOnLockConflict(() => sql.begin(run));
 
 /**
  * Matches an `auth.access` row (aliased `a`) against the subject making the
@@ -123,7 +139,7 @@ const assertGrantShape = (principal: Principal, permission: Exclude<PermissionLe
 };
 
 /** Both grant tables of one mailbox, each row with the scope it applies to. */
-const accessRows = (mailboxId: string) => sql`
+export const accessRows = (mailboxId: string) => sql`
   SELECT ma.access_id, 'mailbox'::text AS scope
   FROM mail.mailbox_access ma
   WHERE ma.mailbox_id = ${mailboxId}::uuid
@@ -209,7 +225,7 @@ const principalColumnMatch = (principal: Principal) => {
 };
 
 /** The principal's grant on the mailbox in either scope; a principal holds at most one. */
-const getPrincipalGrant = async (mailboxId: string, principal: Principal, db: SqlClient): Promise<DbAccess | null> => {
+export const getPrincipalGrant = async (mailboxId: string, principal: Principal, db: SqlClient): Promise<DbAccess | null> => {
   const match = principalColumnMatch(principal);
   if (!match) return null;
   const [row] = await db<DbAccess[]>`
@@ -248,12 +264,6 @@ const PERMISSION_ORDER = () => sql`
 // A view has one authority and one executor. Direct service calls and each transaction
 // get fresh decisions, even if the caller passed an already admitted view.
 const views = new WeakMap<MailRequestContext, { authority: RequestAuthority; permissions: PermissionContext }>();
-const projectedAuthority = (context: MailRequestContext): RequestAuthority => ({
-  actor: context.actor,
-  accessSubject: context.accessSubject,
-  credentialKind: "invocation",
-  scopes: context.actor.kind === "service_account" ? context.actor.scopes : [],
-});
 export const withOneAccessRead = <T extends MailRequestContext>(
   context: T,
   authority: RequestAuthority = views.get(context)?.authority ?? projectedAuthority(context),
@@ -604,7 +614,10 @@ const currentPlatformAdmin = async (context: MailRequestContext, db: SqlClient) 
   const user = userBackedActor(context);
   return (
     !!user?.roles.includes("admin") &&
-    accounts.users.hasInstallationAdminInTransaction(context.actor.kind === "user" ? context.actor : { kind: "user", user }, db)
+    accounts.users.hasInstallationAdminInTransaction(
+      { kind: "user", user, ...(isAppSessionActor(context.actor) ? { sessionKind: "app" as const } : {}) },
+      db,
+    )
   );
 };
 
@@ -672,8 +685,8 @@ export const loadMailboxAccessEntries = async (
   return resolveDisplayNames(rows.map(mapAccess), display);
 };
 
-/** A read-only access row; `scope: "assigned"` marks access to assigned conversations only. */
-export type MailboxAccessMember = AccessMember & { scope?: "assigned" };
+/** A read-only access row; `scope: "assigned"` marks access to assigned conversations only, `atRest` an entry that gives nothing now. */
+export type MailboxAccessMember = AccessMember & { scope?: "assigned"; atRest?: true };
 
 /**
  * Who has access to a mailbox and with which role, read-only: names and roles without grant IDs or dates. Only
@@ -684,7 +697,13 @@ export const listMailboxAccessMembers = async (context: MailRequestContext, mail
   const access = await getMailboxAccess(context, mailboxId);
   if (access?.scope !== "mailbox") return fail(err.forbidden("Access denied"));
   const entries = await loadMailboxAccessEntries(mailboxId, { locale: context.locale });
-  return ok(entries.map((entry) => ({ ...toAccessMember(entry), ...(entry.scope ? { scope: entry.scope } : {}) })));
+  return ok(
+    entries.map((entry) => ({
+      ...toAccessMember(entry),
+      ...(entry.scope ? { scope: entry.scope } : {}),
+      ...(entry.atRest ? { atRest: entry.atRest } : {}),
+    })),
+  );
 };
 
 const listMailboxAccessWithAuthority = async (
@@ -699,12 +718,12 @@ const listMailboxAccessWithAuthority = async (
     await loadMailboxAccessEntries(mailboxId, {
       canManageTarget,
       locale: context.locale,
-      cloudAdmin: userFromActor(context.actor)?.roles.includes("admin"),
+      cloudAdmin: isPlatformAdmin(context),
     }),
   );
 };
 
-const insertGrantLink = async (db: SqlClient, mailboxId: string, accessId: string, scope: MailboxAccessScope): Promise<void> => {
+export const insertGrantLink = async (db: SqlClient, mailboxId: string, accessId: string, scope: MailboxAccessScope): Promise<void> => {
   if (scope === "assigned") {
     await db`INSERT INTO mail.mailbox_assigned_access (mailbox_id, access_id) VALUES (${mailboxId}::uuid, ${accessId}::uuid)`;
   } else {
@@ -712,7 +731,7 @@ const insertGrantLink = async (db: SqlClient, mailboxId: string, accessId: strin
   }
 };
 
-const deleteGrantLinks = async (db: SqlClient, mailboxId: string, accessId: string): Promise<void> => {
+export const deleteGrantLinks = async (db: SqlClient, mailboxId: string, accessId: string): Promise<void> => {
   await db`DELETE FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid AND access_id = ${accessId}::uuid`;
   await db`DELETE FROM mail.mailbox_assigned_access WHERE mailbox_id = ${mailboxId}::uuid AND access_id = ${accessId}::uuid`;
 };
@@ -729,7 +748,7 @@ const grantMailboxAccessWithAuthority = async (params: {
 
   return tryCatch(
     async () => {
-      const created = await sql.begin(async (tx) => {
+      const created = await mailboxTransaction(async (tx) => {
         if (!(await lockAccessMutationAuthority({ subject: params.context.accessSubject, principal: params.principal }, tx)))
           unwrap(fail(err.forbidden("Access denied")));
         const mailbox = (await lockMailbox(params.mailboxId, tx)) ?? unwrap(fail(err.notFound("Mailbox")));
@@ -787,7 +806,7 @@ const grantMailboxAccessWithAuthority = async (params: {
       });
       const [resolved] = await resolveDisplayNames([created], {
         canManageTarget: params.authority === "mailbox_admin",
-        cloudAdmin: userFromActor(params.context.actor)?.roles.includes("admin"),
+        cloudAdmin: isPlatformAdmin(params.context),
         locale: params.context.locale,
       });
       if (!resolved) throw new Error("Created access entry could not be resolved");
@@ -884,7 +903,7 @@ const updateMailboxAccessWithAuthority = async (params: {
 }): Promise<Result<void>> =>
   tryCatch(
     () =>
-      sql.begin(async (tx) => {
+      mailboxTransaction(async (tx) => {
         if (!(await lockAccessMutationAuthority({ subject: params.context.accessSubject, accessId: params.accessId }, tx)))
           unwrap(fail(err.forbidden("Access denied")));
         const mailbox = (await lockMailbox(params.mailboxId, tx)) ?? unwrap(fail(err.notFound("Mailbox")));
@@ -970,7 +989,7 @@ const revokeMailboxAccessWithAuthority = async (params: {
 }): Promise<Result<void>> =>
   tryCatch(
     () =>
-      sql.begin(async (tx) => {
+      mailboxTransaction(async (tx) => {
         if (!(await lockAccessMutationAuthority({ subject: params.context.accessSubject, accessId: params.accessId }, tx)))
           unwrap(fail(err.forbidden("Access denied")));
         if (!(await lockMailbox(params.mailboxId, tx))) unwrap(fail(err.notFound("Mailbox")));

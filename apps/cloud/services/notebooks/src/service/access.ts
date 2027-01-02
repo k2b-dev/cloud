@@ -1,5 +1,5 @@
-import { busyOnLockConflict, sql } from "@k2b/cloud";
-import type { CloudResourceRef, ResourcePrincipal, ServiceAccountCredential } from "@k2b/cloud/contracts";
+import { sql } from "@k2b/cloud";
+import type { CloudResourceRef, ResourcePrincipal } from "@k2b/cloud/contracts";
 import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
@@ -22,15 +22,15 @@ import {
   renewAccess,
   requestCaller,
   resolveDisplayNames,
+  serviceAccountOwnerWordSql,
   updateAccess,
 } from "@k2b/cloud/server";
-import { accounts, escapeLikePattern, type ServiceAccountKind, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
+import { accounts, escapeLikePattern } from "@k2b/cloud/services";
 import { type ResourceReader, resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL, SQLQuery, TransactionSQL } from "bun";
 import { type NotebookMinimum, type NotebookPermissions, notebookGrant, notebookMember } from "../permissions";
-import { resolveNotebookApiKeyPermission } from "./api-key-permissions";
-import { invalidated, workspaceTransaction } from "./workspace-events";
+import { invalidated, notebookTransaction } from "./workspace-events";
 
 // ==========================
 // Notebook Access Adapter
@@ -48,34 +48,13 @@ type DbNotebookAccess = {
   user_uid: string | null;
   user_avatar_hash: string | null;
   group_name: string | null;
-  service_account_kind: ServiceAccountKind | null;
+  service_account_owner: AccessEntry["serviceAccountOwner"] | null;
   at_rest: boolean;
 };
 
 export const NOTEBOOKS_APP_ID = "notebooks";
-export const NOTEBOOK_RESOURCE_TYPE = "notebook";
-/**
- * The notebook as Cloud names it for its service accounts: by its short ID. An account can still carry the UUID until
- * Notebooks takes it over, so the end of a notebook and "Manage" at its own notebook go by both. Only here.
- */
-export const notebookObjects = (notebook: { id: string; shortId: string }): readonly [CloudResourceRef, CloudResourceRef] => {
-  const type = `${NOTEBOOKS_APP_ID}.${NOTEBOOK_RESOURCE_TYPE}`;
-  return [
-    { type, id: notebook.shortId },
-    { type, id: notebook.id },
-  ];
-};
-
-/** The notebook under the name that this service account carries, so that the account of a notebook can manage it. */
-const notebookObjectFor = async (
-  notebook: { id: string; shortId: string },
-  principal: Principal | undefined,
-  db: SQL,
-): Promise<CloudResourceRef> => {
-  const [object, before] = notebookObjects(notebook);
-  const account = principal?.type === "service_account" ? await serviceAccounts.get({ id: principal.serviceAccountId }, db) : null;
-  return account?.owner?.kind === "resource" && account.owner.ref.id === before.id ? before : object;
-};
+/** The notebook as the rest of Cloud names it, with its public ID. Its service accounts carry this ID. */
+export const notebookRef = (shortId: string): CloudResourceRef => ({ type: `${NOTEBOOKS_APP_ID}.notebook`, id: shortId });
 
 /** The entries of the notebook. Notebooks inherit none. */
 const resourceAccessOf = (notebookId: string) => ({
@@ -83,25 +62,32 @@ const resourceAccessOf = (notebookId: string) => ({
   inherited: null,
 });
 
-export type NotebookApiKey = ServiceAccountCredential & {
-  permission: PermissionLevel;
-};
-
-/** Request callers are reauthorized after acquiring the resource lock. Omitted only by trusted initialization/key/adapter paths. */
+/** Request callers are reauthorized after acquiring the resource lock. Omitted only by trusted initialization/adapter paths. */
 export type NotebookAccessCaller = RequestAuthority & { locale?: string };
 
+/** An administrator of the installation manages every notebook. Asked again in the transaction of the change. */
+const administersInstallation = async (caller: RequestAuthority, db: SQL): Promise<boolean> => {
+  const { person, credential } = requestCaller(caller);
+  // The Cloud app on a phone administers nothing.
+  return Boolean(
+    person &&
+      hasRole(person, "admin") &&
+      credential?.kind !== "mobile" &&
+      (await accounts.users.hasInstallationAdminInTransaction({ kind: "user", user: person }, db)),
+  );
+};
+
 const authorizeAccessMutation = async (notebookId: string, caller: NotebookAccessCaller | undefined, db: SQL): Promise<boolean> => {
-  if (!caller) return true;
-  const user = requestCaller(caller).person;
-  if (
-    user &&
-    hasRole(user, "admin") &&
-    (await accounts.users.hasInstallationAdminInTransaction(caller.actor.kind === "user" ? caller.actor : { kind: "user", user }, db))
-  )
-    return true;
+  if (!caller || (await administersInstallation(caller, db))) return true;
   const admitted = await createPermissionContext(caller, { app: NOTEBOOKS_APP_ID, db }).require(notebookGrant, notebookId, "admin");
   return admitted.ok && authorizedId(admitted.data, notebookGrant, "admin") === notebookId;
 };
+
+/** The level that decides whether the caller may look after the service accounts of the notebook: as for sharing it. */
+export const sharingLevel = async (notebookId: string, caller: RequestAuthority, db: SQL): Promise<PermissionLevel> =>
+  (await administersInstallation(caller, db))
+    ? "admin"
+    : createPermissionContext(caller, { app: NOTEBOOKS_APP_ID, db }).level(notebookGrant, notebookId);
 
 type NotebookReader = { userId?: string | null; serviceAccountId?: string | null };
 const readerGrant = (
@@ -147,7 +133,7 @@ const mapAccessRow = (row: DbNotebookAccess): AccessEntry => {
     permission: row.permission,
     createdAt: row.created_at.toISOString(),
     ...(principal.type === "user" ? { avatarHash: row.user_avatar_hash } : {}),
-    serviceAccountKind: row.service_account_kind ?? undefined,
+    serviceAccountOwner: row.service_account_owner ?? undefined,
     ...(row.at_rest ? { atRest: true as const } : {}),
   };
 };
@@ -169,6 +155,8 @@ type NotebookAccessQuery = {
   display?: CodeAccountDisplayContext;
   query?: string;
   principalType?: AccessEntry["principal"]["type"];
+  /** Leaves out the service accounts of the notebook itself, which have a list of their own. */
+  withoutOwnAccounts?: boolean;
   pagination?: { limit: number; offset: number };
 };
 
@@ -199,6 +187,10 @@ const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Pro
               ? sql`a.authenticated_only = true`
               : sql`a.user_id IS NULL AND a.group_id IS NULL AND a.service_account_id IS NULL AND a.authenticated_only = false`;
 
+  const ofOthers = sql`NOT EXISTS (
+    SELECT 1 FROM notebooks.notebooks n
+    WHERE n.id = na.notebook_id AND sa.owned_by_type = ${notebookRef("").type} AND sa.owned_by_id = n.short_id)`;
+
   const baseQuery = sql`
     FROM notebooks.notebook_access na
     JOIN auth.access a ON na.access_id = a.id
@@ -207,6 +199,7 @@ const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Pro
     LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
     WHERE na.notebook_id = ${config.notebookId}::uuid
       AND ${principalCondition}
+      AND ${config.withoutOwnAccounts ? ofOthers : sql`true`}
       AND (
         ${pattern}::text IS NULL
         OR LOWER(COALESCE(u.display_name, u.uid, '')) LIKE ${pattern}
@@ -240,7 +233,7 @@ const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Pro
             u.uid AS user_uid,
             u.avatar_hash AS user_avatar_hash,
             g.name AS group_name,
-            sa.kind AS service_account_kind,
+            ${serviceAccountOwnerWordSql()} AS service_account_owner,
             ${accessAtRest()} AS at_rest
           ${baseQuery}
           ORDER BY
@@ -266,7 +259,7 @@ const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Pro
             u.uid AS user_uid,
             u.avatar_hash AS user_avatar_hash,
             g.name AS group_name,
-            sa.kind AS service_account_kind,
+            ${serviceAccountOwnerWordSql()} AS service_account_owner,
             ${accessAtRest()} AS at_rest
           ${baseQuery}
           ORDER BY
@@ -294,17 +287,11 @@ const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Pro
 };
 
 /**
- * For every change of who has access. It holds the account first and then waits for the notebook, while the deletion of a
- * notebook holds the notebook and then waits for its accounts. When PostgreSQL ends one of them, the person can try again.
- */
-const accessTransaction: typeof workspaceTransaction = (run, database) => busyOnLockConflict(() => workspaceTransaction(run, database));
-
-/**
  * Add an access entry to a notebook.
  */
 export const addNotebookAccess = async (notebookId: string, accessId: string): Promise<Result<void>> => {
   try {
-    await accessTransaction(async (tx) => {
+    await notebookTransaction(async (tx) => {
       await tx`
       INSERT INTO notebooks.notebook_access (notebook_id, access_id)
       VALUES (${notebookId}::uuid, ${accessId}::uuid)
@@ -356,7 +343,7 @@ const mutateNotebookAccess = async (params: {
   permission?: PermissionLevel;
   caller?: NotebookAccessCaller;
 }): Promise<Result<void>> => {
-  const result = await accessTransaction(async (tx): Promise<Result<void>> => {
+  const result = await notebookTransaction(async (tx): Promise<Result<void>> => {
     if (!(await lockAccessMutationAuthority({ subject: params.caller?.accessSubject ?? null, accessId: params.accessId }, tx)))
       return fail(err.forbidden("Access denied"));
     const resource = await lockNotebook(params.notebookId, tx);
@@ -376,10 +363,7 @@ const mutateNotebookAccess = async (params: {
     const changed =
       params.permission === undefined
         ? await deleteAccess({ id: params.accessId }, tx)
-        : await updateAccess(
-            { id: params.accessId, permission: params.permission, object: await notebookObjectFor(resource, entry.principal, tx) },
-            tx,
-          );
+        : await updateAccess({ id: params.accessId, permission: params.permission, object: notebookRef(resource.shortId) }, tx);
     if (changed.ok) await invalidated({ notebookId: params.notebookId, reason: "permissions", scopes: ["permissions"] }, tx);
     return changed;
   });
@@ -449,10 +433,7 @@ const writeGrant = async (
       message: "This principal already has access to this notebook",
       status: 409,
     });
-  const created = await createAccess(
-    { principal, permission, ...ownAccount, object: await notebookObjectFor(notebook, principal, tx) },
-    tx,
-  );
+  const created = await createAccess({ principal, permission, ...ownAccount, object: notebookRef(notebook.shortId) }, tx);
   if (!created.ok) return created;
   await tx`INSERT INTO notebooks.notebook_access (notebook_id, access_id) VALUES (${notebook.id}::uuid, ${created.data.id}::uuid)`;
   return created;
@@ -468,7 +449,7 @@ export const grantNotebookAccess = async (params: {
   caller?: NotebookAccessCaller;
 }): Promise<Result<AccessEntry>> => {
   const { notebookId, principal, permission } = params;
-  const result = await accessTransaction(async (tx): Promise<Result<string>> => {
+  const result = await notebookTransaction(async (tx): Promise<Result<string>> => {
     if (!(await lockAccessMutationAuthority({ subject: params.caller?.accessSubject ?? null, principal }, tx)))
       return fail(err.forbidden("Access denied"));
     const resource = await lockNotebook(notebookId, tx);
@@ -505,78 +486,6 @@ export const grantNotebookAccess = async (params: {
     })
   ).find((entry) => entry.id === result.data);
   return created ? ok(created) : fail(err.internal("Failed to retrieve created access entry"));
-};
-
-export const ensureNotebookServiceAccountAccess = async (params: {
-  notebookId: string;
-  serviceAccountId: string;
-  permission: PermissionLevel;
-}): Promise<Result<AccessEntry>> => {
-  const entries = await listNotebookAccess(params.notebookId);
-  const existing = entries.find(
-    (entry) => entry.principal.type === "service_account" && entry.principal.serviceAccountId === params.serviceAccountId,
-  );
-
-  if (!existing) {
-    return grantNotebookAccess({
-      notebookId: params.notebookId,
-      principal: { type: "service_account", serviceAccountId: params.serviceAccountId },
-      permission: params.permission,
-    });
-  }
-
-  if (existing.permission === params.permission) return ok(existing);
-
-  const updated = await updateNotebookAccess({
-    notebookId: params.notebookId,
-    accessId: existing.id,
-    permission: params.permission,
-  });
-  if (!updated.ok) return fail(updated.error);
-
-  return ok({ ...existing, permission: params.permission });
-};
-
-export const listNotebookApiKeys = async (notebookId: string): Promise<NotebookApiKey[]> => {
-  const [keys, accessEntries] = await Promise.all([
-    (async () => {
-      const items: Awaited<ReturnType<typeof serviceAccountCredentials.listOverview>>["items"] = [];
-      let page = 1;
-      let hasNext = true;
-
-      while (hasNext) {
-        const result = await serviceAccountCredentials.listOverview({
-          pagination: { page, perPage: 500 },
-          filter: {
-            serviceAccountKind: "resource_bound",
-            credentialStatus: "active",
-            appId: NOTEBOOKS_APP_ID,
-            resourceType: NOTEBOOK_RESOURCE_TYPE,
-            resourceId: notebookId,
-          },
-        });
-        items.push(...result.items);
-        hasNext = result.hasNext;
-        page += 1;
-      }
-
-      return items;
-    })(),
-    listNotebookAccess(notebookId),
-  ]);
-
-  const permissionByServiceAccountId = new Map(
-    accessEntries
-      .filter((entry) => entry.principal.type === "service_account")
-      .map((entry) => [(entry.principal as { type: "service_account"; serviceAccountId: string }).serviceAccountId, entry.permission]),
-  );
-
-  return keys.map((item) => {
-    const accessPermission = permissionByServiceAccountId.get(item.serviceAccount.id) ?? "none";
-    const permission = resolveNotebookApiKeyPermission(accessPermission, item.scopes);
-    const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-    return { ...credential, scopes: item.scopes ?? [], permission };
-  });
 };
 
 /** Current grants of the accounts, independent of credential scopes. */

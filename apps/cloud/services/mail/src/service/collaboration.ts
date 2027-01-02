@@ -46,7 +46,6 @@ export type MailCollaborator = {
   displayName: string;
   avatarHash: string | null;
   type?: "user" | "service_account";
-  serviceAccountKind?: "standalone" | "agent" | "resource_bound";
 };
 
 export type MailAssignableUser = MailCollaborator & {
@@ -256,7 +255,6 @@ const collaboratorFromAccessUser = (user: MailCollaborator): MailCollaborator =>
   displayName: user.displayName,
   avatarHash: user.avatarHash,
   ...(user.type ? { type: user.type } : {}),
-  ...(user.serviceAccountKind ? { serviceAccountKind: user.serviceAccountKind } : {}),
 });
 
 const accessUserDescription = (user: AccessUser): string =>
@@ -307,11 +305,10 @@ const listAssigneeCollaborators = async (userIds: readonly string[], db: SqlClie
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return [];
   const users = await db<MailCollaborator[]>`
-    SELECT id, uid, COALESCE(NULLIF(display_name, ''), uid) AS "displayName", avatar_hash AS "avatarHash", NULL::text AS type, NULL::text AS "serviceAccountKind"
+    SELECT id, uid, COALESCE(NULLIF(display_name, ''), uid) AS "displayName", avatar_hash AS "avatarHash", NULL::text AS type
     FROM auth.users WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${ids}::jsonb))
     UNION ALL
-    SELECT account.id, account.name AS uid, account.name AS "displayName", NULL::text AS "avatarHash", 'service_account' AS type,
-      account.kind AS "serviceAccountKind"
+    SELECT account.id, account.name AS uid, account.name AS "displayName", NULL::text AS "avatarHash", 'service_account' AS type
     FROM auth.service_accounts account WHERE account.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${ids}::jsonb))
       AND ${assignableAccount()}
   `;
@@ -437,7 +434,7 @@ const loadCollaboration = async (
         'id', a.principal_id, 'uid', COALESCE(u.uid, account.name),
         'displayName', COALESCE(NULLIF(u.display_name, ''), u.uid, account.name), 'avatarHash', u.avatar_hash
       ) || CASE WHEN account.id IS NULL THEN '{}'::jsonb
-        ELSE jsonb_strip_nulls(jsonb_build_object('type', 'service_account', 'serviceAccountKind', account.kind)) END
+        ELSE jsonb_build_object('type', 'service_account') END
       ORDER BY a.assigned_at, a.principal_id)
       FROM mail.conversation_assignees a LEFT JOIN auth.users u ON u.id = a.user_id
       LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id

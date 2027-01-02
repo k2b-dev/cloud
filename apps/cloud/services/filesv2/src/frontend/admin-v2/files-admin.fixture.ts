@@ -689,7 +689,7 @@ export const machineStates: Record<string, () => FilesAdminData> = {
             permission: "write",
             path: "",
             displayName: "Rechnungs-Agent",
-            serviceAccountKind: "agent",
+            serviceAccountOwner: "organization",
           },
           {
             id: crypto.randomUUID(),
@@ -697,8 +697,9 @@ export const machineStates: Record<string, () => FilesAdminData> = {
             permission: "read",
             path: "Eingang",
             displayName: "Empfang",
-            serviceAccountKind: "agent",
+            serviceAccountOwner: "organization",
             serviceAccountDescription: "Agent",
+            serviceAccountManagedByApp: true,
           },
           {
             id: crypto.randomUUID(),
@@ -706,7 +707,7 @@ export const machineStates: Record<string, () => FilesAdminData> = {
             permission: "write",
             path: "Ausgang",
             displayName: "Etiketten",
-            serviceAccountKind: "code",
+            serviceAccountOwner: "code",
             serviceAccountDescription: "Dienstkonto einer App",
           },
           {

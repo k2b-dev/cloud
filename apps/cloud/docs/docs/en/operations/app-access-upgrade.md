@@ -5,7 +5,7 @@ section: Operations
 order: 1190
 description: Roll out application access rules and check affected callers before upgrading.
 tags: [operations, upgrades, identity]
-updated: 2026-12-29
+updated: 2027-01-02
 ---
 
 # Upgrade application access declarations
@@ -210,7 +210,7 @@ entry, and matching search and CLI visibility before adopting the rule.
 own no longer inherit that tier. A person's session, personal API key,
 OAuth credential, invocation or mandate still acts as that person. Direct and
 group grants keep their behavior. A public grant now gives an account of an object,
-such as an API key of a Space, `read` at most. Fixed application entry rules
+such as one of a Space, `read` at most. Fixed application entry rules
 such as `appAccess.signedIn()` are unchanged.
 
 Before upgrading:

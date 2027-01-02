@@ -48,6 +48,12 @@ cld grids access search-principals ada --kind user,group
   name, mail address, or ID resolves it. `set` creates the grant or changes the existing one; `revoke` takes
   `--access-id` from `list` or one principal flag, and needs `--yes`.
 
+A base can have service accounts of its own, for programs. Create them and their API keys with the plugin
+`service-accounts` (`cld plugins install service-accounts`), the type `grids.base` and the ID of the base. This needs
+Manage and a person: a service account cannot do it. A personal API key of somebody with Manage can list and change the
+accounts and create one without a key (`add --no-key`); creating a key and deleting an account answer `403`. The
+accounts do not reach the base while it is in the trash, and end when it is deleted permanently.
+
 ## Operator settings
 
 Platform administrators read and change these through `/api/grids/admin/settings`; inspect the contract with

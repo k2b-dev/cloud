@@ -3,6 +3,7 @@ import { toPgUuidArray } from "@k2b/cloud/services";
 import { type BoardColumn, orderBoardColumns } from "@/board-columns";
 import type { CreateColumn, MutationResult, SpaceColumn, SpaceVirtualColumn, SpaceVirtualColumnKind, UpdateColumn } from "@/contracts";
 import { withShortId } from "../lib/short-id";
+import { spaceTransaction } from "./live";
 import { rank } from "./rank";
 
 // ==========================
@@ -198,7 +199,7 @@ type BoardState = { columns: SpaceColumn[]; virtualColumns: SpaceVirtualColumn[]
  * reorder from a stale board can neither undo a switch nor tie with a new status.
  */
 const withBoardLock = <T>(spaceId: string, change: (tx: typeof sql, state: BoardState) => Promise<T>) =>
-  sql.begin(async (tx) => {
+  spaceTransaction(async (tx) => {
     // NO KEY UPDATE serializes board changes without blocking item and column inserts that reference the Space.
     await tx`SELECT 1 FROM spaces.spaces WHERE id = ${spaceId} FOR NO KEY UPDATE`;
     const columns = await selectColumns(tx, spaceId);

@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
-import { isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
+import { isOrganizationAccount, isOwnAccountOfPerson, serviceAccountOwnerWord } from "../access/service-account-facts";
 import type { AdminApiKey, AdminServiceAccountOwner, AdminServiceAccountOwnerKind } from "../contracts/admin-service-accounts";
 import { AI_INFERENCE_SCOPE, type ApiKeyState, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
@@ -29,7 +29,6 @@ import {
   type ServiceAccount,
   type ServiceAccountFacts,
   type ServiceAccountFactsRow,
-  type ServiceAccountKind,
   type ServiceAccountOwnerRow,
   serviceAccountFacts,
   serviceAccountFactsSql,
@@ -700,33 +699,41 @@ export const createApiKey = async (params: {
  */
 export const replaceApiKey = async (params: {
   credentialId: string;
+  /** For the audit log: the account that the request names. Every refusal then has an entry, with this ID and without a name. */
+  serviceAccountId?: string;
   owner: ServiceAccountKeyOwner;
   expiresAt?: string | null;
   requestId?: string | null;
 }): Promise<Result<NewApiKey>> => {
-  const { credentialId, owner } = params;
+  const { credentialId, serviceAccountId, owner } = params;
   const known = await getOverview({ id: credentialId });
-  if (!known || !isAccountOfOwner(known.serviceAccount, owner)) return fail(err.notFound("API key"));
+  const found = known && isAccountOfOwner(known.serviceAccount, owner) ? known : null;
+  if (!found && !serviceAccountId) return fail(err.notFound("API key"));
   const replaced = await inAuditedTransaction(
     {
       action: "service_account_credential.replace",
       actor: keyActor(owner),
-      target: { type: "service_account_credential", id: null, label: known.name },
-      metadata: { kind: "api_token", replacedCredentialId: credentialId },
+      target: { type: "service_account_credential", id: null, label: serviceAccountId ? null : (found?.name ?? null) },
+      metadata: {
+        kind: "api_token",
+        replacedCredentialId: credentialId,
+        ...(serviceAccountId ? { serviceAccountId, ...ownerMetadata(owner) } : {}),
+      },
       requestId: params.requestId,
     },
     async (db) => {
-      await authorizeKeyOwner(db, owner, known.serviceAccountId);
-      await lockAccountKeys(db, known.serviceAccountId);
+      if (!found) return refuse(err.notFound("API key"));
+      await authorizeKeyOwner(db, owner, found.serviceAccountId);
+      await lockAccountKeys(db, found.serviceAccountId);
       const [account] = await db<{ status: string }[]>`
-        SELECT status FROM auth.service_accounts WHERE id = ${known.serviceAccountId}::uuid
+        SELECT status FROM auth.service_accounts WHERE id = ${found.serviceAccountId}::uuid
       `;
       if (!account) return refuse(err.notFound("API key"));
       if (account.status !== "active") return refuse(accountNotActive);
       const [old] = await db<DbCredentialRow[]>`
         UPDATE auth.service_account_credentials
         SET status = 'revoked', revoked_at = now(), revoked_by = ${keyActor(owner).id}::uuid
-        WHERE id = ${credentialId}::uuid AND service_account_id = ${known.serviceAccountId}::uuid
+        WHERE id = ${credentialId}::uuid AND service_account_id = ${found.serviceAccountId}::uuid
           AND status = 'active' AND kind = 'api_token'
         RETURNING id, service_account_id, name, kind, status, token_prefix, scopes, expires_at,
           last_used_at, created_by, created_at, revoked_at, revoked_by
@@ -734,7 +741,7 @@ export const replaceApiKey = async (params: {
       if (!old) return refuse(err.conflict("This API key was already replaced or revoked"));
       const created = orRefuse(
         await insertApiToken(db, {
-          serviceAccountId: known.serviceAccountId,
+          serviceAccountId: found.serviceAccountId,
           name: old.name,
           expiresAt: params.expiresAt === undefined ? (old.expires_at?.toISOString() ?? null) : params.expiresAt,
           createdBy: keyActor(owner).id,
@@ -814,7 +821,7 @@ export const createResourceApiToken = async (params: {
       metadata: {
         serviceAccountId: serviceAccount.id,
         kind: "api_token",
-        serviceAccountKind: serviceAccount.kind,
+        serviceAccountOwner: serviceAccountOwnerWord(serviceAccount),
         appId: serviceAccount.appId,
         resourceType: serviceAccount.resourceType,
         resourceId: serviceAccount.resourceId,
@@ -893,8 +900,6 @@ export const listOverview = async (config?: {
      * included, leaves them out. No other filter brings them in, also not the ID of such an account.
      */
     ownAccountsOfPeople?: "include";
-    /** One stored kind, or several, for an app that lists the keys of its own objects. */
-    serviceAccountKind?: ServiceAccountKind | readonly ServiceAccountKind[];
     credentialStatus?: ServiceAccountCredentialStatus;
     userId?: string;
     appId?: string;
@@ -907,7 +912,6 @@ export const listOverview = async (config?: {
   const perPage = Math.max(1, Math.min(config?.pagination?.perPage ?? 100, 500));
   const offset = (page - 1) * perPage;
   const search = config?.filter?.search?.trim() || null;
-  const kindFilter = config?.filter?.serviceAccountKind;
   const serviceAccountId = config?.filter?.serviceAccountId ?? null;
   const ownerFilter = config?.filter?.owner;
   const ownerMatches =
@@ -917,12 +921,7 @@ export const listOverview = async (config?: {
           ownerFilter
         ];
   // The accounts of people with rights of their own stay out of a list that does not ask for them, also when it names one.
-  const kindMatches =
-    kindFilter === undefined
-      ? config?.filter?.ownAccountsOfPeople === "include"
-        ? sql`TRUE`
-        : sql`NOT ${ownAccountOfPersonSql()}`
-      : sql`sa.kind = ANY(${toPgTextArray(typeof kindFilter === "string" ? [kindFilter] : [...kindFilter])}::text[])`;
+  const ownAccountsMatch = config?.filter?.ownAccountsOfPeople === "include" ? sql`TRUE` : sql`NOT ${ownAccountOfPersonSql()}`;
   const credentialStatus = config?.filter?.credentialStatus ?? null;
   const userId = config?.filter?.userId ?? null;
   const appId = config?.filter?.appId ?? null;
@@ -942,7 +941,7 @@ export const listOverview = async (config?: {
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
     LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
-    WHERE c.kind = 'api_token' AND ${kindMatches} AND ${ownerMatches}
+    WHERE c.kind = 'api_token' AND ${ownAccountsMatch} AND ${ownerMatches}
       AND (${credentialStatus}::text IS NULL OR c.status = ${credentialStatus})
       AND (${userId}::uuid IS NULL OR sa.owned_by_user_id = ${userId}::uuid)
       AND (${serviceAccountId}::uuid IS NULL OR sa.id = ${serviceAccountId}::uuid)
@@ -996,7 +995,7 @@ export const listOverview = async (config?: {
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
     LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
-    WHERE c.kind = 'api_token' AND ${kindMatches} AND ${ownerMatches}
+    WHERE c.kind = 'api_token' AND ${ownAccountsMatch} AND ${ownerMatches}
       AND (${credentialStatus}::text IS NULL OR c.status = ${credentialStatus})
       AND (${userId}::uuid IS NULL OR sa.owned_by_user_id = ${userId}::uuid)
       AND (${serviceAccountId}::uuid IS NULL OR sa.id = ${serviceAccountId}::uuid)
@@ -1287,7 +1286,8 @@ const recordSuccessfulAuthentication = async (params: {
         target: { type: "service_account_credential", id: params.row.id, label: params.row.name },
         metadata: {
           serviceAccountId: params.row.service_account_id,
-          serviceAccountKind: params.serviceAccount.kind,
+          serviceAccountOwner: serviceAccountOwnerWord(params.serviceAccount),
+          serviceAccountAccess: params.serviceAccount.access,
         },
       },
       tx,

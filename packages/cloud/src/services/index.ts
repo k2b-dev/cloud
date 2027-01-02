@@ -131,10 +131,12 @@ export type {
 export { serviceAccountUsesOwnGrants, serviceAccountMayHoldCredentials, STANDALONE_SERVICE_ACCOUNT_KINDS } from "./service-accounts";
 export {
   actsForPersonId,
+  isAccountOfObject,
   isCodeAccount,
   isOrganizationAccount,
   isOwnAccountOfPerson,
   isSharedAgentAccount,
+  serviceAccountOwnerWord,
 } from "../access/service-account-facts";
 export { serviceAccountCredentials } from "./service-account-credentials";
 export type {

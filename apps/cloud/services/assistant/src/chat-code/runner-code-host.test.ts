@@ -6,10 +6,12 @@ import { generateCodeSdk } from "@k2b/cloud/code";
 import { encodeChatValue } from "@k2b/cloud/code/chat-run";
 import type { RunnerBridge, RunnerCallResponse } from "@k2b/cloud/code/runner";
 import { CapabilityFileMetadataSchema, type CapabilityManifest } from "@k2b/cloud/contracts";
+import type { ServiceAccount } from "@k2b/cloud/services";
 import { z } from "zod";
 import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { RuntimeCapabilityRequest, runtimeCapabilities } from "./capability-runtime";
 import { answerForChats } from "./chats.test-fixture";
+import type { ArtifactIdentity } from "./identity";
 import { FIXTURE_JOB, runChatRunnerFixture } from "./runner-code.test-fixture";
 import { createRunnerCodeHost as createManagedCodeHost } from "./runner-code-host";
 import * as sdkProvider from "./runtime/code-run-sdk";
@@ -46,6 +48,7 @@ function fixture(
     manifests?: CapabilityManifest[];
     fetch?: (path: string, init?: RequestInit) => Promise<Response>;
     pieces?: RunnerBridge["pieces"];
+    identity?: Pick<ArtifactIdentity, "actor" | "accessSubject">;
   } = {},
 ) {
   jest.setSystemTime(NOW);
@@ -59,6 +62,7 @@ function fixture(
     return { status: "completed", result: { ok: true, data: { data: [{ name: "Ada", amount: 12.5 }] } } };
   });
   const localPaths: string[] = [];
+  const people: ({ id: string; name: string } | null)[] = [];
   const bridgeCalls: { method: string; args: unknown[]; result: unknown }[] = [];
   const httpRequests: unknown[] = [];
   const approve = jest.fn(async (_request: unknown, _signal?: AbortSignal) => ({ approved: true }));
@@ -70,6 +74,7 @@ function fixture(
       turnId: "22222222-2222-4222-8222-222222222222",
       context: {
         ...testIdentity("33333333-3333-4333-8333-333333333333"),
+        ...options.identity,
         conversationId: "11111111-1111-4111-8111-111111111111",
         locale: "en-US",
         timeZone: "UTC",
@@ -108,6 +113,7 @@ function fixture(
       ? undefined
       : (input, hooks, signal, _bindGuard, bindJob) => {
           bindJob(FIXTURE_JOB);
+          people.push(input.context.user);
           return runChatRunnerFixture(
             input,
             {
@@ -137,6 +143,7 @@ function fixture(
     execute,
     calls,
     localPaths,
+    people,
     bridgeCalls,
     capability,
     authorization,
@@ -213,6 +220,94 @@ test("code_run unpacks a ZIP, reads XML and captures a newly created ZIP", async
     await f.close();
   }
 });
+
+test("a script sees the person who runs it themselves, and nobody behind a service account", async () => {
+  const owner = testIdentity("33333333-3333-4333-8333-333333333333");
+  const account = {
+    id: "44444444-4444-4444-8444-444444444444",
+    name: "Report",
+    kind: "standalone",
+    status: "active",
+    delegatedUserId: null,
+    appId: null,
+    resourceType: null,
+    resourceId: null,
+    createdBy: null,
+    createdAt: "2030-01-01T00:00:00Z",
+    owner: { kind: "organization" },
+    access: "own",
+    managedBy: null,
+  } satisfies ServiceAccount;
+  const person = { kind: "user", user: owner.user } as const;
+  const asAccount = { type: "service_account", serviceAccountId: account.id } as const;
+  const program = (facts: Partial<ServiceAccount>, delegatedUser: typeof owner.user | null = null): ArtifactIdentity["actor"] => ({
+    kind: "service_account",
+    serviceAccount: { ...account, ...facts },
+    delegatedUser,
+    scopes: ["write"],
+  });
+  const ofPerson = { kind: "person", userId: owner.user.id } as const;
+  const themselves = { id: owner.user.id, name: "Test User" };
+  const rows: [string, Pick<ArtifactIdentity, "actor" | "accessSubject">, typeof themselves | null][] = [
+    ["a person in the browser", { actor: person, accessSubject: owner.accessSubject }, themselves],
+    ["the Cloud app on a phone", { actor: { ...person, sessionKind: "app" }, accessSubject: owner.accessSubject }, themselves],
+    ["a program that a person connected", { actor: { ...person, oauthScopes: ["write"] }, accessSubject: owner.accessSubject }, themselves],
+    [
+      "a program with all rights of a person",
+      {
+        actor: program({ kind: "user_delegated", delegatedUserId: owner.user.id, owner: ofPerson, access: "owner" }, owner.user),
+        accessSubject: { type: "user", userId: owner.user.id, delegatedByServiceAccountId: account.id },
+      },
+      null,
+    ],
+    ["a person's own account", { actor: program({ kind: null, owner: ofPerson }), accessSubject: asAccount }, null],
+    [
+      "the account of an object",
+      {
+        actor: program({ kind: "resource_bound", owner: { kind: "resource", ref: { type: "inventory.item", id: "made-up" } } }),
+        accessSubject: asAccount,
+      },
+      null,
+    ],
+    [
+      "Code",
+      {
+        actor: program({
+          kind: "code",
+          title: "Hidden title",
+          owner: { kind: "resource", ref: { type: "inventory.item", id: "made-up" } },
+          managedBy: { appId: "core", for: { type: "core.code", id: "made-up" } },
+        }),
+        accessSubject: asAccount,
+      },
+      null,
+    ],
+    ["an account of the organization", { actor: program({}), accessSubject: asAccount }, null],
+    [
+      "the account with which an app signs in",
+      {
+        actor: program({
+          kind: "resource_bound",
+          appId: "inventory",
+          resourceType: "cloud.app",
+          resourceId: "inventory",
+          owner: { kind: "resource", ref: { type: "cloud.app", id: "inventory" } },
+        }),
+        accessSubject: asAccount,
+      },
+      null,
+    ],
+  ];
+  for (const [who, identity, seen] of rows) {
+    const f = fixture({ identity });
+    try {
+      await f.execute("code_run", { code: "export default () => 1;" });
+      expect({ who, seen: f.people }).toEqual({ who, seen: [seen] });
+    } finally {
+      await f.close();
+    }
+  }
+}, 60_000);
 
 test("raw code_run retries a failed catalog load without admitting an unchecked call", async () => {
   const f = fixture();

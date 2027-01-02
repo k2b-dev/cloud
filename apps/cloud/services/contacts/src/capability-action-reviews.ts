@@ -159,7 +159,7 @@ export const contactMoveReview = (
       book: { kind: "place", title: line(move.book.title), ref: { type: "contacts.book", id: move.book.id } },
     },
     ...(differs ? { ask: "changes_access" as const } : {}),
-    consequences: [...named, ...(differs && (named.length === 0 || who?.unnamed) ? [{ text: t.differs }] : []), { text: t.loses }],
+    consequences: [...named, ...(differs && named.length === 0 ? [{ text: t.differs }] : []), { text: t.loses }],
     // Nobody can remember this action. The value makes Cloud ask again if the readers change after the question.
     ...(who ? { scope: `readers:${who.revision}` } : {}),
     links: move.links,

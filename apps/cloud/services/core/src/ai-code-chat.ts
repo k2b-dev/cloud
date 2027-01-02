@@ -1,5 +1,6 @@
 import { type AiChatAsker, type AiChatOrigin, type AiChatTurnTrigger, aiConversations, chatsOfAskerSql } from "@k2b/cloud/ai";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import { isAppSessionActor, requestCaller } from "@k2b/cloud/server";
 import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
 import { err, fail, i18n, ok } from "@k2b/stdlib";
 import type { SQL } from "bun";
@@ -9,16 +10,17 @@ export const codeChatDestination = (context: CapabilityExecutionContext) =>
   context.target?.type === "core.ai.chat" ? context.target.id : "";
 export const personalCodeRun = (context: CapabilityExecutionContext) => {
   const delegation = context.actor.delegation;
-  return context.actor.kind === "user" &&
-    context.user?.id === context.actor.user.id &&
+  const account = context.authority && requestCaller(context.authority).account;
+  return account?.kind === "person" &&
+    context.user?.id === account.id &&
     context.accessSubject.type === "user" &&
-    context.accessSubject.userId === context.user.id &&
+    context.accessSubject.userId === account.id &&
     delegation?.credentialKind === "mandate" &&
     delegation.workloadType === "code.version" &&
     delegation.workloadId &&
     delegation.workloadRun &&
     ["core", "runner"].includes(delegation.callingAppId)
-    ? { userId: context.user.id, versionId: delegation.workloadId, runId: delegation.workloadRun }
+    ? { userId: account.id, versionId: delegation.workloadId, runId: delegation.workloadRun }
     : null;
 };
 /** A chat's own turn never writes into the same chat; it answers there directly. */
@@ -81,12 +83,9 @@ export const chatForCode = async (asker: AiChatAsker, chatId: string, db: SQL, l
 /** Verified source coordinates, never an input, key, or caller-claimed chat ID. Shared with create. */
 export const chatWriteAuthority = async (context: CapabilityExecutionContext, db: SQL) => {
   const { actor, accessSubject, authority } = context;
-  if (
-    actor.kind !== "user" ||
-    accessSubject.type !== "user" ||
-    accessSubject.userId !== actor.user.id ||
-    context.user?.id !== actor.user.id
-  )
+  const account = authority && requestCaller(authority).account;
+  // A program with all rights of a person acts as itself, so it does not write as its owner.
+  if ((account && account.kind !== "person") || accessSubject.type !== "user" || !context.user || context.user.id !== accessSubject.userId)
     return fail(err.forbidden("Chat writes require their owner"));
   const de = context.locale.split("-")[0] === "de";
   const restricted = () =>
@@ -98,15 +97,14 @@ export const chatWriteAuthority = async (context: CapabilityExecutionContext, db
       status: 403 as const,
     });
   if (
-    !authority ||
-    authority.actor.kind !== "user" ||
-    authority.actor.user.id !== actor.user.id ||
+    !account ||
+    account.id !== context.user.id ||
     authority.scopes.length ||
     // The order came from a sign-in with a limit, and a turn would have none.
     actor.delegation?.signInLimit ||
     context.origin === "mcp" ||
-    actor.sessionKind === "app" ||
-    authority.actor.sessionKind === "app"
+    isAppSessionActor(actor) ||
+    isAppSessionActor(authority.actor)
   )
     return restricted();
   const run = personalCodeRun(context);
@@ -114,7 +112,7 @@ export const chatWriteAuthority = async (context: CapabilityExecutionContext, db
     const [code] = await db<{ id: string; title: string }[]>`
       SELECT code.id,code.title FROM code.codes code JOIN code.runs run ON run.code_id=code.id
       WHERE run.id=${run.runId}::uuid AND run.version_id=${run.versionId}::uuid
-        AND code.owner_kind='person' AND code.owner_user_id=${actor.user.id}::uuid
+        AND code.owner_kind='person' AND code.owner_user_id=${account.id}::uuid
         AND (code.state='active' OR (code.state='paused' AND code.pause_reason='manual' AND run.trigger='path'))
         AND code.active_version_id=run.version_id AND run.state='running'`;
     return code
@@ -135,8 +133,8 @@ export const chatWriteAuthority = async (context: CapabilityExecutionContext, db
   if (!delegation)
     return authority.credentialKind === "session" && context.origin === "http"
       ? ok({
-          origin: { kind: "person", id: actor.user.id } satisfies AiChatOrigin,
-          turnTrigger: { kind: "person", id: actor.user.id } satisfies AiChatTurnTrigger,
+          origin: { kind: "person", id: account.id } satisfies AiChatOrigin,
+          turnTrigger: { kind: "person", id: account.id } satisfies AiChatTurnTrigger,
           code: null,
         })
       : restricted();
@@ -153,10 +151,10 @@ export const chatWriteAuthority = async (context: CapabilityExecutionContext, db
       status: 409 as const,
     });
   if (!lease.assistantTurn)
-    return lease.proof?.kind === "session" && lease.proof.userId === actor.user.id
+    return lease.proof?.kind === "session" && lease.proof.userId === account.id
       ? ok({
-          origin: { kind: "person", id: actor.user.id } satisfies AiChatOrigin,
-          turnTrigger: { kind: "person", id: actor.user.id } satisfies AiChatTurnTrigger,
+          origin: { kind: "person", id: account.id } satisfies AiChatOrigin,
+          turnTrigger: { kind: "person", id: account.id } satisfies AiChatTurnTrigger,
           code: null,
         })
       : restricted();
@@ -176,13 +174,9 @@ export const chatWriteAuthority = async (context: CapabilityExecutionContext, db
     config.kind === "compact"
   )
     return restricted();
-  if (
-    (chat.allowedTools !== null && chat.allowedTools !== undefined) ||
-    config.sourceRestricted ||
-    (config.actor?.kind === "user" && config.actor.sessionKind === "app")
-  )
+  if ((chat.allowedTools !== null && chat.allowedTools !== undefined) || config.sourceRestricted || isAppSessionActor(config.actor))
     return restricted();
-  if (config.turnTrigger?.kind !== "person" || config.turnTrigger.id !== actor.user.id)
+  if (config.turnTrigger?.kind !== "person" || config.turnTrigger.id !== account.id)
     return fail({
       code: "chat_chain_forbidden",
       message: de

@@ -4,16 +4,25 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { AccessEntrySchema } from "../contracts/shared";
 import { AccessMutationBusyError, type AuthContext, fail, getLocale, jsonResponse, ok, respond, v } from "../server";
-import { aiGateway } from "./gateway";
+import { type AiGatewayEntry, aiGateway } from "./gateway";
 import { aiGatewayMessages } from "./gateway-messages";
 
 const GatewayAccessSchema = z.object({
   principal: z.object({ type: z.literal("service_account"), serviceAccountId: z.uuid() }),
   permission: z.literal("read").describe("The only level: the account may use your AI models."),
 });
-const EntrySchema = z.object({ access: AccessEntrySchema });
+const GatewayEntrySchema = AccessEntrySchema.extend({
+  lastUsedAt: z.iso
+    .datetime()
+    .nullable()
+    .optional()
+    .describe(
+      "When the current key of the account was last used, here or anywhere else. Null for never. Missing for a request with the key of a service account.",
+    ),
+});
+const EntrySchema = z.object({ access: GatewayEntrySchema });
 
-const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+const caller = <E extends AuthContext>(c: Context<E>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
 const refusal = "The caller is not a person, or a program that may do everything the person may do";
 
 /** Waits for `answer` and says a refusal of the gateway in the language of the request. Code and status stay. */
@@ -31,6 +40,12 @@ const inLocale = async <T>(c: Context<AuthContext>, answer: Promise<Result<T>>):
   }
 };
 
+/** The list as `GET /access` answers it, for the first picture of a page. Null when this request may not read it. */
+export const loadAiGatewayAccess = async <E extends AuthContext>(c: Context<E>): Promise<AiGatewayEntry[] | null> => {
+  const access = await aiGateway.list(caller(c), getLocale(c));
+  return access.ok ? access.data : null;
+};
+
 /** Who may use the AI models of the person who asks, through the OpenAI-compatible API. Behind the sign-in of `/api/ai`. */
 export const aiGatewayRoutes = new Hono<AuthContext>()
   .get(
@@ -40,7 +55,7 @@ export const aiGatewayRoutes = new Hono<AuthContext>()
       summary: "List the service accounts that you let use your AI models",
       description: "An entry with `atRest: true` does not count at the moment: the account cannot use your models until it does again.",
       responses: {
-        200: jsonResponse(z.object({ access: z.array(AccessEntrySchema) }), "Your service accounts"),
+        200: jsonResponse(z.object({ access: z.array(GatewayEntrySchema) }), "Your service accounts"),
         403: { description: refusal },
       },
     }),
@@ -54,9 +69,10 @@ export const aiGatewayRoutes = new Hono<AuthContext>()
     describeRoute({
       tags: ["AI"],
       summary: "Let one of your service accounts use your AI models",
-      description: "For an account of yours that reaches only what you add it to. An account that has access already keeps its entry.",
+      description:
+        "For an account of yours that reaches only what you add it to. An account that has an entry already keeps it, and an entry with `atRest: true` counts again.",
       responses: {
-        200: jsonResponse(EntrySchema, "The account had access already"),
+        200: jsonResponse(EntrySchema, "The account had an entry already, and has access"),
         201: jsonResponse(EntrySchema, "The account may use your AI models"),
         403: { description: `${refusal}, or the account cannot be added` },
         409: { description: "Access is being changed at the same moment. Try again" },

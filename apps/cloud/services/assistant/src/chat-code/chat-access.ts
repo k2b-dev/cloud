@@ -2,7 +2,7 @@ import type { AiConversation } from "@k2b/cloud/ai";
 import { CodeResourceId } from "@k2b/cloud/ai/browser";
 import { z } from "zod";
 import { chatToRead, chatToUse } from "../asked-chat";
-import { ArtifactError, type ArtifactIdentity, asker } from "./identity";
+import { ArtifactError, type ArtifactIdentity, asker, callerOf } from "./identity";
 
 // Public chat id or internal UUID.
 export const ChatReference = z.union([z.uuid(), CodeResourceId]);
@@ -25,7 +25,9 @@ export async function requireToolChat(
   tool: string,
   needs: "read" | "use",
 ): Promise<AiConversation> {
-  if (identity.actor.kind !== "user") throw new ArtifactError("ACCESS_DENIED");
+  // Only a person: in the browser, in the Cloud app, or through a program they connected. No service account, also not one
+  // with all rights of that person.
+  if (callerOf(identity).account.kind !== "person") throw new ArtifactError("ACCESS_DENIED");
   const chat = await chatOfCall(reference, identity, needs);
   if (!chat || chat.archivedAt || (chat.allowedTools && !chat.allowedTools.includes(tool))) throw new ArtifactError("ACCESS_DENIED");
   return chat;

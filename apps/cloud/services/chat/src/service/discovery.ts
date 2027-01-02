@@ -37,7 +37,7 @@ export const writeDiscovery = async (db: typeof sql, row: ConversationRow, entri
     { access_id: string }[]
   >`SELECT access_id FROM chat.conversation_access WHERE conversation_id = ${row.id}::uuid AND role = 'discoverable'`;
   for (const entry of previous) value(await deleteAccess({ id: entry.access_id }, db));
-  const actor = actingPrincipal(context.actor);
+  const actor = actingPrincipal(context);
   for (const entry of entries) {
     const access = value(
       await createAccess(

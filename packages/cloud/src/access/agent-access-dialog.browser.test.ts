@@ -84,11 +84,16 @@ const NAMES: { principal: Principal; displayName: string; account?: Partial<Acce
   { principal: person(2), displayName: "Ben Muster" },
   { principal: person(3), displayName: "Clara Muster" },
   { principal: group, displayName: "Reception" },
-  { principal: program, displayName: "Ticket machine", account: { serviceAccountKind: "agent" } },
+  { principal: program, displayName: "Ticket machine", account: { serviceAccountOwner: "organization", serviceAccountAccess: "own" } },
   {
     principal: otherAgent,
     displayName: "Front desk",
-    account: { serviceAccountKind: "agent", serviceAccountDescription: "Agent", serviceAccountManagedByApp: true },
+    account: {
+      serviceAccountOwner: "organization",
+      serviceAccountAccess: "own",
+      serviceAccountDescription: "Agent",
+      serviceAccountManagedByApp: true,
+    },
   },
 ];
 const entry = (id: string, principal: Principal, permission: "read" | "admin"): AccessEntry => {
@@ -107,9 +112,12 @@ const directory = (query: URLSearchParams) => {
   const search = query.get("search")?.toLowerCase();
   const ids = query.get("user_ids")?.split(",");
   const kinds = query.get("kinds")?.split(",") ?? [];
+  // As in Core: with a filter for the organization, shared agents come only if somebody asks for them.
+  const withAgents = query.get("shared_agents") === "true" || !query.has("service_account_owner");
   const items = NAMES.filter(
-    ({ principal, displayName }) =>
+    ({ principal, displayName, account }) =>
       kinds.includes(principal.type) &&
+      (withAgents || !account?.serviceAccountManagedByApp) &&
       (search === undefined || displayName.toLowerCase().includes(search)) &&
       (!ids || ids.includes(idOf(principal))),
   ).map(({ principal, displayName, account }) => {
@@ -125,7 +133,8 @@ const directory = (query: URLSearchParams) => {
       serviceAccount: {
         id,
         name: displayName,
-        kind: account?.serviceAccountKind,
+        serviceAccountOwner: account?.serviceAccountOwner,
+        serviceAccountAccess: account?.serviceAccountAccess,
         description: account?.serviceAccountDescription ?? null,
         ...(account?.serviceAccountManagedByApp ? { managedByApp: true } : {}),
       },

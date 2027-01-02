@@ -13,7 +13,7 @@ import { withOpenWork } from "../folder-display-rules";
 import { withShortIdDb } from "../lib/short-id";
 import { MAIL_SEARCH_MATCHES_NOTHING, mailSearchReferences, replaceMailSearchReferences } from "../search-state";
 import { mailboxStillOpen, requireMailboxPermission } from "./access";
-import { type MailRequestContext, type PersonalPrincipal, personalPrincipal } from "./auth";
+import { actingAccount, type MailRequestContext, type PersonalPrincipal, personalPrincipal } from "./auth";
 import { lockMailboxForCollaboration } from "./collaboration";
 import { currentEligibleAssigneeIds } from "./collaborators";
 import * as messages from "./messages";
@@ -124,12 +124,6 @@ const viewColumns = () => sql`
   updated_at
 `;
 
-const actorIdentity = (context: MailRequestContext): { kind: "user" | "service_account"; id: string } => {
-  return context.actor.kind === "user"
-    ? { kind: "user", id: context.actor.user.id }
-    : { kind: "service_account", id: context.actor.serviceAccount.id };
-};
-
 const insertViewActivity = async (params: {
   db: SqlClient;
   context: MailRequestContext;
@@ -138,7 +132,7 @@ const insertViewActivity = async (params: {
   action: string;
   metadata: Record<string, unknown>;
 }): Promise<void> => {
-  const actor = actorIdentity(params.context);
+  const actor = actingAccount(params.context);
   await params.db`
     INSERT INTO mail.activity_events (
       mailbox_id, actor_kind, actor_id, action, outcome, target_type, target_id, metadata
@@ -278,7 +272,7 @@ export const createSavedConversationView = async (params: {
       if (!allowed.ok) return allowed;
       const references = await validateFilterReferences({ db: tx, mailboxId: params.mailboxId, filter: params.input.filter });
       if (!references.ok) return references;
-      const actor = actorIdentity(params.context);
+      const actor = actingAccount(params.context);
       const rows = await withShortIdDb(
         tx,
         "savedView",

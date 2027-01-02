@@ -9,7 +9,7 @@ import { ownAccountOfPersonSql } from "../accounts/group-sql";
 import { reservedEmergencyIdentitySql } from "../accounts/identity";
 import { toPgUuidArray } from "../postgres";
 import type { ServiceAccount } from "../service-accounts";
-import { readMandates } from "./invocation-actor";
+import { readMandates } from "./mandate-reads";
 
 /** Account authority only: no session, credential scopes, or content authority. */
 export type ResourceReader = {

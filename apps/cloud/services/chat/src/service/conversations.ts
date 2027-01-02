@@ -15,6 +15,7 @@ import {
   ratelimit,
   renewAccess,
   resolveDisplayNames,
+  serviceAccountOwnerWordSql,
   signInAccountOfAppSql,
 } from "@k2b/cloud/server";
 import { audit, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
@@ -118,7 +119,7 @@ export const record = (db: typeof sql, context: ChatContext, id: string, action:
     {
       action,
       outcome: "allowed",
-      actor: auditActor(context.actor),
+      actor: auditActor(context),
       target: { type: "chat_conversation", id },
       requestId: context.requestId,
       metadata,
@@ -135,7 +136,7 @@ const authorizeManagement = async (db: typeof sql, action: string, admitted: Adm
   if (!result.ok && result.error.status === 403)
     await audit.recordResult({
       action,
-      actor: auditActor(context.actor),
+      actor: auditActor(context),
       target: { type: "chat_conversation", id },
       requestId: context.requestId,
       result,
@@ -215,7 +216,7 @@ export const addDirectSubject = async (
       db,
     ),
   );
-  const author = actingPrincipal(context.actor);
+  const author = actingPrincipal(context);
   await db`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
     VALUES (${row.id}::uuid, ${access.id}::uuid, 'member', ${author.type}, ${author.id}::uuid)`;
   await db`INSERT INTO chat.participants (principal_type, principal_id, conversation_id, origin, joined_seq)
@@ -232,7 +233,7 @@ const addGroups = async (
   context: ChatContext,
 ) => {
   const memberIds = new Set<string>();
-  const author = actingPrincipal(context.actor);
+  const author = actingPrincipal(context);
   for (const group of groups) {
     const access = value(
       await createAccess(
@@ -554,9 +555,9 @@ const create = async (input: ChatContext & { input: unknown }): Promise<Result<C
           });
         }
       }
-      const limited = await creationLimit.check(`${actingPrincipal(input.actor).type}:${actingPrincipal(input.actor).id}`);
+      const author = actingPrincipal(input);
+      const limited = await creationLimit.check(`${author.type}:${author.id}`);
       if (limited.limited) return { ok: false, code: "RATE_LIMITED", error: t.rateLimited, status: 429 };
-      const author = actingPrincipal(input.actor);
       let row: ConversationRow | undefined;
       // ON CONFLICT keeps a readable-ID collision from aborting the surrounding transaction.
       for (let attempt = 0; attempt < 10 && !row; attempt++) {
@@ -842,7 +843,9 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
         user_id: string | null;
         group_id: string | null;
         service_account_id: string | null;
-        service_account_kind: z.infer<typeof MemberSchema>["serviceAccountKind"] | null;
+        owner_word: z.infer<typeof MemberSchema>["serviceAccountOwner"] | null;
+        owner_id: string | null;
+        owner_name: string | null;
         managed_by_app: string | null;
         managed_for_type: string | null;
         at_rest: boolean;
@@ -858,14 +861,15 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
     >`
       WITH page AS (
         SELECT entries.*, lower(name) AS cursor_name FROM (
-          SELECT ca.access_id, a.user_id, a.group_id, a.service_account_id, sa.kind AS service_account_kind,
-            sa.managed_by_app, sa.managed_for_type, a.permission, ca.added_at,
-            ${accessAtRest()} AS at_rest,
+          SELECT ca.access_id, a.user_id, a.group_id, a.service_account_id, a.permission, ca.added_at,
+            ${serviceAccountOwnerWordSql()} AS owner_word, sa.owned_by_user_id AS owner_id, sa.managed_by_app, sa.managed_for_type,
+            COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS owner_name, ${accessAtRest()} AS at_rest,
             COALESCE(COALESCE(NULLIF(u.display_name, ''), u.uid), COALESCE(NULLIF(g.name, ''), g.cn), sa.name) AS name,
             u.uid, g.cn, u.avatar_hash, COALESCE(u.profile = 'guest', false) AS guest,
             COALESCE(u.account_expires <= now(), sa.status <> 'active', false) AS deactivated
           FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
           LEFT JOIN auth.users u ON u.id = a.user_id LEFT JOIN auth.groups g ON g.id = a.group_id LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
+          LEFT JOIN auth.users owner ON owner.id = sa.owned_by_user_id
           WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'member'
             AND (a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL)
         ) entries
@@ -904,7 +908,11 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
           : row.service_account_id
             ? { type: "service_account" as const, serviceAccountId: row.service_account_id }
             : { type: "group" as const, groupId: row.group_id! },
-        ...(row.service_account_kind ? { serviceAccountKind: row.service_account_kind } : {}),
+        ...(row.owner_word ? { serviceAccountOwner: row.owner_word } : {}),
+        ...(row.owner_word === "person" && row.owner_name && allowed.data.permission === "admin"
+          ? { serviceAccountOwnerName: row.owner_name }
+          : {}),
+        ...(row.owner_word === "person" && subject.type === "user" && row.owner_id === subject.id ? { yours: true as const } : {}),
         ...managedAccountDisplay(row, input.locale),
         displayName: row.name,
         ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
@@ -989,7 +997,12 @@ const previewMembers = async (input: ConversationContext & { input: unknown }) =
     const newServices = principals.filter((p) => p.type === "service_account").length;
     const memberCount = current.length + serviceCount!.count + joining.size + newServices;
     if (memberCount > MAX_PARTICIPANTS) return fail(err.badInput(messages(input).participantLimit));
-    return ok({ joining: joining.size + newServices, throughGroups: [...joining].filter((id) => !direct.has(id)).length, memberCount });
+    return ok({
+      joining: joining.size + newServices,
+      throughGroups: [...joining].filter((id) => !direct.has(id)).length,
+      memberCount,
+      ...(paused.length ? { renewed: paused.map((entry) => entry.service_account_id) } : {}),
+    });
   });
 };
 const addMembers = async (input: ConversationContext & { input: unknown }) => {

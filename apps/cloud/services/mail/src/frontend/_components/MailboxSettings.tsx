@@ -1,4 +1,5 @@
-import { AccessEditor } from "@k2b/cloud/access/v2";
+import { AccessEditor, ServiceAccounts } from "@k2b/cloud/access/v2";
+import type { AccessEntry, PermissionLevel } from "@k2b/cloud/contracts";
 import type { DateContext } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
@@ -17,7 +18,7 @@ import {
   Text,
   useLocale,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { ConfigurableFolderRole, FolderDisplay, Mailbox, SenderIdentity } from "../../contracts";
 import type { MailboxSettingsContext } from "../../settings-context";
@@ -55,7 +56,18 @@ const normalizeInitialTab = (tab: string | undefined, canWrite: boolean, canAdmi
     "organization",
     ...(canWrite ? ["writing"] : []),
     ...(canAdmin
-      ? ["status", "links", "mailbox", "identities", "delivery", "folders", "access", "danger", ...(hasCalendar ? ["calendar"] : [])]
+      ? [
+          "status",
+          "links",
+          "mailbox",
+          "identities",
+          "delivery",
+          "folders",
+          "access",
+          "service-accounts",
+          "danger",
+          ...(hasCalendar ? ["calendar"] : []),
+        ]
       : []),
   ]);
   if (requested && allowed.has(requested)) return requested;
@@ -274,51 +286,143 @@ export default function MailboxSettings(
     }
   };
   const accessDialog = new AbortController();
-  const access = () => (
-    <AccessEditor
-      settings={settings}
-      target={{ type: "mail.mailbox", id: mailboxId }}
-      resourceName={props.context.mailbox.name}
-      loadEntries={async (signal) => {
-        const response = await apiClient.mailboxes[":mailboxId"].access.$get({ param: { mailboxId } }, { init: { signal } });
-        if (!response.ok) throw new Error(await readApiError(response, messages().failedLoadMailboxSettings));
-        return response.json();
-      }}
-      initialEntries={admin().accessEntries}
-      allowAuthenticated={false}
-      allowedLevels={mailboxAccessLevels(locale())}
-      grantAccess={async (principal, permission, _display, scope) => {
-        const response = await apiClient.mailboxes[":mailboxId"].access.$post(
-          {
-            param: { mailboxId },
-            json: { principal, permission, scope: mailboxAccessScope(scope) },
-          },
-          { init: { signal: accessDialog.signal } },
-        );
-        if (!response.ok) throw new Error(await readApiError(response, messages().failedGrantAccess));
-        props.onWorkspaceChange();
-        return response.json();
-      }}
-      updateAccess={async (accessId, permission, scope) => {
-        const response = await apiClient.mailboxes[":mailboxId"].access[":accessId"].$patch(
-          {
-            param: { mailboxId, accessId },
-            json: { permission, scope: mailboxAccessScope(scope) },
-          },
-          { init: { signal: accessDialog.signal } },
-        );
-        if (!response.ok) throw new Error(await readApiError(response, messages().failedUpdateAccess));
-        props.onWorkspaceChange();
-      }}
-      revokeAccess={async (accessId) => {
-        const response = await apiClient.mailboxes[":mailboxId"].access[":accessId"].$delete(
-          { param: { mailboxId, accessId } },
-          { init: { signal: accessDialog.signal } },
-        );
-        if (!response.ok) throw new Error(await readApiError(response, messages().failedRevokeAccess));
-        props.onWorkspaceChange();
-      }}
-    />
+  const loadAccessEntries = async (signal: AbortSignal) => {
+    const response = await apiClient.mailboxes[":mailboxId"].access.$get({ param: { mailboxId } }, { init: { signal } });
+    if (!response.ok) throw new Error(await readApiError(response, messages().failedLoadMailboxSettings));
+    return response.json();
+  };
+  // "Access", "Service accounts" and the overview show the same entries, and a visited tab stays open behind the others.
+  // `readAccess` is the one way to read them again for all three: "Service accounts" calls it each time it reads its accounts.
+  const [accessRead, setAccessRead] = createSignal<"ready" | "reading" | "failed">("ready");
+  /** Somebody changed the access here, and it was not read since. */
+  const [changeUnread, setChangeUnread] = createSignal(false);
+  let accessReads = 0;
+  const showAccess = (accessEntries: AccessEntry[]) => {
+    props.onContextChange((context) => (context.admin ? { ...context, admin: { ...context.admin, accessEntries } } : context));
+    setChangeUnread(false);
+    setAccessRead("ready");
+  };
+  /** Not `refresh`: that joins a request on its way, which may have left before the change. The overview says itself when it fails. */
+  const overviewOutdated = () => void overview?.invalidate().catch(() => undefined);
+  const readAccess = async () => {
+    const mine = ++accessReads;
+    overviewOutdated();
+    try {
+      const accessEntries = await loadAccessEntries(accessDialog.signal);
+      if (mine === accessReads && !accessDialog.signal.aborted) showAccess(accessEntries);
+    } catch {
+      if (mine === accessReads && !accessDialog.signal.aborted) setAccessRead("failed");
+    }
+  };
+  const readAccessAgain = () => {
+    setAccessRead("reading");
+    return readAccess();
+  };
+  /** After a change from here: what was read before it says nothing any more. */
+  const accessChanged = () => {
+    setChangeUnread(true);
+    return readAccessAgain();
+  };
+  /** Each count is a new section "Service accounts", which reads its accounts again. */
+  const [accountsOutdated, setAccountsOutdated] = createSignal(1);
+  /**
+   * "Access" takes new entries only while nothing is open there. What was read meanwhile is handed over again each time
+   * the open changes differ, so discarding shows what is stored now. Nothing is handed over until the entries are read.
+   */
+  const createStoredAccess = () => {
+    // Untracked: the tab must not start over, and lose what is open, when new entries arrive.
+    const entries = untrack(() => admin().accessEntries);
+    const openChanges = createMemo(() => settings.changes().join("\n"));
+    return createMemo<AccessEntry[]>((shown) => {
+      openChanges();
+      return accessRead() === "ready" ? [...admin().accessEntries] : shown;
+    }, entries);
+  };
+  const access = () => {
+    const storedAccess = createStoredAccess();
+    return (
+      <AccessEditor
+        settings={settings}
+        target={{ type: "mail.mailbox", id: mailboxId }}
+        resourceName={props.context.mailbox.name}
+        loadEntries={async (signal) => {
+          const entries = await loadAccessEntries(signal);
+          // Newer than every reading before it, also when the save stops here because somebody else changed the access.
+          if (!signal.aborted) {
+            accessReads++;
+            showAccess(entries);
+            overviewOutdated();
+            setAccountsOutdated((count) => count + 1);
+          }
+          return entries;
+        }}
+        initialEntries={storedAccess()}
+        afterSave={async () => {
+          setAccountsOutdated((count) => count + 1);
+          await accessChanged();
+        }}
+        allowAuthenticated={false}
+        ownAccounts
+        allowedLevels={mailboxAccessLevels(locale())}
+        grantAccess={async (principal, permission, _display, scope) => {
+          const response = await apiClient.mailboxes[":mailboxId"].access.$post(
+            {
+              param: { mailboxId },
+              json: { principal, permission, scope: mailboxAccessScope(scope) },
+            },
+            { init: { signal: accessDialog.signal } },
+          );
+          if (!response.ok) throw new Error(await readApiError(response, messages().failedGrantAccess));
+          props.onWorkspaceChange();
+          return response.json();
+        }}
+        updateAccess={async (accessId, permission, scope) => {
+          const response = await apiClient.mailboxes[":mailboxId"].access[":accessId"].$patch(
+            {
+              param: { mailboxId, accessId },
+              json: { permission, scope: mailboxAccessScope(scope) },
+            },
+            { init: { signal: accessDialog.signal } },
+          );
+          if (!response.ok) throw new Error(await readApiError(response, messages().failedUpdateAccess));
+          props.onWorkspaceChange();
+        }}
+        revokeAccess={async (accessId) => {
+          const response = await apiClient.mailboxes[":mailboxId"].access[":accessId"].$delete(
+            { param: { mailboxId, accessId } },
+            { init: { signal: accessDialog.signal } },
+          );
+          if (!response.ok) throw new Error(await readApiError(response, messages().failedRevokeAccess));
+          props.onWorkspaceChange();
+        }}
+      />
+    );
+  };
+  /** How far a level reaches. "Access" can limit View and Edit to assigned conversations; Manage is always the whole mailbox. */
+  const serviceAccountNote = ({ accountId, level }: { accountId: string | null; level: PermissionLevel }) => {
+    if (level === "admin") return messages().accessWholeMailbox;
+    // Entries from before a change say nothing about a limit that it set or ended.
+    if (accessRead() !== "ready") return undefined;
+    const entry = admin().accessEntries.find(
+      ({ principal }) => principal.type === "service_account" && principal.serviceAccountId === accountId,
+    );
+    return entry?.scope === "assigned" ? messages().accessAssignedOnly : messages().accessWholeMailbox;
+  };
+  const serviceAccounts = () => (
+    <Show when={accountsOutdated()} keyed>
+      {(_count) => (
+        <ServiceAccounts
+          type="mail.mailbox"
+          id={mailboxId}
+          accessNote={serviceAccountNote}
+          onRead={readAccess}
+          onChange={() => {
+            void accessChanged();
+            props.onWorkspaceChange();
+          }}
+        />
+      )}
+    </Show>
   );
   onCleanup(() => {
     accessDialog.abort();
@@ -482,7 +586,7 @@ export default function MailboxSettings(
         address={props.context.compose?.identities[0]?.fromAddress ?? props.context.mailbox.name}
         mails={admin().messageCount ?? null}
         folders={admin().folders.length}
-        accessEntries={admin().accessEntries.length}
+        peopleAndGroups={admin().accessEntries.filter((entry) => entry.principal.type !== "service_account").length}
         code={admin().code ?? null}
         close={close}
         remove={remove}
@@ -501,11 +605,14 @@ export default function MailboxSettings(
   const dates = () => props.dateConfig ?? { locale: locale() };
   let overview = props.overview;
   const details = () => {
-    overview ??= createMailboxOverview({
-      mailboxId,
-      folderCount: props.folderCount ?? props.context.admin?.folders.length,
-      identities: props.context.compose?.identities ?? props.identities,
-    });
+    // Untracked: a changed context would build the tab again and end the query that `overview` still names.
+    overview ??= untrack(() =>
+      createMailboxOverview({
+        mailboxId,
+        folderCount: props.folderCount ?? props.context.admin?.folders.length,
+        identities: props.context.compose?.identities ?? props.identities,
+      }),
+    );
     return <MailboxOverview mailbox={props.context.mailbox} canAdmin={canAdmin()} dateConfig={dates()} details={overview} />;
   };
   return (
@@ -514,6 +621,10 @@ export default function MailboxSettings(
         props.reloadError ? (
           <Notice tone="bad" primary={{ label: messages().retry, onClick: () => void props.onReload() }}>
             {props.reloadError}
+          </Notice>
+        ) : accessRead() === "failed" ? (
+          <Notice tone="bad" primary={{ label: messages().retry, onClick: () => void readAccessAgain() }}>
+            {changeUnread() ? messages().accessNotReadAgain : messages().accessNotRead}
           </Notice>
         ) : undefined
       }
@@ -564,9 +675,7 @@ export default function MailboxSettings(
                 icon: "link",
                 label: messages().sharedLinks,
                 heading: messages().publicLinksHeading,
-                content: () => (
-                  <MailAttachmentLinksSettings mailboxId={mailboxId} dateConfig={dates()} onRevoke={() => void overview?.refresh()} />
-                ),
+                content: () => <MailAttachmentLinksSettings mailboxId={mailboxId} dateConfig={dates()} onRevoke={overviewOutdated} />,
               },
             ]
           : []),
@@ -604,6 +713,13 @@ export default function MailboxSettings(
                   ]
                 : []),
               { id: "access", icon: "users", group: messages().management, label: messages().access, content: access },
+              {
+                id: "service-accounts",
+                icon: "robot",
+                group: messages().management,
+                label: messages().serviceAccounts,
+                content: serviceAccounts,
+              },
               { id: "danger", icon: "trash", group: messages().management, label: messages().deleteTab, content: danger },
             ]
           : []),

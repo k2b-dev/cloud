@@ -10,19 +10,19 @@ import {
   type PermissionContext,
   type PermissionLevel,
   type RequestAuthority,
+  type RequestCaller,
+  requestCaller,
 } from "@k2b/cloud/server";
 import type { Context, MiddlewareHandler } from "hono";
-import { fixedBookPermission } from "./service/access";
 import { isUuid } from "./service/shared";
 
 const facts = defineFactLoader({
   name: "contacts.book.facts",
   canonicalize: (id) => (isUuid(id) ? id.toLowerCase() : null),
   load: async (scope, ids, db) => {
-    const open = ids.filter((id) => fixedBookPermission(scope.actor, id) !== "none");
     const values = await getEffectivePermissions(
       {
-        resources: open.flatMap((id) =>
+        resources: ids.flatMap((id) =>
           [false, true].map((members) => ({
             subject: scope.accessSubject,
             accessIds: sql`SELECT ba.access_id FROM contacts.book_access ba JOIN auth.access a ON a.id = ba.access_id
@@ -32,18 +32,7 @@ const facts = defineFactLoader({
       },
       db,
     );
-    return new Map(
-      ids.map((id) => {
-        const index = open.indexOf(id);
-        return [
-          id,
-          {
-            book: index < 0 ? ("none" as const) : (values[index * 2] ?? "none"),
-            member: index < 0 ? ("none" as const) : (values[index * 2 + 1] ?? "none"),
-          },
-        ];
-      }),
-    );
+    return new Map(ids.map((id, index) => [id, { book: values[index * 2] ?? "none", member: values[index * 2 + 1] ?? "none" }]));
   },
 });
 
@@ -79,6 +68,12 @@ export function contactPermissions(c: Pick<Context<AuthContext>, "get">): Contac
 export function capabilityPermissions(context: Pick<CapabilityExecutionContext, "authority" | "signal">): PermissionContext {
   if (!context.authority) throw new Error("Contacts capability authority is missing");
   return createPermissionContext(context.authority, { signal: context.signal });
+}
+
+/** The account that calls a capability, and the person whose rights apply. */
+export function capabilityCaller(context: Pick<CapabilityExecutionContext, "authority">): RequestCaller {
+  if (!context.authority) throw new Error("Contacts capability authority is missing");
+  return requestCaller(context.authority);
 }
 
 export type BookMinimum = Exclude<PermissionLevel, "none">;

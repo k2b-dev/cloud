@@ -39,7 +39,8 @@ suiteFor(
           kind: "service_account",
           id: account.data.id,
           name: account.data.name,
-          serviceAccountKind: kind,
+          serviceAccountOwner: "organization",
+          serviceAccountAccess: "own",
         });
         const disabled = await serviceAccounts.setStatus({ id: account.data.id, status: "disabled" });
         expect(disabled.ok).toBe(true);

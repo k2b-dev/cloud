@@ -101,7 +101,11 @@ suite("local group machine recipients with real credentials", () => {
           serviceAccountIds: [account!.id],
         });
         expect(direct.items).toMatchObject([
-          { kind: "service_account", serviceAccount: { id: account!.id, name: account!.name, kind }, relation: { direct: true } },
+          {
+            kind: "service_account",
+            serviceAccount: { id: account!.id, name: account!.name, serviceAccountOwner: "organization" },
+            relation: { direct: true },
+          },
         ]);
         const inherited = await accountsAppService.entity.list({
           actor,
@@ -110,7 +114,11 @@ suite("local group machine recipients with real credentials", () => {
           recursive: true,
         });
         expect(inherited.items).toMatchObject([
-          { kind: "service_account", serviceAccount: { id: account!.id, name: account!.name, kind }, relation: { direct: false } },
+          {
+            kind: "service_account",
+            serviceAccount: { id: account!.id, name: account!.name, serviceAccountOwner: "organization" },
+            relation: { direct: false },
+          },
         ]);
         expect((await accountsAppService.group.member.list({ id: child!.id })).items).toMatchObject([
           { type: "service_account", id: account!.id, displayName: account!.name },
