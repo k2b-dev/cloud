@@ -101,6 +101,11 @@ beforeAll(async () => {
         const text = await request.text();
         const body = text ? JSON.parse(text) : null;
         requests.push({ method: request.method, path: url.pathname, body });
+        // a report's decision is answered once as the gateway does when it stops waiting: no reason the page could show
+        if (refuseNext && url.pathname.startsWith("/api/mail/admin/security/reports/")) {
+          refuseNext = false;
+          return Response.json({ title: "Gateway Timeout", status: 504, code: "upstream_timeout" }, { status: 504 });
+        }
         if (body?.value === "nicht gültig" || body?.name === "Ab" || body?.trustedAuthservIds?.includes("abgelehnt"))
           return Response.json({ message: "Der Server lehnt diesen Wert ab." }, { status: 400 });
         return Response.json({});
@@ -771,6 +776,38 @@ describe("Admin › Mail › Security on v2", () => {
       await rules.context().close();
     }
   }, 60_000);
+
+  test("a failed decision on a report says what failed and why, and can be made again", async () => {
+    // the decisions stand in the "⋯" of the opened report
+    const { reports } = securityProps();
+    if (!("rows" in reports)) throw new Error("Missing report fixtures");
+    const page = await open(desktop, security("reports", { open: reports.rows[0]!.report.id }));
+    try {
+      await page.getByRole("button", { name: /^Weitere Aktionen für / }).click();
+      await page.getByRole("menuitem", { name: "Phishing bestätigen" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Interne Notiz").fill("Geprüft");
+      const confirm = dialog.getByRole("button", { name: "Bestätigen" });
+
+      refuseNext = true;
+      await confirm.click();
+      await dialog.getByText("Speichern fehlgeschlagen").waitFor();
+      await dialog
+        .getByText("Der Server hat mit Fehler 504 geantwortet. Lade die Seite neu, um den Status der Meldung zu prüfen.")
+        .waitFor();
+
+      await page.route("**/api/mail/admin/security/reports/*", (route) => route.abort(), { times: 1 });
+      await confirm.click();
+      await dialog.getByText("Der Server hat nicht geantwortet. Prüfe die Verbindung und versuche es erneut.").waitFor();
+
+      const done = reloaded(page);
+      await confirm.click();
+      await done;
+      expect(requests.at(-1)).toMatchObject({ method: "PATCH", body: { status: "confirmed", resolutionNote: "Geprüft" } });
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
 
   test("the rule dialog asks for a value, shows the server's refusal, saves, and gives the focus back on cancel", async () => {
     const page = await open(desktop, security());

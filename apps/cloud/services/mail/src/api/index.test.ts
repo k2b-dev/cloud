@@ -76,6 +76,17 @@ describe("Mail API composition", () => {
     expect([...new Set(shadowed)]).toEqual([]);
   });
 
+  test("no handler of a route without a mailbox in the address calls an internal* helper itself", () => {
+    // `internalInput`, `internalMailboxId` and the other `internal*` helpers ask for the mailbox of the request and
+    // throw without one, so a route without `:mailboxId` that calls one answers every request with 500.
+    // Limit: this reads each handler's own source. A call through a function with another name is not seen.
+    const usesMailbox = (route: (typeof api.routes)[number]) => /\binternal[A-Z]\w*\(/.test(route.handler.toString());
+    const [scoped, unscoped] = [true, false].map((named) => api.routes.filter((route) => route.path.includes(":mailboxId") === named));
+    // The handler sources still name the helpers, so the empty list below means something.
+    expect(scoped!.filter(usesMailbox).length).toBeGreaterThan(100);
+    expect(unscoped!.filter(usesMailbox).map((route) => `${route.method} ${route.path}`)).toEqual([]);
+  });
+
   test("exposes explicit platform-admin mailbox recovery routes", () => {
     expect(api.routes.some((route) => route.method === "GET" && route.path === "/admin/mailboxes/:mailboxId/operations")).toBe(true);
     expect(api.routes.some((route) => route.method === "GET" && route.path === "/admin/mailboxes/:mailboxId/access")).toBe(true);

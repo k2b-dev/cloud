@@ -252,11 +252,15 @@ export function MailReportDecisionDialog(props: DialogProps & { report: MailSecu
   const t = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const [note, setNote] = createSignal(props.report.resolutionNote ?? "");
   const form = useSend(async (signal) => {
-    const response = await apiClient.admin.security.reports[":reportId"].$patch(
-      { param: { reportId: props.report.id }, json: { status: props.decision, resolutionNote: note().trim() || null } },
-      { init: { signal } },
-    );
-    if (!response.ok) throw new Error(await readApiError(response, t().failedUpdateReport));
+    const response = await apiClient.admin.security.reports[":reportId"]
+      .$patch(
+        { param: { reportId: props.report.id }, json: { status: props.decision, resolutionNote: note().trim() || null } },
+        { init: { signal } },
+      )
+      .catch(() => {
+        throw new Error(t().reportNoAnswer);
+      });
+    if (!response.ok) throw new Error(await readApiError(response, t().reportNotSaved({ status: response.status })));
   }, props.close);
   const words = () =>
     props.decision === "confirmed"
