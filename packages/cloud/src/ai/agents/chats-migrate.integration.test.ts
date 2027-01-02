@@ -296,7 +296,10 @@ databaseSuite()("the tables of the chats", () => {
     for (const id of chats) expect(await sql`SELECT 1 FROM ai.conversations WHERE id = ${id}::uuid AND NOT is_main`).toHaveLength(1);
     await agents.cleanUp();
   };
-  test("an installation from before agents starts with both forms, and gets the rules all at once or not at all", () =>
-    changesOver(false), 60_000);
+  test(
+    "an installation from before agents starts with both forms, and gets the rules all at once or not at all",
+    () => changesOver(false),
+    60_000,
+  );
   test("so does one where an earlier start stopped before it took the key from the requests for chats", () => changesOver(true), 60_000);
 });
