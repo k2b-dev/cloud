@@ -58,7 +58,7 @@ bookings, use a [Code page](/en/docs/platform/code-files-and-pages).
 | **Manage** (`admin`) | Also configure tables and fields, manage access, and delete the base |
 
 Everyone with access of their own can read this list. If a service account
-belongs to a person, the list shows that person's name. Only managers change
+belongs to a person, managers also see that person's name. Only managers change
 access. Grant another manager before removing the last one. Base-owned Code gets
 no access automatically; see
 [Code account access](/en/apps/grids/automation#automate-a-base-with-code).

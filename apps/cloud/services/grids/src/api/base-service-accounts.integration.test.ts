@@ -474,6 +474,10 @@ describe("The service accounts of a base", () => {
       await setLevel(ben, base, await entryOf(ben, base, anna.id), "write");
       expect(await add(ben, account)).toEqual(unknown);
       expect(await entryOf(ben, base, account)).toMatchObject({ id: added?.id, atRest: true });
+      // Without Manage, the list does not say who owns an account, not even to Anna.
+      const shown = await entryOf(anna, base, account);
+      expect(shown).toMatchObject({ id: added?.id, permission: "read", atRest: true });
+      expect(shown).not.toHaveProperty("serviceAccountOwnerName");
       await setLevel(ben, base, await entryOf(ben, base, anna.id), "admin");
       expect(await entryOf(ben, base, account)).not.toHaveProperty("atRest");
 

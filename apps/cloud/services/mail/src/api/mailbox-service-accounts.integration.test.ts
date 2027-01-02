@@ -417,7 +417,20 @@ suiteFor(
     expect(members.status).toBe(200);
     expect(await members.text()).not.toContain("serviceAccountOwnerName");
 
+    const details = async (by: Headers) => (await (await mail(by, "GET", `/${mailbox.shortId}/details`)).json()) as { access: unknown[] };
+    const paused = expect.objectContaining({ principal: { type: "service_account", serviceAccountId: own.id }, atRest: true });
+    expect((await details(ben.headers)).access).toContainEqual(expect.objectContaining({ serviceAccountOwnerName: "Anna Example" }));
+
     await pause();
+    // Anna does not manage the mailbox any more. She sees that the entry is paused, and no owner, although it is her.
+    const shown = [
+      (await details(anna.headers)).access,
+      await (await mail(anna.headers, "GET", `/${mailbox.shortId}/access/members`)).json(),
+    ];
+    for (const entries of shown) {
+      expect(entries).toContainEqual(paused);
+      expect(JSON.stringify(entries)).not.toContain("serviceAccountOwnerName");
+    }
     expect(await entryOf(ben.headers, mailbox, own.id)).toMatchObject({ id: added?.id, atRest: true });
     expect(await add(ben.headers, own.id)).toEqual(unknown);
     expect(await entryOf(ben.headers, mailbox, own.id)).toMatchObject({ id: added?.id, atRest: true });

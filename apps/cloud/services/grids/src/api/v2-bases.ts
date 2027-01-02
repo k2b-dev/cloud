@@ -19,9 +19,7 @@ import {
   baseCaller,
   baseMissing,
   grantBaseAccess,
-  listBaseAccess,
-  memberBase,
-  requireBase,
+  readBaseAccess,
   revokeBaseAccess,
   updateBaseAccess,
 } from "../v2/access";
@@ -301,11 +299,8 @@ const v2BasesApi = new Hono<AuthContext>()
     }),
     v("param", Id),
     async (c) => {
-      const caller = baseCaller(auth.getAuthority(c));
-      const { id } = c.req.valid("param");
-      const access = await requireBase(id, caller, "read", undefined, memberBase);
-      if (!access?.id) return respond(c, baseMissing(getLocale(c)));
-      return respond(c, ok(await listBaseAccess(access.id, undefined, getLocale(c))));
+      const entries = await readBaseAccess(c.req.valid("param").id, baseCaller(auth.getAuthority(c)), getLocale(c));
+      return respond(c, entries ? ok(entries) : baseMissing(getLocale(c)));
     },
   )
   .post(

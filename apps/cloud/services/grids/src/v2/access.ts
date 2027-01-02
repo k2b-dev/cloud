@@ -283,6 +283,14 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
   );
 };
 
+/** The same list for everyone with access of their own, or `null`. Who owns a service account is for the people who manage the base. */
+export const readBaseAccess = async (id: string, caller: BaseCaller, locale?: string): Promise<BaseAccessEntry[] | null> => {
+  const access = await requireBase(id, caller, "read", undefined, memberBase);
+  if (!access?.id) return null;
+  const entries = await listBaseAccess(access.id, undefined, locale);
+  return access.permission === "admin" ? entries : entries.map(({ serviceAccountOwnerName: _owner, ...entry }) => entry);
+};
+
 const auditAccess = (caller: BaseCaller, baseId: string, action: string, accessId: string, db: SQL) =>
   audit.record(
     {
