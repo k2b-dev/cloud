@@ -34,8 +34,12 @@ const storedNotice = (change?: string | null): string | null => {
   }
 };
 
-/** This page deleted the note it shows and is on its way to another one. */
-export const leavesForTrash = (): boolean => storedNotice() !== null;
+let leaving = false;
+/**
+ * This page deletes the note it shows and goes to another one. The news of the deletion can arrive before the answer to
+ * the request, and must not open the page again meanwhile.
+ */
+export const leavesForTrash = (): boolean => leaving || storedNotice() !== null;
 
 /** Puts a deleted note back. Throws with the reason when the server refuses. */
 export const restoreTrashedNote = async (params: { notebookId: string; noteId: string; failed: string }): Promise<RestoredNote> => {
@@ -114,11 +118,12 @@ export function useTrashedNotes(
   const moveToTrash = async (node: SidebarNote) => {
     if (loading()) return;
     setLoading(true);
+    const open = showsBranch(node.id);
+    leaving = open;
     try {
       const response = await apiClient[":id"].notes[":noteId"].$delete({ param: { id: notebookId, noteId: node.id } });
       if (!response.ok) throw new Error(await readErrorMessage(response, t().failedDeleteNote));
       const { notes } = await response.json();
-      const open = showsBranch(node.id);
       const notice: Notice = {
         kind: "trashed",
         notebookId,
@@ -139,6 +144,7 @@ export function useTrashedNotes(
     } catch (error) {
       report(error, t().failedDeleteNote);
     } finally {
+      leaving = false;
       setLoading(false);
     }
   };

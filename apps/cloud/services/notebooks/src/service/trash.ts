@@ -8,7 +8,7 @@ import { isHandOrdered } from "../lib/note-order";
 import { NOTE_TRASHED_WITH_PARENT, type RestoredNote, TRASH_DAYS, type TrashEntry, type TrashedNote, type TrashPage } from "../lib/trash";
 import type { NotebookActivityIdentity } from "./activity";
 import { liveNotes } from "./live-notes";
-import { appendPosition, currentNotePolicy, lockTree, type NotePolicyRequest, placeInLevel, readLevel } from "./notes";
+import { appendPosition, currentNotePolicy, lockTree, type NotePolicyRequest, noteDocuments, placeInLevel, readLevel } from "./notes";
 import { invalidated, noteDeleted, workspaceTransaction } from "./workspace-events";
 
 /**
@@ -148,7 +148,7 @@ export const has = async ({ notebookId, shortId, now }: { notebookId: string; sh
       WHERE n.short_id = ${shortId} AND n.notebook_id = ${notebookId}::uuid AND ${inTrash(now)}`
   ).length > 0;
 
-/** A note in the trash with its text, to read. Call only for people who may write in the notebook. */
+/** A note in the trash with its text, including words that were typed last and are not in a snapshot yet. Call only for people who may write in the notebook. */
 export const get = async ({
   notebookId,
   shortId,
@@ -158,18 +158,19 @@ export const get = async ({
     SELECT n.id, n.short_id, n.title, n.content_md, n.trash_root_id FROM notebooks.notes n
     WHERE n.short_id = ${shortId} AND n.notebook_id = ${notebookId}::uuid AND ${inTrash(now)}`;
   if (!note) return null;
-  const [[entry], children] = await Promise.all([
+  const [[entry], children, current] = await Promise.all([
     sql<EntryRow[]>`SELECT ${entryColumns()} FROM notebooks.notes n WHERE n.id = ${note.trash_root_id}::uuid AND ${inTrash(now)}`,
     sql<{ short_id: string; title: string }[]>`
       SELECT n.short_id, n.title FROM notebooks.notes n WHERE n.parent_id = ${note.id}::uuid AND ${inTrash(now)}
       ORDER BY n.position, n.title, n.short_id`,
+    noteDocuments.read(note.id),
   ]);
   if (!entry) return null;
   return {
     internalId: note.id,
     id: note.short_id,
     title: note.title,
-    contentMd: note.content_md ?? "",
+    contentMd: current?.text ?? note.content_md ?? "",
     entry: toEntry(entry),
     children: children.map((child) => ({ id: child.short_id, title: child.title })),
   };

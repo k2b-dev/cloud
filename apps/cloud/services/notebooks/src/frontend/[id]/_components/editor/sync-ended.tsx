@@ -101,7 +101,9 @@ export function SyncEndedBar(props: {
   const signIn = () => signInCodes.has(props.ended.code);
   const title = () => {
     const code = props.ended.code;
-    if (props.recovery) return props.recovery.kept ? t().deviceKeptShort : t().deviceCopyShort;
+    if (props.recovery?.kept) return t().deviceKeptShort;
+    // A note that is gone says so first; the buttons beside it tell of the copy on this device.
+    if (props.recovery && code !== "NOTE_NOT_FOUND") return t().deviceCopyShort;
     if (signInCodes.has(code)) return t().sessionExpired;
     if (code === "NOTE_NOT_FOUND") return t().noteNotFound;
     if (code === "ACCESS_REVOKED" || code === "ACCESS_DENIED") return t().accessChanged;

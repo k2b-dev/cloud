@@ -428,6 +428,29 @@ for f in $(find . -name '*.md'); do cld notebooks write ~/docs-mirror/\${f#./} -
         return listed.data.map((note) => [note.title, note.children.map((below) => below.title)]);
       };
 
+      // Words that somebody typed just before, which no snapshot holds yet.
+      const notes = await import("./service/notes");
+      const Y = await import("yjs");
+      const stored = (await notes.getCurrentWithContent({ id: (await notes.getByShortId({ shortId: parent }))!.id }))!;
+      const before = await notes.noteDocuments.read(stored.id);
+      const doc = new Y.Doc();
+      if (before?.state) Y.applyUpdate(doc, before.state);
+      const vector = Y.encodeStateVector(doc);
+      const text = doc.getText("codemirror");
+      text.insert(text.length, "\nthe last words\n");
+      const accepted = await notes.acceptYjsUpdate({
+        snapshot: before,
+        noteId: stored.id,
+        actor: { kind: "user", id: readerId },
+        update: Y.encodeStateAsUpdate(doc, vector),
+        baseCursor: before?.cursor ?? null,
+        restoreRevision: stored.yjsRestoreRevision,
+        originNodeId: "trash-test",
+        originPeerId: null,
+      });
+      expect(accepted.status).toBe("accepted");
+      doc.destroy();
+
       const removed = await cld(["notebooks", "rm", parent, "--yes"]);
       expect({ code: removed.exitCode, stderr: removed.stderr }).toEqual({ code: 0, stderr: "" });
       expect(removed.stdout).toContain(`cld notebooks trash restore ${book.id} ${parent}`);
@@ -436,6 +459,11 @@ for f in $(find . -name '*.md'); do cld notebooks write ~/docs-mirror/\${f#./} -
       const listed = await trash();
       expect(listed.notes).toBe(2);
       expect(listed.data).toMatchObject([{ id: parent, title: "Inventur", subnotes: 1 }]);
+
+      const inTrash = await fetch(`${serverUrl}/api/notebooks/${book.id}/trash/${parent}`, {
+        headers: { authorization: "Bearer cli-test" },
+      });
+      expect(((await inTrash.json()) as { contentMd: string }).contentMd).toContain("the last words");
 
       // Who may only read, or not even that, neither sees the trash nor changes it.
       for (const token of ["cli-reader", "cli-outsider"])

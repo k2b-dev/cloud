@@ -2,7 +2,7 @@ import { describe, expect, jest, mock, setSystemTime, spyOn, test } from "bun:te
 import { closeCompletion, completionStatus } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import { createCodeMirror } from "solid-codemirror";
-import { Show } from "solid-js";
+import { createRoot, Show } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import * as Y from "yjs";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
@@ -25,6 +25,7 @@ import {
 const refreshCurrentPath = mock(async () => "refreshed" as const);
 /** The shown note as the server answers for it now: 404 once it is in the trash. */
 const noteGet = mock(async () => Response.json({}));
+const noteDelete = mock(async (): Promise<Response> => Response.json({ message: "deleted", notes: 1 }));
 const load = async () => {
   const dom = createDomTestHarness();
   try {
@@ -41,6 +42,7 @@ const load = async () => {
           notes: {
             ":noteId": {
               $get: noteGet,
+              $delete: noteDelete,
               "table-action": { $post: tablePost },
               document: { $get: async () => new Response(null, { status: 503 }) },
             },
@@ -71,7 +73,9 @@ const load = async () => {
     const { tableHost, runMenuAction } = await import("@k2b/ui/text-editor");
     const { clipboard } = await import("@k2b/stdlib/browser");
     const { noteHeadOf } = await import("../head/note-head.fixture");
+    const { useTrashedNotes } = await import("../sidebar/trashed-notes");
     return {
+      useTrashedNotes,
       noteHeadOf,
       ...sync,
       ...ui,
@@ -495,6 +499,15 @@ describe("sync ended editor recovery", () => {
     named("Discard device changes")[0]!.click();
     await flush();
     expect(editor.confirmed).toHaveBeenCalledTimes(1);
+  });
+
+  test("a note that went to the trash says so, also while this device holds a copy", async () => {
+    using editor = await mountNoteEditor({ deviceCopy: true });
+    editor.providers[0]!.opts.onFatal?.({ code: "NOTE_NOT_FOUND", message: "gone" });
+    await flush();
+    const pill = editor.dom.root.querySelector('[data-sync-ended="NOTE_NOT_FOUND"]')!;
+    expect(pill.textContent).toContain("This note is in the trash or was deleted");
+    expect(pill.textContent).toContain("Keep on this device");
   });
 
   test("the red pill announces its message to screen readers at once", async () => {
@@ -935,6 +948,43 @@ describe("sync ended editor recovery", () => {
     noteGet.mockImplementationOnce(async () => new Response(null, { status: 404 }));
     await event(["tree", "permissions"]);
     expect(refreshCurrentPath).toHaveBeenCalledTimes(1);
+  });
+
+  test("the page that deletes its own note waits for the answer, also when the news of it comes first", async () => {
+    using _editor = await mountNoteEditor({ pending: false });
+    const news = () =>
+      window.dispatchEvent(
+        new CustomEvent("notebooks.workspace.event", {
+          detail: { cursor: null, event: { v: 1, type: "note.deleted", notebookId: "Book01", noteId: "Note01" }, cover: () => {} },
+        }),
+      );
+    const answer = Promise.withResolvers<Response>();
+    noteDelete.mockImplementationOnce(() => answer.promise);
+    const { trashed, dispose } = createRoot((dispose) => ({
+      trashed: loaded!.useTrashedNotes("Book01", { openNoteId: () => "Note01" }),
+      dispose,
+    }));
+    try {
+      const deleting = trashed.moveToTrash({
+        id: "Note01",
+        parentId: null,
+        title: "Mine",
+        position: 0,
+        hasChildren: false,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        lockedAt: null,
+      });
+      news();
+      expect(refreshCurrentPath).not.toHaveBeenCalled();
+      // The server refused: the next news counts again.
+      answer.resolve(Response.json({ message: "refused" }, { status: 500 }));
+      await deleting;
+      news();
+      expect(refreshCurrentPath).toHaveBeenCalledTimes(1);
+    } finally {
+      dispose();
+    }
   });
 
   test("Undo takes back the edits made before the live note arrived as one step", async () => {
