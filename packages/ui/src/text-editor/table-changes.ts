@@ -201,7 +201,8 @@ export const reshapeTable = (table: HTMLTableElement, next: HTMLTableElement) =>
     table.removeAttribute("style");
     delete table.dataset.sized;
   }
-  const byNumber = (part: HTMLTableSectionElement) => new Map(Array.from(part.rows, (row) => [row.dataset.r, row]));
+  const byNumber = (part: Element) =>
+    new Map(Array.from(part.querySelectorAll<HTMLTableRowElement>(":scope > tr"), (row) => [row.dataset.r, row]));
   const [olds, news] = [byNumber(body), byNumber(fresh)];
   for (const [r, row] of olds) if (!news.has(r)) row.remove();
   [...news.values()].forEach((row, at) => {
