@@ -9,10 +9,14 @@ import { type BoundBlockView, BoundBlockViewSchema } from "../blocks/schema";
 import type { CapabilityActionPolicy, CapabilityAskReason } from "../contracts/capability-calls";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services/accounts";
+import { approvals } from "../services/approvals";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
-import { rememberAiToolApproval } from "./approvals";
+import { prepareAgents } from "./agents/agents.test-fixture";
+import { addChat } from "./agents/chat-access.test-fixture";
+import { AI_WEBSITE_APPROVAL_TOOL, rememberAiToolApproval } from "./approvals";
 import * as execution from "./capability-execution";
 import { AiTurnExecutor } from "./executor";
+import { authorizeWebRead } from "./firecrawl-tools";
 import { formApp, formCatalog, formResult } from "./forms.test-fixture";
 import { migrateCloudAi } from "./migrate";
 import { aiModelAccess } from "./model-access";
@@ -21,13 +25,16 @@ import { publicAiStoredMessages } from "./public-projection";
 import { aiConversations } from "./store";
 
 const suite = databaseSuite();
-/** `personal`: the person writes in the Assistant chat from a signed-in session. */
-const fixture = async (action = false, fixedInput = true, personal = false) => {
+/** `personal`: the person writes in the Assistant chat from a signed-in session. `addOther` prepares another chat than their own. */
+const fixture = async (action = false, fixedInput = true, personal = false, addOther?: (userId: string) => Promise<string>) => {
   const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, given_name, sn)
     VALUES (${`form-${crypto.randomUUID()}`}, 'local', 'user', 'Form Person', 'Form', 'Person') RETURNING id`;
   const user = await accounts.users.get({ id: row!.id });
   if (!user) throw new Error("Missing fixture user");
-  const conversation = await aiConversations.createConversation({ asker: { storedPersonId: user.id } });
+  const conversation = addOther
+    ? await aiConversations.getConversationUnchecked({ conversationId: await addOther(user.id) })
+    : await aiConversations.createConversation({ asker: { storedPersonId: user.id } });
+  if (!conversation) throw new Error("Missing fixture chat");
   const config = {
     kind: "chat" as const,
     input: "Edit",
@@ -443,6 +450,177 @@ suite("form admission transaction", () => {
       });
       expect(ordinary.message.meta?.form).toBeUndefined();
       expect(ordinary.turn.status).toBe("queued");
+    } finally {
+      await f.cleanup();
+    }
+  });
+});
+
+/** What lets something run without its card in a chat of one person. In the chat of a team nothing does (#7857 will decide). */
+const WITHOUT_A_CARD = {
+  "the app lets it run in a chat": { policy: { silent: "shared", chat: "automatic" } },
+  "the person allowed it for good": { policy: { silent: "shared" }, remembered: "always" },
+  "the person allowed it in this chat": { policy: { silent: "shared" }, remembered: "chat" },
+  "the person submitted a form": { policy: { silent: "shared" }, form: true },
+  "the app never asks": { approval: "none" },
+} as const satisfies Record<string, { policy?: CapabilityActionPolicy; approval?: "none"; remembered?: "always" | "chat"; form?: true }>;
+type WithoutACard = (typeof WITHOUT_A_CARD)[keyof typeof WITHOUT_A_CARD];
+const KINDS = ["a chat of their own agent", "their private chat", "the chat of a team"] as const;
+
+suite("what may run without a card, in each kind of chat", () => {
+  useRegisteredTestApp("art", { kind: "signedIn" });
+  useRegisteredTestApp("core", { kind: "signedIn" });
+  beforeAll(migrateCloudAi);
+
+  const prepare = async (kind: (typeof KINDS)[number], form: boolean) => {
+    const agents = prepareAgents();
+    const f = await fixture(form, false, true, async (userId) => {
+      const grants = [{ principal: { type: "user" as const, userId }, level: "read" as const }];
+      if (kind === "their private chat") return addChat({ agentId: (await agents.addPrivateChats({ grants })).id, privateTo: userId });
+      if (kind === "the chat of a team") return addChat({ agentId: (await agents.addTeam({ grants })).id });
+      return addChat({ userId });
+    });
+    return {
+      ...f,
+      cleanup: async () => {
+        await f.cleanup();
+        await agents.cleanUp();
+      },
+    };
+  };
+  const say = (f: Awaited<ReturnType<typeof fixture>>) =>
+    aiConversations.submitChatTurn({
+      conversationId: f.conversation.id,
+      modelId: "mock",
+      runConfig: f.config,
+      userMessage: { role: "user", content: [{ type: "text", text: "Save it" }] },
+    });
+
+  test.each(Object.entries(WITHOUT_A_CARD).flatMap(([reason, way]) => KINDS.map((kind) => [reason, kind, way as WithoutACard] as const)))(
+    "an Action where %s, in %s",
+    async (_reason, kind, way) => {
+      const asks = kind === "the chat of a team";
+      const form = "form" in way;
+      const f = await prepare(kind, form);
+      const current = {
+        ...formApp,
+        manifest: {
+          ...formApp.manifest,
+          policies: "policy" in way ? { save: way.policy } : {},
+          actions: formApp.manifest.actions.map((action) => ({
+            ...action,
+            destructive: false,
+            ...("approval" in way ? { approval: way.approval, review: false } : { approval: "rememberable" as const }),
+          })),
+        },
+      };
+      if ("remembered" in way)
+        await rememberAiToolApproval(
+          { actorUserId: f.user.id },
+          { toolName: "art.save", approvalScope: "art:all", conversationId: way.remembered === "chat" ? f.conversation.id : null },
+        );
+      const { ask: _, ...proposal } = reviewFixture();
+      const spies = [
+        spyOn(registry, "listCapabilities").mockResolvedValue([current]),
+        spyOn(execution, "reviewAiCapability").mockResolvedValue("approval" in way ? null : { ...proposal, scope: "art:all" }),
+        spyOn(aiModelAccess, "assertAllowed").mockResolvedValue(),
+      ];
+      const execute = spyOn(execution, "executeAiCapability").mockResolvedValue({ data: {} });
+      const profile = aiModelFixture({ id: "mock", modelId: "mock" });
+      const settings = aiSettingsFixture({ profiles: [profile] });
+      if (!settings.ok) throw new Error("Missing settings");
+      const args = { title: "New", count: 1, revision: 3 };
+      // Without a form the model calls the Action itself.
+      let calls = form ? 1 : 0;
+      const provider: Provider = {
+        name: "cards",
+        family: "openai-compatible",
+        model: "mock",
+        contextWindow: 32_000,
+        capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: false },
+        stream: async function* () {
+          if (calls++ === 0) {
+            yield {
+              type: "block_end",
+              blockId: "save",
+              index: 0,
+              block: { type: "tool_call", id: "save", name: "art__action__save", args },
+            };
+            yield { type: "usage", usage: { input: 1, output: 1, total: 2 }, finishReason: "tool_use" };
+            return;
+          }
+          yield { type: "block_end", blockId: "answer", index: 0, block: { type: "text", text: "Done" } };
+          yield { type: "usage", usage: { input: 1, output: 1, total: 2 }, finishReason: "stop" };
+        },
+      };
+      const run = async (turnId: string, from: "queue" | "waiting") => {
+        const target = { conversationId: f.conversation.id, turnId };
+        const claim = await aiConversations.claimTurn({
+          ...target,
+          leaseOwner: "card-executor",
+          leaseMs: 30_000,
+          from,
+          maxAttempts: 3,
+          runBudgetMs: 60_000,
+        });
+        if (!claim) throw new Error("Expected a claimed turn");
+        await new AiTurnExecutor({
+          leaseOwner: "card-executor",
+          heartbeatMs: 5_000,
+          enqueueContinuation: async () => {},
+          validateTurn: async () => ({ settings, resolved: { model: { id: "mock" }, profile, provider } }),
+        }).run({ ...target, claim, signal: new AbortController().signal });
+        return (await aiConversations.getTurn(target))?.status;
+      };
+      try {
+        await aiConversations.loadTools({ conversationId: f.conversation.id, names: ["art.save"] });
+        const { turn } = form ? await f.submit() : await say(f);
+        const target = { conversationId: f.conversation.id, turnId: turn.id };
+        expect(await run(turn.id, "queue")).toBe(asks ? "waiting_for_action" : "completed");
+        expect(execute).toHaveBeenCalledTimes(asks ? 0 : 1);
+        const pending = await aiConversations.listPendingActionRecords(target);
+        expect(pending.map(({ kind }) => kind)).toEqual(asks ? ["custom_approval"] : []);
+        if (!asks) return;
+        const [card] = pending;
+        if (!card?.approvalId) throw new Error("Expected a card");
+        // The card never offers to ask less often, and once the person allows it, the Action runs exactly once.
+        expect(await aiConversations.listPendingTurnActions(target)).toMatchObject([{ allowAlways: false, allowChat: false }]);
+        expect(await approvals.decide(card.approvalId, { approved: true }, { userId: f.user.id, via: "web_session" })).toMatchObject({
+          ok: true,
+        });
+        await aiConversations.resolvePendingTurnAction({
+          ...target,
+          signedInSession: true,
+          callId: card.callId,
+          event: { type: "approval_response", callId: card.callId, approved: true },
+        });
+        expect(await run(turn.id, "waiting")).toBe("completed");
+        expect(execute).toHaveBeenCalledTimes(1);
+      } finally {
+        execute.mockRestore();
+        for (const spy of spies) spy.mockRestore();
+        await f.cleanup();
+      }
+    },
+  );
+
+  test.each(KINDS)("a website that the person allowed in this chat, in %s", async (kind) => {
+    const f = await prepare(kind, false);
+    try {
+      const { turn } = await say(f);
+      await rememberAiToolApproval(
+        { actorUserId: f.user.id },
+        { toolName: AI_WEBSITE_APPROVAL_TOOL, approvalScope: "https://example.com", conversationId: f.conversation.id },
+      );
+      let asked = 0;
+      const read = await authorizeWebRead("page", "https://example.com/plan", {
+        actor: f.config.actor,
+        conversationId: f.conversation.id,
+        turnId: turn.id,
+        requestApproval: async () => ++asked > 0,
+      });
+      const asks = kind === "the chat of a team";
+      expect({ asked, withoutCard: read }).toEqual({ asked: asks ? 1 : 0, withoutCard: !asks });
     } finally {
       await f.cleanup();
     }

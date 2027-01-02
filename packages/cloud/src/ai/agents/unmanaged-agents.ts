@@ -29,7 +29,7 @@ const canSignInSql = (policy: AccountCategoryPolicy) => {
       .filter((profile) => policy[accountCategory({ provider, profile })].enabled)
       .map((profile) => sql`(person.provider = ${provider} AND person.profile = ${profile})`),
   );
-  return sql`(person.status = 'active' AND (person.account_expires IS NULL OR person.account_expires > now())
+  return sql`(person.status = 'active' AND (person.account_expires IS NULL OR person.account_expires > statement_timestamp())
     AND NOT ${reservedEmergencyIdentitySql("person")} AND (${admitted.reduce((all, one) => sql`${all} OR ${one}`, sql`FALSE`)}))`;
 };
 

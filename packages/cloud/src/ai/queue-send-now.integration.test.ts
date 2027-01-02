@@ -79,7 +79,8 @@ integration("one FIFO combines people, automations and chats; only the person's 
     ]);
     expect(entries[2]?.origin).toMatchObject({ name: f.chat.title, href: `/app/assistant?conversation=${f.chat.shortId}` });
     const hidden = await listQueuedMessages(f.chat.id, { userId: "00000000-0000-4000-8000-000000000099" });
-    expect(hidden[2]?.origin).toEqual({ kind: "chat", id: f.chat.shortId, name: f.chat.title });
+    // Who may not read the chat gets the same as for one that is gone.
+    expect(hidden[2]?.origin).toEqual({ kind: "chat", id: f.chat.shortId, name: "Chat" });
     expect(await editQueuedMessage(f.chat.id, automation, "Changed", { signedInSession: true, author: f.author })).toBe("not_found");
     expect(await editQueuedMessage(f.chat.id, person, "Edited", { signedInSession: true, author: f.author })).toBe("edited");
     // An automation entry runs as its owner, so a phone app session may not retry it or send it now.
@@ -107,10 +108,11 @@ integration("the personal queue limit retains legacy entries above the limit", a
   try {
     for (let i = 0; i < AI_MESSAGE_QUEUE_LIMIT; i++) await f.add(`Entry ${i}`);
     await expect(f.add("Overflow")).rejects.toThrow(`full (${AI_MESSAGE_QUEUE_LIMIT} messages)`);
+    // An earlier release had no limit. Core names the writer of its entries when it starts, see `former-chats`.
     const legacy = crypto.randomUUID();
     await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,origin,author_user_id)
-      VALUES (${legacy}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy"))}::text::jsonb,'[]'::jsonb,NULL,NULL)`;
-    await migrateAiMessageQueue();
+      VALUES (${legacy}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy"))}::text::jsonb,'[]'::jsonb,
+        ${JSON.stringify({ kind: "person", id: f.userId })}::text::jsonb,${f.userId}::uuid)`;
     expect(await listQueuedMessages(f.chat.id)).toHaveLength(AI_MESSAGE_QUEUE_LIMIT + 1);
     await expect(f.add("Still full")).rejects.toThrow("full");
     expect((await listQueuedMessages(f.chat.id, { userId: f.userId })).at(-1)).toMatchObject({ id: legacy, authorIsViewer: true });
@@ -119,13 +121,14 @@ integration("the personal queue limit retains legacy entries above the limit", a
   }
 });
 
-integration("legacy queue backfill keeps non-person authorship and its separate capacity", async () => {
+integration("an entry from before automations had a capacity of their own counts for its automation and never for a person", async () => {
   const f = await fixture();
   try {
     const id = crypto.randomUUID();
     const origin = { kind: "automation" as const, id: "legacy-code", runId: "legacy-run" };
     await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,origin,author_user_id)
-      VALUES (${id}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy Code", origin))}::text::jsonb,'[]'::jsonb,NULL,NULL)`;
+      VALUES (${id}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy Code", origin))}::text::jsonb,'[]'::jsonb,
+        ${JSON.stringify(origin)}::text::jsonb,NULL)`;
     await migrateAiMessageQueue();
     await migrateAiMessageQueue();
     const [stored] = await sql<{ origin: AiStoredMessageOrigin; author_user_id: string | null; automation_source: string }[]>`

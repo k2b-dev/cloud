@@ -13,7 +13,7 @@ import { createAiConversationArtifact, createAiConversationView, writeAiConversa
 import { beginAiCall } from "./inference-calls";
 import { mapFixture } from "./map.test-fixture";
 import { aiMaps } from "./map-store";
-import { lockDraftPerson } from "./message-drafts";
+import { AiMessageDraftError, lockDraftPerson, saveMessageDraft } from "./message-drafts";
 import { loadAiMessageOrigins } from "./message-origin";
 import { aiSettingsFixture } from "./model-fixture";
 import { countAiOpenQuestions } from "./open-questions";
@@ -291,20 +291,93 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
     expect(await seen()).toEqual(before);
   });
 
-  test("who writes a draft, and that they are still there, is one question to the database", async () => {
+  test("who writes a draft waits for their own account first, and asks with one question after that", async () => {
     const authority = await inBrowser(member);
     const meter = await meterSql();
     try {
       const statements = await sql.begin((tx) => meter.during(() => lockDraftPerson(authority, chats.team, tx)));
-      expect(statements).toEqual([expect.stringContaining("SELECT")]);
+      expect(statements).toEqual([expect.stringContaining("FOR KEY SHARE"), expect.stringContaining("ai.conversations")]);
     } finally {
       await meter.close();
     }
   });
 
-  test("the origin of a message links a chat only for whoever may read it", async () => {
+  test.each(["locked", "expired"] as const)("a draft that waits while the account of its person is %s is not saved", async (state) => {
+    const authority = await inBrowser(member);
+    const content = [{ type: "text" as const, text: `Example for ${state}` }];
+    const save = () =>
+      sql
+        .begin((tx) => saveMessageDraft(tx, { authority, conversationId: chats.team, expectedRevision: 0, content }))
+        .then(
+          () => "saved",
+          (error: unknown) => (error instanceof AiMessageDraftError ? error.reason : String(error)),
+        );
+    const drafts = () => sql`SELECT 1 FROM ai.message_drafts WHERE conversation_id = ${chats.team}::uuid AND user_id = ${member}::uuid`;
+    await sql`DELETE FROM ai.message_drafts WHERE conversation_id = ${chats.team}::uuid AND user_id = ${member}::uuid`;
+    try {
+      // The fixture goes on only once the draft waits, and the account changes in the transaction that it waits for.
+      const [answer] = await inLockOrder(
+        async (holder) => {
+          await holder`SELECT 1 FROM auth.users WHERE id = ${member}::uuid FOR UPDATE`;
+          if (state === "locked") await holder`UPDATE auth.users SET status = 'locked' WHERE id = ${member}::uuid`;
+          else await holder`UPDATE auth.users SET account_expires = '2020-01-01T00:00:00Z' WHERE id = ${member}::uuid`;
+        },
+        [save],
+      );
+      expect(answer).toBe("not_found");
+      expect(await drafts()).toHaveLength(0);
+    } finally {
+      await sql`UPDATE auth.users SET status = 'active', account_expires = NULL WHERE id = ${member}::uuid`;
+    }
+    // The same draft is saved once the account counts again.
+    expect(await save()).toBe("saved");
+    await sql`DELETE FROM ai.message_drafts WHERE conversation_id = ${chats.team}::uuid AND user_id = ${member}::uuid`;
+  });
+
+  test("an answer is rated only by the person for whom it ran", async () => {
+    const answerIn = async (chatId: string, loopId: string) => {
+      const shortId = createAiShortId();
+      await sql`INSERT INTO ai.messages (short_id, conversation_id, seq, kind, role, message, loop_id)
+        VALUES (${shortId}, ${chatId}::uuid, (SELECT COALESCE(max(seq), 0) + 1 FROM ai.messages WHERE conversation_id = ${chatId}::uuid),
+          'message', 'assistant', '{"role":"assistant","content":[{"type":"text","text":"Example"}]}'::jsonb, ${loopId})`;
+      const rate = async (userId: string | null, comment: string | null) => {
+        const feedback = comment === null ? null : { rating: "down" as const, reasons: [], comment };
+        const rated = await aiConversations.setMessageFeedback({ conversationId: chatId, messageShortId: shortId, userId, feedback });
+        return rated.ok ? (rated.feedback?.comment ?? null) : rated.reason;
+      };
+      const stored = async () => (await sql`SELECT feedback_comment FROM ai.messages WHERE short_id = ${shortId}`.values())[0]![0];
+      return { rate, stored };
+    };
+    const turnId = await addTurn(chats.team, { actor: { kind: "user", user: { id: member } } });
+    // A copy of the chat has the answers, but not the turns.
+    const copy = await addChat({ agentId: (await sql`SELECT agent_id FROM ai.conversations WHERE id = ${chats.team}::uuid`)[0]!.agent_id });
+    for (const chatId of [chats.team, copy]) {
+      const answer = await answerIn(chatId, turnId);
+      expect(await answer.rate(member, "Wrong date")).toBe("Wrong date");
+      // Not even by somebody who manages the agent, and neither changed nor taken back.
+      for (const other of [owner, stranger, null])
+        for (const comment of ["Something else", null]) expect(await answer.rate(other, comment)).toBe("forbidden");
+      expect(await answer.stored()).toBe("Wrong date");
+      expect(await answer.rate(member, null)).toBeNull();
+      expect(await answer.stored()).toBeNull();
+    }
+    // A chat with one person is theirs, also an answer whose turn names nobody or is gone.
+    for (const loopId of [await addTurn(chats.own), crypto.randomUUID(), "loop-1"]) {
+      const answer = await answerIn(chats.own, loopId);
+      expect([await answer.rate(stranger, "No"), await answer.rate(owner, "Good")]).toEqual(["forbidden", "Good"]);
+    }
+    const unknown = { conversationId: chats.own, messageShortId: createAiShortId(), userId: owner, feedback: null };
+    expect(await aiConversations.setMessageFeedback(unknown)).toEqual({ ok: false, reason: "not_found" });
+    for (const chatId of [chats.own, chats.team]) await sql`DELETE FROM ai.messages WHERE conversation_id = ${chatId}::uuid`;
+    await sql`DELETE FROM ai.conversations WHERE id = ${copy}::uuid`;
+  });
+
+  test("the origin of a message names and links a chat only for whoever may read it", async () => {
     const load = async (userId: string | null, chatId = chats.own) => {
-      const [chat] = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.conversations WHERE id = ${chatId}::uuid`;
+      const title = `Plans ${chatId}`;
+      const [chat] = await sql<
+        { short_id: string }[]
+      >`UPDATE ai.conversations SET title = ${title} WHERE id = ${chatId}::uuid RETURNING short_id`;
       const done = { id: crypto.randomUUID(), conversationId: chatId, turnId: null, messageSeq: null };
       const { origins, doneChats } = await loadAiMessageOrigins(
         [{ kind: "chat", id: chat!.short_id, turnId: createAiShortId() }],
@@ -312,10 +385,11 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
         { conversationId: chatId, turnIds: [], doneMessages: [done] },
       );
       const href = "href" in origins[0]! ? origins[0].href : undefined;
-      return { link: href === `/app/assistant?conversation=${chat!.short_id}`, done: doneChats.has(done.id) };
+      const named = { [title]: true, Chat: false }[origins[0]!.name];
+      return { named, link: href === `/app/assistant?conversation=${chat!.short_id}`, done: doneChats.has(done.id) };
     };
-    const linked = { link: true, done: true };
-    const nothing = { link: false, done: false };
+    const linked = { named: true, link: true, done: true };
+    const nothing = { named: false, link: false, done: false };
     expect(await load(owner)).toEqual(linked);
     expect(await load(member, privateChat)).toEqual(linked);
     expect(await load(owner, privateChat)).toEqual(nothing);

@@ -227,12 +227,15 @@ const ROUTES: Record<string, Entry> = {
   "PUT /ai/conversations/:conversationId/messages/:messageId/feedback": {
     needs: "use",
     answers: 200,
+    // Only the person for whom the answer ran rates it.
+    others: 403,
     holdsChat: false,
     call: (c) => ({ path: at(c, `/messages/${c.answer}/feedback`), body: { rating: "up" } }),
   },
   "DELETE /ai/conversations/:conversationId/messages/:messageId/feedback": {
     needs: "use",
     answers: 200,
+    others: 403,
     holdsChat: false,
     call: (c) => ({ path: at(c, `/messages/${c.answer}/feedback`) }),
   },

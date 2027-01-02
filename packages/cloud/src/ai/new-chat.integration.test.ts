@@ -167,7 +167,7 @@ databaseSuite()("where a chat comes from", () => {
     const request = { requestId: requestId(), title: "One chat" };
     const chats = await Promise.all(Array.from({ length: 4 }, () => create(asker, request)));
     expect(new Set(chats).size).toBe(1);
-    await makeDefaultAgent({ userId: anna, shortId: second.shortId });
+    expect(await makeDefaultAgent({ userId: anna, shortId: second.shortId })).toMatchObject({ ok: true });
     expect(await create(asker, request)).toBe(chats[0]!);
     expect(await create(asker, { ...request, title: "Another chat" })).toBe("conflict");
     expect([await chatsOf(first.id), await chatsOf(second.id)].map((found) => found.length)).toEqual([2, 1]);
@@ -179,17 +179,19 @@ databaseSuite()("where a chat comes from", () => {
     const [first, second] = [await agents.addPersonal(anna, { name: "First" }), await agents.addPersonal(anna, { name: "Second" })];
     const asker = await inBrowser(anna);
     const request = { requestId: requestId() };
+    let changed: unknown;
     // The lock lets both look for the request and stops both where they write it down: one with each agent.
     const [one, two] = await inLockOrder(
       (holder) => holder`LOCK TABLE ai.conversation_creations IN SHARE MODE`.simple(),
       [
         () => create(asker, request),
         async () => {
-          await makeDefaultAgent({ userId: anna, shortId: second.shortId });
+          changed = await makeDefaultAgent({ userId: anna, shortId: second.shortId });
           return create(asker, request);
         },
       ],
     );
+    expect(changed).toMatchObject({ ok: true });
     expect(two).toBe(one!);
     // Both go on at the same moment, so either agent may have the chat. Every agent has its main chat as well.
     expect([await chatsOf(first.id), await chatsOf(second.id)].map((found) => found.length).sort()).toEqual([1, 2]);
@@ -294,6 +296,39 @@ databaseSuite()("where a chat comes from", () => {
         (SELECT count(*)::int FROM ai.agents WHERE owner_user_id = ${person}::uuid) AS agents,
         (SELECT count(*)::int FROM ai.conversation_creations WHERE owner_user_id = ${person}::uuid) AS requests`;
       expect({ first, ...left }).toEqual({ first, people: 0, agents: 0, requests: 0 });
+    }
+  });
+
+  test("the person goes while they open a place again: the two never wait for each other", async () => {
+    const place = { ref: { type: "example.place", id: "one" }, title: "One place" };
+    for (const first of ["the place", "the removal"] as const) {
+      const person = await agents.addPerson("David Example");
+      await agents.addPersonal(person);
+      const asker = await inBrowser(person);
+      const { id: chat } = await aiConversations.createPlaceConversation({ asker, place });
+      const steps = {
+        // A new request holds the person for its row, and the removal holds the chat before it has the person.
+        "the place": () =>
+          aiConversations.createPlaceConversation({ asker, place, requestId: requestId() }).then(
+            ({ id }) => id,
+            (error: Error) => (error instanceof AiConversationCreationError ? error.reason : error.message),
+          ),
+        "the removal": () =>
+          sql.begin(async (tx) => {
+            await deletePerson(tx, person);
+            return "removed";
+          }),
+      };
+      const second = first === "the place" ? "the removal" : "the place";
+      const answers = await inLockOrder(
+        (holder) => holder`SELECT 1 FROM auth.users WHERE id = ${person}::uuid FOR UPDATE`,
+        [steps[first], steps[second]],
+      );
+      const [opened, removed] = first === "the place" ? answers : answers.toReversed();
+      expect(removed).toBe("removed");
+      // Who opened the place in time may find that the chat has gone by the time they look at it.
+      expect(first === "the place" ? [chat, "unavailable"] : ["no_agent"]).toContain(opened!);
+      expect(await sql`SELECT 1 FROM ai.conversations WHERE id = ${chat}::uuid`).toHaveLength(0);
     }
   });
 

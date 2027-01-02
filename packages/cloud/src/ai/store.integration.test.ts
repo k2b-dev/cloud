@@ -1577,16 +1577,22 @@ suite("AI conversation store integration", () => {
         await aiConversations.setMessageFeedback({
           conversationId: conversation.id,
           messageShortId: finalAssistant!.shortId,
+          userId,
           feedback: { rating: "down", reasons: ["incorrect"], comment: "Wrong date" },
         }),
-      ).toMatchObject({ rating: "down", reasons: ["incorrect"], comment: "Wrong date" });
+      ).toMatchObject({ ok: true, feedback: { rating: "down", reasons: ["incorrect"], comment: "Wrong date" } });
       expect(
         (await aiConversations.listMessages({ conversationId: conversation.id })).find((entry) => entry.shortId === finalAssistant!.shortId)
           ?.feedback,
       ).toMatchObject({ rating: "down", reasons: ["incorrect"] });
-      expect(await aiConversations.clearMessageFeedback({ conversationId: conversation.id, messageShortId: finalAssistant!.shortId })).toBe(
-        true,
-      );
+      expect(
+        await aiConversations.setMessageFeedback({
+          conversationId: conversation.id,
+          messageShortId: finalAssistant!.shortId,
+          userId,
+          feedback: null,
+        }),
+      ).toEqual({ ok: true, feedback: null });
       expect(
         (await aiConversations.listMessages({ conversationId: conversation.id })).find((entry) => entry.shortId === finalAssistant!.shortId)
           ?.feedback,

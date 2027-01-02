@@ -1,6 +1,6 @@
 import type { SQL, SQLQuery } from "bun";
 import { sql } from "../runtime/clients";
-import { askerOf, type ChatLevel, chatAccessSql, storedPersonChatAccessSql } from "./agents/chat-access";
+import { askerOf, type ChatLevel, chatAccessSql, chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
 import type { AiChatAsker, AiChatAskerInput, AiStoredPerson } from "./types";
 
 const isStoredPerson = (asker: AiChatAsker): asker is AiStoredPerson => "storedPersonId" in asker;
@@ -58,6 +58,24 @@ export const identityOfAsker = (asker: AiChatAsker): { userId: string; accountId
   if (!subject) throw new Error("The account and the rights of this request contradict each other.");
   return subject.type === "user" ? { userId: subject.userId, accountId: null } : { userId: null, accountId: subject.serviceAccountId };
 };
+
+/**
+ * The person whose chat this is, when nobody else can write there: the one of a personal agent or of a private chat. `null` in
+ * the chat of a team.
+ */
+export const onlyPersonOfChat = async (chatId: string): Promise<string | null> => {
+  const [chat] = await sql<{ person: string | null }[]>`
+    SELECT ${chatCountsForPersonSql("chat")} AS person FROM ai.conversations chat WHERE chat.id = ${chatId}::uuid`;
+  return chat?.person ?? null;
+};
+
+/**
+ * The person for whom a turn or a waiting message runs, as an SQL value from its stored `runConfig`, or `NULL`. It is the
+ * person of `accessSubject ?? aiChatAccessSubject(actor)`. In the chat of a team it is the one who wrote.
+ */
+export const personOfRunSql = (runConfig: SQLQuery): SQLQuery =>
+  sql`(CASE WHEN ${runConfig} ? 'accessSubject' THEN ${runConfig}#>>'{accessSubject,userId}'
+    ELSE COALESCE(${runConfig}#>>'{actor,user,id}', ${runConfig}#>>'{actor,delegatedUser,id}') END)::uuid`;
 
 /** Runs a query that locks and asks who may use the chat, and then asks it again without the lock. See `chatsOfAskerSql()`. */
 export const askUnderLock = async <Row>(find: (lock: boolean) => Promise<Row[]>): Promise<Row | undefined> =>

@@ -1114,12 +1114,17 @@ export type AiConversationService = {
     includeCompacted?: boolean;
     limit?: number;
   }): Promise<AiStoredMessage[]>;
+  /**
+   * Rates an answer, or takes the rating back with `null`. An answer has one rating, which counts as the one of the person for
+   * whom the answer ran. So nobody else may change it, also where several people use the chat.
+   */
   setMessageFeedback(input: {
     conversationId: string;
     messageShortId: string;
-    feedback: Omit<AiMessageFeedback, "updatedAt">;
-  }): Promise<AiMessageFeedback | null>;
-  clearMessageFeedback(input: { conversationId: string; messageShortId: string }): Promise<boolean>;
+    /** Who rates. */
+    userId: string | null;
+    feedback: Omit<AiMessageFeedback, "updatedAt"> | null;
+  }): Promise<{ ok: true; feedback: AiMessageFeedback | null } | { ok: false; reason: "not_found" | "forbidden" }>;
   /**
    * Create a queued compaction turn. Chat turns must use submitChatTurn. Needs `use`, asked while the chat is locked, and throws
    * `AiChatGone` when the asker may not use it any more.

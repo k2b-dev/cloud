@@ -1003,7 +1003,7 @@ suiteFor(
     expect(await userTexts(chat)).toEqual(["Pay this"]);
   });
 
-  for (const state of ["locked", "expired"] as const)
+  for (const state of ["locked", "expired", "expired since the dispatcher waits"] as const)
     test(`a waiting message fails while the account of its person is ${state}, and starts only when they send it again`, async () => {
       const clara = await agents.addPerson("Clara Example");
       sessions.set(clara, await createTestSession(clara));
@@ -1020,7 +1020,8 @@ suiteFor(
       const rests = (db: typeof sql) =>
         state === "locked"
           ? db`UPDATE auth.users SET status = 'locked' WHERE id = ${clara}::uuid`
-          : db`UPDATE auth.users SET account_expires = now() - interval '1 minute' WHERE id = ${clara}::uuid`;
+          : db`UPDATE auth.users SET account_expires = clock_timestamp() WHERE id = ${clara}::uuid`;
+      const before = state === "locked" || state === "expired";
       const waiting = async () =>
         (await sql`SELECT status, error, submitted_turn_id FROM ai.queued_messages WHERE id = ${queued.json().id}::uuid`)[0];
 
@@ -1028,9 +1029,10 @@ suiteFor(
       await inLockOrder(
         async (holder) => {
           await chatLock(chat, holder);
-          await rests(holder);
+          if (before) await rests(holder);
         },
-        [() => next(chat).then((turnId) => expect(turnId).toBeNull())],
+        // An end that comes second lies behind the start of the transaction that waits already.
+        [() => next(chat).then((turnId) => expect(turnId).toBeNull()), ...(before ? [] : [async () => void (await rests(sql))])],
       );
       const failed = { status: "failed", error: "source_restricted", submitted_turn_id: null };
       expect(await waiting()).toEqual(failed);

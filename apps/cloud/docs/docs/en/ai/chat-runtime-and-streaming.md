@@ -99,7 +99,7 @@ one person, also in a shared chat:
 - **A waiting message** is changed, sent now, or tried again only by its author. Everybody can remove
   it.
 - **An approval** is given only by the person whom it asks. They get the notice, unless they have the
-  chat open themselves.
+  chat open themselves. In the chat of a team agent, [every Action asks](/en/docs/ai/tools-and-approvals#approve-capability-actions).
 - **A question for a secret** waits only for the person who wrote the message.
 - **An alarm** is changed only by the person who set it, because it sends with their rights. Everybody
   can delete it.
@@ -107,7 +107,10 @@ one person, also in a shared chat:
   chat. It never goes on with the rights of that person.
 - **The notice that an answer is ready** goes to the person who wrote the message, and only as long as
   they may open the chat. If they may not, nobody gets it. In the chat of a personal agent and in a
-  private chat it goes to the person of the chat, whoever wrote.
+  private chat it goes to the person of the chat, whoever wrote, also when they may not use the agent
+  any more. It holds a fixed text and a link, and nothing from the chat.
+- **The rating of an answer** is given, changed, and removed only by the person who wrote the message.
+  In the chat of a personal agent and in a private chat it is the person of the chat.
 - **Limits and costs** count for the person who wrote the message.
 - **What an agent learns** never comes from a chat that several people read, and never goes into one.
 
@@ -421,8 +424,9 @@ resolved display name. Personal Code stores its automation origin with
 `resource: { type: "core.code", id }`; Code's own reader then names and links it
 for each viewer who may read it. Without a readable name the projection says
 `named: false` and `name` is only “Automation”, so surfaces read “From an
-automation” instead of naming it. Chat and automation links appear only when the viewer
-can open the target. Durable provenance stores IDs, never translated names or
+automation” instead of naming it. Automation links appear only when the viewer
+can open the target. A chat has its title and a link only for a viewer who may read it.
+For everybody else, `name` is only “Chat”. Durable provenance stores IDs, never translated names or
 display links.
 
 The admission limit is defined by `AI_MESSAGE_QUEUE_LIMIT` for the existing
@@ -570,6 +574,11 @@ for the authenticated person. Changed input returns a conflict, and so does anot
 agent, or an agent in only one of the two requests. A deleted or archived conversation
 is unavailable, also when it went with its agent; the request never creates a replacement.
 Use a new UUID only for a new, deliberate creation. Without `requestId`, each request creates a conversation.
+
+With an agent that has private chats, the request begins the one private chat of the person, or
+returns it. Send it only with the first draft, file, or message. The server creates the chat without
+them too, and it does not check this. Such an empty chat is seen only by its person, and the next
+request uses it again, so there is never more than one.
 
 The structured composer draft contains text, [files](#the-files-of-a-draft),
 zero or more Cloud resource refs, and up to ten quotes. A launch writes the draft
@@ -736,7 +745,7 @@ limit before creating anything.
 | `/conversations/:id/draft` | Optimistically save text, files, and Cloud resources |
 | `/conversations/:id/draft/files` | Upload, list, read, and delete the files of the person's own draft |
 | `/conversations/:id/messages/search` | Search visible text inside one owned conversation |
-| `/conversations/:id/messages/:messageId/feedback` | Set or remove private owner feedback for one Assistant message |
+| `/conversations/:id/messages/:messageId/feedback` | Rate one answer of Assistant, or remove the rating. Only the person for whom the answer ran may do this, also in the chat of a team. Everybody else who may use the chat gets `403`. |
 | `/conversations/:id/resources` | List or filter structured Cloud refs observed in one conversation |
 | `/resources` | List or filter structured Cloud refs across the user's active conversations |
 | `/resources/recent` | Up to 8 recently sent Cloud refs of the user, each re-read with its app's reader for this user before any title is returned |
@@ -943,16 +952,22 @@ Core serves AI live updates on the shared
 `user` has an empty scope. Its data is an `AiInvalidation` from
 `@k2b/cloud/ai/live-events`: which of the five `AI_INVALIDATION_DOMAINS`
 changed, and for which conversation. Database triggers on the AI
-tables write each update in the transaction of the change, keyed
-`u:<user ID>`, so a rolled-back write publishes nothing. A conversation change
-reaches only its owner, also when the conversation came from a former Project.
+tables write each update in the transaction of the change, so a rolled-back
+write publishes nothing. Its key says who receives it:
+
+- `u:<user ID>`: a change in a chat with an agent of this person, or in a private chat of theirs.
+- `ai.agent:<agent ID>`: a change in a chat of a team agent. It reaches everybody who may use the agent.
+
 A Cloud administrator's decision on a submitted Code version writes
 `code-versions` for the person who submitted it, in the decision's
 transaction, so the version card in the chat shows the decision without
 polling.
 
-A socket follows only its own user's key, and its credential is checked again
-every 10 seconds; an ended session closes it with `1008`. A third-party UI
+A socket follows the key of its own user and the keys of the team agents that this user
+may use. Somebody who gets or loses such an agent gets or loses its key without connecting
+again. Nobody receives changes in the private chats of other people, not even whoever manages
+the agent. The credential is checked again every 10 seconds; an ended session closes the
+socket with `1008`. A third-party UI
 subscribes like Assistant and reads the cursor before its snapshot:
 
 ```ts
@@ -992,8 +1007,8 @@ before it moves the cursor. A reconnect replays what the tab missed; a cursor
 outside the replay window receives `resync`, which reloads every view. Core's
 window holds the latest updates of all users together, so a tab that was away
 during much activity reloads instead of replaying.
-Each conversation remains owned by its creator and only appears in that user's
-updates and queries.
+The queries ask the same rule as the updates: everybody who may use the agent finds its chats,
+and a private chat is found only by its person.
 
 ### Code decision activity
 
