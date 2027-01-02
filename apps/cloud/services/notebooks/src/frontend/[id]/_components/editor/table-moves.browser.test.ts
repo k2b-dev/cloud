@@ -447,7 +447,10 @@ test.each([
         await page.keyboard.press("Escape");
       },
       menu: async (page) => {
-        await page.locator(".notebooks-editor-toolbar").getByRole("button", { name: "Text style: Text", exact: true }).click();
+        await page
+          .locator(".notebooks-editor-toolbar")
+          .getByRole("button", { name: /^Text style/ })
+          .click();
         await page.getByRole("menu").first().waitFor();
         await page.keyboard.press("Escape");
       },

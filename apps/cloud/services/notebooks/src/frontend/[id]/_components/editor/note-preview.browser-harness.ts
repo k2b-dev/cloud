@@ -23,6 +23,7 @@ const Editor = (props: ComponentProps<typeof NoteEditor> & { headHtml: string | 
               now: "2026-10-16T17:30:00.000Z",
               timeZone: "Europe/Berlin",
               locale: "en",
+              notebookId: "book01",
             }),
     });
   });
