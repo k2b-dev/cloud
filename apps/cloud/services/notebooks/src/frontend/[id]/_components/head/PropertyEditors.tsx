@@ -1,4 +1,4 @@
-import type { ValueKind } from "@k2b/editor/values";
+import { readValue, type ValueKind } from "@k2b/editor/values";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
@@ -197,14 +197,19 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
       return error instanceof Error ? error.message : t().tryAgain;
     }
   };
-  const usageOf = async (key: string, kind?: ValueKind) => {
+  /** The server counts the saved notes; the open one may hold a newer value and counts as it stands here. */
+  const usageOf = async ({ key, kind }: Pick<NoteProperty, "key" | "kind">) => {
+    const here = properties.stored(key);
     try {
       const response = await apiClient[":id"].properties[":key"].usage.$get({
         param: { id: props.head.notebookId, key },
-        query: kind ? { kind } : {},
+        query: { kind, without: props.head.noteId() },
       });
       if (!response.ok) throw new Error(await readErrorMessage(response, t().tryAgain));
-      return await response.json();
+      const others = await response.json();
+      if (here === undefined) return others;
+      const unfit = readValue(kind, here, { locale: locale() }) === null;
+      return { notes: others.notes + 1, unfit: others.unfit + (unfit ? 1 : 0) };
     } catch (error) {
       failed(t().countFailed, error);
       return null;
@@ -213,7 +218,7 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
   const changeKind = async (property: NoteProperty, kind: ValueKind) => {
     close();
     if (kind === property.kind) return;
-    const usage = await usageOf(property.key, kind);
+    const usage = await usageOf({ key: property.key, kind });
     if (!usage) return;
     const words = { name: property.name, kind: kindNames()[kind] };
     if (
@@ -229,7 +234,7 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
   };
   const remove = async (property: NoteProperty) => {
     close(false);
-    const usage = await usageOf(property.key);
+    const usage = await usageOf(property);
     if (!usage) return;
     const sure = await prompts.confirm(t().deleteDetail({ count: usage.notes }), {
       title: t().deleteQuestion({ name: property.name }),

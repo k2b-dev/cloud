@@ -556,6 +556,8 @@ export const createNoteHead = (options: Options) => {
     properties: {
       all: properties,
       shown: createMemo(() => headProperties({ properties: properties(), values: values(), added: added() }, options.locale())),
+      /** The value of the open note as its text holds it now, which may not be saved yet. */
+      stored: (key: string) => values().find((value) => value.key === key)?.value,
       /** The rows are there, with their "+"; without them the note's own offer starts the first. */
       hasRows: () => html().includes('class="nb-props"'),
       define: defineProperties,
