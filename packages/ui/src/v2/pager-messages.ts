@@ -9,6 +9,8 @@ const pagerMessages = i18n.define({
       pager: "Records",
       previous: "Previous",
       next: "Next",
+      above: "Previous (↑)",
+      below: "Next (↓)",
       ofTotal: ({ total }: { total: number }) => `of ${total.toLocaleString("en")}`,
       toList: ({ index, total }: { index: number; total: number }) =>
         `${index.toLocaleString("en")} of ${total.toLocaleString("en")}, to the list`,
@@ -17,6 +19,8 @@ const pagerMessages = i18n.define({
       pager: "Datensätze",
       previous: "Vorheriger",
       next: "Nächster",
+      above: "Vorheriger (↑)",
+      below: "Nächster (↓)",
       ofTotal: ({ total }) => `von ${total.toLocaleString("de")}`,
       toList: ({ index, total }) => `${index.toLocaleString("de")} von ${total.toLocaleString("de")}, zur Liste`,
     },
