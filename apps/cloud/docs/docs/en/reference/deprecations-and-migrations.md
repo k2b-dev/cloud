@@ -54,8 +54,8 @@ If a script uses the routes or reads the output of `cld`, change these things:
 - **A new key stands in `key.token`.** The old route had it in `token`. In a script, `add … --out
   <file>` is better: it writes the key to a new file that only you can read, and shows it nowhere
   else.
-- **The list comes in pages.** The old route returned all keys at once. Now the command returns 50
-  accounts and the route 20. `--per-page` and `per_page` raise this to at most 100. As long as
+- **The list comes in pages.** The old route returned up to 500 keys at once. Now the command
+  returns 50 accounts and the route 20. `--per-page` and `per_page` raise this to at most 100. As long as
   `pagination.has_next` is `true`, the script has to ask for the next page, with `--page` or
   `page`.
 
