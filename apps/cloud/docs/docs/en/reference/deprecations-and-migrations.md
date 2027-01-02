@@ -72,9 +72,10 @@ These commands of a `cld` from before the update go on without an error, but sho
 | `access search-principals` of an application | Nothing in the column `HANDLE` for a service account |
 | `cld accounts groups members list` | Nothing in the column `KIND` for a service account |
 
-Update the plugins of the applications with `cld plugins update <application>`. Then the column
-`TYPE` of `access list` says `resource-bound` for the account of an object and `user-bound` for one
-with all rights of its person, and a column `OWNER` names the person if the list knows the name.
+Update the plugins of the applications with `cld plugins update <application>`. Then `access list`
+leaves out the accounts of objects again and says how many it left out. With
+`--include-service-accounts` it shows them as `resource-bound`. An account with all rights of its
+person is `user-bound`, and a column `OWNER` names the person if the list knows the name.
 `cld accounts groups members list` says `service_account` in the column `KIND`.
 
 ## Service accounts of a Pulse base and its sources
