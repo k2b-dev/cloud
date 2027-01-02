@@ -12,6 +12,7 @@ import { latestAiNextMessage } from "./next-message-store";
 import { type AiPageReader, aiEventForPage } from "./page-view-level";
 import {
   type AiStreamEvent,
+  type AiTurnBlock,
   type AiTurnSnapshot,
   type AiWireEvent,
   isNewerWireEvent,
@@ -30,6 +31,7 @@ import {
 import { publicAiToolBlock, publicAiToolEvent } from "./public-tool-input";
 import { capabilityResultView } from "./result-view";
 import { aiConversations } from "./store";
+import { isLocalStep, isLocalStepOfOthers } from "./turn-writer";
 import type { AiConversation, AiConversationDraft } from "./types";
 
 const log = logger("ai:stream");
@@ -209,6 +211,20 @@ const turnSnapshotFromActive = (active: NonNullable<Awaited<ReturnType<typeof ai
   waitingSince: active.waitingSince,
 });
 
+const waitsForLocalClient = (block: AiTurnBlock): block is Extract<AiTurnBlock, { kind: "tool" }> =>
+  block.kind === "tool" && block.status === "awaiting_client" && isLocalStep(block.name);
+
+/** The blocks as this reader gets them: a step on the computer of somebody else never waits for the client of the reader. */
+const blocksForReader = async (blocks: AiTurnBlock[], turn: { conversationId: string; turnId: string }, reader: AiOriginViewer) => {
+  if (!blocks.some(waitsForLocalClient)) return blocks;
+  const config = await aiConversations.getTurnRunConfig(turn);
+  return blocks.map((block) =>
+    waitsForLocalClient(block) && isLocalStepOfOthers(block.name, reader.userId, config?.actor)
+      ? { ...block, status: "running" as const }
+      : block,
+  );
+};
+
 /** Initial history window; older messages load on demand while scrolling up. */
 export const AI_STREAM_INITIAL_MESSAGE_LIMIT = 100;
 
@@ -272,6 +288,7 @@ const loadStreamSnapshot = async (
         snapshot.blocks.push({ id: steerAppliedBlockId(steer.id), kind: "steer_applied", steerId: steer.id });
       }
     }
+    snapshot.blocks = await blocksForReader(snapshot.blocks, { conversationId: conversation.id, turnId: active!.turn.id }, originViewer);
   }
   return {
     state: {
@@ -487,7 +504,14 @@ export async function* streamAiConversationEvents(input: {
       if (message) yield { ...event, conversationId: input.conversation.shortId, turnId: publicTurnId, message };
       continue;
     }
-    yield publicAiToolEvent({ ...publicAiWireEvent(event), conversationId: input.conversation.shortId, turnId: publicTurnId });
+    const shown = publicAiToolEvent({ ...publicAiWireEvent(event), conversationId: input.conversation.shortId, turnId: publicTurnId });
+    const turn = { conversationId: input.conversation.id, turnId: event.turnId };
+    if (shown.type === "block_set") {
+      const [block = shown.block] = await blocksForReader([shown.block], turn, input.originViewer);
+      yield { ...shown, block };
+    } else if (shown.type === "turn_started" && shown.blocks) {
+      yield { ...shown, blocks: await blocksForReader(shown.blocks, turn, input.originViewer) };
+    } else yield shown;
   }
 }
 

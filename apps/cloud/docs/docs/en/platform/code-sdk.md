@@ -644,7 +644,9 @@ The Action returns `{ id, chatId, status, reason, origin }` promptly. Status is
 `queued`, `running`, `waiting`, `done`, `failed` or `cancelled`. A busy chat keeps
 the message in its existing queue, without consuming the person's draft. Read
 one later snapshot with `core.ai.chat.read({ id: "Chat23", message: sent.id })`;
-the Query returns `{ data: { chat, view, messages, message } }`. The canonical
+the Query returns `{ data: { chat, view, messages, message } }`. Here `message.origin`
+can be missing: it is there only when the reader may also read the chat that the
+message came from. Check it before you use it. The canonical
 reader's `view` supplies the authorized title and permission. An automatic budget
 stop remains in `messages` with `safetyStop.reason` (`model_calls`, `input_tokens`, `output_tokens` or `repeated_error`)
 and a localized notice in `text`. This also covers Code-authoring stops and

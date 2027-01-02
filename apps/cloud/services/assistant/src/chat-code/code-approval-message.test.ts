@@ -29,3 +29,12 @@ test("an Action asked again after it changed says so above the usual card text",
     "Wetter hat diese Aktion geändert, nachdem du gefragt wurdest. Deshalb ist noch nichts passiert. Prüfe die aktuelle Fassung und gib sie erneut frei.\nWetter: Ort hinzufügen\nname: Berlin",
   );
 });
+
+test("a question that the chat asks, and not the app, says so in its last line", () => {
+  expect(codeApprovalMessage({ ...approval, approval: "none" }, "en")).toBe(
+    "Weather: Add location\nname: Berlin\nI'm asking because every action asks first in the chat of a team.",
+  );
+  expect(codeApprovalMessage({ ...approval, approval: "none" }, "de")).toBe(
+    "Weather: Add location\nname: Berlin\nIch frage, weil im Chat eines Teams jede Aktion vorher fragt.",
+  );
+});

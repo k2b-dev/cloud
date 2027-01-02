@@ -1,5 +1,6 @@
 import type { RequestActor } from "../server";
 import { isAppSessionActor, userFromActor } from "../server/actor";
+import { AI_LOCAL_TOOL_NAMES } from "./local-tool-contracts";
 
 /**
  * Whether `writer` may add text to a turn or queued message that runs as `stored`. Text added there runs with the
@@ -10,6 +11,19 @@ import { isAppSessionActor, userFromActor } from "../server/actor";
 export const mayWriteIntoAiTurn = (writer: RequestActor, stored: RequestActor | undefined): boolean => {
   const person = userFromActor(stored)?.id;
   return (!person || person === userFromActor(writer)?.id) && (!isAppSessionActor(writer) || isAppSessionActor(stored));
+};
+
+/** A tool that runs on the computer of a person, in `cld` or in an editor. */
+export const isLocalStep = (toolName: string): boolean =>
+  toolName === "local_bash" || AI_LOCAL_TOOL_NAMES.some((name) => name === toolName);
+
+/**
+ * Whether a waiting tool call is a step on the computer of somebody else. Such a step is offered only to the person whose message
+ * asked for it. Others who may use the chat see that it runs.
+ */
+export const isLocalStepOfOthers = (toolName: string, userId: string | null | undefined, stored: RequestActor | undefined): boolean => {
+  const person = userFromActor(stored)?.id;
+  return isLocalStep(toolName) && person !== undefined && person !== userId;
 };
 
 /** The `403` message when {@link mayWriteIntoAiTurn} refuses. */

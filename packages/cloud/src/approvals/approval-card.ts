@@ -1,6 +1,6 @@
-import { capabilityQuestionText, capabilityUnknownText } from "../_internal/capability-sentences";
+import { capabilityQuestionText, capabilityUnknownText, splitCapabilityChatAsks } from "../_internal/capability-sentences";
 import { type AiStoredActionReview, isLegacyActionReview, storedActionReview } from "../ai/action-review";
-import { type ActionCard, actionReason, legacyActionCard, reviewActionCard } from "../ai/chat/action-card";
+import { type ActionCard, actionReason, askedByChat, legacyActionCard, reviewActionCard } from "../ai/chat/action-card";
 import { aiChatMessages } from "../ai/chat/messages";
 import type { CapabilityActionReviewData } from "../contracts/capabilities";
 import { approvalMessages } from "./messages";
@@ -16,8 +16,8 @@ export type ApprovalCardInput = {
 };
 
 const lines = (item: ApprovalCardInput) =>
-  item.sentence
-    .split("\n")
+  splitCapabilityChatAsks(item.sentence)
+    .text.split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
 
@@ -47,7 +47,7 @@ export const approvalCard = (item: ApprovalCardInput, locale: string, timeZone: 
   const context = { locale, timeZone, app };
   const review = item.review ? ("legacy" in item.review ? item.review : storedActionReview(item.review)) : null;
   const codeReason = (card: ActionCard): ActionCard => {
-    if (!item.codeVersion) return card;
+    if (!item.codeVersion) return splitCapabilityChatAsks(item.sentence).chatAsks ? askedByChat(card) : card;
     const reason = actionReason("changes_access", { locale: card.locale, appName: item.appName });
     const notice = item.soleAdminNotice ? approvalMessages.resolve([card.locale]).t.soleAdminNotice : undefined;
     return {

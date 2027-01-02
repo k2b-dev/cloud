@@ -93,6 +93,7 @@ const harness = () => {
     startSeq: 0,
     leaseOwner: "worker",
     seedBlocks: [],
+    maySkipCards: true,
     allowRememberedApprovals: false,
   });
   pipeline.flush = async () => {};

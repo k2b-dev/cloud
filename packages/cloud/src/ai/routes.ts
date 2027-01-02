@@ -170,7 +170,7 @@ import { createAiConversationStreamResponse, loadAiStreamState } from "./stream"
 import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
 import { aiToolPromptHints } from "./tools";
-import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
+import { AI_TURN_WRITE_FORBIDDEN, isLocalStepOfOthers, mayWriteIntoAiTurn } from "./turn-writer";
 import type { AiChatAsker, AiConversation, AiConversationDraft, AiDraftContentPart, AiMessageFeedback, AiTurn } from "./types";
 import { isAiViewFile } from "./view-block";
 import { nameViewReferences } from "./view-names";
@@ -1785,13 +1785,13 @@ export const aiRoutes = (() => {
         const turn = await loadTurn(conversation, c.req.param("turnId"));
         if (!turn) return notFound(c);
         const scope = { conversationId: conversation.id, turnId: turn.id };
-        const actions = await listPendingAiTurnActions(scope);
+        const [waiting, config] = await Promise.all([listPendingAiTurnActions(scope), aiConversations.getTurnRunConfig(scope)]);
+        const actions = waiting.filter((action) => !isLocalStepOfOthers(action.name, ctx.userId, config?.actor));
         if (!actions.some((action) => action.type === "approval_request"))
           return respond(c, ok(actions.map((action) => publicPendingAction(action, conversation.shortId, turn.shortId))));
-        const [records, reviews, config] = await Promise.all([
+        const [records, reviews] = await Promise.all([
           aiConversations.listPendingActionRecords(scope),
           aiConversations.listTurnToolReviews(scope),
-          aiConversations.getTurnRunConfig(scope),
         ]);
         const locale = config?.kind !== "compact" ? (config?.locale ?? getLocale(c)) : getLocale(c);
         let capabilities: Promise<Awaited<ReturnType<typeof listCapabilities>> | null> | undefined;

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Tool, ToolContext, ToolResolver } from "@k2b/nessi";
 import { z } from "zod";
 import {
+  isChatCapabilityAction,
   isPersonVisibleCapabilityAction,
   isPersonVisibleCapabilityQuery,
   resolveCapabilityActionWording,
@@ -194,6 +195,7 @@ const buildCapabilityCatalog = (
       return [
         ...app.manifest.actions
           .filter(isPersonVisibleCapabilityAction)
+          .filter((action) => history || isChatCapabilityAction(app.appId, action.localId))
           .filter(
             (action) =>
               history ||
@@ -878,6 +880,10 @@ export const createLoadedAiCapabilityTools = (input: {
                     }).message
                   : undefined,
                 reason: offersApprovalReason(entry) ? capabilityApprovalReason(modelArgs) : null,
+                chatAsks:
+                  entry.kind === "action" &&
+                  (entry.operation as CapabilityActionManifest).approval === "none" &&
+                  !(review && "ask" in review && review.ask),
                 locale,
               });
               if (!formConsent?.(entry, review, context.callId) && !(await context.requestApproval(message))) {

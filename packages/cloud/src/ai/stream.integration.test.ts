@@ -7,7 +7,9 @@ import { reviewFixture } from "../_internal/capability-review.test-fixture";
 import { bindProcessSync, unbindProcessSync } from "../_internal/process-sync";
 import * as registry from "../_internal/registry";
 import { appAccess } from "../contracts/app-access";
+import type { User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
+import { accounts } from "../services/accounts";
 import { latestTopicCursor } from "../services/topic-cursor";
 import { migrateCloudAi } from "./migrate";
 import { saveAiNextMessage } from "./next-message-store";
@@ -55,11 +57,11 @@ const createChat = async (): Promise<AiConversation> => {
 };
 
 /** A turn a worker has claimed, as attempt 1 that has saved nothing yet. */
-const startTurn = async (chat: AiConversation, text = "Build the report") => {
+const startTurn = async (chat: AiConversation, text = "Build the report", user?: User) => {
   const { turn } = await aiConversations.submitChatTurn({
     conversationId: chat.id,
     modelId: "test-model",
-    runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
+    runConfig: { kind: "chat", input: text, toolSource: { kind: "none" }, ...(user ? { actor: { kind: "user" as const, user } } : {}) },
     userMessage: userMessage(text),
   });
   await aiConversations.claimTurn({
@@ -139,6 +141,47 @@ suite("AI conversation stream repair", () => {
         await connection.request(`$JS.API.STREAM.DELETE.${name}`, new Uint8Array(), { timeout: 5_000 });
     unbindProcessSync();
     await connection.drain();
+  });
+
+  test("a step on a computer waits only for a client of the person whose message asked for it", async () => {
+    const chat = await createChat();
+    const anna = await accounts.users.get({ id: personOf.get(chat.id)! });
+    if (!anna) throw new Error("The prepared person is missing");
+    const { event, save } = await startTurn(chat, "Write it down", anna);
+    const waits = (name: string): AiTurnBlock => ({
+      id: `tool-${name}`,
+      kind: "tool",
+      callId: name,
+      name,
+      args: {},
+      status: "awaiting_client",
+      frontendMode: "client",
+    });
+    const blocks = ["local_bash", "local_read", "local_upload", "survey"].map(waits);
+    const statuses = (shown: readonly AiTurnBlock[] = []) => shown.map((block) => (block.kind === "tool" ? block.status : block.kind));
+    const readers = [
+      { userId: anna.id, sees: ["awaiting_client", "awaiting_client", "awaiting_client", "awaiting_client"] },
+      { userId: crypto.randomUUID(), sees: ["running", "running", "running", "awaiting_client"] },
+    ].map((reader) => ({ ...reader, stream: follow(chat, { locale: "en", userId: reader.userId }) }));
+    for (const { stream } of readers) expect(statuses(expectState(await stream.next()).activeTurn?.blocks)).toEqual([]);
+    for (const [index, block] of blocks.entries()) await publishAiWireEvent(event(index + 1, { type: "block_set", block }));
+    await publishAiWireEvent(event(5, { type: "turn_started", blocks, modelId: "fixture", providerModel: "fixture" }));
+    for (const { stream, sees } of readers) {
+      const live: AiTurnBlock[] = [];
+      for (const _ of blocks) {
+        const shown = await stream.next();
+        if (shown.type !== "block_set") throw new Error(`Expected a block, got ${shown.type}`);
+        live.push(shown.block);
+      }
+      expect(statuses(live)).toEqual(sees);
+      const started = await stream.next();
+      if (started.type !== "turn_started") throw new Error(`Expected the turn, got ${started.type}`);
+      expect(statuses(started.blocks)).toEqual(sees);
+    }
+    // Whoever opens the chat while the steps wait gets the same.
+    await save(blocks, 5);
+    for (const { userId, sees } of readers)
+      expect(statuses(expectState(await follow(chat, { locale: "en", userId }).next()).activeTurn?.blocks)).toEqual(sees);
   });
 
   test("all public reads combine private thinking Code and viewer-safe writer labels", async () => {

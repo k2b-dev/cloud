@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { createComponent } from "solid-js";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { capabilityApprovalText, capabilityChatAsksText } from "../../_internal/capability-sentences";
 import { legacyReviewView } from "../../capabilities/legacy-review-view";
 import type { ApprovalPage } from "../../contracts/approvals";
 import { CapabilityActionCallReviewSchema, CapabilityActionReviewPresentationSchema } from "../../contracts/capabilities";
@@ -17,6 +18,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { renderToString } = await import("solid-js/web");
 const { ApprovalCard } = await import("../../approvals/ApprovalCard");
+const { approvalCard } = await import("../../approvals/approval-card");
 const { ActionDetails } = await import("./action-details");
 const { default: Approvals } = await import("../../approvals/Approvals");
 const { toolActionCard } = await import("./action-card");
@@ -113,6 +115,29 @@ describe("ApprovalCard at the public rendering seam", () => {
       expect(quiet).toContain(fact);
       if (tone === "done") expect(quiet).toContain("14:52");
     }
+  });
+
+  test.each(["de", "en"] as const)("a question that the chat asks, and not the app, says so on every card, in %s", (locale) => {
+    const source = { ...block(), review: undefined };
+    const context = { locale, timeZone: "UTC", outcome: legacyOutcomeWords(source, locale, "UTC") };
+    for (const chatAsks of [true, false]) {
+      const message = capabilityApprovalText({ appName: "Mail", subject: "Labels", review: "Name: Example", chatAsks, locale });
+      const approval = { message, allowAlways: false };
+      const chatCard = toolActionCard({ ...source, approval }, context);
+      const codeCard = toolActionCard({ ...source, name: "code_run", presentation: undefined, approval }, context);
+      const listCard = approvalCard({ review: null, sentence: message, action: "labels.set", appName: "Mail" }, locale, "UTC");
+      for (const shown of [chatCard, codeCard, listCard]) {
+        expect(shown.reason.text === capabilityChatAsksText(locale)).toBe(chatAsks);
+        // The sentence is the reason and no row of its own.
+        expect(JSON.stringify({ ...shown, reason: null })).not.toContain(capabilityChatAsksText(locale));
+      }
+    }
+    const changed = ["Mail changed this action.", "Mail: Labels", capabilityChatAsksText(locale)].join("\n");
+    const again = toolActionCard(
+      { ...source, name: "code_run", presentation: undefined, approval: { message: changed, allowAlways: false } },
+      context,
+    );
+    expect(again.reason.text).toBe("Mail changed this action.");
   });
 
   test("a website read with ask=sends keeps its own decisions and never invents a mail receipt", () => {

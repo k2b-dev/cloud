@@ -296,7 +296,8 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
     const meter = await meterSql();
     try {
       const statements = await sql.begin((tx) => meter.during(() => lockDraftPerson(authority, chats.team, tx)));
-      expect(statements).toEqual([expect.stringContaining("FOR KEY SHARE"), expect.stringContaining("ai.conversations")]);
+      // The meter keeps the beginning of a statement, and the rule for chats stands there.
+      expect(statements).toEqual([expect.stringContaining("FOR KEY SHARE"), expect.stringContaining("chat.private_to")]);
     } finally {
       await meter.close();
     }

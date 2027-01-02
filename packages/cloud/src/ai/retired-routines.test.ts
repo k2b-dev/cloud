@@ -103,6 +103,7 @@ test.each(["background", "queued", "automation", "send-now", "resumed interrupt"
       startSeq: claim.liveSeq,
       leaseOwner: "test",
       seedBlocks: [],
+      maySkipCards: true,
       allowRememberedApprovals: false,
     });
     try {

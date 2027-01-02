@@ -232,6 +232,7 @@ describe("malformed tool calls in a chat turn", () => {
       startSeq: 0,
       leaseOwner: "worker",
       seedBlocks: [],
+      maySkipCards: true,
       allowRememberedApprovals: false,
     });
     pipeline.apply = async (event) => {
@@ -1514,6 +1515,7 @@ describe("saved live state", () => {
         startSeq: 0,
         leaseOwner: "worker",
         seedBlocks: [],
+        maySkipCards: true,
         allowRememberedApprovals: false,
       });
       // A new attempt saves its baseline at once.
@@ -1574,6 +1576,7 @@ describe("saved live state", () => {
         startSeq: 0,
         leaseOwner: "worker",
         seedBlocks: [],
+        maySkipCards: true,
         allowRememberedApprovals: false,
       });
       await pipeline.emitTurnStarted("model");
@@ -1691,6 +1694,7 @@ for (const stopReason of ["tool_use", "error", "interrupted", "aborted"] as cons
       startSeq: 0,
       leaseOwner: "worker",
       seedBlocks: [],
+      maySkipCards: true,
       allowRememberedApprovals: false,
     });
     pipeline.apply = async () => {};
@@ -1784,6 +1788,7 @@ test.each(["fast", "late", "interaction", "code_open", "abort"] as const)("%s cl
     startSeq: 0,
     leaseOwner: "test",
     seedBlocks: [],
+    maySkipCards: true,
     allowRememberedApprovals: false,
   });
   const apply = spyOn(pipeline, "apply").mockResolvedValue(undefined);
@@ -1915,6 +1920,7 @@ test("the pipeline keeps the review and check after an approval and execution en
     startSeq: 0,
     leaseOwner: "worker",
     seedBlocks: [{ id: toolBlockId("send"), kind: "tool", callId: "send", name: "demo.send", args: {}, status: "running" }],
+    maySkipCards: true,
     allowRememberedApprovals: true,
   });
   try {
@@ -2053,6 +2059,7 @@ describe("Send now contract regressions", () => {
       startSeq: 0,
       leaseOwner: "worker",
       seedBlocks: [],
+      maySkipCards: true,
       allowRememberedApprovals: false,
     });
     pipeline.timing.event = async () => {};

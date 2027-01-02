@@ -440,7 +440,9 @@ databaseSuite()("Assistant chat runner persistence", () => {
     const runAs = async (person: typeof owner) => {
       running = { turnId: crypto.randomUUID(), user: person.user };
       await sql`INSERT INTO ai.turns(id,status,conversation_id) VALUES(${running.turnId}::uuid,'running',${conversationId}::uuid)`;
-      await callAs(person, running.turnId);
+      // The turn asks on until its call is over, so the next one finds a host without work.
+      const { turnId } = running;
+      while (["busy", "running"].includes((await callAs(person, turnId)).status)) await Bun.sleep(5);
       return hosts.map(({ person, closed }) => [person(), closed]);
     };
     try {
@@ -452,10 +454,10 @@ databaseSuite()("Assistant chat runner persistence", () => {
         [owner.user.id, true],
         [stranger.user.id, false],
       ]);
-      // Somebody still asks for the call of the owner. Its host is gone, and the one of the other person gets nothing from that.
+      // The owner still asks for her call. Its host is gone, and the one of the other person gets nothing from that.
       const current = running;
       running = earlier;
-      expect(await callAs(owner, earlier.turnId)).toMatchObject({ status: "lost" });
+      expect(await callAs(owner, earlier.turnId)).toMatchObject({ status: "done" });
       running = current;
       expect(tokens.at(-1)?.()).toBe(`token of ${current.turnId}`);
       // The owner waits for the end of that code, and stops the answer meanwhile. The other person starts code again.
@@ -1048,6 +1050,60 @@ databaseSuite()("Assistant chat runner persistence", () => {
     } finally {
       for (const spy of spies) spy.mockRestore();
       execute.mockRestore();
+      await sql`DELETE FROM ai.conversations WHERE id=${conversationId}::uuid`;
+      await sql`DELETE FROM ai.agents WHERE id=${agentId}::uuid`;
+    }
+  });
+
+  test.each([
+    { action: "code.label.set", given: { status: "approval" }, rows: 1 },
+    { action: "code.secret.set", given: { code: "ACCESS_DENIED" }, rows: 0 },
+  ] as const)("a value that code passes to $action in the chat of a team is stored $rows times", async ({ action, given, rows }) => {
+    const [agentId, conversationId, id] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const value = `example-${crypto.randomUUID()}`;
+    await sql`INSERT INTO ai.agents(id,private_chats) VALUES(${agentId}::uuid,false)`;
+    await sql`INSERT INTO ai.conversations(id,agent_id) VALUES(${conversationId}::uuid,${agentId}::uuid)`;
+    const manifest = compileCapabilityManifest(
+      "core",
+      defineCapabilities({
+        protocolVersion: 2,
+        actions: {
+          [action]: {
+            title: "Set a value",
+            description: "Set a value",
+            input: z.object({ value: z.string().describe("Value") }).strict(),
+            data: z.unknown(),
+            approval: "none",
+            idempotency: "required",
+            destructive: false,
+            openWorld: false,
+            run: async () => ok({ data: {} }),
+          },
+        },
+      }),
+    );
+    const spies = [
+      spyOn(capabilityClient, "getCapabilityCatalogApp").mockResolvedValue({
+        ok: true,
+        data: { appId: "core", appName: "Core", appDescription: "", appIcon: "ti ti-app-window", manifest },
+      }),
+      spyOn(capabilityClient, "getCapabilityActionWording").mockResolvedValue(null),
+      answerForChats((person, chat) => checkConversation(chat, person)),
+    ];
+    const execute = spyOn(capabilityClient, "invokeCapability").mockResolvedValue({ ok: true, data: { data: {} } });
+    try {
+      const answer = await runtimeCapabilities
+        .prepare({ id, name: `core.${action}`, input: { value }, conversationId }, owner, {})
+        .catch((error: unknown) => error);
+      expect(answer).toMatchObject(given);
+      expect(execute).not.toHaveBeenCalled();
+      const [stored] = await sql<{ calls: number; approvals: number }[]>`SELECT
+        (SELECT count(*)::int FROM assistant.code_capability_calls AS call WHERE call::text LIKE ${`%${value}%`}) AS calls,
+        (SELECT count(*)::int FROM approvals.requests AS request WHERE request::text LIKE ${`%${value}%`}) AS approvals`;
+      expect(stored).toEqual({ calls: rows, approvals: rows });
+    } finally {
+      execute.mockRestore();
+      for (const spy of spies) spy.mockRestore();
       await sql`DELETE FROM ai.conversations WHERE id=${conversationId}::uuid`;
       await sql`DELETE FROM ai.agents WHERE id=${agentId}::uuid`;
     }
