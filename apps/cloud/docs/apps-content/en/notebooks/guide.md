@@ -306,8 +306,8 @@ one level.
 
 The text hides the `>` of a quote and the `#` of a heading below the title, also
 while you write in that line. Choose **Markdown** to see them. The text, Book, a
-shared page, a saved version and the PDF show headings, quotes and tasks in the
-same sizes. A finished task turns gray, and a screen reader says that it is done.
+shared page, a saved version, a printed note and the PDF show headings, quotes
+and tasks in the same sizes. A finished task turns gray, and a screen reader says that it is done.
 
 Type `/` on a blank line, filter the choices with text and press **Enter**
 to insert the highlighted item. **Esc** closes the menu.
