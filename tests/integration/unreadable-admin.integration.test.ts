@@ -170,7 +170,7 @@ suite("#1408 application editors preserve unreadable stored settings", () => {
     for (const field of ["read", "listWritableBooks", "create"] as const)
       await mail.settings.set(MAIL_CONTACT_DIRECTORY_SETTING_KEYS[field], "");
     const manifest = compileCapabilityManifest("contacts", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         "contact.suggest": {
           title: "Suggest",
@@ -195,7 +195,7 @@ suite("#1408 application editors preserve unreadable stored settings", () => {
     const catalog = { appId: "contacts", appName: "Contacts", appIcon: "", appDescription: "Fictional directory", manifest };
     const deps: Partial<ContactDirectoryDependencies> = {
       isAdmin: async () => true,
-      listCatalog: async () => ({ ok: true, data: { protocolVersion: 2, apps: [catalog], page: { hasMore: false } } }),
+      listCatalog: async () => ({ ok: true, data: { protocolVersion: 3, apps: [catalog], page: { hasMore: false } } }),
       getCatalogApp: async () => ({ ok: true, data: catalog }),
     };
     const config = {
@@ -231,7 +231,7 @@ suite("#1408 application editors preserve unreadable stored settings", () => {
       appIcon: "",
       appDescription: "Fictional provider",
       manifest: compileCapabilityManifest(id, {
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           [`${id}.suggest`]: {
             title: "Suggest",

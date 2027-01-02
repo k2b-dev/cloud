@@ -16,7 +16,7 @@ const query = (fields: number) => ({
 });
 const manifest = compileCapabilities(
   "fixture",
-  defineCapabilities({ protocolVersion: 2, queries: { small: query(1), large: query(40), medium: query(10) } }),
+  defineCapabilities({ protocolVersion: 3, queries: { small: query(1), large: query(40), medium: query(10) } }),
 ).manifest;
 const size = new TextEncoder().encode(JSON.stringify(manifest)).byteLength;
 

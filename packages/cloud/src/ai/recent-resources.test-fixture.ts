@@ -17,7 +17,7 @@ export const recentTestApp: CapabilityRegistryEntry = {
   manifest: compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: {
         item: { title: "Item", description: "An item.", icon: "ti ti-note", reader: "item.read" },
         other: { title: "Other", description: "No reader." },

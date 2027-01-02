@@ -76,7 +76,7 @@ describe("app-status contract", () => {
         description: "Monitor",
         baseUrl: "http://monitor",
         routes: ["/app/monitor"],
-        capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+        capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
       },
     );
     expect(entry?.manifest.appStatus).toEqual(appStatusDeclaration.appStatus);

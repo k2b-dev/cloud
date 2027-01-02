@@ -66,7 +66,7 @@ const server = Bun.serve({
     if (url.pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     // An image request that never answers: the logo's box while its image is still loading.
     // No Cloud app offers files here.
-    if (url.pathname === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 2, apps: [], page: { hasMore: false } });
+    if (url.pathname === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 3, apps: [], page: { hasMore: false } });
     if (url.pathname === "/pending-image") return new Promise<Response>(() => undefined);
     if (url.pathname === "/tabler.css" || url.pathname.endsWith(".woff2")) return new Response(Bun.file(uiDist + url.pathname.slice(1)));
     return new Response(

@@ -4,7 +4,7 @@ import { SpaceComposeInputSchema, SpaceInvitationInputSchema } from "./commands"
 
 test("Spaces Commands accept an empty form or bounded source reference, never copied message bodies", () => {
   const manifest = compileCapabilityManifest("spaces", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     commands: {
       compose: { title: "New task", description: "Open a task form.", input: SpaceComposeInputSchema, path: "/app/spaces" },
     },

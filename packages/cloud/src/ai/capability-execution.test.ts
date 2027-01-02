@@ -76,7 +76,7 @@ const app = () => {
   const compiled = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "One item." } },
       queries: {},
       actions: {

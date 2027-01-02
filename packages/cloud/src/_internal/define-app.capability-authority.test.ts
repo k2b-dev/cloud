@@ -68,7 +68,7 @@ test("generated capability routes hand resolved invocation authority to execute,
     contexts.push({ handler, context, permissions });
   };
   const capabilities = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       read: {
         title: "Read",
@@ -189,7 +189,7 @@ test("generated capability routes hand resolved invocation authority to execute,
     scopes: resolved.scopes,
     op: expectation.operation,
     schema_hash: expectation.schemaHash,
-    ver: 1,
+    ver: 2,
     jti: "33333333-3333-4333-8333-333333333333",
     iat: 100,
     nbf: 100,

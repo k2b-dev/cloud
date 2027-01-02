@@ -47,7 +47,7 @@ if (!testInfra.database) {
   const target = apps[1]!;
   const operation = "capability.query:read";
   const definitions = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {},
     queries: {
       read: {

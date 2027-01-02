@@ -27,7 +27,7 @@ const app = (appId: string) => ({
   appIcon: "ti ti-calendar",
   appDescription: "Calendar",
   manifest: compileCapabilityManifest(appId, {
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       calendars: {
         title: "Calendars",
@@ -72,7 +72,7 @@ const transport = (ids: string[], run: (call: Call) => Promise<Response> | Respo
     expect(request.headers.get("x-request-id")).toBe("calendar-request");
     expect(request.headers.get("x-cloud-locale")).toBe("de");
     const url = new URL(request.url);
-    if (url.pathname.endsWith("/catalog")) return json({ protocolVersion: 2, apps: ids.map(app), page: { hasMore: false } });
+    if (url.pathname.endsWith("/catalog")) return json({ protocolVersion: 3, apps: ids.map(app), page: { hasMore: false } });
     const parts = url.pathname.split("/");
     return run({ appId: parts.at(-2)!, operation: parts.at(-1)!, input: (await request.json()).input, signal: request.signal });
   },

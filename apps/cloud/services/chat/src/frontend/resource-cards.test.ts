@@ -4,7 +4,7 @@ import { z } from "zod";
 import { createResourceCards } from "./resource-cards";
 
 const manifest = {
-  protocolVersion: 2 as const,
+  protocolVersion: 3 as const,
   appId: "spaces",
   manifestHash: "0".repeat(64),
   types: [{ localId: "task", title: "Task", description: "A task.", icon: "ti ti-circle", reader: "task.read" }],
@@ -25,7 +25,7 @@ const manifest = {
 const catalog: typeof listCapabilityCatalog = async () => ({
   ok: true,
   data: {
-    protocolVersion: 2,
+    protocolVersion: 3,
     apps: [{ appId: "spaces", appName: "Spaces", appIcon: "ti ti-layout-kanban", appDescription: "", manifest }],
     page: { hasMore: false },
   },
@@ -241,7 +241,7 @@ test("a card shows what and where the element is, its state and its kind's colou
   const coloured: typeof listCapabilityCatalog = async () => ({
     ok: true,
     data: {
-      protocolVersion: 2,
+      protocolVersion: 3,
       apps: [
         {
           appId: "spaces",

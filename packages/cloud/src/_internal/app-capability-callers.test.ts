@@ -30,7 +30,7 @@ let ran = 0;
 const compiled = compileCapabilities(
   "provider",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     actions: {
       check: {
         title: "Check",

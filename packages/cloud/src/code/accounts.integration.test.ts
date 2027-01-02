@@ -12,7 +12,7 @@ databaseSuite()("Code owner title updates", () => {
   test("only the declared owner's title changes and rollback preserves the prior title", async () => {
     const appId = connections().appId;
     bindAppEvents(appId, {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "Title fixture", reader: "item.read", access: { readable: () => [] } } },
       queries: {
         "item.read": {

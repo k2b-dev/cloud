@@ -72,7 +72,7 @@ test("an event place without a batch hook uses its ordinary reader and returns o
   let allowed = true;
   let throwForAccounts = false;
   const compiled = compileCapabilities("provider", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { collection: { title: "Collection", description: "An event place.", reader: "collection.read" } },
     events: {
       changed: {
@@ -159,7 +159,7 @@ const containedPlace = (
   run: (input: { id: string }, projected: CapabilityExecutionContext) => Promise<unknown>,
   access?: { readable: () => [] },
 ): CapabilityDefinitions => ({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     folder: { title: "Folder", description: "A container." },
     entry: { title: "Entry", description: "A contained place.", container: "folder", reader: "entry.read", ...(access ? { access } : {}) },

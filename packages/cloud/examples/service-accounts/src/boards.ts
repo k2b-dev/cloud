@@ -106,7 +106,7 @@ const addGrant = async (
 };
 
 export const capabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     board: { title: "Notice board", description: "A board with one notice.", serviceAccounts: boardAccounts },
   },

@@ -11,7 +11,7 @@ import { compileCapabilityManifest } from "../capabilities/testing";
 import { type CapabilityDefinitions, CapabilityManifestSchema } from "./capabilities";
 
 const definitions = (pages?: readonly string[]): CapabilityDefinitions => ({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { item: { title: "Item", description: "An item.", reader: "read", ...(pages ? { pages } : {}) } },
   queries: {
     read: {
@@ -103,7 +103,7 @@ test("the live registry omits another app's page claims while preserving the Typ
       icon: "ti ti-box",
       baseUrl: "http://demo",
       routes: ["/app/demo"],
-      capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+      capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
     },
   );
   expect(entry?.manifest.resourcePages).toEqual(compiled.resourcePages);

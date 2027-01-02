@@ -23,7 +23,7 @@ test("the shared owner-project contract exempts only its foreign owner and stays
       compileCapabilities(
         "core",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           actions: { "code.owner.project.install": { ...action, code, input } },
         }),
       ).manifest,
@@ -49,7 +49,7 @@ test("reports an intentionally wrong Action and allows declared targets and app-
   const manifest = compileCapabilities(
     "fixture",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { folder: { title: "Folder", description: "A folder." } },
       actions: {
         wrong: action,
@@ -105,7 +105,7 @@ test("reviewed input exceptions require code:false and exempt only the named fie
     run: () => ({ ok: true as const, data: { data: {} } }),
   };
   const manifest = (definition: typeof action & { code?: false }) =>
-    compileCapabilities("gateway-ops", defineCapabilities({ protocolVersion: 2, actions: { "app-status.forget": definition } })).manifest;
+    compileCapabilities("gateway-ops", defineCapabilities({ protocolVersion: 3, actions: { "app-status.forget": definition } })).manifest;
   expect(capabilityTargetGaps(manifest(action))).toEqual(["gateway-ops.app-status.forget: appId"]);
   expect(capabilityTargetGaps(manifest({ ...action, code: false }))).toEqual([]);
   expect(
@@ -120,7 +120,7 @@ test("reviewed input exceptions require code:false and exempt only the named fie
   const policy = compileCapabilities(
     "core",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       actions: {
         "code.policy.update": {
           ...action,
@@ -148,7 +148,7 @@ test("reviewed input exceptions require code:false and exempt only the named fie
   const foreign = compileCapabilities(
     "chat",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       actions: {
         "discussion.post": {
           ...action,
@@ -181,7 +181,7 @@ test("the rule fails an intentionally wrong repository without an enforcement fl
       `
       import { z } from ${JSON.stringify(import.meta.resolve("zod"))};
       export const capabilities = {
-        protocolVersion: 2,
+        protocolVersion: 3,
         actions: { wrong: {
           title: "Wrong", description: "An Action missing its target.",
           input: z.object({ itemId: z.string().describe("Item ID.") }).strict(),
@@ -217,13 +217,13 @@ test("untargeted personal chat creation exempts only its optional Project contex
     idempotency: "required" as const,
     run: () => ({ ok: true as const, data: { data: {} } }),
   };
-  const manifest = compileCapabilities("core", defineCapabilities({ protocolVersion: 2, actions: { "ai.chat.create": action } })).manifest;
+  const manifest = compileCapabilities("core", defineCapabilities({ protocolVersion: 3, actions: { "ai.chat.create": action } })).manifest;
   expect(capabilityTargetGaps(manifest)).toEqual([]);
   expect(capabilityTargetGaps({ ...manifest, appId: "other" })).toEqual(["other.ai.chat.create: project.id"]);
   const extra = compileCapabilities(
     "core",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       actions: { "ai.chat.create": { ...action, input: action.input.extend({ chatId: z.string().describe("Existing chat.") }) } },
     }),
   ).manifest;
@@ -231,7 +231,7 @@ test("untargeted personal chat creation exempts only its optional Project contex
 });
 
 test("owner-only Code declarations generate no target-rights Actions", () => {
-  const manifest = compileCapabilities("third-party", defineCapabilities({ protocolVersion: 2, code: {} })).manifest;
+  const manifest = compileCapabilities("third-party", defineCapabilities({ protocolVersion: 3, code: {} })).manifest;
   expect(manifest.actions).toEqual([]);
   expect(capabilityTargetGaps(manifest)).toEqual([]);
 });
@@ -257,7 +257,7 @@ test("foreign calendar response correlation is a field-specific code:false excep
     compileCapabilities(
       "spaces",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         actions: { "calendar-invitation.response.commit": { ...action, ...(code === false ? { code } : {}) } },
       }),
     ).manifest;

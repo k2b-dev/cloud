@@ -246,7 +246,7 @@ describe(`Insert from the Assistant's slash list in ${browserName}`, () => {
 });
 
 const commandCatalog = {
-  protocolVersion: 2,
+  protocolVersion: 3,
   apps: [
     {
       appId: "spaces",
@@ -254,7 +254,7 @@ const commandCatalog = {
       appIcon: "ti ti-layout-kanban",
       appDescription: "Tasks",
       manifest: {
-        protocolVersion: 2,
+        protocolVersion: 3,
         appId: "spaces",
         manifestHash: "a".repeat(64),
         types: [],

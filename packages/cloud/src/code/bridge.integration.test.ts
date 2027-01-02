@@ -134,7 +134,7 @@ const actionOp = {
   }),
 };
 const manifest = compileCapabilityManifest("example", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { folder: { title: "Folder", description: "Fixture folder." } },
   queries: { read: { ...op, target: "folder" } },
   actions: {
@@ -156,7 +156,7 @@ const manifest = compileCapabilityManifest("example", {
   },
 });
 const confirmationCompiled = compileCapabilities("example", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { folder: { title: "Folder", description: "Fixture folder." } },
   actions: {
     write: {
@@ -170,7 +170,7 @@ const confirmationCompiled = compileCapabilities("example", {
   },
 });
 const decisionCompiled = compileCapabilities("core", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     "ai.decide": aiDecisionQuery,
     "ai.generate": aiGenerationQuery,
@@ -2173,7 +2173,7 @@ suiteFor(
       "mail",
       sourceAction
         ? {
-            protocolVersion: 2,
+            protocolVersion: 3,
             actions: {
               "attachment.content.read": {
                 ...actionOp,
@@ -2203,7 +2203,7 @@ suiteFor(
       if (!targetWritable || !hasPermission(permission, "write")) throw err.forbidden("No import access");
     }
     const target = compileCapabilities("imports", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       actions: {
         import: {
           ...actionOp,
@@ -3303,7 +3303,7 @@ suiteFor(
       ...baseEntry,
       // Dispatch caches validators by schemaHash; compile the cursor schema and its hash together.
       manifest: compileCapabilityManifest("example", {
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { folder: { title: "Folder", description: "Fixture folder." } },
         queries: {
           read: {

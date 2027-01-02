@@ -1957,7 +1957,7 @@ test("chat approval snapshots use the loaded target contract and exclude model-o
   const manifest = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { book: { title: "Book", description: "A book." } },
       actions: {
         move: {

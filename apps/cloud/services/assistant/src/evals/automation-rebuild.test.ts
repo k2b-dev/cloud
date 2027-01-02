@@ -96,7 +96,7 @@ test("paging mock keeps domain arrays separate from continuation metadata, even 
 
 test("agent mocks use the real start Action and snapshot Query contracts with their different SDK results", async () => {
   const manifest = compileCapabilityManifest("core", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { "ai.chat": { title: "Gustav chat", description: "The owner's original Gustav chat." } },
     queries: { "ai.chat.read": aiCapabilities.queries["ai.chat.read"] },
     actions: { "ai.chat.send": aiChatSendAction },

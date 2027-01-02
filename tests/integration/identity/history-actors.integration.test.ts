@@ -152,7 +152,7 @@ suiteFor(
       appDescription: "Fixture",
       endpoint: `http://${appId}.test/api/_internal/capabilities/v1`,
       manifest: {
-        protocolVersion: 2,
+        protocolVersion: 3,
         appId,
         manifestHash: schemaHash,
         types: [],

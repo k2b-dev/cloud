@@ -54,7 +54,7 @@ suiteFor(
         const compiled = compileCapabilities(
           appId,
           defineCapabilities({
-            protocolVersion: 2,
+            protocolVersion: 3,
             queries: {
               overview: {
                 title: "Overview",
@@ -121,7 +121,7 @@ suiteFor(
           baseUrl: server.url.origin,
           routes: [`/app/${appId}`],
           access: { kind: "grants" },
-          capabilities: { protocolVersion: 2, manifestHash: compiled.manifest.manifestHash },
+          capabilities: { protocolVersion: 3, manifestHash: compiled.manifest.manifestHash },
         };
         await appRegistry().upsert({ key: `apps/${appId}`, value: entry });
         await capabilityRegistry().upsert({ key: `capabilities/${appId}`, value: { appId, manifest: compiled.manifest } });

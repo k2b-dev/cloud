@@ -219,7 +219,7 @@ async function fixture(
             appDescription: "Items",
             endpoint: new URL("/api/_internal/capabilities/v1", providerServer?.url ?? "http://spaces.test").href,
             manifest: {
-              protocolVersion: 2,
+              protocolVersion: 3,
               appId: "spaces",
               manifestHash: schemaHash,
               types: [],

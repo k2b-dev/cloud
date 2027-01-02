@@ -48,7 +48,7 @@ function setup() {
   const manifest = compileCapabilityManifest(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         read: {
           title: "Read item",

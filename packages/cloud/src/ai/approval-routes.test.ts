@@ -50,7 +50,7 @@ const pass: MiddlewareHandler<AuthContext> = async (_c, next) => next();
 const capabilityManifest = compileCapabilities(
   "demo",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { item: { title: "Item", description: "A test item." } },
     actions: {
       rename: {
@@ -185,7 +185,7 @@ describe("AI approval preference routes", () => {
     const localized = compileCapabilities(
       "demo",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         presentation: {
           baseLocale: "en",
           translations: { de: { actions: { rename: { title: "Element umbenennen", description: "Benennt ein Element um." } } } },

@@ -54,7 +54,7 @@ const operation = {
   run: () => ({ ok: true as const, data: { data: {} } }),
 };
 const catalog = compileCapabilityManifest("example", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { item: { title: "Item", description: "A fictional item.", reader: "item.read" } },
   queries: {
     "item.read": {

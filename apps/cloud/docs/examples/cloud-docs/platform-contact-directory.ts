@@ -68,7 +68,7 @@ const CustomerMatchSchema = ContactDirectoryMatchSchema.extend({
 }).strict();
 
 export const crmCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     customer: { title: "Customer", description: "One customer record.", icon: "ti ti-user" },
   },

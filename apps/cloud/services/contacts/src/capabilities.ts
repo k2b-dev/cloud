@@ -1172,7 +1172,7 @@ const runNoteCreate = async (input: z.infer<typeof ContactNoteCreateInputSchema>
 
 export const contactsCapabilities = defineCapabilities({
   events: contactsEvents,
-  protocolVersion: 2,
+  protocolVersion: 3,
   commands: {
     "contact.compose": {
       title: "New contact",

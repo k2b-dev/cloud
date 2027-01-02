@@ -77,7 +77,7 @@ suiteFor(
   const opened: { box: string; authority: RequestAuthority }[] = [];
   const manifests = {
     [BOXES]: compileCapabilityManifest(BOXES, {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { box: { title: "Box", description: "A box.", reader: "box.read" } },
       queries: {
         "box.read": {
@@ -91,7 +91,7 @@ suiteFor(
       },
     }),
     [MIDDLE]: compileCapabilityManifest(MIDDLE, {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: {},
       queries: {
         pass: {

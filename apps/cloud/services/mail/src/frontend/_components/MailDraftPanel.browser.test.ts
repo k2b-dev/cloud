@@ -102,7 +102,7 @@ const app = {
   manifest: compileCapabilities(
     "mail",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { draft: { title: "Draft", description: "Mail draft", reader: "draft.read" } },
       queries: {
         "draft.read": {
@@ -162,7 +162,7 @@ beforeAll(async () => {
       if (path === "/fixture-draft") return Response.json(draft);
       // The server's clock is the pinned time; a browser's clock may differ from it.
       if (path === "/fixture-delivery") return Response.json({ delivery, now: Date.parse(now) });
-      if (path === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 2, apps: [app], page: { hasMore: false } });
+      if (path === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 3, apps: [app], page: { hasMore: false } });
       if (path === "/api/capabilities/v1/queries/mail/draft.read")
         return Response.json({
           data: {},

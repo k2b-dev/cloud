@@ -420,7 +420,7 @@ suiteFor(
     let exists = false,
       calls = 0;
     const compiled = compileCapabilities("example", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "Fixture item.", reader: "read", access: { readable: () => [] } } },
       queries: {
         read: {

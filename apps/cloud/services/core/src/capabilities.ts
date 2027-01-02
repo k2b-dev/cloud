@@ -621,7 +621,7 @@ const readableOwnedChat = async (chatId: string, userId: string): Promise<AiConv
   (await ownedChat(chatId, userId)) ?? ownedChat(chatId, userId, true);
 
 export const aiCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   presentation: coreCapabilityPresentation,
   events: { ...coreUserEvents, ...codeReviewEvents },
   types: {

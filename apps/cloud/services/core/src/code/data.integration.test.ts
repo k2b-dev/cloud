@@ -363,7 +363,7 @@ databaseSuite()("Core Code data and Query authorization", () => {
               appIcon: "ti ti-list",
               appDescription: "Fixture",
               manifest: {
-                protocolVersion: 2,
+                protocolVersion: 3,
                 appId: app,
                 manifestHash: "a".repeat(64),
                 types: [{ localId: "task", title: "Task", description: "Task", reader: "read" }],

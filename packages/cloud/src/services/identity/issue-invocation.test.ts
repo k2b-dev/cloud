@@ -157,7 +157,7 @@ describe("checked invocation issuer", () => {
       act: { sub: "app:source" },
       op: params.operation,
       schema_hash: null,
-      ver: 1,
+      ver: 2,
       jti: "33333333-3333-4333-8333-333333333333",
       iat: 1_700_000_000,
       nbf: 1_700_000_000,

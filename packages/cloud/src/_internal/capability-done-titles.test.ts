@@ -7,7 +7,7 @@ import { compileCapabilities, compileCapabilityPresentation, resolveCapabilityQu
 /** One Query and one Action; the past form of the Query is under test. */
 const app = (presentation?: unknown) =>
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     presentation: presentation as CapabilityPresentationCatalog,
     queries: {
       search: {

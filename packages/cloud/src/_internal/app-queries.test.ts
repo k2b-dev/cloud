@@ -44,7 +44,7 @@ const workload = {
 const input = ResourceReadableInputSchema;
 let seen: unknown;
 const definitions = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     item: {
       title: "Item",
@@ -378,7 +378,7 @@ test("declared app queries reject person authority at dispatch and execution, wi
             description: "Provider",
             baseUrl: "http://provider.test",
             routes: [],
-            capabilities: { protocolVersion: 2, manifestHash: compiled.manifest.manifestHash },
+            capabilities: { protocolVersion: 3, manifestHash: compiled.manifest.manifestHash },
           },
         ],
         getCapability: async () => entry,

@@ -71,7 +71,7 @@ spyOn(serviceAccounts, "ownActors").mockImplementation(async (actor) => [actor])
 const compiled = compileCapabilities(
   "demo",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     commands: { compose: { title: "Compose", description: "Open the editor.", path: "/app/demo", input: z.object({}).strict() } },
     types: { item: { title: "Item", description: "One demo item." } },
     queries: {
@@ -355,7 +355,7 @@ describe("capability API", () => {
       ...compileCapabilities(
         "alpha",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           types: { item: { title: "Item", description: "An item." } },
           events: {
             created: { version: 1, title: "Created", description: "An item was created.", subject: "item", schema, automation: false },
@@ -368,7 +368,7 @@ describe("capability API", () => {
       ...compileCapabilities(
         "zeta",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           subscribes: { "alpha.created": { version: 1, schema, run: async () => {} } },
         }),
       ),
@@ -511,7 +511,7 @@ describe("capability API", () => {
       description: "Books",
       baseUrl: "http://library:3000",
       routes: [],
-      capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+      capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
     };
     const capability = resolveLiveCapabilityRegistryEntry("capabilities/library", { appId: "library", manifest, presentation }, app);
     let requested = false;
@@ -685,7 +685,7 @@ describe("capability API", () => {
                 act: { sub: `app:${params.callingAppId}` },
                 op: params.operation,
                 schema_hash: params.schemaHash,
-                ver: 1,
+                ver: 2,
                 ...(params.requestId ? { request_id: params.requestId } : {}),
                 jti: "44444444-4444-4444-8444-444444444444",
                 iat,
@@ -1129,7 +1129,7 @@ describe("capability API", () => {
         compileCapabilities(
           "demo",
           defineCapabilities({
-            protocolVersion: 2,
+            protocolVersion: 3,
             queries: {
               get: {
                 title: "Get named item",
@@ -1259,7 +1259,7 @@ describe("capability API", () => {
     const listing = compileCapabilities(
       "stock",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { item: { title: "Item", description: "One stock item." } },
         queries: {
           list: {
@@ -1612,7 +1612,7 @@ test("ordinary invocation seals a stream offer and the transfer route accepts on
   const streamDefinition = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         content: {
           title: "Read content",
@@ -1674,7 +1674,7 @@ test("the browser file chooser browses and reads a provider through Core's route
   const provider = compileCapabilities(
     "drive",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         "folder.list": {
           title: "List",
@@ -1779,7 +1779,7 @@ test("the browser saves into a provider through Core's routes: it creates once, 
   const provider = compileCapabilities(
     "drive",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         "folder.list": {
           title: "List",
@@ -2428,7 +2428,7 @@ test("calendar sources are discovered and read through Core's normal capability 
   const provider = compileCapabilities(
     "absence",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         calendars: {
           title: "Calendars",
@@ -2521,7 +2521,7 @@ test("resource target and refs traverse HTTP, dispatcher, review and provider wi
   const built = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { folder: { title: "Folder", description: "A folder." } },
       actions: {
         move: {
@@ -2608,7 +2608,7 @@ test("resource target and refs traverse HTTP, dispatcher, review and provider wi
     scopes: ["read", "write"],
     op: "capability.action:move",
     schema_hash: app.manifest.actions[0]!.schemaHash,
-    ver: 1,
+    ver: 2,
     jti: "33333333-3333-4333-8333-333333333333",
     iat: 1793404800,
     nbf: 1793404800,
@@ -2708,7 +2708,7 @@ test.each(["all pages", "call limit"])("generated Code queries walk envelope cur
   const paginated = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         list: {
           title: "List",
@@ -3135,7 +3135,7 @@ test.each(["code_file_unavailable", "code_input_limit"])("stream sealing refusal
   const provider = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         content: {
           title: "Read content",

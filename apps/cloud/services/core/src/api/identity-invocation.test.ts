@@ -30,7 +30,7 @@ const registryEntry: CapabilityRegistryEntry = {
   appDescription: "Spaces app",
   endpoint: "http://spaces:3000/api/_internal/capabilities/v1",
   manifest: {
-    protocolVersion: 2,
+    protocolVersion: 3,
     appId: "spaces",
     manifestHash: "b".repeat(64),
     types: [],

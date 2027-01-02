@@ -951,7 +951,7 @@ suiteFor(
               routes: [],
               baseUrl: server.url.origin,
               access: { kind: "signedIn" },
-              capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+              capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
             },
           });
           await capabilityRegistry().upsert({ key: `capabilities/${appId}`, value: { appId, manifest } });

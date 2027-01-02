@@ -14,7 +14,7 @@ setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 
 const ai = compileCapabilityManifest(
   "core",
-  defineCapabilities({ protocolVersion: 2, queries: { "ai.decide": aiDecisionQuery, "ai.generate": aiGenerationQuery } }),
+  defineCapabilities({ protocolVersion: 3, queries: { "ai.decide": aiDecisionQuery, "ai.generate": aiGenerationQuery } }),
 );
 const sdk = generateCodeSdk([sdkFixture(), ai], { mode: "personal" });
 let checker: Awaited<ReturnType<typeof acceptanceChecker>>;

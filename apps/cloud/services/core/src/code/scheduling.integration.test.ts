@@ -1976,7 +1976,7 @@ export const count = () => produced;
       const cancel = new AbortController();
       const catalog = spyOn(catalogProvider, "listCapabilityCatalog").mockResolvedValue({
         ok: true,
-        data: { protocolVersion: 2, apps: [], page: { hasMore: false } },
+        data: { protocolVersion: 3, apps: [], page: { hasMore: false } },
       });
       const manifest: CodeCheckedVersionManifest = {
         ...stored!.manifest,
@@ -2146,7 +2146,7 @@ export const count = () => produced;
     };
     const input = { entrypoint: "weekly", input: null };
     const manifest = compileCapabilityManifest("core", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { code: aiCapabilities.types.code },
       queries: { "code.resource.read": aiCapabilities.queries["code.resource.read"] },
       actions: { "code.run": aiCapabilities.actions["code.run"] },

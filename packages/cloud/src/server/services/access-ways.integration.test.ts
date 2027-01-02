@@ -54,7 +54,7 @@ const read = {
 const compiled = compileCapabilities(
   APP,
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {
       note: { title: "Note", description: "A place of events.", reader: "note.read" },
       board: {

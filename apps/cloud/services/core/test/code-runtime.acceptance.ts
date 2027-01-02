@@ -106,7 +106,7 @@ suiteFor(
       // Discovery is empty for this pure page; checker, authoring, scheduling and auth are real.
       const discovery = spyOn(catalog, "listCapabilityCatalog").mockResolvedValue({
         ok: true,
-        data: { protocolVersion: 2, apps: [], page: { hasMore: false } },
+        data: { protocolVersion: 3, apps: [], page: { hasMore: false } },
       });
       restoreDiscovery = () => discovery.mockRestore();
       await sync.ready();

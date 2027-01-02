@@ -102,7 +102,7 @@ test("camelCase collisions are hard errors for methods, prefixes, factories and 
 });
 
 test("manifest SDK names are generic, validated, hash-covered and distinct from event IDs", async () => {
-  const definitions = defineCapabilities({ protocolVersion: 2, sdkExportName: "files", queries: {} });
+  const definitions = defineCapabilities({ protocolVersion: 3, sdkExportName: "files", queries: {} });
   const manifest = compileCapabilityManifest("third-party", definitions);
   expect(manifest.sdkExportName).toBe("files");
   expect(parseCapabilityManifest(manifest, "third-party").sdkExportName).toBe("files");
@@ -174,7 +174,7 @@ test("every query with a declared continuation rejects missing or inconsistent p
     const compiled = compileCapabilities(
       "paging",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           list: {
             title: "List",
@@ -201,7 +201,7 @@ test("a non-paginated after filter does not imply a page envelope", () => {
   const compiled = compileCapabilities(
     "paging",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         count: {
           title: "Count",
@@ -221,7 +221,7 @@ test("paginated array queries require page even without a domain continuation fi
   const compiled = compileCapabilities(
     "paging",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         list: {
           title: "List",
@@ -262,7 +262,7 @@ test("omitted camelCase methods keep their specific checker diagnostic", () => {
 });
 
 test("manifest readers preserve syntactically valid export names that generation reserves", () => {
-  const manifest = compileCapabilityManifest("third-party", defineCapabilities({ protocolVersion: 2, sdkExportName: "atob", queries: {} }));
+  const manifest = compileCapabilityManifest("third-party", defineCapabilities({ protocolVersion: 3, sdkExportName: "atob", queries: {} }));
   expect(parseCapabilityManifest(manifest, "third-party").sdkExportName).toBe("atob");
   expect(() => generateCodeSdk([manifest], { mode: "personal" })).toThrow();
   expect(generateCodeSdk([sdkFixture("atob")], { mode: "personal" }).manifest.apps[0]?.exportName).toBe("_atob");

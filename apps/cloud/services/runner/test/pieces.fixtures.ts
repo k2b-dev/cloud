@@ -19,7 +19,7 @@ export const piecesSdk = (mode: "personal" | "code_run") =>
   generateCodeSdk(
     [
       compileCapabilityManifest("core", {
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           "file.text.from-pieces.v1": {
             ...query,

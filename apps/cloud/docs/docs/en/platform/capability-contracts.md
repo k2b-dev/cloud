@@ -123,7 +123,7 @@ ledger and capability call log. See the
 
 Cloud validates the declaration at startup:
 
-- `protocolVersion` is currently `2`;
+- `protocolVersion` is currently `3`;
 - the declaration and every Type, Query, Action, Command, Universal Search
   block, search tag, and stream in it use only fields that your `@k2b/cloud`
   release defines, so a field from a newer release fails startup instead of

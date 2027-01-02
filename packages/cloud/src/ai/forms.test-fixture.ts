@@ -16,7 +16,7 @@ export const formApp = {
   manifest: compileCapabilities(
     "art",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         inspect: {
           title: "Inspect",

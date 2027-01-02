@@ -6377,7 +6377,7 @@ const messageDraftActions = {
 
 export const mailCapabilities = prepareCapabilities(
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     code: {
       owners: ["mailbox"],
       ownerRead: "code.owner.read",

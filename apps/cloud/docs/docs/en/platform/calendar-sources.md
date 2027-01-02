@@ -321,7 +321,7 @@ const callerId = (context: CapabilityExecutionContext) => {
 };
 const cursorSchema = z.object({ scope: z.string(), offset: z.number().int().nonnegative() }).strict();
 export const absenceCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   calendarSource: { calendars: "calendar.list", events: "calendar.events" },
   queries: {
     "calendar.list": {

@@ -20,7 +20,7 @@ import * as watcher from "./runtime-watcher";
 import * as workload from "./workload-credential";
 
 const longTexts = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     "shelf.read": {
       title: "T".repeat(60),
@@ -203,7 +203,7 @@ describe("application startup readiness", () => {
           fetch: () => new Response("application"),
           skipSetup,
           ...(mode === "calendar"
-            ? { capabilities: { protocolVersion: 2 as const, calendarSource: { calendars: "missing", events: "missing" } } }
+            ? { capabilities: { protocolVersion: 3 as const, calendarSource: { calendars: "missing", events: "missing" } } }
             : {}),
           // Longer than the texts of built-in applications may be; that advice is no condition for anyone else.
           ...(mode === "long-texts" ? { capabilities: longTexts } : {}),

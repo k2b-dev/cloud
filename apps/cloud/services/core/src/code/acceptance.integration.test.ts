@@ -200,7 +200,7 @@ suiteFor(
     });
     const listing = spyOn(catalog, "listCapabilityCatalog").mockResolvedValue({
       ok: true,
-      data: { protocolVersion: 2, apps: [...providers.keys()].map(app), page: { hasMore: false } },
+      data: { protocolVersion: 3, apps: [...providers.keys()].map(app), page: { hasMore: false } },
     });
     const single = spyOn(catalog, "getCapabilityCatalogApp").mockImplementation(async (id) => ({
       ok: true,

@@ -56,7 +56,7 @@ export const createAssistantPlaceFixture = () => {
     },
   });
   const capabilities = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {
       conversation: {
         title: "Conversation",

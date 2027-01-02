@@ -29,7 +29,7 @@ const input = z.object({ text: z.string().max(100).describe("Text to echo.") }).
 let calls = 0;
 let actions = 0;
 const definition = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     echo: {
       title: "Echo",

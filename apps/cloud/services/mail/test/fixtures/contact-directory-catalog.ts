@@ -12,7 +12,7 @@ export const contactDirectoryCatalogFixture = (catalog: CapabilityCatalogApp) =>
     baseUrl: "http://directory.test",
     routes: [],
     access: { kind: "roles" as const, roles: ["user" as const] },
-    capabilities: { protocolVersion: 2 as const, manifestHash: catalog.manifest.manifestHash },
+    capabilities: { protocolVersion: 3 as const, manifestHash: catalog.manifest.manifestHash },
   };
   return [
     spyOn(registry, "getApp").mockResolvedValue(entry),

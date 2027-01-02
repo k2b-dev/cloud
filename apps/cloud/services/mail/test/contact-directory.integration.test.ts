@@ -70,7 +70,7 @@ suiteFor(
       const compiled = compileCapabilities(
         "directory-fixture",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           queries: {
             "contact.suggest": {
               title: "Suggest contacts",
@@ -122,7 +122,7 @@ suiteFor(
         baseUrl: "http://directory.test",
         routes: [],
         access: { kind: "roles" as const, roles: providerRoles },
-        capabilities: { protocolVersion: 2 as const, manifestHash: compiled.manifest.manifestHash },
+        capabilities: { protocolVersion: 3 as const, manifestHash: compiled.manifest.manifestHash },
       };
       const capability = {
         appId: app.id,

@@ -42,7 +42,7 @@ natsSuite()("process-local app registry", () => {
     const compiled = compileCapabilities(
       "demo",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           ping: {
             title: "Ping",
@@ -66,7 +66,7 @@ natsSuite()("process-local app registry", () => {
       description: "Demo",
       routes: ["/app/demo"],
       baseUrl: "http://demo:3000",
-      capabilities: { protocolVersion: 2 as const, manifestHash: compiled.manifest.manifestHash },
+      capabilities: { protocolVersion: 3 as const, manifestHash: compiled.manifest.manifestHash },
     };
     const until = async (check: () => Promise<boolean>) => {
       const deadline = performance.now() + 2_000;
@@ -387,7 +387,7 @@ natsSuite()("capability polling", () => {
         await sync.ready();
         for (let index = 0; index < count; index++) {
           const id = `app-${index}`;
-          const compiled = compileCapabilities(id, defineCapabilities({ protocolVersion: 2 }));
+          const compiled = compileCapabilities(id, defineCapabilities({ protocolVersion: 3 }));
           await appRegistry().upsert({
             key: `apps/${id}`,
             value: {
@@ -397,7 +397,7 @@ natsSuite()("capability polling", () => {
               description: "Test app",
               routes: [`/app/${id}`],
               baseUrl: `http://${id}:3000`,
-              capabilities: { protocolVersion: 2, manifestHash: compiled.manifest.manifestHash },
+              capabilities: { protocolVersion: 3, manifestHash: compiled.manifest.manifestHash },
             },
           });
           await registry.upsert({ key: `capabilities/${id}`, value: { appId: id, manifest: compiled.manifest } });

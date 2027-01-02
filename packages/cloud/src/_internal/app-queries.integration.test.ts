@@ -53,7 +53,7 @@ suiteFor(
       const compiled = compileCapabilities(
         "query-provider",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           queries: { "item.read": reader },
           types: {
             item: {
@@ -142,7 +142,7 @@ suiteFor(
     if (!legacy.ok) throw new Error(legacy.error.message);
     let invoked = 0;
     const compiled = compileCapabilities("reader-provider", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       // A type with access names its reader query.
       queries: { "item.read": reader, "folder.read": reader },
       types: Object.fromEntries(
@@ -304,7 +304,7 @@ suiteFor(
         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
       let called = 0;
       const compiled = compileCapabilities("provider", {
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: { "item.read": reader },
         types: {
           item: {
@@ -377,7 +377,7 @@ suiteFor(
     const asked: string[] = [];
     // One type answers with a check of its own, the other one with the ordinary reader of a place of events.
     const compiled = compileCapabilities("readers", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { "item.read": reader },
       types: {
         item: { title: "Item", description: "Item.", reader: "item.read", access: { readable: (input) => input.principals } },
@@ -519,7 +519,7 @@ suiteFor(
       const compiled = compileCapabilities(
         "provider",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           queries: { "item.read": reader },
           types: { item: { title: "Item", description: "Item.", reader: "item.read", access: { readable: () => [] } } },
         }),

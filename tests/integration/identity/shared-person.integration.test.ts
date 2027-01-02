@@ -34,7 +34,7 @@ const APP = "sharedperson";
 const { manifest } = compileCapabilities(
   APP,
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { item: { title: "Item", description: "One item." } },
     queries: {},
     actions: {

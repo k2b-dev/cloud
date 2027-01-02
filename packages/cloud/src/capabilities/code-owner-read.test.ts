@@ -7,7 +7,7 @@ import { codeOwnerRead } from "../contracts/code-owner-read";
 import { compileCapabilityManifest } from "./testing";
 
 const definitions = {
-  protocolVersion: 2 as const,
+  protocolVersion: 3 as const,
   types: { item: { title: "Item", description: "One item", reader: "item.read" } },
   code: { owners: ["item"], ownerRead: "owner.read" },
   queries: {

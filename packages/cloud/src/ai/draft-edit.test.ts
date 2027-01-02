@@ -89,7 +89,7 @@ const { draftEditValues, editAiApprovalDraft, editedDraftArguments } = await imp
 afterEach(() => mock.restore());
 function setup() {
   const compiled = compileCapabilities("demo", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     actions: {
       send: {
         title: "Send",

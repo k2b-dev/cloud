@@ -17,7 +17,7 @@ import {
 } from "./resource-reference";
 import { AuthenticatedPrincipalSchema } from "./shared";
 
-export const CAPABILITY_PROTOCOL_VERSION = 2 as const;
+export const CAPABILITY_PROTOCOL_VERSION = 3 as const;
 /** Dashboard tile size transported by Core as invocation metadata, outside the Query input. */
 export const CAPABILITY_WIDGET_SIZE_HEADER = "x-cloud-widget-size";
 export const CAPABILITY_MAX_REQUEST_BYTES = 256 * 1024;

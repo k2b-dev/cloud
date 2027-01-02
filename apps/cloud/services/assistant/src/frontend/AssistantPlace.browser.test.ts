@@ -413,7 +413,7 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       "/api/ai/skills": { skills: [] },
       "/api/ai/tasks": [],
       "/api/apps/badges": { total: 0, apps: {} },
-      "/api/capabilities/v1/catalog": { protocolVersion: 2, apps: [], page: { hasMore: false } },
+      "/api/capabilities/v1/catalog": { protocolVersion: 3, apps: [], page: { hasMore: false } },
     };
     if (url.pathname in empty) return route.fulfill({ json: empty[url.pathname] });
     return route.fulfill({ status: 503, json: { message: "unavailable" } });

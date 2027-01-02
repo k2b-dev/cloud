@@ -10,7 +10,7 @@ import { type AppRegistrySnapshot, dashboardWidgetsOf, requireUsableAppRegistry,
 const compiled = compileCapabilities(
   "demo",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       ping: {
         title: "Ping",
@@ -32,7 +32,7 @@ const liveApp = {
   appearance: { accent: "#0f766e" as const },
   baseUrl: "http://demo:3000/custom/path",
   routes: ["/app/demo"],
-  capabilities: { protocolVersion: 2, manifestHash: compiled.manifest.manifestHash },
+  capabilities: { protocolVersion: 3, manifestHash: compiled.manifest.manifestHash },
 };
 
 describe("requireUsableAppRegistry", () => {
@@ -107,7 +107,7 @@ describe("resolveLiveCapabilityRegistryEntry", () => {
       ...liveApp,
       id: "library",
       // The newer app announces the hash of what it sent.
-      capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+      capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
     };
     const entry = resolveLiveCapabilityRegistryEntry("capabilities/library", { appId: "library", manifest, presentation }, libraryApp);
     expect(entry).not.toBeNull();
@@ -131,7 +131,7 @@ describe("resolveLiveCapabilityRegistryEntry", () => {
 
   test("checks a newer manifest's hash against what the app sent, including ignored fields", () => {
     const { manifest } = futureLibrary();
-    const libraryApp = { ...liveApp, id: "library", capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash } };
+    const libraryApp = { ...liveApp, id: "library", capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash } };
     const tampered = { ...manifest, fileProvider: { list: "book.read", read: "book.read" } };
     expect(resolveLiveCapabilityRegistryEntry("capabilities/library", { appId: "library", manifest: tampered }, libraryApp)).toBeNull();
 
@@ -151,7 +151,7 @@ describe("resolveLiveCapabilityRegistryEntry", () => {
       return { ...query, inputSchema, schemaHash: capabilityHash({ inputSchema, dataSchema: query.dataSchema }) };
     });
     const sent = { ...base, queries, manifestHash: capabilityHash({ ...base, queries }) };
-    const libraryApp = { ...liveApp, id: "library", capabilities: { protocolVersion: 2, manifestHash: sent.manifestHash } };
+    const libraryApp = { ...liveApp, id: "library", capabilities: { protocolVersion: 3, manifestHash: sent.manifestHash } };
     const entry = resolveLiveCapabilityRegistryEntry("capabilities/library", { appId: "library", manifest: sent }, libraryApp);
     expect(entry?.manifest.manifestHash).toBe(sent.manifestHash);
     expect(entry?.manifest.queries.map((query) => query.localId)).toEqual([]);
@@ -163,7 +163,7 @@ describe("resolveLiveCapabilityRegistryEntry", () => {
     // An app id of its own, so no other test has logged this manifest already.
     const { manifestHash: _library, ...base } = { ...futureLibrary().manifest, appId: "archive" };
     const manifest = { ...base, manifestHash: capabilityHash(base) };
-    const archiveApp = { ...liveApp, id: "archive", capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash } };
+    const archiveApp = { ...liveApp, id: "archive", capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash } };
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       for (let read = 0; read < 3; read += 1) {
@@ -194,7 +194,7 @@ describe("dashboardWidgetsOf", () => {
     const widgetCapabilities = compileCapabilities(
       "demo",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           weather: {
             title: "Weather",
@@ -231,7 +231,7 @@ describe("dashboardWidgetsOf", () => {
           },
         },
       },
-      { ...liveApp, capabilities: { protocolVersion: 2, manifestHash: widgetCapabilities.manifest.manifestHash } },
+      { ...liveApp, capabilities: { protocolVersion: 3, manifestHash: widgetCapabilities.manifest.manifestHash } },
     );
     expect(entry).not.toBeNull();
     expect(dashboardWidgetsOf([liveApp], "de", [entry!])).toMatchObject([

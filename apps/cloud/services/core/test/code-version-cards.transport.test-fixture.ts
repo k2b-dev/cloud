@@ -31,14 +31,14 @@ export async function codeVersionCardTransport(authority: RequestAuthority) {
   const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), kid, alg: "RS256" }] });
   const signer = { key: pair.privateKey, kid, issuer, signUntil: new Date(Date.now() + 60_000) };
   const core = compileCapabilities("core", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       "code.version.cards": aiCapabilities.queries["code.version.cards"],
       "code.attention.list": aiCapabilities.queries["code.attention.list"],
     },
   });
   const resource = compileCapabilities("example", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { item: { title: "Item", description: "Fixture owner.", reader: "item.read" } },
     queries: {
       "item.read": {

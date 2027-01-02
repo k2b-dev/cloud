@@ -458,7 +458,7 @@ const ComposeInput = z.object({
 }).strict();
 
 const capabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   commands: {
     "task.compose": {
       title: "New task",

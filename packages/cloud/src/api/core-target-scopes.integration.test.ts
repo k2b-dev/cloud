@@ -35,7 +35,7 @@ suiteFor(
           const compiled = compileCapabilities(
             "demo",
             defineCapabilities({
-              protocolVersion: 2,
+              protocolVersion: 3,
               commands: { open: { title: "Open", description: "Open a page", path: "/app/demo", input: z.object({}).strict() } },
               actions: {
                 change: {

@@ -110,7 +110,7 @@ const action = {
   }),
 };
 const catalog = compileCapabilityManifest("example", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   code: { owners: ["item"] },
   types: { item: { title: "Fixture item", description: "Fixture owner.", reader: "item.read" } },
   queries: {

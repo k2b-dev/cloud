@@ -53,7 +53,7 @@ const mandate: Mandate = {
   revokeReason: null,
 };
 const manifest = compileCapabilityManifest("fixture", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { collection: { title: "Collection", description: "Fixture collection.", reader: "collection.read" } },
   queries: {
     "collection.read": {
@@ -99,7 +99,7 @@ beforeEach(() => {
       scopes: [],
       op: "capability.query:collection.read",
       schema_hash: null,
-      ver: 1,
+      ver: 2,
       jti: id,
       iat: 0,
       nbf: 0,

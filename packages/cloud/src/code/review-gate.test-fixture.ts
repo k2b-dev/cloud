@@ -20,7 +20,7 @@ export const reviewGateManifest = () =>
   compileCapabilityManifest(
     "outbox",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       code: { owners: ["queue"] },
       types: {
         queue: {

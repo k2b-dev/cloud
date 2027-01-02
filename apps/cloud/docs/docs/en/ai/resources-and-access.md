@@ -58,7 +58,7 @@ import { defineCapabilities } from "@k2b/cloud/contracts";
 import { z } from "zod";
 
 export const inventoryCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     item: {
       title: "Inventory item",

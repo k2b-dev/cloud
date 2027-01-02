@@ -38,7 +38,7 @@ const input = z.object({ text: z.string().max(100).describe("Text to echo.") }).
 const data = z.object({ text: z.string() }).strict();
 let seen: CapabilityAppExecutionContext | undefined;
 const definitions = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     echo: {
       title: "Echo",
@@ -150,10 +150,10 @@ test("an app handler is explicit, validated and preserved through manifest parsi
 
 test("declarations reject malformed app admission and keep its permission in the schema binding", () => {
   const original = definitions.queries.echo;
-  const personOnly = compileCapabilities("core", { protocolVersion: 2, queries: { echo: { ...original, app: undefined } } });
+  const personOnly = compileCapabilities("core", { protocolVersion: 3, queries: { echo: { ...original, app: undefined } } });
   expect(personOnly.queries.get("echo")!.manifest.schemaHash).not.toBe(compiled.queries.get("echo")!.manifest.schemaHash);
   const changedPermission = compileCapabilities("core", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       echo: {
         ...original,
@@ -164,7 +164,7 @@ test("declarations reject malformed app admission and keep its permission in the
   expect(changedPermission.queries.get("echo")!.manifest.schemaHash).not.toBe(compiled.queries.get("echo")!.manifest.schemaHash);
   expect(() =>
     compileCapabilities("core", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { echo: { ...original, stream: { direction: "read", maxBytes: 1024, read: async () => new Response() } } },
     }),
   ).toThrow("app calls cannot use streams");
@@ -396,7 +396,7 @@ test("person and OAuth authority keep the ordinary handler; legacy app contexts 
   const isolated = compileCapabilities(
     "core",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         echo: {
           ...definition,

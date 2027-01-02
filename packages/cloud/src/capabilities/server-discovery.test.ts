@@ -8,7 +8,7 @@ test("server catalog readers hide declared apps without usable authority and pre
   let app: AppRegistryEntry = {
     ...recentTestRegistryApp,
     access: { kind: "roles", roles: ["admin"] },
-    capabilities: { protocolVersion: 2, manifestHash: recentTestApp.manifest.manifestHash },
+    capabilities: { protocolVersion: 3, manifestHash: recentTestApp.manifest.manifestHash },
   };
   const spies = [
     spyOn(registry, "getApp").mockImplementation(async () => app),

@@ -68,4 +68,4 @@ export const codeReviewEvents = {
       .strict(),
   },
 } as const;
-export const codeReviewEventPublisher = appEvents<{ protocolVersion: 2; events: typeof codeReviewEvents }>("core");
+export const codeReviewEventPublisher = appEvents<{ protocolVersion: 3; events: typeof codeReviewEvents }>("core");

@@ -40,7 +40,7 @@ useUnitClients();
 const capabilities = compileCapabilities(
   "notebooks",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     commands: { compose: { title: "Compose", description: "Open a notebook", path: "/app/notebooks", input: z.object({}).strict() } },
     queries: {
       get: {
@@ -64,7 +64,7 @@ const entries: AppRegistryEntry[] = ["notebooks", "mail"].map((id) => ({
   access: appAccess.signedIn(),
   nav: { href: `/app/${id}`, section: "primary" },
   cliModules: [id],
-  capabilities: { protocolVersion: 2, manifestHash: capabilities.manifest.manifestHash },
+  capabilities: { protocolVersion: 3, manifestHash: capabilities.manifest.manifestHash },
 }));
 const managed: AppRegistryEntry = {
   ...entries[0]!,

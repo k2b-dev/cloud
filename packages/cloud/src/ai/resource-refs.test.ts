@@ -98,7 +98,7 @@ test("enriches only top-level refs with live readers, preserving existing hrefs 
   const manifest = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "An item.", reader: "read" }, other: { title: "Other", description: "No reader." } },
       queries: {
         read: {

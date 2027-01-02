@@ -27,7 +27,7 @@ const authority: RequestAuthority = {
   scopes: ["read"],
 };
 
-const manifest = CapabilityManifestSchema.parse(await Bun.file(new URL("./fixtures/capabilities/v2/mail.json", import.meta.url)).json());
+const manifest = CapabilityManifestSchema.parse(await Bun.file(new URL("./fixtures/capabilities/v3/mail.json", import.meta.url)).json());
 
 test("spaces integration discovery uses request authority and preserves credential caps", async () => {
   let app: AppRegistryEntry = {

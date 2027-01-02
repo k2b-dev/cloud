@@ -38,7 +38,7 @@ export const useTestCapabilityRegistry = (entries: readonly CapabilityRegistryEn
     description: entry.appDescription,
     baseUrl: entry.endpoint,
     routes: [`/${entry.appId}`],
-    capabilities: { protocolVersion: 2, manifestHash: entry.manifest.manifestHash },
+    capabilities: { protocolVersion: 3, manifestHash: entry.manifest.manifestHash },
   }));
   let spies: { mockRestore: () => void }[] = [];
   beforeAll(() => {

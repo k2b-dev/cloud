@@ -695,7 +695,7 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
   }, 20_000);
 
   test("every page answers the shell's catalog read without a request, unless the file serves the catalog", async () => {
-    const served = { protocolVersion: 2, apps: [], page: { hasMore: true, nextCursor: "fixture" } };
+    const served = { protocolVersion: 3, apps: [], page: { hasMore: true, nextCursor: "fixture" } };
     // The fixture serves a catalog but nothing else, as a test that serves only its own endpoints would.
     const app = Bun.serve({
       hostname: "127.0.0.1",
@@ -732,7 +732,7 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
     const serving = await launchBrowser({ serveShellCatalog: true });
     try {
       expect(await read(browser)).toEqual({
-        catalog: { protocolVersion: 2, apps: [], page: { hasMore: false } },
+        catalog: { protocolVersion: 3, apps: [], page: { hasMore: false } },
         other: [200, 404],
         requested: ["POST /api/capabilities/v1/catalog", "GET /api/spaces"],
       });

@@ -50,7 +50,7 @@ const context = {
 
 const example = () =>
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {
       item: { title: "Item", description: "One test item.", reader: "get" },
     },
@@ -335,7 +335,7 @@ describe("capability v1 compilation", () => {
   test("requires resource readers to be canonical Queries", () => {
     const definitions = (reader: string, input: z.ZodType) =>
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { item: { title: "Item", description: "One item.", reader } },
         queries: {
           read: {
@@ -413,7 +413,7 @@ describe("capability v1 compilation", () => {
       run: async () => ok({ data: {} }),
     };
     const compile = (effects: { destructive?: boolean; openWorld?: boolean }) =>
-      compileCapabilities("example", defineCapabilities({ protocolVersion: 2, actions: { write: { ...action, ...effects } } }));
+      compileCapabilities("example", defineCapabilities({ protocolVersion: 3, actions: { write: { ...action, ...effects } } }));
     expect(compile({}).manifest.actions[0]?.approval).toBe("none");
     expect(() => compile({ destructive: true })).toThrow("cannot skip approval");
     expect(() => compile({ openWorld: true })).toThrow("cannot skip approval");
@@ -435,7 +435,7 @@ describe("capability v1 compilation", () => {
       compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           actions: { update: { ...action, openWorld: false } },
         }),
       ),
@@ -445,7 +445,7 @@ describe("capability v1 compilation", () => {
       compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           actions: {
             update: {
               ...action,
@@ -467,7 +467,7 @@ describe("capability v1 compilation", () => {
       run: async () => ok({ data: {} }),
     };
     const compile = (action: Record<string, unknown>) =>
-      compileCapabilities("example", defineCapabilities({ protocolVersion: 2, actions: { remove: { ...base, ...action } as never } }));
+      compileCapabilities("example", defineCapabilities({ protocolVersion: 3, actions: { remove: { ...base, ...action } as never } }));
     const review = async () => ok({ message: "This item will be deleted." });
 
     expect(() => compile({ destructive: true, openWorld: false, idempotency: "required" })).toThrow(
@@ -499,7 +499,7 @@ describe("capability v1 compilation", () => {
       compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           types: { item: { title: "Item", description: "One item." } },
           queries: {
             item: {
@@ -528,7 +528,7 @@ describe("capability v1 compilation", () => {
       compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           queries: {
             bad: {
               title: "Bad",
@@ -547,7 +547,7 @@ describe("capability v1 compilation", () => {
       compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           queries: {
             bad: {
               title: "Bad",
@@ -566,7 +566,7 @@ describe("capability v1 compilation", () => {
       compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           actions: {
             bad: {
               title: "Bad",
@@ -588,7 +588,7 @@ describe("capability v1 compilation", () => {
     const compiled = compileCapabilities(
       "example",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           normalize: {
             title: "Normalize",
@@ -615,7 +615,7 @@ describe("capability v1 compilation", () => {
 
   test("publishes defaulted inputs as optional and applies defaults in Core", () => {
     const definitions = defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         list: {
           title: "List items",
@@ -639,7 +639,7 @@ describe("capability v1 compilation", () => {
       compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           queries: {
             bad: {
               title: "Bad",
@@ -674,7 +674,7 @@ describe("capability v1 compilation", () => {
     const compiled = compileCapabilities(
       "example",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           first: searchQuery,
           second: {
@@ -698,7 +698,7 @@ describe("capability v1 compilation", () => {
       compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           queries: {
             first: searchQuery,
             local_only: {
@@ -716,7 +716,7 @@ describe("capability v1 compilation", () => {
       compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           queries: {
             search: {
               title: "Search items",
@@ -737,7 +737,7 @@ describe("capability v1 compilation", () => {
     const compiled = compileCapabilities(
       "example",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { item: { title: "Item", description: "One test item." } },
         queries: {
           list: {
@@ -803,7 +803,7 @@ describe("capability v1 compilation", () => {
     const compiled = compileCapabilities(
       "example",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { item: { title: "Item", description: "One item." } },
         queries: {
           search: {
@@ -845,7 +845,7 @@ describe("capability v1 compilation", () => {
   test("accepts exactly 400 KiB of manifest and rejects one additional byte", () => {
     const definitions = (padding: number) =>
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           read: {
             title: "Read fixture",
@@ -882,7 +882,7 @@ describe("capability v1 compilation", () => {
       ]),
     );
 
-    expect(() => compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries }))).toThrow(
+    expect(() => compileCapabilities("example", defineCapabilities({ protocolVersion: 3, queries }))).toThrow(
       "manifest exceeds the 409600-byte",
     );
   });
@@ -993,7 +993,7 @@ describe("capability v1 compilation", () => {
       universalSearch: { tags: [{ tag: "item", title: "Items", description: "Search test items." }] },
       run: async () => ok({ data: [] }),
     };
-    const manifest = compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search } })).manifest;
+    const manifest = compileCapabilities("example", defineCapabilities({ protocolVersion: 3, queries: { search } })).manifest;
     const beforeTags = CloudResourceViewSchema.omit({ tag: true });
     // the shapes of earlier releases, all before result Actions
     const beforeActions = beforeTags.omit({ actions: true, location: true });
@@ -1044,7 +1044,7 @@ describe("capability v1 compilation", () => {
       const manifest = compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           queries: { search: { ...search, universalSearch: { ...search.universalSearch, lookup } } },
         }),
       ).manifest;
@@ -1061,9 +1061,9 @@ describe("capability v1 compilation", () => {
     // one Query per app answers lookups, so a lookup of an app's resources is one request
     const lookup = { ...search, universalSearch: { ...search.universalSearch, lookup: true } };
     expect(() =>
-      compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search: lookup, again: lookup } })),
+      compileCapabilities("example", defineCapabilities({ protocolVersion: 3, queries: { search: lookup, again: lookup } })),
     ).toThrow("Only one Universal Search Query may declare lookup; found search, again");
-    const one = compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search: lookup } })).manifest;
+    const one = compileCapabilities("example", defineCapabilities({ protocolVersion: 3, queries: { search: lookup } })).manifest;
     const { manifestHash: _hash, ...twice } = { ...one, queries: [one.queries[0]!, { ...one.queries[0]!, localId: "again" }] };
     expect(() => parseCapabilityManifest({ ...twice, manifestHash: capabilityHash(twice) }, "example")).toThrow(
       "Only one Universal Search Query may declare lookup",
@@ -1136,7 +1136,7 @@ describe("capability v1 compilation", () => {
       compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           queries: {
             get: {
               title: "Get item",
@@ -1213,7 +1213,7 @@ describe("capability v1 compilation", () => {
       const result = compileCapabilities(
         "example",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           queries: {
             search: {
               title: "Search",
@@ -1984,7 +1984,7 @@ test("search scope declarations survive localization and reject unsupported dire
     },
   };
   const definitions = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { notebook: { title: "Notebook", description: "A notebook." } },
     queries: { search: query },
     presentation: {
@@ -2125,7 +2125,7 @@ describe("Code version call reviews", () => {
         scenario === "review fails" ? fail({ code: "FORBIDDEN", message: "No access", status: 403 as const }) : ok(reviewed),
       );
       const compiled = compileCapabilities("example", {
-        protocolVersion: 2,
+        protocolVersion: 3,
         actions: {
           change: {
             title: "Change task",
@@ -2184,7 +2184,7 @@ test("resource manager audiences use a paged app-only query without a person ses
   const id = "11111111-1111-4111-8111-111111111111";
   let page: unknown;
   const definitions = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: example().queries,
     types: {
       item: {

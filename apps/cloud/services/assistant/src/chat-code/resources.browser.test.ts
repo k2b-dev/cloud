@@ -15,7 +15,7 @@ const apps = ["sketches", "proposals"].map((appId) => ({
   manifest: compileCapabilities(
     appId,
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "Provider item", reader: "item.read" } },
       queries: {
         "item.read": {
@@ -80,7 +80,7 @@ beforeAll(async () => {
         }
         return Response.json(stored);
       }
-      if (url.pathname === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 2, apps, page: { hasMore: false } });
+      if (url.pathname === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 3, apps, page: { hasMore: false } });
       if (url.pathname.startsWith("/api/capabilities/v1/queries/")) {
         if (!available) return Response.json({ code: "FORBIDDEN", message: "Unavailable" }, { status: 403 });
         const app = url.pathname.includes("/sketches/") ? "sketches" : "proposals";

@@ -7,7 +7,7 @@ import { type CapabilityDefinitions, CapabilityManifestSchema } from "./capabili
 
 const run = async () => ({ ok: false as const, error: { code: "INTERNAL", message: "Unused", status: 500 as const } });
 const definitions = (): CapabilityDefinitions => ({
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     calendars: {
       title: "Calendars",
@@ -133,7 +133,7 @@ test("registry ignores incompatible declarations and logs once per manifest", ()
     description: "Calendar",
     baseUrl: "http://calendar:3000",
     routes: ["/app/calendar"],
-    capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+    capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
   };
   const log = spyOn(console, "error").mockImplementation(() => {});
   try {

@@ -11,7 +11,7 @@ for (const origin of ["assistant", "mcp", "http", "app"] as const)
     const compiled = compileCapabilities(
       "example",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         actions: {
           post: {
             title: "Post",

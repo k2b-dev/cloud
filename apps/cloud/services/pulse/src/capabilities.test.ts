@@ -73,7 +73,7 @@ test("declares SQL capabilities with base and source readers", () => {
   ).toBe(false);
   expect(pulseCapabilities.types.base.reader).toBe("base.read");
   expect(pulseCapabilities.types.source.reader).toBe("source.read");
-  expect(pulseCapabilities.protocolVersion).toBe(2);
+  expect(pulseCapabilities.protocolVersion).toBe(3);
   expect(pulseCapabilities.queries["base.search"].input).toBe(UniversalSearchInputSchema);
   expect(pulseCapabilities.queries["base.search"].data).toBe(UniversalSearchDataSchema);
   expect(BaseReadInputSchema.safeParse({ id: "00000000-0000-4000-8000-000000000001" }).success).toBe(false);

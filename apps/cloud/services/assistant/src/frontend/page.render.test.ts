@@ -822,7 +822,7 @@ test("the panel names the place's Code from the first paint, through the place's
         appIcon: "ti ti-mail",
         appDescription: "Mail.",
         manifest: {
-          protocolVersion: 2,
+          protocolVersion: 3,
           appId: "mail",
           manifestHash: "a".repeat(64),
           types: [{ localId: "mailbox", title: "Mailbox", description: "A mailbox.", icon: "ti ti-mail", reader: "mailbox.read" }],
@@ -880,7 +880,7 @@ const mailCatalog = (owners: string[]) =>
       appIcon: "ti ti-mail",
       appDescription: "Mail.",
       manifest: {
-        protocolVersion: 2,
+        protocolVersion: 3,
         appId: "mail",
         manifestHash: "a".repeat(64),
         types: [{ localId: "mailbox", title: "Mailbox", description: "A mailbox.", icon: "ti ti-mail", reader: "mailbox.read" }],

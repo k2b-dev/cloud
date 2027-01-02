@@ -322,7 +322,7 @@ const userCreated = z.object({
 }).strict();
 
 export const publisherCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     user: {
       title: "User",
@@ -341,7 +341,7 @@ export const publisherCapabilities = defineCapabilities({
 });
 
 export const subscriberCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   subscribes: {
     "core.user.created": {
       version: 1,

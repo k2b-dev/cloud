@@ -42,7 +42,7 @@ export async function publishProvider(
 export function importsApp() {
   const imported: { name: string; bytes: number; sha256: string }[] = [];
   const definitions = {
-    protocolVersion: 2 as const,
+    protocolVersion: 3 as const,
     actions: {
       import: {
         title: "Import file",

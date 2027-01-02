@@ -130,7 +130,7 @@ suite("nested invocation authority on shared infrastructure", () => {
             appDescription: "Discussions",
             endpoint: "http://chat.test/api/_internal/capabilities/v1",
             manifest: {
-              protocolVersion: 2,
+              protocolVersion: 3,
               appId: "chat",
               manifestHash: "a".repeat(64),
               types: [],

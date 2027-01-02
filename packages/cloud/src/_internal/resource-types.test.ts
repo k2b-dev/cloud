@@ -45,7 +45,7 @@ const reader = (contained = false) => ({
   run: async () => ok({ data: { view: { ...view, ...(contained ? { container: parent } : {}) }, item: { id: "item-1" } } }),
 });
 const definitions = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     collection: { title: "Collection", description: "An inventory collection.", reader: "collection.read" },
     item: { title: "Item", description: "An inventory item.", reader: "item.read", container: "collection" },
@@ -83,7 +83,7 @@ test("containment rejects unknown, self and multi-type cycles", () => {
       collection: { title: "Collection", description: "Collection.", container: "item" },
     },
   ];
-  for (const types of invalid) expect(() => compileCapabilities("inventory", { protocolVersion: 2, types })).toThrow(/container/);
+  for (const types of invalid) expect(() => compileCapabilities("inventory", { protocolVersion: 3, types })).toThrow(/container/);
 });
 
 test("top-level projections keep types and readers usable by older readers", () => {
@@ -116,7 +116,7 @@ test("view advertisement comes from compatible reader data without a second decl
     /container/,
   );
   const legacy = compileCapabilities("inventory", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: definitions.types,
     queries: {
       "collection.read": reader(),
@@ -173,7 +173,7 @@ test("generated readability requires expected container and only returns active 
   activePrincipals = spyOn(resourcePrincipals, "activeResourcePrincipals").mockImplementation(async (principals) => principals);
   const principal: ResourcePrincipal = { type: "service_account", serviceAccountId: "11111111-1111-4111-8111-111111111111" };
   const instance = compileCapabilities("inventory", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: { "item.read": reader(true) },
     types: {
       collection: { title: "Collection", description: "Collection." },
@@ -237,7 +237,7 @@ test("generated readability requires expected container and only returns active 
   });
   expect(() =>
     compileCapabilities("inventory", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "Item.", reader: "item.read", access: { readable: () => [] } } },
       queries: { "item.readable": reader() },
     }),
@@ -250,7 +250,7 @@ test("registry retains valid roles and ignores an incompatible role without losi
     resolveLiveCapabilityRegistryEntry(
       "capabilities/inventory",
       { appId: "inventory", manifest },
-      { ...app, capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash } },
+      { ...app, capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash } },
     );
   expect(resolve(compiled.manifest)?.manifest.discussions).toEqual(definitions.discussions);
   const { manifestHash: _hash, ...base } = compiled.manifest;
@@ -271,7 +271,7 @@ test("registry retains valid roles and ignores an incompatible role without losi
 
 test("readable advertisement requires the exact retained app-only query", () => {
   const manifest = compileCapabilities("inventory", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { item: { title: "Item", description: "Item.", reader: "item.read", access: { readable: () => [] } } },
     queries: { "item.read": reader() },
   }).manifest;
@@ -300,7 +300,7 @@ test("readable advertisement requires the exact retained app-only query", () => 
 test("generated reader titles compile for the full allowed type title range", () => {
   for (const length of [104, 120]) {
     const instance = compileCapabilities("inventory", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "x".repeat(length), description: "Item.", reader: "item.read", access: { readable: () => [] } } },
       queries: { "item.read": reader() },
     });

@@ -5,7 +5,7 @@ import { CapabilityFileMetadataSchema } from "../contracts/capabilities";
 /** Fictional independent app; the same stream declaration is available to third parties. */
 export const fileImportManifest = () =>
   compileCapabilityManifest("imports", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     actions: {
       import: {
         title: "Import file",

@@ -16,7 +16,7 @@ const PROVIDER_LATENCY_MS = 5;
 const ISSUER = "https://cloud.test";
 
 const capabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { item: { title: "Item", description: "A benchmark item." } },
   queries: {
     search: {
@@ -76,7 +76,7 @@ const signInvocation: typeof signInvocationToken = async (params) => {
     act: { sub: `app:${params.callingAppId}` },
     op: params.operation,
     schema_hash: params.schemaHash,
-    ver: 1 as const,
+    ver: 2 as const,
     ...(params.requestId ? { request_id: params.requestId } : {}),
     jti: crypto.randomUUID(),
     iat: issuedAt,

@@ -246,7 +246,7 @@ const open = async (width: number, theme: string) => {
       if (path.endsWith("/dictations")) return Response.json({ items: [], nextCursor: null });
       if (path === "/api/approvals") return Response.json({ items: [], nextCursor: null, count: 0, elsewhere: 0 });
       if (path === "/api/capabilities/v1/queries/core/code.attention.list") return Response.json({ data: { items: [], nextCursor: null } });
-      if (path === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 2, apps: [], page: { hasMore: false } });
+      if (path === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 3, apps: [], page: { hasMore: false } });
       if (path.endsWith("/tabs")) return Response.json({ state: { tabs: [], layout: null, front: null }, revision: 0 });
       const sidebar = /^\/api\/assistant\/workspace\/conversations\/(\w+)\/context$/.exec(path);
       if (sidebar) return Response.json(emptySidebarSnapshot({ chatId: sidebar[1]! }));

@@ -54,7 +54,7 @@ const app: CapabilityRegistryEntry = {
   appDescription: "Test",
   endpoint: "http://demo/api/_internal/capabilities/v1",
   manifest: {
-    protocolVersion: 2,
+    protocolVersion: 3,
     appId: "demo",
     manifestHash: "b".repeat(64),
     types: [{ localId: "item", title: "Item", description: "Item", reader: "read" }],

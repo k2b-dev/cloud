@@ -45,7 +45,7 @@ suite("Code version target mandates", () => {
   const kid = "33333333-3333-4333-8333-333333333333";
 
   const compiled = compileCapabilities("demo", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { folder: { title: "Folder", description: "A resource with independent grants." } },
     queries: {
       read: {

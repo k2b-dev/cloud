@@ -46,7 +46,7 @@ const legacyPreviewFixture = () => ({
 });
 export const compileReviewFixture = (policy: CapabilityActionPolicy | null = { ask: "sends" }) =>
   compileCapabilities("demo", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     presentation: { baseLocale: "en", translations: { de: {} } },
     queries: {
       other: {
