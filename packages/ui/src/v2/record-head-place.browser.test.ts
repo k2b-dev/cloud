@@ -463,6 +463,8 @@ test("through every width the head keeps its height, and the facts never lie ove
   });
 }, 60_000);
 
+// WebKit brings the line of words of a text field into view and not its frame, 8 px around it, at the window's edge too
+const frameOfField = browserName === "webkit" ? 8 : 0;
 test("what the Tab key reaches in the content comes to stand below the head, down and back up", async () => {
   for (const width of [1440, 390])
     await withPage({ ...plain, back: true, content: "fields" }, { width, height: 500 }, async (page) => {
@@ -480,7 +482,7 @@ test("what the Tab key reaches in the content comes to stand below the head, dow
             const focus = document.activeElement!.getBoundingClientRect();
             return { below: focus.top - stays.getBoundingClientRect().bottom, inView: focus.top < innerHeight };
           });
-          expect({ width, key, step, ...found, clear: found.below >= 0 && found.inView }).toEqual({
+          expect({ width, key, step, ...found, clear: found.below >= -frameOfField && found.inView }).toEqual({
             width,
             key,
             step,

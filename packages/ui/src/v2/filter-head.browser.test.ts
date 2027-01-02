@@ -252,7 +252,9 @@ for (const width of [1440, 1024, 390])
       expect(found.end).toEqual(before!.end);
       // the set filters take their row under the head on every width (Valentin 28.11.): the list moves down once, by that
       // row, and the head's start and end stay where they were
-      expect(found.list!.top).toBeGreaterThan(before!.list!.top);
+      if (width >= 1024) expect(found.list!.top).toBeGreaterThan(before!.list!.top);
+      // on the phone the quiet bar has that row already, at the same height: the list does not move at all
+      else expect(found.list!.top).toBe(before!.list!.top);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
     });
