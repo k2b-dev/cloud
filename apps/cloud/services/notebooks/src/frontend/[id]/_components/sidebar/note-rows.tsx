@@ -49,20 +49,37 @@ export function NoteRowMenu(props: { note: SidebarNote; title?: string; items: D
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const title = () => (props.title ?? props.note.title) || t().untitled;
   const label = () => t().noteActions({ title: title() });
+  let add: HTMLButtonElement | undefined;
+  // The second click of a double click on "+" counts as part of the first. By then the row may have a branch, and ⋯ may
+  // stand where "+" was.
+  onMount(() =>
+    add?.closest(".k2b-app-workspace__sidebar-item-actions")?.addEventListener(
+      "click",
+      (event) => {
+        if (!(event instanceof MouseEvent) || event.detail <= 1) return;
+        event.preventDefault();
+        event.stopPropagation();
+      },
+      true,
+    ),
+  );
   return (
     <AppWorkspace.SidebarItemActions visibility="hover">
       <Show when={props.onAddSubnote}>
         <IconButton
+          ref={(button) => {
+            add = button;
+          }}
           size="xs"
           class="notebook-row-add"
           label={t().addSubnoteTo({ title: title() })}
           tooltip={t().addSubnote}
-          // The row can be dragged. A press that moves a little is still a click on the button.
-          onMouseDown={(event) => event.preventDefault()}
-          // The second click of a double click belongs to the note that the first one created.
-          onClick={(event) => {
-            if (event.detail <= 1) props.onAddSubnote?.();
+          // The row can be dragged. A press that moves a little is still a click on the button, and takes the focus.
+          onMouseDown={(event) => {
+            event.preventDefault();
+            event.currentTarget.focus();
           }}
+          onClick={() => props.onAddSubnote?.()}
         >
           <i class="ti ti-plus text-xs" />
         </IconButton>

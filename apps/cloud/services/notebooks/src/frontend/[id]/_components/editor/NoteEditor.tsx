@@ -62,6 +62,7 @@ import {
   handleSoftNoteNavigationRequests,
   type SoftNavigationResult,
   stayOnNotebookPage,
+  takeTypedTitle,
 } from "../../../lib/soft-navigation";
 import { extractTags } from "../../../lib/tag-extract";
 import { holdsUnsent, whileUnsent } from "../../../lib/unsent-words";
@@ -1595,6 +1596,8 @@ function EditorInstance(
     const from = firstLine.from + (marker?.[0].length ?? 0);
     view.focus();
     view.dispatch({ selection: { anchor: from, head: firstLine.to }, scrollIntoView: true });
+    const typed = takeTypedTitle();
+    if (typed) view.dispatch({ ...view.state.replaceSelection(typed), userEvent: "input.type", scrollIntoView: true });
     return true;
   };
 

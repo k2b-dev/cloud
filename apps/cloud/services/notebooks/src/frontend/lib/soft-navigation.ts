@@ -3,6 +3,7 @@ import { inheritPresentationMode } from "../../lib/presentation-url";
 
 export const SOFT_NOTE_NAVIGATION_REQUEST_EVENT = "notebooks.note.softNavigationRequest";
 const SELECT_INITIAL_TITLE_KEY = "notebooks.selectInitialTitle";
+const TYPED_TITLE_KEY = "notebooks.typedTitle";
 
 type SoftNavigationRequestDetail = {
   href: string;
@@ -23,6 +24,49 @@ export const navigateToNotebookNote = async (href: string, options: { selectInit
   if (options.selectInitialTitle) sessionStorage.setItem(SELECT_INITIAL_TITLE_KEY, options.selectInitialTitle);
   if ((await requestSoftNoteNavigation(href)).kind !== "fallback") return;
   await swapPage(href);
+};
+
+/**
+ * Keeps what a person types between the press that creates a note and the moment its title has the caret, so that nobody
+ * has to wait before typing the name. Ends by itself once the caret is in a text, or when the person presses elsewhere.
+ * Returns how to drop it, for a note that was not created.
+ */
+export const holdTypedTitle = (): (() => void) => {
+  sessionStorage.removeItem(TYPED_TITLE_KEY);
+  const typed = () => sessionStorage.getItem(TYPED_TITLE_KEY) ?? "";
+  const hold = (event: KeyboardEvent) => {
+    if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches("input, textarea, select")))
+      return drop();
+    const writes = event.getModifierState("AltGraph") || !(event.ctrlKey || event.metaKey || event.altKey);
+    if (!writes || (event.key.length > 1 && event.key !== "Backspace" && event.key !== "Enter")) return;
+    // Space and Enter would press the button again that still has the focus.
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Backspace") sessionStorage.setItem(TYPED_TITLE_KEY, typed().slice(0, -1));
+    else if (event.key !== "Enter") sessionStorage.setItem(TYPED_TITLE_KEY, typed() + event.key);
+    else if (typed() && !event.repeat) sessionStorage.setItem(TYPED_TITLE_KEY, `${typed()}\n`);
+  };
+  const press = () => {
+    if (typed()) drop();
+  };
+  const drop = () => {
+    clearTimeout(limit);
+    window.removeEventListener("keydown", hold, true);
+    window.removeEventListener("pointerdown", press, true);
+    sessionStorage.removeItem(TYPED_TITLE_KEY);
+  };
+  // A note that never opens must not keep the keys of the page.
+  const limit = setTimeout(drop, 10_000);
+  window.addEventListener("keydown", hold, true);
+  window.addEventListener("pointerdown", press, true);
+  return drop;
+};
+
+/** What was typed for the title of the note that now has the caret, once. */
+export const takeTypedTitle = (): string => {
+  const typed = sessionStorage.getItem(TYPED_TITLE_KEY) ?? "";
+  sessionStorage.removeItem(TYPED_TITLE_KEY);
+  return typed;
 };
 
 export const consumeInitialTitleSelection = (noteShortId: string): boolean => {

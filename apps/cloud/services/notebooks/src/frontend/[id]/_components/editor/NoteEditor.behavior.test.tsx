@@ -56,7 +56,13 @@ const routes = (markdown: string): Answer[] => [
   [/\/api\/notebooks\/Book01\/notes\/Note01\/version-before$/, () => Response.json({ version: null } satisfies VersionBefore)],
 ];
 
-const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], props: Partial<NoteEditorProps> = {}) => {
+const mount = async (
+  markdown: string,
+  preview?: Preview,
+  more: Answer[] = [],
+  props: Partial<NoteEditorProps> = {},
+  stored: Record<string, string> = {},
+) => {
   const dom = createDomTestHarness();
   delegateEvents(["click", "mousedown"], dom.document);
   const previousBindings = new Map<string, PropertyDescriptor | undefined>();
@@ -65,6 +71,7 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
     previousBindings.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
     Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
   }
+  for (const [key, value] of Object.entries(stored)) sessionStorage.setItem(key, value);
   const href = "/app/notebooks/Book01/notes/Note01?mode=write";
   window.history.replaceState({}, "", href);
   const { NoteEditor, LocaleProvider, yjs, noteHeadOf } = loaded!;
@@ -274,6 +281,23 @@ describe("Notebook attachment and recovery surface integration", () => {
     expect(app.view.hasFocus).toBe(true);
     await Promise.resolve();
     expect(completionStatus(app.view.state)).not.toBeNull();
+  });
+
+  test("a new note takes what was typed since its creation as its title, and the caret stands behind it", async () => {
+    await using app = await mount(
+      "# New Document\n",
+      undefined,
+      [],
+      {},
+      {
+        "notebooks.selectInitialTitle": "Note01",
+        "notebooks.typedTitle": "Tickets",
+      },
+    );
+    await app.dom.settlePopupTimers();
+    expect(app.view.state.doc.toString()).toBe("# Tickets\n");
+    expect(app.view.state.selection.main).toMatchObject({ from: 9, to: 9 });
+    expect(sessionStorage.length).toBe(0);
   });
 
   test("the details' tags follow the note's text: a tag typed after \"+ Tag\", and its undo", async () => {

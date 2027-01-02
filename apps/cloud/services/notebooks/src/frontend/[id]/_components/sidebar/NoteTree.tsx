@@ -18,7 +18,7 @@ import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
 import { isHandOrdered } from "../../../../lib/note-order";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
 import type { SidebarNote } from "../../../../lib/sidebar-tree";
-import { navigateToNotebookNote } from "../../../lib/soft-navigation";
+import { holdTypedTitle, navigateToNotebookNote } from "../../../lib/soft-navigation";
 import { buildNoteUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { useDuplicateNote } from "../detail/duplicate-note";
@@ -190,9 +190,11 @@ export function useNoteActions(
   });
 
   const handleCreateNote = async (parentId?: string) => {
-    if (opening) return;
+    if (opening || createNoteMut.loading()) return;
+    const dropTypedTitle = holdTypedTitle();
     const end = await createNoteMut.mutate({ parentId });
-    if (end === "success" && parentId) options.onSubnoteCreated?.(parentId);
+    if (end !== "success") return dropTypedTitle();
+    if (parentId) options.onSubnoteCreated?.(parentId);
   };
   const handleCreateFromTemplate = (templateId: string, parentId?: string) => createNoteMut.mutate({ parentId, templateId });
   const saveAsTemplate = useSaveAsTemplate(notebookId);

@@ -194,7 +194,7 @@
   width: min(21.875rem, 94vw);
   min-width: 0;
 }
-.cm-slash-menu > ul > li {
+.cm-tooltip.cm-slash-menu > ul > li {
   display: grid !important;
   grid-template-columns: 1rem minmax(0, 1fr) auto;
   column-gap: 0.625rem;
@@ -203,11 +203,11 @@
   padding: 0.3125rem 0.5625rem !important;
   color: var(--k2b-text) !important;
 }
-.cm-slash-menu > ul > li:hover {
+.cm-tooltip.cm-slash-menu > ul > li:hover {
   background: transparent !important;
 }
-.cm-slash-menu > ul > li[aria-selected],
-.cm-slash-menu > ul > li[aria-selected]:hover {
+.cm-tooltip.cm-slash-menu > ul > li[aria-selected],
+.cm-tooltip.cm-slash-menu > ul > li[aria-selected]:hover {
   background: var(--ui-hover) !important;
   color: var(--k2b-text) !important;
 }
@@ -222,7 +222,7 @@
   line-height: 1.25rem;
 }
 .cm-slash-menu .cm-completion-detail,
-.cm-slash-menu > ul > li[aria-selected] .cm-completion-detail {
+.cm-tooltip.cm-slash-menu > ul > li[aria-selected] .cm-completion-detail {
   grid-column: 2;
   margin-left: 0;
   font-size: 0.78125rem;
@@ -261,7 +261,7 @@
   background: var(--ui-hover);
 }
 @media (pointer: coarse) {
-  .cm-slash-menu > ul > li,
+  .cm-tooltip.cm-slash-menu > ul > li,
   .cm-slash-menu .cm-slash-back {
     min-height: 2.75rem;
   }

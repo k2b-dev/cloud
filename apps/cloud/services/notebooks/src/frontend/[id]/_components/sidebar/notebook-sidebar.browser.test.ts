@@ -903,6 +903,26 @@ describe("Notebook sidebar order by hand", () => {
     }
   }, 30_000);
 
+  test("what a person types at once after + waits for the title of the new note, and a press elsewhere drops it", async () => {
+    const page = await open(desktop, writable(startTree()));
+    const typed = () => page.evaluate(() => sessionStorage.getItem("notebooks.typedTitle"));
+    try {
+      await row(page, "Exam01").hover();
+      await add(page, "Examples").click();
+      await page.keyboard.type("Ticketss 2");
+      for (const _ of "s 2") await page.keyboard.press("Backspace");
+      await page.keyboard.type(" and food");
+      await page.locator('[data-k2b-nav-tree-parent-id="Exam01"]').waitFor();
+      expect(await typed()).toBe("Tickets and food");
+      expect(api.requests).toHaveLength(1);
+      await page.mouse.click(900, 600);
+      await page.keyboard.type("lost");
+      expect(await typed()).toBeNull();
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
   test("the keyboard reaches + from the row, and a closed branch opens", async () => {
     const page = await open(desktop, writable(startTree()));
     try {
