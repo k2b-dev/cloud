@@ -1,6 +1,18 @@
 /** How a menu changes the rows and columns of a table, as edits of its Markdown. The editor loads this after its first part. */
 import type { MenuAction, TableStep } from "./markdown-table";
-import { type Align, appendCells, type Change, escapeCell, gridLine, hasHeader, index, rowCount, type Table, width } from "./table-lines";
+import {
+  type Align,
+  addCell,
+  appendCells,
+  type Change,
+  escapeCell,
+  gridLine,
+  hasHeader,
+  index,
+  rowCount,
+  type Table,
+  width,
+} from "./table-lines";
 
 export const deleteRow = (table: Table, row: number): Change[] => {
   const line = gridLine(table, row),
@@ -238,6 +250,20 @@ export const applyChanges = (doc: string, changes: Change[]): string => {
     pos = change.to;
   }
   return result + doc.slice(pos);
+};
+
+/** Displayed text for one cell, also for one that a short row lacks. `cellChanges` comes as an argument, as below. */
+export const writeCell = (
+  cellChanges: (raw: string, next: string, from: number) => Change[],
+  table: Table,
+  row: number,
+  column: number,
+  text: string,
+): Change[] => {
+  const cell = gridLine(table, row)?.cells[column];
+  if (cell) return cellChanges(cell.text, text, cell.from);
+  const change = addCell(table, row, column, escapeCell(text));
+  return change ? [change] : [];
 };
 
 /** `planWithCells` of the table model; `findTables` comes as an argument, so that this file needs no parser. */

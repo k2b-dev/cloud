@@ -4,7 +4,7 @@ import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { createTextEditor } from "../src/text-editor/engine";
 
-export { commands } from "../src/text-editor/format";
+export { commands } from "../src/text-editor/commands";
 
 const doc = new Y.Doc();
 const text = doc.getText("codemirror");

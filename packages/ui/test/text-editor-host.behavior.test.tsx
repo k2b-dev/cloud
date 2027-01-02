@@ -244,16 +244,42 @@ if (isServer) {
       }
     });
 
+    test("the message about an action that did not work names it", async () => {
+      const dom = createDomTestHarness();
+      const { TextEditor } = await import("../src/text-editor/TextEditor");
+      const { tableHost } = await import("../src/text-editor/table");
+      let editor!: import("../src/text-editor/engine").TextEditorController;
+      const dispose = render(
+        () => <TextEditor label="Note" initialValue={doc} maxLength={10_000} onReady={(value) => (editor = value)} />,
+        dom.root,
+      );
+      const notice = () => dom.root.querySelector(".k2b-ste-notice")?.textContent;
+      try {
+        const host = editor.view.state.facet(tableHost)!;
+        host.onError("notLoaded", "bold");
+        expect(notice()).toContain("“Bold” does not work at the moment");
+        host.onError("notApplied", "moveRowUp");
+        expect(notice()).toContain("“Move row up” was not applied");
+        // A format of the application has no name here.
+        host.onError("notLoaded");
+        expect(notice()).toContain("This action does not work at the moment");
+      } finally {
+        dispose();
+        dom.cleanup();
+      }
+    });
+
     test("host inline marks preserve table boundaries and reject structural delimiters", async () => {
       const { EditorState } = await import("@codemirror/state");
       const { inlineFormat } = await import("../src/text-editor/format");
+      const { tableTools } = await import("../src/text-editor/table");
       const start = doc.indexOf("Paper");
       const state = EditorState.create({ doc, selection: { anchor: start, head: start + 5 } });
-      const marked = state.update(inlineFormat(state, { marker: "==" })).state;
+      const marked = state.update(inlineFormat(state, tableTools, { marker: "==" })).state;
       expect(marked.doc.toString()).toBe(doc.replace("Paper", "==Paper=="));
-      expect(marked.update(inlineFormat(marked, { marker: "==" })).state.doc.toString()).toBe(doc);
+      expect(marked.update(inlineFormat(marked, tableTools, { marker: "==" })).state.doc.toString()).toBe(doc);
       for (const marker of ["", "|", "\n", "\r"]) {
-        expect(state.update(inlineFormat(state, { marker })).state.doc.toString()).toBe(doc);
+        expect(state.update(inlineFormat(state, tableTools, { marker })).state.doc.toString()).toBe(doc);
       }
     });
 

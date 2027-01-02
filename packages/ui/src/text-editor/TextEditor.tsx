@@ -38,9 +38,10 @@ import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { LocaleProvider, useLocale } from "../intl/locale";
 import { formatShortcut, type KeyboardPlatform, keyboardPlatform } from "../intl/shortcut";
 import BottomSheet, { bottomSheetAdaptiveOptions } from "../layout/BottomSheet";
+import { commands } from "./commands";
 import { codeMirrorDictationTarget, dictationExtension } from "./dictation";
 import { createTextEditor, type TextEditorController, type TextEditorMode, type TextEditorOptions } from "./engine";
-import { commands, formatLabels, type InlineFormat } from "./format";
+import { formatLabels, type InlineFormat } from "./format-labels";
 import { inspectTableStructure } from "./markdown-table";
 import { textEditorMessages } from "./messages";
 import {
@@ -956,9 +957,10 @@ export function TextEditor(props: TextEditorProps) {
           if (disposed) detachedRecovery(text);
           else setRecovery((previous) => (previous === undefined ? text : `${previous}\n\n${text}`));
         },
-        onError: (code) => {
+        onError: (code, action) => {
           if (code === "textTooLarge") setTooLong(true);
-          setNotice({ message: t()[code] });
+          const name = action && t()[action];
+          setNotice({ message: code === "notLoaded" || code === "notApplied" ? t()[code](name) : t()[code] });
         },
       },
       onDroppedImages: (count, files) => {

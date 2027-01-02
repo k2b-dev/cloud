@@ -7,29 +7,26 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Range } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 
-class BulletWidget extends WidgetType {
+/** What stands in the text in place of a marker. */
+class Sign extends WidgetType {
+  constructor(
+    readonly className: string,
+    readonly text: string,
+  ) {
+    super();
+  }
   override toDOM() {
     const el = document.createElement("span");
-    el.className = "k2b-ste-bullet";
-    el.textContent = "•";
+    el.className = this.className;
+    el.textContent = this.text;
     return el;
   }
-  override eq() {
-    return true;
+  override eq(other: this) {
+    return other.text === this.text;
   }
 }
-
-class RuleWidget extends WidgetType {
-  override toDOM() {
-    const el = document.createElement("span");
-    el.className = "k2b-ste-hr";
-    return el;
-  }
-  override eq() {
-    return true;
-  }
-}
-
+const bullet = Decoration.replace({ widget: new Sign("k2b-ste-bullet", "•") });
+const rule = Decoration.replace({ widget: new Sign("k2b-ste-hr", "") });
 const hide = Decoration.replace({});
 const lineClass = (cls: string) => Decoration.line({ class: cls });
 const mark = (cls: string) => Decoration.mark({ class: cls });
@@ -49,6 +46,16 @@ const build = (view: EditorView): DecorationSet => {
   const { state } = view;
   const focused = view.hasFocus;
   const out: Range<Decoration>[] = [];
+  const everyLine = ({ from, to }: { from: number; to: number }, cls: string) => {
+    for (let pos = from; pos <= to; ) {
+      const line = state.doc.lineAt(pos);
+      out.push(lineClass(cls).range(line.from));
+      pos = line.to + 1;
+    }
+  };
+  /** Hides a marker together with the space behind it. */
+  const hideSpaced = ({ from, to }: { from: number; to: number }) =>
+    out.push(hide.range(from, state.doc.sliceString(to, to + 1) === " " ? to + 1 : to));
   for (const { from, to } of view.visibleRanges) {
     syntaxTree(state).iterate({
       from,
@@ -57,11 +64,7 @@ const build = (view: EditorView): DecorationSet => {
         const name = node.name;
         if (name === "Table") return false; // owned by the table grid
         if (name === "FencedCode" || name === "CodeBlock") {
-          for (let pos = node.from; pos <= node.to; ) {
-            const line = state.doc.lineAt(pos);
-            out.push(lineClass("k2b-ste-codeblock").range(line.from));
-            pos = line.to + 1;
-          }
+          everyLine(node, "k2b-ste-codeblock");
           if (name === "FencedCode" && !touches(state, node.from, node.to, focused)) {
             for (const marker of node.node.getChildren("CodeMark")) out.push(hide.range(marker.from, marker.to));
             const info = node.node.getChild("CodeInfo");
@@ -75,38 +78,25 @@ const build = (view: EditorView): DecorationSet => {
           out.push(lineClass(`k2b-ste-h k2b-ste-h${heading[1]}`).range(line.from));
           if (!onLine(state, node.from, node.to, focused)) {
             const markNode = node.node.getChild("HeaderMark");
-            if (markNode) {
-              const end = state.doc.sliceString(markNode.to, markNode.to + 1) === " " ? markNode.to + 1 : markNode.to;
-              out.push(hide.range(markNode.from, end));
-            }
+            if (markNode) hideSpaced(markNode);
           }
           return;
         }
         if (name === "Blockquote") {
-          for (let pos = node.from; pos <= node.to; ) {
-            const line = state.doc.lineAt(pos);
-            out.push(lineClass("k2b-ste-quote").range(line.from));
-            pos = line.to + 1;
-          }
+          everyLine(node, "k2b-ste-quote");
           return;
         }
         if (name === "QuoteMark") {
-          if (!onLine(state, node.from, node.to, focused)) {
-            const end = state.doc.sliceString(node.to, node.to + 1) === " " ? node.to + 1 : node.to;
-            out.push(hide.range(node.from, end));
-          }
+          if (!onLine(state, node.from, node.to, focused)) hideSpaced(node);
           return;
         }
         if (name === "HorizontalRule") {
-          if (!onLine(state, node.from, node.to, focused))
-            out.push(Decoration.replace({ widget: new RuleWidget() }).range(node.from, node.to));
+          if (!onLine(state, node.from, node.to, focused)) out.push(rule.range(node.from, node.to));
           return;
         }
         if (name === "ListMark") {
-          const bullet = /^[-*+]$/.test(state.sliceDoc(node.from, node.to));
-          if (bullet && !onLine(state, node.from, node.to, focused))
-            out.push(Decoration.replace({ widget: new BulletWidget() }).range(node.from, node.to));
-          else out.push(mark("k2b-ste-listmark").range(node.from, node.to));
+          const sign = /^[-*+]$/.test(state.sliceDoc(node.from, node.to)) && !onLine(state, node.from, node.to, focused);
+          out.push((sign ? bullet : mark("k2b-ste-listmark")).range(node.from, node.to));
           return;
         }
         const inline: Record<string, [string, string]> = {

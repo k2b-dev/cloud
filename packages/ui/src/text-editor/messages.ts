@@ -72,6 +72,10 @@ export const textEditorMessages = i18n.define({
       recoveredInput: "Preserved input — copy it before continuing",
       cellRemoved: "The table changed, and parts of what you typed may still be in it. Select the cell again to continue.",
       structureFailed: "The table changed or the action could not be confirmed. Check the table before trying again.",
+      notLoaded: (name?: string) =>
+        `${name ? `“${name}”` : "This action"} does not work at the moment, because a part of the editor could not load. Check your connection and try again. You can keep typing.`,
+      notApplied: (name?: string) =>
+        `${name ? `“${name}”` : "This action"} was not applied, because the text changed or you went on. Select the text and try again.`,
       pasteTooLarge: "This table is too large to paste. Paste a smaller selection.",
       textTooLarge: "This text is too long. Copy your changes and shorten the text before continuing.",
       checkTable: "Check table",
@@ -177,6 +181,10 @@ export const textEditorMessages = i18n.define({
       cellRemoved: "Die Tabelle hat sich geändert, und Teile der Eingabe können noch darin stehen. Die Zelle erneut auswählen.",
       structureFailed:
         "Die Tabelle hat sich geändert oder die Aktion konnte nicht bestätigt werden. Vor einem neuen Versuch die Tabelle prüfen.",
+      notLoaded: (name) =>
+        `${name ? `„${name}“` : "Diese Aktion"} geht im Moment nicht, weil ein Teil des Editors nicht geladen werden konnte. Die Verbindung prüfen und erneut versuchen. Tippen geht weiter.`,
+      notApplied: (name) =>
+        `${name ? `„${name}“` : "Diese Aktion"} wurde nicht ausgeführt, weil sich der Text geändert hat oder es anderswo weiterging. Den Text auswählen und erneut versuchen.`,
       pasteTooLarge: "Diese Tabelle ist zu groß zum Einfügen. Eine kleinere Auswahl einfügen.",
       textTooLarge: "Dieser Text ist zu lang. Vor dem Fortfahren die Änderungen kopieren und den Text kürzen.",
       checkTable: "Tabelle prüfen",

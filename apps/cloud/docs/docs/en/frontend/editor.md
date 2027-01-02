@@ -84,6 +84,14 @@ actions do nothing, and every action is off in a read-only editor.
 `asUndoStep(view, run)` gives the same boundary to commands that run outside a
 place, such as a keymap.
 
+The edits behind these formats load a moment after the editor, with its first
+focus or its first table. An action that somebody chooses earlier waits for
+them: it runs once at the place where it was chosen, around what was typed there
+since, and is an undo step of its own. So the text can change a moment after
+`run`. If the code cannot load, writing goes on, the editor says which action
+did not work, and the next try loads it again. The same holds for
+`textEditorCommands` from `@k2b/ui/text-editor`.
+
 ## Add the toolbar and the menus
 
 `<Toolbar>` takes groups of items separated by a line. An item is an action, a

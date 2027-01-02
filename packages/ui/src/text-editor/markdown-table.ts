@@ -4,11 +4,23 @@
  * tables or prose is attempted. Extra and missing body cells remain inspectable.
  */
 import type { ChangeDesc } from "@codemirror/state";
-import { appendCells, type Change, escapeCell, gridLine, index, normalizeBreaks, type Table, width } from "./table-lines";
-import { planCells } from "./table-ops";
+import { appendCells, type Change, escapeCell, normalizeBreaks, type Table, width } from "./table-lines";
+import { planCells, writeCell } from "./table-ops";
 import { scanTables, tableIssues } from "./table-scan";
 
-export { type Align, type Cell, type Change, escapeCell, gridLine, insertRow, type Line, rowCount, type Table, width } from "./table-lines";
+export {
+  type Align,
+  addCell,
+  type Cell,
+  type Change,
+  escapeCell,
+  gridLine,
+  insertRow,
+  type Line,
+  rowCount,
+  type Table,
+  width,
+} from "./table-lines";
 export {
   applyChanges,
   completeColumns,
@@ -134,19 +146,8 @@ export const mappedCellChanges = (raw: string, nextDisplayed: string, from: numb
 };
 
 /** Spike-compatible escaped RAW input; fills ragged cells within the existing grid width. */
-export const setCellText = (table: Table, row: number, col: number, next: string): Change[] => {
-  const line = gridLine(table, row);
-  if (!line || !index(col) || col >= width(table)) return [];
-  const cell = line.cells[col];
-  if (cell) return cellChanges(cell.text, displayCell(next), cell.from);
-  return [
-    {
-      from: line.to,
-      to: line.to,
-      insert: (line.trailingPipe ? "" : " |") + "   |".repeat(col - line.cells.length) + ` ${escapeCell(displayCell(next))} |`,
-    },
-  ];
-};
+export const setCellText = (table: Table, row: number, col: number, next: string): Change[] =>
+  writeCell(cellChanges, table, row, col, displayCell(next));
 
 export type MenuAction =
   | "completeColumns"
