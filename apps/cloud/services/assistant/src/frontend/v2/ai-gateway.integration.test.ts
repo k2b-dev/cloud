@@ -114,7 +114,7 @@ suiteFor(
       await page.getByRole("button", { name: "Create", exact: true }).click();
       await page.getByText("Dictation app is ready").waitFor();
       const key = (await page.getByText(/^cld_/).first().innerText()).trim();
-      await page.getByRole("button", { name: "Done" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Done", exact: true }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Close without the key" }).click();
 
       const chat = async () => {
@@ -141,7 +141,7 @@ suiteFor(
       await row.getByText(/^Last used /).waitFor();
       await row.getByRole("button", { name: "Remove Dictation app" }).click();
       await save.click();
-      await page.getByRole("alertdialog").getByRole("button", { name: "Remove access" }).click();
+      await page.getByRole("button", { name: "Remove access", exact: true }).click();
       await accounts.getByText("No service account yet.").waitFor();
       expect(await chat()).toBe("401 invalid_api_key");
     } finally {

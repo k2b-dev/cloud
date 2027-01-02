@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { AiModelClass } from "@k2b/cloud/ai";
-import type { Page } from "playwright";
+import { robotAvatarFromSeed } from "@k2b/cloud/contracts/avatar";
+import { renderAvatarSvg } from "@k2b/cloud/shared";
+import type { Locator, Page } from "playwright";
 import { settled } from "../../../../../../../packages/ui/test/browser";
 import { layoutProblems, open, phone, shoot, until, wide } from "./AssistantV2.browser.test-fixture";
 
@@ -12,8 +14,8 @@ type Account = { id: string; name: string };
 const account = (index: number, name: string): Account => ({ id: `20000000-0000-4000-8000-0000000000${10 + index}`, name });
 const dictation = account(0, "Diktier-App");
 const weather = account(1, "Wetterstation");
-const website = account(2, "Website-Formular");
-const register = account(3, "Kassensystem");
+const website = account(30, "Website-Formular");
+const register = account(31, "Kassensystem");
 
 const model = (id: string, label: string) => ({ id, label, description: "", icon: { kind: "mark", text: "AI", color: "0" }, classes: [] });
 const CLASSES: AiModelClass[] = ["fast", "balanced", "thorough"];
@@ -123,6 +125,9 @@ const openGateway = async (view: typeof wide, gateway: Gateway, locale: "de" | "
       if (!response) return route.fallback();
       await route.fulfill({ status: response.status, contentType: "application/json", body: await response.text() });
     });
+  await page.route("**/api/accounts/users/*/avatar", (route) =>
+    route.fulfill({ contentType: "image/svg+xml", body: renderAvatarSvg(robotAvatarFromSeed(route.request().url())) }),
+  );
   await page.addInitScript(() =>
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: async (text: string) => void Reflect.set(window, "__copied", text) },
@@ -133,7 +138,14 @@ const openGateway = async (view: typeof wide, gateway: Gateway, locale: "de" | "
   const access = page.getByRole("region", { name: locale === "de" ? "Zugriff" : "Access", exact: true });
   const row = (of: Account) => access.locator('[data-k2-part="Row"]').filter({ hasText: of.name });
   const field = access.getByRole("searchbox");
-  return { ...opened, access, row, field, save: () => page.getByRole("button", { name: "Save", exact: true }) };
+  return {
+    ...opened,
+    access,
+    row,
+    field,
+    save: () => page.getByRole("button", { name: "Save", exact: true }),
+    again: () => page.getByRole("button", { name: "Try again", exact: true }),
+  };
 };
 const focusedName = (page: Page) =>
   page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent?.trim());
@@ -147,7 +159,7 @@ describe("the AI gateway in Gustav's settings", () => {
     try {
       const connection = page.getByRole("region", { name: "Connection" });
       await connection.getByText("qwen-small").waitFor();
-      expect(await connection.locator("dt").allInnerTexts()).toEqual(["Address", "Fast", "Balanced", "Thorough", "Qwen small"]);
+      expect(await connection.locator("dt").allInnerTexts()).toEqual(["Address", "Light", "Balanced", "Thorough", "Qwen small"]);
       for (const [label, value] of [
         ["Address", "https://cloud.example.test/api/ai/openai/v1"],
         ["Thorough", "cloud/thorough"],
@@ -195,7 +207,7 @@ describe("the AI gateway in Gustav's settings", () => {
       expect(gateway.writes).toEqual([]);
 
       await save().press("Enter");
-      await page.getByRole("alertdialog").getByRole("button", { name: "Remove access" }).press("Enter");
+      await page.getByRole("button", { name: "Remove access", exact: true }).press("Enter");
       await row(weather).waitFor({ state: "detached" });
       await row(website).getByText("Never used").waitFor();
       await save().waitFor({ state: "detached" });
@@ -225,7 +237,7 @@ describe("the AI gateway in Gustav's settings", () => {
       await create.click();
       await page.getByText("cld_invented-key-for-the-test").waitFor();
       await page.getByRole("dialog").getByRole("button", { name: "Copy" }).click();
-      await page.getByRole("button", { name: "Done" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Done", exact: true }).click();
 
       await access.getByText("Diktier-App").waitFor();
       expect(gateway.writes).toEqual(["create Diktier-App own"]);
@@ -242,7 +254,7 @@ describe("the AI gateway in Gustav's settings", () => {
   test("a list, an addition and a removal that fail say so where they belong, and work the next time", async () => {
     const gateway = gatewayOf({ added: [[dictation, null]] });
     gateway.next.GET = unavailable;
-    const { page, context, access, row, field, save } = await openGateway(wide, gateway);
+    const { page, context, access, row, field, save, again } = await openGateway(wide, gateway);
     try {
       await access.getByRole("button", { name: "Retry" }).click();
       await row(dictation).waitFor();
@@ -257,18 +269,18 @@ describe("the AI gateway in Gustav's settings", () => {
       expect(await row(website).getByRole("button", { name: "Remove Website-Formular" }).isDisabled()).toBe(true);
       slow.resolve(Response.json({ code: "ACCOUNT_NOT_AVAILABLE", message: "You cannot add this service account." }, { status: 403 }));
       await row(website).getByText("You cannot add this service account.").waitFor();
-      await save().click();
+      await again().click();
       await row(website).getByText("Never used").waitFor();
 
       gateway.next.DELETE = unavailable;
       await row(dictation).getByRole("button", { name: "Remove Diktier-App" }).click();
-      const removeNow = async () => {
-        await save().click();
-        await page.getByRole("alertdialog").getByRole("button", { name: "Remove access" }).click();
+      const removeWith = async (button: Locator) => {
+        await button.click();
+        await page.getByRole("button", { name: "Remove access", exact: true }).click();
       };
-      await removeNow();
+      await removeWith(save());
       await row(dictation).getByText("The service account could not be removed.").waitFor();
-      await removeNow();
+      await removeWith(again());
       await row(dictation).waitFor({ state: "detached" });
       expect(gateway.writes).toEqual(["add Website-Formular", "add Website-Formular", "remove Diktier-App", "remove Diktier-App"]);
     } finally {
@@ -278,7 +290,7 @@ describe("the AI gateway in Gustav's settings", () => {
 
   test("a gateway that is switched off meanwhile says so, saves nothing and keeps the change until it is back", async () => {
     const gateway = gatewayOf();
-    const { page, context, access, row, field, save } = await openGateway(wide, gateway);
+    const { page, context, access, row, field, save, again } = await openGateway(wide, gateway);
     try {
       await access.getByText("No service account yet.").waitFor();
       await field.click();
@@ -286,19 +298,19 @@ describe("the AI gateway in Gustav's settings", () => {
       gateway.on = false;
       await save().click();
       const off = page.getByText("The AI gateway is switched off.");
-      const again = page.getByRole("button", { name: "Check again" });
-      await again.waitFor();
+      const check = page.getByRole("button", { name: "Check again" });
+      await check.waitFor();
       expect(await off.count()).toBeGreaterThan(0);
       expect(await access.count()).toBe(0);
 
       gateway.next.status = unavailable;
-      await again.click();
+      await check.click();
       await page.getByText("The AI gateway could not be read.").waitFor();
       gateway.on = true;
       await page.getByRole("button", { name: "Retry" }).click();
       await row(website).getByText("New", { exact: true }).waitFor();
       expect(gateway.writes).toEqual([]);
-      await save().click();
+      await again().click();
       await row(website).getByText("Never used").waitFor();
       expect(gateway.writes).toEqual(["add Website-Formular"]);
     } finally {

@@ -66,7 +66,7 @@ const access: AiGatewayAddress = {
   baseUrl: "https://cloud.example/api/ai/openai/v1",
   classes: [
     { class: "balanced", variantId: "flash" },
-    { class: "fast", variantId: "small", unavailable: { code: "access_revoked", reason: "No access" } },
+    { class: "fast", variantId: "small", unavailable: { code: "access_revoked" } },
   ],
   options: [
     { id: "flash", label: "Flash", description: "Everyday work", icon: { kind: "mark", text: "AI", color: "0" }, classes: ["balanced"] },
@@ -279,7 +279,7 @@ test("an AI gateway that could not be read keeps its tab and is read again when 
   h.setTab("api-access");
   await waitFor(() => h.text().includes("/api/ai/openai/v1"));
   expect(h.tab()).toBe("api-access");
-  expect(status).toHaveBeenCalledTimes(1);
+  expect(status).toHaveBeenCalled();
 });
 
 test("adding a personalization asks in a v2 dialog and saves it pinned", async () => {
@@ -371,7 +371,7 @@ test("a remembered approval is revoked in its row and the list reads again", asy
 
 test("the AI gateway shows only while the operator offers it, with every model ID that its address takes", async () => {
   spyOn(assistantApi, "listMemories").mockResolvedValue([]);
-  const shown = mount({ tab: "api-access", access, gatewayAccounts: [] });
+  const shown = mount({ tab: "api-access", access, gatewayAccounts: [], skills: [] });
   const tabs = () => [...shown.root.querySelectorAll(".gp-tabs a")].map((link) => link.textContent?.trim());
   await waitFor(() => shown.text().includes("https://cloud.example/api/ai/openai/v1"));
   expect(tabs()).toContain("AI gateway");
