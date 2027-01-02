@@ -249,7 +249,7 @@ Use it on a settings page that saves all its changes at once. Keep the values in
 - Return nothing when the server stored what you sent.
 - Return the stored values when the server changed them, for example trimmed a name.
 - Throw an `Error` when saving failed. People see its `message`, so write it for them. The changes stay and the button becomes “Try again”.
-- Return `false` when people went back from a step before saving. Name that step in `saveLabel`, for example “Preview”.
+- Return `false` when people went back from a step before saving. Name that step in `saveLabel`, for example “Preview”. In a dialog, keep these words short (see “In a dialog” below).
 
 What people change while a save is running stays in the draft as a new change.
 
@@ -279,9 +279,11 @@ What people change while a save is running stays in the draft as a new change.
 </Dialog>
 ```
 
+The words of `saveLabel` have to fit beside the number, for example “Save”, “Preview” or “Review changes”. Longer words take a second row, and then the first change moves the dialog.
+
 Without `idle`, show your own buttons while nothing is open. Ordinary buttons are higher than the line, so the foot then changes its height with the first change. After a failed save, the reason stands beside the buttons. If it needs more room, it takes lines above them. The line then grows over the end of the content. The buttons and the content stay where they are, and the covered end can be scrolled into view. A dialog with only a row or two grows upwards instead. The line never covers the field people are writing in, for example when you report a failure through `changes.failure`: the dialog then grows downwards. On a page, `idle` shows nothing.
 
-The `status` and the `footStart` of the dialog stand beside the line, or above it where they do not fit. The line keeps its height with them too. The same is true for another button that you put into the `foot` next to the bar.
+The `status` and the `footStart` of the dialog stand beside the line, or above it where they do not fit. The line keeps its height with them too, as long as `saveLabel` is short. The same is true for another button that you put into the `foot` next to the bar.
 
 **Show what changes.** With `onShow`, the number and its words become one button. Open a list of the changes there, in the page or the dialog itself and not in a second dialog:
 

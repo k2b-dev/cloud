@@ -1907,13 +1907,16 @@ For mutation outcomes follow [Changes](data.md#changes).
   high, 52 px on a phone and every touch screen (buttons drawn 36 px, 44 px to
   touch), whatever it counts. Never set a height. `idle` is what stands there
   while nothing is open (`idle={<Button onClick={close}>Close</Button>}`), in the
-  same height, so the first change and the last discarded one move nothing;
-  without it the dialog shows its own, higher foot buttons and the foot changes
-  its height. On a page `idle` shows nothing. After a failed save the reason
-  stands beside the buttons, or on lines above them: the line grows over the end
-  of the content, which scrolls, and neither the buttons nor the content move. A
-  dialog of a row or two grows upwards instead. The field that has the focus is
-  never covered: the dialog then grows down. The dialog's `status` or `footStart`
+  same height, so the first change and the last discarded one move nothing.
+  For that the words of `saveLabel` have to fit beside the number ("Save",
+  "Preview", "Review changes"): longer ones take a second row, and the first
+  change then moves the dialog. Without `idle` the dialog shows its own, higher
+  foot buttons and the foot changes its height. On a page `idle` shows nothing.
+  After a failed save the reason stands beside the buttons, or on lines above
+  them: the line grows over the end of the content, which scrolls, and neither
+  the buttons nor the content move. A dialog of a row or two grows upwards
+  instead. The field that has the focus is never covered: the dialog then grows
+  down. The dialog's `status` or `footStart`
   stands beside the line, or above it where it does not fit, in every state; so
   does another button in the `foot` (`foot={<><Button>Export</Button><UnsavedBar … /></>}`).
   `onShow` makes the number and its words one button that shows what changes, in
