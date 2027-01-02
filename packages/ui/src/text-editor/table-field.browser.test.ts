@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
 import type {} from "../../test/text-editor-browser-harness";
 
 let browser: Browser;
@@ -235,6 +235,12 @@ test.each([
     const before = await boxes();
     for (let r = 0; r < 3; r++)
       for (let c = 0; c < 4; c++) {
+        // A finger points at nothing before it taps.
+        if (options !== phone) {
+          await hoverInPlace(cell(page, r, c), { x: 4, y: 4 });
+          await settled(page);
+          expect([r, c, "hovered", ...(await boxes())]).toEqual([r, c, "hovered", ...before]);
+        }
         await cell(page, r, c).click({ position: { x: 4, y: 4 } });
         await settled(page);
         expect([r, c, "chosen", ...(await boxes())]).toEqual([r, c, "chosen", ...before]);
@@ -263,6 +269,11 @@ test.each([
         expect(Math.max(...[looks.left, looks.top, looks.width].map(Math.abs))).toBeLessThan(0.6);
         await page.keyboard.press("Escape");
       }
+    // Out of the table and its cell, everything still stands there.
+    await page.keyboard.press("Escape");
+    await page.mouse.move(0, 0);
+    await settled(page);
+    expect(["left", ...(await boxes())]).toEqual(["left", ...before]);
     // The row grows with the text exactly as the drawn cell does.
     await cell(page, 1, 0).click();
     await page.keyboard.insertText(
@@ -292,8 +303,9 @@ test.each([
       await page.locator(grip).click();
       await settled(page);
       const seen = await page.locator(grip).evaluate((grip) => {
-        const box = grip.getBoundingClientRect();
-        const { backgroundColor } = getComputedStyle(grip);
+        const pill = grip.firstElementChild!;
+        const box = pill.getBoundingClientRect();
+        const { backgroundColor } = getComputedStyle(pill);
         return {
           top: document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest(".k2b-ste-grip") === grip,
           solid: /^rgb\(/.test(backgroundColor),
@@ -304,6 +316,224 @@ test.each([
     }
     expect(await range(page)).toEqual(["1,0", "1,1", "1,2"]);
   }
+  // The first column is a layer of its own, also while the text of a cell in it is open.
+  const met = () =>
+    page.evaluate(() =>
+      ["tr[data-r='1'] .k2b-ste-rowMenu", ".k2b-ste-columnMenu[data-c='0']", ".k2b-ste-columnArrow[data-c='0']"].map((selector) => {
+        const grip = document.querySelector(selector)!;
+        const { left, top, right, bottom } = grip.firstElementChild!.getBoundingClientRect();
+        // The side of a pill that lies over the cell, and the middle of the arrow.
+        const at = selector.includes("rowMenu") ? [right - 3, (top + bottom) / 2] : [(left + right) / 2, bottom - 3];
+        return document.elementFromPoint(at[0]!, at[1]!)?.closest(".k2b-ste-grip") === grip;
+      }),
+    );
+  for (const r of [1, 0]) {
+    await cell(page, r, 0).click();
+    for (const state of ["chosen", "open"]) {
+      if (state === "open") await page.keyboard.press("F2");
+      await settled(page);
+      // The grip of row 1 only shows with a cell of that row.
+      expect([r, state, ...(await met())]).toEqual([r, state, r === 1, true, true]);
+    }
+    await page.keyboard.press("Escape");
+  }
+});
+
+const edges = (page: Page) =>
+  page.evaluate(() => {
+    const table = document.querySelector(".k2b-ste-table table")!.getBoundingClientRect();
+    const content = document.querySelector(".cm-content")!.getBoundingClientRect();
+    return { left: table.left - content.left, right: content.right - table.right };
+  });
+const columnWidths = (page: Page) =>
+  page.locator(".k2b-ste-table tr:first-child > *").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+
+test.each([
+  ["1440 px", desktop],
+  ["390 px", phone],
+])("at %s every table is as wide as the text, and its columns share the room by what stands in them", async (_name, options) => {
+  const narrow = options === phone;
+  for (const columns of [2, 12]) {
+    const names = Array.from({ length: columns }, (_, c) => `T${c}`);
+    const page = await open(`Before\n\n${table([names, names.map((_, c) => (c ? "1" : "some more words"))])}\n\nAfter`, options);
+    await settled(page);
+    const { left, right } = await edges(page);
+    // Its left line stands on the edge of the text, and only the strip for another column lies beside it.
+    expect(Math.abs(left)).toBeLessThan(0.6);
+    if (columns === 2) expect(Math.abs(right - (narrow ? 0 : 24))).toBeLessThan(1);
+    else expect(right).toBeLessThan(narrow ? 0 : 25);
+    const before = await columnWidths(page);
+    expect(Math.min(...before)).toBeGreaterThanOrEqual(84);
+    expect(before[0]!).toBeGreaterThan(before[1]!);
+
+    // No letter moves a column. The key that ends the writing lets them share the room anew.
+    await cell(page, 1, 1).click();
+    for (const letter of "three longer words") {
+      await page.keyboard.type(letter);
+      await settled(page);
+      expect(await columnWidths(page)).toEqual(before);
+    }
+    await page.keyboard.press("Enter");
+    await settled(page);
+    const after = await columnWidths(page);
+    expect(after[1]!).toBeGreaterThan(before[1]!);
+    if (columns === 2) expect(Math.abs((await edges(page)).right - (narrow ? 0 : 24))).toBeLessThan(1);
+
+    // A press ends it too, and nothing moves below the pointer.
+    await cell(page, 1, 1).click();
+    await page.keyboard.type("x");
+    await cell(page, 0, 0).click();
+    await settled(page);
+    expect(await columnWidths(page)).toEqual(after);
+    // The next key does not catch up on that either: only what ends the writing does.
+    await page.keyboard.press("ArrowDown");
+    await settled(page);
+    expect(await columnWidths(page)).toEqual(after);
+
+    // In another window the table is as wide as the text again, also while a cell of it is chosen.
+    if (columns === 12) continue;
+    for (const width of [700, 1200]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.waitForFunction(
+        (end) => {
+          const table = document.querySelector(".k2b-ste-table table")!.getBoundingClientRect();
+          return Math.abs(document.querySelector(".cm-content")!.getBoundingClientRect().right - table.right - end) < 1;
+        },
+        width < 1024 ? 0 : 24,
+      );
+      await settled(page);
+      const frame = await page.evaluate(() => {
+        const [field, cell] = [".k2b-ste-field", "[aria-selected] > .k2b-ste-cell"].map((selector) =>
+          document.querySelector(selector)!.getBoundingClientRect(),
+        );
+        return [field!.left - cell!.left, field!.top - cell!.top, field!.width - cell!.width, field!.height - cell!.height];
+      });
+      expect(Math.max(...frame.map(Math.abs))).toBeLessThan(0.6);
+    }
+  }
+});
+
+test("in a long table no key moves the columns, because that would measure every cell", async () => {
+  const rows = Array.from({ length: 13 }, (_, r) => Array.from({ length: 8 }, (_, c) => `${r}.${c}`));
+  const page = await open(table(rows));
+  await cell(page, 1, 1).click();
+  await settled(page);
+  const before = await columnWidths(page);
+  await page.keyboard.type("three longer words");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  expect(await cell(page, 1, 1).textContent()).toBe("three longer words");
+  expect(await columnWidths(page)).toEqual(before);
+});
+
+test.each([
+  ["1440 px", desktop],
+  ["390 px", phone],
+])("at %s every cell has lines of 1 px on all sides, and its text wraps at the same width in every state", async (_name, options) => {
+  const wrap = options === phone ? 208 : 420;
+  const long = "many words that go on and on ".repeat(8).trim();
+  const source = table([
+    ["Left", "Right", "Middle"],
+    [long, long, long],
+  ]).replace("| --- | --- | --- |", "| --- | ---: | :---: |");
+  const page = await open(source, { ...options, viewport: { width: options === phone ? 390 : 1900, height: 844 } });
+  const looks = () =>
+    page.locator(".k2b-ste-table :is(th, td)").evaluateAll((all) =>
+      all.map((cell) => {
+        const style = getComputedStyle(cell);
+        const range = new Range();
+        range.selectNodeContents(cell.querySelector(".k2b-ste-cell")!);
+        const lines = [...range.getClientRects()];
+        return {
+          lines: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].join(" "),
+          wide: Math.max(...lines.map(({ width }) => width)),
+          words: lines.map(({ left, top }) => `${Math.round(left * 2) / 2},${Math.round(top * 2) / 2}`).join(" "),
+        };
+      }),
+    );
+  await settled(page);
+  const before = await looks();
+  expect(before.map(({ lines }) => lines)).toEqual([
+    "1px 1px 1px 1px",
+    "1px 1px 1px 0px",
+    "1px 1px 1px 0px",
+    "0px 1px 1px 1px",
+    "0px 1px 1px 0px",
+    "0px 1px 1px 0px",
+  ]);
+  for (const { wide } of before.slice(3)) {
+    expect(wide).toBeLessThanOrEqual(wrap - 20);
+    expect(wide).toBeGreaterThan(wrap - 80);
+  }
+  await cell(page, 0, 0).click();
+  await settled(page);
+  expect(await looks()).toEqual(before);
+});
+
+test("code and bold words make no row of a table higher than plain text does", async () => {
+  const page = await open(table([["A"], ["plain"], ["`code`"], ["some `code` and **bold** words"], ["**bold**"]]));
+  await settled(page);
+  const rows = await page.locator(".k2b-ste-table tr").evaluateAll((all) => all.map((row) => row.getBoundingClientRect().height));
+  // 22 px of text, 7 px above and below it, and the line; the first row has a line above it as well.
+  expect(rows).toEqual([38, 37, 37, 37, 37]);
+});
+
+test("the arrow of a column stands beside its title, shows with the grips and opens the same menu at once", async () => {
+  const source = table([
+    ["Left", "Right", "C"],
+    ["one", "2", "three"],
+  ]).replace("| --- | --- |", "| --- | ---: |");
+  const page = await open(source);
+  await page.evaluate(() => {
+    (window as { menus?: unknown[] }).menus = [];
+    document.addEventListener("k2b-ste-cell-menu", (event) => {
+      const { cell, scope } = (event as CustomEvent<{ cell: HTMLElement; scope: string }>).detail;
+      (window as { menus?: unknown[] }).menus!.push(`${cell.dataset.r},${cell.dataset.c} ${scope}`);
+    });
+  });
+  const menus = () => page.evaluate(() => (window as { menus?: unknown[] }).menus!.splice(0));
+  const arrow = (c: number) => page.locator(`.k2b-ste-columnArrow[data-c="${c}"]`);
+  const shown = () =>
+    page
+      .locator(".k2b-ste-grip")
+      .evaluateAll((grips) =>
+        grips.flatMap((grip) => (getComputedStyle(grip).visibility === "visible" ? [[...grip.classList].at(-1)!.slice(8)] : [])),
+      );
+  await settled(page);
+  expect(await shown()).toEqual([]);
+  // Nowhere in a title, also where it ends on the right.
+  for (const c of [0, 1]) {
+    const gap = await arrow(c).evaluate((arrow) => {
+      const range = new Range();
+      range.selectNodeContents(arrow.parentElement!.querySelector(".k2b-ste-cell")!);
+      const [title, box] = [range.getBoundingClientRect(), arrow.getBoundingClientRect()];
+      return { size: [box.width, box.height], gap: Math.max(title.left - box.right, box.left - title.right) };
+    });
+    expect(gap.size).toEqual([24, 24]);
+    expect(gap.gap).toBeGreaterThanOrEqual(0);
+  }
+  expect(await arrow(1).evaluate((arrow) => arrow.getBoundingClientRect().left - arrow.parentElement!.getBoundingClientRect().left)).toBe(
+    4,
+  );
+
+  await cell(page, 1, 1).hover();
+  await settled(page);
+  expect(await shown()).toEqual(["columnMenu", "columnArrow", "rowMenu"]);
+  // A press right after another one, and one while a cell is being written in.
+  await arrow(1).click();
+  expect(await menus()).toEqual(["0,1 column"]);
+  await cell(page, 1, 2).click();
+  await page.keyboard.type("new");
+  await arrow(2).click();
+  expect(await menus()).toEqual(["0,2 column"]);
+  expect(await range(page)).toEqual(["0,2", "1,2"]);
+  expect((await rowsOf(page))[1]).toEqual(["one", "2", "new"]);
+  await page.locator(".k2b-ste-columnMenu[data-c='2']").click();
+  expect(await menus()).toEqual(["0,2 column"]);
+  // Away from the table only the grips of the chosen cell stay.
+  await page.mouse.move(700, 700);
+  await settled(page);
+  expect(await shown()).toEqual(["rowMenu", "columnMenu", "columnArrow"]);
 });
 
 test("ranges: Shift, dragging and Ctrl+A; copy, cut, paste and Delete work on them", async () => {
@@ -324,15 +554,9 @@ test("ranges: Shift, dragging and Ctrl+A; copy, cut, paste and Delete work on th
   await page.keyboard.press("Shift+ArrowRight");
   await page.keyboard.press("Shift+ArrowDown");
   expect(await range(page)).toEqual(["1,0", "1,1", "2,0", "2,1"]);
-  // Four round cells would leave a gap where their corners meet.
-  const corner = () => cell(page, 1, 0).evaluate((element) => getComputedStyle(element).borderRadius);
-  await settled(page);
-  expect(await corner()).toBe("0px");
   const copied = await clip("copy");
   expect(copied["text/plain"]).toBe("one\ttwo\nfour\tfive");
   await cell(page, 2, 2).click();
-  await settled(page);
-  expect(await corner()).toBe("6px");
   await paste(copied);
   expect(await rowsOf(page)).toEqual([
     ["A", "B", "C", ""],

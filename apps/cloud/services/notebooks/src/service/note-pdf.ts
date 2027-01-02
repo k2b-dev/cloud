@@ -39,6 +39,11 @@ const SYMBOL_LIGATURE_CSS = `:where(${LIGATURES.filter(({ symbol }) => /[←-⋿
  * Notices are Markdown info blocks; the shared PDF presets style them.
  */
 const NOTE_PRINT_CSS = `
+/* A table has the lines and the sizes of the editor's grid (text-editor.css in @k2b/ui), in proportion to the preset's text:
+   the grid stands in text of 16px. A test holds the two together. Custom CSS for "table", "th" and "td" still wins. */
+table:where(.md-table) { width: 100%; font-size: calc(15em / 16); line-height: calc(22 / 15); }
+:is(th, td):where(.md-table *) { border: 1px solid #e4e4e7; padding: calc(7em / 15) calc(10em / 15); }
+th:where(.md-table *) { background: #fcfcfc; font-weight: 600; }
 .notebook-map__image { display: block; width: 100%; height: auto; }
 .notebook-map { margin: 0 0 1em; break-inside: avoid; }
 .notebook-map__header { display: flex; align-items: baseline; flex-wrap: wrap; gap: .75em; font-weight: 600; }
@@ -83,7 +88,7 @@ i.ti { display: none; }
 .notebook-book-chart svg { display: block; width: 100%; height: 100%; }
 .notebook-book-chart .k2b-chart-legend { display: flex; flex-wrap: wrap; gap: .4em 1em; padding: 0; list-style: none; color: #334155; }
 .notebook-book-chart .k2b-chart-legend__swatch { display: inline-block; width: .8em; height: .8em; margin-right: .3em; background: var(--k2b-chart-legend-color); }
-.md-align-right { display: block; text-align: right; }
+.md-align-right { display: block; text-align: right; font-variant-numeric: tabular-nums; }
 .md-align-center { display: block; text-align: center; }
 .md-table-total-row td { font-weight: 600; }
 .md-table-progress-track { display: inline-block; width: 4em; height: .45em; margin-right: .4em; overflow: hidden; border-radius: 999px; background: #e2e8f0; vertical-align: middle; }
