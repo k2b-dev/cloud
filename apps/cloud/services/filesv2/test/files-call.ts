@@ -20,7 +20,7 @@ export const testAuthority = (actor: RequestActor): RequestAuthority => ({
       : actor.credentialId
         ? "api_key"
         : "oauth",
-  scopes: actor.kind === "user" ? (actor.oauthScopes ?? []) : actor.scopes,
+  scopes: actor.kind === "user" ? [...(actor.oauthScopes ?? [])] : actor.scopes,
 });
 /** A caller as the services of Files get one. */
 export const filesActor = (actor: RequestActor): FilesActor => ({ ...actor, authority: testAuthority(actor) });

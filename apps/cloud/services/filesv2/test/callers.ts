@@ -1,4 +1,3 @@
-import type { ServiceAccount } from "@k2b/cloud/contracts";
 import type { InvocationProvenance, RequestActor } from "@k2b/cloud/server";
 import { testActor } from "./files-call";
 
@@ -7,6 +6,8 @@ export const person = testActor.user;
 const personal = { kind: "person", userId: person.id } as const;
 const appOf = (id: string) => ({ kind: "resource", ref: { type: "cloud.app", id } }) as const;
 
+/** With the title of a Code, which only a sign-in fills. */
+type ServiceAccount = Extract<RequestActor, { kind: "service_account" }>["serviceAccount"];
 const account = (facts: Pick<ServiceAccount, "kind" | "owner" | "access" | "managedBy"> & Partial<ServiceAccount>): ServiceAccount => ({
   id: "20000000-0000-4000-8000-000000000001",
   name: "technical-name",

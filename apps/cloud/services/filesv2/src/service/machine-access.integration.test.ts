@@ -15,7 +15,7 @@ import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-a
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { activityFilegate } from "../../test/activity-filegate";
-import { testCall } from "../../test/files-call";
+import { testAuthority, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import api from "../api";
 import { filesCapabilities } from "../capabilities";
@@ -809,7 +809,7 @@ suite("Files machine storage through actual API tokens", () => {
       { ...empty, oauthClientId: "fixture-client" },
       { ...empty, delegation },
     ])
-      await expect(link(contextOf(limited, underMandate.accessSubject))).rejects.toMatchObject({ status: 403 });
+      await expect(link(contextOf(testAuthority(limited)))).rejects.toMatchObject({ status: 403 });
     const other = await create({ type: "service_account", id: organizationId }, { kind: "admin", userId: admin.user.id });
     await expect(link(await mandateContext(other.id))).rejects.toMatchObject({ status: 403 });
 

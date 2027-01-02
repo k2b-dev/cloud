@@ -119,7 +119,7 @@ suiteFor(
     const clientId = `relayed-${crypto.randomUUID()}`;
     if (signIn === "oauth")
       await sql`INSERT INTO oauth.clients(name,client_id,redirect_uris,service_account_id,scopes)
-        VALUES ('Relayed fixture',${clientId},ARRAY[]::text[],${id}::uuid,ARRAY['read','write'])`;
+        VALUES (${clientId},${clientId},ARRAY[]::text[],${id}::uuid,ARRAY['read','write'])`;
     return {
       claims: {
         sub: id,
@@ -363,7 +363,8 @@ suiteFor(
     at(31);
     expect(await goOn()).toEqual(all(200));
     await caller.end[what]!();
-    expect(await goOn()).toEqual(all(403));
+    // Without the access, the editor does not find the storage of a person's work any more.
+    expect(await goOn()).toEqual({ ...all(403), ...(who === "a person" && what === "the access" ? { editor: 404 } : {}) });
   });
 
   test("a mandate with an end carries it until then", async () => {

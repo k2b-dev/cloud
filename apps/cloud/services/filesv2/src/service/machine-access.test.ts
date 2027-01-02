@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { RequestActor } from "@k2b/cloud/server";
+import type { AccessSubject, RequestActor } from "@k2b/cloud/server";
 import { type CallerName, callers, person } from "../../test/callers";
 import { filesActor, testAuthority } from "../../test/files-call";
 import {
@@ -15,12 +15,15 @@ import {
 const ACCOUNT = "20000000-0000-4000-8000-000000000001";
 const KEY = "30000000-0000-4000-8000-000000000001";
 const END = "2031-01-01T00:00:00.000Z";
-const itself = { type: "service_account", serviceAccountId: ACCOUNT };
-const asPerson = { principalType: "user", principalId: person.id };
-const asAccount = { principalType: "service_account", principalId: ACCOUNT, serviceAccountId: ACCOUNT, delegatedUserId: null };
+const itself = { type: "service_account", serviceAccountId: ACCOUNT } as const;
+const asPerson = { principalType: "user", principalId: person.id } as const;
+const asAccount = { principalType: "service_account", principalId: ACCOUNT, serviceAccountId: ACCOUNT, delegatedUserId: null } as const;
 
 /** What each caller got before Files asked `requestCaller`. `grants`: the account uses what was shared with it. */
-const answers: Record<CallerName, { person: boolean; grants: boolean; refused: boolean; subject: object; stored: object }> = {
+const answers: Record<
+  CallerName,
+  { person: boolean; grants: boolean; refused: boolean; subject: AccessSubject; stored: ReturnType<typeof principalMetadata> }
+> = {
   "a person in the browser": {
     person: true,
     grants: false,
