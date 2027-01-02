@@ -104,9 +104,21 @@ const errors = {
   403: jsonResponse(ErrorResponseSchema, "Forbidden"),
   404: jsonResponse(ErrorResponseSchema, "Not found"),
 };
-const writeErrors = {
+const BUSY = "With `retryable: true`, another change stopped this one and nothing was saved; send the request again";
+const writeErrors = { ...errors, 409: jsonResponse(ErrorResponseSchema, BUSY) };
+const grantErrors = {
   ...errors,
-  409: jsonResponse(ErrorResponseSchema, "Another change stopped this one, and nothing was saved (`CONFLICT`, `retryable`); send it again"),
+  409: jsonResponse(
+    ErrorResponseSchema,
+    `${BUSY}. \`CONFLICT\` without it: this own account of a person has an entry here that counts; change that entry`,
+  ),
+};
+const lastManagerErrors = {
+  ...errors,
+  409: jsonResponse(
+    ErrorResponseSchema,
+    `${BUSY}. \`LAST_MANAGER\`: nobody would manage the base any more; give somebody else Manage first`,
+  ),
 };
 
 const codeInstallFailed = (baseId: string, error: unknown) => {
@@ -301,7 +313,7 @@ const v2BasesApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids:Base"],
       summary: "Grant access (Manage)",
-      responses: { 200: jsonResponse(BaseAccessEntrySchema, "The grant"), ...writeErrors },
+      responses: { 200: jsonResponse(BaseAccessEntrySchema, "The grant"), ...grantErrors },
     }),
     v("param", Id),
     v("json", z.object({ principal: PrincipalSchema, permission: Level })),
@@ -323,7 +335,7 @@ const v2BasesApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids:Base"],
       summary: "Change a grant (Manage)",
-      responses: { 200: jsonResponse(z.null(), "Changed"), ...writeErrors },
+      responses: { 200: jsonResponse(z.null(), "Changed"), ...lastManagerErrors },
     }),
     v("param", AccessId),
     v("json", z.object({ permission: Level })),
@@ -345,7 +357,7 @@ const v2BasesApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids:Base"],
       summary: "Revoke a grant (Manage)",
-      responses: { 200: jsonResponse(z.null(), "Revoked"), ...writeErrors },
+      responses: { 200: jsonResponse(z.null(), "Revoked"), ...lastManagerErrors },
     }),
     v("param", AccessId),
     async (c) => {

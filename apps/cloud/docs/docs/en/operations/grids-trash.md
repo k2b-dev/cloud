@@ -5,7 +5,7 @@ section: Operations
 order: 822
 description: Preserve deleted drafts and bases, and recover interrupted removals from trash.
 tags: [operations, grids, sqlite, retention]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Operate Grids v2 trash
@@ -78,7 +78,8 @@ purge intent before touching storage. A failed removal retains
 `purgeStartedAt` in the trash:
 restore is then refused, and repeating purge with the same deletion UUID
 finishes cleanup. `PURGE_PENDING` (409) asks for another bounded cleanup turn;
-each turn removes at most 20 storage copies within five seconds.
+each turn removes at most 20 storage copies within five seconds. The answer is the
+same when another request held the base or one of its service accounts.
 The existing minute maintenance tick also resumes committed base-purge intents
 after a 30-second grace period. Each pass visits at most 12 bases (one minute
 divided by the five-second page budget), skipping bases locked by another

@@ -2,7 +2,7 @@ import { ServiceAccounts } from "@k2b/cloud/access/v2";
 import { reloadOnce } from "@k2b/cloud/browser/reload";
 import { swapPage } from "@k2b/ssr/nav";
 import { Canvas, createDraft, Dialog, Notice, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { batch, createSignal, Show } from "solid-js";
 import type { BaseAccessEntry } from "../../../v2/access";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
 import { exportFileName } from "../../../v2/transfer-contracts";
@@ -61,8 +61,10 @@ export default function BaseSettings(props: BaseSettingsProps) {
   const listed = () => (manages() ? entries().filter((entry) => !entry.ofBase) : entries());
   /** As many as the list has rows: it shows each account once, whatever number of entries it has. */
   const grants = () => new Set(listed().map(({ principal }) => JSON.stringify(principal))).size;
-  /** The section reads its accounts once; a new object makes it read them again. */
-  const [accounts, setAccounts] = createSignal({ id: props.base.id });
+  /** The access dialog can change what the accounts of the base may do. A new number makes their section read them again. */
+  const [accessRevision, setAccessRevision] = createSignal(0);
+  /** A change of the access is saved, but the page could not read all of it again: it says so and offers the reload. */
+  const [accessStale, setAccessStale] = createSignal(false);
   // what the base keeps, as the server read it; a hold set or released here changes it in place
   const [retention, setRetention] = createSignal(props.retention);
   const [expired, setExpired] = createSignal(props.expired);
@@ -112,22 +114,24 @@ export default function BaseSettings(props: BaseSettingsProps) {
     }
   };
 
-  // Changes are collected in the dialog and saved together; the summary then reads what is stored.
+  // Changes are collected in the dialog and saved together; the summary then reads what is stored. As for the holds, only
+  // the latest read counts.
+  let accessReads = 0;
   const editAccess = async () => {
     const id = stored().id;
     const wrote = await editBaseAccess({ base: { id, name: name() }, words: words() });
     if (!wrote) return;
-    try {
-      // Somebody can lower their own level in the dialog, so the page first reads what they still may do here.
-      const [next, access] = await Promise.all([basesApi.read(id, words()), basesApi.access(id, words())]);
-      setStored(next);
-      setEntries(access);
-      // The dialog can change what the accounts of the base may do.
-      setAccounts({ id });
-    } catch (failure) {
-      // a failed read keeps the old summary and says so; the next opening starts from the stored list again
-      toast(failure instanceof Error ? failure.message : t().accessFailed, { status: "bad" });
-    }
+    const read = ++accessReads;
+    // Somebody can lower their own level in the dialog, so the page also reads what they still may do here. The change is
+    // saved already, so each answer that arrives counts, and a missing one never looks like a change that failed.
+    const [next, access] = await Promise.allSettled([basesApi.read(id, words()), basesApi.access(id, words())]);
+    if (read !== accessReads) return;
+    batch(() => {
+      if (next.status === "fulfilled") setStored(next.value);
+      if (access.status === "fulfilled") setEntries(access.value);
+      setAccessStale(next.status === "rejected" || access.status === "rejected");
+      setAccessRevision(read);
+    });
   };
 
   return (
@@ -174,6 +178,11 @@ export default function BaseSettings(props: BaseSettingsProps) {
                 {t().changedElsewhere}
               </Notice>
             </Show>
+            <Show when={accessStale()}>
+              <Notice tone="warn" primary={{ label: t().reload, icon: "refresh", onClick: () => window.location.reload() }}>
+                {t().accessStale}
+              </Notice>
+            </Show>
             <BaseSettingsDrawing
               tab={props.tab}
               manages={manages()}
@@ -188,8 +197,8 @@ export default function BaseSettings(props: BaseSettingsProps) {
               entries={listed()}
               grants={grants()}
               serviceAccounts={
-                <Show when={manages() && accounts()} keyed>
-                  {(object) => <ServiceAccounts type="grids.base" id={object.id} />}
+                <Show when={manages()}>
+                  <ServiceAccounts type="grids.base" id={props.base.id} revision={accessRevision()} />
                 </Show>
               }
               onExport={() => setExporting(true)}

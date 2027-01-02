@@ -652,6 +652,40 @@ describe("The service accounts of a base", () => {
   );
 
   accountTest(
+    "a permanent deletion that waits too long for an account says that it has started, and the same request finishes it",
+    async () => {
+      const anna = await signedIn("Anna");
+      const base = await filledBase(anna);
+      const account = await create(anna, base, "Scale", "write");
+      const deletion = await toTrash(anna, base);
+      const remove = () => send(anna.headers, "DELETE", `/trash/bases/${base}?deletionId=${deletion}`);
+      const holder = await sql.reserve();
+      let answer: Response;
+      try {
+        await holder`BEGIN`;
+        await holder`SELECT id FROM auth.service_accounts WHERE id = ${account.id}::uuid FOR UPDATE`;
+        answer = await remove();
+        await holder`ROLLBACK`;
+      } finally {
+        holder.release();
+      }
+      // The contents can be gone by then, so the answer never says that nothing was changed.
+      expect(answer.status).toBe(409);
+      expect(await answer.json()).toEqual({ code: "PURGE_PENDING", message: expect.stringContaining("same deletion ID") });
+      const started = () => sql`SELECT id FROM grids.bases WHERE id = ${base}::uuid AND purge_started_at IS NOT NULL`;
+      expect(await started()).toHaveLength(1);
+      expect(await refusal(await send(anna.headers, "POST", `/trash/bases/${base}/restore`, { deletionId: deletion }))).toBe(
+        "409 BASE_PURGING",
+      );
+
+      expect((await remove()).status).toBe(200);
+      expect(await started()).toHaveLength(0);
+      expect(await reaches(account, base)).toBe(401);
+    },
+    60_000,
+  );
+
+  accountTest(
     "a request that blocks others and is ended by PostgreSQL answers 'try again', saves nothing and works the second time",
     async () => {
       const [anna, ben, cem] = [await signedIn("Anna"), await signedIn("Ben"), await signedIn("Cem")];

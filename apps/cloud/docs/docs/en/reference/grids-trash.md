@@ -5,7 +5,7 @@ section: Reference
 order: 547
 description: Recover deleted drafts and bases, and check holds before removal from trash.
 tags: [grids, sqlite, trash, retention]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Grids v2 trash contract
@@ -281,9 +281,10 @@ An initial purge checks the guard; a retry of the same committed base-purge
 intent continues the removal. Restore returns `BASE_PURGING` (409) once that
 intent exists. After base removal completes, another base purge returns 404.
 Each call removes at most 20 storage copies from a page of 200, within the
-existing five-second cleanup budget. `PURGE_PENDING` (409) means that storage
-remains; repeat with the same deletion UUID. A storage failure returns 503 and
-leaves the same intent available for retry.
+existing five-second cleanup budget. `PURGE_PENDING` (409) means that the deletion
+has started and is not finished: storage remains, or another request held the base
+or one of its service accounts. Repeat with the same deletion UUID. A storage
+failure returns 503 and leaves the same intent available for retry.
 The minute maintenance tick resumes committed base intents after a 30-second
 grace, at most 12 bases per pass, under the same row lock as manual retries.
 Failure count and retry time are durable; backoff grows from one minute to

@@ -41,7 +41,10 @@ const words = {
     unsaved: "Ungespeicherte Änderungen",
     needsManage: "Dafür musst du die Base verwalten.",
     reason: "Dieses Dienstkonto gehört zu etwas anderem und kann diese Base deshalb höchstens bearbeiten.",
+    lastManager: "Es muss immer jemand mit „Verwalten“ bleiben.",
     failed: "Der Zugriff ließ sich nicht ändern.",
+    stale: "Der Zugriff wurde geändert, aber diese Seite konnte nicht alles neu lesen.",
+    reload: "Neu laden",
   },
   en: {
     list: "Who has access",
@@ -57,7 +60,10 @@ const words = {
     unsaved: "Unsaved changes",
     needsManage: "This needs Manage on the base.",
     reason: "This service account belongs to something else, so it can edit this base at most.",
+    lastManager: "Somebody always has to keep Manage.",
     failed: "The access could not be changed.",
+    stale: "The access was changed, but this page could not read all of it again.",
+    reload: "Reload",
   },
 } as const;
 const languages = ["de", "en"] as const;
@@ -80,12 +86,22 @@ const pinPageClock = (at: number) => {
 };
 
 type Refusal = { status: number; json: unknown };
-/**
- * Grids and the routes that Cloud adds to it, as far as the settings can tell. `refusal` answers every change of access;
- * without one the person has the level `after` once they saved.
- */
-const serve = async (tab: Page, refusal?: Refusal, after: "admin" | "write" = "admin") => {
+type Served = {
+  /** Answers every change of access. Without it the person has the level `after` once they saved. */
+  refusal?: Refusal;
+  after?: "admin" | "write";
+  /** Runs before the page reads the base or its access, and can hold the answer back or refuse it. */
+  reading?: (call: "GET base" | "GET access", before: readonly string[]) => Promise<Refusal | undefined>;
+};
+/** The access after the account of the other object got Manage. */
+const CHANGED_ACCESS = WERKSTATT_ACCOUNT_ACCESS.map((entry) =>
+  entry.displayName === "Lagerabgleich" ? { ...entry, permission: "admin" as const } : entry,
+);
+const TOKEN = `cld_${"a1b2c3d4".repeat(3)}_${"0O1lI8B5".repeat(8)}`;
+/** Grids and the routes that Cloud adds to it, as far as the settings can tell. */
+const serve = async (tab: Page, { refusal, after = "admin", reading }: Served) => {
   const calls: string[] = [];
+  const made: unknown[] = [];
   await tab.addInitScript(pinPageClock, Date.parse(FIXTURE_NOW));
   await tab.route(`${origin}/api/**`, async (route) => {
     const { pathname } = new URL(route.request().url());
@@ -94,6 +110,23 @@ const serve = async (tab: Page, refusal?: Refusal, after: "admin" | "write" = "a
       return route.fulfill({ json: { path: "/api/grids/_cloud/service-accounts/base", levels: ["read", "write", "admin"] } });
     if (pathname === OWN) {
       calls.push(`${method} accounts`);
+      if (method === "POST") {
+        const { name, level } = route.request().postDataJSON() as { name: string; level: string };
+        const key = { id: "88888888-0000-4000-8000-000000000031", expiresAt: null };
+        const createdAt = FIXTURE_NOW;
+        const account = {
+          id: "99999999-0000-4000-8000-000000000031",
+          name,
+          level,
+          avatarHash: null,
+          status: "active",
+          createdAt,
+          key: { ...key, state: "active", createdAt, lastUsedAt: null },
+          managedBy: null,
+        };
+        made.push(account);
+        return route.fulfill({ status: 201, json: { account, key: { ...key, token: TOKEN } } });
+      }
       const items = WERKSTATT_ACCOUNTS.map(({ id, name, level, lastUsedAt, code }) => ({
         id,
         name,
@@ -107,16 +140,21 @@ const serve = async (tab: Page, refusal?: Refusal, after: "admin" | "write" = "a
         managedBy: code ? { appId: "core", for: { type: "core.code", id: "werkstatt" }, lastRunAt: "2026-11-29T14:02:00Z" } : null,
       }));
       return route.fulfill({
-        json: { items, pagination: { page: 1, per_page: 50, total: items.length, total_pages: 1, has_next: false } },
+        json: {
+          items: [...items, ...made],
+          pagination: { page: 1, per_page: 50, total: items.length + made.length, total_pages: 1, has_next: false },
+        },
       });
     }
     if (pathname === `/api/grids/bases/${WERKSTATT_BASE.id}`) {
+      const refused = await reading?.("GET base", [...calls]);
       calls.push("GET base");
-      return route.fulfill({ json: { ...WERKSTATT_BASE, permission: after } });
+      return route.fulfill(refused ?? { json: { ...WERKSTATT_BASE, permission: after } });
     }
     if (pathname === API && method === "GET") {
+      const refused = await reading?.("GET access", [...calls]);
       calls.push("GET access");
-      return route.fulfill({ json: WERKSTATT_ACCOUNT_ACCESS });
+      return route.fulfill(refused ?? { json: calls.includes("PATCH access") ? CHANGED_ACCESS : WERKSTATT_ACCOUNT_ACCESS });
     }
     if (pathname.startsWith(API)) {
       calls.push(`${method} access`);
@@ -126,10 +164,10 @@ const serve = async (tab: Page, refusal?: Refusal, after: "admin" | "write" = "a
   });
   return calls;
 };
-const open = async (view: typeof wide, address: string, refusal?: Refusal, after?: "admin" | "write") => {
+const open = async (view: typeof wide, address: string, served: Served = {}) => {
   let calls: string[] = [];
   const opened = await openV2(view, address, async (tab) => {
-    calls = await serve(tab, refusal, after);
+    calls = await serve(tab, served);
   });
   return { ...opened, calls };
 };
@@ -226,9 +264,11 @@ describe("The service accounts of a base", () => {
           ["missing", 404, { code: "NOT_FOUND", message: `404 ${t.reason}` }, `404 ${t.reason}`],
           ["level", 403, { code: "FORBIDDEN", message: "Access denied" }, t.needsManage],
           ["silent", 404, "Not found", t.failed],
+          ["last manager", 409, { code: "LAST_MANAGER", message: t.lastManager }, t.lastManager],
+          ["busy", 409, { code: "CONFLICT", message: "English only", retryable: true }, t.failed],
           ["other", 400, { code: "BAD_INPUT", message: "English only" }, t.failed],
         ] as const) {
-          const { context, tab, errors, calls } = await open(view, `${ACCESS}&lang=${language}`, { status, json: body });
+          const { context, tab, errors, calls } = await open(view, `${ACCESS}&lang=${language}`, { refusal: { status, json: body } });
           try {
             const dialog = await change(tab, t);
             await dialog.getByText(says, { exact: false }).waitFor();
@@ -263,11 +303,85 @@ describe("The service accounts of a base", () => {
     }
   }, 60_000);
 
+  test("a late answer after a change leaves the new key of an account on the screen", async () => {
+    for (const view of [wide, phone]) {
+      const late = Promise.withResolvers<void>();
+      const { context, tab, errors, calls } = await open(view, ACCESS, {
+        reading: async (call) => {
+          if (call === "GET base") await late.promise;
+          return undefined;
+        },
+      });
+      try {
+        await tab.getByText("Wochenbericht", { exact: true }).waitFor();
+        const access = await change(tab, words.de);
+        await access.waitFor({ state: "detached" });
+        await tab.getByRole("button", { name: "Neues Dienstkonto" }).click();
+        const create = tab.getByRole("dialog", { name: "Neues Dienstkonto" });
+        await create.getByRole("textbox", { name: "Name" }).fill("Torwaage");
+        await create.getByRole("button", { name: "Erstellen", exact: true }).click();
+        const ready = tab.getByRole("dialog", { name: "Torwaage ist bereit" });
+        await ready.getByText("a1b2c3d4", { exact: false }).waitFor();
+        // The section has read the new account before the late answer arrives.
+        await tab.locator('[data-k2-canvas] [data-k2-part="Row"]').filter({ hasText: "Torwaage" }).waitFor();
+        await settled(tab);
+        const before = calls.filter((call) => call === "GET accounts").length;
+
+        const again = tab.waitForResponse((response) => new URL(response.url()).pathname === OWN);
+        late.resolve();
+        await (await again).finished();
+        await settled(tab);
+        expect(calls.filter((call) => call === "GET accounts")).toHaveLength(before + 1);
+        expect(await ready.getByText("a1b2c3d4", { exact: false }).count()).toBe(1);
+        expect(errors).toEqual([]);
+      } finally {
+        late.resolve();
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("when a share is saved and the page cannot read all of it again, it shows what arrived and offers the reload", async () => {
+    for (const view of [wide, phone])
+      for (const language of languages)
+        for (const missing of ["GET base", "GET access"] as const) {
+          const t = words[language];
+          const { context, tab, errors, calls } = await open(view, `${ACCESS}&lang=${language}`, {
+            after: "write",
+            reading: async (call, before) =>
+              call === missing && before.includes("PATCH access") ? { status: 503, json: { message: "Not now" } } : undefined,
+          });
+          try {
+            await tab.getByText("Wochenbericht", { exact: true }).waitFor();
+            const dialog = await change(tab, t);
+            await dialog.waitFor({ state: "detached" });
+            await tab.getByText(t.stale, { exact: false }).waitFor();
+            await settled(tab);
+            expect(await tab.locator(".k2-toast").count()).toBe(0);
+            const shared = tab.locator('[data-k2-canvas] [data-k2-part="Row"]').filter({ hasText: "Lagerabgleich" });
+            // The new level of the person came with the base, the new level of the account with the access.
+            if (missing === "GET access") expect(await tab.getByRole("button", { name: t.edit }).count()).toBe(0);
+            else expect(await shared.innerText()).toMatch(t.manage);
+            expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
+            await expectClean(tab);
+
+            const reloaded = tab.waitForEvent("load");
+            await tab.getByRole("button", { name: t.reload, exact: true }).click();
+            await reloaded;
+            await tab.getByText("Lagerabgleich", { exact: true }).waitFor();
+            expect(await tab.getByText(t.stale, { exact: false }).count()).toBe(0);
+            expect(calls.filter((call) => call === "PATCH access")).toHaveLength(1);
+          } finally {
+            await context.close();
+          }
+        }
+  }, 120_000);
+
   test("somebody who gives up Manage sees the page of an editor at once and asks for no accounts any more", async () => {
     for (const view of [wide, phone])
       for (const language of languages) {
         const t = words[language];
-        const { context, tab, errors, calls } = await open(view, `${ACCESS}&lang=${language}`, undefined, "write");
+        const { context, tab, errors, calls } = await open(view, `${ACCESS}&lang=${language}`, { after: "write" });
         try {
           await tab.getByText("Wochenbericht", { exact: true }).waitFor();
           const dialog = await change(tab, t);

@@ -1150,6 +1150,43 @@ describe("a new account", () => {
   });
 });
 
+// An app can change the access of an account outside the section, such as in the access dialog beside it.
+describe("the access changed somewhere else on the page", () => {
+  const changed = (tab: Page) => tab.evaluate(() => Reflect.get(window, "accessChanged")());
+
+  test("the section reads its accounts again", async () => {
+    const server = new Server([account(1, "Website form")]);
+    await withPage(server, {}, async (tab) => {
+      await row(tab, "Website form").waitFor();
+      server.accounts = [account(1, "Website form", { level: "admin" })];
+      await changed(tab);
+      await section(tab).getByText("Can manage", { exact: false }).waitFor();
+    });
+  });
+
+  test("a new key stays on the screen", async () => {
+    for (const view of [desktop, phone]) {
+      const server = new Server([account(1, "Website form")]);
+      await withPage(server, { view }, async (tab) => {
+        await section(tab).getByRole("button", { name: "New service account" }).click();
+        const create = dialog(tab, "New service account");
+        await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+        await create.getByRole("button", { name: "Create", exact: true }).click();
+        const ready = dialog(tab, "Harbour scale is ready");
+        await ready.getByText("a1b2c3d4", { exact: false }).waitFor();
+        // The section has read the new account already, so the next read is the one that the page asks for.
+        await tab.locator("section [data-k2-part='Row']").filter({ hasText: "Harbour scale" }).first().waitFor();
+        await settled(tab);
+        const again = tab.waitForResponse((response) => new URL(response.url()).pathname.startsWith(server.path));
+        await changed(tab);
+        await (await again).finished();
+        await settled(tab);
+        expect(await ready.getByText("a1b2c3d4", { exact: false }).count()).toBe(1);
+      });
+    }
+  });
+});
+
 // The page keeps the chosen object in its address, as an app with a list beside the open object does.
 describe("the page shows another object", () => {
   const typed = async (tab: Page) => {

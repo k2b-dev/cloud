@@ -24,6 +24,11 @@ export type ServiceAccountsProps = {
    * says the usual sentence, and a level that nobody can choose only "Access".
    */
   levelDescriptions?: Partial<Record<Level, string>>;
+  /**
+   * Pass a new value after something else on the page changed what the accounts may do, such as the access dialog. The
+   * section then reads its accounts again, and an open dialog stays, also one that shows a new key.
+   */
+  revision?: string | number;
 };
 
 /**
@@ -74,6 +79,13 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
   createEffect(on(object, () => setOpened(null), { defer: true }));
   const inApp = insideMobileApp();
   const { listed, read, failed } = accountList(list, accounts);
+  createEffect(
+    on(
+      () => props.revision,
+      () => void read(),
+      { defer: true },
+    ),
+  );
   const add = () => open(null);
   const empty = () => known() && accounts().length === 0;
   const stale = () => (

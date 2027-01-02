@@ -15,6 +15,7 @@ const viewOf = (url: URL) => url.searchParams.get("view");
 const objectOf = (url: URL) => url.searchParams.get("object") ?? dataset.object ?? "";
 const [view, setView] = createSignal(viewOf(new URL(window.location.href)));
 const [object, setObject] = createSignal(objectOf(new URL(window.location.href)));
+const [revision, setRevision] = createSignal(0);
 const show = (url: URL) => {
   setView(viewOf(url));
   setObject(objectOf(url));
@@ -23,8 +24,9 @@ const open = (search: string) => {
   navigate(search, { scroll: "manual", viewTransition: false });
   show(new URL(window.location.href));
 };
-// For the test: a step to another address of the page, and an app that shows another object without one.
-Object.assign(window, { openAddress: open, showObject: setObject });
+// For the test: a step to another address of the page, an app that shows another object without one, and an app that
+// changed the access somewhere else.
+Object.assign(window, { openAddress: open, showObject: setObject, accessChanged: () => setRevision((now) => now + 1) });
 const chosen = new URL(window.location.href).searchParams.has("object");
 const Page = () => {
   onCleanup(listenPopState(({ url }) => show(url)));
@@ -39,7 +41,12 @@ const Page = () => {
             </Show>
           </Section>
           <Show when={view() !== "boxes"}>
-            <ServiceAccounts type="shelves.shelf" id={object()} levelDescriptions={dataset.edit ? { write: dataset.edit } : undefined} />
+            <ServiceAccounts
+              type="shelves.shelf"
+              id={object()}
+              levelDescriptions={dataset.edit ? { write: dataset.edit } : undefined}
+              revision={revision()}
+            />
           </Show>
         </Pane>
       </Workspace>

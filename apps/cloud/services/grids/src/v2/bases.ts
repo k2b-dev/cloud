@@ -1,6 +1,7 @@
 import { busyOnLockConflict, codeOwnerTitleChanged, resourceEnded, sql } from "@k2b/cloud";
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import {
+  AccessMutationBusyError,
   canBecomeFirstManager,
   createAccess,
   deleteAccess,
@@ -718,6 +719,14 @@ export const restoreTrashedBase = async (id: string, input: { deletionId: string
   return getBase(id, caller);
 };
 
+/** A permanent deletion that has started and is not finished: the same request goes on with it. */
+const purgePending = () =>
+  fail({
+    code: "PURGE_PENDING",
+    status: 409,
+    message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
+  });
+
 /** Holds and retention precede a durable intent; external removal can then fail without losing the retryable entry. */
 export const purgeBase = async (id: string, input: { deletionId: string }, caller: BaseCaller): Promise<Result<void>> => {
   if (!UUID.test(id) || !UUID.test(input.deletionId)) return fail(err.notFound("Base"));
@@ -751,7 +760,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
   if (!prepared.ok) return prepared;
   wakeChanges();
   try {
-    const finished = await sql.begin(async (tx): Promise<Result<void>> => {
+    const finished = await baseTransaction(async (tx): Promise<Result<void>> => {
       const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.bases WHERE id = ${id}::uuid FOR UPDATE`;
       if (!row) return ok();
       if (row.deletion_id !== input.deletionId || !row.purge_started_at) throw new GridsDbError("trash entry changed", "changed");
@@ -761,6 +770,9 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
     wakeChanges();
     return finished;
   } catch (error) {
+    // Somebody else held the base or one of its accounts. The deletion has started and its storage can be gone, so the
+    // answer is never that nothing changed.
+    if (error instanceof AccessMutationBusyError) return purgePending();
     if (error instanceof GridsDbError || (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")))
       return fail(err.unavailable("Permanent deletion could not finish. The base remains in the trash; retry to finish it."));
     throw error;
@@ -822,12 +834,7 @@ const purgeLog = logger("grids:v2-purge-sweep");
 
 /** The caller owns the directory lock for this entire page, including owner notification and grant removal. */
 async function finishBasePurge(tx: TransactionSQL, row: TrashBaseRow, caller?: BaseCaller): Promise<Result<void>> {
-  if (!(await host.purgePage(row.id, AbortSignal.timeout(CLEANUP_MS))))
-    return fail({
-      code: "PURGE_PENDING",
-      status: 409,
-      message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
-    });
+  if (!(await host.purgePage(row.id, AbortSignal.timeout(CLEANUP_MS)))) return purgePending();
   await publishBaseTrash(tx, row.id, row.deletion_id, "purge");
   await resourceEnded(tx, { type: "grids.base", id: row.id });
   await removeDirectoryRows(row.id, caller, tx);
