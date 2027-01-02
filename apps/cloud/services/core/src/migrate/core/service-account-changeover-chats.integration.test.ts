@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import * as publicAi from "@k2b/cloud/ai";
-import { aiConversations } from "@k2b/cloud/ai";
+import { aiConversations, migrateCloudAgents, migrateCloudAi } from "@k2b/cloud/ai";
 import type { ServiceAccount, User } from "@k2b/cloud/contracts";
 import type { RequestActor } from "@k2b/cloud/server";
 import { useTestAppRegistry } from "../../../../../../../scripts/fixtures/app-registry";
@@ -12,14 +12,18 @@ import {
   drainQueuedMessages,
   enqueueChatMessage,
   listQueuedMessages,
-  migrateAiMessageQueue,
   requestQueuedMessageSendNow,
   updateQueuedMessage,
 } from "../../../../../../../scripts/fixtures/code-platform";
+import { initializeTestPlatform } from "../../../../../../../scripts/fixtures/platform";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { toReleaseSchema } from "../../../test/service-account-release.test-fixture";
 import { validateQueuedChatStart } from "../../ai-chat-queue";
+import { migrate as changeOverToAgents } from "./agent-changeover";
+import { migrate as migrateAppEvents } from "./app-events";
 import { migrate as migrateAuth } from "./auth";
+import { migrate as migrateEvents } from "./events";
+import { migrate as migrateRoomAccess } from "./room-access-events";
 import { migrate } from "./service-account-changeover";
 
 const uuid = (group: string, n: number) => `${group.repeat(8)}-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -125,8 +129,22 @@ const queue = async (
 };
 const rows = async (chat: { id: string }) =>
   (
-    await sql`SELECT xmin::text AS written, to_jsonb(q) AS row FROM ai.queued_messages q WHERE conversation_id = ${chat.id}::uuid ORDER BY position`
-  ).map((row: object) => ({ ...row }));
+    await sql<
+      { written: string; row: object }[]
+    >`SELECT xmin::text AS written, to_jsonb(q) AS row FROM ai.queued_messages q WHERE conversation_id = ${chat.id}::uuid ORDER BY position`
+  ).map((row) => ({ ...row }));
+
+/** What a start of Core does with accounts and chats, in the order of `runCoreSetup`. */
+const startCore = async (changeOver: () => Promise<unknown>) => {
+  await migrateAuth();
+  await migrateEvents();
+  await migrateRoomAccess();
+  await migrateAppEvents();
+  await migrateCloudAi();
+  await migrateCloudAgents();
+  await changeOver();
+  await changeOverToAgents();
+};
 
 /** One sweep of the queue for this chat, as Core runs it. Returns what the new answers run as. */
 const sweep = async (chat: { id: string }) => {
@@ -168,7 +186,7 @@ databaseSuite()("messages and answers across the changeover to one account for e
     "browser" | "app" | "program" | "moved" | "oauth" | "readOnly" | "client" | "chat" | "limited" | "locked" | "ended" | "disabled",
     Chat
   >;
-  const before: Record<string, unknown> = {};
+  const before: Record<string, Awaited<ReturnType<typeof rows>>> = {};
   let running: Chat & { turnId: string };
   let approval: Chat & { turnId: string };
   let stopped: Chat & { turnId: string };
@@ -327,12 +345,11 @@ databaseSuite()("messages and answers across the changeover to one account for e
       VALUES ('Program', 'client-fay', '{}', ${uuid(ACCOUNT, people.fay)}::uuid)`;
     for (const [name, chat] of Object.entries(chats)) before[name] = await rows(chat);
 
+    // The container of the new version opens its own connections. Those from before know the chats with other columns.
+    await initializeTestPlatform();
     // The update, with two containers of the new version at once, and a second start.
-    await migrateAuth();
-    await migrateAiMessageQueue();
-    await Promise.all([migrate(), migrate()]);
-    await migrateAiMessageQueue();
-    await migrate();
+    await startCore(() => Promise.all([migrate(), migrate()]));
+    await startCore(migrate);
   }, 120_000);
   afterAll(async () => {
     await database?.drop();
@@ -346,7 +363,9 @@ databaseSuite()("messages and answers across the changeover to one account for e
   };
 
   test("the update rewrites no message that waits, however many there are", async () => {
-    for (const [name, chat] of Object.entries(chats)) expect(await rows(chat)).toEqual(before[name] as object[]);
+    // The agents add the column of their jobs. It is empty, and the rows stay as they were written.
+    for (const [name, chat] of Object.entries(chats))
+      expect(await rows(chat)).toEqual(before[name]!.map(({ written, row }) => ({ written, row: { ...row, job_id: null } })));
     const [many] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM ai.queued_messages q
       JOIN ai.conversations c ON c.id = q.conversation_id WHERE c.created_by_user_id = ${person("gus").id}::uuid AND q.status = 'pending'
         AND NOT q.submission#>'{runConfig,actor,serviceAccount}' ? 'access'`;
