@@ -21,7 +21,7 @@ import { GridsDbError } from "../engine/store";
 import { activeTableIdentity } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
 import { startGridsTestSync } from "../sync-test-utils";
-import { type BaseCaller, grantBaseAccess } from "./access";
+import { type BaseCaller, baseCaller, grantBaseAccess } from "./access";
 import { testCaller, testIdentity } from "./access.test-fixture";
 import * as auditErasure from "./audit-erasure";
 import { cleanBaseBackups, createBase, deleteBase, openBase, restoreBackup } from "./bases";
@@ -1489,6 +1489,37 @@ describe("Grids durable destruction jobs", () => {
     await runDestruction(f.input.id, 2, context());
     const [receipt] = await sql`SELECT started_by FROM grids.record_purges WHERE base_id=${f.id}::uuid`;
     expect(receipt!.started_by).toBe(`service_account:${account.data.id}`);
+  });
+
+  jobTest("a job stores who confirmed it, with the key and the limit of that sign-in, and runs as this account", async () => {
+    const { account, key, program } = await annasProgram();
+    const { actor, accessSubject } = program;
+    if (actor.kind !== "service_account" || !actor.delegatedUser) throw new Error("The program acts for Anna");
+    const stored = { type: "service_account", id: account.id };
+    const connected = { ...actor, delegatedUser: actor.delegatedUser, unscoped: undefined, credentialId: null, oauthClientId: "cloud-cli" };
+    for (const [by, authority] of [
+      [caller, { type: "user", id: anna.id }],
+      [program, { ...stored, scopes: null, credentialId: key }],
+      [
+        testIdentity({ actor: { ...actor, unscoped: undefined, scopes: ["grids:admin"] }, accessSubject }),
+        { ...stored, scopes: ["grids:admin"], credentialId: key },
+      ],
+      // The id of an OAuth client is no key, and a later step does not look for one.
+      [
+        baseCaller({ actor: { ...connected, scopes: ["admin"] }, accessSubject, credentialKind: "oauth", scopes: ["admin"] }),
+        { ...stored, scopes: ["admin"], credentialId: null },
+      ],
+    ] as const) {
+      const f = await fixture(1);
+      expect(await createDestruction(f.id, f.input, by)).toMatchObject({ ok: true });
+      const confirmer = `${authority.type === "user" ? "account" : authority.type}:${authority.id}`;
+      const row = (await loadDestruction(f.input.id))!;
+      expect({ actor: row.authority.actor, by: row.created_by }).toEqual({ actor: authority, by: confirmer });
+      await runDestruction(f.input.id, 1, context());
+      expect(await loadDestruction(f.input.id)).toMatchObject({ status: "done" });
+      const [purged] = await sql`SELECT started_by FROM grids.record_purges WHERE base_id=${f.id}::uuid`;
+      expect(purged!.started_by).toBe(confirmer);
+    }
   });
 
   jobTest("a key without scopes keeps no limit in a queued job, and an empty list still allows nothing", async () => {

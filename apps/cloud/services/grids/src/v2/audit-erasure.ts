@@ -82,7 +82,7 @@ export async function eraseConfirmedAuditImages(
       // Receipt creation proves logical erasure; storage completion is a separate required effect.
       await host.finishErasure(directory.object ?? baseId, budget);
       if (state === "unknown") {
-        await tx`UPDATE grids.content_destructions SET state='destroyed',destroyed_at=clock_timestamp(),updated_at=clock_timestamp(),resolved_by=${actorIdOf(caller.actor)}
+        await tx`UPDATE grids.content_destructions SET state='destroyed',destroyed_at=clock_timestamp(),updated_at=clock_timestamp(),resolved_by=${actorIdOf(caller)}
           WHERE base_id=${baseId}::uuid AND job_id=${parsed.data.jobId}::uuid AND state='unknown'`;
         await audit.record(
           {
@@ -90,7 +90,7 @@ export async function eraseConfirmedAuditImages(
             outcome: "allowed",
             actor: { userId: personIdOf(caller) },
             target: { type: "grids_v2_base", id: baseId },
-            metadata: { jobId: parsed.data.jobId, actor: actorIdOf(caller.actor), images: parsed.data.items.length },
+            metadata: { jobId: parsed.data.jobId, actor: actorIdOf(caller), images: parsed.data.items.length },
           },
           tx,
         );

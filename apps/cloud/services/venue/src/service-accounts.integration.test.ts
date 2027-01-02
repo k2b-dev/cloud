@@ -394,6 +394,62 @@ suiteFor(
       expect(await shown(neighbour, other)).toBe("admin");
     });
 
+    test("the list says whose account each one is, and only an account of the organization can be the last manager", async () => {
+      const { at, manager } = await staff("Roof");
+      const other = await venue("Basement", { manager });
+      const signIn = await serviceAccounts.getOrCreateResourceBound({
+        name: "Venue",
+        appId: "venue",
+        resourceType: "cloud.app",
+        resourceId: "venue",
+      });
+      if (!signIn.ok) throw new Error(signIn.error.message);
+      const agent = await serviceAccounts.createStandalone({ name: `Helper ${crypto.randomUUID()}`, kind: "agent" });
+      if (!agent.ok) throw new Error(agent.error.message);
+      const robot = await account(ofOrganization(anna.user), `Release bot ${crypto.randomUUID()}`);
+      const listed = {
+        "of this venue": [await createVenueAccount(manager.headers, at.shortId, "Backup", "admin"), "object", "resource_bound"],
+        "of another venue": [await account(ofObject(anna.user, "venue", "venue", other.shortId), "Next door"), "object", "resource_bound"],
+        "of a person": [await account(await ofPerson(manager, "own"), "Wall screen"), "person", undefined],
+        "of the organization": [robot, "organization", "standalone"],
+        agent: [agent.data, "organization", "agent"],
+        Code: [await codeContext(`venue.venue:${at.shortId}`), "code", "code"],
+        "of the application": [signIn.data, "object", "resource_bound"],
+      } as const;
+      for (const [sort, [{ id }]] of Object.entries(listed)) {
+        if (sort === "of this venue") continue;
+        // Venue refuses an entry for the account of an application, so the test writes it directly.
+        if (sort === "of the application") {
+          const [access] = await sql<{ id: string }[]>`
+            INSERT INTO auth.access (service_account_id, permission) VALUES (${id}::uuid, 'write') RETURNING id`;
+          await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${at.id}::uuid, ${access!.id}::uuid)`;
+        } else await share(at, { type: "service_account", serviceAccountId: id }, "write");
+      }
+      const entries = (await accessOf(manager, at)) as (Entry & { serviceAccountOwner?: string; serviceAccountKind?: string })[];
+      const entryOf = (id: string) => entries.find(({ principal }) => principal.serviceAccountId === id)!;
+      const shownAs = Object.entries(listed).map(([sort, [{ id }]]) => [
+        sort,
+        [entryOf(id).serviceAccountOwner, entryOf(id).serviceAccountKind],
+      ]);
+      expect(Object.fromEntries(shownAs)).toEqual(
+        Object.fromEntries(Object.entries(listed).map(([sort, [, owner, kind]]) => [sort, [owner, kind]])),
+      );
+
+      // The account of the venue has "Manage", and ends with the venue. So it does not count as somebody who stays.
+      const managing = entries.find(
+        ({ principal }) => principal.type === "user" && "userId" in principal && principal.userId === manager.user.id,
+      )!;
+      const leave = async () => {
+        const response = await api(manager.headers, "DELETE", `/venues/${at.shortId}/access/${managing.id}`);
+        return response.ok ? response.status : [response.status, await codeOf(response)];
+      };
+      expect(await leave()).toEqual([409, "LAST_MANAGER"]);
+      const raised = await api(manager.headers, "PATCH", `/venues/${at.shortId}/access/${entryOf(robot.id).id}`, { permission: "admin" });
+      expect(raised.status).toBe(200);
+      expect(await leave()).toBe(200);
+      expect(await shown(robot, at)).toBe("admin");
+    });
+
     test("only the person who owns an account adds it; for another manager of the venue it does not exist", async () => {
       const ben = await person("Ben Beispiel");
       const at = await venue("Corner shop", { manager: anna });

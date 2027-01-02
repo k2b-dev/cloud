@@ -1,7 +1,4 @@
 # Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
-apps/cloud/services/grids/src/v2/access.ts | 3
-apps/cloud/services/grids/src/v2/bases.ts | 1
-apps/cloud/services/grids/src/v2/destruction-jobs.ts | 1
-apps/cloud/services/grids/src/v2/people.ts | 2
+apps/cloud/services/grids/src/v2/access.ts | 1
