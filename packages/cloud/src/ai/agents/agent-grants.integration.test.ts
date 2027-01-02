@@ -148,7 +148,7 @@ databaseSuite()("the access to a shared agent", () => {
         at,
         allowed: false,
         // Nobody else learns that the account exists and whose it is.
-        ...(at === TEAM ? { says: "This service account cannot be added here.", status: 403 } : { says: "only people can use it" }),
+        ...(at === TEAM ? { says: "This service account cannot be added.", status: 403 } : { says: "only people can use it" }),
       })),
     ];
     const insertEntry = (db: SQL, principal: Principal, level: string) => db<{ id: string }[]>`
