@@ -562,7 +562,8 @@ service account because of its `kind`, ask who owns the account instead.
 Code is shared only with people and groups, so an agent gets no access there. An agent cannot be
 in a [directory share](/en/docs/identity/directory-shares) either. A picker for something that an
 agent can never have asks with `shared_agents=false`, or `allowSharedAgents={false}` in
-`PrincipalPicker`.
+`PrincipalPicker`. A [Skill](/en/docs/ai/files-skills-and-personalization#reuse-shared-skills) that
+somebody shares with an agent gives it nothing.
 
 **Access by the exact ID.** Somebody who manages an object and knows the ID of the account can share
 the object with it, also without managing the agent. This gives them nothing at the agent, and the

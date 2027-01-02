@@ -9,9 +9,11 @@ import type { RequestAuthority } from "../server";
 import type { PermissionLevel } from "../server/services/access";
 import { type ServiceAccount, serviceAccounts } from "../services/service-accounts";
 import { buildProjectedUser } from "../services/session/user";
+import { prepareAgents } from "./agents/agents.test-fixture";
+import { asAccount } from "./agents/chat-access.test-fixture";
 import { migrateCloudAi } from "./migrate";
 import { AiAccessRefusedError, AiResourceCredentialError } from "./projects-authorization";
-import { aiSkills } from "./skills";
+import { AiSkillAppForbiddenError, aiSkills } from "./skills";
 
 const SORTS = ["standalone", "agent", "key of a person", "object", "app", "code", "own"] as const;
 type Sort = (typeof SORTS)[number] | "code of an app";
@@ -35,6 +37,7 @@ databaseSuite()("Skills and service accounts", () => {
   const accounts: string[] = [];
   const skills: string[] = [];
   const groups: string[] = [];
+  const agents = prepareAgents();
 
   beforeAll(async () => {
     registered = spyOn(registry, "listApps").mockResolvedValue([app]);
@@ -44,6 +47,7 @@ databaseSuite()("Skills and service accounts", () => {
     registered?.mockRestore();
     for (const id of skills) await aiSkills.admin.delete(id);
     await sql`DELETE FROM ai.app_skills WHERE app_id = ${app.id}`;
+    await agents.cleanUp();
     for (const id of accounts) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
     for (const id of groups) await sql`DELETE FROM auth.groups WHERE id = ${id}::uuid`;
     for (const id of users) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
@@ -307,6 +311,50 @@ databaseSuite()("Skills and service accounts", () => {
         }
         expect(await aiSkills.get(skill.id, anna.authority, "admin", anna.authority)).not.toBeNull();
       }
+    }
+  });
+
+  test("the account of a shared agent uses no Skill that somebody shared with it", async () => {
+    const anna = await addPerson();
+    const all = ["read", "write", "admin"];
+    for (const agent of [await agents.addTeam(), await agents.addPrivateChats()]) {
+      const account = await serviceAccounts.get({ id: agent.accountId });
+      if (!account) throw new Error("Missing account of the agent");
+      const mandate = await asAccount(account.id);
+      if (mandate.actor.kind !== "service_account") throw new Error("Missing account of the agent");
+      const callers: RequestAuthority[] = [
+        { ...mandate, actor: { ...mandate.actor, scopes: all }, scopes: all },
+        ...Object.values(SIGN_INS).map((scopes) => signIn(account, anna.authority, scopes)),
+      ];
+      // The same Skill at the same level, for the account of another object: that one uses it.
+      const object = await addAccount("object", anna.id);
+      for (const shared of ["read", "write"] as const) {
+        const skill = await addSkill(anna.authority);
+        await share(skill.id, anna.authority, object, shared);
+        await share(skill.id, anna.authority, account, shared);
+        expect(await level(skill.id, signIn(object, anna.authority, null))).toBe(shared);
+        expect(await entryOf(skill.id, account.id)).toMatchObject({ permission: shared });
+        for (const caller of callers) {
+          expect(await level(skill.id, caller)).toBe("none");
+          // What "/" offers: the Skills by name, and those that a search finds.
+          expect(await aiSkills.list(caller, { name: skill.name, authority: caller })).toEqual([]);
+          expect((await aiSkills.search(caller, skill.name, 30, { authority: caller })).skills).toEqual([]);
+          expect(await aiSkills.getByName(skill.name, caller, "read", caller)).toBeNull();
+          expect(await aiSkills.getByShortId(skill.shortId, caller, "read", caller)).toBeNull();
+          expect(await change(skill, caller)).toBeNull();
+        }
+        expect((await aiSkills.get(skill.id, anna.authority, "read", anna.authority))?.description).toBe("Count.");
+      }
+      const name = `refused-${suffix}-${++count}`;
+      for (const caller of callers)
+        await expect(aiSkills.create({ subject: caller, name, description: "No.", instructions: "No." }, caller)).rejects.toBeInstanceOf(
+          AiResourceCredentialError,
+        );
+      // It only reads the Skill that an app brings along for everybody who is signed in, as the account of an app does.
+      const ofApp = await addSkill(anna.authority, true);
+      await aiSkills.admin.grantAccess(ofApp.id, { principal: { type: "authenticated" }, permission: "read" });
+      expect(await level(ofApp.id, signIn(account, anna.authority, null))).toBe("read");
+      await expect(change(ofApp, signIn(account, anna.authority, null))).rejects.toBeInstanceOf(AiSkillAppForbiddenError);
     }
   });
 

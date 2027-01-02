@@ -1,6 +1,12 @@
 import type { Result, ServiceError } from "@k2b/stdlib";
 import { canBecomeFirstManager } from "../access/managers";
-import { isAccountOfObject, isCodeAccount, isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
+import {
+  isAccountOfObject,
+  isCodeAccount,
+  isOrganizationAccount,
+  isOwnAccountOfPerson,
+  isSharedAgentAccount,
+} from "../access/service-account-facts";
 import type { AccessSubject, RequestActor, RequestAuthority, ServiceAccountRequestActor } from "../server";
 import { actorCredentialScopeCeiling } from "../server/credential-scope";
 import { hasPermission, type PermissionLevel } from "../server/services/access";
@@ -46,7 +52,10 @@ export const aiResourceAccessSubject = (subject: AiResourceContext | null): Acce
 const onlyUsesShares = ({ serviceAccount }: ServiceAccountRequestActor): boolean =>
   isAccountOfObject(serviceAccount) || isOwnAccountOfPerson(serviceAccount);
 
-/** The most that this sign-in may do with a Skill. An account that only uses what others share never manages one. */
+/**
+ * The most that this sign-in may do with a Skill. An account that only uses what others share never manages one, and the
+ * account of a shared agent uses none that somebody shared with it.
+ */
 export const aiResourcePermissionCap = (subject: AiResourceContext | null): PermissionLevel => {
   if (!subject?.actor || !subject.accessSubject) return "none";
   const { actor, accessSubject } = subject;
@@ -62,6 +71,7 @@ export const aiResourcePermissionCap = (subject: AiResourceContext | null): Perm
   }
   const account = actor.serviceAccount;
   if (accessSubject.type !== "service_account" || accessSubject.serviceAccountId !== account.id) return "none";
+  if (isSharedAgentAccount(account)) return "none";
   const ceiling = actorCredentialScopeCeiling(authorityFor(subject), null);
   if (onlyUsesShares(actor)) return ceiling === "admin" ? "write" : ceiling;
   return isOrganizationAccount(account) || isCodeAccount(account) ? ceiling : "none";

@@ -208,6 +208,9 @@ their credential scopes cap that level. The account of an object only reads an a
 Skill, whatever level is shared. Neither of the two accounts manages or creates a
 Skill.
 
+The [account of a shared agent](/en/docs/identity/service-accounts#the-account-of-a-shared-agent) uses no Skill
+that somebody shares with it. It only reads the Skills that apps bring along for everybody who is signed in.
+
 The [account with which an app itself signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
 uses only the Skills that apps bring along. No Skill can be shared with it. The Code of
 an app is a different account, and a Skill can be shared with it.
