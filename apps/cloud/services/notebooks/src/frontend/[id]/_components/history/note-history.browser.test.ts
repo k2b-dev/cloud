@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../../../../packages/ui/test/browser";
-import { type NotePage, type SavedVersion, startNotePage } from "../head/note-page.browser-fixture";
+import { NOW, type NotePage, type SavedVersion, startNotePage } from "../head/note-page.browser-fixture";
 
 let site: Awaited<ReturnType<typeof startNotePage>>;
 let browser: Browser;
@@ -71,7 +71,8 @@ const open = async (width: number, page: NotePage, { history, motion, dark }: Op
   await tab.route("**/overview/activity**", (route) => route.fulfill({ json: { data: [], nextCursor: null } }));
   const address = site.serve(page);
   await tab.goto(history === undefined ? address : `${address}?history=${encodeURIComponent(history)}`);
-  await tab.locator(`.cm-content${page.as ? "" : '[contenteditable="true"]'} .nb-head`).waitFor({ state: "attached" });
+  const shown = page.as !== undefined || page.lockedAt !== undefined;
+  await tab.locator(`.cm-content${shown ? "" : '[contenteditable="true"]'} .nb-head`).waitFor({ state: "attached" });
   // a transition in the note below a version never reports its end, because the browser leaves the note out
   if (!motion) await settled(tab);
   return { tab, errors, address, close: () => context.close() };
@@ -709,7 +710,7 @@ test("a reader turns the pages without Restore, and a locked note says why it is
   } finally {
     await reader.close();
   }
-  const locked = await open(1440, harbour({ locked: true }), { history: CHANGES[1]![0] });
+  const locked = await open(1440, harbour({ lockedAt: NOW }), { history: CHANGES[1]![0] });
   try {
     expect(await button(locked.tab, "Restore").isDisabled()).toBe(true);
     expect(await button(locked.tab, "As new note").isDisabled()).toBe(false);

@@ -115,7 +115,7 @@ export default function WeatherAdmin(props: WeatherAdminProps) {
                   <b>{t().locationSearch}</b>
                   <p>{t().locationSearchHint}</p>
                 </div>
-                <div class="wx-ad-value">
+                <div class="wx-ad-value" data-link-alone="">
                   <Text href="/admin/base/places">{t().locationSearchOpen}</Text>
                 </div>
               </div>

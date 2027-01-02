@@ -330,13 +330,31 @@ improvement, and More with More detailed, More concise, Continue in a new chat,
 and Response details. Answering again and its variants retry the person's message
 the answer belongs to; the person's own message offers Copy and Edit and try again.
 
+A retry deletes every later message. When the chat goes on after the answer,
+Cloud first asks with `Dialog.confirm` and names how many messages it deletes.
+This holds for Answer again, More detailed, More concise, the **Answer again** of
+a stopped or empty answer, and Edit and try again. At the newest answer it does
+not ask. Cancel, Escape, or Android's back gesture changes nothing.
+
+The number counts the messages that stand after that answer: the person's,
+Gustav's, and those an automation wrote. An answer counts once, whatever its
+steps. The retried message and its answer do not count, because they are made
+anew. Quiet lines, such as an alarm's, and queued messages do not count. Cloud
+counts the messages the window shows, and asks again when more arrived while the
+question was open. Edit and try again gives way to the question: Cancel opens it
+again with the changed words.
+
 Needs improvement, Response details, Continue in a new chat and Edit and try
 again open Cloud's dialogs. A host built with `@k2b/ui/v2` passes
 `messageDialogs: aiMessageDialogs` from `@k2b/cloud/ai/v2` in `AiChatActions`,
 and they open as v2 dialogs; their code loads with the first press. A dialog that
 sends keeps its words when sending fails, says why, and tries again with its main
 action; it closes once it sent and gives the focus back to the action that opened
-it. Without `messageDialogs`, Cloud's v1 dialogs open.
+it. Without `messageDialogs`, Cloud's v1 dialogs open. A host's own
+`editAndRetry` should pass the words in its field and a `leave` function that
+closes the dialog to `send`. Cloud then asks in the dialog's place and opens it
+again with `draft`, whose words it shows and which it sends at once when
+`draft.send` is set. Without them, the question opens above the host's dialog.
 
 ### Sources
 

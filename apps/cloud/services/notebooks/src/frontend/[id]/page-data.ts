@@ -27,7 +27,7 @@ import { drawEarlyView } from "./_components/editor/early-view";
 import { type EarlyView, editorText } from "./_components/editor/note-preview";
 import { parseGraphViewState } from "./_components/graph/view-state";
 import { headState, noteHeadHtml } from "./_components/head/note-head";
-import { parseDetailPanelOpen, parseNavigationHidden, parseSettings } from "./_components/settings/NotebookSettingsStore";
+import { parseNavigationHidden, parseSettings } from "./_components/settings/NotebookSettingsStore";
 import type { NotebookContext } from "./_components/sidebar/types";
 
 const log = logger("notebooks:page");
@@ -86,7 +86,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   const cookieHeader = c.req.header("Cookie");
   const settings = parseSettings(cookieHeader, notebook.shortId);
   const sidebarScope = { notebookId, sort: settings.treeSort, locale, homepageId: notebook.homepageNoteId };
-  const detailPanelOpen = parseDetailPanelOpen(cookieHeader);
   const noteParam = c.req.param("noteId");
   const resolvedNote = await resolveSelectedNote({
     notebookId,
@@ -150,7 +149,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   const selectedCommentNote = selectedRow && selected.note && !isGraphMode && !isBookMode ? selectedRow : null;
   const selectedInternalId = selectedRow?.id ?? null;
   const sidebarFilter = parseSidebarFilter(new URL(c.req.url).searchParams);
-  const showDetailPanel = !!selected.note && !isGraphMode && !isBookMode;
   const showsEditor = !!selected.note && !isGraphMode && !isBookMode;
   // Everything below depends only on the notebook and the note read above, so it loads in one step.
   const [
@@ -267,7 +265,16 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
         notebookId: notebook.shortId,
         locale,
         editable: !readonlyMode,
-        head: selected.head && noteHeadHtml(headState(selected.head), { now, timeZone: ctx.dateConfig.timeZone ?? "UTC", locale }),
+        head:
+          selected.head &&
+          noteHeadHtml(headState(selected.head), {
+            now,
+            timeZone: ctx.dateConfig.timeZone ?? "UTC",
+            locale,
+            notebookId: notebook.shortId,
+            presentationMode: ctx.presentationMode,
+            addsTags: !readonlyMode,
+          }),
         annotations: initialAnnotations,
         me: user.id,
         blocks: earlyBlocks?.blocks ?? undefined,
@@ -291,7 +298,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     early: { view, blocks: earlyBlocks },
     selectedNoteId,
     selectedNote: selected.note,
-    selectedRouteState: selected.routeState,
     readonlyMode,
     presentationMode,
     isBookMode,
@@ -304,8 +310,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     appUrl,
     // The note's own address: closing the history leads there.
     currentHref: withoutHistory(`${requestUrl.pathname}${requestUrl.search}`),
-    detailPanelOpen,
-    showDetailPanel,
     initialAnnotations,
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     bookOpenComments,
@@ -395,12 +399,11 @@ async function loadSelectedNote(params: {
 }): Promise<{
   internalNoteId: string | null;
   note: SelectedNote | null;
-  routeState: SelectedNoteRouteState | null;
   head: NoteHeadData | null;
   bookHtml: string | null;
 }> {
   if (!params.selectedNoteId) {
-    return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
+    return { internalNoteId: null, note: null, head: null, bookHtml: null };
   }
 
   const notebookId = authorizedId(params.proof, params.rule, "read");
@@ -420,7 +423,7 @@ async function loadSelectedNote(params: {
       locale: params.locale,
       bypassAccess: params.bypassAccess,
     });
-    if (!book) return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
+    if (!book) return { internalNoteId: null, note: null, head: null, bookHtml: null };
     return {
       internalNoteId: book.note.id,
       note: {
@@ -436,7 +439,6 @@ async function loadSelectedNote(params: {
         icon: book.note.icon,
         cover: book.note.cover,
       },
-      routeState: null,
       head: await loadNoteHead({ ...params, note: book.note, book: book.document }),
       bookHtml: book.document.html,
     };
@@ -445,7 +447,7 @@ async function loadSelectedNote(params: {
   if (params.requestedMode === "graph") {
     const note = params.selectedRow;
     if (!note) {
-      return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
+      return { internalNoteId: null, note: null, head: null, bookHtml: null };
     }
     return {
       internalNoteId: note.id,
@@ -462,7 +464,6 @@ async function loadSelectedNote(params: {
         parentId: null,
         contentMd: null,
       },
-      routeState: null,
       head: null,
       bookHtml: null,
     };
@@ -478,11 +479,10 @@ async function loadSelectedNote(params: {
     userId: params.userId,
     bypassAccess: params.bypassAccess,
   });
-  if (!routeState) return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
+  if (!routeState) return { internalNoteId: null, note: null, head: null, bookHtml: null };
   return {
     internalNoteId: params.selectedRow?.id ?? null,
     note: routeState.note,
-    routeState,
     head: routeState.head,
     bookHtml: null,
   };

@@ -122,17 +122,13 @@ export default ssr<AuthContext>(async (c) => {
     canWrite,
     selectedNoteId,
     selectedNote,
-    selectedRouteState,
     readonlyMode,
     graph,
     ctx,
     appUrl,
     currentHref,
-    detailPanelOpen,
-    showDetailPanel,
     head,
     initialAnnotations,
-    dateConfig,
   } = data;
   const showsEditorToolbar = !!selectedNote && !isGraphMode && !readonlyMode;
   // The microphone shows only where dictation can start: a live model is set up and this person may use it.
@@ -200,32 +196,11 @@ export default ssr<AuthContext>(async (c) => {
                       lockedAt: selectedNote.lockedAt,
                       historyIncomplete: selectedNote.historyIncomplete,
                       isLocked: !!selectedNote.lockedAt,
-                      tags: selectedRouteState?.tags ?? [],
-                      namedBlocks: selectedRouteState?.namedBlocks ?? [],
                       look: { icon: selectedNote.icon ?? null, cover: selectedNote.cover ?? null },
                     },
                   },
                   look: { icon: selectedNote.icon ?? null, cover: selectedNote.cover ?? null },
                   images: head.attachments.filter((attachment) => attachment.kind === "image"),
-                  details: showDetailPanel
-                    ? {
-                        presentationMode: ctx.presentationMode,
-                        mode: readonlyMode ? "read" : "edit",
-                        initiallyOpen: readonlyMode ? true : detailPanelOpen,
-                        tags: selectedRouteState?.tags ?? [],
-                        namedBlocks: selectedRouteState?.namedBlocks ?? [],
-                        notebookId: notebook.id,
-                        noteId: selectedNote.id,
-                        noteTitle: selectedNote.title,
-                        noteIcon: selectedNote.icon,
-                        lockedAt: selectedNote.lockedAt,
-                        historyIncomplete: selectedNote.historyIncomplete,
-                        isLocked: !!selectedNote.lockedAt,
-                        canWrite,
-                        currentUserId: user.id,
-                        dateConfig,
-                      }
-                    : null,
                 }
               : null
           }

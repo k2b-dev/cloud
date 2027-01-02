@@ -2,22 +2,29 @@ import { mutation } from "@k2b/stdlib/solid";
 import { Button, dialogCore, PanelDialog, panelDialogOptions, TextInput } from "@k2b/ui";
 import { createSignal, Show } from "solid-js";
 import type { AiStoredMessage, AiUserContentPart } from "../types";
-import { type AiRetryMessageInput, userContentWithEditedVisibleText, userVisibleTextFromMessage } from "./message-utils";
+import type { AiRetryDraft, AiRetrySend } from "./message-actions";
+import { userContentWithEditedVisibleText, userVisibleTextFromMessage } from "./message-utils";
 import { aiChatMessages } from "./messages";
 
 /** "Edit and send again" for a person's message: loaded with the first press, so no chat's first frame carries it. */
-export const openModifyRetryDialog = (
-  entry: AiStoredMessage,
-  onRetryMessage: (entry: AiStoredMessage, input?: AiRetryMessageInput) => void | Promise<void>,
-  locale: string,
-) => {
+export const openModifyRetryDialog = (entry: AiStoredMessage, send: AiRetrySend, locale: string, resumed?: AiRetryDraft) => {
   const t = aiChatMessages(locale);
-  void dialogCore.open<void>((close) => {
+  const closed: Promise<unknown> = dialogCore.open<void>((close) => {
     // The edited words go without the message's quotes, which the server keeps as it checked them.
-    const [draft, setDraft] = createSignal(userVisibleTextFromMessage(entry.message, entry.meta?.quotes));
+    const [draft, setDraft] = createSignal(resumed?.text ?? userVisibleTextFromMessage(entry.message, entry.meta?.quotes));
     const content = () => userContentWithEditedVisibleText(entry.message, draft());
     const retryMutation = mutation.create<void, AiUserContentPart[]>({
-      mutation: async (nextContent) => onRetryMessage(entry, { content: nextContent }),
+      mutation: async (nextContent) =>
+        send(
+          { content: nextContent },
+          {
+            text: draft(),
+            leave: async () => {
+              close();
+              await closed;
+            },
+          },
+        ),
       onSuccess: () => close(),
     });
     const canRetry = () => content().length > 0 && !retryMutation.loading();
@@ -26,6 +33,7 @@ export const openModifyRetryDialog = (
       if (nextContent.length === 0 || retryMutation.loading()) return;
       void retryMutation.mutate(nextContent);
     };
+    if (resumed?.send) queueMicrotask(retry);
 
     return (
       <PanelDialog>
