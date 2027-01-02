@@ -232,6 +232,10 @@ cld admin metrics read
 
 Webhook changes affect health notifications. Test a webhook with `cld admin webhooks test --help` before relying on it. A monitoring system reads the metrics with a service account: `cld service-accounts add gateway-ops.metrics cloud --name "Prometheus" --out ./metrics.key` creates one with its API key, and `cld service-accounts ls gateway-ops.metrics cloud` lists them.
 
+## Applications with a problem
+
+`cld admin apps list` and `cld admin apps get <app-id>` print below their table what is wrong with an application, for example that it was built for another major version of Cloud and needs a version that was built with this release. With `--json`, the same sentences are in the field `signals`.
+
 ## Maintenance mode
 
 ```bash

@@ -22,6 +22,7 @@ import { requireAppAccess } from "../packages/cloud/src/server/middleware/app-ac
 import { type AuthContext, auth, type RequestAuthority } from "../packages/cloud/src/server/middleware/auth";
 import { canUseApp } from "../packages/cloud/src/services/app-access";
 import * as management from "../packages/cloud/src/services/app-access-management";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../packages/cloud/src/services/identity/constants";
 import { issueInvocationToken } from "../packages/cloud/src/services/identity/issue-invocation";
 import type { withActiveIdentitySigner } from "../packages/cloud/src/services/identity/key-ring";
 import {
@@ -60,6 +61,7 @@ const entries: AppRegistryEntry[] = ["notebooks", "mail"].map((id) => ({
   description: `${id} fixture`,
   icon: "ti ti-book",
   baseUrl: `http://${id}:3000`,
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
   routes: [`/api/${id}`, `/app/${id}`],
   access: appAccess.signedIn(),
   nav: { href: `/app/${id}`, section: "primary" },

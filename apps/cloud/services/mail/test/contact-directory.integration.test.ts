@@ -9,6 +9,7 @@ import {
   defineCapabilities,
 } from "@k2b/cloud/contracts";
 import type { AuthContext, RequestAuthority } from "@k2b/cloud/server";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { invalidateSettingsCache, read } from "@k2b/cloud/services/settings";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
@@ -120,6 +121,7 @@ suiteFor(
         description: "Contact fixture",
         icon: "ti ti-users",
         baseUrl: "http://directory.test",
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
         routes: [],
         access: { kind: "roles" as const, roles: providerRoles },
         capabilities: { protocolVersion: 3 as const, manifestHash: compiled.manifest.manifestHash },

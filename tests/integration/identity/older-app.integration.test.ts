@@ -10,6 +10,7 @@ import { createIdentityChildInvocationRoutes } from "../../../packages/cloud/src
 import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import { type AuthContext, auth, createAccess, type RequestAuthority, requireInvocation } from "../../../packages/cloud/src/server";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../../../packages/cloud/src/services/identity/constants";
 import { type Mandate, mandates } from "../../../packages/cloud/src/services/mandates";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
@@ -26,6 +27,8 @@ const MIDDLE = "middleapp";
 /** Pinned in the lockfile of the fixture. Every newer version may already know these accounts, so this one stays. */
 const OLDER_VERSION = "0.91.0";
 const schemaHash = "a".repeat(64);
+/** The one answer of Core for a call to an application of another major version. */
+const updateRequired = { status: 503, text: expect.stringContaining("APP_UPDATE_REQUIRED") };
 const BunWebSocket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
 
 const valueOf = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
@@ -57,6 +60,7 @@ suiteFor(
         icon: "ti ti-box",
         description: "Fixture",
         baseUrl: `http://${id}.test`,
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
         routes: [`/api/${id}`],
         access: appAccess.signedIn(),
         platformPermissions,
@@ -107,7 +111,7 @@ suiteFor(
     if (folder) await rm(folder, { recursive: true, force: true });
   });
 
-  // An application of today: it signs the caller in, and Core passes its call on to the older one.
+  // An application of today: it signs the caller in, and then asks Core for the older one.
   let authority: RequestAuthority | undefined;
   const direct = new Hono<AuthContext>().use(auth.requireRole("authenticated")).get("/", (c) => {
     authority = auth.getAuthority(c);
@@ -247,26 +251,24 @@ suiteFor(
     } as const;
     const asked = [own, agent].map((serviceAccountId) => ({ type: "service_account", serviceAccountId }));
 
-    /** What the older application gives to the owner of this key: by itself, over Core and over another application. */
+    /** What the older application gives to the owner of this key by itself. Core passes no call to it, also not from another application. */
     const opens = async (token: string) => {
       const headers = { authorization: `Bearer ${token}` };
       const byItself = await fetch(`${base}/boxes/one`, { headers });
       expect((await direct.request("/", { headers })).status).toBe(204);
-      const overCore = await dispatch(OLD, "box.read", { id: "one" }, { authority });
+      expect(await dispatch(OLD, "box.read", { id: "one" }, { authority })).toMatchObject(updateRequired);
       nested = undefined;
       expect((await dispatch(MIDDLE, "seen", {}, { authority })).status).toBe(200);
-      return [byItself.status, overCore.status, nested!.status].map((status) => status === 200);
+      expect(nested!).toMatchObject(updateRequired);
+      return byItself.status === 200;
     };
     // An own account of a person only has keys without scopes. The older version knows only keys with scopes.
     const keys = { own: await addKey(own, null), agent: await addKey(agent, ["read"]) };
     const connections = { own: listen(keys.own), agent: listen(keys.agent) };
     const nothingForOwn = async (when: string) => {
-      expect(await opens(keys.own), when).toEqual([false, false, false]);
-      expect(await opens(keys.agent), when).toEqual([true, true, true]);
-      expect(await dispatch(OLD, "box.readable", { id: "one", principals: asked }, { workload }), when).toEqual({
-        status: 200,
-        text: JSON.stringify({ data: { readable: [{ type: "service_account", serviceAccountId: agent }] } }),
-      });
+      expect(await opens(keys.own), when).toBe(false);
+      expect(await opens(keys.agent), when).toBe(true);
+      expect(await dispatch(OLD, "box.readable", { id: "one", principals: asked }, { workload }), when).toMatchObject(updateRequired);
       expect(connections.own.state, when).toEqual({ ready: false, closed: true });
       expect(connections.agent.state, when).toEqual({ ready: true, closed: false });
       expect(child?.exitCode, when).toBeNull();
@@ -299,7 +301,7 @@ suiteFor(
     expect((await attempts(agent)).map(({ ok }) => ok)).toEqual([true, true, true]);
   });
 
-  test("it cannot create, widen or resume a mandate for an account with all rights of Anna, and gives such a call no more than Anna has", async () => {
+  test("it cannot create, widen or resume a mandate for an account with all rights of Anna, and gets no call under one", async () => {
     const account = valueOf(await serviceAccounts.createUserDelegated({ name: "Night work", delegatedUserId: anna })).id;
     expect(await post(`/accounts/${account}/mandate/${anna}`)).toMatchObject({ ok: false });
 
@@ -313,15 +315,10 @@ suiteFor(
         policy: { version: 1, apps: [OLD], operations: ["capability.query:box.read"], actions: "deny" },
       }),
     );
-    const read = async ({ id: mandateId, revision: mandateRevision }: Mandate) =>
-      (await dispatch(OLD, "box.read", { id: "one" }, { mandate: { mandateId, mandateRevision, ownerAppId: MIDDLE } })).status;
-    await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM olderapp.box_access WHERE box = 'one')`;
-    // A grant to the account itself does not count.
-    expect(await read(mandate)).toBe(404);
-    const grantOfAnna = await grant({ type: "user", userId: anna }, "read");
-    expect(await read(mandate)).toBe(200);
-    await sql`DELETE FROM auth.access WHERE id = ${grantOfAnna}::uuid`;
-    expect(await read(mandate)).toBe(404);
+    const read = ({ id: mandateId, revision: mandateRevision }: Mandate) =>
+      dispatch(OLD, "box.read", { id: "one" }, { mandate: { mandateId, mandateRevision, ownerAppId: MIDDLE } });
+    await grant({ type: "user", userId: anna }, "read");
+    expect(await read(mandate)).toMatchObject(updateRequired);
 
     const now = async () => {
       const current = await mandates.get(mandate.id);

@@ -6,6 +6,7 @@ import { UserSchema } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import type { AuthContext } from "../server";
 import { AppAccessDeniedError } from "../server/middleware/app-access";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { syncInvocationOperation } from "../services/identity/invocation-operations";
 import { signInvocationToken } from "../services/identity/invocation-token";
 import type { withActiveIdentitySigner } from "../services/identity/key-ring";
@@ -58,7 +59,15 @@ const mount = (dependencies: Parameters<typeof createSyncOpsProxyRoutes>[0] = {}
       authenticate: authenticate(),
       withActiveSigner,
       signInvocation: signInvocationToken,
-      getApp: async (id) => ({ id, name: id, description: "", icon: "ti ti-box", baseUrl: "http://app-mail:3000", routes: [] }),
+      getApp: async (id) => ({
+        id,
+        name: id,
+        description: "",
+        icon: "ti ti-box",
+        baseUrl: "http://app-mail:3000",
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+        routes: [],
+      }),
       ...dependencies,
     }),
   );
@@ -90,6 +99,7 @@ describe("Core Sync operations broker", () => {
       description: "",
       icon: "ti ti-box",
       baseUrl: `http://app-${id}:3000`,
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       routes: [],
     }));
     const routes = mount({ listApps: async () => apps });
@@ -107,6 +117,18 @@ describe("Core Sync operations broker", () => {
     });
     expect((await denied.request("/api/admin/sync")).status).toBe(200);
     expect(reads).toBe(1);
+  });
+
+  test("an app built for another major version gets no call and the caller one clear answer", async () => {
+    const routes = mount({
+      getApp: async (id) => ({ id, name: id, description: "", icon: "ti ti-box", baseUrl: "http://app-mail:3000", routes: [] }),
+      fetch: async () => {
+        throw new Error("The app must not be called");
+      },
+    });
+    const response = await routes.request("/api/admin/sync/mail/resources");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "APP_UPDATE_REQUIRED" });
   });
 
   test("forwards only a method and route bound invocation to the registry target", async () => {

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import "../../../../scripts/fixtures/authorization-preload";
 import { compileCapabilities } from "../_internal/capabilities";
 import { appRegistry, capabilityRegistry, listWidgets } from "../_internal/registry";
@@ -119,6 +120,7 @@ suiteFor(
           icon: "ti ti-box",
           description: "Widget access fixture",
           baseUrl: server.url.origin,
+          invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
           routes: [`/app/${appId}`],
           access: { kind: "grants" },
           capabilities: { protocolVersion: 3, manifestHash: compiled.manifest.manifestHash },

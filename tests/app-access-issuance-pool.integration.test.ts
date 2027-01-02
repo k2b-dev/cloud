@@ -16,6 +16,7 @@ import { sql } from "../packages/cloud/src/runtime/clients";
 import type { RequestAuthority } from "../packages/cloud/src/server/middleware/auth";
 import { canUseApp, usableAppIds } from "../packages/cloud/src/services/app-access";
 import * as identity from "../packages/cloud/src/services/identity";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../packages/cloud/src/services/identity/constants";
 import { issueInvocationToken, resolveIssuanceAuthority } from "../packages/cloud/src/services/identity/issue-invocation";
 import { getIdentityRuntimeConfig, invalidateIdentityRuntimeConfig } from "../packages/cloud/src/services/identity/runtime-config";
 import { resumeMandate } from "../packages/cloud/src/services/mandates";
@@ -41,6 +42,7 @@ if (!testInfra.database) {
     description: "Pool regression fixture",
     icon: "ti ti-test-pipe",
     baseUrl: `http://${id}.test:3000`,
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     routes: [`/api/${id}`],
     access: appAccess.grants(),
   }));

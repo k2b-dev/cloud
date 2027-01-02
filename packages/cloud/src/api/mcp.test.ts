@@ -13,6 +13,7 @@ import { CAPABILITY_MAX_RESULT_BYTES, defineCapabilities } from "../contracts/ca
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
 import { sql } from "../runtime/clients";
 import { type AuthContext, auth, type RequestActor } from "../server";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { issueInvocationToken } from "../services/identity/issue-invocation";
 import type { withActiveIdentitySigner } from "../services/identity/key-ring";
 import { oauthTokens } from "../services/oauth-tokens";
@@ -128,6 +129,7 @@ const summary = (capability: CapabilityRegistryEntry): AppRegistryEntry => ({
   icon: capability.appIcon,
   description: `${capability.appName} app`,
   baseUrl: `http://${capability.appId}:3000`,
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
   routes: [],
   access: appAccess.signedIn(),
   capabilities: {

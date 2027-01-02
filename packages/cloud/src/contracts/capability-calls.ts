@@ -27,6 +27,8 @@ export const CAPABILITY_APP_ID_MAX_LENGTH = 80;
 
 export const CAPABILITY_FRAMEWORK_ERROR_CODES = {
   appUnavailable: "APP_UNAVAILABLE",
+  /** The called or the calling application was built with another major version of Cloud. */
+  appUpdateRequired: "APP_UPDATE_REQUIRED",
   capabilityNotFound: "CAPABILITY_NOT_FOUND",
   validationFailed: "VALIDATION_FAILED",
   schemaMismatch: "SCHEMA_MISMATCH",

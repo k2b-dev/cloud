@@ -75,7 +75,10 @@ export function createCodeOverviewRoutes() {
               error.code === "FORBIDDEN" ? 403 : error.code === "NOT_FOUND" ? 404 : 400,
             );
           if (error instanceof CodeOwnerUnavailableError)
-            return c.json({ code: "code_owner_unavailable", message: "Code overview is unavailable. Retry the read." }, 503);
+            return c.json(
+              error.updateRequired ?? { code: "code_owner_unavailable", message: "Code overview is unavailable. Retry the read." },
+              503,
+            );
           log.error("Code overview read failed", { error });
           return c.json({ code: "code_overview_failed", message: "Code overview is unavailable. Retry the read." }, 500);
         }

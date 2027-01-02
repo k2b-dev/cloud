@@ -24,6 +24,7 @@ import {
   resolveDisplayNames,
 } from "../../../packages/cloud/src/server";
 import { credentialAllows } from "../../../packages/cloud/src/services/app-access";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../../../packages/cloud/src/services/identity/constants";
 import { CODE_VERSION_MANDATE_WORKLOAD_TYPE, mandates } from "../../../packages/cloud/src/services/mandates";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
@@ -308,6 +309,7 @@ suiteFor(
           icon: "ti ti-test-pipe",
           description: "Fixture",
           baseUrl: `http://${id}.test`,
+          invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
           routes: [`/api/${id}`],
           access: appAccess.signedIn(),
         },

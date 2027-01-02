@@ -5,6 +5,7 @@ import * as registry from "../_internal/registry";
 import type { EnvSettingStatus } from "../contracts/settings-env";
 import { sql } from "../runtime/clients";
 import * as gateways from "../services/gateway";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { signInvocationToken } from "../services/identity/invocation-token";
 import * as issuer from "../services/identity/issue-invocation";
 import * as keyRing from "../services/identity/key-ring";
@@ -42,6 +43,7 @@ beforeEach(() => {
     {
       instanceId: "gateway-one",
       baseUrl: "http://gateway:3000",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       startedAt: now,
       updatedAt: now,
       tableVersion: 1,
@@ -65,6 +67,7 @@ test.each(["freeipa.admin_groups", "freeipa.groups.base_sync"])("Core %s writes 
     description: "",
     icon: "settings",
     baseUrl: "http://core:3000",
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     routes: [],
   });
   const sign = spyOn(keyRing, "withActiveIdentitySigner").mockRejectedValue(new Error("Core settings must not be forwarded"));
@@ -76,6 +79,27 @@ test.each(["freeipa.admin_groups", "freeipa.groups.base_sync"])("Core %s writes 
   expect(response.status).toBe(400);
   expect(await response.json()).toMatchObject({ code: "CORE_SETTINGS_REQUIRED" });
   expect(lookup).not.toHaveBeenCalled();
+  expect(sign).not.toHaveBeenCalled();
+});
+
+test("the settings of an app built for another major version are neither read nor changed", async () => {
+  spyOn(registry, "getApp").mockResolvedValue({
+    id: "mail",
+    name: "Mail",
+    description: "",
+    icon: "mail",
+    baseUrl: "http://mail:3000",
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1,
+    routes: [],
+  });
+  const sign = spyOn(keyRing, "withActiveIdentitySigner").mockRejectedValue(new Error("The app must not be called"));
+  const response = await adminSettingsEnvRoutes.request("/mail/mail.example", {
+    method: "PUT",
+    headers: { cookie: "session_token=test", "content-type": "application/json" },
+    body: JSON.stringify({ value: true }),
+  });
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({ code: "APP_UPDATE_REQUIRED" });
   expect(sign).not.toHaveBeenCalled();
 });
 
@@ -106,7 +130,15 @@ test("a missing gateway snapshot never reports a healthy migration", async () =>
 });
 test("application checks use operation-bound invocations and sanitize remote fields", async () => {
   spyOn(registry, "listApps").mockResolvedValue([
-    { id: "mail", name: "Mail", description: "", icon: "mail", baseUrl: "http://mail:3000", routes: [] },
+    {
+      id: "mail",
+      name: "Mail",
+      description: "",
+      icon: "mail",
+      baseUrl: "http://mail:3000",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+      routes: [],
+    },
   ]);
   const key = (await generateKeyPair("RS256")).privateKey;
   spyOn(keyRing, "withActiveIdentitySigner").mockImplementation(async (_purpose, callback) =>

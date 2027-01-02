@@ -1,7 +1,8 @@
 import { Hono, type MiddlewareHandler } from "hono";
+import { appUpdateRequiredBody, hasOtherMajorVersion } from "../_internal/app-major-version";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { getApp, listApps } from "../_internal/registry";
-import { type AuthContext, auth, rejectReservedWorkloadCredential } from "../server";
+import { type AuthContext, auth, getLocale, rejectReservedWorkloadCredential } from "../server";
 import { AppAccessDeniedError, appAccessDeniedBody } from "../server/middleware/app-access";
 import { noTransform } from "../server/middleware/no-transform";
 import { invocationAuthorityFromRequest } from "../services/identity/invocation-authority";
@@ -45,6 +46,7 @@ export const createSyncOpsProxyRoutes = (dependencies: Dependencies = {}) =>
       if (!allowed) return c.notFound();
       const app = await (dependencies.getApp ?? getApp)(c.req.param("appId"));
       if (!app) return c.json({ message: "App not found" }, 404);
+      if (hasOtherMajorVersion(app)) return c.json(appUpdateRequiredBody(app.id, getLocale(c)), 503);
       const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(35_000)]);
       const operation = syncInvocationOperation(method, path);
       const requestId = normalizeInvocationRequestId(c.req.header("x-request-id"));

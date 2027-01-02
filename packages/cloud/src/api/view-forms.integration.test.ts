@@ -10,6 +10,7 @@ import type { CapabilityActionPolicy } from "../contracts/capability-calls";
 import type { CapabilityRegistryEntry } from "../contracts/registry";
 import { ViewFormReplySchema } from "../contracts/view-forms";
 import type { AuthContext, RequestAuthority } from "../server";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { type CapabilityDispatchParams, createCapabilityRoutes } from "./capabilities";
 import { issueViewForm } from "./issued-forms";
 import { createSearchPreviewRoutes } from "./search-preview";
@@ -85,6 +86,7 @@ const getApp = async () => ({
   description: "",
   icon: "ti ti-box",
   baseUrl: "http://demo",
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
   routes: ["/app/demo"],
 });
 const issue = (then: ViewForm["then"] = form.then) =>

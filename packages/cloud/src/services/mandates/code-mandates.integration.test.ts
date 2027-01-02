@@ -14,6 +14,7 @@ import type { CapabilityRegistryEntry } from "../../contracts/registry";
 import { sql } from "../../runtime/clients";
 import { type AuthContext, requireInvocation } from "../../server";
 import { getEffectivePermission, hasPermission } from "../../server/services/access";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../identity/constants";
 import { resolveInvocationAuthority } from "../identity/invocation-actor";
 import { type CloudInvocationClaims, verifyInvocationToken } from "../identity/invocation-token";
 import { issueInvocationToken } from "../identity/issue-invocation";
@@ -205,6 +206,7 @@ suite("Code version target mandates", () => {
       icon: "ti ti-folder",
       description: "Fixture",
       baseUrl: `http://${id}.test`,
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       routes: [],
       // A code invocation must reach its own resource grants even when human entry needs an admin.
       access: id === "demo" ? { kind: "roles", roles: ["admin"] } : { kind: "signedIn" },
@@ -425,6 +427,7 @@ suite("Code version target mandates", () => {
       icon: "ti ti-folder",
       description: "Fixture",
       baseUrl: `http://${id}.test`,
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       routes: [],
       access: { kind: "signedIn" },
     }));

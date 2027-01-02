@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { appUpdateRequiredBody, findOtherMajorVersion } from "../_internal/app-major-version";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { capabilityActionReceiptIssues } from "../_internal/capability-reviews";
-import { getCapability } from "../_internal/registry";
+import { getApp, getCapability } from "../_internal/registry";
 import { capabilityCallDigest } from "../capabilities/calls";
 import { recordCapabilityExecution } from "../capabilities/executions";
 import { CapabilityStreamSizeError, exactStream } from "../capabilities/stream-body";
@@ -24,6 +25,7 @@ import {
 import { redis } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
 import { hasCredentialScope } from "../server/credential-scope";
+import { preferredLocale } from "../server/locale";
 import { AppAccessDeniedError, appAccessDeniedBody } from "../server/middleware/app-access";
 import { invocationAuthorityFromRequest } from "../services/identity/invocation-authority";
 import { invocationAuthorityFromMandate } from "../services/identity/invocation-mandate";
@@ -300,6 +302,13 @@ export async function dispatchCapabilityStream(
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(300_000)]);
   try {
     const entry = await (dependencies.getCapability ?? getCapability)(grant.appId);
+    // The transfer stays open: it goes on once the application has its new version.
+    const outdated = entry ? null : await findOtherMajorVersion([grant.appId], dependencies.getApp ?? getApp);
+    if (outdated) {
+      const body = appUpdateRequiredBody(outdated, preferredLocale(request.headers));
+      await record(503, body.code);
+      return Response.json(body, { status: 503 });
+    }
     const operation = entry?.manifest[grant.kind].find((item) => item.localId === grant.capabilityId);
     if (
       !entry ||

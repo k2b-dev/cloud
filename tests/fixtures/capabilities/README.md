@@ -1,8 +1,10 @@
 # Frozen Capability manifests
 
-`v2` is the reviewed baseline for the coordinated protocol 2 hard cut. It includes
-interactive Commands and scoped search inputs. Protocol 1 providers cannot join
-this release; this baseline does not promise protocol 1 compatibility.
+`v2` is the reviewed baseline. It began with the coordinated protocol 2 hard cut, which
+brought interactive Commands and scoped search inputs. The manifests have protocol 3
+now. That step changed only the number and the manifest hashes, so the folder keeps its name.
+Core works only with providers that have its own number; this baseline does not promise
+compatibility with another one.
 
 The provider conformance test compiles current declarations and checks their
 evolution against these files. Do not regenerate them to hide a regression.

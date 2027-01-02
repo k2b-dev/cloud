@@ -19,6 +19,7 @@ import { signAppProof } from "../../packages/cloud/src/runtime/bootstrap-protoco
 import { sql } from "../../packages/cloud/src/runtime/clients";
 import { appKeys, getInstallationId } from "../../packages/cloud/src/services/app-keys";
 import { GeoError } from "../../packages/cloud/src/services/geo/errors";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../../packages/cloud/src/services/identity/constants";
 import * as invocation from "../../packages/cloud/src/services/identity/invocation-token";
 import { suiteFor, useFreshDatabase } from "../../scripts/fixtures/test-infra";
 import { APP_KEY_FIXTURES } from "./app-key-fixtures";
@@ -138,6 +139,7 @@ suiteFor(
         description: "Fixture",
         icon: "ti ti-box",
         baseUrl: "http://caller.test",
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
         routes: [],
         platformPermissions: ["geo:query"],
       };

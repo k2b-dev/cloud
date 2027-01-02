@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AppRegistryEntry } from "@k2b/cloud/contracts";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { buildAppRuntimeStatuses } from "./app-runtime-status";
 
 const app = (id: string, syncVersion: string): AppRegistryEntry => ({
@@ -9,6 +10,7 @@ const app = (id: string, syncVersion: string): AppRegistryEntry => ({
   description: id,
   baseUrl: `http://${id}`,
   routes: [`/${id}`],
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
   runtime: { release: "sha-0123456789ab", syncVersion },
 });
 
@@ -18,6 +20,13 @@ describe("buildAppRuntimeStatuses", () => {
     expect(statuses.get("old")?.status).toBe("error");
     expect(statuses.get("new")?.status).toBe("error");
     expect(statuses.get("new")?.signals[0]).toContain("registrations or durable work");
+  });
+
+  test("names an app that was built for another major version, and only this one", () => {
+    const apps = [app("now", "6.3.2"), { ...app("before", "6.3.2"), invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1 }];
+    const statuses = buildAppRuntimeStatuses(apps, []);
+    expect(statuses.get("now")).toEqual({ status: "ok", signals: [] });
+    expect(statuses.get("before")).toEqual({ status: "warn", signals: [expect.stringContaining("built with this release")] });
   });
 
   test("keeps rejected unknown apps visible", () => {

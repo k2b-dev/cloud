@@ -8,6 +8,7 @@ import * as setupLock from "../../_internal/setup-lock";
 import { compileCapabilityManifest } from "../../capabilities/testing";
 import { defineCapabilities } from "../../contracts/capabilities";
 import { sql } from "../../runtime/clients";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../identity/constants";
 import { toPgTextArray } from "../postgres";
 import { applyCapabilityRevisions } from "./capability-revisions";
 
@@ -221,7 +222,13 @@ suite("capability revisions", () => {
     const lease = spyOn(setupLock, "runSetupExclusively").mockImplementation((_appId, setup) => setup());
     try {
       await publishedEntry(
-        { ...inventory, id: appId, baseUrl: `http://${appId}:3000`, routes: [`/api/${appId}`, `/app/${appId}`] },
+        {
+          ...inventory,
+          id: appId,
+          baseUrl: `http://${appId}:3000`,
+          invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+          routes: [`/api/${appId}`, `/app/${appId}`],
+        },
         async () => {
           stateAt.push(`started:${await state()}`);
         },

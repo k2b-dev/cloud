@@ -22,6 +22,7 @@ import {
 import type { CapabilityRegistryEntry } from "../contracts/registry";
 import { LocalUserSchema } from "../contracts/shared";
 import { sql } from "../runtime/clients";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { signAppQueryInvocation, verifyAppQueryInvocation, verifyInvocationToken } from "../services/identity/invocation-token";
 import { compileCapabilities, invokeCompiledCapability, parseCapabilityManifest } from "./capabilities";
 
@@ -223,6 +224,7 @@ test("dispatcher enforces platform permission, input bounds, app rate limit and 
       icon: "",
       routes: [],
       baseUrl: "http://caller.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     }),
     checkAppQueryRate: async () => ({ limited: false }),
     withActiveSigner: async (_, callback) => callback(signer, sql),
@@ -377,6 +379,7 @@ test("declared app queries reject person authority at dispatch and execution, wi
             icon: "ti ti-box",
             description: "Provider",
             baseUrl: "http://provider.test",
+            invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
             routes: [],
             capabilities: { protocolVersion: 3, manifestHash: compiled.manifest.manifestHash },
           },

@@ -25,6 +25,7 @@ import {
 } from "../../../packages/cloud/src/server";
 import { accountsAppService, audit, serviceAccounts } from "../../../packages/cloud/src/services";
 import type { AuditActor } from "../../../packages/cloud/src/services/audit";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../../../packages/cloud/src/services/identity/constants";
 import { CODE_VERSION_MANDATE_WORKLOAD_TYPE, mandates } from "../../../packages/cloud/src/services/mandates";
 import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
@@ -209,6 +210,7 @@ suiteFor(
           icon: "ti ti-test-pipe",
           description: "Fixture",
           baseUrl: `http://${id}.test`,
+          invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
           routes: [`/api/${id}`],
           access: appAccess.signedIn(),
         },

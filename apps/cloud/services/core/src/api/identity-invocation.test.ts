@@ -4,6 +4,7 @@ import type { CapabilityRegistryEntry } from "@k2b/cloud/contracts/registry";
 import type { AuthContext } from "@k2b/cloud/server";
 import { requireAppAccess } from "@k2b/cloud/server/middleware/app-access";
 import type { withActiveIdentitySigner } from "@k2b/cloud/services/identity";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { generateKeyPair } from "jose";
@@ -327,6 +328,7 @@ test("app queries use workload identity without a mandate, while other targets a
         icon: "",
         routes: [],
         baseUrl: "http://caller.test",
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       }),
       checkAppQueryRate: async () => ({ limited: false }),
       withActiveSigner,

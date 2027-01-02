@@ -22,6 +22,7 @@ import {
 } from "../contracts/widgets";
 import type { PlatformBootstrapMetadata } from "../runtime/connections";
 import { resolveAppPresentations } from "../shared/app-presentation";
+import { hasOtherMajorVersion } from "./app-major-version";
 import {
   compileCapabilityPresentation,
   isPersonVisibleCapabilityQuery,
@@ -892,6 +893,6 @@ export const dashboardWidgetsOf = (
 
 /** Every declared widget, with titles and descriptions in `locale` when given. */
 export const listWidgets = async (locale?: string): Promise<DashboardWidget[]> => {
-  const apps = await listApps();
+  const apps = (await listApps()).filter((app) => !hasOtherMajorVersion(app));
   return dashboardWidgetsOf(apps, locale, await listCapabilities(apps));
 };

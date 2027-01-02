@@ -91,6 +91,7 @@ import * as rateLimits from "../server/ratelimit";
 import { coreSettings } from "../services";
 import { appKeys } from "../services/app-keys";
 import { approvalArgsDigest } from "../services/approvals";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { resolveInvocationAuthority } from "../services/identity/invocation-actor";
 import { type CloudInvocationClaims, verifyInvocationToken } from "../services/identity/invocation-token";
 import { issueInvocationToken } from "../services/identity/issue-invocation";
@@ -494,6 +495,7 @@ suiteFor(
       icon: "ti ti-folder",
       description: "Fixture",
       baseUrl: `http://${id}.test`,
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       // Readers' open links must stay within the provider's registered routes, as a real registration declares them.
       routes: [`/app/${id}`],
       access: { kind: "signedIn" },

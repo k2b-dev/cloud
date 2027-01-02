@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { hasOtherMajorVersion } from "../_internal/app-major-version";
+import { getApp } from "../_internal/registry";
 import {
   CALENDAR_SOURCE_MAX_RANGE_MS,
   CALENDAR_SOURCE_PAGE_LIMIT,
@@ -16,6 +18,7 @@ import {
   CalendarViewRangeSchema,
 } from "../contracts/calendar-view";
 import { CapabilityAppIdSchema } from "../contracts/capabilities";
+import { CAPABILITY_FRAMEWORK_ERROR_CODES } from "../contracts/capability-calls";
 import { type CapabilityCaller, invokeCapabilityWithDataSchema, listCapabilityCatalog } from "./server-invoke";
 import type { CapabilityCatalogApp, CapabilityClientError } from "./types";
 
@@ -242,7 +245,11 @@ export const readCalendarEvents = async (options: {
       try {
         session.check();
         const app = apps.find((app) => app.appId === source.appId);
-        if (!app) throw new ReadStopped("failed", "CAPABILITY_NOT_FOUND", false);
+        if (!app) {
+          const running = await getApp(source.appId).catch(() => null);
+          if (running && hasOtherMajorVersion(running)) throw new ReadStopped("failed", CAPABILITY_FRAMEWORK_ERROR_CODES.appUpdateRequired);
+          throw new ReadStopped("failed", "CAPABILITY_NOT_FOUND", false);
+        }
         for (let start = Date.parse(from); start < Date.parse(to); start += CALENDAR_SOURCE_MAX_RANGE_MS) {
           const end = Math.min(start + CALENDAR_SOURCE_MAX_RANGE_MS, Date.parse(to));
           let cursor: string | undefined;

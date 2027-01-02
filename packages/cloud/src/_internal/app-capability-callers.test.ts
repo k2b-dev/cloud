@@ -8,6 +8,7 @@ import * as executions from "../capabilities/executions";
 import { type CapabilityAppExecutionContext, type CapabilityExecutionContext, defineCapabilities } from "../contracts/capabilities";
 import type { CapabilityRegistryEntry } from "../contracts/registry";
 import * as appKeys from "../services/app-keys";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import * as invocation from "../services/identity/invocation-token";
 import * as settings from "../services/settings";
 import { createAppCapabilityRoutes } from "./app-capabilities";
@@ -122,6 +123,7 @@ test("Core admits only listed callers, also when another app declares the permis
             description: "Caller",
             icon: "ti ti-box",
             baseUrl: "http://app.test",
+            invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
             routes: [],
             platformPermissions: ["accounts:sign-in"],
           }),

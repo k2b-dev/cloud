@@ -12,6 +12,7 @@ import {
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { type CatalogSubscription, projectAppEventCatalog, readEventCatalogSubscriptions } from "../_internal/app-event-catalog";
+import { appUpdateRequiredBody, findOtherMajorVersion } from "../_internal/app-major-version";
 import { readBoundedJson } from "../_internal/bounded-json";
 import {
   isPersonVisibleCapabilityAction,
@@ -490,6 +491,13 @@ const createMcpServer = (
     },
   );
 
+  /** The clear answer for an application the person may use and that only needs its new version. */
+  const updateRequired = async (appId: string): Promise<CallToolResult | null> => {
+    const apps = await registry().catch(() => []);
+    if (!(await findOtherMajorVersion([appId], async () => apps.find((app) => app.id === appId) ?? null))) return null;
+    return boundedToolResult(appUpdateRequiredBody(appId, await resolveRequestLocale()), true);
+  };
+
   server.setRequestHandler(ListToolsRequestSchema, async (message) => {
     const cursor = message.params?.cursor;
     if (cursor && !platformTools.some((tool) => tool.name === cursor) && !/^([a-z][a-z0-9-]*)__(query|action)__(.+)$/.test(cursor)) {
@@ -518,9 +526,10 @@ const createMcpServer = (
         subscriptions: dependencies.eventSubscriptions ?? readEventCatalogSubscriptions,
       };
       try {
-        return message.params.name === EVENT_LIST_TOOL
-          ? await listEvents(message.params.arguments, reader)
-          : await readEvent(message.params.arguments, reader);
+        if (message.params.name === EVENT_LIST_TOOL) return await listEvents(message.params.arguments, reader);
+        const requested = eventReadArguments.safeParse(message.params.arguments);
+        const outdated = requested.success ? await updateRequired(requested.data.type.split(".", 1)[0] ?? "") : null;
+        return outdated ?? (await readEvent(message.params.arguments, reader));
       } catch (error) {
         log.error("Failed to read MCP event catalog", { error });
         return boundedToolResult(
@@ -543,6 +552,8 @@ const createMcpServer = (
         selected = await findResourceReaderTool({ type: parsed.data.type, id: parsed.data.id }, capabilityLookup, registry);
         args = { id: parsed.data.id };
         if (!selected) {
+          const outdated = await updateRequired(cloudResourceRefAppId(parsed.data));
+          if (outdated) return outdated;
           return boundedToolResult(
             {
               code: CAPABILITY_FRAMEWORK_ERROR_CODES.capabilityNotFound,
@@ -562,6 +573,8 @@ const createMcpServer = (
       });
     }
     if (!selected) {
+      const outdated = await updateRequired(message.params.name.split("__", 1)[0] ?? "");
+      if (outdated) return outdated;
       throw new McpError(ErrorCode.InvalidParams, `Tool ${message.params.name} is not in the current live capability catalog`, {
         code: CAPABILITY_FRAMEWORK_ERROR_CODES.capabilityNotFound,
       });

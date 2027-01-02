@@ -1,3 +1,4 @@
+import { appUpdateRequiredBody, hasOtherMajorVersion } from "../_internal/app-major-version";
 import {
   isPersonVisibleCapabilityAction,
   isPersonVisibleCapabilityQuery,
@@ -18,6 +19,7 @@ import { type CapabilityCaller, callerRequest, unavailable } from "./server-invo
 import { combineCapabilitySignals } from "./signals";
 import type { CapabilityCatalogAppClientResult, CapabilityInvocation, CapabilityReviewClientResult } from "./types";
 
+export { hasOtherMajorVersion } from "../_internal/app-major-version";
 export type { CapabilityActionWording } from "../_internal/capability-sentences";
 export { listResourceManagers } from "./resource-readers";
 export {
@@ -43,6 +45,9 @@ export const getCapabilityCatalogApp = async (
 ): Promise<CapabilityCatalogAppClientResult> => {
   try {
     const [capability, registeredApp] = await Promise.all([getCapability(appId), getApp(appId)]);
+    // An app that waits for its update is not gone: what belongs to it stays and works again after the update.
+    if (registeredApp && hasOtherMajorVersion(registeredApp))
+      return { ok: false, error: { ...appUpdateRequiredBody(appId, locale), status: 503 } };
     if (!capability || !registeredApp) return { ok: true, data: null, absent: true };
     const presentedApp = locale ? resolveAppPresentation(registeredApp, locale) : registeredApp;
     const manifest = locale

@@ -5,6 +5,7 @@ import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
 import { useTestAppRegistry } from "../../../../scripts/fixtures/app-registry";
 import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import "../../../../scripts/fixtures/authorization-preload";
 import * as resources from "../_internal/app-access-resources";
 import { compileCapabilities } from "../_internal/capabilities";
@@ -59,6 +60,7 @@ suiteFor(
             description: id,
             icon: "ti ti-box",
             baseUrl: `http://${id}:3000`,
+            invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
             routes: [`/app/${id}`],
             access: { kind: "signedIn" },
           });

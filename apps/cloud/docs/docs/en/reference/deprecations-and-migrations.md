@@ -10,6 +10,11 @@ updated: 2027-01-02
 
 # Deprecations and migrations
 
+## Applications and Core come from the same major version
+
+**Breaking:** Rebuild every application with this release of `@k2b/cloud` and set `protocolVersion: 3` in
+its capabilities. See [Capability protocol 3](/en/docs/reference/migrations-platform#capability-protocol-3).
+
 ## Service accounts of a Pulse base and its sources
 
 **Breaking:** The API keys of an HTTP source in Pulse are service accounts now, each with at most

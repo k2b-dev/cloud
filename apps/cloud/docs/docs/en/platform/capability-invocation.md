@@ -190,6 +190,8 @@ call the parent application. Actions are not supported as nested calls.
 Do not retry a nested call automatically; another attempt needs a new parent
 invocation. A consumed or unavailable exchange lease returns HTTP 503
 `APP_UNAVAILABLE`; it must not be interpreted as a denial of resource access.
+The same holds for `503` with `APP_UPDATE_REQUIRED`, which a caller gets when one of the two
+applications was built with another major version of Cloud.
 An invalid token, changed authority or forbidden operation still fails closed.
 
 The child shares cancellation and the parent's remaining deadline. Its token

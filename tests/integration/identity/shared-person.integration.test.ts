@@ -18,6 +18,7 @@ import { defineCapabilities } from "../../../packages/cloud/src/contracts/capabi
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import { type AuthContext, auth, type RequestAuthority } from "../../../packages/cloud/src/server";
 import type { StoredActor } from "../../../packages/cloud/src/services";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../../../packages/cloud/src/services/identity/constants";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
@@ -193,6 +194,7 @@ suiteFor(
         icon: "ti ti-test-pipe",
         description: "Fixture",
         baseUrl: `http://${APP}.test`,
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
         routes: [`/api/${APP}`],
         access: appAccess.signedIn(),
       },

@@ -29,6 +29,7 @@ import { stubConnections } from "../runtime/connections.test-fixture";
 import { auth, type RequestAuthority } from "../server";
 import { AppAccessDeniedError } from "../server/middleware/app-access";
 import { sessionOriginGuard } from "../server/middleware/session-origin";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { type CloudInvocationClaims, signInvocationToken } from "../services/identity/invocation-token";
 import type { withActiveIdentitySigner } from "../services/identity/key-ring";
 import { serviceAccounts } from "../services/service-accounts";
@@ -116,6 +117,7 @@ const summary = (capability: CapabilityRegistryEntry): AppRegistryEntry => ({
   icon: capability.appIcon,
   description: `${capability.appName} app`,
   baseUrl: `http://${capability.appId}:3000`,
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
   routes: [],
   capabilities: {
     protocolVersion: capability.manifest.protocolVersion,
@@ -207,6 +209,7 @@ const getViewApp: NonNullable<CapabilityRouteDependencies["getApp"]> = async (id
   description: id,
   icon: "ti ti-apps",
   baseUrl: `http://${id}:3000`,
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
   routes: [`/app/${id}`],
 });
 
@@ -510,6 +513,7 @@ describe("capability API", () => {
       icon: "ti ti-books",
       description: "Books",
       baseUrl: "http://library:3000",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       routes: [],
       capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
     };
@@ -1567,6 +1571,18 @@ test("Command resolution uses APP_URL and the live owning route without invoking
     body: JSON.stringify({ input: { unexpected: true } }),
   });
   expect(invalid.status).toBe(400);
+});
+
+test("a Command link of an app built for another major version names the update", async () => {
+  const capability = entry();
+  const app = buildCapabilityRoutes({
+    authenticate,
+    listApps: async () => [{ ...summary(capability), invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1, routes: ["/app/demo"] }],
+    getCapability: async () => null,
+  });
+  const response = await app.request("/capabilities/v1/commands/demo/compose", { method: "POST", body: JSON.stringify({ input: {} }) });
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({ code: "APP_UPDATE_REQUIRED" });
 });
 
 test("Command links enforce the current target rule before loading its manifest", async () => {
@@ -2877,6 +2893,71 @@ test("local Core refusal status reaches the SDK independently of transport statu
       expect(response.status).toBe(200);
       expect(RunnerCallResponseSchema.parse(await response.json())).toEqual({ ok: false, error: { code, status } });
     }
+  } finally {
+    token.mockRestore();
+    auth.mockRestore();
+  }
+});
+
+test("Code gets a code of its own for an app built for another major version", async () => {
+  const claims: runTokens.CodeRunTokenClaims = {
+    ver: 1,
+    token_use: "code_run",
+    iss: "https://cloud.example",
+    aud: "cloud-code-bridge",
+    iat: 1,
+    nbf: 1,
+    exp: 4_000_000_000,
+    codeId: "c_fixture",
+    versionId: "11111111-1111-4111-8111-111111111111",
+    runId: "22222222-2222-4222-8222-222222222222",
+    generation: 1,
+    mandateId: "33333333-3333-4333-8333-333333333333",
+    mandateRevision: 1,
+    entrypoint: "weekly",
+    bundleHash: "a".repeat(64),
+  };
+  const auth = spyOn(appRequests, "authenticateSignedAppRequest").mockResolvedValue({
+    appId: "runner",
+    serviceAccountId: claims.mandateId,
+    credentialId: claims.mandateId,
+    scope: "identity:invoke",
+  });
+  const token = spyOn(runTokens, "verifyCodeRunToken").mockResolvedValue(claims);
+  try {
+    const route = createCodeRunnerCallRoutes({
+      ownOrigins: async () => [],
+      host: {
+        withCall: (_call, execute) =>
+          execute({
+            mandateId: claims.mandateId,
+            mandateRevision: 1,
+            ownerAppId: "core",
+            withMandateIssueAuthority: async () => {
+              throw new Error("No call may be issued");
+            },
+          }),
+      },
+      dispatch: {
+        getCapability: async () => null,
+        getApp: async () => ({ ...summary(entry()), invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1 }),
+      },
+    });
+    const response = await route.request(RUNNER_PATHS.call, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        runId: claims.runId,
+        generation: 1,
+        token: "fixture",
+        operation: "demo.get",
+        input: { call: { capability: "demo.get", target: null, refs: {}, input: { id: "one" } }, metadata: {} },
+      }),
+    });
+    expect(RunnerCallResponseSchema.parse(await response.json())).toEqual({
+      ok: false,
+      error: { code: "app_update_required", status: 503 },
+    });
   } finally {
     token.mockRestore();
     auth.mockRestore();

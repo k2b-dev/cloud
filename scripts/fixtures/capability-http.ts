@@ -15,6 +15,7 @@ import {
 import type { AuthContext } from "../../packages/cloud/src/server";
 import { auth } from "../../packages/cloud/src/server/middleware/auth";
 import { requireInvocation } from "../../packages/cloud/src/server/middleware/invocation";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../../packages/cloud/src/services/identity/constants";
 import { capabilityInvocationOperation } from "../../packages/cloud/src/services/identity/invocation-operations";
 
 /** Real HTTP dispatch, signed invocation admission and compiled provider execution, without a listening socket. */
@@ -95,6 +96,7 @@ export const capabilityHttp = (appId: string, definitions: CapabilityDefinitions
         icon: "ti ti-box",
         description: "Fixture",
         baseUrl: "http://provider:3000",
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
         routes: [`/app/${appId}`],
       }),
       getCapability: async () => ({

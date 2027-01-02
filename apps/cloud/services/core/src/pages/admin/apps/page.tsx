@@ -127,6 +127,7 @@ export default ssr<AuthContext>(async (c) => {
   const authority = auth.getAuthority(c);
   if (!canReadAppAdministration(authority)) return ssr.error(c, 403);
   const locale = getLocale(c);
+  const { t } = appsPageMessages.resolve([locale]);
   const dateContext = getDateConfig(c);
   // One moment for the whole page: the server and the browser word relative times from it alike.
   const now = Date.now();
@@ -218,7 +219,10 @@ export default ssr<AuthContext>(async (c) => {
           ...(issue ? [{ severity: "error" as const, message: issue.reason }] : []),
           ...compatibility
             .filter((item) => item.appIds.includes(entry.id))
-            .map((item) => ({ severity: item.severity, message: item.message })),
+            .map((item) => ({
+              severity: item.severity,
+              message: item.code === "other-major-version" ? t.otherMajorVersion : item.message,
+            })),
         ],
         missingRoutes: app ? missingRoutes(app, router, names) : [],
         numbers,
@@ -470,7 +474,7 @@ export default ssr<AuthContext>(async (c) => {
     detail,
   };
   return () => (
-    <AdminLayout c={c} ui="v2" title={entry?.name ?? appsPageMessages.resolve([locale]).t.apps}>
+    <AdminLayout c={c} ui="v2" title={entry?.name ?? t.apps}>
       <AppsScreen nav={appsNav(c, locale, "apps")} data={data} />
     </AdminLayout>
   );

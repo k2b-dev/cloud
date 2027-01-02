@@ -2,14 +2,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import { lazySync, sql } from "@k2b/cloud";
 import { getCapabilityCatalogApp, invokeCapabilityWithDataSchema, ResourceReaderRateLimited } from "@k2b/cloud/capabilities/server";
 import { type CodeEventCatchupInput, CodeEventCatchupInputSchema, CodeEventCatchupStatusSchema } from "@k2b/cloud/code";
-import { CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
+import { CAPABILITY_FRAMEWORK_ERROR_CODES, CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
 import { AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
 import { toPgTextArray } from "@k2b/cloud/services";
 import type { ResourceEventBinding } from "@k2b/cloud/services/app-events";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
 import type { PumpConfig, PumpState } from "@k2b/sync";
 import { z } from "zod";
-import { CodeDataError } from "./access";
+import { CodeDataError, CodeOwnerUnavailableError } from "./access";
 import { canReadCodeEventPlace, codeEventEntry, codeEventPrincipal } from "./event-access";
 import { CODE_EVENT_CONSUMER } from "./event-subscriptions";
 import { codeEventTargetKey } from "./events";
@@ -204,6 +204,8 @@ export async function startCodeEventCatchup(codeId: string, raw: CodeEventCatchu
     if (!catalogs.has(event.source))
       catalogs.set(event.source, await getCapabilityCatalogApp(event.source, context.locale, context.authority));
     const catalog = catalogs.get(event.source)!;
+    if (!catalog.ok && catalog.error.code === CAPABILITY_FRAMEWORK_ERROR_CODES.appUpdateRequired)
+      throw new CodeOwnerUnavailableError("Historical source unavailable", catalog.error);
     const declaration =
       catalog.ok && catalog.data
         ? catalog.data.manifest.events?.find((e) => `${event.source}.${e.localId}` === event.type && e.version === event.version)
