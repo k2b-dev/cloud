@@ -18,6 +18,7 @@ import { createComponent, type JSX } from "solid-js";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { plexPreloads } from "../../../../../../../packages/ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { watchWindows } from "../../../../../../../packages/ui/test/windows";
 import { fillTab, pinPageClock } from "./account-pages.test-fixture";
 
 // The page "Service accounts" of a person's own account: what the server sends first, and everything a person does there
@@ -693,9 +694,10 @@ describe("an opened account", () => {
     });
   });
 
-  test("changes its robot in the picture dialog", async () => {
+  test("changes its robot in the same window", async () => {
     const api = new Server(usual());
     await withPage(api, {}, async (tab) => {
+      const mostWindows = await watchWindows(tab);
       const opened = await openAccount(tab, "Website form");
       await opened
         .getByRole("button", { name: /robot|picture/i })
@@ -709,6 +711,7 @@ describe("an opened account", () => {
       await picture.getByRole("button", { name: "Save" }).click();
       await opened.waitFor();
       expect(api.changes().map(({ method, path }) => [method, path])).toEqual([["PUT", `${PATH}/${uuid(1)}/avatar`]]);
+      expect(await mostWindows()).toBe(1);
     });
   });
 
@@ -1841,10 +1844,10 @@ describe("a sign-in that is too old", () => {
         const opened = await openAccount(tab, "Sensor 3");
         await dropped(tab);
         expect(await keptInTab(tab)).toEqual({ search: "", draft: false });
-        // Closing the picture dialog is a step back in the history, and the account stays open behind it.
+        // Escape leads from the picture back to the account, which stays open.
         await opened.getByRole("button", { name: "Change robot" }).click();
         await tab.getByRole("dialog").last().getByRole("button", { name: "Random" }).waitFor();
-        await tab.goBack();
+        await tab.keyboard.press("Escape");
         await tab.getByRole("button", { name: "Random" }).waitFor({ state: "detached" });
         await opened.getByRole("textbox", { name: "Name" }).fill("Harbour gate");
         arrive();

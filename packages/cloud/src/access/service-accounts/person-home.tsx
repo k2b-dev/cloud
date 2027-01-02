@@ -146,8 +146,7 @@ export const personHome = (props: {
     keyOpens: (access) => (access === "owner" ? props.t.opensAll : undefined),
     signInAgain: {
       question: () => ({ title: props.t.signInTitle, description: props.t.signInText, confirm: props.t.signIn, cancel: props.t.cancel }),
-      leave: props.signInAgain,
-      noRoom: () => props.t.draftNoRoom,
+      leave: (draft) => (props.signInAgain(draft) ? undefined : { words: props.t.draftNoRoom, failed: true }),
     },
   };
 };
