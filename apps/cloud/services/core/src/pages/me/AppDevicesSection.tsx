@@ -52,7 +52,8 @@ const icon = (platform: PwaDeviceView["platform"]) =>
 
 /**
  * The paired phones on `/me/security` and the pairing dialog. SSR renders the list; pairing needs the browser. Closing the
- * dialog cancels an open pairing. `pair` opens it from the page head; `dialog` must stand once in the screen.
+ * dialog cancels an open pairing. `pair` opens it from the page head; `dialog` must stand once in the screen. `clear` empties
+ * the list after every phone was signed out at once.
  */
 export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[]; dateConfig: DateContext; summary: string }) => {
   const locale = useLocale();
@@ -615,5 +616,5 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     </Section>
   );
 
-  return { section, dialog, pair: () => open() };
+  return { section, dialog, pair: () => open(), clear: () => setDevices([]) };
 };

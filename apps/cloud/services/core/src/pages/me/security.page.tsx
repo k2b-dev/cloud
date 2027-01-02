@@ -1,7 +1,9 @@
+import { sql } from "@k2b/cloud";
 import { cloudMcpResourceUri, publicCloudOrigin } from "@k2b/cloud/api";
 import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
-import { describeBrowser } from "@k2b/cloud/server/request-context";
-import { appApproval, audit, coreSettings, pwaDevices, serviceAccountCredentials, webauthn } from "@k2b/cloud/services";
+import { describeBrowser, getGeoIp } from "@k2b/cloud/server/request-context";
+import { appApproval, audit, coreSettings, knownBrowsers, pwaDevices, serviceAccountCredentials, webauthn } from "@k2b/cloud/services";
+import { readBrowserCookie } from "@k2b/cloud/services/known-browsers";
 import { Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../../config";
@@ -10,6 +12,7 @@ import { hasApprovalDevices } from "./account-conditions";
 import { accountEvent } from "./activity-labels";
 import { activityHref } from "./activity-query";
 import { pwaAvailable } from "./app-availability";
+import { browserRows } from "./browser-sign-ins";
 import { accountMessages } from "./messages";
 import SecurityScreen from "./SecurityScreen.island";
 
@@ -62,7 +65,11 @@ export default ssr<AuthContext>(async (c) => {
   const appToken = phonesAvailable ? auth.session.getAppToken(c) : undefined;
   const appSession = appToken ? await auth.session.authenticateRequest(c, appToken) : null;
   const currentDeviceId = appSession?.data.kind === "app" && appSession.user.id === user.id ? appSession.data.deviceId : undefined;
-  const [approvalConfig, devices, freeIpaEnabledRaw, passkeys, phones, apiKeys, rawAppName, activityPage] = await Promise.all([
+  const now = new Date();
+  // Where the person signed in is for them alone, in a browser that signed in itself: not for a service account, a
+  // program that acts for them, a bearer token or the mobile app. Those see this browser only, as before.
+  const signIn = auth.session.usesBrowserCookie(c, c.get("sessionToken")) ? await auth.browserSignIn(c) : null;
+  const [approvalConfig, devices, freeIpaEnabledRaw, passkeys, phones, apiKeys, rawAppName, activityPage, signIns] = await Promise.all([
     appApproval.config(false).catch(() => null),
     session
       ? appApproval.listDevices({ userId: session.user.id, sid: session.data.sid, admin: isAdmin }).catch(() => null)
@@ -74,8 +81,10 @@ export default ssr<AuthContext>(async (c) => {
     coreSettings.get<string>("app.name"),
     // Match the history's first page so each recent sign-in links to a selectable entry.
     audit.listSelfServiceActivity({ userId: user.id, days: 30, pagination: { page: 1, perPage: 25 } }),
+    signIn
+      ? knownBrowsers.listBrowsers(sql, { userId: signIn.userId, sid: signIn.sid, cookie: readBrowserCookie(c), now })
+      : Promise.resolve([]),
   ]);
-  const now = new Date();
   // relative to the time of this answer, so the server and the first paint agree
   const recent = activityPage.items
     .filter((entry) => entry.action === "webauthn_credential.authenticate" || entry.action === "service_account_credential.authenticate")
@@ -84,6 +93,8 @@ export default ssr<AuthContext>(async (c) => {
       ...accountEvent(entry, t),
       time: dates.formatDateTimeRelative(entry.createdAt, { locale, timeZone, base: now }),
     }));
+  const { rows, places } = browserRows(signIns, describeBrowser(c.req.raw.headers), { locale, timeZone });
+  const browsers = { rows, listed: signIn !== null, attribution: places ? getGeoIp().country("").attribution : null };
   const passwordExpires = user.ipa?.passwordExpires;
   const availability = approvalAvailability(approvalConfig);
   return () => (
@@ -94,7 +105,7 @@ export default ssr<AuthContext>(async (c) => {
       title={[{ title: t.start, href: "/" }, { title: t.account, href: "/me" }, { title: t.securityAndDevices }]}
     >
       <SecurityScreen
-        browser={describeBrowser(c.req.raw.headers)}
+        browsers={browsers}
         sshKeyCount={user.ipa?.sshPublicKeys.length}
         disabledAppSignIn={
           !isAdmin && availability === "disabled"

@@ -5,7 +5,7 @@ section: Operations
 order: 1146
 description: Manage bundled and uploaded sign-in location databases, updates, proxy requirements, and privacy limits.
 tags: [operations, identity, privacy]
-updated: 2026-11-11
+updated: 2027-01-01
 ---
 
 # Sign-in locations
@@ -180,7 +180,9 @@ Core stores browser and country history in three Postgres tables:
   remembered before this notice existed. `notice` holds the fixed sign-in
   snapshot until handoff, then becomes `NULL`. It is limited to 1,024 bytes
   of PostgreSQL JSONB text. `notice_attempted_at` records a failed handoff's
-  last attempt. Cities are limited to 96 UTF-8 bytes.
+  last attempt. Cities are limited to 96 UTF-8 bytes. `sign_in_method` and
+  `sign_in_method_at` hold the way of the latest sign-in, such as `passkey`,
+  and its time. Both are `NULL` for a browser last used before this was stored.
 - `auth.sign_in_countries` has an account ID, country code, and latest sign-in
   time for each account and country pair.
 
@@ -202,6 +204,45 @@ It never contains `sameNetwork` or an address.
 
 No raw IP address is stored in these tables. No legal review was done for
 this storage or cookie behavior.
+
+## Who can see the browsers
+
+A person sees their own browsers under **My account → Sign-in and devices**
+(`/me/security`). The page shows what `auth.known_browsers` holds about the
+last 90 days: browser, system, approximate place, first and latest sign-in, and
+the way of the latest sign-in. It leaves out a part that Core does not know.
+The browser hash, the row ID, and the notice never reach the browser.
+
+Core reads the list on the server for this page only, and only for a request
+with this browser's own session cookie. There is no API route, command, or
+capability for it. API keys, OAuth tokens, bearer sessions, and the Cloud app
+get no list. Administrators have no page that shows another person's browsers.
+An operator with access to the database can read the table.
+
+This browser comes first and never has the mark **New**. Core finds it by its
+cookie. The cookie does not arrive when a link on another site opens the page,
+such as the link in the mail about a new browser. Core then finds this browser
+by the time at which the current session signed in. After the row expired, the
+page describes this browser from its request alone. The others follow by their
+latest sign-in. Another browser has the mark **New** for seven days after its
+first sign-in, but nothing has it during the introduction phase. The page names
+the source of the places when the current City database comes from DB-IP.
+
+The list shows sign-ins, not open sessions. **Sign out everywhere else** ends
+the other sign-ins and leaves the list as it is.
+
+## Upgrade
+
+Core adds `sign_in_method` and `sign_in_method_at` when it starts. Existing rows
+stay as they are. For this change of the catalog, Postgres takes an `ACCESS EXCLUSIVE`
+lock on `auth.known_browsers` for a moment and rewrites no row. Core waits
+at most two seconds for the lock, then lets waiting sign-ins through and tries
+again. Later starts take no lock on the table.
+
+An earlier version of Core that still runs during the upgrade can go on signing
+people in. It does not write the new columns. When such a sign-in is the latest
+one of a browser, `sign_in_method_at` differs from `last_seen_at` and the page
+names no way.
 
 ## Same-network hint
 
@@ -288,7 +329,7 @@ notices untouched.
 | Storage | What it contains | Retention and deletion |
 | --- | --- | --- |
 | `auth.device_trust_state` | Installation start and first stored country time | Installation-wide; neither timestamp is reset by sign-ins or account deletion. |
-| `auth.known_browsers` | Account, browser hash, browser, OS, latest country and city, first and latest sign-in, notification time, and a pending snapshot of at most 1,024 bytes | 90 days after the latest sign-in; at most 100 per account; snapshot cleared at handoff; account deletion removes rows by CASCADE. |
+| `auth.known_browsers` | Account, browser hash, browser, OS, latest country and city, first and latest sign-in, way of the latest sign-in, notification time, and a pending snapshot of at most 1,024 bytes | 90 days after the latest sign-in; at most 100 per account; snapshot cleared at handoff; account deletion removes rows by CASCADE. |
 | `auth.sign_in_countries` | Account, country and latest sign-in | 90 days after the latest sign-in; at most 50 per account; account deletion removes rows by CASCADE. |
 | `auth.app_logins.context` | Request context, at most 512 bytes of JSONB text; no S5 or address; empty for terminal and decoy requests | Five-minute request lifetime, then existing bounded expiry cleanup; account deletion removes account rows by CASCADE. |
 | App-login address key in Valkey | Per-request salt and SHA-256 digest of full IPv4 or IPv6 /64; no account data | Expires with the request; deleted after approve or deny; missing when Valkey is unavailable. |

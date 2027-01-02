@@ -121,6 +121,7 @@ suiteFor(
         c.set("actor" as never, { kind: "user", user } as never);
         c.set("accessSubject" as never, { type: "user", userId } as never);
         c.set("credentialKind" as never, "session" as never);
+        c.set("sessionToken" as never, sessionToken as never);
         // the mobile app runs, so the security page lists the phones
         c.set(
           "runtime" as never,
@@ -210,13 +211,14 @@ suiteFor(
     // Each count holds with three rows of every list (passkeys, groups, events, keys, approvals, deliveries, phones and
     // devices): no reads per row. The profile preview reads the approvals page and count in a transaction
     // (four statements) and no longer fetches the key list. Three of each are the shell's
-    // (rail, its shortcuts, the screen preferences); the security page also checks the browser session (one). It reads the
+    // (rail, its shortcuts, the screen preferences); the security page also checks the browser session (one)
+    // and reads the browsers with the installation's start (two). It reads the
     // app approval settings twice, once for its offer and once inside the device list (platform service, #4528).
     // The history and the notifications read their entries and their numbers in one statement each, and count the open
     // approvals for the tab in a transaction (three statements).
     const budget = {
       "/me": 13,
-      "/me/security": 11,
+      "/me/security": 13,
       "/me/security?view=keys": 4,
       "/me/notifications": 5,
       "/me/activity": 7,

@@ -39,7 +39,6 @@
 12 apps/cloud/services/core/src/migrate/core/code-unused-databases.ts
 13 apps/cloud/services/core/src/migrate/core/code-versions.ts
 25 apps/cloud/services/core/src/migrate/core/code.ts
-3 apps/cloud/services/core/src/migrate/core/device-trust.ts
 20 apps/cloud/services/core/src/migrate/core/notifications.ts
 13 apps/cloud/services/core/src/migrate/core/outgoing-mail.ts
 5 apps/cloud/services/core/src/migrate/core/posix.ts

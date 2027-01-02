@@ -8,7 +8,7 @@ import type {
 } from "@k2b/cloud/contracts";
 import type { DateContext } from "@k2b/stdlib";
 import { Button, Chip, Dialog, Empty, Illustration, Inline, Pane, Row, Section, Text } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, on, Show } from "solid-js";
 import type { z } from "zod";
 import type { ApprovalAvailability } from "../app-approval/availability";
 import DevicesSection from "../app-approval/DevicesSection";
@@ -16,17 +16,18 @@ import AccountHistory from "./AccountHistory";
 import AccountWorkspace, { sideWidth, useAccountMessages } from "./AccountWorkspace";
 import { useApiKeys } from "./ApiKeysSection";
 import { useAppDevices } from "./AppDevicesSection";
-import { hasFreeIpaSignIn } from "./account-conditions";
+import { canDeleteAccount, hasFreeIpaSignIn } from "./account-conditions";
 import type { ActivityRow } from "./activity-labels";
 import { ACCOUNT_KINDS } from "./kinds";
 import { usePasskeys } from "./PasskeysSection";
 import { ACCOUNT_ACTIVITY_PATH, ACCOUNT_KEYS_PATH } from "./paths";
-import SignInSection, { type CurrentBrowser, FreeIpaSection } from "./SignInSection";
+import { type BrowsersProps, BrowsersSection, DeleteAccountSection, FreeIpaSection } from "./SignInSection";
+import { useSignOutOthers } from "./SignOutOthers";
 import { useSecurityMessages } from "./security-messages";
 
 export type SecurityScreenProps = {
   view?: "security" | "keys";
-  browser?: CurrentBrowser;
+  browsers: BrowsersProps;
   sshKeyCount?: number;
   disabledAppSignIn?: { noDevices: boolean };
   userId: string;
@@ -61,13 +62,15 @@ export type SecurityScreenProps = {
 const signIns = `${ACCOUNT_ACTIVITY_PATH}?kind=sign-ins`;
 
 /** The phones of the mobile app as a section, with its dialog. */
-const Phones = (props: { userId: string; phones: NonNullable<SecurityScreenProps["phones"]> }) => {
+const Phones = (props: { userId: string; phones: NonNullable<SecurityScreenProps["phones"]>; signedOut: number }) => {
   const phones = useAppDevices({
     userId: props.userId,
     initial: props.phones.devices,
     dateConfig: props.phones.dateConfig,
     summary: props.phones.summary,
   });
+  // signing out everywhere else unpaired every one of them
+  createEffect(on(() => props.signedOut, phones.clear, { defer: true }));
   return (
     <>
       {phones.section()}
@@ -162,6 +165,9 @@ export default function SecurityScreen(props: SecurityScreenProps | SignInViewPr
     );
   }
   const passkeys = usePasskeys({ initialPasskeys: props.passkeys, now: props.now, timeZone: props.apiKeys.timeZone });
+  /** How often the other sign-ins ended while this page was open. */
+  const [signedOut, setSignedOut] = createSignal(0);
+  const signOutOthers = useSignOutOthers({ onSignedOut: () => setSignedOut((times) => times + 1) });
   const now = Date.parse(props.now);
   const active = props.apiKeys.keys.filter((key) => key.status === "active" && (!key.expiresAt || Date.parse(key.expiresAt) > now));
   const expiring = active.some((key) => key.expiresAt && Date.parse(key.expiresAt) - now < 30 * 86_400_000);
@@ -177,15 +183,14 @@ export default function SecurityScreen(props: SecurityScreenProps | SignInViewPr
     >
       <Pane.Split>
         <Pane label={t().securityAndDevices}>
+          <BrowsersSection userId={props.userId} browsers={props.browsers} signOutOthers={signOutOthers} />
           {passkeys.section()}
           <Show when={props.devices}>{(devices) => <DevicesSection {...devices()} />}</Show>
           <Show when={props.disabledAppSignIn}>{(disabled) => <DisabledAppSignIn noDevices={disabled().noDevices} />}</Show>
-          <Show when={props.phones}>{(phones) => <Phones userId={props.userId} phones={phones()} />}</Show>
-          <FreeIpaSection
-            enabled={hasFreeIpaSignIn(props, props.freeIpaEnabled)}
-            password={props.password}
-            sshKeyCount={props.sshKeyCount ?? 0}
-          />
+          <Show when={props.phones}>{(phones) => <Phones userId={props.userId} phones={phones()} signedOut={signedOut()} />}</Show>
+          <Show when={hasFreeIpaSignIn(props, props.freeIpaEnabled)}>
+            <FreeIpaSection password={props.password} sshKeyCount={props.sshKeyCount ?? 0} signOutOthers={signOutOthers} />
+          </Show>
           <Section title={words().tools}>
             <Row
               mark={ACCOUNT_KINDS.apiKey}
@@ -195,8 +200,10 @@ export default function SecurityScreen(props: SecurityScreenProps | SignInViewPr
             />
           </Section>
         </Pane>
-        <Pane side label={words().session} width={sideWidth}>
-          <SignInSection userId={props.userId} profile={props.profile} browser={props.browser} />
+        <Pane side label={words().recent} width={sideWidth}>
+          <Show when={canDeleteAccount(props)}>
+            <DeleteAccountSection />
+          </Show>
           <Section title={words().recent} actions={[{ label: words().all, href: signIns }]}>
             <Show when={props.recent.length > 0} fallback={<Empty illustration={<Illustration name="done" />} text={words().noSignIns} />}>
               <AccountHistory rows={props.recent} label={words().recent} href={(id) => `${signIns}&entry=${encodeURIComponent(id)}`} />
@@ -213,6 +220,7 @@ export default function SecurityScreen(props: SecurityScreenProps | SignInViewPr
         </Pane>
       </Pane.Split>
       {passkeys.dialog()}
+      {signOutOthers.dialog()}
     </AccountWorkspace>
   );
 }
