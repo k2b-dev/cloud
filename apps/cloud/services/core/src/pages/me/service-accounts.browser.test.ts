@@ -1533,8 +1533,8 @@ describe("how long a key works", () => {
       await replace.getByRole("button", { name: "Replace key" }).click();
       await dialog(tab, "New API key").waitFor();
       const after = await clock();
-      const [refused, stored] = api.changes().map(({ body }) => body as { expiresAt?: string });
-      expect(refused).toEqual({});
+      const [refused, stored, ...more] = api.changes().map(({ body }) => body as { expiresAt?: string });
+      expect([refused, more]).toEqual([{}, []]);
       // 90 days from the second press, however long the machine took to get there.
       expect(Date.parse(stored?.expiresAt ?? "") - 90 * 86_400_000).toBeWithin(before, after + 1);
     });
