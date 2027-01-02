@@ -11,12 +11,14 @@ import { parseQueryPages, QUERY_PAGES_PARAM } from "@/lib/query-blocks";
 import { parseSidebarFilter, type SidebarFilter } from "@/lib/sidebar-filter";
 import { SIDEBAR_PAGE_SIZE, type SidebarTreeState } from "@/lib/sidebar-tree";
 import { notebooksService } from "@/service";
+import { mayNamePeople } from "@/service/access";
 import { countOpenAnnotations } from "@/service/annotation-count";
 import * as annotations from "@/service/annotations";
 import { readBookNote } from "@/service/book";
 import { readEarlyBlocks } from "@/service/first-view";
 import { loadNoteHead, type NoteHeadData } from "@/service/note-head";
 import type { Note } from "@/service/notes";
+import { holdsPeople } from "@/service/property-people";
 import { loadSelectedNoteRouteState, type SelectedNoteRouteState } from "@/service/route-state";
 import { type NotebookPermissions, workspacePermissions } from "../../permissions";
 import { buildNoteUrl } from "../params";
@@ -62,7 +64,11 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
 
   const isAdmin = permission === "admin";
   const canWrite = permission === "write" || isAdmin;
-  const mode = c.req.query("mode");
+  const namesPeople = await mayNamePeople({ notebookId, permissions });
+  /** The shared text of the read-only editor names them too, so such a reader gets Book in its place. */
+  const hidesPeople = !namesPeople && (await holdsPeople(notebookId));
+  const asked = c.req.query("mode");
+  const mode = hidesPeople && asked === "readonly" ? "book" : asked;
   const isVersionsMode = canWrite && mode === "versions";
   const isGraphMode = mode === "graph";
   const from = c.req.query("from");
@@ -113,6 +119,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     geoCaller: { cookie: c.req.header("Cookie"), authorization: c.req.header("Authorization"), locale, signal: c.req.raw.signal },
     isVersionsMode,
     canWrite,
+    namesPeople,
     userId: user.id,
     bypassAccess: hasRole(user, "admin"),
     permission,
@@ -213,7 +220,8 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     readsBook ? null : loadFirstListPage(notebookId, user.id, sidebarFilter),
     get<string>("app.url"),
     // Without the count Book just leaves out its comments entry; the note itself still opens.
-    isBookMode && selected.internalNoteId ? countOpenAnnotations(selected.internalNoteId).catch(() => 0) : 0,
+    // Comments show in the read-only editor, which is not open to a reader who may not see the people.
+    isBookMode && selected.internalNoteId && !hidesPeople ? countOpenAnnotations(selected.internalNoteId).catch(() => 0) : 0,
   ]);
   const publicVersionHistory = versionHistory
     ? { ...versionHistory, versions: versionHistory.versions.map((version) => ({ ...version, noteId: selected.note!.id })) }
@@ -266,8 +274,12 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
       })
     : { parts: [], lastNumber: "" };
 
+  // A version holds keys and values only: what they are called and how they are shown, the notebook says today.
+  const properties = isVersionsMode ? await notebooksService.property.list({ notebookId, permissions, locale }) : null;
+
   return {
     kind: "ok" as const,
+    properties: properties?.ok ? properties.data : [],
     user,
     notebook: publicNotebook,
     permission,
@@ -357,6 +369,8 @@ async function loadSelectedNote(params: {
   selectedRow: Note | null;
   isVersionsMode: boolean;
   canWrite: boolean;
+  /** The reader may see who stands in the properties. */
+  namesPeople: boolean;
   userId: string;
   bypassAccess: boolean;
   permission: string;
@@ -473,6 +487,7 @@ async function loadSelectedNote(params: {
     noteId: params.selectedNoteId,
     note: params.selectedRow,
     canWrite: params.canWrite,
+    namesPeople: params.namesPeople,
     userId: params.userId,
     bypassAccess: params.bypassAccess,
   });

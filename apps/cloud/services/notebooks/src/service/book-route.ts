@@ -6,11 +6,13 @@ import { type BookSnapshot, bookNavigationTarget } from "../frontend/[id]/_compo
 import { bookMessages } from "../frontend/[id]/_components/book/messages";
 import { parseQueryPages, QUERY_PAGES_PARAM } from "../lib/query-blocks";
 import type { NotebookPermissions } from "../permissions";
+import { mayNamePeople } from "./access";
 import { countOpenAnnotations } from "./annotation-count";
 import { readBookNote } from "./book";
 import * as calloutLooks from "./callout-looks";
 import { loadNoteHead } from "./note-head";
 import * as notebooks from "./notebooks";
+import { holdsPeople } from "./property-people";
 import * as tags from "./tags";
 import { countNotes } from "./tree-levels";
 import * as workspaceEvents from "./workspace-events";
@@ -94,13 +96,16 @@ export const loadBookRoute = async ({
     });
     if (!loaded) return { kind: "not_found" as const };
     // the note's comment count; it never keeps the note from opening
+    const namesPeople = await mayNamePeople({ notebookId, permissions });
     const [openComments, head] = await Promise.all([
-      countOpenAnnotations(loaded.note.id).catch(() => 0),
+      // Comments show in the read-only editor, which is not open to such a reader (`holdsPeople`).
+      namesPeople || !(await holdsPeople(notebookId)) ? countOpenAnnotations(loaded.note.id).catch(() => 0) : 0,
       loadNoteHead({
         requestId: params.requestId,
         note: loaded.note,
         notebookShortId: params.notebookShortId,
         canWrite: common.canWrite,
+        namesPeople,
         userId: params.userId,
         bypassAccess: params.bypassAccess ?? false,
         book: loaded.document,

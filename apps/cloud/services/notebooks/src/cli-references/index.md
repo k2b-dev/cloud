@@ -29,6 +29,7 @@ Use `cld notebooks` to read and write notes by ID or path, keep a notebook as a 
 - A **notebook** is the access and organization boundary. Its `id` is the immutable six-character ID used by APIs, URLs, and automation. Notebook names are not unique.
 - A **note** has Markdown content, tags, an optional parent, timestamps, and an optional permanent lock. Its displayed title is a stored projection of the first H1 or, when no H1 exists, the first visible content line. Notes are addressed by ID, by notebook path, or by a file in a pulled mirror (see [Address notes](#address-notes)), and can link to each other.
 - A **named block** is a stable region inside Markdown, such as a table, list, data object, or section. Block-aware edits avoid replacing unrelated note content.
+- A **property** has a name and a kind for the whole notebook, such as Status or Due date. Each note stores its own values at the top of its content (see [Note properties](markdown.md#note-properties)).
 - An **attachment** belongs to a notebook and can be referenced from notes with an `attach://<short-id>` link.
 - A **version** is a historical note snapshot. Restoration writes a version into an existing empty target note rather than overwriting arbitrary current content.
 - A **query block** lists notes from the same notebook using filters, sorting, and selected fields. It reads data without executing code or changing notes.
@@ -42,7 +43,7 @@ Keep durable knowledge visible in Markdown. Queries and formulas summarize reada
 
 - Headings use normal Markdown (`#`, `##`, and deeper levels).
 - Tasks use `- [ ]` and `- [x]`.
-- A parsed tag is written as `#tag` in note content, with ASCII characters only.
+- A tag is written as `#tag` in note content. It starts with a letter of any script; upper and lower case make no difference.
 - A note link is `[Label](note://shortId)`. To open the note at a heading, add the heading's slug: `[Label](note://shortId#backup-restore)` opens the heading "Backup & Restore". A heading the note does not have opens the note at its top.
 - A file link is `[Label](attach://shortId)`; an image is `![Alt](attach://shortId)`.
 - A named block places `@name` on its own line directly above a table, list, data block, or heading section.
@@ -285,7 +286,7 @@ Nightly at 02:00.
 MD
 ```
 
-`write` replaces the whole content, or creates the note when the address does not exist yet. A new note is created below the parent path; the last path segment only provides the fallback title. A title that already exists among the new siblings is refused with the existing candidates, so paths stay unambiguous. An address that matches several notes is refused, too.
+`write` replaces the whole content, including the properties at its top, or creates the note when the address does not exist yet. A new note is created below the parent path; the last path segment only provides the fallback title. A title that already exists among the new siblings is refused with the existing candidates, so paths stay unambiguous. An address that matches several notes is refused, too.
 
 The title always comes from the first `# Heading`. Without one, `write` adds the file name (new notes) or the current title (existing notes) as the heading. To rename a note, change its heading or use `mv`.
 
@@ -310,6 +311,8 @@ Operations:
 - `--replace-lines start:end` / `--delete-lines start:end`.
 - `--insert-before-line N` / `--insert-after-line N`.
 - `--replace-block <name>` / `--append-block <name>` / `--prepend-block <name>`, with `--type <type>`, `--index <n>`, and `--include-handle`.
+
+- `--set-property "Name=value"`: set a property of the note, named by its name or key. Nothing behind `=` takes the value away. The value must fit the property's kind; `cld notebooks properties list <notebook>` shows them. Name people by account or email address, tags by name, and links as `note://<id>` or a web address. Separate several with commas; they replace the ones that were there. A kind that fills itself cannot be set.
 
 Content comes from `--from <file|->` or `--content <text>`. Preconditions: `--if-updated-at <ISO>`, `--if-content-hash <hash>`, `--if-block-hash <hash>`. Use the narrowest one: a block hash permits unrelated edits elsewhere in the note. It covers every line of a table, list or section, the content between the two `:::` lines of a data block, and only the one line of an `unknown` block. `cat --block` prints the same text. To replace the whole note, use `write`.
 
@@ -443,6 +446,7 @@ All commands support the global options `--json`, `--profile`, `--server`, and `
 | `create <name>` | Empty notebook, or `--template <id>`. |
 | `templates`, `update`, `delete`, `export` | Notebook templates, settings, deletion, ZIP export. |
 | `page-templates list\|use\|save\|rename\|delete` | Page templates of a notebook. |
+| `properties list\|create\|change\|delete` | Properties that the notes of a notebook can have; `--kind` is `text`, `number`, `euro`, `percent`, `date`, `checkbox`, `person`, `tags`, or `link`, or one that fills itself: `created`, `updated`, `backlinks`, `links`, `files`, or `tasks`. |
 | `comments list\|show\|add\|reply\|accept\|reject\|resolve\|…` | Comments on the text; see [comments.md](comments.md). |
 | `discussion list\|add\|update\|delete` | Page discussion of a note. |
 | `versions list\|cat\|restore` | Note history. |
@@ -463,6 +467,7 @@ Treat JSON fields as the contract and tolerate additional fields.
 - `cat --json` returns `{ note, content, contentHash, firstLine, lineCount, blocks: [{ name, type, line, startLine, endLine, hash }] }`; `cat --block --json` returns `{ note, block: { name, type, index, startLine, endLine, hash, content } }`. `firstLine` is the number of the first `content` line, and block lines use the same numbering: 1 for a note ID or `<notebook>:<path>`, below the front matter for a mirror file. `lineCount` counts the lines of `content`.
 - `write --json` returns `{ action: "created" | "updated" | "unchanged", note, contentHash, mirrorPath? }`. `edit --json` returns `{ note, content, changed, beforeHash, afterHash, firstLine, blocks, mirrorPath? }`, numbered like `cat --json`; through a mirror file, as the refreshed file shows them. `mv --json` returns `{ note, mirrorPath? }`.
 - `pull --json` returns `{ root, notebook, notes, written, removed, kept: [{ path, reason }], attachments: { downloaded, removed } }`. Reasons are `local-changes`, `changed-on-both-sides`, `deleted-on-server`, and `path-occupied`.
+- `stat --json` and `cat --json` also name the note's `properties`: `[{ key, name, kind, value, text, fits }]`, where `text` is the value in your language, people stand by account and several values are separated by commas, and `fits` is `false` for a value that does not fit the kind. `properties list --json` returns `[{ key, name, kind }]`.
 - `attach --json` returns `{ attachment, markdown }`.
 - Errors in `--json` mode are printed to stderr as `{ "error": { "message", "status", "exitCode" } }`.
 

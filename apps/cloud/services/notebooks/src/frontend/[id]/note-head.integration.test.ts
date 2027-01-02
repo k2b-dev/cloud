@@ -52,6 +52,8 @@ suite("what stands under a note's title", () => {
         await reindexLinks(created.data.id, contentMd);
         return created.data;
       };
+      await sql`INSERT INTO notebooks.note_properties (notebook_id, key, name, kind, position)
+        VALUES (${team.id}::uuid, 'status', 'Status', 'text', 0), (${team.id}::uuid, 'due', 'Due', 'date', 1)`;
       const stock = await write(team, "# Stock list");
       const salaries = await write(closed, "# Secret salaries");
       const attach = async (notebook: { id: string }, filename: string) => {
@@ -69,7 +71,7 @@ suite("what stands under a note's title", () => {
       const files = `[rules](attach://${rules}) [map](attach://${testShortId()}) [list](attach://${wages})\n\n\`\`\`md\n- [ ] Sample\n[sample](attach://${sample})\n\`\`\``;
       const plan = await write(
         team,
-        `# Weekly plan\n\n- [x] Open the gate\n- [ ] Close the gate\n\n${files}\n\nSee [stock](note://${stock.shortId}) and [more](note://${salaries.shortId}).\n\n## One\n\n## Two\n\n## Three`,
+        `@_properties\n:::data\nstatus: fenced off\nlost: no longer named\n:::\n# Weekly plan\n\n- [x] Open the gate\n- [ ] Close the gate\n\n${files}\n\nSee [stock](note://${stock.shortId}) and [more](note://${salaries.shortId}).\n\n## One\n\n## Two\n\n## Three`,
       );
       await write(team, `# Meeting\n\nWe agreed on the [plan](note://${plan.shortId}) at noon.`);
       // a note that names the plan only in code is no link to it; one that also links to it says the words of that link
@@ -139,6 +141,13 @@ suite("what stands under a note's title", () => {
         expect(byReader[name], name).toContain("Olga Owner · last changed");
         expect(byReader[name].match(/data-nb-heading=/g)?.length, name).toBeGreaterThanOrEqual(3);
         expect(byReader[name], name).toContain("We agreed on the plan at noon.");
+      }
+      // The first HTML of every view has the properties with a value under the title, for a reader as well.
+      for (const [name, html] of Object.entries({ readonly: byReader.readonly, book: byReader.book, write: byWriter.write })) {
+        const rows = html.match(/<div class="nb-prop"[^>]*data-nb-key="p:[^"]*"[\s\S]*?<\/div>/g) ?? [];
+        expect(new Set(rows.map((row) => /data-nb-key="p:([^"]*)"/.exec(row)?.[1])), name).toEqual(new Set(["status"]));
+        expect(rows[0], name).toContain("Status");
+        expect(rows[0], name).toContain("fenced off");
       }
       expect(JSON.parse(byReader.backlinks)).toMatchObject({
         data: [{ title: "Meeting", sentence: "We agreed on the plan at noon." }],

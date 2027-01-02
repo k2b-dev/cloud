@@ -20,6 +20,7 @@ if (process.env.NOTEBOOKS_PRESENTATION_API_TEST !== "1") {
   const { oauthTokens } = await import("@k2b/cloud/services");
   const rateLimit = spyOn(server, "rateLimit").mockReturnValue(async (_c, next) => next());
   const { notebooksService } = await import("../service");
+  const access = await import("../service/access");
   const { default: app } = await import("./index");
 
   const user: User = {
@@ -59,6 +60,7 @@ if (process.env.NOTEBOOKS_PRESENTATION_API_TEST !== "1") {
   const token = spyOn(oauthTokens, "verifyAccessToken");
   const getNotebook = spyOn(notebooksService.notebook, "getByShortId");
   const permission = spyOn(notebooksService.notebook.permission, "get");
+  const people = spyOn(access, "mayNamePeople").mockResolvedValue(true);
   const update = spyOn(notebooksService.notebook, "update");
   const patch = (body: unknown) =>
     app.request("/book01", {
@@ -74,7 +76,7 @@ if (process.env.NOTEBOOKS_PRESENTATION_API_TEST !== "1") {
     update.mockReset().mockImplementation(async ({ data }) => ({ ok: true, data: { ...notebook, ...data } }));
   });
   afterAll(() => {
-    for (const spy of [token, getNotebook, permission, update, rateLimit]) spy.mockRestore();
+    for (const spy of [token, getNotebook, permission, people, update, rateLimit]) spy.mockRestore();
   });
 
   describe("notebook presentation API", () => {

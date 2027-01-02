@@ -13,6 +13,7 @@ Every construct that Notebooks renders, with one compact example each. Read this
 - [Code, diagrams, and math](#code-diagrams-and-math)
 - [Named blocks](#named-blocks)
 - [Data blocks](#data-blocks)
+- [Note properties](#note-properties)
 - [Charts](#charts)
 - [Contents and queries](#contents-and-queries)
 - [Complete example](#complete-example)
@@ -51,7 +52,7 @@ Two `$` signs on one line become math. Write an amount as `\$5`, which Book and 
 ```
 
 - **Note links** use the six-character note ID from `ls`, `search`, or `cat --json`. Add a heading's slug after `#` to open the note at that heading: `#restore` for "Restore", `#backup-restore` for "Backup & Restore". A heading the note does not have opens the note at its top.
-- **Tags** start with `#` and an ASCII letter, followed by ASCII letters, digits, `_`, or `-`; `/` nests them. Write them at the start of a line or after a space. They are stored in lowercase. Any other character ends the tag: `#prüfung` becomes `#pr`, so write `#pruefung`. Tags inside inline code and backtick code fences are ignored; a `~~~` fence or an indented code block still tags the note. Tags come only from the content; `write` has no tag option.
+- **Tags** start with `#` and a letter of any script, followed by letters, digits, `_`, or `-`; `/` nests them. `#prüfung` and `#house/garden` are tags, `#1` is not. Write them at the start of a line, after a space, or after an opening parenthesis. They are stored in lowercase, and a name has at most 200 characters. Any other character ends the tag. A `#` in code, in a link or an address, in HTML, in a formula cell, or in a `:::query` or `:::data` block is no tag. Tags come only from the content; `write` has no tag option.
 - **Attachments** come from `cld notebooks attach <note> <file>`, which prints the Markdown to paste. Images render inline, other files as links; the PDF includes attached JPEG, PNG, WebP and GIF images at the size Book shows them, within the shared input budget. SVG images are not printed yet. External `https://` images print when the server can reach them at a public address without a redirect. Missing images have a visible placeholder and are listed in the export dialog. `=400x`, `=x300`, or `=400x300` after the address sets the image size in the editor and Book. An optional title follows the size, as in `![Floor plan](attach://Xy34Zw =400x "Ground floor")`. The editor and Book also display external HTTP(S) images.
 
 There are no mentions of people and no embedded notes. Typing `[[` in the editor only opens a picker that inserts a `note://` link.
@@ -151,6 +152,31 @@ teams:
 ```
 
 Values are text, numbers, `true` or `false`, or flat lists with two spaces before each `-`. Quote text that would read as a number or boolean, such as `"42"` or `"true"`. Text that starts with `[`, `]`, `{`, `}`, `&`, `*`, `!`, `|`, `>`, `@`, or a backtick must be quoted, such as `"@ada"`, or the block is invalid. Values show as plain text, without links or formatting. Dates stay text: queries match them with `eq`, `in`, or `starts-with` (`2026-10`), not with `gt` or `lt`. Book shows the block as a card of keys and values. The complete rules are in [Declarative summaries](index.md#declarative-summaries).
+
+## Note properties
+
+```markdown
+@_properties
+:::data
+status: open
+due: 2027-01-15
+price: 1234.5
+done: true
+owner: user:5f0c2b1e-7d34-4c7a-9a51-2f6f0f8d1c11
+topics: #garden
+topics: #harvest
+related: note://ns98Kq
+:::
+# Spring market
+```
+
+The properties of a note stand in this block, before its title. No other block can have a name that starts with `_`. The note shows them as rows below the title; `cat` returns them as they are stored.
+
+Each line is the fixed key of a property and its value. The notebook holds the name and the kind of each key: `cld notebooks properties list <notebook>`. A key without a property in the notebook is kept but not shown. Numbers use a decimal point, percent is stored as `12` for 12 %, dates as `2027-01-15`, and yes/no as `true` or `false`. A person is the ID of an account, never a name; a tag is `#garden`; a link is `note://<id>` or a web address. Several people, tags or links of one property stand on lines of their own with the same key. A value that does not fit its kind is shown as it is written, with a warning sign.
+
+Set values with `cld notebooks edit <note> --set-property "Status=open"`, which creates and removes the block for you. `--set-property "Owner=mara, jonas@example.com"` finds the accounts; it accepts only people whom you can find in Cloud, and gives them neither access nor a message. Keep the block when you `write` a whole note, or its values are gone. Tags in a property count like tags in the text, also in queries and `cld notebooks tags`, and links to notes count in `backlinks`. Queries do not read the other values yet.
+
+Properties of the kinds `created`, `updated`, `backlinks`, `links`, `files` and `tasks` fill themselves from the note. They have no line in this block, `cat` and `stat` do not list them, and `--set-property` refuses them.
 
 ## Charts
 

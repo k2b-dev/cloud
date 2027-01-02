@@ -1,5 +1,6 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { type Authorized, authorizedId } from "@k2b/cloud/server";
+import { withoutPeople } from "@k2b/editor/markdown/lib/property-block";
 import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
 import { highlight } from "@k2b/stdlib";
 import { type BookReferences, renderNotebookBook } from "../lib/book-renderer";
@@ -7,6 +8,7 @@ import { bookRendererMessages, notebookBlockDiagnosticMessage } from "../lib/boo
 import { parseNoteIcon } from "../lib/note-appearance";
 import { parseNotebookQueryBlocks, queryPageSize } from "../lib/query-blocks";
 import type { NotebookPermissions } from "../permissions";
+import { mayNamePeople } from "./access";
 import * as attachments from "./attachments";
 import { notebookMapState } from "./maps";
 import { type NoteQueryResult, resolveNoteQuery } from "./note-query";
@@ -199,7 +201,8 @@ export const loadBookBlockPreview = async ({
   const note = await notes.getWithContentByShortId({ shortId: params.noteShortId });
   if (!note || note.notebookId !== notebookId) return { kind: "not_found" as const };
   if (params.markdown !== undefined && note.lockedAt) return { kind: "denied" as const };
-  const markdown = (params.markdown ?? note.contentMd ?? "").replace(/\r\n?/g, "\n");
+  const text = (params.markdown ?? note.contentMd ?? "").replace(/\r\n?/g, "\n");
+  const markdown = (await mayNamePeople({ notebookId, permissions })) ? text : withoutPeople(text);
   const linkMode = params.markdown === undefined ? "readonly" : "write";
   return { kind: "ok" as const, preview: await renderBlockPreview({ ...params, notebookId, noteId: note.id, markdown, linkMode }) };
 };

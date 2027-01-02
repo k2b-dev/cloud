@@ -5,6 +5,8 @@ import { anchorHash, headingAnchor, parseNoteLink } from "@k2b/editor/markdown/l
 import { frontMatterLength, LIGATURE_CLASS, ligatureHtml } from "@k2b/editor/markdown/lib/ligatures";
 import { literalMarkdownLines, notebookDirectiveLength } from "@k2b/editor/markdown/lib/markdown-context";
 import { extractNamedBlocks, type NamedDataValue, parseNamedDataBlockResult } from "@k2b/editor/markdown/lib/named-blocks";
+import { hideProperties } from "@k2b/editor/markdown/lib/property-block";
+import { normalizeTag, tagMayStart } from "@k2b/editor/markdown/lib/tags";
 import { renderPrettyTableHtml } from "@k2b/editor/markdown/pretty-table";
 import { dates, highlight, text } from "@k2b/stdlib";
 import {
@@ -24,7 +26,8 @@ import { notebookChartOptions } from "./chart-options";
 import { headingText, inlineMarksSyntax, inlineMathSyntax, sizedImageSyntax } from "./heading-text";
 import { type NotebookMapImage, type NotebookMapState, parseNotebookMapBlocks, renderNotebookMapFigure } from "./map-blocks";
 import { notebookMapMessages } from "./map-messages";
-import type { NoteParts } from "./note-insights";
+import { isTitled, type NoteParts } from "./note-insights";
+import { type NoteProperty, type NotePropertyValue, noteProperties } from "./note-properties";
 import { normalizeNoteTitle } from "./note-title";
 import { type NotePdfOmission, type NotePdfOmissionKind, notePdfOmissionLabel } from "./pdf-omissions";
 import {
@@ -35,7 +38,7 @@ import {
   type QueryField,
 } from "./query-blocks";
 import { notebookTableOptions } from "./table-options";
-import { tagTone } from "./tag-tone";
+import { tagLabelHtml } from "./tag-label";
 
 export type BookImagePlacement = {
   token: string;
@@ -85,6 +88,15 @@ export type NotebookBookInput = {
   mapState?: NotebookMapState;
   mapImages?: ReadonlyMap<number, NotebookMapImage>;
   mapImagesPending?: boolean;
+  /**
+   * The properties of the notebook, to draw those with a value under the title. Book and the editor draw them with the
+   * rest of what stands there (`noteHeadHtml`) and pass none.
+   */
+  properties?: readonly NoteProperty[];
+  /** What a person or a note in a property is called; without an answer it shows as it is stored. */
+  nameOf?: (member: string) => string | undefined;
+  /** What the note knows about itself, by the keys of the properties that show it (`printedValues`). */
+  facts?: ReadonlyMap<string, string>;
 };
 
 const escape = highlight.escape;
@@ -104,6 +116,17 @@ const bookHref = (href: string, mode: "book" | "write" | "readonly"): string => 
   return `${url.pathname}${url.search}${url.hash}`;
 };
 
+/** The values as a list under the title, or above a text that begins without one. */
+const withProperties = (html: string, properties: readonly Pick<NotePropertyValue, "name" | "text">[], titled: boolean): string => {
+  if (properties.length === 0) return html;
+  const rows = properties.map(
+    ({ name, text }) =>
+      `<div class="md-data-row"><dt class="md-data-key">${escape(name)}</dt><dd class="md-data-value">${escape(text)}</dd></div>`,
+  );
+  const at = titled ? (/^\s*<h1\b[^>]*>[\s\S]*?<\/h1>/.exec(html)?.[0].length ?? 0) : 0;
+  return `${html.slice(0, at)}<div class="md-data-block"><dl class="md-data-grid">${rows.join("")}</dl></div>${html.slice(at)}`;
+};
+
 /**
  * The application-owned Book renderer. No browser state, CodeMirror, database
  * access or executable notebook scripts. Only authorized query snapshots enter
@@ -120,7 +143,9 @@ export const renderNotebookBook = (
   images: BookImagePlacement[];
   parts: NoteParts;
 } => {
-  const markdown = input.markdown.replace(/\r\n?/g, "\n");
+  const stored = input.markdown.replace(/\r\n?/g, "\n");
+  // The values are drawn from the definitions of the notebook; their lines keep the numbers of the lines below.
+  const markdown = hideProperties(stored);
   const { locale, t } = bookRendererMessages.resolve([input.locale]);
   const notebookId = encodeURIComponent(input.notebookId);
   const headings: BookHeading[] = [];
@@ -215,7 +240,7 @@ export const renderNotebookBook = (
     return url && !image ? bookHref(url, linkMode) : url;
   };
   const tag = (value: string) =>
-    `<a class="notebook-book-tag" data-tone="${tagTone(value)}" href="/app/notebooks/${notebookId}/tags/${encodeURIComponent(value.toLowerCase())}?mode=${linkMode}">#${escape(value)}</a>`;
+    tagLabelHtml(value, "a", ` href="/app/notebooks/${notebookId}/tags/${encodeURIComponent(normalizeTag(value))}?mode=${linkMode}"`);
   const valueHtml = (value: NamedDataValue | null | undefined): string => {
     if (value === null || value === undefined) return "—";
     if (Array.isArray(value)) return value.map((item) => `<span class="md-data-chip">${escape(String(item))}</span>`).join(" ");
@@ -291,8 +316,7 @@ export const renderNotebookBook = (
 
   // Links to notes, headings and attachments are references; any other relative URL is a page or file of Cloud.
   const standaloneLinks = new WeakSet<Tokens.Link>();
-  // A tag stands at the start of a line or after a space, as in the editor and in the notebook's list of tags. Right after
-  // another sign, as in **#bold**, "#" is a sign of the text.
+  // Where a "#" starts no tag, as in **#bold**, it is a sign of the text. Here the text before it is known.
   const plainHashes = new WeakSet<object>();
   const markPlainHashes = (token: Token) => {
     const lines =
@@ -303,8 +327,12 @@ export const renderNotebookBook = (
     for (const line of lines)
       for (const [index, part] of line.entries()) {
         if (part.type !== "bookInline" || !("hash" in part) || !part.hash || part.prefix) continue;
-        const before = line[index - 1];
-        if (before ? !/\s$/.test(before.raw) : insideMarks) plainHashes.add(part);
+        // The rule looks at two signs, and one piece of text may be a single one.
+        const before = `${insideMarks ? "*" : ""}${line
+          .slice(Math.max(0, index - 2), index)
+          .map(({ raw }) => raw)
+          .join("")}`;
+        if (!tagMayStart(before, before.length)) plainHashes.add(part);
       }
   };
   const markTokens = (token: Token) => {
@@ -709,7 +737,7 @@ export const renderNotebookBook = (
     textOf: shownText,
   });
   const charts = new Map(chartResult.blocks.map((block) => [block.line, block.input]));
-  const frontMatter = frontMatterLength(markdown);
+  const frontMatter = frontMatterLength(stored);
   for (let index = 0, position = 0; position < frontMatter && index < tokens.length; position += tokens[index]!.raw.length, index++) {
     marked.walkTokens([tokens[index]!], (token) => {
       literalText.add(token);
@@ -795,8 +823,14 @@ export const renderNotebookBook = (
       }
     });
   };
+  const properties = input.properties ?? [];
+  const values = new Map(noteProperties(stored, properties, locale, input.nameOf).map(({ key, text }) => [key, text]));
+  const printed = properties.flatMap(({ key, name }) => {
+    const text = input.facts?.get(key) ?? values.get(key);
+    return text === undefined ? [] : [{ name, text }];
+  });
   return {
-    html: restoreCharts(html),
+    html: withProperties(restoreCharts(html), printed, isTitled(stored)),
     omissions,
     images,
     parts: { links: [...links], files: [...files], tasks },

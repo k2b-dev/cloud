@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
+import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
 import {
   ActivityDataSchema,
   CommentDataSchema,
@@ -9,6 +11,7 @@ import {
   NoteEditInputSchema,
   NoteMoveInputSchema,
   NoteTreeInputSchema,
+  TagNotesInputSchema,
 } from "./capability-contracts";
 
 test("existing reader fields and accepted tree requests survive compact additions", () => {
@@ -101,4 +104,26 @@ test("activity links use bounded same-origin semantic paths", () => {
     `/${"x".repeat(2048)}`,
   ])
     expect(href.safeParse(value).success).toBeFalse();
+});
+
+test("tag.notes takes every name that it took before the rule for tags, and asks the index for the same tag", () => {
+  // The pattern and the length that were published.
+  const before = /^[a-zA-Z][\w-]*(?:\/[\w-]+)*$/;
+  const signs = ["a", "Z", "9", "-", "_", "/"];
+  let names = [""];
+  const all: string[] = [];
+  for (let length = 1; length <= 5; length++) {
+    names = names.flatMap((name) => signs.map((sign) => name + sign));
+    all.push(...names.filter((name) => before.test(name)));
+  }
+  expect(all.length).toBeGreaterThan(1_000);
+  for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") all.push(letter, `${letter}0123456789-_/${letter}`);
+  all.push("x".repeat(128), `A${"/b".repeat(63)}c`, `T${"-".repeat(127)}`);
+  for (const name of all) {
+    expect(before.test(name) && name.length <= 128, name).toBe(true);
+    expect(TagNotesInputSchema.safeParse({ notebookId: "Book01", tag: name }).success, name).toBe(true);
+    // The index held the name in small letters, and the query asked for it in small letters.
+    expect(normalizeTag(name), name).toBe(name.toLowerCase());
+    expect(noteTags(`See #${name} here`), name).toEqual([name.toLowerCase()]);
+  }
 });

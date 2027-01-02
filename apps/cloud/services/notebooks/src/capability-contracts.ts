@@ -4,7 +4,9 @@ import {
   DiscussionActivityInputSchema,
   ResourceActivityEventSchema,
 } from "@k2b/cloud/contracts";
+import { isTagName, normalizeTag, TAG_MAX_LENGTH } from "@k2b/editor/markdown/lib/tags";
 import { z } from "zod";
+import { PROPERTY_KINDS, PROPERTY_LIMIT } from "./lib/note-properties";
 import { PAGE_TEMPLATE_LIMIT } from "./lib/page-templates";
 import { builtInPageTemplates } from "./templates/pages";
 
@@ -149,6 +151,23 @@ export const NoteDetailDataSchema = NoteSummaryDataSchema.extend({
   lineCount: z.number().int().positive(),
   tags: z.array(z.string().min(1)).max(500),
   tagsTruncated: z.boolean(),
+  properties: z
+    .array(
+      z.strictObject({
+        key: z.string().describe("Key of the property in the note's text"),
+        name: z.string().describe("Name as people see it"),
+        kind: z.enum(PROPERTY_KINDS),
+        value: z
+          .union([z.string(), z.number(), z.boolean()])
+          .nullable()
+          .describe(
+            "Value in this note, or null without one. People stand by account, tags as #tag, links as note://id or a web address; several are separated by commas. Kinds that fill themselves (created, updated, backlinks, links, files, tasks) have no value here",
+          ),
+        fits: z.boolean().describe("False when the value does not fit the kind"),
+      }),
+    )
+    .max(PROPERTY_LIMIT)
+    .describe("Properties of the notebook. A note shows those with a value; set-property of note.edit changes one."),
   blocks: z.array(NamedBlockSummaryDataSchema).max(500),
   blocksTruncated: z.boolean(),
 }).strict();
@@ -298,8 +317,8 @@ export const TagNotesInputSchema = z
       .string()
       .trim()
       .min(1)
-      .max(128)
-      .regex(/^[a-zA-Z][\w-]*(?:\/[\w-]+)*$/)
+      .max(TAG_MAX_LENGTH)
+      .refine((value) => isTagName(normalizeTag(value)))
       .describe("Notebook tag without the leading hash sign."),
     query: QuerySchema,
     cursor: CursorSchema,
@@ -372,6 +391,18 @@ const StructuralNoteEditOperationSchema = z.discriminatedUnion("kind", [
     .strict(),
   z.object({ kind: EditKindSchema("append-block"), ...EditBlockSelectorShape, content: FragmentEditContentSchema }).strict(),
   z.object({ kind: EditKindSchema("prepend-block"), ...EditBlockSelectorShape, content: FragmentEditContentSchema }).strict(),
+  z
+    .object({
+      kind: EditKindSchema("set-property"),
+      property: z.string().trim().min(1).max(200).describe("Key or name of a property that the notebook has."),
+      value: z
+        .union([z.string().max(10_000), z.number(), z.boolean()])
+        .nullable()
+        .describe(
+          "Value that fits the kind of the property: text, a number, a day such as 2027-01-15, true/false, people by account or email address, tags as #garden, or links as note://id or a web address. Separate several with commas; they replace the ones before. Null removes it. A kind that fills itself cannot be set.",
+        ),
+    })
+    .strict(),
 ]);
 
 export const NoteEditOperationSchema = z.union([SetContentEditOperationSchema, StructuralNoteEditOperationSchema]);

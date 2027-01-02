@@ -15,9 +15,10 @@ const dom = createDomTestHarness();
 const { toast } = await import("@k2b/ui");
 const { drawnInEditor, partsOf } = await import("../../../../lib/drawn-parts");
 const { extractHeadingLines, outlineSections } = await import("../../../../lib/note-insights");
-const { extractTags } = await import("../../../../service/tags");
+const { noteTags } = await import("@k2b/editor/markdown/lib/note-tags");
 const { createNoteHead } = await import("./head-store");
 const { noteHeadOf } = await import("./note-head.fixture");
+const { readProperties } = await import("@k2b/editor/markdown/lib/property-block");
 afterAll(() => dom.cleanup());
 /** How often the page said that a press was not carried out. */
 const told = () => (dom.document.body.textContent ?? "").split("Not carried out").length - 1;
@@ -31,7 +32,8 @@ const detailOf = (text: string, writable: boolean | null): NoteHeadEventDetail =
     ownContents: false,
     words: 1,
     textBytes: new TextEncoder().encode(text).length,
-    tags: extractTags(text),
+    tags: noteTags(text),
+    properties: readProperties(text),
     ...parts,
     writable,
   };

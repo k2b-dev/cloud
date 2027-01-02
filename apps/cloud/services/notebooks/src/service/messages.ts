@@ -27,7 +27,19 @@ export const notebookServiceMessages = i18n.define({
       calloutChangeEmpty: "Name at least one thing to change: icon, color, colorTo, angle, or showName.",
       calloutLimit: ({ count }: { count: number }) =>
         `A notebook can have looks for at most ${count} kinds of boxes. Reset one of them first.`,
-      showNotesWithTag: ({ tag }: { tag: string }) => `Show notes with #${tag}`,
+      propertyReadForbidden: "You need access to this notebook to see its properties.",
+      propertyForbidden: "You need write access to this notebook to create or change its properties.",
+      propertyNotFound: "This property does not exist in this notebook.",
+      propertyNameInvalid: ({ count }: { count: number }) => `Give the property a name of 1 to ${count} characters.`,
+      propertyNameTaken: ({ name }: { name: string }) =>
+        `A property named “${name}” already exists in this notebook. Use it, or choose another name.`,
+      propertyLimit: ({ count }: { count: number }) => `A notebook can have at most ${count} properties. Delete one first.`,
+      propertyValueInvalid: ({ name, kind }: { name: string; kind: string }) =>
+        `The value does not fit the property “${name}”, which is of the kind “${kind}”.`,
+      propertyFillsItself: ({ name }: { name: string }) =>
+        `The property “${name}” cannot be set, because Cloud fills it in. Change the note itself, and its value follows.`,
+      propertyPersonNotFound: ({ account }: { account: string }) =>
+        `The person was not entered, because you cannot find the account “${account}” in Cloud. Use the account name or the mail address of a person you can find.`,
       noteNotFound: ({ id }: { id: string }) => `Note ${id} not found`,
       noteNotFoundPlain: "Note not found",
       notebookNotFound: "Notebook not found",
@@ -107,7 +119,18 @@ export const notebookServiceMessages = i18n.define({
       calloutChangeEmpty: "Nenne mindestens eine Änderung: icon, color, colorTo, angle oder showName.",
       calloutLimit: ({ count }) =>
         `Ein Notizbuch kann das Aussehen von höchstens ${count} Arten von Kästen speichern. Setze zuerst eine zurück.`,
-      showNotesWithTag: ({ tag }) => `Notizen mit #${tag} anzeigen`,
+      propertyReadForbidden: "Du brauchst Zugriff auf dieses Notizbuch, um seine Eigenschaften zu sehen.",
+      propertyForbidden: "Du brauchst Schreibzugriff auf dieses Notizbuch, um seine Eigenschaften anzulegen oder zu ändern.",
+      propertyNotFound: "Diese Eigenschaft gibt es in diesem Notizbuch nicht.",
+      propertyNameInvalid: ({ count }) => `Gib der Eigenschaft einen Namen mit 1 bis ${count} Zeichen.`,
+      propertyNameTaken: ({ name }) =>
+        `In diesem Notizbuch gibt es schon eine Eigenschaft „${name}“. Nimm sie, oder wähle einen anderen Namen.`,
+      propertyLimit: ({ count }) => `Ein Notizbuch kann höchstens ${count} Eigenschaften haben. Lösche zuerst eine.`,
+      propertyValueInvalid: ({ name, kind }) => `Der Wert passt nicht zur Eigenschaft „${name}“. Sie hat die Art „${kind}“.`,
+      propertyFillsItself: ({ name }) =>
+        `Die Eigenschaft „${name}“ lässt sich nicht setzen, weil Cloud sie ausfüllt. Ändere die Notiz selbst, dann folgt der Wert.`,
+      propertyPersonNotFound: ({ account }) =>
+        `Die Person wurde nicht eingetragen, weil du das Konto „${account}“ in Cloud nicht finden kannst. Verwende den Kontonamen oder die E-Mail-Adresse einer Person, die du finden kannst.`,
       noteNotFound: ({ id }) => `Notiz ${id} nicht gefunden`,
       noteNotFoundPlain: "Notiz nicht gefunden",
       notebookNotFound: "Notizbuch nicht gefunden",

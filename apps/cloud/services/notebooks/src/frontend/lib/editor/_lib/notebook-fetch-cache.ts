@@ -43,6 +43,8 @@ export type NotebookFetchCache<T> = {
    *  `undefined`. Callers use this for the hot path so they can
    *  return a fully-sync result when the cache is warm. */
   getFresh(notebookId: string): T | undefined;
+  /** Synchronous: the last answer, however old it is. */
+  getLast(notebookId: string): T | undefined;
   /** Cold path: returns cached data if fresh, otherwise issues a
    *  fetch (coalesced across concurrent callers) and caches the
    *  result. On fetch error the configured `fallback` is returned
@@ -88,5 +90,5 @@ export const createNotebookFetchCache = <T>(
     return promise;
   };
 
-  return { getFresh, fetch };
+  return { getFresh, getLast: (notebookId) => cache.get(notebookId)?.data, fetch };
 };

@@ -7,6 +7,7 @@ import { useLocale } from "@k2b/ui";
 import { type MenuEntry, useToast } from "@k2b/ui/v2";
 import { type Accessor, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { notebookCommandMessages } from "../../../commands";
+import { withHistoryWarning } from "../../../lib/note-properties";
 import type { PresentationMode } from "../../../lib/presentation-mode";
 import { buildGraphUrl, buildVersionsUrl } from "../../params";
 import { notebookWorkspaceMessages } from "../messages";
@@ -24,6 +25,7 @@ import {
 import { openNotePdfDialog } from "./detail/NotePdfDialog";
 import { launchNotebookNoteAssistant } from "./detail/notebook-assistant-launch";
 import { useSaveAsTemplate } from "./detail/save-as-template";
+import type { PrintedValues } from "./head/note-head";
 import { printEntry } from "./NoteViewMenu";
 import { useCopyNoteLink } from "./note-link";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "./sidebar/workspace-events";
@@ -42,6 +44,8 @@ export const createNoteActions = (options: {
   mode: Accessor<"edit" | "read">;
   canWrite: boolean;
   presentationMode?: PresentationMode;
+  /** What the text does not say about the note's properties, for print. */
+  printedValues?: () => PrintedValues;
   favorite: Accessor<boolean>;
   toggleFavorite: () => void;
   /** Deletes the open note after a question; none where the person may not. */
@@ -72,7 +76,7 @@ export const createNoteActions = (options: {
 
   const savedText = () =>
     note().historyIncomplete
-      ? `> **${t().historyIncompleteTitle}** ${t().historyIncompleteDetail}\n\n${note().contentMd ?? ""}`
+      ? withHistoryWarning(note().contentMd ?? "", `**${t().historyIncompleteTitle}** ${t().historyIncompleteDetail}`)
       : (note().contentMd ?? "");
   const editorTakes = (name: string, detail?: EditorPdfEventDetail) =>
     options.mode() === "edit" && !window.dispatchEvent(new CustomEvent(name, { cancelable: true, detail }));
@@ -89,7 +93,7 @@ export const createNoteActions = (options: {
   };
   const openPdf = (markdown: string) => {
     const { noteId, noteTitle } = note();
-    void openNotePdfDialog({ notebookId: options.notebookId, noteId, noteTitle, markdown });
+    void openNotePdfDialog({ notebookId: options.notebookId, noteId, noteTitle, markdown, printedValues: options.printedValues });
   };
   const exportPdf = () => {
     if (!editorTakes(EDITOR_PDF_EVENT, { open: openPdf })) openPdf(savedText());

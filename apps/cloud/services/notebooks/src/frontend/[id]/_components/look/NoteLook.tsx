@@ -40,12 +40,16 @@ export default function NoteLookHead(props: {
   canEdit: boolean;
   /** The editor could not load: the offers keep their room but take no press. */
   unavailable?: boolean;
+  /** Starts the first property of a note without any; then its rows offer the next. */
+  onAddProperty?: (from: HTMLElement) => void;
   me: string;
 }) {
   const locale = useLocale();
   const t = () => noteLookMessages.resolve([locale()]).t;
   const symbol = () => parseNoteIcon(props.store.look().icon);
   const cover = () => props.store.look().cover;
+  /** A note with a symbol and a cover has no row of offers, and "+" in the bar starts its first property. */
+  const offers = () => props.canEdit && (!symbol() || !cover());
   const [Pickers, setPickers] = createSignal<Component<LookPickersProps>>();
   const id = createUniqueId();
   let root: HTMLDivElement | undefined;
@@ -127,10 +131,10 @@ export default function NoteLookHead(props: {
       </Show>
       <div class="nb-look-col">
         {/* The offers' row stands also for a reader, empty: the title keeps its place in every view. */}
-        <Show when={!props.canEdit && (!symbol() || !cover())}>
+        <Show when={!offers() && (!symbol() || !cover())}>
           <div class="nb-offers" aria-hidden="true" />
         </Show>
-        <Show when={props.canEdit && (!symbol() || !cover())}>
+        <Show when={offers()}>
           <div class="nb-offers">
             <Show when={!symbol()}>
               <button type="button" class="nb-offer" onClick={(event) => open("symbol", event.currentTarget)}>
@@ -143,6 +147,14 @@ export default function NoteLookHead(props: {
                 <i class="ti ti-photo" aria-hidden="true" />
                 {t().addCover}
               </button>
+            </Show>
+            <Show when={props.onAddProperty}>
+              {(add) => (
+                <button type="button" class="nb-offer" onClick={(event) => add()(event.currentTarget)}>
+                  <i class="ti ti-list-details" aria-hidden="true" />
+                  {t().addProperty}
+                </button>
+              )}
             </Show>
           </div>
         </Show>

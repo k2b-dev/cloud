@@ -3,6 +3,7 @@ import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 
 import { authorizedId, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import { SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
+import { maskPeople } from "@k2b/editor/markdown/lib/property-block";
 import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import { SQL, type TransactionSQL } from "bun";
 import * as Y from "yjs";
@@ -33,6 +34,7 @@ import {
 import { noteContentHash } from "../lib/note-edit";
 import { capabilityPermissions, type NotebookPermissions, notebookGrant } from "../permissions";
 
+import { mayNamePeople } from "./access";
 import * as activity from "./activity";
 import { COMMENT_MUTATION_WINDOW_MS } from "./comments";
 import * as notebooks from "./notebooks";
@@ -305,12 +307,15 @@ const loadHead = async (noteId: string, context: AnnotationContext) => {
   if (head.state) Y.applyUpdate(doc, head.state);
   return { doc, text: doc.getText(SHARED_TEXT_NAME).toString(), cursor: head.cursor, restoreRevision: revision.restoreRevision };
 };
+const ACCOUNT_RE = /user:[0-9a-f-]{36}/gi;
+
 const projectRoot = async (
   row: RootRow,
   head: Awaited<ReturnType<typeof loadHead>>,
   noteId: string,
   context: AnnotationContext,
   canWrite: boolean,
+  namesPeople: boolean,
 ): Promise<Annotation> => {
   const range = resolveAnnotation({
     doc: head.doc,
@@ -342,9 +347,10 @@ const projectRoot = async (
     startRel: Buffer.from(positions.start).toString("base64"),
     endRel: Buffer.from(positions.end).toString("base64"),
     restoreRevision: range.reanchored ? head.restoreRevision : row.restore_revision,
-    quote: row.quote,
-    prefix: row.prefix,
-    suffix: row.suffix,
+    // The words around a passage at the top of the note can be those of its properties.
+    quote: namesPeople ? row.quote : row.quote.replace(ACCOUNT_RE, ""),
+    prefix: namesPeople ? row.prefix : "",
+    suffix: namesPeople ? row.suffix : "",
     body: row.body,
     ...suggestionProjection(row),
     state: row.state,
@@ -407,6 +413,7 @@ export const list = async (
   } catch {
     return fail(err.badInput(words(context).cursor));
   }
+  const namesPeople = await mayNamePeople({ notebookId: access.data.note.notebookId, permissions: access.data.permissions });
   const author = parsed.data.author === "me" ? actor(context).id : parsed.data.author;
   const head = await loadHead(access.data.note.id, context);
   try {
@@ -417,7 +424,7 @@ export const list = async (
         AND (${cursor?.at ?? null}::timestamptz IS NULL OR (created_at, id) > (${cursor?.at ?? null}::timestamptz, ${cursor?.id ?? null}::uuid))
       ORDER BY created_at, id LIMIT ${parsed.data.limit + 1}`;
     const projection: AnnotationProjection = {
-      text: options.compact ? "" : head.text,
+      text: options.compact ? "" : namesPeople ? head.text : maskPeople(head.text),
       contentHash: noteContentHash(head.text),
       cursor: head.cursor,
       restoreRevision: head.restoreRevision,
@@ -426,7 +433,7 @@ export const list = async (
     };
     for (const row of rows.slice(0, parsed.data.limit)) {
       context.signal.throwIfAborted();
-      const item = await projectRoot(row, head, noteId, context, access.data.canWrite);
+      const item = await projectRoot(row, head, noteId, context, access.data.canWrite, namesPeople);
       if (projection.items.length && bytes([...projection.items, item]) > DATA_BUDGET) break;
       projection.items.push(item);
     }
@@ -445,9 +452,10 @@ export const read = async (noteId: string, id: string, context: AnnotationContex
   if (!access.ok) return access;
   const row = await loadRoot(access.data.note.id, id);
   if (!row || row.deleted_at) return notFound(context);
+  const namesPeople = await mayNamePeople({ notebookId: access.data.note.notebookId, permissions: access.data.permissions });
   const head = await loadHead(access.data.note.id, context);
   try {
-    return ok(await projectRoot(row, head, noteId, context, access.data.canWrite));
+    return ok(await projectRoot(row, head, noteId, context, access.data.canWrite, namesPeople));
   } finally {
     head.doc.destroy();
   }

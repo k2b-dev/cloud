@@ -133,7 +133,8 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
   }));
   mock.module("./access", () => ({ buildNotebookVisibleAccessCondition() {}, mayReadAcrossNotebooks() {} }));
   mock.module("./activity", () => ({ record: async () => {} }));
-  mock.module("./note-refs", () => ({ reindexNoteRefsSafe: async () => {} }));
+  mock.module("./note-refs", () => ({ reindexNoteRefsSafe: async () => {}, reindexPropertyValues: async () => {} }));
+  mock.module("./property-people", () => ({ resolvePeople() {} }));
   mock.module("./workspace-events", () => ({
     invalidated() {},
     noteCreated() {},

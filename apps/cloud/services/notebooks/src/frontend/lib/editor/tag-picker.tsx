@@ -1,14 +1,14 @@
 import { isolateHistory } from "@codemirror/commands";
 import { StateEffect, StateField } from "@codemirror/state";
 import { type EditorView, showTooltip, type Tooltip } from "@codemirror/view";
-import { TAG_REGEX } from "@k2b/editor/markdown";
+import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
+import { isTagName, normalizeTag } from "@k2b/editor/markdown/lib/tags";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { LocaleProvider } from "@k2b/ui";
 import { Button, Input, List, Row, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { notebookWorkspaceMessages } from "../../[id]/messages";
-import { extractTags } from "../tag-extract";
 import { reportUnsent } from "../unsent-words";
 import { notebookTagNames } from "./tag-autocomplete";
 
@@ -43,7 +43,7 @@ export const pickTag = (view: EditorView, anchor: HTMLElement, pos: number, name
       dom.className = "k2-ui nb-tag-picker";
       dom.setAttribute("role", "dialog");
       dom.setAttribute("aria-label", t.addInlineTag);
-      const local = extractTags(doc.toString());
+      const local = noteTags(doc.toString());
       const used = new Set(names);
       const [known, setKnown] = createSignal(new Set(local));
       const [failed, setFailed] = createSignal(false);
@@ -63,11 +63,11 @@ export const pickTag = (view: EditorView, anchor: HTMLElement, pos: number, name
       const dispose = render(() => {
         const [value, setValue] = createSignal("");
         reportUnsent(() => !!value().trim());
-        const query = () => value().trim().replace(/^#/, "").toLowerCase();
+        const query = () => normalizeTag(value());
         const choices = createMemo(() => {
           const q = query();
           const matches: string[] = [];
-          if (q && !used.has(q) && ("#" + q).match(TAG_REGEX)?.[0] === "#" + q) matches.push(q);
+          if (q && !used.has(q) && isTagName(q)) matches.push(q);
           for (const tag of known()) {
             if (tag !== q && tag.includes(q) && !used.has(tag)) matches.push(tag);
             if (matches.length === SUGGESTIONS) break;

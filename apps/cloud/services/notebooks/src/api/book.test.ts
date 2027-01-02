@@ -98,6 +98,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
   const loadPreview = spyOn(book, "loadBookBlockPreview");
   const getNote = spyOn(notebooksService.note, "getByShortId");
   const renderPdf = spyOn(notePdf, "renderNotePdf");
+  const listProperties = spyOn(notebooksService.property, "list");
   const gotenbergConfig = { url: "http://gotenberg.invalid", timeoutMs: 10_000, maxHtmlBytes: 1_048_576, maxPdfBytes: 10_485_760 };
   const getGotenbergConfig = spyOn(pdfService, "getGotenbergConfig");
   const getSetting = spyOn(settings, "get");
@@ -133,6 +134,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       lockedAt: null,
     });
     renderPdf.mockReset().mockResolvedValue({ pdf: new TextEncoder().encode("%PDF-test"), contentType: "application/pdf", omissions: [] });
+    listProperties.mockReset().mockResolvedValue({ ok: true, data: [{ key: "due", name: "Due", kind: "date" }] });
     getGotenbergConfig.mockReset().mockResolvedValue(gotenbergConfig);
     getSetting
       .mockReset()
@@ -148,6 +150,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       loadPreview,
       getNote,
       renderPdf,
+      listProperties,
       getGotenbergConfig,
       getSetting,
       rateLimit,
@@ -317,6 +320,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       expect(response.headers.get("Cache-Control")).toBe("private, no-store");
       expect(renderPdf).toHaveBeenCalledWith(
         {
+          properties: [{ key: "due", name: "Due", kind: "date" }],
           markdown,
           publicOrigin: "https://public.example.test:8443",
           title: "Trip plan",
@@ -331,6 +335,8 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
           boundNotebookId: null,
           bypassAccess: false,
           locale: "de",
+          nameOf: expect.any(Function),
+          facts: new Map(),
         },
         // The route passes the live budget, the attachment limit, and the caller's abort signal.
         { config: gotenbergConfig, maxAttachmentBytes: 10 * 1024 * 1024, signal: expect.any(AbortSignal) },

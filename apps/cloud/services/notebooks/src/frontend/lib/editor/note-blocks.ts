@@ -55,9 +55,9 @@ export const NOTE_BLOCKS = {
   table: {
     // The shared engine adds the grid itself.
     editor: ({ tables }) => tables.extension,
-    page: ({ editable, locale, notebookId, tables }) => [
+    page: ({ editable, locale, tables }) => [
       tables.cells,
-      staticTables({ editable, locale, drawn: tables.drawn, cellHtml: taggedCells(notebookId, () => locale, tables).cellHtml }),
+      staticTables({ editable, locale, drawn: tables.drawn, cellHtml: taggedCells(() => locale, tables).cellHtml }),
     ],
   },
   image: {
@@ -65,7 +65,7 @@ export const NOTE_BLOCKS = {
     page: (context) => imageExtension(urls(context)),
   },
   list: same(() => listsExtension(notebookListOptions)),
-  notice: same((context) => infoBlocksExtension(context.locale, noticeTags(context.notebookId, context.locale), urls(context))),
+  notice: same((context) => infoBlocksExtension(context.locale, noticeTags(context.locale), urls(context))),
   data: same(({ locale }) => dataBlocksExtension(locale)),
   preview: {
     editor: ({ previews }) => previews,
@@ -90,16 +90,13 @@ export const NOTE_BLOCKS = {
 
 export type NoteBlockKind = keyof typeof NOTE_BLOCKS;
 
-/** A notice compares its decorator to know whether it changed, so a notebook keeps one for each language. */
+/** A notice compares its decorator to know whether it changed, so there is one for each language. */
 const noticeDecorators = new Map<string, ReturnType<typeof tagBody>>();
-const noticeTags = (notebookId: string, locale: string) => {
-  const key = `${notebookId} ${locale}`;
-  const known = noticeDecorators.get(key);
+const noticeTags = (locale: string) => {
+  const known = noticeDecorators.get(locale);
   if (known) return known;
-  // One page shows few notebooks; the server sees many.
-  if (noticeDecorators.size >= 50) noticeDecorators.clear();
-  const decorator = tagBody(notebookId, () => locale);
-  noticeDecorators.set(key, decorator);
+  const decorator = tagBody(() => locale);
+  noticeDecorators.set(locale, decorator);
   return decorator;
 };
 

@@ -302,3 +302,40 @@ test("a grouped step takes back everything in it, across another person's change
     f.destroy();
   }
 });
+
+test("a step that knows its own way back keeps its place between the text steps, and gives way once it has nothing to take back", async () => {
+  const f = createStructuralFixture("base");
+  const { history, text } = f.own;
+  let value = "open";
+  const set = (from: string, to: string) => () => {
+    if (value !== from) return false;
+    value = to;
+    return true;
+  };
+  try {
+    text.insert(0, "a ");
+    history.addStep({ undo: set("open", ""), redo: set("", "open") });
+    text.insert(0, "b ");
+    await history.undo();
+    expect([text.toString(), value]).toEqual(["a base", "open"]);
+    await history.undo();
+    expect([text.toString(), value]).toEqual(["a base", ""]);
+    await history.undo();
+    expect([text.toString(), value]).toEqual(["base", ""]);
+    for (let step = 0; step < 3; step++) await history.redo();
+    expect([text.toString(), value]).toEqual(["b a base", "open"]);
+
+    // Somebody else has changed the value since: it stays, and the step before it is the next one.
+    await history.undo();
+    value = "theirs";
+    await history.undo();
+    expect([text.toString(), value]).toEqual(["base", "theirs"]);
+    expect(history.canUndo()).toBe(false);
+
+    // A new step ends what could be redone.
+    history.addStep({ undo: set("theirs", "open"), redo: set("open", "theirs") });
+    expect(history.canRedo()).toBe(false);
+  } finally {
+    f.destroy();
+  }
+});

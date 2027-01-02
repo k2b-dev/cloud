@@ -590,6 +590,15 @@ a result with `formatValue(value, locale)`. `evaluatePrettyTable`,
 if your `renderInline` returns HTML with placeholders, also pass `textOf`,
 which returns the text of that HTML.
 
+`@k2b/editor/values` reads and shows one value of a kind: `text`, `number`,
+`euro`, `percent`, `date` or `checkbox`. `readValue(kind, text, { locale, today })`
+returns the value, or `null` when the text does not fit the kind: `1.234,50`
+typed in German is `1234.5`, `12 %` is `12`, and `15.1.2027` is `2027-01-15`.
+`showValue` writes it in the person's language, and `typedValue` gives the text
+a field opens with. Use them for every place that shows such values, so the same
+text means the same everywhere. The module has no user interface and runs in the
+browser and on the server.
+
 `@k2b/editor/formula-references` keeps formulas on their cells while a table
 changes. It has no user interface and runs in the browser and on the server.
 `moveTableFormulas(table, step)` takes a parsed table from
@@ -652,7 +661,7 @@ latter, a formula error shows as one flat chip in its cell. While the cell is
 edited, its result or its error with a suggestion appears right below the
 cell, wraps, is never cut by the table's scroll area, and describes the cell
 to screen readers. Supply
-`resolveUrl(kind, ref)` for host note and tag routes. `createBlockPreviews`
+`resolveUrl(kind, ref)` for host note routes. `createBlockPreviews`
 uses a host `load` callback for previews; `localChartPreviews` can implement that
 callback for charts over named tables in the same document, including formulas,
 without a server. Pass the chart schema, limits, locale, and diagnostic messages

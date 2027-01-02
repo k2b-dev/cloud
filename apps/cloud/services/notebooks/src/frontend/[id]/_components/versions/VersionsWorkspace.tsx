@@ -1,4 +1,5 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
+import { readProperties } from "@k2b/editor/markdown/lib/property-block";
 import { listenPopState, replaceUrl, swapPage, trackNavigation } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
@@ -31,9 +32,12 @@ import { diffLines } from "diff";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { renderNotebookBook } from "@/lib/book-renderer";
+import { type NoteProperty, propertyAccounts, propertyLinks } from "@/lib/note-properties";
 import { withSidebarFilter } from "@/lib/sidebar-filter";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
+import { findPeople } from "../head/find-people";
+import { memberNames, type NoteHeadState } from "../head/note-head";
 import { NoteSymbolGlyph } from "../look/NoteLook";
 import { readErrorMessage } from "../settings/utils";
 import NotebookSidebarBody from "../sidebar/NotebookSidebarBody";
@@ -69,6 +73,8 @@ export type VersionsWorkspaceProps = {
   initialComparison?: string;
   isLocked: boolean;
   currentContentMd: string | null;
+  /** What the notebook's properties are today: a version holds only their keys and values. */
+  properties?: readonly NoteProperty[];
   dateConfig: DateContext;
   /** The first page the server loaded; absent when it could not. */
   initialVersions?: NoteVersion[];
@@ -312,6 +318,33 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
       : []),
   ];
 
+  // ── Names in its properties ──
+
+  /** The people and notes in a version's properties, as they are called today. What cannot be found shows as it is stored. */
+  const references = createMemo(() => {
+    const properties = props.properties ?? [];
+    const values = readProperties(selectedVersionData()?.contentMd ?? "");
+    return { accounts: propertyAccounts(values, properties).join(), notes: propertyLinks(values, properties).join() };
+  });
+  const names = query.create<{ accounts: string; notes: string }, Pick<NoteHeadState, "people" | "outgoing">>({
+    source: references,
+    enabled: () => references().accounts !== "" || references().notes !== "",
+    load: async ({ accounts, notes }, { abortSignal }) => {
+      const links = async () => {
+        const response = await apiClient[":id"].notes[":noteId"].links.$get(
+          { param: { id: notebookId(), noteId: props.noteId }, query: { ids: notes } },
+          { init: { signal: abortSignal } },
+        );
+        return response.ok ? response.json() : [];
+      };
+      const [people, outgoing] = await Promise.all([
+        accounts ? findPeople({ user_ids: accounts }, abortSignal).catch(() => []) : [],
+        notes ? links() : [],
+      ]);
+      return { people: Object.fromEntries(people.map((person) => [person.id, person])), outgoing };
+    },
+  });
+
   // A version reads as Book does: note, heading and attachment links are references, and a query shows its definition.
   const selectedContentHtml = createMemo(
     () =>
@@ -321,6 +354,8 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
         noteId: props.noteId,
         locale: locale(),
         querySource: true,
+        properties: props.properties,
+        nameOf: memberNames(names.data() ?? { people: {}, outgoing: [] }, locale()),
       }).html,
   );
 

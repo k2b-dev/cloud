@@ -15,6 +15,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { hasPermission, type PermissionLevel } from "@k2b/cloud/server";
 import { type AuditActor, audit, coreSettings, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { noteBody, readProperties, withoutPeople } from "@k2b/editor/markdown/lib/property-block";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import type { z } from "zod";
 import { annotationActions, annotationQueries } from "./annotation-capabilities";
@@ -63,23 +64,27 @@ import {
 import { notebookCapabilityMessages } from "./capability-messages";
 import { notebooksCapabilityPresentation } from "./capability-presentation";
 import { NoteComposeInputSchema } from "./commands";
+import { memberNames } from "./frontend/[id]/_components/head/note-head";
 import { noteSignClass } from "./lib/note-appearance";
 import { noteContentHash, summarizeNoteEditBlocks } from "./lib/note-edit";
+import { allNoteTags, type NoteProperty, noteProperties, type PropertyPeople, propertyLinks } from "./lib/note-properties";
 import { noteReaderView } from "./note-reader-view";
 import { capabilityPermissions, type NotebookMinimum, type NotebookPermissions } from "./permissions";
 import { RECENT_NOTES_LIMIT, recentNotesView } from "./recent-notes-view";
-import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
+import { mayNamePeople, NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
 import * as activity from "./service/activity";
 import { notebookActivityRow } from "./service/activity-timeline";
 import { resolveNotebookApiKeyPermission } from "./service/api-key-permissions";
 import { loadBookBlockPreview } from "./service/book";
 import * as commentStore from "./service/comments";
 import * as noteLinks from "./service/links";
+import * as notePropertyDefinitions from "./service/note-property-definitions";
 import type { Notebook, NotebookWithPermission } from "./service/notebooks";
 import * as notebookStore from "./service/notebooks";
 import type { Note, NotePlacement } from "./service/notes";
 import * as noteStore from "./service/notes";
 import * as pageTemplateStore from "./service/page-templates";
+import { accountsText, peopleOf } from "./service/property-people";
 import * as noteSearch from "./service/search";
 import * as noteTags from "./service/tags";
 
@@ -343,7 +348,7 @@ const cleanSearchSnippet = (value: string | null): string | undefined =>
   value ? value.replaceAll("\uE000", "").replaceAll("\uE001", "").trim() || undefined : undefined;
 
 const compactSnippet = (content: string | null): string | undefined => {
-  const value = content?.replace(/\s+/g, " ").trim();
+  const value = content && noteBody(content).replace(/\s+/g, " ").trim();
   return value ? value.slice(0, 240) : undefined;
 };
 
@@ -392,6 +397,12 @@ const noteEditOperationReview = (operation: NoteEditOperation, locale?: string):
     case "prepend-block":
       effect = t.prependToTarget({ target });
       break;
+    case "set-property":
+      effect =
+        operation.value === null || operation.value === ""
+          ? t.clearProperty({ name: operation.property })
+          : t.setProperty({ name: operation.property, value: String(operation.value) });
+      break;
   }
   return effect;
 };
@@ -438,6 +449,8 @@ export const noteEditCapabilitySummary = (operations: NoteEditOperation[], title
       return t.updatedBlock({ name: operation.name, title });
     case "set-content":
       return t.replacedContent({ title });
+    case "set-property":
+      return t.changedProperty({ name: operation.property, title });
   }
 };
 
@@ -634,17 +647,47 @@ const runNoteTree = async (
   return ok(result(count));
 };
 
+/** What the people and the notes in the properties are called, for the preview of a note. */
+const namesIn = async (
+  content: string,
+  from: { note: Note; properties: NoteProperty[]; context: CapabilityExecutionContext },
+): Promise<[PropertyPeople, (member: string) => string | undefined]> => {
+  const { note, properties, context } = from;
+  const values = readProperties(content);
+  const linked = propertyLinks(values, properties);
+  const scope = scopedNotebookId(context, "read");
+  const [people, notes] = await Promise.all([
+    peopleOf(values, properties),
+    linked.length > 0 && scope.ok
+      ? noteLinks.listOutgoingLinks({
+          noteId: note.id,
+          shortIds: linked,
+          ...principalIds(context),
+          boundNotebookId: scope.data,
+          limit: linked.length,
+        })
+      : [],
+  ]);
+  return [people, memberNames({ people, outgoing: notes }, context.locale ?? "en")];
+};
+
 const runNoteRead = async (input: z.infer<typeof NoteReadInputSchema>, context: CapabilityExecutionContext) => {
   const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
   const resolved = await requireNoteByShortId(input.id, context);
   if (!resolved.ok) return resolved;
   const note = await noteStore.getCurrentWithContent({ id: resolved.data.note.id });
   if (!note) return capabilityNotFound(t.noteNotFound);
-  const content = note.contentMd ?? "";
+  const { notebook, permissions } = resolved.data;
+  const stored = note.contentMd ?? "";
+  const content = (await mayNamePeople({ notebookId: notebook.id, permissions })) ? stored : withoutPeople(stored);
   if (input.contentOffset > content.length) return fail(err.badInput(t.contentOffsetOutside));
   const end = Math.min(content.length, input.contentOffset + input.contentLimit);
   const blocks = summarizeNoteEditBlocks(content);
-  const tags = noteTags.extractTags(content);
+  const locale = context.locale ?? "en";
+  const properties = await notePropertyDefinitions.listUnchecked(notebook.id);
+  const tags = allNoteTags(content, properties);
+  const [people, nameOf] = await namesIn(content, { note, properties, context });
+  const values = noteProperties(content, properties, locale, nameOf);
   const result = {
     data: {
       ...mapNote(note, resolved.data.notebook.shortId, await resolveParentShortId(note)),
@@ -671,6 +714,11 @@ const runNoteRead = async (input: z.infer<typeof NoteReadInputSchema>, context: 
       lineCount: content.split("\n").length,
       tags: tags.slice(0, 500),
       tagsTruncated: tags.length > 500,
+      properties: properties.map(({ key, name, kind }) => {
+        const shown = values.find((value) => value.key === key);
+        const value = shown && kind === "person" ? accountsText(String(shown.value), people) : shown?.value;
+        return { key, name, kind, value: value ?? null, fits: !shown?.unfit };
+      }),
       blocks: blocks.slice(0, 500),
       blocksTruncated: blocks.length > 500,
     },
@@ -680,6 +728,7 @@ const runNoteRead = async (input: z.infer<typeof NoteReadInputSchema>, context: 
       notebook: resolved.data.notebook.name,
       updatedAt: note.updatedAt,
       tags,
+      properties: values,
       markdown: content,
       locale: context.locale,
       timeZone: dates.normalizeTimeZone((await coreSettings.get<string>("app.timezone"))?.trim(), "Europe/Berlin"),
@@ -1163,11 +1212,19 @@ const commentMutationError = (status: number, locale?: string) => {
 const runNoteEdit = async (input: z.infer<typeof NoteEditInputSchema>, context: CapabilityExecutionContext) => {
   const resolved = await requireNoteByShortId(input.noteId, context, "write");
   if (!resolved.ok) return resolved;
+  const operations = await notePropertyDefinitions.resolveEdits({
+    notebookId: resolved.data.notebook.id,
+    noteId: resolved.data.note.id,
+    actor: context.actor,
+    operations: input.operations,
+    locale: context.locale,
+  });
+  if (!operations.ok) return operations;
   return audited(actionAudit(context, "note.edit", "note", resolved.data.note.id), async () => {
     const { noteId, blockLimit = 500, ...data } = input;
     const result = await noteStore.editContent({
       noteId: resolved.data.note.id,
-      data,
+      data: { ...data, operations: operations.data },
       createdBy: context.user?.id ?? null,
       actor: activityActor(context),
     });

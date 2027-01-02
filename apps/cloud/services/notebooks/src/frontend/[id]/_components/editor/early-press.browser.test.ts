@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { tagMenu } from "./early-press-moments.browser-fixture";
 import {
   collectErrors,
   comments,
@@ -306,17 +307,17 @@ test("a button pressed in the early view changes the note once the person can wr
       await held;
       await route.continue();
     });
-    const { preview, takeOver } = await openEarly(page, "parity");
-    // The line stands in both views.
-    const lines = page.locator(".notebook-note-preview__line, .cm-line").filter({ hasText: "darin und danach" });
-    await preview.locator(".cm-tag-remove").first().click();
+    const { preview, takeOver } = await openEarly(page, "press&page");
+    const rows = page.locator(".k2b-ste-table tr");
+    const before = await rows.count();
+    await preview.locator(".k2b-ste-addRow").click();
     await takeOver();
     await settle(page);
     // The editor stands, and nobody can write yet.
     expect(await page.locator('.cm-content[contenteditable="true"]').count()).toBe(0);
-    expect(await lines.innerText()).toContain("#lager");
+    expect(await rows.count()).toBe(before);
     open();
-    await lines.filter({ hasNotText: "#lager" }).waitFor();
+    await rows.nth(before).waitFor();
   } finally {
     open();
     await page.close();
@@ -392,13 +393,13 @@ const PRESSABLE: Record<string, Pressable> = {
     element: (view) => view.locator('input[type="checkbox"]').first(),
     done: (page) => page.waitForFunction((selector) => document.querySelector<HTMLInputElement>(selector)?.checked === true, FINISHED),
   },
-  "the x of a tag": {
-    element: (view) => view.locator('[data-line]:has-text("Ein Satz"), .cm-line:has-text("Ein Satz")').locator(".cm-tag-remove"),
-    done: (page) => page.locator(".cm-line").filter({ hasText: "Ein Satz mit darin" }).waitFor(),
+  "a tag": {
+    element: (view) => view.locator('[data-line]:has-text("Ein Satz"), .cm-line:has-text("Ein Satz")').locator(".cm-tag"),
+    done: (page) => tagMenu(page, "lager").waitFor(),
   },
-  "the x of a tag in a table": {
-    element: (view) => view.locator(".k2b-ste-table .cm-tag-remove"),
-    done: (page) => page.locator(".cm-content .k2b-ste-table .cm-tag-remove").waitFor({ state: "detached" }),
+  "a tag in a table": {
+    element: (view) => view.locator(".k2b-ste-table .cm-tag"),
+    done: (page) => tagMenu(page, "tor").waitFor(),
   },
   "the button for one more tag": {
     element: (view) => view.locator(".cm-tag-add").first(),
@@ -518,7 +519,8 @@ for (const moment of ["the early view", "an editor whose document is still openi
       await page.waitForFunction(() => document.querySelector(".k2b-ste-table:hover") !== null);
       const column = view.locator(".k2b-ste-addColumn");
       expect(await column.isDisabled()).toBe(true);
-      expect(await column.evaluate((button) => getComputedStyle(button).opacity)).toBe("0");
+      // Its strip still covers the columns that go on behind it, but it shows no sign.
+      expect(await column.evaluate((button) => getComputedStyle(button).color)).toBe("rgba(0, 0, 0, 0)");
     } finally {
       letWrite();
       await page.close();
@@ -603,7 +605,7 @@ for (const query of ["kinds&page&comments", "press&page&comments", "kinds&page&m
   }, 30_000);
 
 // Every change draws the contents anew, and the server says a little later what stands in them.
-for (const name of ["a task", "the x of a tag", "the x of a tag in a table", "+ Row"])
+for (const name of ["a task", "+ Row"])
   test(`a jump through the contents still comes after a change before it: ${name}`, async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     try {
@@ -618,15 +620,11 @@ for (const name of ["a task", "the x of a tag", "the x of a tag in a table", "+ 
     }
   }, 30_000);
 
-test("several presses are all done: in one row, above a new row of a table, and before a jump far away", async () => {
+test("several presses are all done: a new row of a table, a task, and then a jump far away", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   try {
     const { preview, takeOver } = await openEarly(page, "press&page");
     await preview.locator(".k2b-ste-addRow").click();
-    await preview.locator(".k2b-ste-table .cm-tag-remove").click();
-    const group = preview.locator("[data-line]", { hasText: "#eins" }).locator(".cm-tag-remove");
-    await group.first().click();
-    await group.last().click();
     await preview.locator('input[type="checkbox"]').first().click();
     await preview.locator(".notebook-book-toc a", { hasText: "Ganz unten" }).click();
     await takeOver();
@@ -634,14 +632,7 @@ test("several presses are all done: in one row, above a new row of a table, and 
     await PRESSABLE["a link of the contents"]!.done(page);
     // The rows above are drawn again on the way back.
     await page.locator(".notebook-comments-host").evaluate((host) => host.closest(".k2b-scroll-area")!.scrollTo(0, 0));
-    for (const name of ["+ Row", "the x of a tag in a table", "a task"]) await PRESSABLE[name]!.done(page);
-    // in the text: the tags under the title are the server's here, and this page has nobody who brings them up to date
-    const text = await page.locator(".cm-content").evaluate((content) => {
-      const copy = content.cloneNode(true) as HTMLElement;
-      copy.querySelector(".nb-head")!.remove();
-      return copy.textContent;
-    });
-    expect(text).not.toMatch(/#eins|#zwei/);
+    for (const name of ["+ Row", "a task"]) await PRESSABLE[name]!.done(page);
     expect(await page.getByText("The note changed here while it was opening.").count()).toBe(0);
   } finally {
     await page.close();

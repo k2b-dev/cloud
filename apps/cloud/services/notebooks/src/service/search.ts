@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import type { PaginationParams } from "@k2b/cloud/contracts";
 import { logger, toPgTextArray, withoutRequestSql } from "@k2b/cloud/services";
+import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
 import { coverOf } from "../lib/note-appearance";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 import type { Note } from "./notes";
@@ -55,6 +56,8 @@ const BM25_INDEX = "notebooks.notes_search_bm25_idx";
 // Matches global Cloud search's two-character minimum, keeping one-letter keystrokes on exact lexemes instead of a near-full prefix scan.
 const MIN_PREFIX_LENGTH = 2;
 const HEADLINE_OPTIONS = "StartSel=\uE000, StopSel=\uE001, MaxWords=32, MinWords=12, MaxFragments=2, FragmentDelimiter= … ";
+/** The block of a note's properties (`property-block.ts` in `@k2b/editor`): its values are found, and an excerpt shows the text. */
+export const PROPERTY_BLOCK_SQL = "^(@_properties[^\\n]*\\n:::data[^\\n]*\\n([^:\\n][^\\n]*\\n)*:::[^\\n]*(\\n|$))+";
 const BM25_CAPABILITY_ERROR_CODES = new Set(["0A000", "42704", "42883", "55000"]);
 const log = logger("notebooks:search");
 
@@ -95,7 +98,7 @@ export const isBm25CapabilityError = (error: unknown): boolean => {
 
 export const normalizeFilters = (filters: SearchFilters) => ({
   query: filters.query?.trim() ?? "",
-  tags: [...new Set((filters.tags ?? []).map((tag) => tag.replace(/^#/, "").trim().toLowerCase()).filter(Boolean))],
+  tags: [...new Set((filters.tags ?? []).map(normalizeTag).filter(Boolean))],
   createdAfter: filters.createdAfter ?? null,
   createdBefore: filters.createdBefore ?? null,
   updatedAfter: filters.updatedAfter ?? null,
@@ -158,9 +161,26 @@ const mapHit = (row: DbSearchHit): SearchHit => ({
   snippet: row.snippet,
 });
 
+/** A word that an account in a property (`user:<id>`) could match. No other search pays for the second look below. */
+const ACCOUNT_WORD_RE = /^(?:us|use|user|[0-9a-f]+)$/i;
+
+/**
+ * Whether the title or the text of a note `n` has these words. Nobody looks for the id of an account, and a reader who may
+ * not see the people of a note (`mayNamePeople`) must not learn from a hit that one stands there: a note whose words match
+ * only in an account does not count.
+ */
+export const textMatch = (query: string) => {
+  const found = sql`n.search_document @@ ${buildTextQuery(query)}`;
+  if (!query.split(/[^\p{L}\p{N}]+/u).some((word) => ACCOUNT_WORD_RE.test(word))) return found;
+  return sql`(${found} AND (
+    NOT starts_with(COALESCE(n.content_md, ''), '@_properties')
+    OR to_tsvector('simple', n.title || ' ' || regexp_replace(n.content_md, 'user:[0-9a-f-]{36}', '', 'gi')) @@ ${buildTextQuery(query)}
+  ))`;
+};
+
 export const searchCondition = (filters: ReturnType<typeof normalizeFilters>, notebookId?: string) => {
   let condition = sql`
-    ${filters.query ? sql`n.search_document @@ ${buildTextQuery(filters.query)}` : sql`true`}
+    ${filters.query ? textMatch(filters.query) : sql`true`}
     AND ${filters.createdAfter ? sql`n.created_at >= ${filters.createdAfter}::timestamptz` : sql`true`}
     AND ${filters.createdBefore ? sql`n.created_at <= ${filters.createdBefore}::timestamptz` : sql`true`}
     AND ${filters.updatedAfter ? sql`n.updated_at >= ${filters.updatedAfter}::timestamptz` : sql`true`}
@@ -221,7 +241,7 @@ export const searchPageQuery = (params: {
       nb.short_id AS notebook_short_id, nb.name AS notebook_name, nb.icon AS notebook_icon,
       ${
         filters.query
-          ? sql`LEFT(ts_headline('simple', COALESCE(n.content_md, ''), ${textQuery}, ${HEADLINE_OPTIONS}), 360)`
+          ? sql`LEFT(ts_headline('simple', regexp_replace(COALESCE(n.content_md, ''), ${PROPERTY_BLOCK_SQL}, ''), ${textQuery}, ${HEADLINE_OPTIONS}), 360)`
           : sql`NULL::text`
       } AS snippet
     FROM page

@@ -350,9 +350,9 @@ const drawn = (page: Page) =>
           return [words, found && { ...place(found.box), look: type(getComputedStyle(found.element)) }];
         }),
       ),
-      ...named("tag", all(".nb-inline-tag:has(.cm-tag-pill), .notebook-book-tag"), (tag) => {
+      ...named("tag", all(".nb-tag"), (tag) => {
         const box = tag.getBoundingClientRect();
-        const pill = getComputedStyle(tag.querySelector("a") ?? tag);
+        const pill = getComputedStyle(tag);
         return { ...place(box), look: [px(`${box.width}`), px(`${box.height}`), pill.backgroundColor, type(pill)].join(" ") };
       }),
       ...named("dot", dots, ({ style, box }) => ({

@@ -246,12 +246,13 @@ The text and Book show some notes differently, and each counts what it shows:
   indented code. Without it, the text and Book can read the lines beside them
   differently.
 
-The note's tags stand below that line. Choose a tag to see the notes that have
+The note's [properties](#give-notes-properties) stand below that line, and its
+tags below them. Choose a tag to see the notes that have
 it. If you can write in the note, **+ Tag** adds one at the end of the text, and
 suggests the tags of the notebook. To take a tag away, remove it in the text.
 
 A note with three or more headings shows its **Contents** there too, to the
-right of the tags, or alone if the note has none.
+right of the properties and tags, or alone if the note has none.
 Choose a heading to go there, or choose **Contents** to close the list. A dot
 marks a heading whose text changed since yesterday, a face shows who is writing
 there, and a number shows its finished tasks. If the text has a table of
@@ -270,6 +271,102 @@ go on to another line.
 Book and notes you can only read show the same line and contents. You cannot
 check tasks there.
 
+### Give notes properties
+
+A property holds one fact about a note, such as its status, a due date or a
+price. It stands as a row below the title, with its name on the left and the
+value on the right.
+
+Choose **+ Property**, or **Insert (+) → Property** in a note that has no row
+yet. The list offers the properties of the notebook that this note does not
+show. Choose one and type its value, or choose **New property**, enter a name
+and choose a kind:
+
+| Kind | Examples of what you can enter |
+| --- | --- |
+| **Text** | One line of any words |
+| **Number** | `1234.5` or `1,234.50` |
+| **Euro** | `12.50` |
+| **Percent** | `12 %` |
+| **Date** | `2027-01-15`, `tomorrow` or `+14`, or a day in the calendar |
+| **Yes/no** | A box to check |
+| **Person** | One or more people whom you can find in Cloud |
+| **Tags** | One or more tags of the notebook, or a new one |
+| **Link** | One or more notes, or web addresses such as `example.com/plan` |
+
+Notebooks reads and shows numbers and dates in your language. If you use Cloud
+in German, `1.234,50` and `15.1.2027` work.
+
+For people, tags and links a list opens with a search field. Choose an entry to
+add it, and choose it again to take it away. The list stays open until you press
+**Esc** or choose a place outside it. With the keyboard, type to search, move
+with the arrow keys and press **Enter**.
+
+To change a value, choose it. **Enter** or a press elsewhere saves it, **Esc**
+leaves it as it was. Empty the value to take it away. With the keyboard, use the
+arrow keys to go from the title through the rows and on into the text. Start to
+type on a row to replace its value.
+
+Names and kinds belong to the notebook, and a name exists once in it. Upper and
+lower case make no difference. Everyone with **Edit** access can change them.
+Choose the name of a property to do so:
+
+- A new name shows in every note of the notebook at once.
+- Before you change the kind, Notebooks tells you how many notes have a value
+  that does not fit. Such a value stays as it is, with a warning sign, until
+  somebody changes it.
+- **Remove from this note** takes the value away here only.
+- **Delete property** asks first and names the number of notes with a value. The
+  values stay in the text of the notes. They show again if somebody creates a
+  property with the same name later.
+
+A note shows the properties that have a value in it. A new property therefore
+changes no other note. A notebook can have up to 50 properties.
+
+Book, the PDF and printed notes show the properties with a value. In the
+**Markdown** view, and in a note you download as Markdown, they stand at the top
+of the text as `status: open`, where `status` is the fixed key that Notebooks
+made from the first name. If you copy a note into another notebook, its values
+go to the properties with the same name and kind there, and Notebooks creates
+the ones that are missing.
+
+#### People, tags and links
+
+- **A person** stands in the note as their account, so the note always shows
+  their present name and picture. Two people with the same name show their
+  account behind it. If an account is deleted, the value stays and reads
+  **Deleted account**. To enter somebody gives them no access and sends them no
+  message. The list offers only people whom you can find elsewhere in Cloud.
+- **Tags** are the same as tags in the text. The tag list, searches, queries and
+  the overview count a note once, wherever its tag stands.
+- **A link to a note** shows the title and icon the note has today. If you cannot
+  open that note, you see what a link in the text would show. The other note
+  lists this one under its links, once, even if the text links it too. A web
+  address opens in a new tab.
+
+People who can read a notebook only because it is public do not see the people
+in its properties: not in the note, its older versions, the PDF, a copy or a
+download. They read a notebook that holds people in Book. Everybody else with
+access sees them.
+
+#### Properties that fill themselves
+
+These kinds take their value from the note. You cannot change the value, and it
+is not in the text of the note:
+
+| Kind | Shows |
+| --- | --- |
+| **Created** | When the note was created and by whom |
+| **Last changed** | When it was last changed and by whom |
+| **Linked from** | The notes that link to this one |
+| **Links to** | The notes that this one links to |
+| **Files** | The number of its files |
+| **Tasks** | How many of its tasks are done, such as 1 of 3 |
+
+Such a property stands in every note of the notebook that has something to show.
+The line under the title then leaves that part out. To take the property away,
+delete it or change its kind.
+
 ### Write and format text
 
 The first button of the bar names the style of the line you are in, for example
@@ -279,11 +376,22 @@ lists, tables, code blocks, quotes and callouts. Select text first to use it as
 the label of a link. To preview a note link, hover over it or place the caret in
 the link and press **F2**. Press **Esc** to close the preview.
 
-Choose a tag such as `#delivery` to see notes with that tag. If you can edit
-the note, **×** removes just that occurrence. A line with two or more tags
-offers **+ Tag**. Choose a suggestion or enter a new name and press **Enter**.
-Press **Esc** to cancel. Tags also work in callouts and table cells. An open
-cell shows its Markdown. Code examples keep their literal text.
+To write a tag, type `#` at the start of a word. A list of the notebook's tags
+opens at once, and each letter narrows it. Press **Enter** or **Tab** to take a
+tag, or **Esc** to close the list. A space or a punctuation mark ends the tag.
+`#` and a space at the start of a line still make a heading.
+
+A tag starts with a letter, including letters such as `ä`, `ß`, and `é`. Digits,
+`-`, and `_` can follow, and `/` nests tags, as in `#house/garden`. Upper and
+lower case make no difference. `#1`, a `#` inside a word or a link, and code are
+not tags.
+
+Choose a tag such as `#delivery` to see the notes that have it and that you may
+open. If you can edit the note, the same menu offers **Remove tag** for this
+one place. **Backspace** right behind a tag also removes all of it. A line with
+two or more tags offers **+ Tag**. Choose a suggestion or enter a new name and
+press **Enter**. Press **Esc** to cancel. Tags also work in callouts and table
+cells. An open cell shows its Markdown.
 
 To write a callout yourself, start a quote with a word in brackets:
 
@@ -341,6 +449,18 @@ write in one cell is one undo step.
 
 If somebody removes the cell you are writing in, your text appears in a separate
 field so you can copy it.
+
+A table is as wide as the note, and its columns share that width by what stands
+in them. Their widths stay the same while you write. When you finish a cell with
+**Enter**, **Tab** or an arrow key, the columns adapt to the new text. In a table
+with more than 100 cells they adapt when you open the note again. A table with
+more columns than fit scrolls sideways.
+
+Point at a cell to see the controls of its column and row. On a phone, tap the
+cell instead. The arrow in the head of a column and the small grip on its upper
+edge open the menu of the column. The grip on the left edge opens the menu of the
+row. **+** beside the table adds a column on a wide screen, and **Row** below it
+adds a row.
 
 ### Calculate in a table
 

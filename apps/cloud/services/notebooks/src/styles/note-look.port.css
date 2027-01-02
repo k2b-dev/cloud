@@ -52,6 +52,7 @@
 .nb-look:hover .nb-offers,
 .nb-look:focus-within .nb-offers,
 .nb-look:has(+ .notebook-comments-host .cm-content > :first-child:hover) .nb-offers,
+.nb-look:has(+ :is(.notebook-comments-host, .notebook-note-preview__scroller) .nb-title-line:hover) .nb-offers,
 .nb-look:has(+ .notebook-note-preview__scroller .notebook-note-preview__line:first-of-type:hover) .nb-offers {
   opacity: 1;
 }

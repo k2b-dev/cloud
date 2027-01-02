@@ -54,6 +54,7 @@ describe("notebooks public resource projection", () => {
       },
       "abc123",
       "ghi789",
+      true,
     );
     expect(note).toMatchObject({ id: "def456", notebookId: "abc123", parentId: "ghi789", historyIncomplete: true });
     expect(note).not.toHaveProperty("shortId");

@@ -114,7 +114,7 @@
   color: #fff;
 }
 
-/* ── the note's tags, and the contents right of them ── */
+/* ── the note's properties and tags, and the contents right of them ── */
 .nb-head-row {
   display: flex;
   gap: 36px;
@@ -136,6 +136,7 @@
   flex: 0 0 184px;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   height: 34px;
   color: var(--k2-subtle);
 }
@@ -155,34 +156,231 @@
   display: flex;
   min-width: 0;
 }
-/* A tag looks as it does in the text (note.port.css, `.nb-inline-tag`). */
-.nb-head .nb-tag {
-  --tag-ink: var(--k2-ok);
+/* Every property: its name and its value; for a writer both are buttons. */
+.nb-prop[data-kind] {
   position: relative;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  padding: 0 6px;
-  border-radius: 5px;
-  background: color-mix(in srgb, currentColor 9%, var(--k2-surface));
-  color: var(--tag-ink);
-  font: 500 12px/20px var(--k2-font);
-  text-decoration: none;
+  margin-left: -10px;
 }
-.nb-head .nb-tag[data-tone="1"] { --tag-ink: var(--k2-blue-ink); }
-.nb-head .nb-tag[data-tone="2"] { --tag-ink: var(--k2-ai); }
-.nb-head .nb-tag[data-tone="3"] { --tag-ink: var(--k2-warn); }
-.nb-head a.nb-tag:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, currentColor 17%, var(--k2-surface));
-  text-decoration: underline;
-  text-underline-offset: 2px;
+.nb-prop[data-kind] :is(.nb-prop-name, .nb-prop-value) {
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+.nb-prop[data-kind] .nb-prop-name {
+  color: var(--k2-subtle);
+}
+.nb-prop[data-kind] .nb-prop-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-prop[data-kind] .nb-prop-value {
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.nb-prop .nb-prop-text {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.nb-prop .nb-prop-empty {
+  color: var(--k2-subtle);
+}
+.nb-prop[data-unfit] .nb-prop-value {
+  color: var(--k2-bad);
+}
+.nb-prop button.nb-prop-name {
+  cursor: pointer;
+}
+.nb-prop button.nb-prop-value {
+  cursor: text;
+}
+.nb-prop:is([data-kind="date"], [data-kind="checkbox"]) button.nb-prop-value {
+  cursor: pointer;
+}
+.nb-prop button:is(:hover, [aria-expanded="true"]),
+.nb-prop-add:is(:hover, [aria-expanded="true"]) {
+  background: var(--k2-n100);
+}
+:is(.nb-prop button, .nb-prop-add):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.nb-prop i.nb-prop-box {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0;
+  place-items: center;
+  border: 1.5px solid var(--k2-n300);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.nb-prop i.nb-prop-box[data-on] {
+  border-color: var(--k2-blue);
+  background: var(--k2-blue);
+  color: #fff;
+}
+/* People, tags and links: each goes to the next line as a whole, and only a very long one breaks. */
+.nb-prop .nb-prop-value > span.nb-person {
+  gap: 6px;
+  margin-right: 4px;
+}
+.nb-person > .nb-person-name {
+  min-width: 0;
+}
+.nb-prop .nb-title-face {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0;
+}
+.nb-prop .nb-face-unknown {
+  background: var(--k2-n200);
+  color: var(--k2-subtle);
+}
+.nb-prop .nb-face-unknown i {
+  font-size: 12px;
+}
+.nb-prop .k2b-reference {
+  height: auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+/* A link lies on the button of its row, so it is high enough to be pressed by itself. What shows stays as high as before. */
+.nb-prop-links a {
+  box-sizing: border-box;
+  display: inline-block;
+  min-height: 24px;
+  margin-block: -2px;
+  padding-block: 2px;
+  line-height: 20px;
+}
+.nb-prop-links a.nb-tag {
+  height: 24px;
+  border-block: 2px solid transparent;
+  border-radius: 5px;
+  background-clip: padding-box;
+  padding-block: 0;
+}
+/* The button that changes a value with links lies behind them, as large as the value. */
+.nb-prop button.nb-prop-behind {
+  position: absolute;
+  inset: 0 0 0 184px;
+  z-index: 0;
+  cursor: pointer;
+}
+.nb-prop .nb-prop-value.nb-prop-links {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.nb-prop-links :is(a, button) {
+  pointer-events: auto;
+}
+.nb-prop:is([data-kind="person"], [data-kind="tags"], [data-kind="link"]) button.nb-prop-value {
+  cursor: pointer;
+}
+/* What the note knows about itself uses the buttons of the line above. */
+.nb-prop[data-fact] .nb-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: -2px -5px;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 5px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nb-prop[data-fact] .nb-part i {
+  color: var(--k2-subtle);
+  font-size: 16px;
+}
+.nb-prop-bar {
+  flex: none;
+  width: 48px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--k2-n200);
+}
+.nb-prop-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--k2-blue);
+}
+.nb-prop-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin-left: -10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--k2-subtle);
+  font: inherit;
+  cursor: pointer;
+}
+.nb-prop-add i {
+  font-size: 16px;
+}
+/* The field lies exactly on the value, so nothing moves when it opens. */
+.nb-prop-field {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 184px;
+  box-sizing: border-box;
+  width: max(340px, calc(100% - 184px));
+  min-height: 34px;
+  padding: 5px 8px;
+  resize: none;
+  overflow: hidden;
+  border: 2px solid var(--k2-blue);
+  border-radius: 5px;
+  outline: none;
+  background: var(--k2-surface);
+  box-shadow: var(--k2-float);
+  color: var(--k2-text);
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+/* A phone zooms into the page when a field has smaller letters than this. */
+@media (any-pointer: coarse), (hover: none) {
+  .nb-prop-field {
+    padding-top: 4px;
+    font-size: 16px;
+    line-height: 22px;
+  }
+}
+/* A tag looks as it does everywhere (tag.port.css). Here a long one breaks, and a finger gets room around it. */
+.nb-head .nb-tag {
+  position: relative;
+  height: auto;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .nb-head .nb-tag-add {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding-inline: 3px 6px;
+  padding: 0 6px 0 3px;
+  border-radius: 3px;
   background: none;
   color: var(--k2-subtle);
+  font: 500 12px/20px var(--k2-font);
 }
 .nb-head .nb-tag-add:is(:hover, :focus-visible) {
   background: var(--k2-n100);
@@ -299,6 +497,13 @@
   }
   .nb-prop-name {
     flex-basis: 132px;
+  }
+  .nb-prop-field {
+    left: 132px;
+    width: calc(100% - 132px);
+  }
+  .nb-prop button.nb-prop-behind {
+    left: 132px;
   }
   .nb-bar-contents {
     display: contents;
@@ -638,4 +843,128 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ── the panels of the properties ── */
+.nb-prop-panel {
+  display: grid;
+  gap: 12px;
+  padding: 0 8px;
+}
+.nb-prop-panel p {
+  margin: 0;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+.nb-prop-kinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.nb-prop-kinds legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+.nb-prop-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--k2-text);
+  font: 400 14px/20px var(--k2-font);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.nb-prop-choice i {
+  flex: none;
+  color: var(--k2-subtle);
+  font-size: 16px;
+}
+.nb-prop-choice:is(:hover, [aria-pressed="true"]) {
+  background: var(--k2-n100);
+}
+.nb-prop-choice:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.nb-prop-choice[data-danger],
+.nb-prop-choice[data-danger] i {
+  color: var(--k2-bad);
+}
+/* The list of people, tags or links: a field, and what it finds, with a tick at what the property holds. */
+.nb-prop-pick {
+  display: grid;
+  gap: 8px;
+  padding: 0 8px;
+}
+.nb-prop-pick [role="listbox"] {
+  display: grid;
+  align-content: start;
+  /* As high for no result as for some, so the panel keeps its place while somebody types. */
+  height: 224px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.nb-prop-pick [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  color: var(--k2-text);
+  font: 400 14px/20px var(--k2-font);
+  cursor: pointer;
+}
+.nb-prop-pick [role="option"][data-active] {
+  background: var(--k2-n100);
+}
+.nb-prop-pick [role="option"] > i {
+  flex: none;
+  color: var(--k2-subtle);
+  font-size: 16px;
+}
+.nb-prop-pick [role="option"] > .nb-nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-prop-pick [role="option"] > small {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-prop-pick [role="option"] > .nb-tick {
+  color: var(--k2-blue);
+}
+@media (any-pointer: coarse) {
+  .nb-prop-pick [role="option"] {
+    min-height: 44px;
+  }
+}
+.nb-prop-choices {
+  display: grid;
+  max-height: 320px;
+  overflow-y: auto;
 }

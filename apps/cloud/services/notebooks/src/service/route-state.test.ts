@@ -1,5 +1,6 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { notebooksService } from "./index";
+import * as propertyStore from "./note-property-definitions";
 import { loadEditableNoteRouteData, type NoteFirstView } from "./route-state";
 
 const firstView: NoteFirstView = {
@@ -14,6 +15,7 @@ const base = {
   notebookShortId: "book01",
   origin: "https://cloud.example.test",
   canWrite: true,
+  namesPeople: true,
   defaultPresentationMode: "write" as const,
   userId: "22222222-2222-4222-8222-222222222222",
   bypassAccess: false,
@@ -87,6 +89,7 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
   const authorsRead = spyOn(notebooksService.activity, "noteAuthors").mockResolvedValue(authors);
   const activityRead = spyOn(notebooksService.activity, "list").mockResolvedValue({ items: [], nextCursor: null });
   const versionsRead = spyOn(notebooksService.note.versions, "list").mockResolvedValue({ versions: [], total: 0 });
+  const propertiesRead = spyOn(propertyStore, "listUnchecked").mockResolvedValue([]);
   const yesterdayRead = spyOn(notebooksService.note.versions, "latestBefore").mockResolvedValue(null);
   try {
     const result = await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" });
@@ -145,5 +148,6 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     activityRead.mockRestore();
     versionsRead.mockRestore();
     yesterdayRead.mockRestore();
+    propertiesRead.mockRestore();
   }
 });

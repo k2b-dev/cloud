@@ -21,6 +21,8 @@ import {
 } from "@k2b/cloud/cli";
 import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
 import { findNamedBlocks, type NamedBlockType, namedBlockBody } from "@k2b/editor/markdown/lib/named-blocks";
+import { readProperties } from "@k2b/editor/markdown/lib/property-block";
+import { accountOf } from "@k2b/editor/values";
 import {
   ANNOTATION_AGENT_HELP,
   ANNOTATION_COMMAND_GROUP,
@@ -66,9 +68,11 @@ import {
 } from "./lib/note-edit";
 import { compareNoteOrder } from "./lib/note-order";
 import { noteSlug } from "./lib/note-path";
-import { hasNoteTitleHeading } from "./lib/note-title";
+import { findProperty, type NoteProperty, PROPERTY_KINDS, propertyAccounts, propertyEdit, propertyValues } from "./lib/note-properties";
+import { hasNoteTitleHeading, withNoteTitle } from "./lib/note-title";
 import { normalizePageTemplateName } from "./lib/page-templates";
 import { PRESENTATION_MODES } from "./lib/presentation-mode";
+import { propertyMessages } from "./lib/property-messages";
 
 type Notebook = {
   id: string;
@@ -505,6 +509,7 @@ function notebooksCommands(locale?: string) {
     prependBlock?: string;
     append: boolean;
     prepend: boolean;
+    setProperty?: string;
     type?: string;
     index?: number;
     includeHandle: boolean;
@@ -519,6 +524,7 @@ function notebooksCommands(locale?: string) {
       flags.prependBlock,
       flags.append || undefined,
       flags.prepend || undefined,
+      flags.setProperty,
     ].filter((value) => value !== undefined);
     if (chosen.length !== 1)
       throw new Error(
@@ -532,6 +538,18 @@ function notebooksCommands(locale?: string) {
       ...(flags.type ? { type: flags.type as NamedBlockType } : {}),
       ...(flags.index !== undefined ? { index: flags.index } : {}),
     };
+    if (flags.setProperty !== undefined) {
+      const at = flags.setProperty.indexOf("=");
+      if (at < 1)
+        throw new Error(
+          t({
+            en: 'Write --set-property as "Name=value"; nothing behind "=" takes the value away.',
+            de: 'Schreibe --set-property als "Name=Wert"; nichts hinter „=“ entfernt den Wert.',
+          }),
+        );
+      const value = flags.setProperty.slice(at + 1).trim();
+      return { kind: "set-property", property: flags.setProperty.slice(0, at).trim(), value: value === "" ? null : value };
+    }
     if (flags.replaceLines) return { kind: "replace-lines", ...parseLineRange(flags.replaceLines), content: await content() };
     if (flags.deleteLines) return { kind: "delete-lines", ...parseLineRange(flags.deleteLines) };
     if (flags.insertBeforeLine)
@@ -543,6 +561,112 @@ function notebooksCommands(locale?: string) {
     if (flags.prependBlock) return { kind: "prepend-block", name: flags.prependBlock, ...block, content: await content() };
     if (flags.append) return { kind: "append", content: await content() };
     return { kind: "prepend", content: await content() };
+  };
+
+  const listProperties = async (ctx: CloudCliContext, notebookId: string) =>
+    ctx.readJson<NoteProperty[]>(await ctx.fetch(api(notebookId, "/properties")));
+  const noSuchProperty = (raw: string) =>
+    new Error(
+      t({
+        en: `This notebook has no property "${raw}". Run \`cld notebooks properties list\` to see them.`,
+        de: `Dieses Notizbuch hat keine Eigenschaft „${raw}“. \`cld notebooks properties list\` zeigt sie.`,
+      }),
+    );
+  const resolveProperty = async (ctx: CloudCliContext, notebookId: string, raw: string): Promise<NoteProperty> => {
+    const property = findProperty(await listProperties(ctx, notebookId), raw);
+    if (!property) throw noSuchProperty(raw);
+    return property;
+  };
+  const propertyApi = (notebookId: string, key: string) => api(notebookId, `/properties/${encodeURIComponent(key)}`);
+  const propertyUsage = async (ctx: CloudCliContext, notebookId: string, key: string, kind?: NoteProperty["kind"]) =>
+    ctx.readJson<{ notes: number; unfit: number }>(await ctx.fetch(withQuery(`${propertyApi(notebookId, key)}/usage`, { kind })));
+  const propertyArgs = {
+    ...notebookArg,
+    property: arg.required({
+      valueLabel: "property",
+      description: t({ en: "Name or key of the property", de: "Name oder Schlüssel der Eigenschaft" }),
+    }),
+  };
+  const kindName = (kind: NoteProperty["kind"]) => propertyMessages.resolve([locale ?? "en"]).t[kind];
+  /** The values of a note under the names people see. */
+  const readNoteProperties = async (ctx: CloudCliContext, note: Note) => {
+    const values = readProperties(note.contentMd ?? "");
+    if (values.length === 0) return [];
+    const properties = await listProperties(ctx, note.notebookId);
+    const accounts = new Map((await findPeople(ctx, { user_ids: propertyAccounts(values, properties) })).map(({ id, uid }) => [id, uid]));
+    // A person reads as their account, which `--set-property` takes as well.
+    const accountFor = (member: string) => accounts.get(accountOf(member) ?? "");
+    return propertyValues(values, properties, locale ?? "en", accountFor).map(({ key, name, kind, value, text, unfit }) => ({
+      key,
+      name,
+      kind,
+      value: kind === "person" ? text : value,
+      text,
+      fits: !unfit,
+    }));
+  };
+  /** People as this person finds them elsewhere in Cloud. */
+  const findPeople = async (ctx: CloudCliContext, query: { search: string } | { user_ids: string[] }) => {
+    if ("user_ids" in query && query.user_ids.length === 0) return [];
+    const found = await ctx.readJson<{ items: { user?: { id: string; uid: string; mail?: string | null } }[] }>(
+      await ctx.fetch(
+        withQuery("/api/accounts/entities", {
+          kinds: "user",
+          per_page: "100",
+          ...("search" in query ? query : { user_ids: query.user_ids.slice(0, 100).join() }),
+        }),
+      ),
+    );
+    return found.items.flatMap(({ user }) => user ?? []);
+  };
+  /** The stored value for accounts and mail addresses, as the server finds them (`resolvePeople`). */
+  const storedPeople = async (ctx: CloudCliContext, given: string): Promise<string> => {
+    const members: string[] = [];
+    for (const handle of given.split(",").flatMap((part) => part.trim() || [])) {
+      const account = accountOf(handle);
+      const same = (word?: string | null) => word?.toLowerCase() === handle.toLowerCase();
+      const found = account ? [] : (await findPeople(ctx, { search: handle })).filter(({ uid, mail }) => same(uid) || same(mail));
+      const person = found.find(({ uid }) => same(uid)) ?? (found.length === 1 ? found[0] : undefined);
+      if (!account && !person)
+        throw new Error(
+          t({
+            en: `You cannot find an account "${handle}" in Cloud. Enter the account or email address of a person whom you can find.`,
+            de: `Du findest in Cloud kein Konto „${handle}“. Gib das Konto oder die E-Mail-Adresse einer Person an, die du findest.`,
+          }),
+        );
+      members.push(`user:${account ?? person!.id}`);
+    }
+    return members.join(", ");
+  };
+  /** What the server does with a name and a value, for a result that is only computed. */
+  const resolvePropertyEdit = async (
+    ctx: CloudCliContext,
+    notebookId: string,
+    operation: NoteEditOperation,
+  ): Promise<NoteEditOperation> => {
+    if (operation.kind !== "set-property") return operation;
+    const properties = await listProperties(ctx, notebookId);
+    const person = findProperty(properties, operation.property)?.kind === "person" && operation.value;
+    const edit = propertyEdit(
+      properties,
+      person ? { ...operation, value: await storedPeople(ctx, String(person)) } : operation,
+      locale ?? "en",
+    );
+    if (!("refused" in edit)) return { kind: "set-property", property: edit.property.key, value: edit.value };
+    if (edit.refused === "unknown") throw noSuchProperty(operation.property);
+    if (edit.refused === "fact")
+      throw new Error(
+        t({
+          en: `${edit.property.name} cannot be changed, because Cloud fills it in from the note.`,
+          de: `${edit.property.name} lässt sich nicht ändern, weil Cloud den Wert aus der Notiz einträgt.`,
+        }),
+      );
+    throw new Error(
+      t({
+        en: `The value does not fit ${edit.property.name}, which is of the kind ${kindName(edit.property.kind)}.`,
+        de: `Der Wert passt nicht zu ${edit.property.name}, das die Art ${kindName(edit.property.kind)} hat.`,
+      }),
+    );
   };
 
   /** Where `write` puts content: an existing note, or a new note below a parent. */
@@ -755,6 +879,7 @@ function notebooksCommands(locale?: string) {
       attachments: t({ en: "List, download, and delete notebook files", de: "Notizbuch-Dateien auflisten, laden und löschen" }),
       favorites: t({ en: "Keep your favorite notes", de: "Eigene Lieblingsnotizen pflegen" }),
       "api-keys": t({ en: "Manage notebook-bound API keys", de: "API Keys des Notizbuchs verwalten" }),
+      properties: t({ en: "Name the properties of a notebook's notes", de: "Die Eigenschaften der Notizen eines Notizbuchs benennen" }),
       "page-templates": t({
         en: "Start notes from page templates and keep a notebook's own templates",
         de: "Notizen aus Seitenvorlagen beginnen und die eigenen Vorlagen eines Notizbuchs pflegen",
@@ -933,6 +1058,7 @@ function notebooksCommands(locale?: string) {
           }
           const blocks = shiftBlockLines(summarizeNoteEditBlocks(content), offset);
           const { contentMd: _contentMd, ...meta } = note;
+          const properties = ctx.options.output !== "text" ? await readNoteProperties(ctx, note) : [];
           const lineCount = content.split("\n").length;
           const result = {
             note: withCloudResourcePermalink(ctx, "notebooks.note", meta),
@@ -940,6 +1066,7 @@ function notebooksCommands(locale?: string) {
             contentHash: noteContentHash(content),
             firstLine: offset + 1,
             lineCount,
+            properties,
             blocks,
           };
           if (printStructured(ctx, result)) return;
@@ -967,14 +1094,23 @@ function notebooksCommands(locale?: string) {
             return;
           }
           const target = await resolveNote(ctx, args.note);
-          const { contentMd: _contentMd, ...note } = await loadNote(ctx, target);
+          const loaded = await loadNote(ctx, target);
+          const { contentMd: _contentMd, ...note } = loaded;
+          const properties = await readNoteProperties(ctx, loaded);
           const mirrorPath = target.mirror?.entry.path;
-          if (printStructured(ctx, { ...withCloudResourcePermalink(ctx, "notebooks.note", note), ...(mirrorPath ? { mirrorPath } : {}) }))
+          if (
+            printStructured(ctx, {
+              ...withCloudResourcePermalink(ctx, "notebooks.note", note),
+              properties,
+              ...(mirrorPath ? { mirrorPath } : {}),
+            })
+          )
             return;
           ctx.print(`${note.title} (${note.id})`);
           ctx.print(`${t({ en: "notebook", de: "Notizbuch" })}: ${note.notebookId}`);
           ctx.print(`${t({ en: "updated", de: "geändert" })}: ${note.updatedAt}`);
           if (note.lockedAt) ctx.print(`${t({ en: "locked", de: "gesperrt" })}: ${note.lockedAt}`);
+          for (const { name, text } of properties) ctx.print(`${name}: ${text}`);
         },
       }),
       command("search", {
@@ -1012,7 +1148,7 @@ function notebooksCommands(locale?: string) {
               withQuery("/api/notebooks/search", {
                 q: args.query.join(" ").trim(),
                 notebook: notebook?.id,
-                tags: flags.tags?.replace(/#/g, ""),
+                tags: flags.tags,
                 created_after: flags.createdAfter,
                 created_before: flags.createdBefore,
                 updated_after: flags.updatedAfter,
@@ -1160,7 +1296,7 @@ function notebooksCommands(locale?: string) {
 
           if (destination.kind === "existing") {
             const { target } = destination;
-            if (!hasNoteTitleHeading(content)) content = `# ${(await loadNote(ctx, target)).title}\n\n${content}`;
+            if (!hasNoteTitleHeading(content)) content = withNoteTitle(content, (await loadNote(ctx, target)).title);
             const response = await ctx
               .readJson<NoteEditResponse>(
                 await ctx.fetch(noteApi(target, "/content"), {
@@ -1188,7 +1324,7 @@ function notebooksCommands(locale?: string) {
             return;
           }
 
-          if (!hasNoteTitleHeading(content)) content = `# ${destination.name}\n\n${content}`;
+          if (!hasNoteTitleHeading(content)) content = withNoteTitle(content, destination.name);
           const note = await ctx
             .readJson<Note>(
               await ctx.fetch(api(destination.notebookId, "/notes"), {
@@ -1276,6 +1412,14 @@ function notebooksCommands(locale?: string) {
           }),
           append: flag.boolean({ description: t({ en: "Append to the note", de: "An die Notiz anhängen" }) }),
           prepend: flag.boolean({ description: t({ en: "Prepend to the note", de: "Der Notiz voranstellen" }) }),
+          setProperty: flag.string({
+            name: "set-property",
+            valueLabel: "name=value",
+            description: t({
+              en: "Set a property of the note by its name or key; an empty value takes it away. People are given by account or email address, tags by name, links as note://<id> or a web address, several separated by commas",
+              de: "Eine Eigenschaft der Notiz über Name oder Schlüssel setzen; ein leerer Wert entfernt sie. Personen über Konto oder E-Mail-Adresse angeben, Tags über den Namen, Links als note://<id> oder Webadresse, mehrere durch Kommas getrennt",
+            }),
+          }),
           type: flag.string({ description: t({ en: "Restrict the named block type", de: "Den Typ des benannten Blocks einschränken" }) }),
           index: flag.int({
             min: 0,
@@ -1309,6 +1453,8 @@ function notebooksCommands(locale?: string) {
           "cld notebooks edit kolb-docs:betrieb/backup --append --content '- [ ] Restore testen'",
           "cld notebooks edit ~/docs-mirror/betrieb/backup.md --replace-lines 8:9 --from fix.md",
           "cld notebooks edit ns98Kq --delete-lines 3:4",
+          'cld notebooks edit ns98Kq --set-property "Status=open"',
+          'cld notebooks edit ns98Kq --set-property "Owner=mara, jonas@example.com"',
         ],
         async run({ ctx, args, flags }) {
           const target = await resolveNote(ctx, args.note);
@@ -1389,7 +1535,7 @@ function notebooksCommands(locale?: string) {
               rethrowConflict(new Error("409 updatedAt changed"));
             let edit: ReturnType<typeof applyNoteEdits>;
             try {
-              edit = applyNoteEdits(note.contentMd ?? "", request.operations, {
+              edit = applyNoteEdits(note.contentMd ?? "", [await resolvePropertyEdit(ctx, note.notebookId, operation)], {
                 ifContentHash: request.ifContentHash,
                 ifBlockHash: request.ifBlockHash,
               });
@@ -2546,6 +2692,133 @@ function notebooksCommands(locale?: string) {
           },
         }),
       ),
+      command("properties list", {
+        summary: t({
+          en: "List the properties that the notes of a notebook can have",
+          de: "Die Eigenschaften auflisten, die die Notizen eines Notizbuchs haben können",
+        }),
+        args: notebookArg,
+        examples: ['cld notebooks properties list "Team"'],
+        async run({ ctx, args }) {
+          const notebook = await resolveNotebookRef(ctx, args.notebook);
+          const properties = await listProperties(ctx, notebook.id);
+          printRows(
+            ctx,
+            properties,
+            properties.map((property) => ({ ...property, kind: kindName(property.kind) })),
+            [
+              { key: "key", label: t({ en: "KEY", de: "SCHLÜSSEL" }) },
+              { key: "name", label: t({ en: "NAME", de: "NAME" }) },
+              { key: "kind", label: t({ en: "KIND", de: "ART" }) },
+            ],
+          );
+        },
+      }),
+      command("properties create", {
+        summary: t({
+          en: "Add a property to a notebook; no note changes",
+          de: "Einem Notizbuch eine Eigenschaft hinzufügen; keine Notiz ändert sich",
+        }),
+        args: { ...notebookArg, name: arg.required({ valueLabel: "name", description: t({ en: "Its name", de: "Ihr Name" }) }) },
+        flags: {
+          kind: flag.enum(PROPERTY_KINDS, {
+            default: "text",
+            description: t({
+              en: "Kind of its values; created, updated, backlinks, links, files and tasks fill themselves and cannot be set",
+              de: "Art ihrer Werte; created, updated, backlinks, links, files und tasks füllen sich von selbst und lassen sich nicht setzen",
+            }),
+          }),
+        },
+        examples: [
+          'cld notebooks properties create "Team" Status',
+          'cld notebooks properties create "Team" "Due date" --kind date',
+          'cld notebooks properties create "Team" Owner --kind person',
+        ],
+        async run({ ctx, args, flags }) {
+          const notebook = await resolveNotebookRef(ctx, args.notebook);
+          const property = await ctx.readJson<NoteProperty>(
+            await ctx.fetch(api(notebook.id, "/properties"), {
+              method: "POST",
+              headers: JSON_HEADERS,
+              body: JSON.stringify({ name: args.name, kind: flags.kind }),
+            }),
+          );
+          if (!printStructured(ctx, property)) ctx.print(`${t({ en: "Created", de: "Angelegt" })} ${property.name} (${property.key})`);
+        },
+      }),
+      command("properties change", {
+        summary: t({
+          en: "Give a property another name or kind in every note of the notebook",
+          de: "Einer Eigenschaft in allen Notizen des Notizbuchs einen anderen Namen oder eine andere Art geben",
+        }),
+        description: t({
+          en: "The key and the values in the notes stay. A value that does not fit a new kind is shown as it is written and marked; before such a change the command names the number of notes and asks.",
+          de: "Der Schlüssel und die Werte in den Notizen bleiben. Ein Wert, der nicht zur neuen Art passt, erscheint so, wie er dasteht, und wird markiert; vor einer solchen Änderung nennt der Befehl die Zahl der Notizen und fragt nach.",
+        }),
+        args: propertyArgs,
+        flags: {
+          name: flag.string({ description: t({ en: "New name", de: "Neuer Name" }) }),
+          kind: flag.enum(PROPERTY_KINDS, { description: t({ en: "New kind of its values", de: "Neue Art ihrer Werte" }) }),
+          yes: confirmFlag(t({ en: "Change the kind without asking", de: "Die Art ohne Nachfrage ändern" })),
+        },
+        examples: [
+          'cld notebooks properties change "Team" Status --name State',
+          'cld notebooks properties change "Team" due-date --kind date',
+        ],
+        async run({ ctx, args, flags }) {
+          const notebook = await resolveNotebookRef(ctx, args.notebook);
+          const property = await resolveProperty(ctx, notebook.id, args.property);
+          const { kind } = flags;
+          if (flags.name === undefined && kind === undefined)
+            throw new Error(t({ en: "Pass --name, --kind, or both.", de: "Übergib --name, --kind oder beides." }));
+          if (kind && kind !== property.kind) {
+            const { unfit } = await propertyUsage(ctx, notebook.id, property.key, kind);
+            if (unfit > 0) {
+              requireConfirmable(flags.yes);
+              await confirm(
+                flags.yes,
+                t({
+                  en: `Change ${property.name} to ${kindName(kind)}? ${unfit === 1 ? "1 note has" : `${unfit} notes have`} a value that does not fit; it stays and is marked.`,
+                  de: `${property.name} in ${kindName(kind)} ändern? ${unfit === 1 ? "1 Notiz hat" : `${unfit} Notizen haben`} einen Wert, der nicht passt; er bleibt und wird markiert.`,
+                }),
+              );
+            }
+          }
+          const changed = await ctx.readJson<NoteProperty>(
+            await ctx.fetch(propertyApi(notebook.id, property.key), {
+              method: "PATCH",
+              headers: JSON_HEADERS,
+              body: JSON.stringify({ name: flags.name, kind }),
+            }),
+          );
+          if (!printStructured(ctx, changed))
+            ctx.print(`${t({ en: "Changed", de: "Geändert" })} ${changed.name} (${changed.key}, ${kindName(changed.kind)})`);
+        },
+      }),
+      command("properties delete", {
+        summary: t({
+          en: "Delete a property; the values stay in the text of the notes",
+          de: "Eine Eigenschaft löschen; die Werte bleiben im Text der Notizen",
+        }),
+        args: propertyArgs,
+        flags: { yes: confirmFlag(t({ en: "Delete without asking", de: "Ohne Nachfrage löschen" })) },
+        examples: ['cld notebooks properties delete "Team" Status --yes'],
+        async run({ ctx, args, flags }) {
+          requireConfirmable(flags.yes);
+          const notebook = await resolveNotebookRef(ctx, args.notebook);
+          const property = await resolveProperty(ctx, notebook.id, args.property);
+          const { notes } = await propertyUsage(ctx, notebook.id, property.key);
+          await confirm(
+            flags.yes,
+            t({
+              en: `Delete ${property.name}? ${notes === 1 ? "1 note has" : `${notes} notes have`} a value in it. The values stay in their text and show again when a property with this name is created later.`,
+              de: `${property.name} löschen? ${notes === 1 ? "1 Notiz hat" : `${notes} Notizen haben`} einen Wert darin. Die Werte bleiben in ihrem Text und erscheinen wieder, wenn später eine Eigenschaft mit diesem Namen angelegt wird.`,
+            }),
+          );
+          const removed = await ctx.readJson<NoteProperty>(await ctx.fetch(propertyApi(notebook.id, property.key), { method: "DELETE" }));
+          if (!printStructured(ctx, removed)) ctx.print(`${t({ en: "Deleted", de: "Gelöscht" })} ${removed.name} (${removed.key})`);
+        },
+      }),
       command("page-templates list", {
         summary: t({
           en: "List a notebook's page templates: its own ones, then the built-in ones",

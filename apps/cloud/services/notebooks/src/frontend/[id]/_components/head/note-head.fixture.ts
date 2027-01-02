@@ -1,7 +1,8 @@
+import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
+import { readProperties } from "@k2b/editor/markdown/lib/property-block";
 import { drawnInEditor, partsOf } from "../../../../lib/drawn-parts";
 import { countWords, extractHeadingLines, hasOwnContents, isTitled, outlineSections } from "../../../../lib/note-insights";
 import type { NoteHeadData } from "../../../../service/note-head";
-import { extractTags } from "../../../lib/tag-extract";
 
 /** What stands under the title of a note with this text, as the server reads it, for a person who may write. */
 export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): NoteHeadData => {
@@ -16,7 +17,10 @@ export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): Note
     titled: isTitled(text),
     ownContents: hasOwnContents(text),
     tasks,
-    tags: extractTags(text),
+    tags: noteTags(text),
+    properties: [],
+    propertyValues: readProperties(text),
+    people: {},
     words: countWords(text),
     textBytes: new TextEncoder().encode(text).length,
     fileIds: files,

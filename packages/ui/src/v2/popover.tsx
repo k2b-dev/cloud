@@ -21,7 +21,8 @@ export type PopoverPanelProps = TriggerProps & {
   foot?: JSX.Element;
   /**
    * A button the page drew itself, such as one in the server's HTML of a text: it opens the panel, which then draws no
-   * button of its own. `label` names the panel. Another element, such as the same button drawn anew, takes over in place.
+   * button of its own. `label` names the panel, which stands at the end of the page. Another element, such as the same
+   * button drawn anew, takes over in place.
    */
   trigger?: HTMLElement;
   /** The panel's width in px on a wide screen; 280 by default. */
@@ -104,28 +105,40 @@ const Panel = (incoming: PopoverPanelProps) => {
       <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
     </popover.Trigger>
   );
+  const Popup = () => (
+    <popover.Popup
+      class="k2-pop"
+      data-k2-part="Popover"
+      side="bottom"
+      align={align()}
+      sideOffset={4}
+      collisionPadding={8}
+      aria-label={props.trigger && !props.title ? props.label : undefined}
+      style={props.width ? { "--k2-pop-w": `${props.width}px` } : undefined}
+    >
+      <Show when={props.title}>{(title) => <popover.Title class="k2-pop-title">{title()}</popover.Title>}</Show>
+      <div class="k2-pop-body">
+        <OverPage>{props.content}</OverPage>
+      </div>
+      <PanelFoot>{props.foot}</PanelFoot>
+    </popover.Popup>
+  );
   return (
-    <>
-      <Show when={!props.trigger}>
-        <OwnTrigger />
-      </Show>
-      <popover.Popup
-        class="k2-pop"
-        data-k2-part="Popover"
-        side="bottom"
-        align={align()}
-        sideOffset={4}
-        collisionPadding={8}
-        aria-label={props.trigger && !props.title ? props.label : undefined}
-        style={props.width ? { "--k2-pop-w": `${props.width}px` } : undefined}
-      >
-        <Show when={props.title}>{(title) => <popover.Title class="k2-pop-title">{title()}</popover.Title>}</Show>
-        <div class="k2-pop-body">
-          <OverPage>{props.content}</OverPage>
-        </div>
-        <PanelFoot>{props.foot}</PanelFoot>
-      </popover.Popup>
-    </>
+    <Show
+      when={props.trigger}
+      fallback={
+        <>
+          <OwnTrigger />
+          <Popup />
+        </>
+      }
+    >
+      {/* Beside a page's own drawing, such as the text of a note, the panel would make the browser style all of it again
+          on every opening. At the end of the page it costs only itself (see PageLayer). */}
+      <PageLayer from={() => props.trigger}>
+        <Popup />
+      </PageLayer>
+    </Show>
   );
 };
 

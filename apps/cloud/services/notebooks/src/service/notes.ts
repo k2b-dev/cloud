@@ -14,6 +14,7 @@ import {
   type TableFocusWitness,
 } from "@k2b/cloud/shared-text";
 import { moveTableFormulas } from "@k2b/editor/formula-references";
+import { withoutPeople } from "@k2b/editor/markdown/lib/property-block";
 import { type DateContext, dates, err, fail, fromBase64Strict, ok, type Result } from "@k2b/stdlib";
 import { ConflictError, RetentionGapError } from "@k2b/sync";
 import type { TransactionSQL } from "bun";
@@ -44,8 +45,9 @@ import type { NotebookPermissions } from "../permissions";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 import * as activity from "./activity";
 import { dataPropertiesForContent } from "./note-properties";
+import { adopt } from "./note-property-definitions";
 import { reindexNoteRefsSafe } from "./note-refs";
-import { buildTextQuery } from "./search";
+import { textMatch } from "./search";
 import { invalidated, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
 import {
   applyYjsTopicEvent,
@@ -644,7 +646,7 @@ const listCondition = (params: NoteListParams) => {
   const query = params.query?.trim();
   const textCondition = query
     ? // Part of a title matches anywhere in it; the search index finds whole words and word starts in the text.
-      sql`(n.title ILIKE ${`%${escapeLikePattern(query)}%`} OR n.search_document @@ ${buildTextQuery(query)})`
+      sql`(n.title ILIKE ${`%${escapeLikePattern(query)}%`} OR ${textMatch(query)})`
     : sql`true`;
   const parentCondition =
     params.parentId === undefined
@@ -2178,20 +2180,6 @@ export const listVersions = async (params: {
 const VERSION_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Get a specific version's snapshot. Scoped by `noteId` so a versionId leaked
- * from another note can't be fetched through any caller-readable note.
- */
-export const getVersionSnapshot = async (params: { noteId: string; versionId: string }): Promise<Uint8Array | null> => {
-  if (!VERSION_ID_REGEX.test(params.versionId)) return null;
-  const [row] = await sql<{ yjs_snapshot: Buffer }[]>`
-    SELECT yjs_snapshot FROM notebooks.note_versions
-    WHERE id = ${params.versionId}::uuid AND note_id = ${params.noteId}::uuid
-  `;
-
-  return row ? new Uint8Array(row.yjs_snapshot) : null;
-};
-
-/**
  * Restore a note from a Yjs snapshot (base64).
  * Intended for restoring into a newly created empty note.
  */
@@ -2375,8 +2363,8 @@ export const restoreFromSnapshot = async (params: {
 };
 
 /**
- * Get a version's snapshot with content_md. Scoped by `noteId` (see
- * `getVersionSnapshot`).
+ * Get a version's snapshot with content_md. Scoped by `noteId` so a versionId leaked
+ * from another note can't be fetched through any caller-readable note.
  */
 export const getVersionWithContent = async (params: {
   noteId: string;
@@ -2429,6 +2417,20 @@ export const getLatestVersionBefore = async (params: {
     createdAt: row.created_at.toISOString(),
     contentMd: versionMarkdown({ contentMd: row.content_md, yjsSnapshot: new Uint8Array(row.yjs_snapshot ?? []) }),
   };
+};
+
+/**
+ * A version for a reader who may not see who stands in the properties (`mayNamePeople`): its text without them, and a
+ * shared text made from that one, because the saved one keeps every earlier value.
+ */
+export const versionWithoutPeople = <T extends { yjsSnapshot: Uint8Array; contentMd: string | null }>(version: T): T => {
+  const contentMd = withoutPeople(versionMarkdown(version));
+  const doc = createDocFromState(null, contentMd);
+  try {
+    return { ...version, contentMd, yjsSnapshot: Y.encodeStateAsUpdate(doc) };
+  } finally {
+    doc.destroy();
+  }
 };
 
 const restoreInPlaceLocked = async (params: {
@@ -2565,9 +2567,12 @@ export const restoreAsCopy = async (params: {
  */
 export const copyToNotebook = async (params: {
   noteId: string;
+  /** Whoever copies the note may see who stands in its properties (`mayNamePeople`); else the copy has nobody in them. */
+  namesPeople: boolean;
   targetNotebookId: string;
   targetParentId?: string | null;
   creatorId: string | null;
+  actor?: activity.NotebookActivityIdentity;
 }): Promise<MutationResult<Note>> => {
   const { noteId, targetNotebookId, targetParentId, creatorId } = params;
 
@@ -2590,12 +2595,30 @@ export const copyToNotebook = async (params: {
     });
     return { ok: false, error: "Failed to copy note content", status: 500 };
   }
-  return create({
-    data: {
-      notebookId: targetNotebookId,
-      parentId: targetParentId ?? undefined,
-      contentMd: contentMd ?? undefined,
-    },
-    creatorId,
-  });
+  if (contentMd !== null && !params.namesPeople) contentMd = withoutPeople(contentMd);
+  const actor = params.actor ?? (creatorId ? { kind: "user" as const, id: creatorId } : { kind: "system" as const, id: null });
+  // A note that is not created leaves no property behind in the other notebook.
+  let refused: Extract<MutationResult<Note>, { ok: false }> | null = null;
+  try {
+    return await workspaceTransaction(async (tx) => {
+      const created = await create({
+        data: {
+          notebookId: targetNotebookId,
+          parentId: targetParentId ?? undefined,
+          contentMd: contentMd === null ? undefined : await adopt(tx, { contentMd, from: source.notebookId, to: targetNotebookId, actor }),
+        },
+        creatorId,
+        actor,
+        tx,
+      });
+      if (!created.ok) {
+        refused = created;
+        throw new Error(created.error);
+      }
+      return created;
+    });
+  } catch (error) {
+    if (refused) return refused;
+    throw error;
+  }
 };

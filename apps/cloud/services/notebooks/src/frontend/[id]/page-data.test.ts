@@ -10,6 +10,7 @@ import { defaultCalloutLook } from "../../lib/callout-looks";
 import type { PresentationMode } from "../../lib/presentation-mode";
 import { notebooksService } from "../../service";
 
+import * as propertyStore from "../../service/note-property-definitions";
 import * as noteStore from "../../service/notes";
 import { loadNotebookPageData } from "./page-data";
 import { mockNoteTree } from "./page-tree.test-fixture";
@@ -94,6 +95,8 @@ function fixtures(permission: PermissionLevel, defaultPresentationMode: Presenta
   track(spyOn(notebooksService.note, "getWithContentByShortId")).mockResolvedValue(currentNote);
   track(spyOn(notebooksService.activity, "list")).mockResolvedValue({ items: [], nextCursor: null });
   track(spyOn(notebooksService.activity, "noteAuthors")).mockResolvedValue({ createdBy: null, lastEditedBy: null });
+  track(spyOn(propertyStore, "listUnchecked")).mockResolvedValue([]);
+  track(spyOn(notebooksService.property, "list")).mockResolvedValue({ ok: true, data: [] });
   track(spyOn(notebooksService.attachment, "count")).mockResolvedValue(0);
   track(spyOn(notebooksService.tag, "listForNotebook")).mockResolvedValue([{ tag: "team", count: 1 }]);
   track(spyOn(notebooksService.pageTemplate, "list")).mockResolvedValue({ ok: true, data: [] });
