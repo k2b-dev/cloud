@@ -391,7 +391,9 @@ databaseSuite()("an application with a database role of its own", () => {
         .map((logged) => logged.join(" "))
         .filter((logged) => logged.includes("may not read mandates"));
       expect(more).toEqual([]);
-      await sql.unsafe(/GRANT .*?;/.exec(line!)![0].replace("application_role", role)).simple();
+      const command = /GRANT .*?;/.exec(line!)![0].replace("application_role", role);
+      expect(grants).toContain(command);
+      await sql.unsafe(command).simple();
       expect(await refusedCalls()).toEqual([]);
     } finally {
       warnings.mockRestore();
