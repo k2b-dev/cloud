@@ -51,6 +51,11 @@ suiteFor(
 
   beforeAll(async () => {
     await migrate();
+    // The page of a refusal stands in the frame of Cloud, which needs the list of applications.
+    cloud.use("*", async (c, next) => {
+      c.set("runtime" as never, { apps: [] } as never);
+      await next();
+    });
     cloud.route("/api/oauth", (await import("./api")).default);
     cloud.route("/", (await import("./frontend")).default);
     const person = (name: string, admin: boolean) =>
