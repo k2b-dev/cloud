@@ -945,16 +945,22 @@ Core serves AI live updates on the shared
 `user` has an empty scope. Its data is an `AiInvalidation` from
 `@k2b/cloud/ai/live-events`: which of the five `AI_INVALIDATION_DOMAINS`
 changed, and for which conversation. Database triggers on the AI
-tables write each update in the transaction of the change, keyed
-`u:<user ID>`, so a rolled-back write publishes nothing. A conversation change
-reaches only its owner, also when the conversation came from a former Project.
+tables write each update in the transaction of the change, so a rolled-back
+write publishes nothing. Its key says who receives it:
+
+- `u:<user ID>`: a change in a chat with an agent of this person, or in a private chat of theirs.
+- `ai.agent:<agent ID>`: a change in a chat of a team agent. It reaches everybody who may use the agent.
+
 A Cloud administrator's decision on a submitted Code version writes
 `code-versions` for the person who submitted it, in the decision's
 transaction, so the version card in the chat shows the decision without
 polling.
 
-A socket follows only its own user's key, and its credential is checked again
-every 10 seconds; an ended session closes it with `1008`. A third-party UI
+A socket follows the key of its own user and the keys of the team agents that this user
+may use. Somebody who gets or loses such an agent gets or loses its key without connecting
+again. Nobody receives changes in the private chats of other people, not even whoever manages
+the agent. The credential is checked again every 10 seconds; an ended session closes the
+socket with `1008`. A third-party UI
 subscribes like Assistant and reads the cursor before its snapshot:
 
 ```ts
@@ -994,8 +1000,8 @@ before it moves the cursor. A reconnect replays what the tab missed; a cursor
 outside the replay window receives `resync`, which reloads every view. Core's
 window holds the latest updates of all users together, so a tab that was away
 during much activity reloads instead of replaying.
-Each conversation remains owned by its creator and only appears in that user's
-updates and queries.
+The queries ask the same rule as the updates: everybody who may use the agent finds its chats,
+and a private chat is found only by its person.
 
 ### Code decision activity
 
