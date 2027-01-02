@@ -298,6 +298,8 @@ suite("known browsers at the web session boundary", () => {
     expect((await list(foreign.sid)).map(([, current]) => current)).toEqual([false, false]);
 
     // signing out everywhere else gives this browser a new session with the time of its sign-in
+    // (the database has the real clock, by which a session from START is over)
+    await sql`UPDATE auth.session_families SET expires_at = now() + interval '1 hour' WHERE sid = ${String(here.sid)}::uuid`;
     const { kept } = await session.endOtherSignIns(id, {
       keep: { sid: String(here.sid), authEpoch: Number(here.auth_epoch) },
       reason: "sign_out_others",
