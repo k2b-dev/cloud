@@ -44,7 +44,7 @@ const REPEATED_TAG = /^(?:a|button|i|span|div|p|li|ul|ol|input|svg|img|code|stro
 
 const TAILWIND_HAS_VARIANT = /\b(?:group|peer)-has-\[/;
 
-const splitTopLevel = (text: string, separator: string): string[] => {
+export const splitTopLevel = (text: string, separator: string): string[] => {
   const parts: string[] = [];
   let depth = 0;
   let current = "";
@@ -61,7 +61,7 @@ const splitTopLevel = (text: string, separator: string): string[] => {
 };
 
 /** The compounds of one selector, without its combinators. */
-const compounds = (selector: string): string[] => {
+export const compounds = (selector: string): string[] => {
   const parts: string[] = [];
   let depth = 0;
   let current = "";
@@ -78,7 +78,7 @@ const compounds = (selector: string): string[] => {
 };
 
 /** Arguments of `:is()` and `:where()`, which name what their compound is. */
-const matchesArguments = (compound: string): string[] => {
+export const matchesArguments = (compound: string): string[] => {
   const found: string[] = [];
   for (const match of compound.matchAll(/:(?:is|where|-webkit-any)\(/g)) {
     let depth = 1;
@@ -94,7 +94,7 @@ const matchesArguments = (compound: string): string[] => {
   return found;
 };
 
-const withoutFunctions = (compound: string): string => {
+export const withoutFunctions = (compound: string): string => {
   let depth = 0;
   let plain = "";
   for (const char of compound) {

@@ -77,7 +77,7 @@ export const useSpacesCalendarQuery = (params: {
   const [preview, setPreview] = createSignal<CalendarSnapshot>(params.initialSnapshot);
   const [pending, setPending] = createSignal<PendingNavigation | null>(null);
   trackNavigation(() => pending() !== null);
-  // The committed color choice: it changes with the URL alone and never waits for, or reloads, calendar data.
+  // The color choice of what is shown: it changes in the same step as the filter and never waits for, or reloads, calendar data.
   const [colorBy, setColorBy] = createSignal(params.initialSnapshot.filter.colorBy);
   let committedSource = initialSource;
   let committedHref = params.initialSource;
@@ -137,6 +137,7 @@ export const useSpacesCalendarQuery = (params: {
       reconcileSpacesDetailRoute(committedHref);
       params.onPlace(committedHref);
     }
+    setColorBy(colorByOf(committedHref));
     if (error instanceof SpacesViewUnavailableError) window.location.reload();
     else
       params.retryToast(error.message, () => {
@@ -171,7 +172,6 @@ export const useSpacesCalendarQuery = (params: {
       copyCalendarPlace(selection, target);
       committedSource = request.source;
       committedHref = pathWithQuery(target);
-      setColorBy(colorByOf(committedHref));
       setPreview(loaded.snapshot);
       setPending(null);
       if (request.history !== "popstate") {
@@ -198,6 +198,7 @@ export const useSpacesCalendarQuery = (params: {
       return;
     }
     const nextSource = calendarEntriesSource(href);
+    setColorBy(colorByOf(href));
     if (nextSource === committedSource) {
       if (pending()) {
         setPending(null);
@@ -212,12 +213,10 @@ export const useSpacesCalendarQuery = (params: {
         else params.onPlace(href);
         committedHref = pathWithQuery(target);
         if (committedHref !== href) navigate(committedHref, { replace: true, scroll: "preserve", viewTransition: false });
-        setColorBy(colorByOf(committedHref));
         reconcileSpacesDetailRoute(committedHref);
         return;
       }
       committedHref = href;
-      setColorBy(colorByOf(href));
       navigate(href, { replace: true, scroll: "preserve", viewTransition: false });
       reconcileSpacesDetailRoute(href);
       return;
