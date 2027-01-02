@@ -845,9 +845,8 @@ Only `a.permission <> 'none'` and a list of all three levels can stay. Pass
 an account. They then match no public entry; see
 [Authenticated grants apply only to people](#authenticated-grants-apply-only-to-people).
 
-`ServiceAccount.kind` can be `null`. This is an account that a person owns and that
-has rights of its own. Code that asks for one of the kinds treats it as none of
-them. Stop all applications and start the new Core before those that use the new
+`ServiceAccount` has no `kind` any more, see
+[Service accounts have no kind](#service-accounts-have-no-kind). Stop all applications and start the new Core before those that use the new
 `@k2b/cloud`, because their queries read the new columns.
 
 A query that compares `auth.access.service_account_id` with the caller itself lets
