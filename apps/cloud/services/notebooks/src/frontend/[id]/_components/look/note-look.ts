@@ -6,8 +6,6 @@ import { NOTE_SOFT_NAVIGATED_EVENT } from "../detail/events";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { noteLookMessages } from "./messages";
 
-/** The look of the open note changed here (`{ noteId, look }`): the details head follows it without a request. */
-export const NOTE_LOOK_EVENT = "notebooks.note.look";
 /** The phone's "⋯" asks the note to open a picker (`{ picker }`). */
 export const NOTE_LOOK_OPEN_EVENT = "notebooks.note.look.open";
 
@@ -31,23 +29,18 @@ export function createNoteLook(props: { notebookId: string; noteId: string; look
   const [owner, setOwner] = createSignal<string | null>(null);
   const t = () => noteLookMessages.resolve([props.locale()]).t;
 
-  const publish = (next: NoteLook) => {
-    setLook(next);
-    window.dispatchEvent(new CustomEvent(NOTE_LOOK_EVENT, { detail: { noteId: noteId(), look: next } }));
-  };
-
   const readAgain = async (forNote: string) => {
     const response = await apiClient[":id"].notes[":noteId"].$get({ param: { id: props.notebookId, noteId: forNote } });
     if (!response.ok) throw new Error(`note ${response.status}`);
     const note = await response.json();
-    if (noteId() === forNote) publish({ icon: note.icon, cover: note.cover });
+    if (noteId() === forNote) setLook({ icon: note.icon, cover: note.cover });
   };
 
   /** Writes a change; the page shows it at once and takes it back when the server refuses it. */
   const save = async (change: { icon?: string | null; cover?: NoteCover | null }) => {
     const forNote = noteId();
     const before = look();
-    publish({
+    setLook({
       icon: change.icon === undefined ? before.icon : change.icon,
       cover: change.cover === undefined ? before.cover : change.cover,
     });
@@ -58,9 +51,9 @@ export function createNoteLook(props: { notebookId: string; noteId: string; look
       });
       if (!response.ok) throw new Error(`appearance ${response.status}`);
       const note = await response.json();
-      if (noteId() === forNote) publish({ icon: note.icon, cover: note.cover });
+      if (noteId() === forNote) setLook({ icon: note.icon, cover: note.cover });
     } catch {
-      if (noteId() === forNote) publish(before);
+      if (noteId() === forNote) setLook(before);
       toast.error(t().saveFailed, { title: t().saveFailedTitle });
     }
   };
