@@ -147,9 +147,12 @@ export const refreshSuiteWeights = (
       .map(([name, seconds]) => [name, Math.round(seconds * 10) / 10] as const),
   );
 
-/** Both the old single integration job and the matrix jobs use the integration table. */
+/**
+ * Both the old single integration job and the matrix jobs use the integration table. The WebKit shards come from a shared
+ * workflow, so GitHub puts the name of the job that calls it in front.
+ */
 export const jobMode = (name: string): keyof TestWeights | undefined => {
-  const match = /^(unit|webkit|integration)(?: \(\d+\))?$/.exec(name);
+  const match = /^(?:webkit \/ )?(unit|webkit|integration)(?: \(\d+\))?$/.exec(name);
   return match ? (match[1] === "webkit" ? "browser" : match[1] === "integration" ? "integration" : "unit") : undefined;
 };
 
@@ -197,6 +200,9 @@ export const staleShards = (
     ];
   });
 
+/** With fewer runs, one slow machine would make a shard look outdated. */
+const checkedRuns = 3;
+
 const run = async (): Promise<void> => {
   const args = Bun.argv.slice(2);
   if (args.includes("--help")) {
@@ -207,7 +213,9 @@ Usage: bun scripts/test-weights.ts --run <id> [<id>...] [--mode browser|unit|int
        bun scripts/test-weights.ts --check --run <id> [<id>...]
 
 Select at least three recent runs, slow and failed ones included, not only green
-runs. Requires gh or gh-agent to be signed in. Writes scripts/test-weights.json with the
+runs. WebKit runs in full only in the nightly runs, unit and integration only in
+the merge queue, so name runs of both; each run counts for what it measured.
+Requires gh or gh-agent to be signed in. Writes scripts/test-weights.json with the
 median seconds per suite over the selected runs, so one slow runner cannot set a
 weight, retaining previous measurements when the selected runs have no complete
 observation. Only completed suites count; a suite the time budget cut keeps at
@@ -219,7 +227,8 @@ within the unchanged 20-minute execution budget (contributing/testing.md).
 
 With --check, as nightly runs it, nothing is written. It prints each full-set CI
 shard whose suites took more than ${suiteDrift} times their weights, by the median of
-the selected runs, and nothing when every shard is within that.`);
+the selected runs, and nothing when every shard is within that. It leaves out a
+mode that fewer than ${checkedRuns} of the runs measured, and says so.`);
     return;
   }
   let selectedModes: readonly (keyof TestWeights)[] = modes;
@@ -284,6 +293,15 @@ the selected runs, and nothing when every shard is within that.`);
   if (read === 0 && unread.length > 0)
     throw new Error(`none of ${unread.length} job logs could be read: ${unread[0]!.reason}. ${logAdvice}`);
   for (const { id, reason } of unread) console.error(`test-weights: job ${id} has no log: ${reason}`);
+  if (check) {
+    const measured = selectedModes.map((mode) => ({ mode, count: observed.filter((run) => run[mode].size > 0).length }));
+    for (const { mode, count } of measured.filter(({ count }) => count < checkedRuns))
+      console.error(
+        `::warning title=Test weights not compared::${count} of the selected runs measured ${mode} suites; a comparison needs ${checkedRuns}`,
+      );
+    selectedModes = measured.filter(({ count }) => count >= checkedRuns).map(({ mode }) => mode);
+    if (selectedModes.length === 0) throw new Error(`no mode was measured by ${checkedRuns} of the selected runs`);
+  }
   for (const mode of selectedModes) {
     if (observed.every((run) => run[mode].size === 0))
       throw new Error(`no ${mode} suite times found; refusing to write scripts/test-weights.json`);

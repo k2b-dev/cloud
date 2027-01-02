@@ -4,7 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { workspaceRoot } from "../workspace";
-import { gateStep, lockCommands, lockCondition, rule, stopCommand, stopCondition, stopJobId, stoppedJobs, workflowSchema } from "./ci-gate";
+import {
+  gateStep,
+  lockCommands,
+  lockCondition,
+  rule,
+  stopCommand,
+  stopCondition,
+  stopJobId,
+  stoppedJobs,
+  webkitOutput,
+  workflowSchema,
+} from "./ci-gate";
 
 // The gate step runs jq, as it does on the runner; name the missing tool instead of failing every case.
 if (!Bun.which("jq")) throw new Error("scripts/checks/ci-gate.test.ts needs jq on PATH to run the gate step from ci.yml");
@@ -186,6 +197,40 @@ test("a skipped job fails the gate when any output of changes asked for it, in a
   });
 });
 
+/** The output `webkit` of `changes` in this event, after its step `filter` found out whether the selection holds such tests. */
+const webkitFor = (event: object, selected: string) =>
+  new Function("github", "steps", `return (${workflow.jobs.changes?.outputs.webkit?.slice(3, -2)})`)(
+    { event: { merge_group: {}, ...event } },
+    { filter: { outputs: { webkit: selected } } },
+  );
+
+test("the merge queue of main starts no WebKit job and its gate accepts that; every other run that needs WebKit requires it", async () => {
+  const condition = String(workflow.jobs.webkit?.if);
+  const starts = (eventName: string, webkit: string) =>
+    new Function("github", "needs", `return (${condition})`)({ event_name: eventName, event: {} }, { changes: { outputs: { webkit } } }) ===
+    true;
+  const red = { code: 1, stderr: "Jobs that did not pass: webkit (skipped)" };
+  for (const [name, eventName, event, runs] of [
+    ["queue of main", "merge_group", { merge_group: { base_ref: "refs/heads/main" } }, false],
+    ["queue of a line", "merge_group", { merge_group: { base_ref: "refs/heads/line/next" } }, true],
+    // A line may be called like main, and its queue still keeps WebKit.
+    ["queue of line/main", "merge_group", { merge_group: { base_ref: "refs/heads/line/main" } }, true],
+    ["pull request", "pull_request", { pull_request: { draft: false } }, true],
+    ["run by hand", "workflow_dispatch", {}, true],
+  ] as const) {
+    const webkit = webkitFor(event, "true");
+    expect({ name, webkit, starts: starts(eventName, webkit) }).toEqual({ name, webkit: String(runs), starts: runs });
+    const outputs = { ...outputsFor([]), webkit };
+    expect({ name, ...(await gate({ webkit: "skipped" }, false, eventName, outputs)) }).toEqual({
+      name,
+      ...(runs ? red : { code: 0, stderr: "" }),
+    });
+    expect((await gate({ webkit: "failure" }, false, eventName, outputs)).code).toBe(1);
+  }
+  // A pull request without browser tests still runs none.
+  expect(webkitFor({ pull_request: { draft: false } }, "false")).toBe("false");
+});
+
 test("only a pull request may pass with a part of the tests", async () => {
   for (const workspaces of ["apps/cloud/services/mail", ""]) {
     const outputs = { ...outputsFor([]), workspaces };
@@ -303,6 +348,16 @@ test("the rule rejects widening skip allowances or dropping draft guards", async
         "the gate must apply PR_MAY_SKIP only for a pull_request event",
       ],
       ["MAY_SKIP: webkit", "MAY_SKIP: unit webkit", "MAY_SKIP lists unit, which it must not"],
+      // Off in every queue, on in the queue of main, and off in every run.
+      ...[
+        webkitOutput.replace("github.event.merge_group.base_ref == 'refs/heads/main'", "github.event_name == 'merge_group'"),
+        "${{ steps.filter.outputs.webkit }}",
+        "false",
+      ].map((output) => [
+        `webkit: ${webkitOutput}`,
+        `webkit: ${output}`,
+        `changes must leave WebKit out in the merge queue of main only, with the output \`webkit: ${webkitOutput}\``,
+      ]),
       ["docs=docs,ui,cloud", "docs=docs", "the gate must decide a skip of docs by the outputs its `if:` reads: docs=docs,ui,cloud"],
       [
         '.changes.outputs.workspaces == "all"',

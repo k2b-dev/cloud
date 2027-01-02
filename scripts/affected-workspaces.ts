@@ -12,7 +12,8 @@
  * Only a `pull_request` event selects partially: the workspaces with a changed file, the few suites of
  * others that `keptSuites` in scripts/run-tests.ts names for them, and the root suites under `tests/` and
  * `scripts/`, which run in every selection. No dependency selects anything: the merge queue, which runs
- * the full set as every other event does, is there to find what a change breaks in the workspaces that use it.
+ * the full set as every other event does, is there to find what a change breaks in the workspaces that use it. In WebKit
+ * the nightly run finds it: ci.yml starts no WebKit job in the queue of main.
  *
  * A pull request runs the full set too when it changes
  * - a file outside every workspace: root configuration, the lockfile, `scripts/`, `tests/`, `patches/`, `.github/`, …;

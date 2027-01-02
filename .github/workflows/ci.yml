@@ -26,9 +26,10 @@ name: CI
 # `mirror` job runs first and copies an image that is not mirrored yet.
 
 # A pull request runs the tests of the packages and applications that it changes;
-# the merge queue runs the full set of unit, WebKit, and integration tests on the
-# exact merge result (scripts/affected-workspaces.ts). The jobs grids, mail-bm25,
-# and runner-attacks keep a path filter there. The label `full-tests` makes the
+# the merge queue runs the full set of unit and integration tests on the exact
+# merge result (scripts/affected-workspaces.ts). WebKit runs in full every night
+# (nightly.yml) and in the queue of a line, not in the queue of main. The jobs
+# grids, mail-bm25, and runner-attacks keep a path filter in the queue. The label `full-tests` makes the
 # next push of a pull request run everything. Setting it starts no run of its
 # own: that run would cancel one that may already do everything, and every other
 # label would start one too, whose skipped `gate` counts as passed on GitHub. A
@@ -95,7 +96,9 @@ jobs:
       runner: ${{ steps.filter.outputs.runner }}
       packed: ${{ steps.filter.outputs.packed }}
       release: ${{ steps.filter.outputs.release }}
-      webkit: ${{ steps.filter.outputs.webkit }}
+      # The queue of main starts no WebKit job: nightly.yml runs the full set. This output is the only place that says
+      # so, because the job and `gate` both read it. The queue of a line keeps WebKit: its work reaches main in one piece.
+      webkit: ${{ github.event.merge_group.base_ref == 'refs/heads/main' && 'false' || steps.filter.outputs.webkit }}
       bundles: ${{ steps.filter.outputs.bundles }}
       # The test selection from scripts/affected-workspaces.ts: `all` or workspace directories, and shard numbers.
       workspaces: ${{ steps.filter.outputs.workspaces }}
@@ -358,68 +361,14 @@ jobs:
           APP_SECRET: ${{ env.TEST_SECRET }}
           TMPDIR: /mnt/test-tmp
 
-  # The browser tests again in WebKit, the engine of Safari and of every
-  # browser on iOS. The Playwright image of the catalog's version serves it
-  # through `playwright run-server`; contributing/testing.md runs the same
-  # locally. Refreshed on 29 November 2026 from the twelve runs 46296097855 to
-  # 46302543765 (PR and merge-group runs, failed ones included), the maximum of
-  # each file; the table covers all 654 files. Their 312 shards took 10.4 min at
-  # the median, 12.6 at p95 and 14.2 at most, none cut by the budget. Thirty
-  # shards need 614.6 s (10.24 min), 45.4 s below the 11-min target, room for about
-  # 120 more files at the median weight (11.5 s): 77 files arrived in the two days
-  # before. Twenty-nine need 635.5 s (about 60 files of room), twenty-eight 658.2 s,
-  # full with the five files of the pull requests queued then (660.0 s), and
-  # twenty-six (before) 709.0 s on the refreshed table.
-  # The 11-min target reserves the full 2-min warm-up plus the measured p95
-  # 1.61x slowdown:
-  # 11 * 1.61 + 2 < 20. The runner tests enforce this 55%-of-budget guard.
-  # timeout-minutes follows the unit job: 20 for the tests, 5 for the end of the
-  # job, and the setup, usually about 1 min, which leaves 7 min for the end. The
-  # longest setup seen took 7.1 min (10 December 2026, slow start of the
-  # Playwright image): the runner still ends the suite first, but only about
-  # 1 min is then left for the end of the job.
-  # strategy.job-total is the divisor.
+  # The browser tests again in WebKit. nightly.yml calls the same workflow with the full set.
   webkit:
     needs: [changes, setup]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.webkit == 'true')
-    runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 28
-    strategy:
-      fail-fast: false
-      matrix:
-        # At least 30 full-set shards (#4776); measured weight adds shards automatically.
-        shard: ${{ fromJSON(needs.changes.outputs.webkitshards) }}
-    env:
-      TEST_BROWSER: webkit
-      TEST_BROWSER_ENDPOINT: ws://127.0.0.1:3333/
-    steps:
-      - id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        continue-on-error: true
-      - name: Check out again after a failure
-        if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - name: Start WebKit in the Playwright image
-        run: |
-          set -euo pipefail
-          "$GITHUB_WORKSPACE/.github/process-crashes.sh" install
-          .github/start-playwright.sh
-      - uses: ./.github/actions/install
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ui-dist
-          path: packages/ui/dist
-      - run: bun run test --browser --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
-      - if: always()
-        timeout-minutes: 1
-        continue-on-error: true
-        run: |
-          "$GITHUB_WORKSPACE/.github/process-crashes.sh" report
-          docker logs --tail 50 playwright 2>&1
-          docker rm --force playwright
+    uses: ./.github/workflows/webkit.yml
+    with:
+      shards: ${{ needs.changes.outputs.webkitshards }}
+      workspaces: ${{ needs.changes.outputs.workspaces }}
 
   mail-bm25:
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.mail == 'true')
