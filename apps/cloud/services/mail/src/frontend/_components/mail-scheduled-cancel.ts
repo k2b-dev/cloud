@@ -7,6 +7,7 @@ import type { CancelScheduledSendInput, CancelScheduledSendResult } from "../../
 import { readApiError } from "./api-response";
 import { mailDraftHref } from "./mail-compose-route";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
+import { turnedSince } from "./mail-delivery-undo";
 import { createRetryToasts } from "./mail-feedback";
 
 /** What becomes of a cancelled send: its draft again, or nothing; `null` keeps it scheduled. */
@@ -14,8 +15,8 @@ export type MailScheduledDisposition = CancelScheduledSendInput["disposition"] |
 
 /**
  * Cancelling a scheduled send, for the v1 list and the v2 list alike: the person chooses first (`choose`, in the look
- * of the view) whether the message goes back to Drafts or goes away. A message back in Drafts opens in its composer; a
- * discarded one leaves the list after a reload, and a failed reload offers to retry only the reload.
+ * of the view) whether the message goes back to Drafts or goes away. A message back in Drafts opens in its composer, or,
+ * for somebody who has turned to writing meanwhile, waits behind the way to it in the toast; a discarded one leaves the list after a reload, and a failed reload offers to retry only the reload.
  */
 export function createMailScheduledCancel(props: {
   mailboxId: () => string;
@@ -40,6 +41,7 @@ export function createMailScheduledCancel(props: {
       result: CancelScheduledSendResult;
       disposition: CancelScheduledSendInput["disposition"];
       refreshError: Error | null;
+      written: boolean;
     } | null,
     string
   >({
@@ -47,6 +49,7 @@ export function createMailScheduledCancel(props: {
     mutation: async (scheduledSendId, { abortSignal }) => {
       const disposition = await props.choose();
       if (!disposition || abortSignal.aborted) return null;
+      const written = turnedSince();
       const mailboxId = props.mailboxId();
       const response = await apiClient.mailboxes[":mailboxId"]["scheduled-sends"][":scheduledSendId"].cancel.$post(
         { param: { mailboxId, scheduledSendId }, json: { disposition } },
@@ -56,24 +59,25 @@ export function createMailScheduledCancel(props: {
       const result: CancelScheduledSendResult = await response.json();
       abortSignal.throwIfAborted();
       let refreshError: Error | null = null;
-      if (result.disposition !== "draft") {
+      const stays = result.disposition === "draft" && written();
+      if (result.disposition !== "draft" || stays) {
         try {
           await props.onRefresh();
         } catch (error) {
           refreshError = error instanceof Error ? error : new Error(String(error));
         }
       }
-      return { result, disposition, refreshError };
+      return { result, disposition, refreshError, written: stays };
     },
     onSuccess: (value) => {
       if (!value) return;
-      const { result, disposition, refreshError } = value;
-      toast.success(disposition === "draft" ? t().cancelledDraftRestored : t().scheduledDiscarded);
-      if (result.disposition === "draft") {
-        const mailboxId = props.mailboxId();
-        swapPage(mailDraftHref(mailboxId, result.draftId, `/app/mail/${mailboxId}?scheduled=1`));
-        return;
-      }
+      const { result, disposition, refreshError, written } = value;
+      const mailboxId = props.mailboxId();
+      const href = mailDraftHref(mailboxId, result.draftId, `/app/mail/${mailboxId}?scheduled=1`);
+      toast.success(disposition === "draft" ? t().cancelledDraftRestored : t().scheduledDiscarded, {
+        action: written ? { label: t().openDraft, href } : null,
+      });
+      if (result.disposition === "draft" && !written) return void swapPage(href);
       if (refreshError) reportRefreshFailure(refreshError);
     },
     onError: (error) => toast.error(error.message),

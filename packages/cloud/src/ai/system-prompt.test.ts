@@ -1,4 +1,5 @@
-import { describe, expect, it, test } from "bun:test";
+import { describe, expect, it, spyOn, test } from "bun:test";
+import { CORE_SETTINGS } from "../services/settings/core-settings";
 import { AI_LOCAL_CLIENT_DEFAULT_INSTRUCTIONS, renderAiPlatformPrompt } from "../shared/ai-platform-prompt";
 import { aiGlobalInstructionsContext, composeAiSystemPrompt, renderAiAboutYou, renderAiGlobalInstructions } from "./system-prompt";
 
@@ -226,9 +227,30 @@ describe("renderAiGlobalInstructions", () => {
     expect(rendered).toBe("Address Valentin Kolb <valentin@example.org>.");
   });
 
-  it("falls back to the raw template when rendering fails", () => {
-    const template = "Hello {{ unknown.variable }}";
-    expect(renderAiGlobalInstructions(template, aiGlobalInstructionsContext({}))).toBe(template);
+  it("leaves out instructions that cannot be filled, and names the placeholder in the log without a value", () => {
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    const failed = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(renderAiGlobalInstructions("Hello {{ user.displayNam }} {{ today }}", aiGlobalInstructionsContext({ user }))).toBe("");
+      expect(warned.mock.calls[0]!.at(-1)).toEqual({
+        setting: "ai.global_instructions",
+        reason: "placeholders",
+        unknownPlaceholders: ["user.displayNam"],
+      });
+      expect(JSON.stringify(warned.mock.calls)).not.toContain(user.mail);
+      const prompt = composeAiSystemPrompt({ globalInstructions: "Hello {{ user.displayNam }}", user });
+      expect(prompt).not.toContain("displayNam");
+    } finally {
+      warned.mockRestore();
+      failed.mockRestore();
+    }
+  });
+
+  it("fills exactly the placeholders that the setting declares", () => {
+    const names = Object.entries(aiGlobalInstructionsContext({ user })).flatMap(([name, value]) =>
+      typeof value === "object" && value !== null ? Object.keys(value).map((part) => `${name}.${part}`) : [name],
+    );
+    expect(names.sort()).toEqual([...CORE_SETTINGS["ai.global_instructions"].templateVars].sort());
   });
 
   it("returns empty string for blank templates", () => {

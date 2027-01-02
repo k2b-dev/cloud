@@ -5,7 +5,7 @@ section: AI
 order: 1050
 description: Give AI controlled access to chat files, shared Project context and Skills, and durable personal preferences.
 tags: [ai, files, projects, skills, memory]
-updated: 2026-12-16
+updated: 2027-01-01
 ---
 
 # Files, Projects, Skills, and personalization
@@ -742,6 +742,9 @@ because it runs again; a cursor at that run then continues from its new place.
 
 Administrators set **Global instructions** in **Administration > AI**. Cloud
 adds this Liquid template to every AI conversation after the platform rules.
+Cloud refuses a template with a variable that it does not know, and names the
+allowed ones. Instructions stored by an earlier version that cannot be filled are
+left out of the conversation, and the page shows what is wrong with them.
 Instructions reach the model and can appear in its answers. Do not put secrets
 or confidential policy here.
 

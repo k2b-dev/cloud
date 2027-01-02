@@ -67,7 +67,7 @@ const shoot = async (page: Page, name: string) => {
 const deeds = (page: Page) => page.evaluate(() => window.__deeds ?? []);
 const row = (page: Page, name: string) => page.locator("table tbody tr").filter({ hasText: name });
 const phoneRow = (page: Page, name: string) => page.locator(".k2-table-phone .k2-row").filter({ hasText: name });
-const dots = (page: Page, name: string) => row(page, name).locator("td[data-row-menu] > .k2-btn");
+const dots = (page: Page, name: string) => row(page, name).locator("td[data-row-menu] > .k2-dots");
 const opacity = (page: Page, name: string) => dots(page, name).evaluate((button) => getComputedStyle(button).opacity);
 /** The left edge and width of every cell of every row: what must not move when a "…" shows. */
 const cells = (page: Page) =>
@@ -159,7 +159,7 @@ test("the columns keep their place while rows with a '…' come and go, and with
     const before = await heads(page);
     const step = async (act: () => Promise<unknown>, dotsNow: number) => {
       await act();
-      await page.waitForFunction((count) => document.querySelectorAll("td[data-row-menu] > .k2-btn").length === count, dotsNow);
+      await page.waitForFunction((count) => document.querySelectorAll("td[data-row-menu] > .k2-dots").length === count, dotsNow);
       await settled(page);
       expect(await heads(page)).toEqual(before);
     };

@@ -148,7 +148,7 @@ export type { SettingEntry, SettingRead, StoredSettingState } from "./settings";
 export { SETTINGS, SETTINGS_MAP, registerSettings } from "./settings/defaults";
 export { validateSettingValue, normalizeSettingValue, getSettingLabel } from "./settings/defaults";
 export type { SettingDef, SettingKind, SettingOption } from "./settings/defaults";
-export { renderTemplate } from "./settings/templates";
+export { renderTemplate, renderTemplateSetting } from "./settings/templates";
 export { settingsService } from "./settings/app";
 export type { SettingsService } from "./settings/app";
 export { decryptSecret, encryptSecret, secrets } from "./secrets";

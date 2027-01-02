@@ -191,9 +191,10 @@ const after = (acts: readonly Act[], own: string) => {
 };
 /**
  * The person types beside the word of a cell while others do these things, which arrive as one change or as several. The word
- * stays in the note, no other cell changes, and all of the text is in the cell or comes back.
+ * stays in the note, no other cell changes, and all of the text is in the cell or comes back. `between`: the first letters
+ * reach the server after the first of these things and before the next one.
  */
-const wordStays = async (acts: readonly Act[], once: boolean, later: Later = "there") => {
+const wordStays = async (acts: readonly Act[], once: boolean, later: Later = "there", between = false) => {
   await using note = await open(start, later);
   const { page } = note;
   await cell(page, 1, 1).click();
@@ -207,11 +208,15 @@ const wordStays = async (acts: readonly Act[], once: boolean, later: Later = "th
   await page.evaluate(() => window.noteHarness.delay(600));
   await page.keyboard.type("ab");
   await page.evaluate(
-    async ([acts, once]) => {
-      for (const [action, column, row] of acts) await window.noteHarness.peerTable(action, column, row);
+    async ([acts, once, between]) => {
+      for (const [step, [action, column, row]] of acts.entries()) {
+        while (between && step > 0 && !window.noteHarness.peerText().includes("ab"))
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        await window.noteHarness.peerTable(action, column, row);
+      }
       window.noteHarness.hold(false, { once });
     },
-    [acts, once] as const,
+    [acts, once, between] as const,
   );
   await page.keyboard.type("cd");
   const own = "own cell";
@@ -269,6 +274,16 @@ for (const later of ["there", "late"] as const)
     });
     for (const lane of await Promise.allSettled(lanes)) if (lane.status === "rejected") throw lane.reason;
   }, 60_000);
+
+test("others move the row of a cell, and the letters of the person reach the server before the next thing that others do: the table stays, and the word too", async () => {
+  const seconds: Act[] = [
+    ["moveColRight", 1, 0],
+    ["deleteCol", 0, 1],
+    ["deleteRow", 0, 2],
+  ];
+  const rounds = seconds.map((second) => wordStays([["moveRowDown", 0, 1], second], false, "late", true));
+  for (const round of await Promise.allSettled(rounds)) if (round.status === "rejected") throw round.reason;
+}, 60_000);
 
 test("others move a column two and three times, and the later part of the editor comes after the first letters: all of the text is in the cell or comes back", async () => {
   const rounds = [2, 3].flatMap((times) => [false, true].flatMap((once) => ["w30x", "3", "2w3"].map((first) => ({ times, once, first }))));

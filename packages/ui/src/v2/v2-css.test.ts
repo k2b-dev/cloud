@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
+import { shippedV2Css } from "../../scripts/v2-island-css";
 import { listedClasses } from "../../test/listed-classes";
 import { splitTopLevel } from "../styles/css-contract-test-helpers";
 import { bottomBars } from "./selection-pin";
@@ -166,10 +167,15 @@ test("a :has() on an ancestor never targets every row lead, avatar or icon", () 
 // A row that is counted among the others (`:nth-last-child()`) makes Chromium work out the styles of all of them again
 // whenever one comes or goes, and in a window rows do so at every scroll step (#7645). The browser asks from left to right,
 // so what leaves the rows of a window out must stand before the count. `:last-child` and `:first-child` cost nothing here.
-test("no rule counts the rows of a window, so a scroll step styles only the rows that come", () => {
+// The sheet that ships writes some places in another form, so it is read as well: there `tr:last-child` counted the rows
+// again after #7645 had taken the count out of the source (#7612).
+test.each([
+  ["as written", () => root],
+  ["as it ships", () => postcss.parse(shippedV2Css(css))],
+])("no rule of the sheet %s counts the rows of a window, so a scroll step styles only the rows that come", (_, sheet) => {
   const counted: string[] = [];
   const problems: string[] = [];
-  root.walkRules((rule) => {
+  sheet().walkRules((rule) => {
     if (!rule.selector.includes(":nth-")) return;
     for (const selector of selectorParser().astSync(rule.selector).nodes) {
       let compound: SelectorNode[] = [];

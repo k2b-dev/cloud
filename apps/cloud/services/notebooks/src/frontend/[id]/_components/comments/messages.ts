@@ -7,8 +7,6 @@ export const commentMessages = i18n.define({
     en: {
       comments: "Comments",
       commentsButton: ({ count }: { count: number }) => (count ? `Comments, ${count} open` : "Comments"),
-      empty: "No comments yet",
-      emptyHint: "Select text and comment",
       emptyOffer: "Select text in the note to comment on it.",
       emptyReader: "Comments on passages of the note appear here.",
       noOpen: "All comments are resolved. You can show them above.",
@@ -16,7 +14,6 @@ export const commentMessages = i18n.define({
       loadFailed: "Comments could not be loaded.",
       notLoaded: "The comments could not be loaded.",
       retry: "Try again",
-      openWord: "open",
       byName: ({ name }: { name: string }) => `by ${name}`,
       reject: "Reject",
       rejected: "Suggestion rejected",
@@ -84,8 +81,6 @@ export const commentMessages = i18n.define({
     de: {
       comments: "Kommentare",
       commentsButton: ({ count }: { count: number }) => (count ? `Kommentare, ${count} offen` : "Kommentare"),
-      empty: "Noch keine Kommentare",
-      emptyHint: "Text markieren und kommentieren",
       emptyOffer: "Markiere Text in der Notiz, um ihn zu kommentieren.",
       emptyReader: "Hier erscheinen Kommentare zu Stellen der Notiz.",
       noOpen: "Alle Kommentare sind erledigt. Du kannst sie oben einblenden.",
@@ -93,7 +88,6 @@ export const commentMessages = i18n.define({
       loadFailed: "Kommentare konnten nicht geladen werden.",
       notLoaded: "Die Kommentare konnten nicht geladen werden.",
       retry: "Erneut versuchen",
-      openWord: "offen",
       byName: ({ name }: { name: string }) => `von ${name}`,
       reject: "Ablehnen",
       rejected: "Vorschlag abgelehnt",
