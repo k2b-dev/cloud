@@ -14,7 +14,6 @@ import {
   draftChanges,
   draftRows,
   emptyDraft,
-  holdsBack,
   lastManagerKeys,
   managerCount,
   managerKeys,
@@ -25,6 +24,7 @@ import {
   seedAccessDraft,
   setLevel,
   takesAccess,
+  waitsFor,
 } from "./access-draft";
 import { accessMessages } from "./messages";
 import { type OwnAccount, ownAccountsAmong } from "./own-accounts";
@@ -70,8 +70,8 @@ export type AccessChange = {
   detail?: string;
 };
 
-/** Why a change was not saved. `held`: it was never sent, because of a refused one that `holds` such changes back. */
-type Refusal = { next: DraftLevel | null; reason: string; held?: boolean; holds?: boolean };
+/** Why a change was not saved. `held`: it was never sent, because it waits for another one that is open. */
+type Refusal = { change: DraftChange; reason: string; held?: boolean };
 
 /** The mark of a row that changed: new, removed, or its level before. */
 export type AccessMark = { tone: "ok" | "bad" | "warn"; label: string };
@@ -146,14 +146,18 @@ export function createAccessDialogState(
   const [refusals, setRefusals] = createSignal<ReadonlyMap<string, Refusal>>(new Map());
   const openRefusal = (row: DraftRow): Refusal | undefined => {
     const refused = refusals().get(row.key);
-    return refused && refused.next?.permission === row.next?.permission && refused.next?.scope === row.next?.scope && mark(row)
-      ? refused
-      : undefined;
+    const next = refused?.change.row.next;
+    return refused && next?.permission === row.next?.permission && next?.scope === row.next?.scope && mark(row) ? refused : undefined;
   };
-  /** A change that was held back is free again once nothing refused is open that it waited for. */
+  /** A change that was held back is free again once nothing is open any more that it waited for. */
   const refusal = (row: DraftRow): string | undefined => {
     const refused = openRefusal(row);
-    return refused?.held && !rows().some((other) => openRefusal(other)?.holds) ? undefined : refused?.reason;
+    if (!refused?.held) return refused?.reason;
+    const waits = rows().some((other) => {
+      const open = openRefusal(other);
+      return open && waitsFor(refused.change, open.change) && refusal(other) !== undefined;
+    });
+    return waits ? refused.reason : undefined;
   };
   let disposed = false;
   onCleanup(() => {
@@ -413,15 +417,18 @@ export function createAccessDialogState(
       setRefusals(new Map());
       setFailed(false);
       const reasons: string[] = [];
-      const stayOpen = (change: DraftChange, refused: Omit<Refusal, "next">) =>
-        setRefusals((current) => new Map([...current, [change.row.key, { ...refused, next: change.row.next }]]));
-      let holding = false;
-      let held = false;
+      const waiting = new Set<string>();
+      const open: DraftChange[] = [];
+      const stayOpen = (change: DraftChange, reason: string, held?: boolean) => {
+        open.push(change);
+        setRefusals((current) => new Map([...current, [change.row.key, { change, reason, held }]]));
+      };
       for (const change of pending) {
-        // Nobody loses access while new access is missing: in a handover the old manager stays until the new one is there.
-        if (holding && takesAccess(change)) {
-          held = true;
-          stayOpen(change, { reason: t().heldBack, held });
+        // In a handover the old manager stays until the new one is there.
+        if (open.some((other) => waitsFor(change, other))) {
+          const reason = takesAccess(change) ? t().heldBack : t().ownHeldBack;
+          waiting.add(reason);
+          stayOpen(change, reason, true);
           continue;
         }
         try {
@@ -429,16 +436,14 @@ export function createAccessDialogState(
         } catch (error) {
           // One refused change does not hold up the others of its kind. It stays open, and its row says why.
           if (disposed) return;
-          const holds = holdsBack(change);
-          holding ||= holds;
           const reason = error instanceof Error ? error.message : t().notSaved;
-          stayOpen(change, { reason, holds });
+          stayOpen(change, reason);
           reasons.push(`${nameOf(change.row)} · ${reason}`);
         }
         if (disposed) return;
       }
       if (reasons.length === 0) return close(true);
-      setFailure([...(held ? [t().heldBack] : []), ...reasons].join(" "));
+      setFailure([...waiting, ...reasons].join(" "));
       setFailed(true);
     } finally {
       if (!disposed) setSaving(false);
