@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { openNote } from "./long-note.browser";
 import { shortNote, writingLine } from "./long-note.fixture";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
@@ -23,6 +23,8 @@ afterAll(async () => {
 const STEPS = 60;
 /** The end of the note, where only the second person writes. */
 const THEIR_LINE = "A quote with **strong** words";
+
+const OPEN_CELL = ".k2b-ste-field:is([data-state=over], [data-state=open])";
 
 /** A small generator with a fixed seed, so every run does the same. */
 const random = (seed: number) => () => {
@@ -60,16 +62,13 @@ test.each([1, 2])(
       ] as const);
     };
     const cell = () => page.locator(`.k2b-ste-cell[data-r="${1 + Math.floor(next() * 5)}"][data-c="${Math.floor(next() * 3)}"]`).first();
-    /** The suggestions of a formula lie over the cells below it, and the first Escape only closes them. */
+    /** The suggestions of a formula lie over the cells below it, and the first Escape only closes them. They show soon after a key. */
     const closeSuggestions = async () => {
+      if (await formulaIsOpen()) await page.waitForTimeout(150);
       if (await page.locator(".cm-tooltip-autocomplete").count()) await page.keyboard.press("Escape");
     };
     const formulaIsOpen = () =>
-      page.evaluate(() =>
-        [...document.querySelectorAll(".k2b-ste-field:is([data-state=over], [data-state=open])")].some((field) =>
-          field.textContent!.startsWith("="),
-        ),
-      );
+      page.evaluate((open) => [...document.querySelectorAll(open)].some((field) => field.textContent!.startsWith("=")), OPEN_CELL);
     /** The middle of a cell, for a formula that is open then. */
     const aim = async () => {
       if (!(await formulaIsOpen())) {
@@ -77,6 +76,7 @@ test.each([1, 2])(
         await page.keyboard.type("=");
       }
       await closeSuggestions();
+      await settled(page);
       const spot = async () => {
         const box = (await cell().boundingBox())!;
         return [box.x + box.width / 2, box.y + box.height / 2] as const;
@@ -106,9 +106,9 @@ test.each([1, 2])(
       tab: () => page.keyboard.press("Tab"),
       move: () => page.keyboard.press(pick(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "End", "Home"])),
       menu: async () => {
-        // There a click on the head of a column adds it to the formula.
-        if (await formulaIsOpen()) await page.keyboard.press("Tab");
         await closeSuggestions();
+        // An open cell can lie over the grip, and in a formula a click on the grip adds the column.
+        if (await page.locator(OPEN_CELL).count()) await page.keyboard.press("Tab");
         const grip = page.locator('.k2b-ste-columnMenu[data-c="1"]').first();
         // The grip shows once the pointer is over its column.
         await page.locator('.k2b-ste-cell[data-r="1"][data-c="1"]').first().hover();
@@ -140,7 +140,8 @@ test.each([1, 2])(
     const inLine = async (part: string) => {
       await closeSuggestions();
       const target = page.locator(`.k2b-ste-line[data-active] ${part}`);
-      if (!(await target.count())) await cell().click({ position: { x: 14, y: 12 } });
+      // A title takes no formula.
+      if (!(await target.count()) || (await target.isDisabled())) await cell().click({ position: { x: 14, y: 12 } });
       await target.click();
     };
     const done: string[] = [];

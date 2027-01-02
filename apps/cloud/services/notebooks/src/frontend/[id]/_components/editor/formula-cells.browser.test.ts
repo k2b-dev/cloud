@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
 
 let browser: Browser;
@@ -62,7 +62,10 @@ const cell = (page: Page, address: string, table = 0) =>
     .nth(table)
     .locator(`.k2b-ste-cell[data-r="${Number(address.slice(1)) - 1}"][data-c="${address.charCodeAt(0) - 65}"]`);
 const text = (page: Page) => page.evaluate(() => window.noteHarness.text());
-const settle = (page: Page) => page.evaluate(() => window.noteHarness.settle());
+const settle = async (page: Page) => {
+  await page.evaluate(() => window.noteHarness.settle());
+  await settled(page);
+};
 /** The address in the line, the state and text of the field, and what the line shows. */
 const state = (page: Page) =>
   page.evaluate(() => {
@@ -78,6 +81,7 @@ const shows = async (page: Page, expected: string) => {
   expect(await state(page)).toBe(expected);
 };
 const center = async (page: Page, address: string) => {
+  await settled(page);
   const box = (await cell(page, address).boundingBox())!;
   return [box.x + box.width / 2, box.y + box.height / 2] as const;
 };
@@ -253,6 +257,9 @@ test("a click into another table closes the formula and chooses there", async ()
   await using opened = await open();
   const { page } = opened;
   await write(page, "cell", "=");
+  // The suggestions lie over the text below the table.
+  await suggests(page, ["SUM(B2:B3)"]);
+  await page.keyboard.press("Escape");
   await cell(page, "B2", 1).click();
   await shows(page, "B2 chosen Ann");
   expect(await text(page)).toContain("| Carpet | = |");
@@ -337,16 +344,22 @@ test("a tap on a phone adds an address and keeps the focus", async () => {
     if (where === "line") await page.locator(".k2b-ste-line-input").first().tap();
     if (where === "line") await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("=");
-    await page.evaluate(() => {
-      document.addEventListener("focusout", () => document.body.setAttribute("data-left", ""), { once: true });
+    const leaves = await page.evaluateHandle(() => {
+      const seen: string[] = [];
+      document.addEventListener("focusout", ({ target }) => void seen.push((target as Element).className));
+      return seen;
     });
     await cell(page, "A2").tap();
     await shows(page, "B4 open =A2");
     await cell(page, "B3").tap();
     await shows(page, "B4 open =B3");
-    expect(await page.evaluate(() => document.body.hasAttribute("data-left"))).toBe(false);
+    // Touching a column never takes its letter away.
+    await settle(page);
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.k2b-ste-columnMenu[data-c="1"]')!).visibility)).toBe(
+      "visible",
+    );
+    expect(await leaves.jsonValue()).toEqual([]);
     await page.keyboard.press("Enter");
-    await page.evaluate(() => document.body.removeAttribute("data-left"));
   }
 });
 
@@ -445,7 +458,7 @@ test("suggestions offer functions, columns and addresses where they fit", async 
   await cell(page, "C1").click();
   await shows(page, "B4 open =SUM(C:C)");
   await page.keyboard.type(")*Pr");
-  await suggests(page, ["Price", "PROGRESS", "PRODUCT"]);
+  await suggests(page, ["Price", "PRODUCT", "PROGRESS"]);
   await shows(page, "B4 open =SUM(C:C)*Pr");
   await page.waitForTimeout(120);
   await page.keyboard.press("Tab");
