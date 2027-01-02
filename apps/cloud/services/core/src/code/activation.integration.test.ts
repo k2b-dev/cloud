@@ -19,7 +19,9 @@ import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import * as identity from "@k2b/cloud/services/identity/issue-invocation";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { z } from "zod";
+import * as internalRegistry from "../../../../../../packages/cloud/src/_internal/registry";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
+import { asCore } from "../../../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { codeVersionCardTransport } from "../../test/code-version-cards.transport.test-fixture";
@@ -134,6 +136,8 @@ const catalog = compileCapabilityManifest("example", {
   },
 });
 
+/** The real reading, for the tests that do not replace it. */
+const { getCapabilityCatalogApp } = provider;
 let database: Awaited<ReturnType<typeof useFreshDatabase>>;
 suiteFor("database", "nats")("durable Code activation", () => {
   let runtime: Awaited<ReturnType<typeof startProcessSync>>;
@@ -2141,6 +2145,82 @@ suiteFor("database", "nats")("durable Code activation", () => {
       }
     });
   });
+  /** Core finds the application, and it is gone or has another entry rule when Core wants to ask it about the person. */
+  const interrupted: { how: string; then: RegisteredApp | null }[] = [
+    { how: "is away", then: null },
+    { how: "is back with another entry rule", then: exampleApp },
+  ];
+  const interrupt = (id: string, then: RegisteredApp | null) => {
+    let found = false;
+    registrySpy.mockImplementation(async (asked) => {
+      if (asked !== id) return readRegistry(asked);
+      if (found) return then;
+      found = true;
+      return { ...exampleApp, id, access: { kind: "resources", adapters: ["item"] } };
+    });
+  };
+  test.each(interrupted)("an owner application that $how before Core can ask it about the person has not said no", async ({ then }) => {
+    const code = await newCode(),
+      submitted = await version(code),
+      activation = await start(code, submitted.version.id);
+    await withOwnerApp(async (app) => {
+      await app.says(code, "yes");
+      await sql`INSERT INTO core.known_apps(id,name) VALUES('example','Example')`;
+      catalogSpy.mockImplementation(getCapabilityCatalogApp);
+      const capability = spyOn(internalRegistry, "getCapability").mockResolvedValue({
+        appId: "example",
+        appName: "Example",
+        appIcon: exampleApp.icon,
+        appDescription: exampleApp.description,
+        endpoint: "http://example.test/api/_internal/capabilities/v1",
+        manifest: catalog,
+      });
+      interrupt("example", then);
+      const attempt = () => asCore(() => processCodeActivation(activation.id, { restoreAuthority: deps.restoreAuthority }));
+      try {
+        await expect(attempt()).rejects.toBeInstanceOf(CodeOwnerUnavailableError);
+        expect(provider.invokeCapabilityWithDataSchema).not.toHaveBeenCalled();
+        expect(await status(code, activation.id)).toMatchObject({ state: "waiting", failure: { code: "activation_retry", target: null } });
+        await nothingChanged(code, submitted.version.id);
+        registeredApps.set("example", exampleApp);
+        registrySpy.mockImplementation(readRegistry);
+        await attempt();
+        expect(await status(code, activation.id)).toMatchObject({ state: "active", failure: null });
+      } finally {
+        capability.mockRestore();
+      }
+    });
+  });
+  test.each(interrupted)(
+    "the application of an event place that $how before Core can ask it about the owner of personal Code has not said no",
+    async ({ then }) => {
+      const second = { type: "other.item", id: "second" };
+      const code = await newCode("person"),
+        submitted = await version(code, [], null, undefined, [eventPlace, second]),
+        activation = await start(code, submitted.version.id);
+      await withEventApp(async (app) => {
+        app.set(true, fails("APP_UNAVAILABLE"));
+        readersSpy.mockClear();
+        interrupt("other", then);
+        try {
+          await expect(asCore(() => run(activation.id))).rejects.toBeInstanceOf(CodeEventPlaceUnavailableError);
+        } finally {
+          registrySpy.mockImplementation(readRegistry);
+        }
+        // Only the first place was asked who may read it.
+        expect(readersSpy.mock.calls.map(([input]) => input.ref)).toEqual([eventPlace]);
+        expect(await status(code, activation.id)).toMatchObject({ state: "waiting", failure: { code: "activation_retry", target: null } });
+        await nothingChanged(code, submitted.version.id);
+        app.set(true, everybodyReads);
+        registeredApps.set("other", { ...exampleApp, id: "other" });
+        await run(activation.id);
+        expect(await status(code, activation.id)).toMatchObject({ state: "active", failure: null });
+        expect(
+          await sql`SELECT id FROM events.app_subscriptions WHERE resource_binding->>'key'=${code.id} AND state='active'`,
+        ).toHaveLength(2);
+      });
+    },
+  );
   test.each(["resource", "person"] as const)("no further event place is asked once the time is over (Code of a %s)", async (kind) => {
     const code = await newCode(kind),
       submitted = await version(code, [], null, undefined, [eventPlace, { type: "other.item", id: "second" }]);
