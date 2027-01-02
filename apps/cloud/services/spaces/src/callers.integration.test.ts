@@ -266,14 +266,18 @@ suiteFor(
 
   test("the address of the calendar goes to people and to programs with all rights of their person", async () => {
     const at = `/api/spaces/${space.shortId}`;
-    /** What the answer holds: an address, and whether it opens the calendar, or the status of a refusal. */
+    /** What the answer holds: an address, and whether it opens the calendar, `null` for every Space, or the status of a refusal. */
     const address = async (headers: Headers, path: string, json?: unknown, method?: string) => {
       const answer = await send(headers, path, json, method);
       if (!answer.ok) return answer.status;
       const text = await answer.text();
       const html = answer.headers.get("content-type")?.startsWith("text/html");
-      const token = (html ? JSON.stringify(islandProps(text).islands) : text).match(/"icalToken":"([^"]+)"/)?.[1];
-      if (!token) return "none";
+      const held = [...(html ? JSON.stringify(islandProps(text).islands) : text).matchAll(/"icalToken":(null|"[^"]*")/g)].map(
+        ([, value]) => JSON.parse(value!) as string | null,
+      );
+      if (held.length === 0) return "without the field";
+      const token = held.find((value) => value !== null);
+      if (token === undefined) return "null";
       return (await send(headers, `/api/spaces/calendar/ical/${token}.ics`)).ok ? "opens" : "does not open";
     };
     /** A new Space is answered like its details, which the table asks for too. */
@@ -312,10 +316,10 @@ suiteFor(
     };
     const manages: Answers = {
       renewed: 403,
-      list: "none",
-      resolved: "none",
-      details: "none",
-      changed: "none",
+      list: "null",
+      resolved: "null",
+      details: "null",
+      changed: "null",
       settings: 403,
       page: 403,
       settingsPage: 403,
