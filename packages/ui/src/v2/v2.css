@@ -22158,9 +22158,13 @@
   position: absolute;
   inset: calc(-1 * var(--k2-unsaved-reach)) 0;
 }
+/* The line is a row as high with what stands there while nothing is open as with "Discard" and "Save", also where it is
+   only one of the foot's rows. Its least height is its own: WebKit lays a container out once before what is in it, and a
+   foot that is lower for that moment scrolls content that stands at its end. */
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved,
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-idle {
   flex: 1 1 252px;
+  min-height: 36px;
   /* the line has the room of the foot: the least width of a bar that comes failed (unsaved-bar.tsx) is a page's */
   min-width: 0 !important;
   display: flex;
@@ -22170,12 +22174,10 @@
   gap: 4px 8px;
   font: var(--k2-unsaved-font);
 }
-/* What stands there while nothing is open is a row as high as the one with "Discard" and "Save", also where the line is
-   only one of the foot's rows: its buttons have the same room above and below, and words alone fill it. */
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-idle {
   column-gap: 4px;
-  min-height: 36px;
 }
+/* the same room above and below as the two buttons have */
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-idle > .k2-btn {
   margin-block: calc((36px - var(--k2-unsaved-button)) / 2);
 }

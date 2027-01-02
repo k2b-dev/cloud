@@ -213,9 +213,10 @@ const DialogRoot = (incoming: DialogProps) => {
       | { dialog: number; foot: number; body: number; words: string | null; idle: boolean; docked: boolean; high: boolean }
       | undefined;
     let kept = false;
-    // the box a dialog got for a line that is grown, such as for the reason of a failed save or a status that came: what
-    // the line says next leaves it as it is, also once the field it grew for is no longer in use, as with a press on "Save"
+    // the box the reason of a failed save got: the next reason leaves it as it is
     let stood: { top: number; dialog: number } | undefined;
+    // the foot's height the box was last fitted to
+    let fitted = 0;
     const release = () => {
       kept = false;
       stood = undefined;
@@ -251,12 +252,13 @@ const DialogRoot = (incoming: DialogProps) => {
     // while the person writes): what is then missing, the dialog grows down, as for a status. Content of a row or two is
     // not covered either: there the dialog grows up, as the person is at the buttons.
     const fit = (content: HTMLElement, dialog: HTMLElement, at: NonNullable<typeof rest>, grown: number) => {
+      fitted = at.foot + grown;
       const sheet = dialog.getAttribute("data-presentation") === "sheet";
       const line = docked() && (grown > 0 || reason());
       const view = window.innerHeight;
       // the head and the foot (grown); a centred dialog stood with as much air above as below it
       const frame = at.dialog - at.body + grown;
-      const from = (line && stood) || { top: anchor ?? (view - at.dialog) / 2, dialog: at.dialog };
+      const from = (line && reason() && stood) || { top: anchor ?? (view - at.dialog) / 2, dialog: at.dialog };
       const top = line ? Math.max(32, Math.min(from.top, view - 32 - from.dialog)) : from.top;
       // the content's room while the dialog keeps its top: a sheet and a line keep the height, a dialog grows down to its air
       const room = (sheet || line ? from.dialog : view - 32 - top) - frame;
@@ -360,6 +362,9 @@ const DialogRoot = (incoming: DialogProps) => {
         if (kept) release();
         return;
       }
+      // Other words in a foot of the same height move nothing: the first change, or a save that is pressed. The box was
+      // fitted for the field in use and for how far the content was scrolled then, and both may be others now.
+      if (kept && Math.abs(bar.offsetHeight - fitted) < 0.5) return;
       // (with enlarged text an UnsavedBar's line may also need more lines for open changes than for what stood there before)
       if (!kept && words() === rest.words && !rest.idle && !idle()) return;
       kept = true;

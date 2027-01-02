@@ -637,13 +637,24 @@ for (const [screen, wide] of [
 ] as const)
   test(`${named(screen)}${wide ? ", wide" : ""}: whatever stands in the foot, it is the same with nothing open, with changes, while it saves and after`, async () => {
     await open(screen, { ...feet[0], rows: 6, wide }, async (page) => {
-      for (const foot of feet) {
-        await page.evaluate((next) => {
-          window.__k2Line!.takes(0);
-          window.__k2Line!.setup(next);
-        }, foot);
+      // at last some of them under content that is scrolled to its end, which any other height of the foot would move
+      const all = [...feet.map((foot) => ({ foot, rows: 6 })), ...feet.slice(0, 5).map((foot) => ({ foot, rows: 24 }))];
+      for (const [index, { foot, rows }] of all.entries()) {
+        await page.evaluate(
+          (next) => {
+            window.__k2Line!.takes(0);
+            window.__k2Line!.setup(next.foot);
+            window.__k2Line!.rows(next.rows);
+          },
+          { foot, rows },
+        );
         await settled(page);
-        const content = () => page.locator(".k2-dialog-body").evaluate((body) => [body.clientHeight, body.scrollHeight]);
+        await page.locator(".k2-dialog-body").evaluate((body, end) => {
+          body.scrollTop = end ? body.scrollHeight : 0;
+        }, rows === 24);
+        await settled(page);
+        const content = () =>
+          page.locator(".k2-dialog-body").evaluate((body) => [body.clientHeight, body.scrollHeight, Math.round(body.scrollTop)]);
         const first = { ...(await look(page)), content: await content() };
         /** The state's name stands in both, so a failure says which foot and state it is. */
         const same = async (state: string, line: number) => {
@@ -652,6 +663,7 @@ for (const [screen, wide] of [
           const seen = (at: Look, mine: number) => ({
             state,
             foot,
+            rows,
             box: at.foot,
             still: still(at),
             start: at.start,
@@ -665,8 +677,10 @@ for (const [screen, wide] of [
             content: first.content,
           });
         };
+        if (index === 0) await shoot(page, `${screen.width}${screen.touch ? "-touch" : ""}${wide ? "-wide" : ""}-foot-0`);
         await same("nothing open", 0);
         await count(page, 1);
+        if (index === 0) await shoot(page, `${screen.width}${screen.touch ? "-touch" : ""}${wide ? "-wide" : ""}-foot-1`);
         await same("1 change", 2);
         await count(page, 1000);
         await same("1,000 changes", 2);
