@@ -436,7 +436,8 @@ From this version on, an orderly stop of Core also ends its answers as interrupt
 
 If all applications share one database role, there is nothing to do. With separate
 database roles, run this for each application role after the new Core has started and
-before you start the other applications (replace `application_role`):
+before you start the other applications (replace `application_role`). These are only the
+new rights. The role keeps those that it needed for the previous release:
 
 ```sql
 GRANT USAGE ON SCHEMA auth TO application_role;
@@ -736,10 +737,15 @@ cld admin service-accounts enable <account-id> --yes
 
 ### If an older Core starts by mistake
 
-Stop it and start the new Core again. The older Core creates the index
-`uniq_service_accounts_user_delegated` again if every person has at most one personal API
-key. Creating a second one then fails with a database error until the new Core has
-started, because only its start removes the index.
+Stop it and start the new Core again. What happens until then depends on the personal API
+keys, because the older Core creates the index `uniq_service_accounts_user_delegated`
+again:
+
+- **Somebody has more than one personal API key:** the older Core cannot create the index
+  and does not start.
+- **Everybody has at most one:** the older Core starts. Creating a second key then fails
+  with a database error until the new Core has started, because only its start removes the
+  index.
 
 ### Go back
 
