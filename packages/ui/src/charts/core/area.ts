@@ -151,7 +151,7 @@ export function renderAreaSvg(spec: AreaOptions & { width: number; height: numbe
               [upper[1]![0]!, g.projectY(run[0]!.lower)],
               [upper[0]![0]!, g.projectY(run[0]!.lower)],
             ]
-          : run.toReversed().map((p) => [g.projectX(p.index), g.projectY(p.lower)]);
+          : [...run].reverse().map((p) => [g.projectX(p.index), g.projectY(p.lower)]);
       const points = [...upper, ...lower].map(([x, y]) => `${f(x!)},${f(y!)}`);
       parts.push(
         `<polygon class="k2b-area-layer" points="${points.join(" ")}" fill="color-mix(in srgb, ${color} 55%, var(--k2b-surface, #ffffff))" stroke="none"/>`,

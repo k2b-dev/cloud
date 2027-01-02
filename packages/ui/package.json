@@ -76,6 +76,12 @@
       "import": "./dist/ssr/code-diff.js",
       "default": "./dist/ssr/code-diff.js"
     },
+    "./icon-names": {
+      "types": "./dist/types/icon-names.d.ts",
+      "browser": "./dist/browser/icon-names.js",
+      "import": "./dist/ssr/icon-names.js",
+      "default": "./dist/ssr/icon-names.js"
+    },
     "./panes": {
       "types": "./dist/types/panes.d.ts",
       "browser": "./dist/browser/panes.js",
