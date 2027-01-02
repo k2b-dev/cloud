@@ -334,6 +334,8 @@ describe("Grids v2 base directory", () => {
       });
       expect(await sql`SELECT id FROM grids.bases WHERE id = ${target!}::uuid`).toHaveLength(0);
       expect(await sql`SELECT base_id FROM grids.base_access WHERE base_id = ${target!}::uuid`).toHaveLength(0);
+      // Nobody can give it a service account afterwards.
+      expect(await sql`SELECT id FROM auth.ended_resources WHERE type = 'grids.base' AND id = ${target!}`).toHaveLength(1);
       const host = new PlatformHost(async () => 1_048_576);
       await expect(GridsBase.open(await host.open(target!), frozenClock())).rejects.toBeInstanceOf(GridsDbError);
     } finally {
