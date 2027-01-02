@@ -300,14 +300,21 @@ databaseSuite()("who asks for a chat", () => {
         expect(`${who}: ${await ask(asker, await chatOf(await chat()))}`).toBe(`${who}: ${chatLevelReaches(level, needs)}`);
     });
 
-  test("without somebody who asks, no function opens a chat", async () => {
-    const chat = await chatOf(await addChat({ userId: member }));
+  test("without somebody who asks, no function opens a chat or changes one", async () => {
+    const chatRows = () => sql`SELECT id, title, pinned_at, done, last_viewed_at FROM ai.conversations ORDER BY id`;
     for (const [name, { ask }] of Object.entries(SERVICE)) {
       if (name === "findPendingTurnActionByApproval") continue; // Its preparation needs a person already.
+      const chat = await chatOf(await addChat({ agentId: privateChats, privateTo: member }));
+      const before = await chatRows();
       await expect(ask(undefined as unknown as AiChatAsker, chat)).rejects.toBeInstanceOf(TypeError);
+      expect({ name, chats: await chatRows() }).toEqual({ name, chats: before });
+      // `restoreConversation` gets a chat that its preparation has archived: that one has to stay archived.
+      const [{ archived } = {}] = await sql<{ archived: boolean }[]>`
+        SELECT archived_at IS NOT NULL AS archived FROM ai.conversations WHERE id = ${chat.id}::uuid`;
+      expect({ name, archived }).toEqual({ name, archived: name === "restoreConversation" });
     }
     // The work of Cloud itself that holds a chat already asks nobody.
-    const held = await addChat({ userId: member });
+    const held = await addChat({ agentId: privateChats, privateTo: member });
     expect((await aiConversations.getConversationUnchecked({ conversationId: held }))?.id).toBe(held);
   });
 
