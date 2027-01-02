@@ -119,10 +119,6 @@ export const OTHERS: Record<string, { element: (view: Locator) => Locator; done:
       view.locator('[data-line]:has-text("Ein Abschnitt"), .cm-line:has-text("Ein Abschnitt")').locator(".note-section-arrow"),
     done: (page) => page.locator(".cm-line").filter({ hasText: "Dieser Text gehört dazu." }).waitFor({ state: "detached" }),
   },
-  "the button that copies a result": {
-    element: (view) => view.locator(".cm-notebook-formula-copy"),
-    done: async (page) => expect(await page.evaluate(() => Reflect.get(window, "copied"))).toEqual(["2"]),
-  },
   "the button for one more tag": {
     element: (view) => view.locator(".cm-tag-add").first(),
     done: (page) => page.locator(".nb-tag-picker").waitFor(),
@@ -139,11 +135,8 @@ export const OTHERS: Record<string, { element: (view: Locator) => Locator; done:
     element: (view) => view.locator(".cm-annotation-orphan"),
     done: (page) => page.locator(`[data-annotation-card="${comments.dot}"][data-active]`).waitFor(),
   },
+  "the button with what a table can do": {
+    element: (view) => view.locator(".k2b-ste-line-menu"),
+    done: (page) => page.getByRole("menu").waitFor(),
+  },
 };
-export const recordCopies = (page: Page) =>
-  page.addInitScript(() => {
-    const copied: string[] = [];
-    Reflect.set(window, "copied", copied);
-    const writeText = async (text: string) => void copied.push(text);
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-  });

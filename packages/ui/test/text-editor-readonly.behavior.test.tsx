@@ -48,6 +48,8 @@ else
         toggle(this, false);
       };
       const { TextEditor } = await import("../src/text-editor/TextEditor");
+      // A person needs longer to read the menu than it takes to load.
+      await (await import("../src/text-editor/clipboard")).loadDeferredParts();
       const { dialogCore } = await import("../src/feedback/dialog-core");
       // A phone loads the sheet's code with its menus; from then on a tap opens the sheet within the tap.
       if (phone) await (await import("../src/actions/menu-sheet-open")).loadMenuSheet();
@@ -251,8 +253,7 @@ else
         ]);
         expect(h.cell().textContent).toBe("3");
         expect(h.editor.view.state.doc.toString()).toBe(doc);
-        expect(getComputedStyle(h.cell()).maxWidth).toBe("136px");
-        expect(getComputedStyle(h.cell().parentElement!).maxWidth).toBe("224px");
+        expect(getComputedStyle(h.cell()).maxWidth).toBe("208px");
       } finally {
         await h.cleanup();
       }
@@ -348,11 +349,12 @@ else
         expect(column.querySelector(".ti-plus")).not.toBeNull();
         expect(column.getAttribute("aria-label")).toBe("Add column");
         expect(row.getAttribute("aria-label")).toBe("+ Row");
-        expect(getComputedStyle(column).gridColumn).toBe("2");
+        expect(getComputedStyle(column).gridColumn).toBe("1 / -1");
+        expect(getComputedStyle(column).justifySelf).toBe("end");
         expect(getComputedStyle(column).gridRow).toBe("1");
         expect(getComputedStyle(row).gridRow).toBe("2");
-        expect(getComputedStyle(h.cell()).minWidth).toBe("72px");
-        expect(getComputedStyle(h.cell()).maxWidth).toBe("288px");
+        expect(getComputedStyle(h.cell().parentElement!).minWidth).toBe("84px");
+        expect(getComputedStyle(h.cell()).maxWidth).toBe("420px");
       } finally {
         await h.cleanup();
       }

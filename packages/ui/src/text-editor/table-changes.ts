@@ -10,6 +10,7 @@ import type { MenuAction } from "./markdown-table";
 import { inspectClipboard } from "./paste-text";
 import type { Spot, TableTarget, TableTools } from "./table";
 import { CELLS, type Change, firstRow, gridLine, hasHeader, insertRow, rowCount, type Table } from "./table-lines";
+import { freeWidths } from "./table-look";
 import { keepWaiting, sendCells } from "./table-moves";
 import * as T from "./table-ops";
 
@@ -222,12 +223,7 @@ export const changeTable = (
 /** Another number of rows or columns: what is new comes from a table of that shape, and everything else stays where it is. */
 export const reshapeTable = (table: HTMLTableElement, next: HTMLTableElement) => {
   const [body, fresh] = [table.tBodies[0]!, next.tBodies[0]!];
-  if (table.rows[0]?.cells.length !== next.rows[0]?.cells.length && table.dataset.sized) {
-    // Another number of columns finds its widths anew.
-    table.querySelector("colgroup")?.remove();
-    table.removeAttribute("style");
-    delete table.dataset.sized;
-  }
+  if (table.rows[0]?.cells.length !== next.rows[0]?.cells.length && table.dataset.sized) freeWidths(table);
   const rowsOf = (part: Element) => part.querySelectorAll<HTMLTableRowElement>(":scope > tr");
   const rowOf = (part: Element, r?: string) => part.querySelector<HTMLTableRowElement>(`:scope > tr[data-r="${r}"]`);
   for (const row of rowsOf(body)) if (!rowOf(fresh, row.dataset.r)) row.remove();
@@ -440,7 +436,7 @@ export const formatCells = (
     EditorState,
     fieldOf,
   } = tools;
-  const { findTables, formatLabels, formatMarker, inlineFormat, open, queueSelection, selectionOffsets, show, sources } = tools;
+  const { findTables, formatLabels, formatMarker, inlineFormat, inputOf, open, queueSelection, selectionOffsets, show, sources } = tools;
   const { sync, tableHost, tableOf, textOf, titleOf, write } = tools;
   const source = sources.get(wrap);
   if (source?.element.contains(view.dom.ownerDocument.activeElement)) {
@@ -454,8 +450,8 @@ export const formatCells = (
   const field = fieldOf(wrap);
   // Half a word is not in the note yet.
   if (choice.composing === true)
-    return field.addEventListener("compositionend", () => formatCells(view, tools, wrap, name, before), { once: true });
-  if (edit && field.ownerDocument.activeElement === field) edit.caret = selectionOffsets(field);
+    return inputOf(field).addEventListener("compositionend", () => formatCells(view, tools, wrap, name, before), { once: true });
+  if (edit && field.ownerDocument.activeElement === inputOf(field)) edit.caret = selectionOffsets(field);
   const text = textOf(field);
   /** The letters typed since then, and the caret in them. */
   let typed: { from: number; to: number; caret: [number, number] } | undefined;
@@ -528,7 +524,7 @@ export const formatCells = (
   now.title?.shown.add(titleOf(hit.table, hit.c));
   sync(view, now, hit.cell.from, hit.cell.to);
   show(view, wrap);
-  fieldOf(wrap).focus({ preventScroll: true });
-  write(fieldOf(wrap), now, { anchor, head });
+  inputOf(field).focus({ preventScroll: true });
+  write(field, now, { anchor, head });
   queueSelection(view);
 };

@@ -206,6 +206,6 @@ const summary = ({
   surface: _surface,
   ...counts
 }: EditorWork) => {
-  const tables = otherBlocks.filter((block) => block.startsWith("k2b-ste-table")).length;
+  const tables = otherBlocks.filter((block) => block.startsWith("k2b-ste-block")).length;
   return { ...counts, tables, blocks: otherBlocks.length - tables };
 };

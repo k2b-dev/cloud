@@ -51,7 +51,7 @@ const markdown = [
   ":::",
 ].join("\n");
 
-const shown = (html: string) => [...html.matchAll(/md-formula-ok[^>]*>(?:<i[^>]*><\/i>)?([^<]*)</g)].map((match) => match[1]);
+const shown = (html: string) => [...html.matchAll(/md-formula-ok[^>]*>([^<]*)</g)].map((match) => match[1]);
 
 const spies: { mockRestore(): void }[] = [];
 afterEach(() => {

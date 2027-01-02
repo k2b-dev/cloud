@@ -37,7 +37,7 @@ const BLOCKS: Record<string, string> = {
 };
 /** Blocks that stay drawn while the caret is in the line beside them; the others show their source then. */
 const DRAWN: Record<string, string[]> = {
-  table: ["k2b-ste-table"],
+  table: ["k2b-ste-block"],
   formula: ["cm-katex-block"],
   diagram: ["cm-mermaid-widget"],
   data: ["cm-data-block-widget"],
@@ -124,7 +124,7 @@ test("letters below a table arrive in every kind of notice", async () => {
       const note = inNotice(type, `${TABLE}\n${CARET}\nmore words`);
       await begin(page, note);
       await page.keyboard.type("abc", { delay: BETWEEN_KEYS });
-      expect(await shown(page), type).toEqual({ text: belowTable(note, "abc"), focus: "text", drawn: ["k2b-ste-table"] });
+      expect(await shown(page), type).toEqual({ text: belowTable(note, "abc"), focus: "text", drawn: ["k2b-ste-block"] });
     }
     expect(errors).toEqual([]);
   } finally {
@@ -150,7 +150,7 @@ test("a table pasted above a block takes the caret, and the next letters arrive 
         expect(await shown(page), `above ${kind}, ${place}`).toEqual({
           text: note.replace(CARET, "| X | Y |\n| - | - |\n| 7 | 8abc |"),
           focus: "cell",
-          drawn: ["k2b-ste-table"],
+          drawn: ["k2b-ste-block"],
         });
       }
     expect(errors).toEqual([]);
@@ -176,7 +176,7 @@ test.each([
       expect(await shown(page)).toEqual({
         text: note.replace(CARET, written),
         focus: "text",
-        drawn: ["k2b-ste-table"],
+        drawn: ["k2b-ste-block"],
       });
       expect(errors).toEqual([]);
     } finally {

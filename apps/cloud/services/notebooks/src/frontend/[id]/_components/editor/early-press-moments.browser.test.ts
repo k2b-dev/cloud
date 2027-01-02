@@ -13,7 +13,6 @@ import {
   openPage,
   plain,
   readingPlace,
-  recordCopies,
   scrollToTop,
   writable,
 } from "./early-press-moments.browser-fixture";
@@ -102,9 +101,10 @@ for (const width of [1440, 390])
 
 /** A block shows its source while the caret stands there, and the choice of a tag takes the caret away. */
 const TOGETHER = {
-  "a section, a copy and a tag": Object.values(OTHERS).slice(0, 3),
-  "the source of a block": Object.values(OTHERS).slice(3, 4),
-  "a comment": Object.values(OTHERS).slice(4, 5),
+  "a section and a tag": Object.values(OTHERS).slice(0, 2),
+  "the source of a block": Object.values(OTHERS).slice(2, 3),
+  "a comment": Object.values(OTHERS).slice(3, 4),
+  "the menu of a table": Object.values(OTHERS).slice(5),
 };
 for (const width of [1440, 390])
   for (const [moment, [what, pressed]] of MOMENTS.flatMap((moment) => Object.entries(TOGETHER).map((group) => [moment, group] as const)))
@@ -115,7 +115,6 @@ for (const width of [1440, 390])
       const errors = collectErrors(page);
       let open = () => {};
       try {
-        await recordCopies(page);
         open = await holdDocument(page);
         const { preview, release, takeOver } = await openEarly(page, "press&page&comments&anew=wait");
         const drawnAnew = async () => {
@@ -275,31 +274,6 @@ for (const [what, { note, nth, pressed, saved, there }] of Object.entries(EQUALS
         await page.close();
       }
     }, 30_000);
-
-test("the button that copies a result copies the one of its own row when a row above it is new", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  page.setDefaultTimeout(10_000);
-  const head = "# Zahlen\n\n## Teil\n\n| Ort | Zahl | Doppelt |\n| --- | --- | --- |\n";
-  const rows = "| Halle | 1 | =Zahl * 2 |\n| Rampe | 5 | =Zahl * 2 |\n";
-  let open = () => {};
-  try {
-    await recordCopies(page);
-    const given = await openGiven(page, head + rows, "in the early view");
-    open = given.open;
-    // A change holds the other press back until the document has opened.
-    await given.view.locator(".k2b-ste-addRow").click();
-    await given.view.locator(".cm-notebook-formula-copy").nth(1).click();
-    serverState.snapshot = snapshot(`${head}| Tor | 3 | =Zahl * 2 |\n${rows}`);
-    await given.takeOver();
-    open();
-    await writable(page);
-    await page.waitForFunction(() => (Reflect.get(window, "copied") as string[]).length > 0);
-    expect(await page.evaluate(() => Reflect.get(window, "copied"))).toEqual(["10"]);
-  } finally {
-    open();
-    await page.close();
-  }
-}, 30_000);
 
 const SECTION = [
   "# Packen",

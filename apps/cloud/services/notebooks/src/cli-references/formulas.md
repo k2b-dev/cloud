@@ -32,7 +32,7 @@ Formulas compute when the note is displayed. `cat`, `search`, and queries see th
 
 ## Cell addresses
 
-Besides titles, a formula can use addresses. Columns have the letters `A`, `B`, `C`, and so on. Rows are counted from the header, which is row 1, so the first row below the header is row 2.
+Besides titles, a formula can use addresses. Columns have the letters `A`, `B`, `C`, and so on. Rows are counted from the header, which is row 1, so the first row below the header is row 2. In the editor, the line above a table shows the address of the selected cell and its formula.
 
 | Address | Meaning |
 |---|---|

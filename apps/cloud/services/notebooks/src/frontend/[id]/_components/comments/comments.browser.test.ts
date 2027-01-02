@@ -167,6 +167,34 @@ describe("inline comments", () => {
     }
   }, 120_000);
 
+  test("a table is as wide as the note, and as the text where comments stand beside it", async () => {
+    const right = async (scenario: string) => {
+      const page = await open(`s=${scenario}`);
+      const found = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+        const text = box(".cm-content")!;
+        const plus = box(".k2b-ste-addColumn")!;
+        return {
+          left: box(".k2b-ste-table table")!.left - text.left,
+          table: Math.round(box(".k2b-ste-table table")!.right - text.right),
+          plus: plus.right,
+          cards: box(".notebook-comments__head")?.left,
+          note: box(".notebook-document-surface")!.right,
+        };
+      });
+      await close(page);
+      return found;
+    };
+    const beside = await right("table");
+    expect({ left: Math.round(beside.left), table: beside.table }).toEqual({ left: 0, table: 0 });
+    expect(beside.plus).toBeLessThanOrEqual(beside.cards! + 0.5);
+    const alone = await right("tableAlone");
+    expect(Math.round(alone.left)).toBe(0);
+    expect(alone.table).toBeGreaterThan(100);
+    // the page's margin of 48 px, and the plus in front of it
+    expect(Math.round(alone.note - alone.plus)).toBe(48);
+  });
+
   test("opening a comment, its passage and the composer never move the text", async () => {
     const page = await open("s=base");
     try {

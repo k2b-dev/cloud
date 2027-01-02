@@ -6,6 +6,7 @@ import type { ChangeDesc, ChangeSet, ChangeSpec, EditorState, Text } from "@code
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import type { Choice, Edit, Place, Spot, TableTools, Waiting } from "./table";
 import { type Change, gridLine, rowCount, type Table, width } from "./table-lines";
+import { freeWidths } from "./table-look";
 import { writeCell } from "./table-ops";
 
 /**
@@ -601,7 +602,7 @@ const rewrite = (old: string, now: string, typed: Range[]) => {
 
 /** Writes all the letters in the cell, and takes them away where they were left. */
 const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
-  const { cellDisplayMap, ChangeSet, choices, chosenWrap, fieldOf, inTable, lose, own, placeSelection, queueSelection } = tools;
+  const { cellDisplayMap, ChangeSet, choices, chosenWrap, fieldOf, inputOf, inTable, lose, own, placeSelection, queueSelection } = tools;
   const { recover, show, sync } = tools;
   const { owed } = edit;
   const choice = choices.get(view);
@@ -667,7 +668,7 @@ const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
   if (active && !choice.composing) field.textContent = cellDisplayMap(source).text;
   const [anchor, head] = choice.edit?.caret ?? [0, 0];
   // New text in a field loses its caret, and the next letter would go to its beginning.
-  if ((choice.held || field.ownerDocument.activeElement === field) && !choice.composing) placeSelection(field, anchor, head);
+  if ((choice.held || field.ownerDocument.activeElement === inputOf(field)) && !choice.composing) placeSelection(field, anchor, head);
   if (active) queueSelection(view);
 };
 
@@ -691,7 +692,16 @@ const join = (left: Edit, edit: Edit) => {
   typedOf.set(edit, new Map([...(typedOf.get(left) ?? []), ...(typedOf.get(edit) ?? [])]));
   setTyped(edit, joined([...(typedAt.get(left)?.now ?? []), ...(typedAt.get(edit)?.now ?? [])]));
 };
-export const leaveCell = (view: EditorView, edit: Edit, at: Place) => leaveAll(view, [{ edit, at }]);
+export const leaveCell = (view: EditorView, edit: Edit, at: Place) => {
+  leaveAll(view, [{ edit, at }]);
+  // The widths are held while a person writes. A key that ends it lets the columns share the room by their new content. A
+  // press does not, because the cell below the pointer has to stay there.
+  const { event } = window;
+  if (event?.type !== "keydown" || !(event.target instanceof Element)) return;
+  const table = event.target.closest(".k2b-ste-table")?.querySelector("table");
+  // That measures every cell. A key has to be quick in a long table as well, so its columns wait until it is drawn anew.
+  if (table && table.rows.length * table.rows[0]!.cells.length <= 100) freeWidths(table);
+};
 /** Writes text that comes into cells in one piece, such as a paste. It is on its way as well. */
 export const sendCells = (view: EditorView, tools: TableTools, table: Table, changes: Change[]): boolean => {
   const { cellOf, ChangeSet, tablesIn, writeCells } = tools;
@@ -850,7 +860,7 @@ const keepKeys = (view: EditorView, { choices, choose, findWrap, tableHost, tabl
       const leaves = key === "Escape" && at?.lost;
       if (!(arrow || leaves || key === "Tab" || key === "Enter") || altKey || ctrlKey || metaKey || isComposing || !at || choices.has(view))
         return;
-      if (!(target instanceof HTMLElement && target.matches(".k2b-ste-field"))) return;
+      if (!(target instanceof HTMLElement && target.matches(".k2b-ste-field, .k2b-ste-line-input"))) return;
       if (key === "Tab" && view.state.facet(tableHost)?.tabMovesFocus?.()) return;
       const tables = tablesIn(view.state);
       const table = tables.find(({ from, to }) => from < at.to && at.from < to);
