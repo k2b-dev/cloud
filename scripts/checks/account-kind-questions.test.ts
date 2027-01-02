@@ -14,6 +14,8 @@ export type RequestActor =
   | { kind: "user"; user: User }
   | { kind: "service_account"; serviceAccount: ServiceAccount; delegatedUser: User | null };
 export declare const isCodeAccount: (account: ServiceAccount) => boolean;
+export declare const storedKindOf: (account: object) => ServiceAccountKind | null;
+export declare const isStoredAsCode: (account: object) => boolean;
 `;
 
 const tsconfig = JSON.stringify({
@@ -31,7 +33,7 @@ const tsconfig = JSON.stringify({
 
 /** Declarations every case can use; none of them is a finding. */
 const head = `import type { RequestActor, ServiceAccount, ServiceAccountKind, User } from "@k2b/cloud/server";
-import { isCodeAccount } from "@k2b/cloud/server";
+import { isCodeAccount, isStoredAsCode, storedKindOf } from "@k2b/cloud/server";
 declare const actor: RequestActor;
 declare const context: { actor: RequestActor };
 declare const maybe: RequestActor | undefined;
@@ -68,6 +70,14 @@ const counted: Record<string, [source: string, lines: number[]]> = {
   "the named facts": [
     "declare const row: { serviceAccountKind?: string; service_account_kind: string };\ncall(row.serviceAccountKind, row.service_account_kind);",
     [2, 2],
+  ],
+  "the kinds as a field of an address": [
+    "declare const query: { service_account_kinds?: string };\ncall({ service_account_kinds: 'code' }, { 'service_account_kinds': 'standalone,agent' });\ncall(query.service_account_kinds, query['service_account_kinds']);\nconst { service_account_kinds } = query;",
+    [2, 2, 3, 3, 4],
+  ],
+  "a function that reads the stored kind": [
+    "call({ shown: storedKindOf(account) }, isStoredAsCode(account));\ncall(storedKindOf(account) === 'code', !isStoredAsCode(account));",
+    [1, 1, 2, 2],
   ],
   comparisons: [
     "call(word === 'resource_bound', word !== 'user_delegated');\ndeclare const kind: ServiceAccountKind;\ncall(kind === 'agent', ['standalone', 'agent'].includes(kind), new Set(['code']).has(kind));\nswitch (kind) {\n  case 'code': call();\n}",
@@ -147,7 +157,11 @@ call(built, z.enum(["standalone", "resource_bound"]));`,
   "another table's kind": `sql\`SELECT kind, name FROM mail.people UNION SELECT 'x' AS kind, name FROM auth.service_accounts\`;
 sql\`INSERT INTO auth.service_accounts (name, kind) VALUES ('a', 'x')\`;
 sql\`SELECT m.kind FROM mail.commands m JOIN auth.service_accounts sa ON sa.id = m.actor_id WHERE m.kind = 'agent'\`;
-sql\`SELECT 1 FROM mail.commands AS m JOIN auth.service_accounts sa ON 'code' = m.kind OR CASE m.kind WHEN 'code' THEN true END\`;`,
+sql\`SELECT 1 FROM mail.commands AS m JOIN auth.service_accounts sa ON 'code' = m.kind OR CASE m.kind WHEN 'code' THEN true END\`;
+declare const events: unknown;
+sql\`SELECT 1 FROM (\${events}) e LEFT JOIN auth.service_accounts sa ON sa.id = e.user_id WHERE e.kind = \${word}\`;`,
+  "a list of kinds that an address may have": `declare const z: { string: () => unknown };
+call({ service_account_kinds: z.string() });`,
 };
 
 let root: string;

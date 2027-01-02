@@ -7,10 +7,12 @@
  *
  * What counts everywhere, once per read, so one line that asks twice counts twice:
  * - `.kind` and `delegatedUserId` of a service account, found by its type: its `kind` is declared as some of the five kinds;
- * - reading `serviceAccountKind` or `service_account_kind`;
+ * - reading `serviceAccountKind`, `service_account_kind` or `service_account_kinds`;
+ * - a call of `storedKindOf` or `isStoredAsCode`, which read the stored kind for the platform;
  * - a comparison or `case` with one of the five kinds, when the value compared is not already counted as a read;
  * - a choice by kind, as a filter or an option writes it: `serviceAccountKind` or `serviceAccountKinds` set to kinds,
- *   `kind` set to `user_delegated` or `resource_bound`, and `service_account_kinds` in an address;
+ *   `kind` set to `user_delegated` or `resource_bound`, and `service_account_kinds` in an address, as a string or as a
+ *   property set to kinds (`{ service_account_kinds: "standalone,agent" }`);
  * - in SQL (strings and templates): the columns `kind` and `delegated_user_id` of `auth.service_accounts` where they are
  *   read or compared. A statement that names that table anywhere, such as a trigger or a constraint of it, also counts
  *   `kind`, `NEW.kind` or a row variable's `kind` compared with a kind.
@@ -38,7 +40,8 @@
  *   (`{ by: x }`, `x ?? y`): the copy has only what was left;
  * - questions that name no kind, such as `accessSubject.type` or testing `serviceAccount` for null;
  * - the callers of an app's own helper around the question: its body counts, once;
- * - SQL that reaches the column through an alias bound in another file (`sa` and `service_account` are known);
+ * - SQL that reaches the column through an alias bound in another file (`sa` and `service_account` are known), or through
+ *   the alias of a subquery that a template puts in (`FROM (${events}) e`): the subquery counts where it is written;
  * - `delegated_user_id` in a statement that does not name `auth.service_accounts` and uses no known alias;
  * - a statement that does not name `auth.service_accounts` and compares a `kind` with `standalone`, `agent` or `code`
  *   alone, such as a fragment or the body of a trigger created apart from it;
@@ -65,7 +68,9 @@ const KINDS = new Set(["user_delegated", "resource_bound", "standalone", "agent"
 /** Kinds that no other thing is called. */
 const UNIQUE_KINDS = new Set(["user_delegated", "resource_bound"]);
 /** Fields that say the kind, whatever they stand on. */
-const KIND_FIELDS = new Set(["serviceAccountKind", "service_account_kind"]);
+const KIND_FIELDS = new Set(["serviceAccountKind", "service_account_kind", "service_account_kinds"]);
+/** The functions of the platform that read the stored kind of an account. */
+const KIND_FUNCTIONS = new Set(["storedKindOf", "isStoredAsCode"]);
 /** The questions about an account that stay. */
 const FACT_FUNCTIONS = new Set([
   "actsForPersonId",
@@ -84,7 +89,7 @@ const EQUALITY = new Set([
 const testFile =
   /(?:\.(?:test|spec)|\.(?:test-fixture|browser-fixture|browser-harness|fixture|harness))\.tsx?$|(?:^|\/)(?:test|tests|__tests__|_fixtures)\//;
 /** A file without one of these words cannot hold a finding, and is neither parsed nor typed. */
-const candidate = /kind|delegatedUser|delegated_user_id|user_delegated|resource_bound/i;
+const candidate = /kind|isStoredAsCode|delegatedUser|delegated_user_id|user_delegated|resource_bound/i;
 
 /** Every app: the workspaces below `apps/` and the examples of `packages/cloud`. */
 const appFolders = (root: string): string[] => {
@@ -130,9 +135,11 @@ const sqlFindings = (text: string, fileAliases: ReadonlySet<string>): number[] =
   // an alias, through a variable or through `NEW` and `OLD`; only a name it gives another table is not this column
   const ownTable = /\bauth\.service_accounts\b/i.test(text);
   const others = new Set(
-    [...text.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?!auth\.service_accounts\b)[\w.]+\s+(?:AS\s+)?([a-z_]\w*)/gi)].map((match) =>
-      match[1]!.toLowerCase(),
-    ),
+    [
+      ...text.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?!auth\.service_accounts\b)[\w.]+\s+(?:AS\s+)?([a-z_]\w*)/gi),
+      // `FROM (${events}) e`: what the template puts in is blank here
+      ...text.matchAll(/\b(?:FROM|JOIN)\s+\(\s*\$\{\s*\}\s*\)\s*(?:AS\s+)?([a-z_]\w*)/gi),
+    ].map((match) => match[1]!.toLowerCase()),
   );
   const isOwn = (qualifier: string) => ownTable && !others.has(qualifier.split(".").at(-2)?.toLowerCase() ?? "");
   for (const match of text.matchAll(PERSON_COLUMN)) {
@@ -214,6 +221,8 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
   };
   /** A kind written where one is chosen: a filter or an option that picks accounts by their kind. */
   const choosesKind = (name: string, value: ts.Node): boolean => {
+    // in an address the kinds stand in one string
+    if (name === "service_account_kinds") return ts.isStringLiteralLike(value) && value.text.split(",").every((kind) => KINDS.has(kind));
     const values = ts.isJsxExpression(value) && value.expression ? value.expression : value;
     const written = ts.isArrayLiteralExpression(values) ? [...values.elements] : [values];
     const kinds = name === "kind" ? UNIQUE_KINDS : /^serviceAccountKinds?$/.test(name) ? KINDS : undefined;
@@ -353,9 +362,12 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
     return asksFacts(both.right);
   };
 
+  const callsKindFunction = (node: ts.Node): boolean =>
+    ts.isCallExpression(node) && ts.isIdentifier(node.expression) && KIND_FUNCTIONS.has(node.expression.text);
   const isCountedRead = (node: ts.Expression): boolean => {
     let inner = node;
     while (ts.isParenthesizedExpression(inner) || ts.isNonNullExpression(inner) || ts.isAsExpression(inner)) inner = inner.expression;
+    if (callsKindFunction(inner)) return true;
     if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) return isCountedRead(inner.left);
     const name = readName(inner);
     if (!name || !(ts.isPropertyAccessExpression(inner) || ts.isElementAccessExpression(inner))) return false;
@@ -388,7 +400,12 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
     if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) sql(node);
     // the same choice in an address (`url.searchParams.set("service_account_kinds", "agent")`)
-    if (ts.isStringLiteralLike(node) && node.text === "service_account_kinds") report(node);
+    if (ts.isStringLiteralLike(node) && node.text === "service_account_kinds") {
+      // as the name of a property it counts below
+      const isName = ts.isElementAccessExpression(node.parent) || (ts.isPropertyAssignment(node.parent) && node.parent.name === node);
+      if (!isName) report(node);
+    }
+    if (callsKindFunction(node)) report(node);
     if ((ts.isPropertyAssignment(node) || ts.isJsxAttribute(node)) && node.initializer) {
       const key = node.name;
       if ((ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && choosesKind(key.text, node.initializer)) report(node);

@@ -12,14 +12,16 @@ packages/cloud/src/access/access-dialog-state.ts | 2
 packages/cloud/src/access/access-draft.ts | 2
 packages/cloud/src/access/permission-editor-state.ts | 4
 packages/cloud/src/access/principal-search.ts | 4
+packages/cloud/src/access/service-account-facts.ts | 1
 packages/cloud/src/access/service-account-kind.ts | 3
-packages/cloud/src/access/service-account-lookup.ts | 2
+packages/cloud/src/access/service-account-lookup.ts | 3
 packages/cloud/src/account/EntitySearch.tsx | 2
 packages/cloud/src/ai/model-access.ts | 3
 packages/cloud/src/ai/projects.ts | 2
 packages/cloud/src/ai/quota-report.ts | 1
 packages/cloud/src/ai/skills.ts | 2
-packages/cloud/src/ai/usage.ts | 1
+packages/cloud/src/api/accounts-entities.ts | 1
+packages/cloud/src/api/identity.ts | 1
 packages/cloud/src/cli/access.ts | 2
 packages/cloud/src/contracts/shared.ts | 2
 packages/cloud/src/server/services/access-display.ts | 5
@@ -40,4 +42,4 @@ packages/cloud/src/services/oauth-tokens.ts | 3
 packages/cloud/src/services/resource-end.ts | 2
 packages/cloud/src/services/service-account-credentials.ts | 16
 packages/cloud/src/services/service-account-takeover.ts | 1
-packages/cloud/src/services/service-accounts.ts | 9
+packages/cloud/src/services/service-accounts.ts | 6
