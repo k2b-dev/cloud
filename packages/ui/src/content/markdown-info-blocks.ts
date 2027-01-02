@@ -206,21 +206,17 @@ const closingLineIn = (token: ContainerToken, indent: number): number => {
 /** Whether `line` starts a block of its own after a paragraph line instead of continuing the paragraph, as marked decides. */
 const interruptsParagraph = (line: string): boolean => Lexer.rules.block.gfm.paragraph.exec(`x\n${line}\n`)?.[0] === "x";
 
-/** A line without `>` that could underline a heading or stand below the head of a table. */
+/**
+ * A line without `>` that could underline a heading or stand below the head of a table. In a block it only goes on with
+ * the paragraph above it, so it stands far right.
+ */
 const RULED = /\n {0,3}(?=[-=:|][-=:| \t]*(?:\n|$))/g;
 
-/** The title, and below it only code or an empty list item, up to where such a line stands far right. */
-const BODY_START = /^(.*\n(?:(?: {4,98}\S.*| {0,3}(?:[*+]|\d+[.)]) *)\n)*) {99}(?=[-=:|])/;
-
 /**
- * The Markdown inside a quote. marked takes the signs off, but does not read the lines: it would put those of a quote
- * inside together differently. A line without `>` only goes on with the paragraph above it, so it stands far right.
- * Where the title is that paragraph, the body has none yet: there the line starts one and stands where it is written.
+ * The title, and below it only code or an empty list item, up to where such a line stands far right. The title was the
+ * paragraph of that line, and the body has none yet: the line starts one and stands where it is written.
  */
-const insideQuote = (raw: string, tokenizer: Tokenizer): string => {
-  tokenizer.lexer.blockTokens = () => tokenizer.lexer.tokens;
-  return readQuote(tokenizer, raw.replace(RULED, `\n${" ".repeat(99)}`))!.text.replace(BODY_START, "$1");
-};
+const BODY_START = /^(.*\n(?:(?: {4,98}\S.*| {0,3}(?:[*+]|\d+[.)]) *)\n)*) {99}/;
 
 /**
  * Reads info blocks in one `\n`-separated source. The opening line reads like
@@ -296,7 +292,10 @@ const infoBlockReader = (source: string, createTokenizer = markdownTokenizer) =>
   const quoteBlock = (offset: number): MarkdownInfoBlock | null => {
     const quote = blocks().blockquote(source.slice(offset));
     if (!quote) return null;
-    const text = insideQuote(quote.raw, createTokenizer());
+    const tokenizer = createTokenizer();
+    // The signs alone are to go: marked would put the lines of a quote inside together differently.
+    tokenizer.lexer.blockTokens = () => tokenizer.lexer.tokens;
+    const text = readQuote(tokenizer, quote.raw.replace(RULED, "\n".padEnd(100)))!.text.replace(BODY_START, "$1");
     const end = lineEnd(text, 0);
     const head = quoteHead(text.slice(0, end));
     if (!head) return null;

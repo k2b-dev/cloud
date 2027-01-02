@@ -119,7 +119,7 @@ test.each([
 
 /** The text of the one box of a page, with every space that is written in it. */
 const boxText = (html: string) =>
-  /k2b-notice-card__body[^>]*>([^]*)<\/div><\/aside>/
+  /<div class="k2b-notice-card__body">([^]*)<\/div><\/aside>/
     .exec(html)![1]!
     .replace(/<br[^>]*>\n?/g, "\n")
     .replace(/<[^>]*>/g, "")
