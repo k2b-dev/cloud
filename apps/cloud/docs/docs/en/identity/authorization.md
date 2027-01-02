@@ -127,11 +127,13 @@ gets the same entries in the same order, if its sign-in may read. An account wit
 its own gets `403`, also one of the organization with shared directory entries.
 
 An account that acts with all rights of a person, such as the account of a
-personal API key, carries a name that the person typed. The search leaves it out
-for active and ended keys, for every filter and in the total. People do not find
+personal API key, carries a name that the person typed. The search of a person leaves it
+out for active and ended keys, for every filter and in the total. People do not find
 their own keys here either; those stand under **My account → Service accounts**. Only
 administrators get these accounts, when they ask for them with
-`personal_account_access=owner`.
+`personal_account_access=owner`. An account of the organization finds such an account
+only if an administrator shared exactly this entry with it through
+[Directory access](/en/docs/identity/directory-shares).
 
 Nothing can be shared with the
 [account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in),
@@ -153,11 +155,14 @@ queries retain disabled members so a group manager can remove them.
 | --- | --- | --- |
 | `service_account_owner` | `organization`, or `me` for the caller's own accounts that have only the access they were given | Every owner |
 | `personal_account_access` | `owner`. Of the accounts of people, only those that act with all rights of their person. Only administrators get them; anybody else gets no account of a person | The caller's own accounts that have only the access they were given |
-| `service_account_status` | `active` or `disabled` | Both statuses |
+| `service_account_status` | `active`, `disabled`, or `waiting` | Every status |
 | `sign_in_accounts_of_apps` | `true`, only for administrators | Without the accounts with which apps sign in |
 
 These filters apply only to service-account rows, before totals and pagination;
 users and groups remain eligible. An unknown value returns `400`.
+An account with the status `waiting` belongs to an object and opens nothing until
+[its application takes it over](/en/docs/identity/service-accounts#accounts-that-wait-for-their-application).
+Without the filter for the status, the search also returns disabled and waiting accounts.
 For local group member selection, request
 `service_account_owner=organization&service_account_status=active` so
 ineligible matches cannot displace eligible accounts. The shared `EntitySearch`

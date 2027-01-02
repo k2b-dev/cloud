@@ -2836,7 +2836,7 @@ export const spacesCapabilities = defineCapabilities({
     "space.assignee.list": {
       title: "List assignable Space members",
       description:
-        "List people and service accounts eligible for task or event assignment in one writable Space. Service accounts need their own direct access. Get spaceId from space.list or space.search and pass a returned ID to an item Action.",
+        "List people and service accounts eligible for task or event assignment in one writable Space. Service accounts need access of their own or through a local group. Get spaceId from space.list or space.search and pass a returned ID to an item Action.",
       input: SpaceAssigneeListInputSchema,
       data: SpaceAssigneeListDataSchema,
       openWorld: false,

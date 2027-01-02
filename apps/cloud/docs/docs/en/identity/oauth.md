@@ -435,7 +435,7 @@ OAuth client creation supports:
 | `logoutUri` | None | Optional post-logout URI |
 | `scopes` | `openid profile email` | Allowed scopes |
 | `audiences` | `cloud` | Allowed token audiences and resource values |
-| `serviceAccountId` | `null` | Resource-bound or standalone service account for client credentials |
+| `serviceAccountId` | `null` | Service account for client credentials, of the organization, of an object, or of an app |
 | `allowedProfiles` | `user, guest` | User profiles allowed to authorize |
 | `accessMode` | `profiles` | Profile-based or explicit user/group access |
 | `allowedUserIds` | `[]` | Users allowed in `specific` mode |
@@ -462,8 +462,8 @@ managed or first-party clients.
 
 Scope, audience, redirect, user, and group lists accept at most 50 entries.
 
-`serviceAccountId` is valid only for an active resource-bound or standalone
-service account. Clients with a service-account binding must be confidential.
+`serviceAccountId` is valid only for an active service account of the organization,
+of an object, or of an app. Clients with a service-account binding must be confidential.
 `GET /api/oauth/admin/clients?serviceAccountId=<id>` lists the clients of one
 account.
 

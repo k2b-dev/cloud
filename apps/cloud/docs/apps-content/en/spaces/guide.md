@@ -43,9 +43,11 @@ accounts stand there as soon as you select the add field, and only you can add t
 | **Manage** (`admin`) | Also manage access, service accounts, GitHub previews, wormholes, and deletion |
 
 An assignment does not share the Space. If someone is absent from **Assigned**,
-check their access first. Service accounts need direct access. A service
-account of a Space can only be assigned within its own Space. Personal API keys
-cannot be assignees: when one of them claims a task, its person is assigned.
+check their access first. A service account of the organization needs access of its
+own or through a local group; public access is not enough. A service account of a
+Space can only be assigned within its own Space. You cannot choose the service
+accounts of a person or of Code. When a personal API key claims a task, its person
+is assigned.
 
 Give another account **Manage** before removing the last manager. Spaces refuses
 a change that would leave it without a manager. A program gets an account and a key

@@ -77,7 +77,7 @@ const adminBaseRow = async (baseId: string, now = new Date()) => {
     (h.state<>'sealed' AND date_trunc('day',h.hour,'UTC')+interval '1 day'<${now}::timestamptz-(b.retention_days+1)*interval '1 day')
   )) AS rollup_lag FROM pulse.bases b WHERE b.id=${baseId}::uuid`;
   if (!base) throw new BaseAdminError("NOT_FOUND", 404);
-  // Only people with Manage see the accounts of the base itself.
+  // Leaves out every service account that belongs to an object or an app. Only people with Manage see those of the base itself.
   const names = await sql<
     { name: string; count: number }[]
   >`SELECT count(*) OVER()::int AS count,COALESCE(u.display_name,sa.name,g.name,'Member') AS name FROM pulse.base_access ba JOIN auth.access a ON a.id=ba.access_id LEFT JOIN auth.users u ON u.id=a.user_id LEFT JOIN auth.service_accounts sa ON sa.id=a.service_account_id LEFT JOIN auth.groups g ON g.id=a.group_id WHERE ba.base_id=${baseId}::uuid AND a.permission='admin' AND sa.owned_by_type IS NULL ORDER BY a.created_at LIMIT 3`;

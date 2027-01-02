@@ -419,7 +419,10 @@ function AccessContent(
   // Focus that the program gives the field does not open the choice: the person is still at the list. A press in the field,
   // the arrow key and the way there with Tab open it.
   let focusGiven = false;
-  /** "Retry" goes with the failure. If it has the focus, `Failed` gives it to the field, which comes back first. */
+  /**
+   * "Retry" goes with the failure. If it has the focus, `Failed` gives it to what comes back first and is not disabled. The
+   * field is disabled while the list loads, so this is the level button beside it, or the field later if there is none.
+   */
   const retryList = async () => {
     focusGiven = Boolean(document.activeElement?.closest('[data-k2-part="Failed"]'));
     await state.load();

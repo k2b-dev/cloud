@@ -82,9 +82,10 @@ person is `user-bound`, and a column `OWNER` names the person if the list knows 
 
 **Breaking:** The API keys of an HTTP source in Pulse are service accounts now, each with at most
 one key. The details of a source show them under **Service accounts**. The routes under
-`/api/pulse/bases/<base-id>/sources/<source-id>/api-keys` are gone. They answer `410` with the code
-`API_KEYS_MOVED` and a message that names the commands to use. A sign-in that may only read can
-get `403` for `POST` and `DELETE` instead. The commands `cld pulse source-tokens` are gone too.
+`/api/pulse/bases/<base-id>/sources/<source-id>/api-keys` are gone. Once Pulse is ready, they answer
+`410` with the code `API_KEYS_MOVED` and a message that names the commands to use. A sign-in that
+may only read can get `403` for `POST` and `DELETE` instead. The commands `cld pulse source-tokens`
+are gone too.
 
 | Before | Now |
 | --- | --- |
@@ -144,7 +145,8 @@ What else changes:
   gets `401` from the update on. Pulse deletes it at the earliest ten minutes after it is ready.
   The key of a source that is only switched off stays. It gets `409` until somebody switches the
   source on.
-- **Until Pulse has taken a key over, it gets `401`.** Send the batch again afterwards, unchanged
+- **Until Pulse has taken a key over, the key cannot send.** A request that reaches Pulse gets
+  `401`. While Pulse is not ready, Cloud answers `503`. Send the batch again afterwards, unchanged
   and with the same `Idempotency-Key`. Within 24 hours of the first attempt it then counts once,
   also if that attempt got through. Later, Pulse takes it as a new batch. So check first whether
   the data is there.
@@ -884,6 +886,9 @@ at an object [that has ended](/en/docs/identity/resource-api-keys#end-the-accoun
 
 The kinds `agent` and `standalone` are both `organization` now, `resource_bound` is `object`,
 and `user_delegated` is `person`.
+
+A page of Chat that was open before the update does not know the new fields. Until somebody
+reloads it, it shows no label for a service account and does not offer one as the next manager.
 
 ## Cloud's deployment files are in one folder
 

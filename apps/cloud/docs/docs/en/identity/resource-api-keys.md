@@ -25,13 +25,14 @@ The API stores every account without a person under the technical name
 | Kind | What it is | Grants |
 | --- | --- | --- |
 | `user_delegated` | A person's API key | The person's live grants |
-| `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and reading what is public |
-| `agent`, `standalone` | An account of the organization | Explicit grants to that account |
-| `code` | A service account, the account that Code runs as | Explicit grants to that account, and reading what is public |
+| `resource_bound` | A service account that belongs to one app resource | Explicit grants to that account, and reading what is public |
+| `agent`, `standalone` | An account of the organization | Explicit grants to that account and to the local groups it is in, and what is public, at the level of the public grant |
+| `code` | The service account that Code runs as | Explicit grants to that account, and reading what is public |
 | `null` | An [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Explicit grants to that account while the person manages the object, and reading what is public |
 
-Personal API keys use the `user_delegated` kind and resource API keys the
-`resource_bound` kind. Accounts of the organization are created by an administrator; see
+The kinds are going away. In new code, ask for `owner` and `access` of the account
+instead; see [Technical names](/en/docs/identity/service-accounts#technical-names).
+An administrator creates the accounts of the organization; see
 [Service accounts](/en/docs/identity/service-accounts).
 
 Do not combine the person's grants with the key's own grants.

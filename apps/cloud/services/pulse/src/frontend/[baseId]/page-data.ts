@@ -201,7 +201,7 @@ async function loadSettings<T extends AuthContext>(c: Context<T>, tab: string) {
   const canAdmin = await mayAdministerBase(shell.baseId, shell.user);
   const [policy, managers, access, limits] = await Promise.all([
     tab === "retention" ? readBasePolicy() : null,
-    // Only people with Manage see the accounts of the base itself.
+    // Leaves out every service account that belongs to an object or an app. Only people with Manage see those of the base itself.
     canAdmin
       ? []
       : sql<{ name: string }[]>`SELECT COALESCE(u.display_name,sa.name,g.name,'Member') AS name

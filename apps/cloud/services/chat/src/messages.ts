@@ -257,6 +257,7 @@ export const chatMessages = i18n.define({
       groupPeople: ({ count }: { count: number }) => (count === 1 ? "1 person" : `${count} people`),
       largeGroup: "More than 500 people",
       permissionFor: ({ name }: { name: string }) => `Permission for ${name}`,
+      memberActions: ({ name }: { name: string }) => `Actions for ${name}`,
       removeMemberTitle: ({ name }: { name: string }) => `Remove ${name}?`,
       removeMemberDescription:
         "They lose access to the chat and its whole history, unless they are also in it through a group. Their messages stay.",
@@ -796,6 +797,7 @@ export const chatMessages = i18n.define({
       groupPeople: ({ count }: { count: number }) => (count === 1 ? "1 Person" : `${count} Personen`),
       largeGroup: "Mehr als 500 Personen",
       permissionFor: ({ name }: { name: string }) => `Berechtigung für ${name}`,
+      memberActions: ({ name }: { name: string }) => `Aktionen für ${name}`,
       removeMemberTitle: ({ name }: { name: string }) => `${name} entfernen?`,
       removeMemberDescription:
         "Die Person verliert den Zugriff auf den Chat und seinen ganzen Verlauf, außer sie ist auch über eine Gruppe darin. Ihre Nachrichten bleiben.",
