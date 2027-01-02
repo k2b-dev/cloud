@@ -417,7 +417,7 @@ suiteFor(
     });
     const before = await everything();
     expect(before.messages).toHaveLength(2);
-    expect(before.files).toMatchObject([{ message_id: first.body.id, path: "/receipt.txt", size: 6 }]);
+    expect(before.files).toMatchObject([{ message_id: first.body.id, path: "/receipt.txt", size: "6" }]);
     for (const query of ["for=edit&draftRevision=1", "for=edit"])
       expect(await anna("DELETE", `/queue/${first.body.id}?${query}`)).toMatchObject({ status: 409, body: { code: "client_outdated" } });
     expect(await everything()).toEqual(before);
