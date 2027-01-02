@@ -25,7 +25,7 @@ import type {
 } from "../../contracts/shared";
 import { GroupNameInputSchema } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
-import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
+import type { RequestActor } from "../../server/middleware/auth";
 import { ratelimit } from "../../server/ratelimit";
 import {
   err,
@@ -1201,7 +1201,7 @@ export const accountsAppService = {
         return paginateItems(filtered, config.pagination);
       },
       add: async (config: {
-        actor: AccountsActor | ServiceAccountRequestActor;
+        actor: AccountsActor | RequestActor;
         requestId?: string;
         id: string;
         provider?: UserProvider;
@@ -1240,7 +1240,7 @@ export const accountsAppService = {
         });
       },
       remove: async (config: {
-        actor: AccountsActor | ServiceAccountRequestActor;
+        actor: AccountsActor | RequestActor;
         requestId?: string;
         id: string;
         provider?: UserProvider;

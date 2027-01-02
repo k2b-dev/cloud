@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { appAccess, sql } from "@k2b/cloud";
 import { type CloudRuntime, PWA_COOKIES } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, type RequestAuthority } from "@k2b/cloud/server";
-import { accountsAppService, audit, serviceAccountCredentials, serviceAccounts, weatherService } from "@k2b/cloud/services";
+import { accounts, accountsAppService, audit, serviceAccountCredentials, serviceAccounts, weatherService } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { SignJWT } from "jose";
 import { z } from "zod";
@@ -333,7 +333,7 @@ suiteFor(
     "GET /api/accounts/groups",
     "GET /api/accounts/users/:id/avatar",
     "POST /api/accounts/action-notice",
-    // Who manages a group is a question of its own.
+    // Who manages a group is a question of its own, and has a test of its own below.
     "POST /api/accounts/groups/:id/members",
     "DELETE /api/accounts/groups/:id/members",
     "GET /app/accounts",
@@ -376,6 +376,51 @@ suiteFor(
       }
     }
   }, 120_000);
+
+  test("whoever manages a group changes its members, also with a program that has all rights of this person", async () => {
+    const group = async (name: string) =>
+      insertAccount(sql`INSERT INTO auth.groups (cn, name, provider)
+        VALUES (${`local:${name}`}, ${name}, 'local') RETURNING id`);
+    const [managed, other] = [await group(`managed-${crypto.randomUUID()}`), await group(`other-${crypto.randomUUID()}`)];
+    await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${managed}::uuid, ${ben}::uuid)`;
+    const granted = await ofTheOrganization();
+    await sql`INSERT INTO auth.group_manager_service_accounts (group_id, service_account_id) VALUES (${managed}::uuid, ${granted}::uuid)`;
+    const ofAccounts = await everybody("accounts");
+    const phone = { cookie: `${PWA_COOKIES.session}=${(await createTestAppSession(ben)).token}` };
+    /** The answers for the group that Ben and one account of the organization manage, and for a group that only administrators manage. */
+    const rows: [Record<string, Headers>, number, number][] = [
+      [ofAccounts.administrators, 200, 200],
+      [ofAccounts.readOnly, 403, 403],
+      [ofAccounts.withoutRole, 403, 403],
+      [ofAccounts.people, 200, 403],
+      [{ "the phone of Ben": phone }, 200, 403],
+      [ofAccounts.accounts, 403, 403],
+      [{ "an account of the organization that manages the group": await keyOf(granted) }, 200, 403],
+      [{ "the same account with a key that only reads": await keyOf(granted, ["read"]) }, 403, 403],
+    ];
+    for (const [callers, inManaged, inOther] of rows)
+      for (const [who, headers] of Object.entries(callers))
+        for (const [id, status] of [
+          [managed, inManaged],
+          [other, inOther],
+        ] as const)
+          for (const method of ["POST", "DELETE"]) {
+            const answer = await send("accounts", headers, method, `/api/accounts/groups/${id}/members`, { type: "user", id: anna });
+            expect({ who, method, managed: id === managed, status: answer.status }).toEqual({
+              who,
+              method,
+              managed: id === managed,
+              status,
+            });
+          }
+
+    // An account manages a group by its own grant. This way never answers for a person, not even for an administrator.
+    const user = await accounts.users.get({ id: anna });
+    if (!user) throw new Error("Anna is missing");
+    const asPerson = await accountsAppService.group.member.add({ actor: { kind: "user", user }, id: managed, userId: ben });
+    expect(asPerson.ok || asPerson.error.status).toBe(403);
+    await sql`DELETE FROM auth.groups WHERE id IN (${managed}::uuid, ${other}::uuid)`;
+  }, 60_000);
 
   test("below /pwa/ only the phone of a person is signed in, never a key", async () => {
     const { token } = await createTestAppSession(anna);

@@ -18,12 +18,12 @@ export default ssr<AuthContext>(async (c) => {
     // a confirmation's head names the asking application with its mark; it names the account before its buttons
     <AuthorizationPage
       c={c}
-      person={view.kind === "confirm" ? undefined : signedInName(c.get("actor"))}
+      person={view.kind === "confirm" ? undefined : signedInName(c)}
       title={title}
       heading={view.kind === "confirm" ? view.client.name : undefined}
       mark={view.kind === "confirm" ? KIND_MARKS[view.client.kind] : undefined}
     >
-      <DeviceApproval view={view} person={view.kind === "confirm" ? signedInName(c.get("actor")) : undefined} />
+      <DeviceApproval view={view} person={view.kind === "confirm" ? signedInName(c) : undefined} />
     </AuthorizationPage>
   );
 });
