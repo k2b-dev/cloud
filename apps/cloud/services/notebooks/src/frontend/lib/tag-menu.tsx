@@ -95,7 +95,16 @@ export const openTagMenu = (options: TagMenuOptions): (() => void) => {
       {
         items: [
           entry(buildTagPageUrl(options.notebookId, options.tag, options.mode), { label: t.tagNotesAll, icon: "ti ti-list" }),
-          ...(options.remove?.allowed() ? [{ label: t.removeInlineTag, icon: "ti ti-x", action: options.remove.run }] : []),
+          ...(options.remove?.allowed()
+            ? [
+                {
+                  label: t.removeInlineTag,
+                  icon: "ti ti-x",
+                  variant: undefined, // not red: it takes one word out of the text, and undo brings it back
+                  action: options.remove.run,
+                },
+              ]
+            : []),
         ],
       },
     ];

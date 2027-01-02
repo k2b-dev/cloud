@@ -3,7 +3,7 @@ import { renderPrettyTableHtml } from "@k2b/editor/markdown/pretty-table";
 import { notebookTableOptions } from "../../lib/table-options";
 
 describe("Notebook table routing", () => {
-  test("keeps note links and tags pretty while rendering inline markdown", () => {
+  test("keeps note links pretty while rendering inline markdown, and leaves tags to the note", () => {
     const html = renderPrettyTableHtml(
       {
         headers: ["Idea"],
@@ -14,8 +14,8 @@ describe("Notebook table routing", () => {
 
     expect(html).toContain("<strong>Build</strong>");
     expect(html).toContain('href="/app/notebooks/nb1234/notes/5ARr8F"');
-    expect(html).toContain('href="/app/notebooks/nb1234/tags/garden"');
-    expect(html).toContain('href="/app/notebooks/nb1234/tags/garden%2Fbuild"');
+    // `tag-inline.ts` and the Book renderer draw them, each by the rule for tags.
+    expect(html).toContain("</a> #garden #Garden/Build");
   });
 
   test("note links to a heading open the note at the heading's Book id", () => {
@@ -29,10 +29,9 @@ describe("Notebook table routing", () => {
     expect(html).not.toContain("note://");
   });
 
-  test("without a notebook, note references and the tag fallback remain unchanged", () => {
-    const html = renderPrettyTableHtml({ headers: ["Link"], rows: [["[Treehouse](note://5ARr8F) #Garden/Build"]] }, notebookTableOptions());
+  test("without a notebook, note references remain unchanged", () => {
+    const html = renderPrettyTableHtml({ headers: ["Link"], rows: [["[Treehouse](note://5ARr8F)"]] }, notebookTableOptions());
     expect(html).toContain('href="note://5ARr8F"');
-    expect(html).toContain('href="#"');
     expect(html).not.toContain("/app/notebooks/");
   });
 });

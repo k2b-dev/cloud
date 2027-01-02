@@ -6,7 +6,13 @@ import { isolateHistory } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
 import { EditorState, type Extension, type Range, RangeSet, StateField, type Transaction } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
-import { type CursorZoneState, cursorZoneStateField, HtmlWidget, revealedSelection } from "@k2b/editor/markdown";
+import {
+  type CursorZoneState,
+  cursorZoneStateField,
+  HtmlWidget,
+  refreshMarkdownDecorationsEffect,
+  revealedSelection,
+} from "@k2b/editor/markdown";
 import { hashWords } from "@k2b/editor/markdown/lib/tags";
 import { addTagHtml, inlineTagHtml, tagOccurrences } from "./tag-inline";
 import { tagPicker } from "./tag-picker";
@@ -64,11 +70,12 @@ const tagAtCaret = (state: EditorState) => {
 
 /**
  * Where the tag begins that the person is writing. It begins with a typed sign and ends with a space, with a sign that
- * belongs to no tag, or as the caret leaves.
+ * belongs to no tag, as the caret leaves, or with a press.
  */
 const writtenTag = StateField.define<number | null>({
   create: () => null,
   update(value, tr) {
+    if (tr.effects.some((effect) => effect.is(refreshMarkdownDecorationsEffect))) return null;
     if (!tr.docChanged && !tr.selection) return value;
     if (value === null && !tr.isUserEvent("input.type")) return null;
     const at = tagAtCaret(tr.state);
