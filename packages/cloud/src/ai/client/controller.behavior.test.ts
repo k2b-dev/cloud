@@ -1751,24 +1751,42 @@ describe("AI controller stream sessions", () => {
       seq: 1,
       blocks: [{ id: "answer", kind: "text", text: "The first half of an answer" }],
     };
-    /** An open chat with its messages and a running answer. `held` keeps the next load of older messages waiting. */
-    const open = () => {
+    /**
+     * An open chat with its messages and a running answer. `hold` keeps every answer about it back from then on, and
+     * `release` gives them all, as the server had written them before the chat was lost.
+     */
+    const open = (
+      initial: { conversationId: "Chat01" | "Chat02"; activeTurn: AiTurnSnapshot | null } = {
+        conversationId: "Chat01",
+        activeTurn: running,
+      },
+    ) => {
       type Subscription = Parameters<AiConversationStreamTransport["subscribe"]>[0];
       const subscriptions: Subscription[] = [];
       let messages = [text("m5", 5), text("m6", 6)];
-      let older: (() => void) | undefined;
+      let holding = false;
+      const held: { path: string; answer: () => void }[] = [];
+      const answer = (path: string, method: string): Response => {
+        if (path.endsWith("/messages")) return Response.json({ messages: [text("m4", 4)], hasMore: false });
+        if (path.endsWith("/timeline")) return Response.json([entry("m6", 6)]);
+        if (path.endsWith("/draft"))
+          return Response.json({ content: [], revision: method === "PUT" ? 1 : 0, updatedAt: "2026-10-07T10:00:00Z" });
+        if (path.endsWith("/turns"))
+          return Response.json({ turn: { id: "turn-2", modelId: "model", completedAt: null }, message: text("m8", 8) });
+        if (path.endsWith("/retry")) return Response.json({ turn: { id: "turn-2" }, message: text("m8", 8) });
+        if (path === "/api/ai/conversations/Chat01")
+          return Response.json({ conversation: conversation("Chat01"), messages, activeTurn: null, timeline: [entry("m6", 6)] });
+        if (path === "/api/ai/conversations/Chat02")
+          return Response.json({ conversation: conversation("Chat02"), messages: [], activeTurn: null });
+        return Response.json({});
+      };
       globalThis.fetch = Object.assign(
-        async (input: RequestInfo | URL) => {
+        async (input: RequestInfo | URL, init?: RequestInit) => {
           const path = new URL(String(input), "http://cloud.test").pathname;
-          if (path.endsWith("/messages"))
-            return new Promise<Response>((resolve) => {
-              older = () => resolve(Response.json({ messages: [text("m4", 4)], hasMore: false }));
-            });
-          if (path === "/api/ai/conversations/Chat01")
-            return Response.json({ conversation: conversation("Chat01"), messages, activeTurn: null, timeline: [entry("m6", 6)] });
-          return path === "/api/ai/conversations/Chat02"
-            ? Response.json({ conversation: conversation("Chat02"), messages: [], activeTurn: null })
-            : Response.json({});
+          const response = answer(path, init?.method ?? "GET");
+          return holding && path.startsWith("/api/ai/conversations/Chat01")
+            ? new Promise<Response>((resolve) => held.push({ path, answer: () => resolve(response) }))
+            : response;
         },
         { preconnect: originalFetch.preconnect },
       );
@@ -1779,9 +1797,12 @@ describe("AI controller stream sessions", () => {
         dispose = rootDispose;
         return createAiChatController({
           baseUrl: "/api/ai",
-          initialConversationId: "Chat01",
-          initialDetail: { conversation: conversation("Chat01"), messages, activeTurn: running, hasMoreMessages: true },
-          initialTimeline: [entry("m5", 5)],
+          initialConversationId: initial.conversationId,
+          initialDetail:
+            initial.conversationId === "Chat01"
+              ? { conversation: conversation("Chat01"), messages, activeTurn: initial.activeTurn, hasMoreMessages: true }
+              : { conversation: conversation("Chat02"), messages: [], activeTurn: null },
+          initialTimeline: initial.conversationId === "Chat01" ? [entry("m5", 5)] : [],
           initialDraft: noDraft,
           streamTransport: {
             subscribe: (input) => {
@@ -1795,7 +1816,21 @@ describe("AI controller stream sessions", () => {
       return {
         controller,
         subscriptions,
-        answerOlder: () => older!(),
+        hold: () => {
+          holding = true;
+        },
+        /** Waits until the page asked for `path`, which then is under way. */
+        underWay: async (path: string) => {
+          const deadline = performance.now() + 2_000;
+          while (!held.some((one) => one.path.endsWith(path))) {
+            if (performance.now() > deadline) throw new Error(`Nobody asked for ${path}`);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+        },
+        release: () => {
+          holding = false;
+          for (const one of held.splice(0)) one.answer();
+        },
         write: (message: AiStoredMessage) => {
           messages = [...messages, message];
         },
@@ -1832,13 +1867,51 @@ describe("AI controller stream sessions", () => {
       await page.close();
     });
 
-    test("an answer that was on its way does not bring it back", async () => {
-      const page = open();
-      const loading = page.controller.loadOlderMessages();
-      page.subscriptions[0]!.onError?.(new AiStreamError("not_found", "Not found"));
-      page.answerOlder();
-      await loading;
+    type Page = ReturnType<typeof open>;
+    const idle = { conversationId: "Chat01", activeTurn: null } as const;
+    test.each<[name: string, path: string, ask: (page: Page) => Promise<unknown>, initial?: Parameters<typeof open>[0]]>([
+      ["a page of older messages", "/messages", (page) => page.controller.loadOlderMessages()],
+      ["the timeline", "/timeline", (page) => page.controller.refreshTimeline()],
+      ["a refresh", "/Chat01", (page) => page.controller.refreshActiveConversation()],
+      [
+        "the chat that is opening",
+        "/Chat01",
+        (page) => page.controller.openConversation("Chat01"),
+        { conversationId: "Chat02", activeTurn: null },
+      ],
+      ["a message that was just sent", "/turns", (page) => page.controller.send({ message: "One more thing" }), idle],
+      ["a message that is tried again", "/retry", (page) => page.controller.retryUserMessage("m6"), idle],
+    ])("%s that was under way does not bring it back", async (_, path, ask, initial) => {
+      const page = open(initial);
+      page.hold();
+      const asked = ask(page);
+      if (path === "/turns") {
+        // The text is stored first. Only the message itself is under way when the chat ends.
+        await page.underWay("/draft");
+        page.release();
+        page.hold();
+      }
+      await page.underWay(path);
+      const streams = page.subscriptions.length;
+      page.subscriptions.at(-1)!.onError?.(new AiStreamError("not_found", "Not found"));
       expect(page.shown()).toEqual(nothing);
+
+      page.release();
+      await asked;
+
+      expect(page.shown()).toEqual(nothing);
+      expect(page.controller.messages()).toEqual([]);
+      expect(page.controller.ended()).toMatchObject({ id: "Chat01" });
+      expect(page.controller.error()).toBe("You no longer have access to this chat.");
+      expect(page.controller.loadingConversation()).toBe(false);
+      // No second stream asks for the chat, and no copy of it waits for the next visit.
+      expect(page.subscriptions).toHaveLength(streams);
+      await page.controller.openConversation("Chat02");
+      page.hold();
+      const again = page.controller.openConversation("Chat01");
+      expect(page.controller.usageMessages()).toEqual([]);
+      page.release();
+      await again;
       await page.close();
     });
 

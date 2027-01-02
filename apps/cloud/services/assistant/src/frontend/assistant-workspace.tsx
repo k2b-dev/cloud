@@ -1771,7 +1771,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     setBusy: setQueueBusy,
   };
 
-  const activeConversation = () => conversations().find((conversation) => conversation.id === readableChatId()) ?? chat.conversation();
+  const activeConversation = () => {
+    const id = readableChatId();
+    return id ? (conversations().find((conversation) => conversation.id === id) ?? chat.conversation()) : null;
+  };
   const todoItems = () => {
     const checkpoint = chat.conversation()?.todoPlan;
     let todos = checkpoint?.todos ?? [];
