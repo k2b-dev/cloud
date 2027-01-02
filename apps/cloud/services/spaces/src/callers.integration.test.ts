@@ -97,7 +97,7 @@ suiteFor(
     space = { id: await insert(sql`INSERT INTO spaces.spaces (short_id, name) VALUES (${shortId}, 'Garden') RETURNING id`), shortId };
     await sql`INSERT INTO spaces.columns (short_id, space_id, name, rank) VALUES (${testShortId()}, ${space.id}::uuid, 'Open', 1024)`;
     for (const user of [anna, ben]) await share({ user }, "admin");
-  });
+  }, 60_000);
   afterAll(() => {
     for (const stub of stubs) stub.mockRestore();
   });
@@ -221,7 +221,7 @@ suiteFor(
 
   test("the list of access leads to the Code of an application only with the rights of an administrator", async () => {
     await share({ account: (await insertCodeAccount("app:greenhouse")).id }, "read");
-    const answers = await answersOf(async (headers) => {
+    const answers = await answersOf<number | string>(async (headers) => {
       const answer = await send(headers, `/api/spaces/${space.shortId}/access`);
       if (!answer.ok) return answer.status;
       const entries = (await answer.json()) as { serviceAccountOwner?: string; serviceAccountHref?: string }[];

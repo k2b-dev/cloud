@@ -1,6 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import type { ServiceAccountKind, ServiceAccountOwnerWord } from "@k2b/cloud/contracts";
 import { toPgUuidArray } from "@k2b/cloud/services";
+import { ACCESS_BASIS_ROWS_SETTING } from "@k2b/cloud/services/access-basis";
 import { giveOldCodeAccountName, insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
@@ -118,7 +120,7 @@ suite("Space assignee presentation", () => {
         });
       return id;
     };
-    const sorts: { sort: string; id: string; offered: boolean; owner: string; kind?: string }[] = [
+    const sorts: { sort: string; id: string; offered: boolean; owner: ServiceAccountOwnerWord; kind?: ServiceAccountKind }[] = [
       { sort: "standalone", id: await account("standalone"), offered: true, owner: "organization", kind: "standalone" },
       { sort: "agent", id: await account("agent"), offered: true, owner: "organization", kind: "agent" },
       {
@@ -161,9 +163,16 @@ suite("Space assignee presentation", () => {
         kind: "code",
       },
     ];
-    for (const { id } of sorts) {
-      const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
-        VALUES (${id}::uuid, 'read') RETURNING id`;
+    // Anna manages the Space, and only through that can her own account get access to it.
+    const [ofAnna] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
+      VALUES (${anna!.id}::uuid, 'admin') RETURNING id`;
+    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${ofAnna!.id}::uuid)`;
+    for (const { id, kind } of sorts) {
+      const [grant] = await sql.begin(async (tx) => {
+        await tx`SELECT set_config(${ACCESS_BASIS_ROWS_SETTING}, ${toPgUuidArray([ofAnna!.id])}, true)`;
+        return tx<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission, basis_id)
+          VALUES (${id}::uuid, 'read', ${kind ? null : ofAnna!.id}::uuid) RETURNING id`;
+      });
       await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${grant!.id}::uuid)`;
       await sql`INSERT INTO spaces.item_assignees (item_id, service_account_id) VALUES (${item!.id}::uuid, ${id}::uuid)`;
     }
