@@ -53,7 +53,7 @@ export const useSignOutOthers = (props: { onSignedOut: () => void }) => {
     replaceUrl(keep ? signOutOthersRetryPath(url.href) : withoutSignOutOthersRetry(url));
   };
   // The person must read this before the page goes on, so every way out of the window leads to the sign-in.
-  const showSignIn = (title: string, text: string, target: () => string) => {
+  const showSignIn = (title: string, text: string, target: () => string | undefined) => {
     const next = () => documentNavigate(signInAgainHref(target()));
     show({ title, text, confirm: t().signInAgain, act: next, close: next });
   };
