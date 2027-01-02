@@ -20,7 +20,6 @@ import {
   RecordHead,
   Row,
   Section,
-  StatusRow,
   Table,
   Tabs,
   Text,
@@ -127,7 +126,7 @@ export default function ActivityScreen(props: ActivityScreenProps) {
     const now = document.activeElement;
     if (!now || now === document.body || now.getAttribute("tabindex") === "-1") target?.focus({ preventScroll: true });
   };
-  const change = (next: ListQueryState, focus?: () => HTMLElement | null | undefined) => {
+  const change = (next: ListQueryState, focus?: () => HTMLElement | null) => {
     setState(next);
     void go(link({ page: 1 }), { replace: true, focus });
   };
@@ -160,18 +159,9 @@ export default function ActivityScreen(props: ActivityScreenProps) {
     const counts = entries()?.problems;
     return counts ? (["denied", "failed"] as const).filter((problem) => counts[problem] > 0 || pressed(problem)) : [];
   };
-  const problemText = (problem: Problem) =>
-    problem === "denied"
-      ? t().deniedAttempts({ count: entries()?.problems.denied ?? 0 })
-      : t().failedAttempts({ count: entries()?.problems.failed ?? 0 });
-  /** The button of a problem in the page that arrived: the whole range is counted, so its words are still the same. */
-  const buttonOf = (problem: Problem) =>
-    [...document.querySelectorAll<HTMLElement>("main button[aria-pressed]")].find(
-      (button) => button.textContent?.trim() === problemText(problem),
-    );
   const press = (problem: Problem) => {
     const next = pressed(problem) ? query.clear(state(), field) : query.set(state(), field, problem);
-    if (next) change(next, () => buttonOf(problem));
+    if (next) change(next, () => document.querySelector(`[data-problem="${problem}"] button`));
   };
   /** Why the list is empty: the search, the filter, or because nothing happened. */
   const nothing = () => {
@@ -360,27 +350,24 @@ export default function ActivityScreen(props: ActivityScreenProps) {
                   </Show>
                 </>
               }
-              status={
-                kind === "open" ? undefined : (
-                  <StatusRow
-                    lead={results() ?? t().activityLoadFailed}
-                    loading={loading()}
-                    filters={
+              above={
+                <Show when={problems().length > 0}>
+                  <Canvas label={t().filterActivity}>
+                    <div class="me-activity-problems" data-port="">
                       <For each={problems()}>
                         {(problem) => (
-                          <Chip
-                            status={problem === "denied" ? "warn" : "bad"}
-                            icon={pressed(problem) ? "check" : undefined}
-                            pressed={pressed(problem)}
-                            onClick={() => press(problem)}
-                          >
-                            {problemText(problem)}
-                          </Chip>
+                          <span data-problem={problem} data-on={pressed(problem) ? "" : undefined}>
+                            <Chip status={problem === "denied" ? "warn" : "bad"} pressed={pressed(problem)} onClick={() => press(problem)}>
+                              {problem === "denied"
+                                ? t().deniedAttempts({ count: entries()?.problems.denied ?? 0 })
+                                : t().failedAttempts({ count: entries()?.problems.failed ?? 0 })}
+                            </Chip>
+                          </span>
                         )}
                       </For>
-                    }
-                  />
-                )
+                    </div>
+                  </Canvas>
+                </Show>
               }
               controls={
                 kind === "open" ? undefined : (
@@ -390,7 +377,7 @@ export default function ActivityScreen(props: ActivityScreenProps) {
                     search={<Search />}
                     query={query}
                     state={state()}
-                    sheetResults={results()}
+                    results={results()}
                     resultsState={loading() ? "loading" : props.content.failed ? "error" : undefined}
                     icons={{ status: "send", outcome: "circle-check", activityDays: "calendar" }}
                     onChange={(next) => change(next)}

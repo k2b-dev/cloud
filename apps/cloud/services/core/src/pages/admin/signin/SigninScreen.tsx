@@ -101,20 +101,13 @@ function SigninFrame(
   const locale = useLocale();
   const t = () => signinAreaMessages.resolve([locale()]).t;
   return (
+    // `props` as a whole: the frame sees whether the section has a list
     <AreaFrame
-      nav={props.nav}
+      {...props}
       area={{ label: t().area, href: "/admin/signin" }}
       title={t()[props.section]}
       description={t()[`${props.section}Description`]}
-      documentationHref={props.documentationHref}
-      actions={props.actions}
-      status={props.status}
-      above={props.above}
-      controls={props.controls}
-      side={props.side}
-    >
-      {props.children}
-    </AreaFrame>
+    />
   );
 }
 

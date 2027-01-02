@@ -251,8 +251,8 @@ describe("the activity page on v2", () => {
           const paged = state.worst || state.huge ? [edge] : [];
           expect(seen, `${name} at ${view.width} px`).toEqual({
             search: [edge],
-            // in the row above the search, at its end
-            quick: { count: 2, start: expect.any(Number), end: edge },
+            // in a row of their own above the search
+            quick: { count: 2, start: edge, end: expect.any(Number) },
             days: listed,
             signs: listed,
             // on the phone the time follows the name under the sentence
@@ -337,15 +337,9 @@ describe("the activity page on v2", () => {
               },
             });
           });
-          // A recipient table scrolls together with the delivery summary above it.
+          // The table scrolls together with what stands above it.
           const viewport = tab
-            .locator(
-              view.touch
-                ? ".k2-ws-main > .k2-split"
-                : recipients
-                  ? ".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)"
-                  : ".k2-table-scroll:visible",
-            )
+            .locator(view.touch ? ".k2-ws-main > .k2-split" : ".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)")
             .first();
           const toEnd = () =>
             viewport.evaluate((el) => {

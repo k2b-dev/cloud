@@ -9,7 +9,7 @@ import * as server from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import * as approvalService from "@k2b/cloud/services/approvals";
 import { SHELL_ORIGIN, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, visibleTexts } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser, Locator, Page } from "playwright";
 import { buildIslands } from "../../../../../../../packages/ssr/src/build";
@@ -350,7 +350,8 @@ const focused = async (page: Page, target: Locator) => {
   await page.waitForFunction((wanted) => wanted === document.activeElement, element);
 };
 /** Whether the number `name` shows that it filters the list. */
-const ticked = (page: Page, name: string) => button(page, name).evaluate((element) => element.querySelector(".ti-check") !== null);
+const ring = (page: Page, name: string) =>
+  button(page, name).evaluate((element) => getComputedStyle(element.closest("[data-problem]")!).boxShadow !== "none");
 const inSight = (target: Locator) =>
   target.evaluate((element) => {
     const box = element.getBoundingClientRect();
@@ -516,7 +517,7 @@ for (const view of [desktop, phone])
           expect(await button(page, t.failed).getAttribute("aria-pressed")).toBe(String(outcome === "failed"));
           expect(await entries(page)).toEqual(ids(within(30).filter((entry) => entry.outcome === outcome)));
           // a ring shows which number is on
-          expect([await ticked(page, t.denied), await ticked(page, t.failed)]).toEqual([outcome === "denied", outcome === "failed"]);
+          expect([await ring(page, t.denied), await ring(page, t.failed)]).toEqual([outcome === "denied", outcome === "failed"]);
           // the keyboard goes on from the number
           await focused(page, button(page, name));
           if (view === desktop) await page.keyboard.press("Enter");
@@ -847,22 +848,20 @@ test("a decided approval leaves the count of its tab and of the sidebar", async 
 });
 
 test("the numbers stand in a row of their own above the search, and the search right above the table", async () => {
-  for (const view of [desktop, { width: 1024, height: 768 }, phone] as const)
+  for (const view of [desktop, { width: 1024, height: 768 }, phone, { width: 320, height: 640 }] as const)
     for (const locale of locales) {
       const { page, close } = await open("?kind=sign-ins", { view, locale });
       try {
         const box = async (target: Locator) => (await target.boundingBox())!;
         const search = await box(main(page).getByRole("searchbox", { name: texts[locale].search }));
-        const numbers = [button(page, texts[locale].denied), button(page, texts[locale].failed)];
-        for (const number of numbers) {
-          const place = await box(number);
-          expect(place.y + place.height).toBeLessThanOrEqual(search.y);
-        }
-        expect(search.y + search.height).toBeLessThan((await box(rowLinks(page).first())).y);
+        const number = await box(button(page, texts[locale].denied));
+        const row = await box(rowLinks(page).first());
+        expect(number.y + number.height).toBeLessThanOrEqual(search.y);
+        expect(search.y + search.height).toBeLessThan(row.y);
         // the words are whole, and nothing makes the page wider than the window
-        for (const number of numbers) expect(await number.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+        expect(await visibleTexts(main(page).locator("[data-problem]"))).toEqual([texts[locale].denied, texts[locale].failed]);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
-        if (view === phone) expect(await missedByFinger(main(page).locator("[data-status-row] button[aria-pressed]"))).toEqual([]);
+        if (view.width < 600) expect(await missedByFinger(main(page).locator("[data-problem] button"))).toEqual([]);
       } finally {
         await close();
       }

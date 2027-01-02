@@ -22,3 +22,26 @@
   max-width: calc(420px + 2 * var(--k2-edge));
   padding: 8px var(--k2-edge);
 }
+/* What went wrong stands in a row of its own above the search. */
+.me-activity-problems {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin-block-start: 8px;
+  padding-inline: var(--k2-edge);
+}
+.me-activity-problems > span {
+  display: inline-flex;
+  border-radius: 999px;
+}
+/* The number that filters the list now: its state keeps its colour, a dark ring says that it is on. The focus is blue. */
+.me-activity-problems > [data-on] {
+  box-shadow: 0 0 0 2px var(--k2-text);
+}
+@media (any-pointer: coarse) {
+  .me-activity-problems > span > button {
+    min-height: 44px;
+  }
+}

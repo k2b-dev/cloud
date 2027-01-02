@@ -1,20 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Canvas,
-  Chip,
-  Empty,
-  Failed,
-  FilterBar,
-  Illustration,
-  Input,
-  Notice,
-  Pane,
-  Popover,
-  StatusRow,
-  Workspace,
-} from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, Failed, FilterBar, Icon, Illustration, Input, Notice, Pane, Popover, Workspace } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
@@ -123,37 +108,36 @@ export default function AuditScreen(props: AuditScreenProps) {
         label={t().auditLog}
         scrollKey="accounts-audit"
         above={
-          <Show when={ignored()}>
-            {(text) => (
-              <Notice tone="warn" title={list().ignoredParts} actions={[{ label: list().hide, onClick: () => setIgnored(null) }]}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-        }
-        status={
-          <StatusRow
-            lead={results()}
-            filters={
-              <>
+          <>
+            <Show when={ignored()}>
+              {(text) => (
+                <Notice tone="warn" title={list().ignoredParts} actions={[{ label: list().hide, onClick: () => setIgnored(null) }]}>
+                  {text()}
+                </Notice>
+              )}
+            </Show>
+            <Canvas label={t().auditLog}>
+              <div class="acp acp-quick">
                 {/* what needs a look narrows the log in one press; automatic app entries say that they are hidden */}
                 <Show when={narrowed("outcome", "failed")}>
                   {(failed) => (
-                    <Chip status="bad" href={failed()} pressed={state().filters.outcome === "failed"}>
+                    <a class="acp-q acp-bad" href={failed()} aria-current={state().filters.outcome === "failed" ? "true" : undefined}>
+                      <span class="acp-dot" aria-hidden="true" />
                       {words().failedOnes}
-                    </Chip>
+                    </a>
                   )}
                 </Show>
                 <Show when={!props.automatic.shown && props.automatic.hidden > 0}>
                   <Popover tip={words().automaticHiddenHint({ count: counted(props.automatic.hidden) })}>
-                    <Chip icon="robot" href={props.automatic.href}>
+                    <a class="acp-q" href={props.automatic.href}>
+                      <Icon name="robot" />
                       {words().automaticHidden({ count: countedShort(props.automatic.hidden) })}
-                    </Chip>
+                    </a>
                   </Popover>
                 </Show>
-              </>
-            }
-          />
+              </div>
+            </Canvas>
+          </>
         }
         controls={
           <FilterBar
@@ -192,7 +176,7 @@ export default function AuditScreen(props: AuditScreenProps) {
               automatic: "robot",
             }}
             names={props.names}
-            sheetResults={results()}
+            results={results()}
           />
         }
       >

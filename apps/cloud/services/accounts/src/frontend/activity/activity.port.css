@@ -15,8 +15,61 @@
   border-radius: var(--k2-r-mark);
 }
 
-/* The page draws in a Canvas, which gives no edge. Day headings, events and pagination therefore all take
+/* The page draws in a Canvas, which gives no edge. Quick filters, day headings, events and pagination therefore all take
    the text edge of the workspace, `--k2-edge` (20 px, 16 px on the phone), as the tabs above them do. */
+
+/* ── the quick filters, in a row of their own above the search ── */
+.acp-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 8px var(--k2-edge) 0;
+  white-space: nowrap;
+}
+.acp-quick:empty {
+  display: none;
+}
+
+/* a quick filter: a state word with its dot, as the mockup's "● 2 fehlgeschlagen"; pressed while it filters */
+.acp-q {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 8px;
+  margin: 0 -8px;
+  border-radius: var(--k2-r-control);
+  font-weight: 500;
+  color: var(--k2-text-2);
+}
+.acp-q:hover {
+  background: var(--k2-n50);
+}
+.acp-q[aria-current="true"] {
+  background: var(--k2-n100);
+}
+.acp-q.acp-bad {
+  color: var(--k2-bad);
+}
+.acp-q.acp-warn {
+  color: var(--k2-warn-ink);
+}
+.acp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  flex: none;
+}
+.acp-bad > .acp-dot,
+.acp-dot.acp-bad {
+  background: var(--k2-bad-dot);
+}
+.acp-warn > .acp-dot,
+.acp-dot.acp-warn {
+  background: var(--k2-warn-dot);
+}
 
 /* ── the days with their events, and pagination ── */
 .acp-events {
