@@ -122,7 +122,7 @@ function MessageV2(props: {
   /** Its text is there to read, or it has none. */
   onShown: () => void;
   /** Opens a draft that a deed on the message's delivery brought back, in the conversation's reply. */
-  onOpenDraft?: ((draftId: string) => void) | undefined;
+  onOpenDraft?: ((draftId: string, written?: boolean) => void) | undefined;
 }) {
   const locale = useLocale();
   const showToast = useToast();
@@ -621,6 +621,8 @@ export default function MailReaderV2(props: {
     reply()?.respond(intent, message);
     if (!chat()) requestAnimationFrame(() => replyPlace?.scrollIntoView({ block: "nearest" }));
   };
+  /** Where a draft opens that a deed at a message brings back. Without a reply place, the page of the draft opens. */
+  const draftPlace = () => (reply()?.shown() ? reply()?.openDraft : undefined);
   const answer = (message?: MailWorkspaceMessage) => respond("reply", message);
   hotkeys.create({
     r: {
@@ -1198,7 +1200,7 @@ export default function MailReaderV2(props: {
                           onRespond={reply()?.shown() ? (intent, message) => respond(intent, message) : undefined}
                           onShown={() => shown(entry.message.id)}
                           onDerive={c().canWrite() && !c().assignedOnly() ? derive.derive : undefined}
-                          onOpenDraft={reply()?.shown() ? (draftId) => reply()?.openDraft(draftId) : undefined}
+                          onOpenDraft={draftPlace()}
                         />
                       ) : (
                         <Show
