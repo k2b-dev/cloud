@@ -185,6 +185,26 @@ describe("access CLI helper", () => {
     ]);
   });
 
+  test("access list table calls an account by the word of the server, such as Agent, and keeps the sentence for Code out", async () => {
+    const agent = serviceAccountEntry("33333333-3333-4333-8333-333333333333", "Front desk", "write", "agent");
+    const code = serviceAccountEntry("44444444-4444-4444-8444-444444444444", "Weekly report", "read", "code");
+    const state = {
+      entries: [
+        { ...agent, serviceAccountDescription: "Agent", serviceAccountManagedByApp: true as const },
+        { ...code, serviceAccountDescription: "Code of Weekly report" },
+      ],
+      grants: [] as Principal[],
+      updates: [] as string[],
+      revokes: [] as string[],
+    };
+    const mod = createModule(state, { allowServiceAccounts: true });
+    const { ctx, tables } = createContext(["access", "list", "resource-a"], {}, () => Response.json({}));
+
+    await mod.run(ctx);
+
+    expect(tableSummary(tables[0])).toEqual(["Front desk | Agent | write", "Weekly report | service account | read"]);
+  });
+
   test("uuid principal refs are used directly instead of entity search", async () => {
     const state = { entries: [userEntry("read")], grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
     const mod = createModule(state);
