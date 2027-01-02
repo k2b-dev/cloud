@@ -8,7 +8,7 @@ import {
   providerRequiresCredential,
   providerSupportsCredential,
 } from "../shared/ai-models";
-import type { AiQuotaConfig } from "../shared/ai-quotas";
+import { type AiQuotaConfig, quotaGrant } from "../shared/ai-quotas";
 import { providerSupportsRequestHeaders } from "../shared/ai-request-options";
 import { readAiConfigOnce } from "./config-reads";
 import { getAiCredential, listAiCredentialProviderIds } from "./credentials";
@@ -26,7 +26,9 @@ export const aiSettingsFailure = (code: AiSettingsError["code"], message: string
 export async function readAiQuotaConfig(db: SQL = sql): Promise<AiQuotaConfig> {
   const read = async (): Promise<AiQuotaConfig> => {
     const [row] = await db<AiQuotaConfig[]>`SELECT enabled,revision,rules,unit,background FROM ai.cost_config WHERE singleton`;
-    return row ? { ...row, background: row.background ?? undefined } : { enabled: false, revision: 0, rules: [], unit: "EUR" };
+    if (!row) return { enabled: false, revision: 0, rules: [], unit: "EUR" };
+    const rules = row.rules.map((rule) => ({ ...rule, grants: rule.grants.map(quotaGrant) }));
+    return { ...row, rules, background: row.background ?? undefined };
   };
   // Read once per request through the shared client; a transaction reads its own state.
   return db === sql ? readAiConfigOnce("quotas:config", read) : read();

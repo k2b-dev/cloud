@@ -11,6 +11,14 @@ export const AiBackgroundBudgetSchema = z
   .strict()
   .refine((value) => value.warnAt === null || value.warnAt < value.stopAt, "Warning must be below the stop amount.");
 
+type QuotaGrant = { principal: z.output<typeof PrincipalSchema>; displayName?: string; limit: z.output<typeof AiPriceSchema> | null };
+/** A limit with only the fields that stay. One from an older version also names the kind or the owner of its account. */
+export const quotaGrant = ({ principal, displayName, limit }: QuotaGrant): QuotaGrant => ({
+  principal,
+  ...(displayName === undefined ? {} : { displayName }),
+  limit,
+});
+
 export const AiQuotaRuleSchema = z
   .object({
     scope: z.string().min(1).max(128),
@@ -31,7 +39,7 @@ export const AiQuotaRuleSchema = z
             limit: AiPriceSchema.nullable(),
           })
           .strict()
-          .transform(({ serviceAccountKind: _kind, serviceAccountOwner: _owner, ...grant }) => grant),
+          .transform(quotaGrant),
       )
       .max(1000)
       .refine((grants) => new Set(grants.map((g) => JSON.stringify(g.principal))).size === grants.length, "Duplicate quota principal."),
