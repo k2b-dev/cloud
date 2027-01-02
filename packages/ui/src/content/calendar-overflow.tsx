@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, S
 import { Button } from "../actions/Button";
 import { InlineGuidance } from "../feedback/InlineGuidance";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { useUiMessages } from "../intl/messages";
 import { Skeleton } from "../surfaces/Skeleton";
 import type { CalendarEvent } from "./Calendar";
@@ -143,12 +144,12 @@ export const CalendarOverflow = (props: {
     const pressed = pressedOpen;
     pressedOpen = false;
     if (!list || !button) return;
-    if (list.matches(":popover-open")) {
-      list.hidePopover();
+    if (list.matches(POPOVER_OPEN)) {
+      hidePopover(list);
       return;
     }
     if (pressed) return;
-    list.showPopover();
+    showPopover(list);
     standAbovePopover(list);
     reposition();
     (list.querySelector<HTMLElement>("a,button,[tabindex]:not([tabindex='-1'])") ?? list).focus();
@@ -170,7 +171,7 @@ export const CalendarOverflow = (props: {
         data-minute={props.stop?.minute}
         onPointerDown={(event) => {
           event.stopPropagation();
-          pressedOpen = list?.matches(":popover-open") ?? false;
+          pressedOpen = list?.matches(POPOVER_OPEN) ?? false;
         }}
         onPointerCancel={() => {
           pressedOpen = false;

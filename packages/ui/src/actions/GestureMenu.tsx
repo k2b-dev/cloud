@@ -1,4 +1,5 @@
 import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { MODAL } from "../internal/top-layer";
 import { useLocale } from "../intl/locale";
 import { prefersReducedMotion } from "../motion";
 import { ContextMenuBase } from "./ContextMenu";
@@ -155,17 +156,9 @@ export function GestureMenu(props: GestureMenuProps): JSX.Element {
   const wide = () => window.matchMedia?.("(min-width: 64rem)").matches ?? false;
   /**
    * Inside a modal dialog the hold keeps the sheet: it opens as a level of the same dialog stack, so Escape and Back
-   * close it before the dialog. An engine without `:modal` gets the sheet too.
+   * close it before the dialog.
    */
-  const inModal = () => {
-    const dialog = surface.closest("dialog[open]");
-    if (!dialog) return false;
-    try {
-      return dialog.matches(":modal");
-    } catch {
-      return true;
-    }
-  };
+  const inModal = () => surface.closest("dialog[open]")?.matches(MODAL) ?? false;
   const action = (kind: GestureKind) => gestureAction(props.items, kind);
   const touchAction = () => (action("swipe-right") || action("swipe-left") ? "swipe" : action("double-tap") ? "tap" : undefined);
 

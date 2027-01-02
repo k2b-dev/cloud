@@ -4,6 +4,7 @@ import { dockCommandList, followComposer } from "../../actions/command-dock";
 import { type CommandSource, commandPlace } from "../../actions/command-items";
 import { useCommandMessages } from "../../actions/command-messages";
 import { standAbovePopover } from "../../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../../internal/top-layer";
 import { type Completion, detectQuery, type QueryContext } from "../completion";
 import { isInCodeZone } from "./code-zone";
 
@@ -222,8 +223,8 @@ function AttachedCommands(props: { textarea: HTMLTextAreaElement; items: Command
 
   const position = () => {
     if (!popover?.isConnected) return;
-    if (!popover.matches(":popover-open")) {
-      popover.showPopover?.();
+    if (!popover.matches(POPOVER_OPEN)) {
+      showPopover(popover);
       standAbovePopover(popover);
     }
     dockCommandList(popover, composer());
@@ -288,7 +289,7 @@ function AttachedCommands(props: { textarea: HTMLTextAreaElement; items: Command
       textarea.removeEventListener("input", typed);
       textarea.removeEventListener("blur", blur);
       document.removeEventListener("selectionchange", selection);
-      popover?.hidePopover?.();
+      hidePopover(popover);
     });
   });
 

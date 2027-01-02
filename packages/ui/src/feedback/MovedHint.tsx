@@ -1,6 +1,7 @@
 import { createEffect, createSignal, createUniqueId, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Button, ButtonLink } from "../actions/Button";
 import { standAbovePopover } from "../internal/open-layers";
+import { hasPopovers, hidePopover, showPopover } from "../internal/top-layer";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
 import { positionTooltipSurface, type TooltipPlacement } from "./tooltip-position";
@@ -36,7 +37,7 @@ export function MovedHint(props: MovedHintProps): JSX.Element {
     if (!shown) return;
     shown = false;
     try {
-      surface?.hidePopover?.();
+      hidePopover(surface);
     } catch {
       // Cleanup can run after the surface disconnects.
     }
@@ -83,10 +84,10 @@ export function MovedHint(props: MovedHintProps): JSX.Element {
         hide();
         return;
       }
-      if (!surface || typeof surface.showPopover !== "function") return;
+      if (!surface || !hasPopovers(surface)) return;
       if (!shown) {
         try {
-          surface.showPopover();
+          showPopover(surface);
           // It answers Escape only from itself and its target.
           standAbovePopover(surface, () => [surface, anchor].some((el) => el?.contains(document.activeElement)));
           shown = true;
