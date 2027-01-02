@@ -19,7 +19,7 @@ import { aiRoutes } from "./routes";
 import * as aiSettings from "./settings";
 import { createAiShortId } from "./short-id";
 import { aiConversations } from "./store";
-import type { AiConversationDraft } from "./types";
+import type { AiChatAsker, AiConversationDraft } from "./types";
 import { tickAiWakeups } from "./wakeup-tick";
 import { aiWakeups } from "./wakeups";
 
@@ -651,7 +651,38 @@ suiteFor(
     expect(await times("Work in the background")).toBe(0);
   });
 
-  test("whoever loses a private chat while their message waits gets no answer, and gets it when they have the chat again", async () => {
+  test("who asks is the person for whom the message runs, also where both may write", async () => {
+    const team = await agents.addTeam({
+      grants: [people.anna.id, people.ben.id].map((userId) => ({ principal: { type: "user" as const, userId }, level: "read" as const })),
+    });
+    chat = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId: team.id }) }))!;
+    await busy();
+    const [anna, ben] = [await inBrowser(people.anna.id), await inBrowser(people.ben.id)];
+    const put = (words: string, asker: AiChatAsker, runs: typeof ben) =>
+      enqueueChatMessage(
+        crypto.randomUUID(),
+        {
+          conversationId: chat.id,
+          modelId: "mock-sends",
+          userMessage: { role: "user", content: text(words) },
+          runConfig: {
+            kind: "chat",
+            input: words,
+            actor: runs.actor,
+            writerOrigin: { kind: "person", id: people.ben.id },
+            toolSource: { kind: "none" },
+          },
+          asker,
+        },
+        text(words),
+      );
+    await put("Words of Ben", ben, ben);
+    for (const asker of [anna, { storedPersonId: people.anna.id }])
+      await expect(put("Mixed words", asker, ben)).rejects.toBeInstanceOf(AiChatGone);
+    expect([await times("Words of Ben"), await times("Mixed words")]).toEqual([1, 0]);
+  });
+
+  test("whoever loses a private chat while their message waits sees it fail, and only they start it again", async () => {
     const { agentId } = await openChat("their private chat", people.anna.id);
     await busy();
     await send({ content: text("Private words"), queue: true });

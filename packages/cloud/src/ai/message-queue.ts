@@ -2,14 +2,13 @@ import type { Message } from "@k2b/nessi";
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
 import type { RequestActor, RequestAuthority, UserRequestActor } from "../server";
-import { isAppSessionActor } from "../server/actor";
 import { logger } from "../services/logging";
 import { toPgTextArray } from "../services/postgres";
 import { coreSettings } from "../services/settings/api";
 import { isUnknownActionOutcome } from "./action-review";
 import { chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
 import { aiChatAccessSubject } from "./assistant-models";
-import { AiChatGone, chatsOfAskerSql } from "./chat-asker";
+import { AiChatGone, chatsOfAskerSql, identityOfAsker } from "./chat-asker";
 import { appendAiQueuedChatDone } from "./chat-done";
 import {
   aiDraftTurnContent,
@@ -79,16 +78,16 @@ export class AiQueuedChatStartError extends Error {
   }
 }
 /**
- * Whether the writer of a message may use the chat `chat`. Without an asker it is work that Cloud or an application does for the
- * person of the run, and this person is asked as a stored one. An account without a person never may, and a run that names nobody
- * is not asked.
+ * Whether the writer of a message may use the chat `chat`. The run works with the rights of its person, so nobody else asks
+ * for it. Without an asker it is work that Cloud or an application does for the person of the run, and this person is asked as
+ * a stored one. An account without a person never may, and a run that names nobody is not asked.
  */
 const writerMaySql = ({ asker, runConfig }: Submission) => {
   const may = (who: AiChatAsker) => chatsOfAskerSql(who, { atLeast: "use", alias: "chat" });
-  if (asker) return may(asker);
   const subject = runConfig.accessSubject ?? aiChatAccessSubject(runConfig.actor);
-  if (!subject) return sql`TRUE`;
-  return subject.type === "user" ? may({ storedPersonId: subject.userId }) : sql`FALSE`;
+  if (!subject) return asker ? may(asker) : sql`TRUE`;
+  if (subject.type !== "user" || (asker && identityOfAsker(asker).userId !== subject.userId)) return sql`FALSE`;
+  return may(asker ?? { storedPersonId: subject.userId });
 };
 const automationSource = (origin: AiStoredMessageOrigin) => (origin.kind !== "person" ? `${origin.kind}:${origin.id}` : null);
 
@@ -313,12 +312,11 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
 };
 
 /**
- * Whether `writer` may retry or send now the queued entry `id`. The entry runs as the actor that queued it, so a
- * session of the Cloud app may run only entries queued in the app; other writers skip the lookup. A missing entry
- * passes, so the change itself answers that it is gone. Removing an entry adds no text and needs no such check.
+ * Whether `writer` may retry or send now the queued entry `id`. The entry runs as the actor that queued it, so only this
+ * person may, and a session of the Cloud app only for entries queued in the app. A missing entry passes, so the change itself
+ * answers that it is gone. Removing an entry adds no text and needs no such check.
  */
 export const mayChangeQueuedMessage = async (conversationId: string, id: string, writer: RequestActor): Promise<boolean> => {
-  if (!isAppSessionActor(writer)) return true;
   const [row] = await sql<{ actor: RequestActor | null }[]>`SELECT submission#>'{runConfig,actor}' AS actor FROM ai.queued_messages
     WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid`;
   return !row || mayWriteIntoAiTurn(writer, row.actor ?? undefined);

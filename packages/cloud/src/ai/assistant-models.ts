@@ -1,4 +1,5 @@
-import type { SQL } from "bun";
+import type { SQL, SQLQuery } from "bun";
+import { sql } from "../runtime/clients";
 import type { AccessSubject, RequestActor } from "../server";
 import {
   AI_MODEL_CLASSES,
@@ -24,6 +25,13 @@ export const aiChatAccessSubject = (actor: RequestActor | undefined): AccessSubj
   if (actor.delegatedUser) return { type: "user", userId: actor.delegatedUser.id, delegatedByServiceAccountId: actor.serviceAccount.id };
   return { type: "service_account", serviceAccountId: actor.serviceAccount.id };
 };
+/**
+ * The person for whom a turn or a waiting message runs, as an SQL value from its stored `runConfig`, or `NULL`. It is the
+ * person of `accessSubject ?? aiChatAccessSubject(actor)`. In the chat of a team it is the one who wrote.
+ */
+export const personOfRunSql = (runConfig: SQLQuery): SQLQuery =>
+  sql`(CASE WHEN ${runConfig} ? 'accessSubject' THEN ${runConfig}#>>'{accessSubject,userId}'
+    ELSE COALESCE(${runConfig}#>>'{actor,user,id}', ${runConfig}#>>'{actor,delegatedUser,id}') END)::uuid`;
 /** Server-side list for permission-aware execution and the developer API. */
 export const listAssistantAiModels = async (
   subject: AccessSubject | null,
