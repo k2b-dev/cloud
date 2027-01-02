@@ -5,8 +5,7 @@
  */
 import type { EditorView } from "@codemirror/view";
 import { convertHtml, parseClipboardHtml } from "./clipboard-html";
-import { formatMarker, inlineFormat } from "./format";
-import type { InlineFormat } from "./format-labels";
+import type { InlineFormat } from "./format";
 import type { MenuAction } from "./markdown-table";
 import { inspectClipboard } from "./paste-text";
 import type { Spot, TableTarget, TableTools } from "./table";
@@ -441,11 +440,11 @@ export const formatCells = (
     EditorState,
     fieldOf,
   } = tools;
-  const { findTables, formatLabels, open, queueSelection, selectionOffsets, show, sources } = tools;
+  const { findTables, formatLabels, formatMarker, inlineFormat, open, queueSelection, selectionOffsets, show, sources } = tools;
   const { sync, tableHost, tableOf, textOf, titleOf, write } = tools;
   const source = sources.get(wrap);
   if (source?.element.contains(view.dom.ownerDocument.activeElement)) {
-    if (!view.state.readOnly && !source.editor.state.readOnly) source.editor.dispatch(inlineFormat(source.editor.state, tools, name));
+    if (!view.state.readOnly && !source.editor.state.readOnly) source.editor.dispatch(inlineFormat(source.editor.state, name));
     return;
   }
   const choice = choices.get(view);
@@ -504,7 +503,7 @@ export const formatCells = (
     selection: EditorSelection.create(ranges),
     extensions: [EditorState.allowMultipleSelections.of(true), formatLabels.of(view.state.facet(formatLabels))],
   });
-  const formatted = base.update(inlineFormat(base, tools, name));
+  const formatted = base.update(inlineFormat(base, name));
   const changes: Change[] = [];
   first.compose(formatted.changes).iterChanges((from, to, _a, _b, insert) => changes.push({ from, to, insert: insert.toString() }));
   // An empty cell and a link need more typing, so the cell opens for it.

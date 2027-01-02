@@ -4,16 +4,11 @@ import { deferredParts, loadDeferredParts, preloadParts } from "./clipboard";
 import type { TableHost } from "./table";
 import { CELLS } from "./table-lines";
 
-/** What waits for the later part: where the person asked for it, and everything that has happened in the text since. */
-export type Waiting = { selection: EditorSelection; since: ViewUpdate[] };
-export const waiting = new WeakMap<EditorView, Set<Waiting>>();
-export const addWaiting = <T extends Waiting>(view: EditorView, own: T): T => {
-  waiting.set(view, (waiting.get(view) ?? new Set<Waiting>()).add(own));
-  return own;
-};
-
 /** A paste that waits; `replayPaste` brings it in. */
-export type PendingPaste = Waiting & {
+export type PendingPaste = {
+  selection: EditorSelection;
+  /** Everything that has happened in the text since. */
+  since: ViewUpdate[];
   target: EventTarget | null;
   /** What the field of a table held. */
   text: string | false | null;
@@ -28,7 +23,7 @@ export type PendingPaste = Waiting & {
 /** Preload on focus and hold a paste until the later part can bring it in. */
 export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null, syncSelection?: (view: EditorView) => void) =>
   ViewPlugin.define((view) => {
-    let pending = false;
+    let pending: PendingPaste | undefined;
     const paste = (event: ClipboardEvent) => {
       const { clipboardData: data, target } = event;
       if (view.state.readOnly || deferredParts() || !data) return;
@@ -74,7 +69,7 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
       syncSelection?.(view);
       const document = view.dom.ownerDocument;
       const native = document.getSelection();
-      const queued: PendingPaste = addWaiting(view, {
+      const queued: PendingPaste = {
         selection: view.state.selection,
         since: [],
         target,
@@ -84,8 +79,8 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
         range: native?.rangeCount ? native.getRangeAt(0).cloneRange() : null,
         clipboard,
         recover,
-      });
-      pending = true;
+      };
+      pending = queued;
       loadDeferredParts()
         .then(
           () => deferredParts()!.replayPaste(view, queued, syncSelection),
@@ -99,15 +94,14 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
         )
         .catch(recover)
         .finally(() => {
-          pending = false;
-          waiting.get(view)!.delete(queued);
+          pending = undefined;
         });
     };
     view.dom.addEventListener("focusin", preloadParts);
     view.dom.addEventListener("paste", paste, true);
     return {
       update(update) {
-        for (const { since } of waiting.get(view) ?? []) since.push(update);
+        pending?.since.push(update);
       },
       destroy() {
         view.dom.removeEventListener("focusin", preloadParts);

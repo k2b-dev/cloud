@@ -1,11 +1,9 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { loadDeferredParts } from "../src/text-editor/clipboard";
-import { commands } from "../src/text-editor/commands";
+import { commands } from "../src/text-editor/format";
 import { createDomTestHarness } from "./dom";
 
-beforeAll(loadDeferredParts);
 const dom = createDomTestHarness();
 afterAll(dom.cleanup);
 test.each([
