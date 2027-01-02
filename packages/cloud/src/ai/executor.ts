@@ -1059,7 +1059,7 @@ export class AiTurnExecutor {
       assertInteractiveChatTurn(config);
       const [nextMaterial, conversation] = await Promise.all([
         materializeChatConfig(config, abortController.signal, turnId),
-        aiConversations.getConversation({ conversationId }),
+        aiConversations.getConversationUnchecked({ conversationId }),
       ]);
       material = nextMaterial;
       if ((config.toolSource?.kind === "default" || config.codeReview) && this.config.tools?.length) {
@@ -1662,7 +1662,7 @@ export class AiTurnExecutor {
       activeTools.some((tool) => tool.def.name === "load_skill"),
       toolAuthority,
     );
-    const chat = await aiConversations.getConversation({ conversationId });
+    const chat = await aiConversations.getConversationUnchecked({ conversationId });
     const workingPlan = chat?.todoPlan;
     const skillCatalogOffered = activeTools.some((tool) => ["load_skill", "load_local_skill"].includes(tool.def.name));
     const skillCreatorAvailable = availableSkills.some((skill) => skill.name === "skill-creator" && !skill.manualOnly);
@@ -2395,7 +2395,7 @@ export class AiTurnExecutor {
     let approvalId: string | undefined;
     let presented = event;
     if (event.kind !== "client_tool") {
-      const conversation = await aiConversations.getConversation({ conversationId });
+      const conversation = await aiConversations.getConversationUnchecked({ conversationId });
       const owner = conversation?.createdByUserId;
       if (!owner) throw new Error("Approval requires a conversation owner");
       const linked = input.linkedApprovals.get(event.callId);

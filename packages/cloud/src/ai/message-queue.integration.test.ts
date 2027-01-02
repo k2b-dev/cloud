@@ -79,7 +79,7 @@ integration(
         reason: "active_turn",
       });
       await sql`UPDATE ai.files SET bytes=${new TextEncoder().encode("changed")},size=7,version=version+1 WHERE conversation_id=${chat.id}::uuid AND path=${file.path}`;
-      const before = await aiConversations.getConversation({ conversationId: chat.id });
+      const before = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
       await writeDraft(chat.id, user!.id, "Still editing");
       const jobs: Array<{ conversationId: string; turnId: string }> = [];
       const push = async (job: { conversationId: string; turnId: string }) => {
@@ -91,7 +91,7 @@ integration(
         client: { cwd: "/work" },
         localContext: { instructions: [{ path: "/work/AGENTS.md", content: "Rules." }] },
       });
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.lastUsedAt).toBe(before!.lastUsedAt);
+      expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.lastUsedAt).toBe(before!.lastUsedAt);
       const [snapshot] = await sql<
         { bytes: Uint8Array }[]
       >`SELECT bytes FROM ai.turn_files WHERE turn_id=${jobs[0]!.turnId}::uuid AND path=${file.path}`;

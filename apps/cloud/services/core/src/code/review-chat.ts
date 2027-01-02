@@ -1,5 +1,12 @@
 import { sql } from "@k2b/cloud";
-import { AiQuotaError, aiConversations, isAiSettingsError, personalAiModelPolicy, resolveAiCapabilityActor } from "@k2b/cloud/ai";
+import {
+  AiQuotaError,
+  aiConversations,
+  isAiSettingsError,
+  personalAiModelPolicy,
+  resolveAiCapabilityActor,
+  storedPersonChatAccessSql,
+} from "@k2b/cloud/ai";
 import { abortAiTurn, appendAiBackgroundMessages, enqueueExistingAiTurn, prepareAiChatTurn } from "@k2b/cloud/ai/runtime";
 import { listResourceManagers } from "@k2b/cloud/capabilities/server";
 import { CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
@@ -118,8 +125,16 @@ export async function deliverCodeReviewChatFacts(effects: readonly ReviewChatEff
   await sql.begin(async (tx) => {
     await tx`SELECT id FROM code.codes WHERE id=ANY(${sql.array([...new Set(rows.map((row) => row.code_id))], "text")}) ORDER BY id FOR UPDATE`;
     const allowed = await currentChatManagers(rows, AbortSignal.timeout(25_000), tx, external);
-    const chats = await tx<{ id: string; created_by_user_id: string | null }[]>`SELECT id,created_by_user_id FROM ai.conversations
-      WHERE id=ANY(${sql.array([...new Set(rows.map((row) => row.conversation_id))], "uuid")}) ORDER BY id FOR UPDATE`;
+    // Cloud writes the fact and not the person, so the person who submitted the version only has to read the chat.
+    const readsChat = storedPersonChatAccessSql(sql`work.user_id`, { atLeast: "read", alias: "chat" });
+    const chats = await tx<
+      { id: string; versionId: string; readable: boolean }[]
+    >`SELECT chat.id,work.version_id AS "versionId",${readsChat} AS readable
+      FROM code.review_chat_work work JOIN ai.conversations chat ON chat.id=work.conversation_id
+      WHERE work.version_id=ANY(${sql.array(
+        rows.map((row) => row.version_id),
+        "uuid",
+      )}) ORDER BY chat.id FOR UPDATE OF chat`;
     const busy = await tx<{ conversation_id: string }[]>`SELECT DISTINCT conversation_id FROM ai.turns
       WHERE conversation_id=ANY(${sql.array(
         chats.map((chat) => chat.id),
@@ -132,7 +147,8 @@ export async function deliverCodeReviewChatFacts(effects: readonly ReviewChatEff
       SELECT version_id,decision_message_id,activation_message_id,decision_suppressed FROM code.review_chat_work WHERE version_id=ANY(${sql.array(ids, "uuid")})`;
     const suppressed: { versionId: string; reason: "access_lost" | "conversation_gone" }[] = [];
     const deliver = rows.filter((row) => {
-      if (!chats.some((chat) => chat.id === row.conversation_id && chat.created_by_user_id === row.user_id)) {
+      const chat = chats.find((chat) => chat.versionId === row.version_id);
+      if (!chat) {
         suppressed.push({ versionId: row.version_id, reason: "conversation_gone" });
         return false;
       }
@@ -142,6 +158,10 @@ export async function deliverCodeReviewChatFacts(effects: readonly ReviewChatEff
       }
       if (!allowed.has(row.version_id)) {
         suppressed.push({ versionId: row.version_id, reason: "access_lost" });
+        return false;
+      }
+      if (!chat.readable) {
+        suppressed.push({ versionId: row.version_id, reason: "conversation_gone" });
         return false;
       }
       const receipt = existing.find((receipt) => receipt.version_id === row.version_id);
@@ -225,6 +245,10 @@ async function revisionContext(work: { user_id: string | null; conversation_id: 
   return { authority };
 }
 
+/** The revision is a turn with the authority of the person who submitted the version, so they need `use` when it starts. */
+const startsTurn = (person: Parameters<typeof storedPersonChatAccessSql>[0]) =>
+  storedPersonChatAccessSql(person, { atLeast: "use", alias: "chat" });
+
 export async function startCodeReviewRevision(versionId: string) {
   const [work] = await sql<
     {
@@ -260,17 +284,17 @@ export async function startCodeReviewRevision(versionId: string) {
     WHERE version_id=${versionId}::uuid AND state='queued'`;
   };
   const [ready] = await sql<
-    { withdrawn: boolean; latest: boolean; busy: boolean; queued: boolean; delivered: boolean; conversationPresent: boolean }[]
+    { withdrawn: boolean; latest: boolean; busy: boolean; queued: boolean; delivered: boolean; chatId: string | null }[]
   >`SELECT
     EXISTS(SELECT 1 FROM code.version_withdrawals WHERE version_id=w.version_id) AS withdrawn,
     w.version_id=(SELECT id FROM code.versions WHERE code_id=w.code_id ORDER BY number DESC LIMIT 1) AS latest,
     EXISTS(SELECT 1 FROM ai.turns WHERE conversation_id=w.conversation_id AND NOT COALESCE(run_config ? 'background',false) AND status IN ('queued','running','waiting_for_action')) AS busy,
     EXISTS(SELECT 1 FROM ai.queued_messages WHERE conversation_id=w.conversation_id AND (status='pending' OR (status='failed' AND automation_source IS NULL))) AS queued,
-    EXISTS(SELECT 1 FROM ai.conversations c WHERE c.id=w.conversation_id AND c.created_by_user_id=w.user_id) AS "conversationPresent",
+    (SELECT chat.short_id FROM ai.conversations chat WHERE chat.id=w.conversation_id AND ${startsTurn(sql`w.user_id`)}) AS "chatId",
     decision_message_id IS NOT NULL AS delivered FROM code.review_chat_work w WHERE version_id=${versionId}::uuid`;
   if (!ready) return;
   if (ready.withdrawn || !ready.latest) return skip(ready.withdrawn ? "withdrawn" : "superseded");
-  if (!ready.conversationPresent) return skip("conversation_gone");
+  if (!ready.chatId) return skip("conversation_gone");
   const authority = await revisionContext(work).catch(() => null);
   if (!authority) return skip("access_lost");
   let context: CodeResourceContext;
@@ -281,11 +305,6 @@ export async function startCodeReviewRevision(versionId: string) {
     if (error instanceof CodeDataError && ["NOT_FOUND", "FORBIDDEN"].includes(error.code)) return skip("access_lost");
     throw error;
   }
-  const conversation = await aiConversations.getConversation({
-    conversationId: work.conversation_id,
-    ownerUserId: work.user_id ?? undefined,
-  });
-  if (!conversation || conversation.createdByUserId !== work.user_id) return skip("conversation_gone");
   if (ready.busy || ready.queued || !ready.delivered) throw new PgOutboxDeferred("The person's answer and queued messages go first");
   const text = work.locale.startsWith("de")
     ? `Gustav überarbeitet jetzt Version ${work.number}.`
@@ -293,8 +312,8 @@ export async function startCodeReviewRevision(versionId: string) {
   try {
     const prepared = await prepareAiChatTurn({
       assistantChat: true,
-      conversationId: conversation.id,
-      chatId: conversation.shortId,
+      conversationId: work.conversation_id,
+      chatId: ready.chatId,
       input: text,
       userMessage: { role: "user", content: [{ type: "text", text }] },
       actor: context.authority.actor,
@@ -318,7 +337,7 @@ export async function startCodeReviewRevision(versionId: string) {
         return null;
       }
       const [chat] =
-        await tx`SELECT id FROM ai.conversations WHERE id=${work.conversation_id}::uuid AND created_by_user_id=${work.user_id}::uuid FOR UPDATE`;
+        await tx`SELECT chat.id FROM ai.conversations chat WHERE chat.id=${work.conversation_id}::uuid AND ${startsTurn(work.user_id)} FOR UPDATE`;
       if (!chat) {
         await tx`UPDATE code.review_chat_work SET state='skipped',reason='conversation_gone',updated_at=now() WHERE version_id=${versionId}::uuid`;
         return null;
@@ -340,7 +359,7 @@ export async function startCodeReviewRevision(versionId: string) {
       return submitted.turn.id;
     });
     if (turnId) {
-      await enqueueExistingAiTurn({ conversationId: conversation.id, turnId }).catch(() => undefined);
+      await enqueueExistingAiTurn({ conversationId: work.conversation_id, turnId }).catch(() => undefined);
       throw new PgOutboxDeferred("Automatic revision admitted once; retain its durable completion check");
     }
   } catch (error) {

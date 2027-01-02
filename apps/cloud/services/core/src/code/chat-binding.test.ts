@@ -2,6 +2,7 @@ import { expect, mock, spyOn, test } from "bun:test";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import { type CapabilityExecutionContext, UserSchema } from "@k2b/cloud/contracts";
 import type { SQL } from "bun";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import type { CodeContext } from "./access";
 import { codeAuthoringServices } from "./authoring";
 import { CodeChatBindingSchema, requireCodeChatOwner, resolveCodeChatDestination } from "./chat-binding";
@@ -9,6 +10,8 @@ import type { Code } from "./contracts";
 import { describeCodeNotices } from "./read-model/notices";
 import * as store from "./store";
 
+// The rule for chats is a part of the query, and only the client of the platform can write it.
+useUnitClients();
 const id = "c4330000-0000-4000-8000-000000000001";
 const user = UserSchema.parse({
   id,

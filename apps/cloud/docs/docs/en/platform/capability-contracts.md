@@ -50,8 +50,10 @@ queue. Receipts are durable evidence and status references, retained for the acc
 Automation entries have 32 separate places per chat and one per source
 Code or chat; they never spend a person's 20 composer places. A full queue
 returns `chat_busy`.
-At start, Core rechecks ownership, source authority, the Code run and enabled
-Code, model access and allowances under the chat lock. A failed automation entry
+At start, Core rechecks under the chat lock that the person may use the chat, which
+a locked or expired account may not. It also rechecks source authority, the Code run
+and enabled Code, model access and allowances. A refused message of the person
+stays in the queue with its text, and the person can send it again later. A failed automation entry
 is final with its reason (for example `code_inactive`, `code_run_gone` or a
 daily limit), frees its place and does not block the next entry or the person.
 A person's Codes have at most one waiting or running message across all chats;

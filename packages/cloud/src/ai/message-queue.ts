@@ -772,7 +772,7 @@ export const drainQueuedMessages = async (
                     loopId: row.interrupted_turn_id,
                     includeCompacted: true,
                   }),
-                  aiConversations.getConversation({ conversationId: chat.conversation_id }),
+                  aiConversations.getConversationUnchecked({ conversationId: chat.conversation_id }),
                   aiConversations.getTurn({ conversationId: chat.conversation_id, turnId: row.interrupted_turn_id }),
                 ]);
                 systemPrompt = [

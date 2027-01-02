@@ -82,7 +82,7 @@ suiteFor(
   });
 
   const newChat = async (userId = anna): Promise<AiConversation> =>
-    (await aiConversations.getConversation({ conversationId: await addChat({ userId }) }))!;
+    (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ userId }) }))!;
   const ask = async (method: string, path: string, body?: unknown, person = anna, more: Record<string, string> = {}) => {
     const response = await aiRoutes.request(`/conversations${path}`, {
       method,
@@ -762,7 +762,7 @@ suiteFor(
       browser.mockRestore();
     }
     expect(await draftOf(before.id, anna)).toEqual(written);
-    expect((await aiConversations.getConversation({ conversationId: before.id }))?.archivedAt).toBeNull();
+    expect((await aiConversations.getConversationUnchecked({ conversationId: before.id }))?.archivedAt).toBeNull();
   });
 
   test("an application with a database role of its own saves files into a chat with exactly the grant from the update notes", async () => {

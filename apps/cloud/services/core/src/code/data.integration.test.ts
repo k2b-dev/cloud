@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import * as cloudRuntime from "@k2b/cloud";
 import { sql } from "@k2b/cloud";
-import { migrateCloudAi } from "@k2b/cloud/ai";
+import { migrateCloudAgents, migrateCloudAi } from "@k2b/cloud/ai";
 import * as catalog from "@k2b/cloud/capabilities/server";
 import { CAPABILITY_MAX_RESULT_BYTES, type CapabilityExecutionContext, type User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
@@ -198,6 +198,7 @@ databaseSuite()("Core Code data and Query authorization", () => {
     // The Code read reports today's AI cost (`code.ai`): the installation time zone and the inference ledger.
     await migrateSettings();
     await migrateCloudAi();
+    await migrateCloudAgents();
     settingsSpy = spyOn(codeSettings, "get").mockImplementation(async (key) => {
       const definition = Object.entries(CODE_SETTINGS).find(([name]) => name === key)?.[1];
       if (!definition) throw new Error(`Unexpected setting ${key}`);

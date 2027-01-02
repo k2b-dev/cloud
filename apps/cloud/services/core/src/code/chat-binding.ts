@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { storedPersonChatAccessSql } from "@k2b/cloud/ai";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { audit } from "@k2b/cloud/services";
@@ -66,6 +67,9 @@ export const codeChatBindingContracts = {
 };
 export type CodeChatBinding = z.infer<typeof CodeChatBindingSchema>;
 
+/** Code writes into its chat later and without a request, so its owner needs `use` there at that moment. */
+const ownerUsesChat = (owner: Parameters<typeof storedPersonChatAccessSql>[0]) =>
+  storedPersonChatAccessSql(owner, { atLeast: "use", alias: "chat" });
 export async function codeChatSchemaAvailable(db: SQL = sql): Promise<boolean> {
   const [row] = await db<{ available: boolean }[]>`SELECT to_regclass('ai.conversations') IS NOT NULL AS available`;
   return row?.available === true;
@@ -77,7 +81,7 @@ export async function codeChatSchemaAvailable(db: SQL = sql): Promise<boolean> {
 export function codeChatMissingCondition(chatSchemaAvailable: boolean, db: SQL = sql) {
   const missing = chatSchemaAvailable
     ? db`NOT EXISTS(SELECT 1 FROM ai.conversations chat WHERE chat.id=c.chat_conversation_id
-        AND chat.created_by_user_id=c.owner_user_id AND chat.archived_at IS NULL)`
+        AND chat.archived_at IS NULL AND ${ownerUsesChat(sql`c.owner_user_id`)})`
     : db`TRUE`;
   return db`(c.owner_kind='person' AND ${codeUsesBoundChatCondition(db)} AND ${missing})`;
 }
@@ -101,8 +105,8 @@ async function readBindingChat(
   db: SQL,
 ): Promise<BindingChat | null> {
   if (!row.chat_conversation_id || !chatSchemaAvailable) return null;
-  const [chat] = await db<BindingChat[]>`SELECT short_id,title,archived_at FROM ai.conversations
-    WHERE id=${row.chat_conversation_id}::uuid AND created_by_user_id=${row.owner_user_id}::uuid`;
+  const [chat] = await db<BindingChat[]>`SELECT chat.short_id,chat.title,chat.archived_at FROM ai.conversations chat
+    WHERE chat.id=${row.chat_conversation_id}::uuid AND ${ownerUsesChat(row.owner_user_id)}`;
   return chat ?? null;
 }
 /** Internal data only. Callers must authorize Code access before exposing this projection. */
@@ -199,7 +203,8 @@ export async function reviewCodeChatBinding(input: z.infer<typeof codeChatBindin
     const user = requireCodeChatOwner(row, context);
     if (row.chat_binding_revision !== input.revision) throw new CodeDataError("CONFLICT", "Chat binding changed. Read it again.");
     if (!(await codeChatSchemaAvailable(db))) throw new CodeDataError("NOT_FOUND", "Chat not found.");
-    const chat = await ownedActiveChat(user.id, input.chatId, db, { lock: true });
+    // Code writes there later, when nobody sits there, so the stored person must be enough.
+    const chat = await ownedActiveChat({ storedPersonId: user.id }, input.chatId, db, { lock: true });
     if (!chat) throw new CodeDataError("NOT_FOUND", "Chat not found.");
     return { row, chat, user };
   });
@@ -211,7 +216,8 @@ export async function setCodeChatBinding(input: z.infer<typeof codeChatBindingCo
     const user = requireCodeChatOwner(row, context);
     if (row.chat_binding_revision !== input.revision) throw new CodeDataError("CONFLICT", "Chat binding changed. Read it again.");
     if (!(await codeChatSchemaAvailable(db))) throw new CodeDataError("NOT_FOUND", "Chat not found.");
-    const chat = await ownedActiveChat(user.id, input.chatId, db, { lock: true });
+    // Code writes there later, when nobody sits there, so the stored person must be enough.
+    const chat = await ownedActiveChat({ storedPersonId: user.id }, input.chatId, db, { lock: true });
     if (!chat) throw new CodeDataError("NOT_FOUND", "Chat not found.");
     const [updated] = await db<BindingRow[]>`UPDATE code.codes SET chat_conversation_id=${chat.id}::uuid,
       chat_binding_revision=chat_binding_revision+1 WHERE id=${input.codeId} RETURNING *`;

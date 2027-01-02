@@ -1,0 +1,385 @@
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { sql } from "@k2b/cloud";
+import { aiConversations, createAiShortId } from "@k2b/cloud/ai";
+import * as runtime from "@k2b/cloud/ai/runtime";
+import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import { type RequestAuthority, userFromActor } from "@k2b/cloud/server";
+import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
+import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
+import * as deliveryRuntime from "@k2b/cloud/services/notifications/runtime";
+import { prepareAgents } from "../../../../../scripts/fixtures/agents";
+import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
+import { asAccount, inBrowser, inEveryWay, passedOn, WAYS, type Way } from "../../../../../scripts/fixtures/chat-askers";
+import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { openOwnerCodeChatWork } from "./ai-chat-send";
+import { chatWriteAuthority, ownedActiveChat } from "./ai-code-chat";
+import { createAiNotificationService } from "./ai-notifications";
+import { aiCapabilities } from "./capabilities";
+import { codeChatMissing, readCodeChatBinding } from "./code/chat-binding";
+import { loadCodeChatPages } from "./code/chat-pages";
+import { chatPageManifest } from "./code/chat-pages.test-fixture";
+import { deliverCodeReviewChatFacts, type ReviewChatEffect, startCodeReviewRevision } from "./code/review-chat";
+import { enqueueCodeReviewChat } from "./code/review-chat-state";
+import { deliverCodeReviewNotice } from "./code/review-notifications";
+import { codeSettings } from "./code/settings";
+import { listCodeWaiting } from "./code/waiting";
+import { app } from "./config";
+import type { CoreNotificationSender } from "./notifications";
+
+type Notice = Parameters<CoreNotificationSender["sendCodeReview"]>[0];
+const CHATS = ["own", "personal", "team", "private", "account", "foreign"] as const;
+type Chat = (typeof CHATS)[number];
+/** What Cloud may do for Anna in each chat while nobody sits there: her private chat is only read. */
+const READS: Chat[] = ["own", "personal", "team", "private"];
+const USES: Chat[] = ["own", "personal", "team"];
+
+/** The places of Core that ask the one rule for a chat (#7541), each for the person of the chat and for everybody else. */
+databaseSuite()("the answers of Core about a chat for its person and for somebody else", () => {
+  useTestAppRegistry(["core", "assistant"]);
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  let settings: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
+  const agents = prepareAgents();
+  let anna: string;
+  let ben: string;
+  let annasAgent: string;
+  let teamAccount: string;
+  /**
+   * By the kind of the chat: without an agent, of Anna's agent, of a team in which she has "Use", her private chat,
+   * started by an account, and the chat of Ben.
+   */
+  const chats = {} as Record<Chat, { id: string; shortId: string }>;
+  let ordinal = 0;
+
+  const addChat = async (facts: { agentId?: string; privateTo?: string; userId?: string; accountId?: string }) => {
+    const shortId = createAiShortId();
+    const [chat] = await sql<{ id: string }[]>`
+      INSERT INTO ai.conversations (short_id, title, agent_id, private_to, created_by_user_id, created_by_service_account_id)
+      VALUES (${shortId}, 'Example chat', ${facts.agentId ?? null}::uuid, ${facts.privateTo ?? null}::uuid,
+        ${facts.userId ?? null}::uuid, ${facts.accountId ?? null}::uuid) RETURNING id`;
+    if (!chat) throw new Error("The prepared chat is missing");
+    return { id: chat.id, shortId };
+  };
+  beforeAll(async () => {
+    database = await useMigratedDatabase("core_chat_owner_answers");
+    settings = spyOn(codeSettings, "get").mockResolvedValue(1);
+    await registerNotificationDefinitions(app.meta.id, app.notifications);
+    [anna, ben] = [await agents.addPerson("Anna Example"), await agents.addPerson("Ben Example")];
+    const use = { principal: { type: "user" as const, userId: anna }, level: "read" as const };
+    const team = await agents.addTeam({ grants: [use] });
+    chats.own = await addChat({ userId: anna });
+    const personal = await agents.addPersonal(anna);
+    [annasAgent, teamAccount] = [personal.accountId, team.accountId];
+    chats.personal = await addChat({ agentId: personal.id, userId: anna });
+    chats.team = await addChat({ agentId: team.id, userId: ben });
+    chats.private = await addChat({ agentId: (await agents.addPrivateChats({ grants: [use] })).id, privateTo: anna });
+    chats.account = await addChat({ accountId: team.accountId });
+    chats.foreign = await addChat({ userId: ben });
+  }, 60_000);
+  afterAll(async () => {
+    settings?.mockRestore();
+    await database?.drop();
+  }, 60_000);
+
+  const whileAnnaIs = async <T>(state: "locked" | "expired", ask: () => Promise<T>): Promise<T> => {
+    await (state === "locked"
+      ? sql`UPDATE auth.users SET status = 'locked' WHERE id = ${anna}::uuid`
+      : sql`UPDATE auth.users SET account_expires = '2020-01-01T00:00:00Z' WHERE id = ${anna}::uuid`);
+    try {
+      return await ask();
+    } finally {
+      await sql`UPDATE auth.users SET status = 'active', account_expires = NULL WHERE id = ${anna}::uuid`;
+    }
+  };
+  /** The kinds of chat for which a place says yes. */
+  const chatsWhere = async (ask: (chat: { id: string; shortId: string }) => Promise<boolean>) => {
+    const found: Chat[] = [];
+    for (const kind of CHATS) if (await ask(chats[kind])) found.push(kind);
+    return found;
+  };
+  /** Checks a place that answers for Anna: in exactly these chats, and nowhere while her account is locked or expired. */
+  const expectOnly = async (expected: Chat[], ask: (chat: { id: string; shortId: string }) => Promise<boolean>) => {
+    expect(await chatsWhere(ask)).toEqual(expected);
+    for (const state of ["locked", "expired"] as const) expect(await whileAnnaIs(state, () => chatsWhere(ask))).toEqual([]);
+  };
+  const signal = () => AbortSignal.timeout(20_000);
+
+  /** Code of Anna that is bound to this chat, with one version that came from there and is decided. */
+  const addCode = async (chat: { id: string }, outcome: "approved" | "changes_requested" = "approved") => {
+    const codeId = `c_answer${String(++ordinal).padStart(3, "0")}`;
+    const versionId = crypto.randomUUID();
+    const manifest = {
+      ...chatPageManifest,
+      permissions: [{ operation: "core.ai.chat.send", target: { type: "core.ai.chat", id: null }, file: "code.ts", line: 1 }],
+    };
+    await sql`INSERT INTO code.codes (id, owner_kind, owner_user_id, title, created_by, chat_conversation_id)
+      VALUES (${codeId}, 'person', ${anna}::uuid, 'Weekly report', ${anna}::uuid, ${chat.id}::uuid)`;
+    await sql`INSERT INTO code.versions (id, code_id, number, source_files, bundle, source_hash, bundle_hash, manifest, source_bytes, bundle_bytes, created_by)
+      VALUES (${versionId}::uuid, ${codeId}, 1, '{"code.ts":"fixture"}', 'fixture', ${"a".repeat(64)}, ${"b".repeat(64)},
+        ${JSON.stringify(manifest)}::text::jsonb, 7, 7, ${anna}::uuid)`;
+    const origin = { kind: "ai_chat", conversationId: chat.id, automaticAfterReview: false, cardAnchor: "tool-submit" };
+    await sql`INSERT INTO code.version_submissions (version_id, code_id, binding, origin, locale)
+      VALUES (${versionId}::uuid, ${codeId}, '{}', ${JSON.stringify(origin)}::text::jsonb, 'en')`;
+    await sql.begin(async (tx) => {
+      await tx`INSERT INTO code.version_decisions (version_id, binding, approved, sole_admin, decided_by, decided_via, auth_epoch, outcome, comment)
+        VALUES (${versionId}::uuid, '{}', ${outcome === "approved"}, false, ${ben}::uuid, 'session', 0, ${outcome}, 'Please look again')`;
+      await enqueueCodeReviewChat(versionId, "decision", tx);
+    });
+    return { codeId, versionId };
+  };
+  const addTurn = async (chatId: string, status: string, runConfig: Record<string, unknown>) => {
+    const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status, completed_at, run_config)
+      VALUES (${createAiShortId()}, ${chatId}::uuid, ${status}, CASE WHEN ${status}::text = 'completed' THEN now() END,
+        ${JSON.stringify({ kind: "chat", ...runConfig })}::text::jsonb) RETURNING id`;
+    if (!turn) throw new Error("The prepared turn is missing");
+    return turn.id;
+  };
+
+  test("Code writes into the chats that its person uses, and never into an archived one", async () => {
+    const finds = (person: string) => async (chat: { shortId: string }) =>
+      (await ownedActiveChat({ storedPersonId: person }, chat.shortId, sql)) !== null;
+    await expectOnly(USES, finds(anna));
+    expect(await chatsWhere(finds(ben))).toEqual(["foreign"]);
+    await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${chats.own.id}::uuid`;
+    expect(await chatsWhere(finds(anna))).toEqual(["personal", "team"]);
+    await sql`UPDATE ai.conversations SET archived_at = NULL WHERE id = ${chats.own.id}::uuid`;
+  });
+
+  /** A call of a capability of Core for this request. */
+  const callFor = (authority: RequestAuthority): CapabilityExecutionContext => ({
+    authority,
+    actor: authority.actor,
+    accessSubject: authority.accessSubject,
+    user: userFromActor(authority.actor),
+    locale: "en",
+    requestId: "chat-owner-answers",
+    origin: "http",
+    signal: signal(),
+  });
+  const waysOf = async (personId: string, agentAccountId: string) =>
+    Object.entries(await inEveryWay(personId, agentAccountId)) as [Way, RequestAuthority][];
+
+  test("a message goes into every chat that the request may use, and into a private chat only from the person", async () => {
+    const finds = (authority: RequestAuthority) => async (chat: { shortId: string }) =>
+      (await ownedActiveChat(authority, chat.shortId, sql)) !== null;
+    for (const [way, authority] of await waysOf(anna, annasAgent)) {
+      expect([way, await chatsWhere(finds(authority))]).toEqual([way, WAYS[way].inPerson ? READS : USES]);
+      for (const state of ["locked", "expired"] as const)
+        expect([way, state, await whileAnnaIs(state, () => chatsWhere(finds(authority)))]).toEqual([way, state, []]);
+    }
+    expect(await chatsWhere(finds(await inBrowser(ben)))).toEqual(["foreign"]);
+  });
+
+  type Found = (context: CapabilityExecutionContext, chat: { id: string; shortId: string }) => Promise<boolean>;
+  const page = { limit: 20 };
+  const QUERIES: Record<string, Found> = {
+    "ai.chats.search": async (context, chat) => {
+      const found = await aiCapabilities.queries["ai.chats.search"].run({ ...page, query: "", archived: false }, context);
+      return found.ok && found.data.data.some(({ ref }) => ref.id === chat.shortId);
+    },
+    "ai.chat.read": async (context, chat) => {
+      const found = await aiCapabilities.queries["ai.chat.read"].run({ ...page, id: chat.shortId }, context);
+      return found.ok && found.data.data.chat.id === chat.shortId;
+    },
+    "ai.chat.search": async (context, chat) =>
+      (await aiCapabilities.queries["ai.chat.search"].run({ ...page, chatId: chat.shortId, query: "Example" }, context)).ok,
+    "ai.chat.resources": async (context, chat) => {
+      const found = await aiCapabilities.queries["ai.chat.resources"].run({ ...page, chatId: chat.shortId }, context);
+      return found.ok && found.data.data.resources.some(({ ref }) => ref.id === chat.shortId);
+    },
+    "ai.chats.resources": async (context, chat) => {
+      const found = await aiCapabilities.queries["ai.chats.resources"].run(page, context);
+      return found.ok && found.data.data.some(({ ref }) => ref.id === chat.shortId);
+    },
+    "ai.open_questions": async (context, chat) => {
+      const found = await aiCapabilities.queries["ai.open_questions"].run({ timeZone: "UTC", kind: "secret" }, context);
+      return found.ok && found.data.data.items.some(({ conversationId }) => conversationId === chat.shortId);
+    },
+  };
+
+  test("each query about chats answers for the person in every way, and for nobody else", async () => {
+    for (const { id, shortId } of Object.values(chats)) {
+      await aiConversations.indexConversationResources({
+        conversationId: id,
+        resources: [{ ref: { type: "example.item", id: shortId }, title: "Example" }],
+      });
+      const turnId = await addTurn(id, "waiting_for_action", {});
+      const block = { kind: "tool", name: "code_secret", callId: "secret", status: "awaiting_client" };
+      await sql`UPDATE ai.turns SET live_blocks = ${JSON.stringify([block])}::text::jsonb WHERE id = ${turnId}::uuid`;
+      await sql`INSERT INTO ai.pending_actions (conversation_id, turn_id, call_id, kind, status, tool_name, args, approval_scope)
+        VALUES (${id}::uuid, ${turnId}::uuid, 'secret', 'client_tool', 'pending', 'code_secret', '{"name":"EXAMPLE"}'::jsonb, 'code_secret')`;
+    }
+    const ways = await waysOf(anna, annasAgent);
+    const others = { ben: await inBrowser(ben), account: await asAccount(teamAccount) };
+    for (const [name, finds] of Object.entries(QUERIES)) {
+      const ask = (authority: RequestAuthority) => chatsWhere((chat) => finds(callFor(authority), chat));
+      for (const [way, authority] of ways) expect([name, way, await ask(authority)]).toEqual([name, way, READS]);
+      for (const state of ["locked", "expired"] as const)
+        for (const [way, authority] of ways.slice(0, 1))
+          expect([name, way, state, await whileAnnaIs(state, () => ask(authority))]).toEqual([name, way, state, []]);
+      expect([name, await ask(others.ben)]).toEqual([name, ["foreign"]]);
+      expect([name, await ask(others.account)]).toEqual([name, []]);
+      expect([name, await finds({ ...callFor(others.ben), authority: undefined }, chats.foreign)]).toEqual([name, false]);
+    }
+    await sql`DELETE FROM ai.turns WHERE status = 'waiting_for_action'`;
+  });
+
+  test("a turn writes into another chat only for somebody who reads the chat of the turn", async () => {
+    const lease = spyOn(nestedInvocationLeases, "read");
+    try {
+      const writes = (authority: RequestAuthority, personId: string) => async (chat: { id: string }) => {
+        const turnId = await addTurn(chat.id, "running", { input: "Example", turnTrigger: { kind: "person", id: personId } });
+        lease.mockResolvedValue({
+          appId: "mail",
+          origin: "assistant",
+          deadline: 9_999_999_999_999,
+          assistantTurn: { conversationId: chat.id, turnId },
+        });
+        const allowed = await chatWriteAuthority({ ...callFor(authority), origin: "assistant" }, sql);
+        await sql`DELETE FROM ai.turns WHERE id = ${turnId}::uuid`;
+        return allowed.ok;
+      };
+      await expectOnly(READS, writes(await passedOn(await inBrowser(anna)), anna));
+      expect(await chatsWhere(writes(await passedOn(await inBrowser(ben)), ben))).toEqual(["foreign"]);
+    } finally {
+      lease.mockRestore();
+    }
+  });
+
+  test("a binding holds as long as the owner of the Code uses the chat", async () => {
+    const bound = new Map<string, string>();
+    for (const kind of CHATS) bound.set(chats[kind].id, (await addCode(chats[kind])).codeId);
+    const codeOf = (chat: { id: string }) => bound.get(chat.id) ?? "";
+    await expectOnly(USES, async (chat) => !(await codeChatMissing(codeOf(chat))));
+    await expectOnly(USES, async (chat) => (await readCodeChatBinding(codeOf(chat), sql))?.chat?.short_id === chat.shortId);
+  });
+
+  test("the limit for messages of Code counts the chats of a person, also while they are locked", async () => {
+    const countsFor = (person: string) => async (chat: { id: string }) => {
+      const id = crypto.randomUUID();
+      await sql`INSERT INTO ai.queued_messages (id, conversation_id, submission, content, status, automation_source)
+        VALUES (${id}::uuid, ${chat.id}::uuid, '{"runConfig":{"codeOrigin":{}}}', '[]', 'pending', 'automation:example')`;
+      const queued = await openOwnerCodeChatWork(person, sql);
+      await sql`DELETE FROM ai.queued_messages WHERE id = ${id}::uuid`;
+      const turnId = await addTurn(chat.id, "running", { codeOrigin: {} });
+      const running = await openOwnerCodeChatWork(person, sql);
+      await sql`DELETE FROM ai.turns WHERE id = ${turnId}::uuid`;
+      expect(running).toBe(queued);
+      return queued;
+    };
+    expect(await chatsWhere(countsFor(anna))).toEqual(["own", "personal", "private"]);
+    expect(await chatsWhere(countsFor(ben))).toEqual(["foreign"]);
+    expect(await whileAnnaIs("locked", () => chatsWhere(countsFor(anna)))).toEqual(["own", "personal", "private"]);
+  });
+
+  test("an answer is announced to the person for whom the chat counts, and to nobody for a team or an account", async () => {
+    // The notification is stored as always, only nothing carries it to a browser.
+    const enqueue = spyOn(deliveryRuntime, "enqueueNotificationDeliveries").mockResolvedValue();
+    const recipients: Record<string, string | null> = {};
+    try {
+      const service = createAiNotificationService(app.notifications);
+      for (const kind of CHATS) {
+        const turnId = await addTurn(chats[kind].id, "completed", {});
+        await service.notifyTurnCompleted(turnId);
+        const events = await sql<{ recipient_user_id: string }[]>`SELECT recipient_user_id FROM notifications.events
+          WHERE idempotency_key = ${`turn:${turnId}`}`;
+        expect(events.length).toBeLessThanOrEqual(1);
+        recipients[kind] = events[0]?.recipient_user_id ?? null;
+      }
+    } finally {
+      enqueue.mockRestore();
+    }
+    expect(recipients).toEqual({ own: anna, personal: anna, team: null, private: anna, account: null, foreign: ben });
+  });
+
+  test("a turn learns the pages of Code from a chat that its person reads", async () => {
+    for (const kind of CHATS) {
+      const { codeId, versionId } = await addCode(chats[kind]);
+      await sql`UPDATE code.codes SET state = 'active', active_version_id = ${versionId}::uuid WHERE id = ${codeId}`;
+    }
+    const names = (userId: string) => async (chat: { id: string }) =>
+      (await loadCodeChatPages({ conversationId: chat.id, userId, signal: signal() })).length > 0;
+    await expectOnly(READS, names(anna));
+    // The Code is Anna's, so a chat alone opens nothing to somebody else.
+    expect(await chatsWhere(names(ben))).toEqual([]);
+  });
+
+  test("what waits is listed from the chats that the person reads, and the notice links to them", async () => {
+    const versions = new Map<string, string>();
+    for (const kind of CHATS) versions.set(chats[kind].id, (await addCode(chats[kind])).versionId);
+    const versionOf = (chat: { id: string }) => versions.get(chat.id) ?? "";
+    const waits = (ownerUserId: string) => async (chat: { id: string; shortId: string }) => {
+      const list = await listCodeWaiting({ ownerUserId, locale: "en", timeZone: "UTC", versionId: versionOf(chat) }, signal());
+      expect(list.items.every((item) => item.conversationId === chat.shortId)).toBe(true);
+      return list.count === 1;
+    };
+    await expectOnly(READS, waits(anna));
+    expect(await chatsWhere(waits(ben))).toEqual([]);
+
+    const sent: Notice[] = [];
+    const sender = {
+      sendCodeReview: async (notice: Notice) => {
+        sent.push(notice);
+        return { status: "sent" as const, deliveries: [] };
+      },
+    };
+    const notify = (chat: { id: string }) =>
+      deliverCodeReviewNotice(
+        {
+          id: crypto.randomUUID(),
+          attempts: 1,
+          version_id: versionOf(chat),
+          kind: "decided",
+          recipient_id: anna,
+          recipient_cursor: "00000000-0000-0000-0000-000000000000",
+        },
+        sender,
+      );
+    const linked = await chatsWhere(async (chat) => {
+      await notify(chat);
+      return sent.at(-1)?.targetHref?.startsWith(`/app/assistant?conversation=${chat.shortId}&`) === true;
+    });
+    // Without the chat the notice still arrives, only without the link into it.
+    expect(sent).toHaveLength(CHATS.length);
+    expect(linked).toEqual(READS);
+    for (const state of ["locked", "expired"] as const) await whileAnnaIs(state, () => notify(chats.own));
+    expect(sent).toHaveLength(CHATS.length);
+  });
+
+  test("a decision reaches every chat that its person reads, and a revision starts only where they use it", async () => {
+    const prepare = spyOn(runtime, "prepareAiChatTurn").mockImplementation(async (input) => ({
+      conversationId: input.conversationId,
+      modelId: "fixture",
+      runConfig: { kind: "chat", input: input.input, actor: input.actor },
+      userMessage: input.userMessage,
+      truncateFromSeq: undefined,
+      expectedDraftRevision: undefined,
+      resources: undefined,
+      retrySourceTurnId: undefined,
+    }));
+    const enqueue = spyOn(runtime, "enqueueExistingAiTurn").mockResolvedValue(undefined);
+    try {
+      const outcomes: Partial<Record<Chat, unknown>> = {};
+      for (const kind of ["own", "personal", "team", "private", "foreign"] as const) {
+        const { versionId } = await addCode(chats[kind], "changes_requested");
+        await deliverCodeReviewChatFacts(
+          await sql<ReviewChatEffect[]>`SELECT * FROM code.review_chat_outbox WHERE version_id = ${versionId}::uuid AND kind = 'decision'`,
+        );
+        // An admitted revision reports "later" to its outbox, which keeps the check for its end.
+        await startCodeReviewRevision(versionId).catch(() => {});
+        [outcomes[kind]] = await sql`SELECT state, decision_message_id IS NOT NULL AS delivered FROM code.review_chat_work
+          WHERE version_id = ${versionId}::uuid`;
+      }
+      expect(outcomes).toEqual({
+        own: { state: "running", delivered: true },
+        personal: { state: "running", delivered: true },
+        team: { state: "running", delivered: true },
+        private: { state: "skipped", delivered: true },
+        foreign: { state: "skipped", delivered: false },
+      });
+    } finally {
+      prepare.mockRestore();
+      enqueue.mockRestore();
+      await sql`UPDATE ai.turns SET status = 'completed', completed_at = now() WHERE completed_at IS NULL`;
+    }
+  });
+});
