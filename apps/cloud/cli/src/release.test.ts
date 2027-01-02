@@ -326,7 +326,8 @@ describe("Cloud CLI releases", () => {
       expect(report).toContain("/releases?per_page=100&page=1: not answered");
       expect(report).toMatch(/\d+ start -fsSL --retry 3 /);
       expect(report).toContain("=> Send header");
-      expect(report).toMatch(/\n    \d+ \d+ \S+ .*curl -fsSL/);
+      // `ps` pads its columns with as many spaces as the longest number needs.
+      expect(report).toMatch(/\n {4}\d+ +\d+ +\S+ .*curl -fsSL/);
       // Closing the connection lets curl, and with it the installer, end.
       server.stop(true);
       await running;
