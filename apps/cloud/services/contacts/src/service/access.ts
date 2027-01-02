@@ -215,7 +215,7 @@ export const grantBookAccess = async (config: {
     const existing = (await readBookAccess(book.id, tx)).filter(({ entry }) => samePrincipal(entry.principal, principal));
     const resting = existing.find(({ entry }) => entry.atRest)?.entry;
     if (existing.some(({ entry }) => !entry.atRest)) return fail(conflictError(t.principalAlreadyHasAccess));
-    const result = await giveAccess(tx, book, principal, permission, resting);
+    const result = await giveAccess(tx, book, principal, permission, caller.accessSubject, resting);
     if (!result.ok) return result;
     await audit.record(
       {

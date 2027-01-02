@@ -64,14 +64,17 @@ service accounts, and their keys stop working.
 
 You can also share a book with a service account of your own. The search under **Access** does
 not find these accounts yet, so use the [command line](/en/docs/operations/cli-administration).
-Sign in with the `admin` scope, copy the ID of the account from the list, and share the book
-with it:
+Sign in with the `admin` scope, and share the book with the account by its name or ID:
 
 ```bash
 cld login <profile> --scope 'openid profile email offline_access read write admin'
 cld account service-accounts list
-cld contacts access grant Workshop --service-account <account-id> --permission read
+cld contacts access grant Workshop --service-account "Wall screen" --permission read
 ```
+
+Only you can add your account. Everybody else who manages the book sees it in the list with
+your name, and can lower or remove its entry. An account that acts with all your rights needs
+no share, because it reaches what you reach.
 
 This share gives the account at most `write`. It rests on the one entry through which you
 managed the book when it was shared: your own, otherwise that of a group, otherwise the one for

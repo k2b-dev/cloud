@@ -206,7 +206,7 @@ suiteFor(
     }
   });
 
-  test("for every entry and every scope, a key never allows more than Contacts allowed before", async () => {
+  test("at a book that is not public, a key never allows more than Contacts allowed before, for every entry and every scope", async () => {
     for (const { entry, scopes, token } of combined) {
       // Contacts lowered the entry to the scopes like this until now.
       const scope = credentialScopeCeiling({ credentialKind: "api_key", scopes }, null);

@@ -28,7 +28,7 @@ export type Caller = { headers: Headers };
 
 const http = capabilityHttp("contacts", contactsCapabilities);
 /** Mounted as in the running application, whose outer router answers what the routes throw. */
-const router = new Hono<AuthContext>()
+export const router = new Hono<AuthContext>()
   .route("/", objectServiceAccountsHttp(app.meta, contactsCapabilities))
   .route("/api/contacts", contactsApi);
 
@@ -102,13 +102,15 @@ export const book = async (name: string, values: { manager?: Person; id?: string
 };
 export type Book = Awaited<ReturnType<typeof book>>;
 
-/** Links an entry as the dialog "Access" does. An account of a person with rights of its own rests on their entry. */
+/** Links an entry as the dialog "Access" does. An account of a person with rights of its own is added by them, and rests on their entry. */
 export const share = async (at: Pick<Book, "id" | "shortId">, principal: Principal, permission: PermissionLevel) => {
+  const added = principal.type === "service_account" ? await serviceAccounts.get({ id: principal.serviceAccountId }) : null;
   const created = await createAccess({
     principal,
     permission,
     object: { type: "contacts.book", id: at.shortId },
     resourceAccess: { own: sql`SELECT access_id FROM contacts.book_access WHERE book_id = ${at.id}::uuid`, inherited: null },
+    requestedBy: added?.owner?.kind === "person" ? { type: "user", userId: added.owner.userId } : null,
   });
   if (!created.ok) throw new Error(created.error.message);
   await sql`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${at.id}::uuid, ${created.data.id}::uuid)`;

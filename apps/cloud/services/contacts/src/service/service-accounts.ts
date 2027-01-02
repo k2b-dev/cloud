@@ -48,7 +48,7 @@ export const bookServiceAccounts: ObjectServiceAccountsDeclaration = {
       if (!removed.ok) return removed;
       const written = entry
         ? await updateAccess({ id: entry.id, permission: level, object: ref }, tx)
-        : await giveAccess(tx, book, { type: "service_account", serviceAccountId }, level);
+        : await giveAccess(tx, book, { type: "service_account", serviceAccountId }, level, null);
       if (written.ok) await publishContactChange(tx, { type: "access.changed", bookId: book.id });
       return written;
     },

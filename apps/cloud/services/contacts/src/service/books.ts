@@ -323,7 +323,7 @@ export const create = async (config: { data: CreateBookInput; creatorId: string 
         RETURNING id, name, description, created_at, updated_at
       `;
       if (!row) return fail(err.internal("Failed to create book"));
-      const granted = await giveAccess(tx, { id: row.id, shortId }, principal, "admin");
+      const granted = await giveAccess(tx, { id: row.id, shortId }, principal, "admin", principal);
       // The book must not stay without anybody who manages it.
       if (!granted.ok) throw new BookNotCreated(granted.error);
       await publishContactChange(tx, { type: "access.changed", bookId: row.id });

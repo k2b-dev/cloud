@@ -79,6 +79,9 @@ What else changes:
 - **Stored access can end.** After the takeover, an account has access only at its own object,
   and it can still enter its own application. Every other grant is removed. If a program needs
   such access, share the other book with its account.
+- **Public books.** An old key that still works can read every public book, even if its scopes
+  opened nothing before. A key that could write only through a public share can only read now:
+  change the level of its account in the settings of the book.
 - **A service account sees the books that are shared with it,** whoever it belongs to, as far as
   the scopes of its sign-in allow. Before, the service account of a book saw no other book, and an account of a person with rights of
   its own could not list any. One account is an exception:

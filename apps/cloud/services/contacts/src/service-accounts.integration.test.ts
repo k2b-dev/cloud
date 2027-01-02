@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, CapabilityInvocationResult } from "@k2b/cloud/contracts";
 import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
@@ -8,6 +11,7 @@ import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixt
 import { withAdminOAuth } from "../../../../../scripts/fixtures/admin-oauth";
 import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
 import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 
 const infra = testInfra.database && testInfra.valkey && testInfra.nats;
 const database = infra ? await useMigratedDatabase("contacts_accounts") : null;
@@ -29,6 +33,7 @@ const {
   ofOrganization,
   ofPerson,
   person,
+  router,
   share,
   store,
 } = await import("./service-accounts.test-fixture");
@@ -73,6 +78,7 @@ suiteFor(
     permission: string;
     displayName?: string;
     atRest?: true;
+    serviceAccountOwnerName?: string;
   };
   const accessOf = async (caller: Caller, at: Book) => {
     const response = await api(caller, "GET", `/books/${at.shortId}/access`);
@@ -435,6 +441,123 @@ suiteFor(
   });
 
   describe("sharing with the account of a person", () => {
+    /** A book that Mia and Ben manage, with the own account of Mia, which is not shared yet. */
+    const managedByTwo = async (name: string) => {
+      const { at, manager: mia } = await staff(name);
+      const ben = await person("Ben Beispiel");
+      await share(at, { type: "user", userId: ben.user.id }, "admin");
+      const own = await account(await ofPerson(mia, "own"), "Backup script");
+      const entryOf = async (id: string) =>
+        (await accessOf(ben, at)).find(({ principal }) => (principal.serviceAccountId ?? principal.userId) === id);
+      const change = async (accessId: string | undefined, permission: string) =>
+        (await api(ben, "PATCH", `/books/${at.shortId}/access/${accessId}`, { permission })).status;
+      /** From now on Mia manages the book only through a group. */
+      const manageThroughGroup = async () => {
+        const [team] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
+          VALUES (${`contacts-${crypto.randomUUID()}`}, 'Team', 'local') RETURNING id`;
+        await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${mia.user.id}::uuid, ${team!.id}::uuid)`;
+        await share(at, { type: "group", groupId: team!.id }, "admin");
+      };
+      return { at, mia, ben, own, entryOf, change, manageThroughGroup };
+    };
+
+    test("only the person who owns an account adds it; for another manager of the book it does not exist, also while it is paused", async () => {
+      const { at, mia, ben, own, entryOf, change, manageThroughGroup } = await managedByTwo("Together");
+      const allRights = await account(await ofPerson(mia, "owner"), "Mia's laptop");
+      const add = async (caller: Caller, id: string, permission = "read") => {
+        const response = await api(caller, "POST", `/books/${at.shortId}/access`, toAccount(id, permission));
+        return { status: response.status, body: await response.json() };
+      };
+
+      const unknown = await add(ben, crypto.randomUUID());
+      expect(unknown).toMatchObject({ status: 403, body: { code: "ACCOUNT_NOT_AVAILABLE" } });
+      for (const { id } of [own, allRights]) for (const level of LEVELS) expect(await add(ben, id, level)).toEqual(unknown);
+      expect(await entryOf(own.id)).toBeUndefined();
+      expect(await add(mia, allRights.id)).toMatchObject({ status: 403, body: { code: "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON" } });
+
+      expect(await add(mia, own.id)).toMatchObject({ status: 200, body: { serviceAccountOwnerName: mia.user.displayName } });
+      const added = await entryOf(own.id);
+      const shownToBen = { displayName: "Backup script", permission: "read", serviceAccountOwnerName: mia.user.displayName };
+      expect(added).toMatchObject(shownToBen);
+      const settings = (await (await api(ben, "GET", `/books/${at.shortId}/settings-context`)).json()) as { accessEntries: Entry[] };
+      expect(settings.accessEntries.find(({ id }) => id === added!.id)).toMatchObject(shownToBen);
+      // The list of members names the account, but not its owner.
+      const members = await (await api(ben, "GET", `/books/${at.shortId}/access/members`)).text();
+      expect(members).toContain("Backup script");
+      expect(members).not.toContain("serviceAccountOwnerName");
+
+      // While Mia does not manage the book, the entry is paused, and Ben cannot make it count again.
+      expect(await change((await entryOf(mia.user.id))?.id, "write")).toBe(200);
+      expect(await add(ben, own.id)).toEqual(unknown);
+      expect(await entryOf(own.id)).toMatchObject({ id: added!.id, atRest: true });
+      await manageThroughGroup();
+      expect(await add(ben, own.id, "write")).toEqual(unknown);
+      expect(await add(mia, own.id, "write")).toMatchObject({ status: 200, body: { id: added!.id, permission: "write" } });
+      expect(await entryOf(own.id)).not.toHaveProperty("atRest");
+
+      // Ben can still lower and remove the entry. Then he cannot add it back.
+      expect(await change(added!.id, "read")).toBe(200);
+      expect((await api(ben, "DELETE", `/books/${at.shortId}/access/${added!.id}`)).status).toBe(200);
+      expect(await add(ben, own.id)).toEqual(unknown);
+      expect(await entryOf(own.id)).toBeUndefined();
+    });
+
+    test("cld adds the account for its person, and somebody else reads the same refusal as for an unknown ID", async () => {
+      const { at, mia, ben, own, entryOf, change, manageThroughGroup } = await managedByTwo("Terminal");
+      const home = await mkdtemp(join(tmpdir(), "cld-contacts-own-"));
+      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => router.fetch(request) });
+      try {
+        await installFirstPartyModules(home, ["contacts"]);
+        const entry = new URL("../../../cli/src/index.ts", import.meta.url).pathname;
+        /** `cld contacts access …` with a personal API key of this person. */
+        const cldOf = async (owner: Person) => {
+          const key = await account(await ofPerson(owner, "owner"), "cld");
+          const signIn = ["--server", `http://127.0.0.1:${server.port}`, "--token", key.headers.authorization.replace("Bearer ", "")];
+          return async (...args: string[]) => {
+            const child = Bun.spawn({
+              cmd: [process.execPath, "run", entry, ...signIn, "contacts", "access", ...args],
+              cwd: home,
+              env: { ...process.env, CLD_LOCALE: "en", HOME: home, XDG_CONFIG_HOME: home },
+              stdin: "ignore",
+              stdout: "pipe",
+              stderr: "pipe",
+            });
+            const [code, out, err] = await Promise.all([
+              child.exited,
+              new Response(child.stdout).text(),
+              new Response(child.stderr).text(),
+            ]);
+            return { code, out, err };
+          };
+        };
+        const [asMia, asBen] = [await cldOf(mia), await cldOf(ben)];
+        const grant = (by: typeof asMia, id: string) => by("grant", at.shortId, "--service-account", id, "--permission", "write");
+
+        const [foreign, unknown] = await Promise.all([grant(asBen, own.id), grant(asBen, crypto.randomUUID())]);
+        expect(foreign).toEqual(unknown);
+        expect(foreign.code).not.toBe(0);
+        expect(foreign.err).toContain("Only the person who owns an account can add it");
+
+        expect(await grant(asMia, own.id)).toMatchObject({ code: 0, err: "" });
+        const list = (await asBen("list", at.shortId)).out;
+        expect(list).toContain("OWNER");
+        expect(list.split("\n").find((line) => line.includes("Backup script"))).toContain(mia.user.displayName);
+
+        expect(await change((await entryOf(mia.user.id))?.id, "write")).toBe(200);
+        expect(await grant(asBen, own.id)).toEqual(unknown);
+        const paused = await entryOf(own.id);
+        expect(paused).toMatchObject({ atRest: true });
+        await manageThroughGroup();
+        const set = (by: typeof asMia) => by("set", at.shortId, "--access-id", paused!.id, "--permission", "read");
+        expect(await set(asBen)).toMatchObject({ code: 0, out: expect.stringContaining("still paused") });
+        expect(await set(asMia)).toMatchObject({ code: 0, out: expect.stringContaining("Granted read") });
+        expect(await entryOf(own.id)).not.toHaveProperty("atRest");
+      } finally {
+        await server.stop(true);
+        await rm(home, { recursive: true, force: true });
+      }
+    }, 120_000);
+
     test("its entry counts while the person manages the book, and is renewed when it is added again", async () => {
       const { at, manager, editor } = await staff("Library");
       const second = await person("Tom Test");
@@ -447,10 +570,10 @@ suiteFor(
         return found[0];
       };
 
-      // Who only edits the book cannot give their own account anything there, and nobody can do it for them.
+      // Nobody else adds the account of somebody who only edits the book.
       const theirs = await account(await ofPerson(editor, "own"), "Tablet");
       const refused = await api(second, "POST", `/books/${at.shortId}/access`, toAccount(theirs.id, "read"));
-      expect(await codeOf(refused)).toBe("ACCOUNT_OWNER_DOES_NOT_MANAGE");
+      expect(await codeOf(refused)).toBe("ACCOUNT_NOT_AVAILABLE");
       expect(await shown(theirs, at)).toBe(403);
 
       expect((await add(manager)).status).toBe(200);
