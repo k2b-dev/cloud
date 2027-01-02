@@ -583,7 +583,7 @@ const relationEntities = async (
 
 export default defineCliCommands({
   name: "accounts",
-  summary: "Manage accounts, groups, requests, audit events, and API keys.",
+  summary: "Manage accounts, groups, requests, and audit events.",
   groupSummaries: {
     audit: "Inspect account administration audit events",
     groups: "Create, inspect, and manage groups",

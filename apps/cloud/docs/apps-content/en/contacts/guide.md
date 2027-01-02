@@ -80,7 +80,7 @@ cld contacts access grant Workshop --service-account "Wall screen" --permission 
 ```
 
 Only you can add your account. Everybody else who manages the book sees it in the list with
-your name, and can lower or remove its entry.
+your name. They can change its level to View or Edit, and can remove its entry.
 
 This share gives the account at most `write`. It rests on the one entry through which you
 managed the book when it was shared: your own, otherwise that of a group, otherwise the one for
