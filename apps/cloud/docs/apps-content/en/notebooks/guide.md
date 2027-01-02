@@ -270,9 +270,9 @@ check tasks there.
 The first button of the bar names the style of the line you are in, for example
 **Normal text** or **Heading 2**. Open it for headings, formatting, indentation,
 block actions, **Undo** and **Redo**. Use **Insert (+)** for links, files, tags,
-lists, tables, code blocks, quotes and callouts. Select text first to use it as the label of a link. To preview
-a note link, hover over it or place the caret in the link and press **F2**.
-Press **Esc** to close the preview.
+lists, tables, code blocks, quotes and callouts. Select text first to use it as
+the label of a link. To preview a note link, hover over it or place the caret in
+the link and press **F2**. Press **Esc** to close the preview.
 
 Choose a tag such as `#delivery` to see notes with that tag. If you can edit
 the note, **×** removes just that occurrence. A line with two or more tags
@@ -555,9 +555,8 @@ file or image** to choose a file from this device or from a connected app
 such as Files. Attachments belong to the notebook.
 
 In the bar, choose **⋯ → Export**, then **Download as Markdown** or **Export as
-PDF**. PDF uses the live editor content and
-offers Document, Report, Compact, and Custom A4 styles. It does not save a
-generated copy. Links within this note jump inside the PDF; links to other
+PDF**. PDF uses the live editor content and offers Document, Report, Compact,
+and Custom A4 styles. It does not save a generated copy. Links within this note jump inside the PDF; links to other
 Cloud content still require sign-in and notebook access.
 
 After export, review the dialog's list of omitted content. Each omission also

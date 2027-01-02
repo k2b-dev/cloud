@@ -56,12 +56,12 @@ type Props = {
   page?: JSX.Element;
 };
 
+const LIST_KINDS = ["bullet", "ordered", "task"] as const;
+
 /**
  * The scroller's scroll padding beside the floating pills: the caret keeps clear of the fades and of the pills at the
  * bottom edge (`--notebook-pill-room`, set on `.notebook-editor-frame[data-notebook-pills]`).
  */
-const LIST_KINDS = ["bullet", "ordered", "task"] as const;
-
 /** How long edits stay unsent before the pill says "Saving …"; a normal save is quicker and shows nothing. */
 export const SAVING_SHOWS_AFTER_MS = 2_000;
 

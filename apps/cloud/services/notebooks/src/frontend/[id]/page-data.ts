@@ -408,7 +408,6 @@ async function loadSelectedNote(params: {
         icon: book.note.icon,
         cover: book.note.cover,
       },
-
       head: await loadNoteHead({ ...params, note: book.note, book: book.document }),
       bookHtml: book.document.html,
     };
@@ -434,7 +433,6 @@ async function loadSelectedNote(params: {
         parentId: null,
         contentMd: null,
       },
-
       head: null,
       bookHtml: null,
     };
@@ -463,7 +461,6 @@ async function loadSelectedNote(params: {
     return {
       internalNoteId: noteMeta.id,
       note,
-
       head: null,
       bookHtml: null,
     };
