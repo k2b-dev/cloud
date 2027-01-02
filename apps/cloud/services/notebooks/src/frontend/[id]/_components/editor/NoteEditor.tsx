@@ -1211,6 +1211,8 @@ function EditorInstance(
           memoryOnly,
           onDeviceState: (state) => {
             setDevice(state);
+            // the server's answer comes before the device lets go of its copy: only now nothing is unsaved
+            syncState.unsentChanged();
             syncEnded.refresh();
             notifySent();
           },
