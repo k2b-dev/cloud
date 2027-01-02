@@ -2,6 +2,7 @@ import type { AssistantMessage, CompactEvent, LoopAggregate, Message, NessiLoop,
 import { compact, nessi } from "@k2b/nessi";
 import { z } from "zod";
 import { capabilityReviewRememberScope } from "../_internal/capability-reviews";
+import { splitCapabilityChatAsks } from "../_internal/capability-sentences";
 import { getApp, getCapability, listCapabilities } from "../_internal/registry";
 import { BlockViewSchema } from "../blocks/schema";
 import { viewForm } from "../blocks/view-form";
@@ -2462,7 +2463,7 @@ export class AiTurnExecutor {
           callId,
           presentation,
           review: storedActionReview(
-            review ?? { message: record.sentence },
+            review ?? { message: splitCapabilityChatAsks(record.sentence).text },
             capability ? capabilityActionPolicy(capability.manifest, record.action) : undefined,
           ),
         });

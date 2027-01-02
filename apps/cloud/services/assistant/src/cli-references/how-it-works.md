@@ -228,7 +228,7 @@ an explicit invocation and never asks.
 | Operation | Approval |
 | --- | --- |
 | Query, such as search or read | Never |
-| Action with `approval: "none"` | Never |
+| Action with `approval: "none"` | Never in a chat where one person writes; always in the chat of a team agent, where several people write |
 | Action with `approval: "rememberable"` | Asks; the user may choose **Approve for this chat** or **Always approve** for the app's scope |
 | Action without an `approval` field | Asks for every call; cannot be remembered |
 | Built-in tools on chat files, memories, web search, PDFs, and Code Mode | Never; capability calls and HTTP requests inside Code Mode still ask |

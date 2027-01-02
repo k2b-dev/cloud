@@ -656,6 +656,10 @@ readable without treating the text as a new template.
 | `sensitive` | This concerns payments, invoices, addresses, or sign-in data |
 | `app_asks` | The app asks every time |
 
+In the chat of a team agent, an Action with `approval: "none"` asks as well.
+There the reason line says that the chat asks, not the app. The approval keeps
+the code `app_asks`.
+
 When a review includes complete proposed content, **Read the complete proposal**
 opens the stored snapshot using the same renderer in the chat and approval
 page. Approval and remembering remain unavailable until that exact snapshot

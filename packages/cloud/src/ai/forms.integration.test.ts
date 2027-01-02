@@ -7,6 +7,7 @@ import { ok } from "@k2b/stdlib";
 import { z } from "zod";
 import { compileCapabilities } from "../_internal/capabilities";
 import { reviewFixture } from "../_internal/capability-review.test-fixture";
+import { capabilityChatAsksText } from "../_internal/capability-sentences";
 import * as registry from "../_internal/registry";
 import { type BoundBlockView, BoundBlockViewSchema } from "../blocks/schema";
 import { defineCapabilities } from "../contracts/capabilities";
@@ -595,6 +596,9 @@ suite("what may run without a card, in each kind of chat", () => {
         if (!card?.approvalId) throw new Error("Expected a card");
         // The card never offers to ask less often, and once the person allows it, the Action runs exactly once.
         expect(await aiConversations.listPendingTurnActions(target)).toMatchObject([{ allowAlways: false, allowChat: false }]);
+        // The app that never asks is not the one that asks here, and the card says so.
+        const [approval] = await sql<{ sentence: string }[]>`SELECT sentence FROM approvals.requests WHERE id = ${card.approvalId}::uuid`;
+        expect(approval?.sentence.split("\n").includes(capabilityChatAsksText("de"))).toBe("approval" in way);
         expect(await approvals.decide(card.approvalId, { approved: true }, { userId: f.user.id, via: "web_session" })).toMatchObject({
           ok: true,
         });

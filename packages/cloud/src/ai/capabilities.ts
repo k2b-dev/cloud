@@ -880,6 +880,10 @@ export const createLoadedAiCapabilityTools = (input: {
                     }).message
                   : undefined,
                 reason: offersApprovalReason(entry) ? capabilityApprovalReason(modelArgs) : null,
+                chatAsks:
+                  entry.kind === "action" &&
+                  (entry.operation as CapabilityActionManifest).approval === "none" &&
+                  !(review && "ask" in review && review.ask),
                 locale,
               });
               if (!formConsent?.(entry, review, context.callId) && !(await context.requestApproval(message))) {
