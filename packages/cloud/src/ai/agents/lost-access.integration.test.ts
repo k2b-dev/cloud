@@ -18,6 +18,7 @@ import { session } from "../../services/session";
 import { createTestSession } from "../../services/session/session.test-fixture";
 import * as settings from "../../services/settings";
 import { publicCloudOrigin } from "../../shared/app-url";
+import * as watchers from "../conversation-watchers";
 import { aiLive, aiLiveChannels } from "../live";
 import { AiInvalidationSchema } from "../live-events";
 import { aiRoutes } from "../routes";
@@ -422,6 +423,57 @@ suiteFor(
       for (const window of [annas, bens]) window.close();
     }
   }, 30_000);
+
+  for (const name of ["the grant ends", "he leaves the group"])
+    test(`${name} while a window opens the answer, and the window gets nothing of it`, async () => {
+      const { hold, run } = LOSSES[name]!;
+      const scene = await prepare("team", hold!);
+      const { anna, ben, agent } = scene;
+      const chat = await addChat(ben, agent);
+      const [annas, bens] = [await openWindow(anna, chat), await openWindow(ben, chat)];
+      // The second window of Ben waits at the step between the question whether he may read the chat and the open stream.
+      const [asked, goOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const closed = new AbortController();
+      const watch = watchers.watchAiConversation;
+      const held = spyOn(watchers, "watchAiConversation").mockImplementation(async (...args) => {
+        asked.resolve();
+        await goOn.promise;
+        return watch(...args);
+      });
+      try {
+        const opening = openStream(ben, chat, closed.signal);
+        await asked.promise;
+        await run(scene);
+        // His first window has ended, so the message about the loss has passed the second one.
+        await until("the end of the first window", () => bens.seen.answerEnded > 0);
+        goOn.resolve();
+        const second = await opening;
+        // The route let him in before the loss.
+        expect(second.status).toBe(200);
+        let [got, ended] = ["", false];
+        void (async () => {
+          const decoder = new TextDecoder();
+          try {
+            for await (const piece of second.body!) got += decoder.decode(piece, { stream: true });
+          } catch {
+            // An end is an end, however the connection goes.
+          }
+          ended = true;
+        })();
+        await write(chat, "after ");
+        await until("the answer for Anna", () => annas.seen.answer.includes("after "));
+        await until("the end of the second window", () => ended);
+        expect(got).not.toContain("event: state");
+        expect(got).not.toContain("after ");
+        expect(annas.seen.answerEnded).toBe(0);
+        expect(held).toHaveBeenCalledTimes(1);
+      } finally {
+        goOn.resolve();
+        held.mockRestore();
+        closed.abort();
+        for (const window of [annas, bens]) window.close();
+      }
+    }, 30_000);
 
   test("whoever gets the agent hears the next change without a reload, and reads what was written while it was away", async () => {
     const scene = await prepare("team", "a grant");

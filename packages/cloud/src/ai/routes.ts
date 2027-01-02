@@ -1856,7 +1856,6 @@ export const aiRoutes = (() => {
         const proof = c.get("credentialProof");
         const deadline = credentialDeadline(c);
         const credentialCurrent = appAccessRevalidator(c, { id: "core" }, deadline);
-        let initialCheck = true;
         c.set("appAccessGuard", { eventOnly: true });
         return createAiConversationStreamResponse({
           originViewer: { userId: ctx.userId, authority: appAccessAuthority(c), locale: getLocale(c) },
@@ -1889,14 +1888,11 @@ export const aiRoutes = (() => {
             : {}),
           // The actor is a request-time snapshot: re-authenticate its
           // credential first, so a revoked session or API key ends the stream,
-          // then re-check ownership and resource scope of the conversation.
+          // then ask again what this reader may do with the conversation. The
+          // first check runs when the stream already hears of every change. Only
+          // a change of the conversation itself is replayed from the cursor.
           revalidate: async () => {
-            const initial = initialCheck;
-            initialCheck = false;
             if (!(await credentialCurrent())) return false;
-            // The cursor predates the authorized snapshot: domain events replay
-            // any concurrent change. Admission only needs a fresh credential.
-            if (initial) return true;
             const current = await resolveContext(c);
             if (current instanceof Response) return false;
             return Boolean(await loadConversation(c, current));
