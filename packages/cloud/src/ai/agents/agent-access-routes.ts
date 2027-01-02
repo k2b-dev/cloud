@@ -28,15 +28,15 @@ export const agentAccessRoutes = new Hono<AuthContext>()
   })
   .get("/:agentId/access", async (c) => respond(c, listAgentGrants({ shortId: c.req.param("agentId") }, callerOf(c))))
   .post("/:agentId/access", v("json", GrantSchema), async (c) =>
-    respond(c, grantAgentAccess({ shortId: c.req.param("agentId"), ...c.req.valid("json") }, callerOf(c)), 201),
+    respond(c, grantAgentAccess({ shortId: c.req.param("agentId")!, ...c.req.valid("json") }, callerOf(c)), 201),
   )
   .patch("/:agentId/access/:accessId", v("json", UpdateSchema), async (c) => {
-    const entry = { shortId: c.req.param("agentId"), id: c.req.param("accessId") };
+    const entry = { shortId: c.req.param("agentId")!, id: c.req.param("accessId")! };
     const updated = await updateAgentAccess({ ...entry, ...c.req.valid("json") }, callerOf(c));
     return respond(c, updated.ok ? ok({ updated: true, ...updated.data }) : updated);
   })
   .delete("/:agentId/access/:accessId", v("query", RevokeSchema), async (c) => {
-    const entry = { shortId: c.req.param("agentId"), id: c.req.param("accessId") };
+    const entry = { shortId: c.req.param("agentId")!, id: c.req.param("accessId")! };
     const revoked = await revokeAgentAccess({ ...entry, ...c.req.valid("query") }, callerOf(c));
     return respond(c, revoked.ok ? ok({ deleted: true, ...revoked.data }) : revoked);
   });
