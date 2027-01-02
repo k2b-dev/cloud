@@ -323,7 +323,6 @@ export const rule: Rule = {
       "--studio-accent-dark", // StudioCard.tsx
       "--analysis-min-width", // AnalyticsView.tsx: validated layout width
       "--k2b-choice-min-width", // inputs/choice.ts: the trigger width, or the widest the open popover was
-      "--k2b-sidebar-item-cover", // @k2b/ui AppWorkspace.tsx: how far the hover actions of a sidebar row reach over it
       "--mail-row-height", // MailConversationRow.tsx: measured height of a leaving row
       "--mail-tag", // MailConversationRow.tsx: the color of each tag chip
       "--mail-peer-color", // MailComposer.tsx: the caret colour of a person writing along in a shared draft

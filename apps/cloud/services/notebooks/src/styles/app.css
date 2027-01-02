@@ -131,11 +131,15 @@
 /* With a mouse, a row's buttons show over its end. The title always ends before them, so it reads the same when they show.
    Without one only ⋯ stands there, and its menu has the entry for a new note below. */
 @media (any-hover: hover) {
-  .k2b-ui .notebook-note-row > .k2b-app-workspace__sidebar-item-main {
-    --k2b-sidebar-item-overlay: calc(var(--k2b-sidebar-item-cover, 1.75rem) + 0.75rem);
+  /* The usual width of the buttons, until the row has measured them and writes the real one. */
+  .notebook-note-row {
+    --k2b-sidebar-item-cover: 1.75rem;
   }
-  .k2b-ui .notebook-note-row-add > .k2b-app-workspace__sidebar-item-main {
-    --k2b-sidebar-item-overlay: calc(var(--k2b-sidebar-item-cover, 3.5rem) + 0.75rem);
+  .notebook-note-row-add {
+    --k2b-sidebar-item-cover: 3.5rem;
+  }
+  .k2b-ui .notebook-note-row > .k2b-app-workspace__sidebar-item-main {
+    --k2b-sidebar-item-overlay: calc(var(--k2b-sidebar-item-cover) + 0.75rem);
   }
 }
 @media not all and (any-hover: hover) {
