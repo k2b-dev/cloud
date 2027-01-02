@@ -1300,6 +1300,12 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
   // Past the end of the field, WebKit deletes on in the note.
   const end = key === "Backspace" ? 0 : key === "Delete" ? field.textContent!.length : -1;
   if ((!choice || choice.edit) && selectionOffsets(field).every((offset) => offset === end)) return taken();
+  const letter = key.toLowerCase();
+  // Also without a chosen cell: WebKit says nothing about these keys once the field has no step of its own to take back.
+  if (mod && !altKey && (letter === "z" || letter === "y")) {
+    taken();
+    return runHistory(view, wrap, letter === "y" || shiftKey ? "redo" : "undo");
+  }
   if (!choice) {
     // The chosen cell is gone, and the first key chooses again.
     if (arrow || key === "Tab" || key === "Enter") {
@@ -1315,7 +1321,6 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
     choose(view, wrap, shiftKey ? a : to, to);
   };
   if (mod && !altKey) {
-    const letter = key.toLowerCase();
     const format = ({ b: "bold", i: "italic", k: "link" } as const)[letter];
     if (letter === "a" && !shiftKey) {
       taken();
@@ -1325,9 +1330,6 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
     } else if (format) {
       taken();
       formatActiveCell(view, format);
-    } else if (letter === "z" || letter === "y") {
-      taken();
-      runHistory(view, wrap, letter === "y" || shiftKey ? "redo" : "undo");
     } else if (!shiftKey && (key === "Home" || key === "End")) {
       // The note's start or end; the browser would only move inside the field.
       taken();

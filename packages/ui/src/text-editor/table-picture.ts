@@ -414,6 +414,11 @@ const ANSWERS_MS = 10_000;
 const LOOK_MS = 50;
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** An undo leads back to where the caret of the note stood before the words, and a picture moves no caret. */
+const caretTo = (view: EditorView, { choices, own }: TableTools, anchor: number | undefined) => {
+  if (choices.get(view)?.held && anchor !== undefined) own(view, () => view.dispatch({ selection: { anchor } }));
+};
+
 /** Writes words into the note as it is now. What has no cell there any more comes back to the person. */
 const writeWords = (view: EditorView, tools: TableTools, queue: Queue, { cells, grid }: Typed) => {
   const { cellChanges, cellDisplayMap, cellOf, recover } = tools;
@@ -422,6 +427,8 @@ const writeWords = (view: EditorView, tools: TableTools, queue: Queue, { cells, 
   const giveBack = ({ text }: Words) => recover(view, cellDisplayMap(text).text, "cellRemoved");
   queue.bare = true;
   hide(view, tools);
+  const first = cells.map((words) => table() && spotOf(grid, words)).find(Boolean);
+  if (first) caretTo(view, tools, cellOf(table(), first)?.to);
   const close = view.state.facet(tools.tableHost)?.groupUndo?.();
   const whole: { words: Words; change: Change }[] = [];
   const missing: Words[] = [];
@@ -694,6 +701,7 @@ const end = (view: EditorView, tools: TableTools, queue: Queue) => {
   for (const grid of queue.grids) grid.drawn = undefined;
   Object.assign(queue, { done: [], undone: [] });
   if (!queue.refused) queue.grids = [];
+  if (choice) caretTo(view, tools, cellOf(tablesIn(view.state)[choice.table], choice.a)?.to);
   const { doc } = view.state;
   const { edit } = choice ?? {};
   if (choice && edit) {
@@ -711,6 +719,7 @@ const end = (view: EditorView, tools: TableTools, queue: Queue) => {
     choice.composing = false;
     if (edit || (choice.field && textOf(choice.field))) commit(view);
   }
+  tools.queueSelection(view);
   for (const run of queue.free.splice(0)) run();
   view.state.facet(tableHost)?.onWaiting?.(false);
 };

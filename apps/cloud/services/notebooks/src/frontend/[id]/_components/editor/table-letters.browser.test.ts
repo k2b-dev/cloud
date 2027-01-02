@@ -909,9 +909,9 @@ const steps = {
   ArrowLeft: [0, -1],
 } as const;
 
-test("the text of a cell comes back after an own move, and the next key goes on from that cell in its new place: every other cell keeps its value", async () => {
+test("a person writes a new word right after their own move, and somebody else writes in the same cell: both stay there, and the next key goes on from that cell in its new place", async () => {
   const items = Object.entries(steps).flatMap(([key, by]) => ["row", "column"].map((moves) => ({ key, by, moves, then: "" })));
-  // When no cell is chosen any more, somebody else moves the row on, or the person takes their own move back.
+  // Before the next key, somebody else moves the row on, or the person takes their word back.
   items.push({ key: "Tab", by: steps.Tab, moves: "row", then: "again" });
   for (const moves of ["row", "column"]) items.push({ key: "Tab", by: steps.Tab, moves, then: "undo" });
   await sideBySide(items, async ({ key, by, moves, then }) => {
@@ -926,33 +926,33 @@ test("the text of a cell comes back after an own move, and the next key goes on 
       while (!window.noteHarness.posts()) await new Promise((resolve) => setTimeout(resolve, 5));
       window.noteHarness.peerType("| A", "Z");
     });
-    await page.locator("textarea.k2b-ste-recovery").waitFor();
+    const sent = () => page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+    await sent();
+    let word = "BCDEFGZ";
+    if (then === "undo") {
+      await page.keyboard.press("ControlOrMeta+z");
+      await sent();
+      word = "AZ";
+    }
     let wanted = changed(apart, (rows) => {
-      rows[2]![2] = "AZ";
+      rows[2]![2] = word;
       if (moves === "row") rows.splice(2, 2, rows[3]!, rows[2]!);
     });
     if (moves === "column") wanted = left(wanted, 3);
-    if (then === "undo") {
-      await page.keyboard.press("ControlOrMeta+z");
-      wanted = changed(apart, (rows) => {
-        rows[2]![2] = "AZ";
-      });
-      await ends(page, { rows: [...wanted, ...other], back: "BCDEFG" });
-    }
     if (then === "again") {
       await page.evaluate(() => window.noteHarness.peerTable("moveRowDown", 0, 3));
-      await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+      await sent();
       wanted = changed(wanted, (rows) => rows.splice(3, 2, rows[4]!, rows[3]!));
     }
-    const r = wanted.findIndex((row) => row.includes("AZ"));
-    const c = wanted[r]!.indexOf("AZ") + by[1];
+    const r = wanted.findIndex((row) => row.includes(word));
+    const c = wanted[r]!.indexOf(word) + by[1];
     expect(wanted[r + by[0]]![c]).toBe("");
     wanted[r + by[0]]![c] = "xy";
     await page.keyboard.press(key);
     await page.keyboard.type("xy");
-    await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+    await sent();
     const now = { rows: read(await text(page)), back: await recovered(page) };
-    expect({ key, moves, then, ...now }).toEqual({ key, moves, then, rows: [...wanted, ...other], back: "BCDEFG" });
+    expect({ key, moves, then, ...now }).toEqual({ key, moves, then, rows: [...wanted, ...other], back: "" });
   });
 }, 90_000);
 
@@ -1240,8 +1240,8 @@ const random = (seed: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-/** What the person wrote in one go, and what stood in the cell then, also if they replaced it: the server can bring that back. `gone`: typed without a cell. `wide`: needs a new column. */
-type Word = { letters: string; beside: string; gone?: true; wide?: true };
+/** What the person wrote in one go, and what stood in the cell then, also if they replaced it: the server can bring that back. `gone`: typed without a cell. `wide`: needs a new column. `late`: pasted into more rows or columns than there are. */
+type Word = { letters: string; beside: string; gone?: true; wide?: true; late?: true };
 declare global {
   interface Window {
     words: Word[];
@@ -1290,19 +1290,22 @@ const watch = () => {
       last = undefined;
       const field = event.target;
       if (!(field instanceof HTMLElement) || !field.dataset.state) return;
-      const width = field.closest(".k2b-ste-table")!.querySelector("tr")!.children.length;
+      const lines = field.closest(".k2b-ste-table")!.querySelectorAll("tr");
+      const width = lines[0]!.children.length;
       const { activeR, activeC } = field.closest<HTMLElement>(".k2b-ste-table")?.dataset ?? {};
-      event
+      const pasted = event
         .clipboardData!.getData("text/plain")
         .split("\n")
-        .forEach((row, r) =>
-          row.split("\t").forEach((letters, c) => {
-            if (window.words.some((word) => word.letters === letters)) return;
-            const now = raw(field, Number(activeR) + r, Number(activeC) + c);
-            window.replaced += now;
-            window.words.push({ letters, beside: now, ...(Number(activeC) + c >= width && { wide: true }) });
-          }),
-        );
+        .map((row) => row.split("\t"));
+      const late = Number(activeR) + pasted.length > lines.length || Number(activeC) + pasted[0]!.length > width;
+      pasted.forEach((row, r) =>
+        row.forEach((letters, c) => {
+          if (window.words.some((word) => word.letters === letters)) return;
+          const now = raw(field, Number(activeR) + r, Number(activeC) + c);
+          window.replaced += now;
+          window.words.push({ letters, beside: now, ...(Number(activeC) + c >= width && { wide: true }), ...(late && { late }) });
+        }),
+      );
     },
     true,
   );
@@ -1313,6 +1316,9 @@ const wrongs = ([rest, follows]: readonly [rest: string, follows: boolean]) => {
   const now = text();
   const back = [...document.querySelectorAll<HTMLTextAreaElement>("textarea.k2b-ste-recovery")].map(({ value }) => value).join("\n");
   const field = document.querySelector<HTMLElement>(".cm-editor .k2b-ste-field:focus")?.textContent ?? "";
+  // What was written after an own action stands in the table, and goes into the note with the answer of the server.
+  const sent = window.noteHarness.sent();
+  const waits = sent ? "" : [...document.querySelectorAll(".cm-editor .k2b-ste-cell")].map((cell) => cell.textContent).join("\n");
   const cells = now
     .split("\n")
     .filter((line) => line.startsWith("|"))
@@ -1326,7 +1332,7 @@ const wrongs = ([rest, follows]: readonly [rest: string, follows: boolean]) => {
   };
   const mayGo = window.replaced + taken();
   const count = (sign: string) => now.split(sign).length - 1;
-  for (const { letters, beside, gone, wide } of window.words) {
+  for (const { letters, beside, gone, late, wide } of window.words) {
     // Who opens a cell again writes beside the words that are in it.
     let mine = letters + beside + window.others;
     for (let size = 0; size < mine.length; ) {
@@ -1336,7 +1342,8 @@ const wrongs = ([rest, follows]: readonly [rest: string, follows: boolean]) => {
     }
     for (const sign of letters.replace(/\s/g, "")) {
       if (count(sign) > 1) wrong.push(`${sign} is twice in the note`);
-      if (!count(sign) && !back.includes(sign) && !field.includes(sign) && !mayGo.includes(sign) && !wide) wrong.push(`${sign} is lost`);
+      // A paste that needs new rows or columns is written as a whole once the server has answered, and is not drawn before.
+      if (![now, back, field, waits, mayGo].some((text) => text.includes(sign)) && !wide && (sent || !late)) wrong.push(`${sign} is lost`);
     }
     const homes = cells.filter((cell) => [...letters].some((sign) => sign.trim() && cell.includes(sign)));
     // Only the later part of the editor can bring letters after a cell that the server wrote anew.

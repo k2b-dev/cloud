@@ -211,6 +211,34 @@ test("undo before the answer takes back one step at a time, and redo brings it a
   await ends(page, start);
 }, 60_000);
 
+test("undo after own actions leads back to the cell of the words, and every press takes one step back", async () => {
+  await using note = await open(start, 100);
+  const { page } = note;
+  const back = async () => {
+    await page.keyboard.press("ControlOrMeta+z");
+    await sent(page);
+  };
+  const columns = (...words: string[]) => start.map(([a, b, c], r) => [a!, b!, ...words.map((word) => (r === 1 ? word : "")), c!]);
+  await cell(page, 1, 1).click();
+  for (const word of ["one", "two"]) {
+    await act(page, "colRight");
+    await page.keyboard.type(word);
+  }
+  await page.keyboard.press("Enter");
+  await ends(page, columns("one", "two"));
+  await back();
+  expect(await shown(page)).toEqual(columns("one", ""));
+  expect(await field(page)).toBe("1,3 chosen");
+  // The column of the chosen cell goes, and the next press still takes a step back.
+  await back();
+  expect(await shown(page)).toEqual(columns("one"));
+  await back();
+  expect(await shown(page)).toEqual(columns(""));
+  expect(await field(page)).toBe("1,2 chosen");
+  await back();
+  await ends(page, start);
+}, 60_000);
+
 test("a refused column takes what was built on it along, and the words in it come back", async () => {
   await using note = await open(start, 150);
   const { page } = note;
