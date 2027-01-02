@@ -5,6 +5,7 @@
  */
 import { bindLayer } from "@ui-sdk/core";
 import { type Stand, standing } from "./popover";
+import { replaced } from "./presses";
 
 /** Names the moves of a step. A sheet whose height changes ends every move without a name (`holdSheetBottom`). */
 const STEP_MOVE = "k2-step";
@@ -361,10 +362,12 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
   slide([step], surface, SLIDE);
   stay(surface, first, placesAround(first, surface));
   const unanswer = answersBack(step, back);
+  replaced();
   let left = false;
   return () => {
     if (left) return;
     left = true;
+    replaced();
     unanswer();
     const height = settle(surface);
     const active = document.activeElement;

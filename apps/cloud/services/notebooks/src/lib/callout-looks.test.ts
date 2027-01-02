@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { renderSafeMarkdown } from "@k2b/ui";
+import { isIconName } from "@k2b/ui/icon-names";
 import { dataColors } from "@k2b/ui/v2";
 import { calloutKind, calloutWord, defaultCalloutLook, sameCalloutLook } from "./callout-looks";
-import { isTablerName } from "./tabler-signs";
 
 test("a kind is every word that makes a box, in any spelling, and nothing else", () => {
   const spellings = ["Übung im Ort", "  ÜBUNG im ort ", "übung IM ORT".normalize("NFD")];
@@ -37,7 +37,7 @@ test("the default look of each word is the one that every page draws", () => {
       word,
     ).toEqual([look.icon]);
     expect(html.includes("k2b-sr-only"), word).toBe(!look.showName);
-    expect(isTablerName(look.icon)).toBe(true);
+    expect(isIconName(look.icon)).toBe(true);
     expect(dataColors).toContain(look.color as never);
     expect([look.colorTo, look.angle]).toEqual([null, null]);
   }

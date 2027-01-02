@@ -22,11 +22,13 @@ const allowed: Record<string, number> = {
   "inputs/date-input.ts": 6_600, // formatDateInput, parseDateInput
   "inputs/date-picker.ts": 450, // dateKey, isCalendarDay, isDateKey
   "inputs/emoji/emoji-index.ts": 2_600, // every-export island imports standalone `EmojiPicker` directly; Reactions loads it lazily; the data loads on first open (2,050 B, 01.12.2026)
-  // Shared icon data, translations and search. Neither version's picker imports the other one's controls.
+  // The suggestions of the icon picker in both languages and their search. The names of all icons load with the first open
+  // picker (see the test below).
+  "icons/icon-list.ts": 40_039, // 32,031 B
+  "icons/icon-search.ts": 1_921, // 1,537 B
+  "icons/icon-suggestions.ts": 530, // 424 B
+  // Shared with the older field of v1: the names of the groups.
   "inputs/icon-messages.ts": 895, // 716 B
-  "inputs/icon-options.ts": 18_792, // 15,033 B
-  "inputs/icon-search.ts": 942, // 753 B
-  "inputs/icon-texts.ts": 14_513, // 11,610 B
   "inputs/period.ts": 3_471, // 2,803 B of pure calendar arithmetic for the period picker and list queries.
   "inputs/qr-camera.ts": 4_665, // 3,732 B of camera lifecycle. The decoder loads on demand.
   "inputs/qr-messages.ts": 884, // 707 B shared with the original scanner.
@@ -147,6 +149,17 @@ test("a signature field loads its drawing surface only when signing", async () =
   const opened = await islandModules(entry, "v2/signature-surface.tsx");
   expect(opened["inputs/signature-pad.ts"]).toBeGreaterThan(0);
   expect(opened["inputs/SignatureInput.tsx"]).toBeUndefined();
+}, 60_000);
+
+test("an icon field carries the suggestions, and loads the names of all icons only with an open picker", async () => {
+  const entry = `import { IconInput } from ${v2Index};\nconsole.log(IconInput);\n`;
+  const initial = await islandModules(entry);
+  expect(initial["icons/icon-list.ts"]).toBeGreaterThan(0);
+  expect(initial["icons/icon-names-data.ts"]).toBeUndefined();
+  expect(initial["v2/icon-all.tsx"]).toBeUndefined();
+  const opened = await islandModules(entry, "v2/icon-all.tsx");
+  expect(opened["icons/icon-names-data.ts"]).toBeGreaterThan(0);
+  expect(opened["icons/icon-list.ts"]).toBeUndefined();
 }, 60_000);
 
 test("an island of v2 alone (every export, and useLocale) bundles no v1 module", async () => {
@@ -379,7 +392,7 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
   expect(modules["v2/media-mark.tsx"]).toBeUndefined();
   expect(modules["internal/reveal-in-scroller.ts"]).toBeUndefined();
   expect(modules["layout/settings-messages.ts"]).toBeUndefined();
-  expect(Object.keys(modules).filter((name) => name.startsWith("inputs/icon-"))).toEqual([]);
+  expect(Object.keys(modules).filter((name) => /^(?:inputs\/icon-|icons\/)/.test(name))).toEqual([]);
   const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
   console.info(`Workspace, Nav and Menu: ${total} bytes of packages/ui/src (budget ${leanBudget})`);
   expect(
