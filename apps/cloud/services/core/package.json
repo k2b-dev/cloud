@@ -10,7 +10,8 @@
     "test:part:admin": "bun test --isolate --path-ignore-patterns 'src/pages/admin/ai/**' --path-ignore-patterns 'src/pages/admin/code/**' --path-ignore-patterns '**/*.behavior.test.*' ./src/pages/admin",
     "test:part:admin-ai": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./src/pages/admin/ai",
     "test:part:admin-code": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./src/pages/admin/code",
-    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/pages/admin/**' --path-ignore-patterns 'src/pages/admin/ai/**' --path-ignore-patterns 'src/pages/admin/code/**'"
+    "test:part:me": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./src/pages/me",
+    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/pages/admin/**' --path-ignore-patterns 'src/pages/admin/ai/**' --path-ignore-patterns 'src/pages/admin/code/**' --path-ignore-patterns 'src/pages/me/**'"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-condensed": "5.3.0",
