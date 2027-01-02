@@ -18,18 +18,10 @@ export const mailEvents = {
 // Resolve the platform binding lazily; capability handlers import the Mail services.
 const publisher = appEvents<typeof mailCapabilities>("mail");
 
-/** The caller owns the receipt transaction; the platform reconciles its committed outbox. */
-export const publishMessageReceived = async (tx: SQL, messageId: string, mailboxId: string, receiptId: string): Promise<void> => {
-  const [refs] = await tx<{ message: string; mailbox: string }[]>`
-    SELECT message.short_id AS message, mailbox.short_id AS mailbox
-    FROM mail.message_contents message
-    JOIN mail.mailboxes mailbox ON mailbox.id = message.mailbox_id
-    WHERE message.id = ${messageId}::uuid AND mailbox.id = ${mailboxId}::uuid
-  `;
-  if (!refs) throw new Error("Mail receipt event names a missing message or mailbox");
-  await publisher.publish(tx, "message.received", {
-    subject: refs.message,
-    place: refs.mailbox,
-    data: { receiptId },
-  });
+/** The caller owns the receipt transaction; the platform reconciles its committed outbox. `message` and `mailbox` are public IDs. */
+export const publishMessageReceived = async (
+  tx: SQL,
+  { message, mailbox, receiptId }: { message: string; mailbox: string; receiptId: string },
+): Promise<void> => {
+  await publisher.publish(tx, "message.received", { subject: message, place: mailbox, data: { receiptId } });
 };

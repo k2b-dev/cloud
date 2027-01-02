@@ -625,6 +625,9 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
     `.simple();
   }
   await tx`ALTER TABLE mail.remote_message_refs ADD COLUMN IF NOT EXISTS remote_id text`.simple();
+  // Whether the message.received event of this copy has started, see received-event.ts. Mail from
+  // before the column keeps NULL, and no stored row is rewritten.
+  await addColumns(tx, "mail.remote_message_refs", { received_event_started: "boolean" });
   await tx`ALTER TABLE mail.draft_provider_snapshots ADD COLUMN IF NOT EXISTS remote_id text`.simple();
   await tx`DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint
@@ -1229,6 +1232,13 @@ export const buildFolderIdentityIndexes = async (pool: SqlClient = sql): Promise
   }
 };
 
+/** The few messages whose event waits. Without the index, each look at them reads the whole table. */
+const waitingReceivedEventIndex: ConcurrentIndex = {
+  name: "remote_message_refs_waiting_event_idx",
+  table: "mail.remote_message_refs",
+  definition: "(message_id) WHERE received_event_started IS FALSE",
+};
+
 export const buildBackfillActivityIndex = (pool: SqlClient = sql) => buildBackgroundIndex(backfillActivityIndex, pool);
 export const buildCommandTargetIndex = (pool: SqlClient = sql) => buildBackgroundIndex(commandTargetIndex, pool);
 export const buildRemoteMessageIdIndex = (pool: SqlClient = sql) =>
@@ -1247,6 +1257,7 @@ const draftRemoteIdIndex: ConcurrentIndex = {
   definition: "(folder_id, remote_id, created_at DESC) WHERE remote_id IS NOT NULL",
 };
 export const buildDraftRemoteIdIndex = (pool: SqlClient = sql) => buildBackgroundIndex(draftRemoteIdIndex, pool);
+export const buildWaitingReceivedEventIndex = (pool: SqlClient = sql) => buildBackgroundIndex(waitingReceivedEventIndex, pool);
 export const buildProviderMessageIndex = (pool: SqlClient = sql) => buildBackgroundIndex(providerMessageIndex, pool);
 
 let runtimeHistoryBuild: Promise<void> | undefined;
@@ -1370,6 +1381,7 @@ export const startMailIndexBuilds = async (): Promise<void> => {
       ...MESSAGE_REPAIR_INDEXES,
       commandTargetIndex,
       providerMessageIndex,
+      waitingReceivedEventIndex,
       openConversationIndex,
       activityFeedIndex,
       actorAssignmentIndex,

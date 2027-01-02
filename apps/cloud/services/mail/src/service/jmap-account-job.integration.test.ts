@@ -47,12 +47,12 @@ const password = "fixture-only-password";
 // - quiet: the checkpoint (1), the account's access (2) and the confirmation (1); the probe is network only.
 // - newMail: the checkpoint (1), the access (2), the fence claim (5) and the account commit for one
 //   new message. Here the message is an arrival, unlike the commit's own budget, which is measured
-//   without arrivals: the commit's 32 plus the 5 statements of one arrival in the shared ingest
-//   (the All Mail check, the Trash/Junk check, the event's subject and its publication). The IMAP
-//   incremental sync pays the same 5 for each arriving message.
-// - newMail7: the same turn with seven arrivals: 8 + the commit's 140 + 7 x 5.
+//   without arrivals: the commit's 32 plus the 4 statements of one arrival in the shared ingest: the
+//   mark of the copy, the decision about the event and the two of its publication. The decision
+//   also reads the public IDs for the event.
+// - newMail7: the same turn with seven arrivals: 8 + the commit's 140 - 1 + 7 x 4.
 // - busy: a turn that finds the lease held sends nothing (its own test holds it to 0 too).
-const JOB_STATEMENT_BUDGET: Record<"quiet" | "newMail" | "newMail7" | "busy", number> = { quiet: 4, newMail: 44, newMail7: 182, busy: 0 };
+const JOB_STATEMENT_BUDGET: Record<"quiet" | "newMail" | "newMail7" | "busy", number> = { quiet: 4, newMail: 43, newMail7: 175, busy: 0 };
 const noHeartbeat = async (): Promise<void> => undefined;
 const codeOf = (error: unknown): unknown => (error instanceof Error ? Reflect.get(error, "code") : undefined);
 // Fictional seconds of one minute.
@@ -841,8 +841,8 @@ suite("JMAP account job", () => {
     // The line names the measured values for the budget.
     console.info("JMAP_JOB_STATEMENTS", JSON.stringify(measured));
     expect(measured, "budget: exact statement counts").toEqual(JOB_STATEMENT_BUDGET);
-    // Seven arrivals cost six more than one: each the shared ingest's 18 and its arrival's 5.
-    expect(measured.newMail7 - measured.newMail, "budget: linear in arriving messages only").toBe(6 * 23);
+    // Seven arrivals cost six more than one: each the shared ingest's 18 and its arrival's 4.
+    expect(measured.newMail7 - measured.newMail, "budget: linear in arriving messages only").toBe(6 * 22);
   }, 60_000);
 
   test("busy: a held lease costs no SQL and no request; the turn parks, a release wakes it, a lost wake comes again", async () => {
