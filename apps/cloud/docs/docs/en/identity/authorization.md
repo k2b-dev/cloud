@@ -350,9 +350,10 @@ link reads a public resource. Decide it on the server with
 `getEffectivePermission` without the public tier and returns `none` for an
 anonymous caller. Return the list as `AccessMember` values from
 `@k2b/cloud/contracts`, through `toAccessMember(entry)`: principal, role,
-display name, avatar, service-account kind, and `atRest: true` for an entry that
-gives no access now. It never holds grant IDs, dates, scopes, or the reason for the
-pause. Keep the full `AccessEntry` list for people who may manage access.
+display name, avatar, `serviceAccountOwner` and `serviceAccountAccess` for a service
+account, and `atRest: true` for an entry that gives no access now. It never holds
+grant IDs, dates, scopes, or the reason for the pause. Keep the full `AccessEntry`
+list for people who may manage access.
 
 Service accounts stand in this list like people and groups. Whoever sees the list
 sees which service accounts have access to the object, with name and level. Only
@@ -564,8 +565,9 @@ top level and so become its first manager.
 Check every change of an existing grant with `ensureManagerRemains()` from
 `@k2b/cloud/server`, including on administration routes. Lock the target,
 authorize in that transaction and read its entries with `serviceAccountFacts`
-(`owner` and `managedBy`). `serviceAccountOwner` is for
-display; do not store it or take it from a request for this check.
+(`owner` and `managedBy`) and, beside them, `serviceAccountOwner`. The facts decide, but only the
+word still says that an account belonged to a Code that is gone. Read both from the
+database; do not store the word or take it from a request for this check.
 
 ```ts
 const authority = auth.getAuthority(c);
@@ -633,8 +635,9 @@ names are presentation, never identity or authorization.
 | `code` | Code of an object or an application, also after that Code was deleted |
 
 A deleted account has none. The word is for reading. Never decide about access with it. The
-one exception is `isManagerEntry()`, which reads it for the rule of the last manager if an
-entry has no `serviceAccountFacts`.
+one exception is `isManagerEntry()` with the rule of the last manager. It reads the word
+beside `serviceAccountFacts`, because only the word still says that an account belonged to a
+Code that is gone. Without the facts, the word alone decides.
 If your own query lists accounts, select `serviceAccountOwnerWordSql()` from
 `@k2b/cloud/server`; it expects `auth.service_accounts` as `sa`, or takes another alias. For an
 account that you already loaded, use `serviceAccountOwnerWord(account)` from
@@ -1273,7 +1276,7 @@ Editor rows and picker results choose the icon and the label of a service accoun
 | `object` | `ti-robot` | Service account |
 | `code` | `ti-code` | Code |
 | `person` with `serviceAccountAccess: "owner"` | `ti-user-key` | Personal |
-| `person` otherwise | `ti-robot` | The name of its owner, if the entry has `serviceAccountOwnerName` |
+| `person` otherwise | `ti-robot` | Service account |
 
 Picker and entity-search results for accounts of objects show the app,
 resource type, and resource ID instead of the label, because several such

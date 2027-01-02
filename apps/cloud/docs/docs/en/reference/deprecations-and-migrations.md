@@ -35,7 +35,8 @@ If you call these routes yourself:
 | `kind` of a service account in `GET /api/accounts/entities` | `serviceAccountOwner` and `serviceAccountAccess`, always there |
 | `delegatedUserId` of a service account in `GET /api/accounts/entities` | Removed |
 | `service_account_kinds=agent,standalone` in `GET /api/accounts/entities` | `service_account_owner=organization` |
-| `service_account_kinds` with `user_delegated` in `GET /api/accounts/entities` | `personal_account_access=owner`, still only for administrators |
+| `service_account_kinds` with `user_delegated` and other kinds in `GET /api/accounts/entities` | `personal_account_access=owner`, still only for administrators. It also returns accounts of the organization and of objects |
+| `service_account_kinds=user_delegated` alone in `GET /api/accounts/entities` | No filter. Ask with `personal_account_access=owner` and pick the accounts with `person` and `owner` from the answer |
 | `service_account_kinds` with another choice | Removed. Read `serviceAccountOwner` of each account in the answer |
 | `serviceAccountKind` of a grant in the limits for AI costs | Removed from the answer. Cloud still accepts it and ignores it |
 | `serviceAccountKind` in the answer of the query `code.owner.account` | `serviceAccountOwner` |
@@ -48,9 +49,12 @@ If your application uses `@k2b/cloud`:
 
 | Before | Now |
 | --- | --- |
-| `serviceAccountKind` of `AccessEntry`, `AccessMember`, and the `display` of a picker | `serviceAccountOwner` and `serviceAccountAccess` |
+| `serviceAccountKind` of `AccessEntry`, `AccessMember`, `AiSkillAccess`, and `AiProjectAccess` | `serviceAccountOwner` and `serviceAccountAccess` |
+| `serviceAccountKind` of the `display` of a picker, of `PendingAccessEntry.display`, and of the `display` that `grantAccess` of an editor gets | `serviceAccountOwner` and `serviceAccountAccess` |
+| `serviceAccountKind` of a grant in the limits for AI costs | Removed |
+| `kind` of a `PrincipalPickerServiceAccount`, which `serviceAccountFilter` gets | `serviceAccountOwner` and `serviceAccountAccess` |
 | `serviceAccountKind` of `RequestIdentity` | `serviceAccountOwner` and `serviceAccountAccess` |
-| `serviceAccountKind` of a `ManagerCandidate` | `serviceAccountFacts`, or `serviceAccountOwner` for display |
+| `serviceAccountKind` of a `ManagerCandidate` | `serviceAccountFacts` and `serviceAccountOwner` together. Only the word still says that an account belonged to a Code that is gone |
 | `serviceAccount.kind` and `serviceAccount.delegatedUserId` of an `EntityListItem` | `serviceAccount.serviceAccountOwner` and `serviceAccount.serviceAccountAccess` |
 | `serviceAccountKind` in `CodeOwnerAccount` | `serviceAccountOwner` |
 | Prop `serviceAccountKinds` of `PrincipalPicker` | `serviceAccountOwner="organization"`, or `personalAccountAccess="owner"` on a page for administrators |
@@ -58,13 +62,18 @@ If your application uses `@k2b/cloud`:
 | Prop `serviceAccountKinds` of `EntitySearch` | Removed. To choose by owner, use `PrincipalPicker` |
 | `kind` of an `EntitySearchPrincipal` that is a service account | `serviceAccountOwner` and `serviceAccountAccess` |
 | Filter `serviceAccountKind` of `serviceAccountCredentials.listOverview()` | Filter `owner` with `person`, `object`, or `organization` |
-| `serviceAccountKinds` of `accountsAppService.entity.list()` | `serviceAccountOwner: "organization"` or `personalAccountAccess: "owner"` |
+| `serviceAccountKinds` of `accountsAppService.entity.list()` and `accounts.entities.list()` | `serviceAccountOwner: "organization"` or `personalAccountAccess: "owner"` |
 
-A `cld` from before the update goes on working. In `access list` it calls every service account
-`service account`, and it no longer leaves out the accounts of objects. `access search-principals`
-shows nothing in the column `HANDLE` for a service account, and `cld accounts groups members list` nothing in
-the column `KIND`. Update the plugins of the applications with
-`cld plugins update <application>` to get the words back.
+These commands of a `cld` from before the update go on without an error, but show less:
+
+| Command | What it shows until you update |
+| --- | --- |
+| `access list` of an application | `service account` for every service account, and also the accounts of objects that it left out before |
+| `access search-principals` of an application | Nothing in the column `HANDLE` for a service account |
+| `cld accounts groups members list` and `cld accounts groups managers list` | Nothing in the column `KIND` for a service account |
+
+Update the plugins of the applications with `cld plugins update <application>` to get the words
+back.
 
 ## Service accounts of a Pulse base and its sources
 
@@ -816,7 +825,7 @@ organization, has no scopes of its own. Only the access of its account limits it
 - **Your application searches for accounts.** `GET /api/accounts/entities` and
   `accountsAppService.entity.list()` no longer return the accounts of personal
   keys, because their names are private. Only administrators get them, when they
-  ask for the kind `user_delegated`. See
+  ask with `personal_account_access=owner`. See
   [Discover principals safely](/en/docs/identity/authorization#discover-principals-safely).
 - **Your application stores which account made something.** Personal keys of the
   same person have different accounts now, and the person in the browser is the same

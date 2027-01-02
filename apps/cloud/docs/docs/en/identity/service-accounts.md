@@ -64,9 +64,8 @@ account of a program. An account of the organization authenticates as a
   an account uses, or null for an account with rights of its own.
 
 A third-party app shows `agent` and `standalone` the same way, as "Service account"
-with the robot icon: use `isAgentServiceAccountKind(kind)` from
-`@k2b/cloud/contracts` in the browser, or `isOrganizationAccount(account)` from
-`@k2b/cloud/services` on the server.
+with the robot icon: ask for `serviceAccountOwner === "organization"` of the entry in the
+browser, or use `isOrganizationAccount(account)` from `@k2b/cloud/services` on the server.
 
 `isOwnAccountOfPerson(account)` from `@k2b/cloud/services` says whether a person gave
 the account rights of its own.
