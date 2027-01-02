@@ -527,7 +527,7 @@
   color: var(--tag-ink);
   height: 20px;
   min-height: 0;
-  background: color-mix(in srgb, currentColor 9%, var(--k2-surface));
+  background: color-mix(in srgb, currentColor 9%, var(--nb-paper, var(--k2-surface)));
   font: inherit;
   margin: 0;
   padding: 0;
@@ -554,7 +554,7 @@
   gap: 2px;
 }
 :is(.cm-editor, .notebook-note-preview) .nb-inline-tag :is(button,a):is(:hover,:focus-visible) {
-  background: color-mix(in srgb, currentColor 17%, var(--k2-surface));
+  background: color-mix(in srgb, currentColor 17%, var(--nb-paper, var(--k2-surface)));
 }
 :is(.cm-editor, .notebook-note-preview) .nb-inline-tag a:is(:hover,:focus-visible) {
   text-decoration: underline;

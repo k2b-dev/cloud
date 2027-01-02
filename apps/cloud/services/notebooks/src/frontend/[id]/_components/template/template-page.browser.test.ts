@@ -170,9 +170,9 @@ for (const theme of ["light", "dark"] as const)
       const contrast = await paintedContrast(page, [
         on("template", ".nb-template-text > b", ".nb-template"),
         on("where", ".nb-template-line", ".nb-template"),
-        on("place", ".nb-template-place .k2-btn"),
-        on("placeholders", ".nb-template-placeholders .k2-btn"),
-        on("use", '.nb-template-use .k2-btn[data-variant="primary"]'),
+        on("place", ".nb-template-place .nb-strip-btn"),
+        on("placeholders", ".nb-template-deeds .nb-strip-btn:not([data-primary])"),
+        on("use", ".nb-strip-btn[data-primary]"),
         on("more", ".nb-template-deeds > .k2-btn:last-child, .nb-template-deeds > :last-child .k2-btn", ".nb-template"),
         on("label in the title", '.cm-line .nb-placeholder[data-heading="1"]'),
         on("label in a line", ".cm-line .nb-placeholder:not([data-heading])"),
@@ -232,7 +232,7 @@ test("Use template makes one note, also when pressed twice, fills it in and sele
 test("the place for new notes changes in the strip", async () => {
   const { page, close } = await open();
   try {
-    const place = strip(page).locator(".nb-template-place .k2-btn");
+    const place = strip(page).locator(".nb-template-place .nb-strip-btn");
     await place.click();
     await page.getByRole("option", { name: "Plans" }).click();
     await page.waitForFunction(() => document.querySelector(".nb-template-place")?.textContent?.includes("Plans"));
@@ -305,6 +305,14 @@ test("{{ opens the list at the caret: letters filter, Enter and Tab take, Escape
     await page.keyboard.type(" {{");
     await list(page).first().waitFor();
     expect(await list(page).count()).toBe(7);
+    const edges = await page.locator(".cm-completion-detail").evaluateAll((values) =>
+      values.map((value) => {
+        const text = document.createRange();
+        text.selectNodeContents(value);
+        return Math.round(text.getBoundingClientRect().right);
+      }),
+    );
+    expect(new Set(edges).size).toBe(1);
     await shoot(page, "typing");
     await page.keyboard.type("mo");
     await page.waitForFunction(() => document.querySelectorAll(".cm-tooltip-autocomplete li").length === 1);

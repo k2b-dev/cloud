@@ -448,9 +448,7 @@ const WorkspaceStateSchema = z.object({
 
 const CreateNoteSchema = z
   .object({
-    parentId: ResourceShortIdSchema.nullable()
-      .optional()
-      .describe("Parent note ID, or null for the top level. Without it a template decides, and a note without one goes to the top level"),
+    parentId: ResourceShortIdSchema.optional().describe("Parent note ID"),
     parentPath: z
       .string()
       .max(NOTE_PATH_MAX_LENGTH)
@@ -461,7 +459,9 @@ const CreateNoteSchema = z
     createParents: z.boolean().optional().describe("Create missing parentPath segments as notes titled after the segment"),
     position: z.number().int().min(0).optional().describe("0-based place among siblings; placing switches this level to hand order."),
     contentMd: z.string().optional(),
-    templateId: PageTemplateIdSchema.optional().describe("Start from this page template instead of contentMd"),
+    templateId: PageTemplateIdSchema.optional().describe(
+      "Start from this page template instead of contentMd. Without parentId and parentPath the note goes where the template's notes go",
+    ),
   })
   .refine((value) => value.contentMd === undefined || value.templateId === undefined, {
     message: "Pass either contentMd or templateId",
@@ -2540,7 +2540,7 @@ const app = new Hono<AuthContext>()
         c,
         toPublicNoteResult(
           notebooksService.note.create({
-            data: { contentMd, position: data.position, notebookId, parentId: parentId ?? undefined },
+            data: { contentMd, position: data.position, notebookId, parentId },
             creatorId: user?.id ?? null,
             actor: getNotebookActivityActor(c),
             dateConfig: getDateConfig(c),

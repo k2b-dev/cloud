@@ -1,5 +1,5 @@
 import { i18n } from "@k2b/stdlib";
-import type { Placeholder, PlaceholderName } from "../../../../lib/placeholders";
+import type { Placeholder, PlaceholderContext, PlaceholderName } from "../../../../lib/placeholders";
 
 /** The placeholders of a template in a person's language. The text holds their English names, whoever writes it. */
 export const placeholderMessages = i18n.define({
@@ -43,6 +43,14 @@ export const placeholderMessages = i18n.define({
       notInserted: "Der Platzhalter konnte nicht eingefügt werden, weil die Vorlage nicht verbunden ist; versuche es gleich noch einmal.",
     },
   },
+});
+
+/** The clock, zone and language of this browser, as the server has them for the same person. */
+export const browserContext = (locale: string, author: string): PlaceholderContext => ({
+  now: new Date(),
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  locale,
+  author,
 });
 
 export const placeholderLabel = ({ name, days }: Placeholder, locale: string): string => {

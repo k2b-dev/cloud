@@ -1,4 +1,4 @@
-import { type Completion, type CompletionSource, pickedCompletion } from "@codemirror/autocomplete";
+import { autocompletion, type Completion, type CompletionSource, pickedCompletion } from "@codemirror/autocomplete";
 import { withIcon } from "@k2b/editor/markdown";
 import {
   PLACEHOLDER_NAMES,
@@ -12,6 +12,9 @@ import { PROPOSED_DAYS, placeholderIcon, placeholderLabel } from "./words";
 
 /** `{{`, the letters of a name, and for a date its days: `{{da`, `{{datum + 7`. */
 const TYPED = /\{\{[ \t]*(\p{L}*)[ \t]*(?:([+\-−])[ \t]*(\d{0,4}))?$/u;
+
+/** Marks the placeholders in the editor's one list, where their values stand at the right edge (`note-template.port.css`). */
+export const placeholderOptions = autocompletion({ optionClass: ({ type }) => (type === "placeholder" ? "nb-placeholder-option" : "") });
 
 /** What the list offers for the typed letters: a placeholder whose name, here or in English, begins with them. */
 export const placeholderChoices = (typed: string, sign: string | undefined, digits: string | undefined, locale: string): Placeholder[] => {
@@ -38,6 +41,7 @@ export const placeholderCompletionSource =
       (placeholder): Completion =>
         withIcon(
           {
+            type: "placeholder",
             label: placeholderLabel(placeholder, locale),
             detail: placeholderText(placeholder, now),
             apply: (view, picked, from, to) => {

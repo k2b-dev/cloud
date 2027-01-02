@@ -42,24 +42,22 @@ type DbPageTemplate = {
   updated_at: Date;
 };
 
-type DbNoteTemplate = {
+type DbSummary = Pick<DbPageTemplate, "short_id" | "name" | "updated_at">;
+
+type DbNoteSummary = DbSummary & { icon: string | null; target_short_id: string | null; target_title: string | null };
+
+type DbNoteTemplate = DbNoteSummary & {
   id: string;
-  short_id: string;
-  title: string;
-  icon: string | null;
   cover_kind: string | null;
   cover_value: string | null;
-  updated_at: Date;
   target_id: string | null;
-  target_short_id: string | null;
-  target_title: string | null;
 };
 
 const NAME_INDEX = "idx_page_templates_notebook_name";
 
 const messages = (locale?: string) => notebookServiceMessages.resolve(locale ? [locale] : []).t;
 
-const storedSummary = (row: Pick<DbPageTemplate, "short_id" | "name" | "updated_at">): PageTemplateSummary => ({
+const storedSummary = (row: DbSummary): PageTemplateSummary => ({
   id: row.short_id,
   name: row.name,
   description: null,
@@ -70,11 +68,11 @@ const storedSummary = (row: Pick<DbPageTemplate, "short_id" | "name" | "updated_
   target: null,
 });
 
-const noteSummary = (row: DbNoteTemplate): PageTemplateSummary => {
+const noteSummary = (row: DbNoteSummary): PageTemplateSummary => {
   const symbol = parseNoteIcon(row.icon);
   return {
     id: row.short_id,
-    name: row.title,
+    name: row.name,
     description: null,
     // A list shows signs, so an emoji stands only on the template itself.
     icon: symbol?.kind === "sign" ? `ti ti-${symbol.name}` : "ti ti-template",
@@ -103,18 +101,21 @@ const builtInSummaries = (locale?: string): PageTemplateSummary[] =>
 const notFound = (locale?: string) => fail({ code: "NOT_FOUND", message: messages(locale).pageTemplateNotFound, status: 404 });
 
 /** The templates of a notebook that are notes. A target in the trash counts as none until it is restored. */
-const noteTemplates = (notebookId: string, templateId?: string, db: typeof sql | TransactionSQL = sql) => db<DbNoteTemplate[]>`
-  SELECT n.id, n.short_id, n.title, n.icon, n.cover_kind, n.cover_value, n.updated_at,
-    target.id AS target_id, target.short_id AS target_short_id, target.title AS target_title
+const fromNoteTemplates = (notebookId: string) => sql`
   FROM ${openNotes()} n
   LEFT JOIN ${liveNotes()} target ON target.id = n.template_target_id AND target.notebook_id = n.notebook_id
-  WHERE n.is_template AND n.notebook_id = ${notebookId}::uuid AND (${templateId ?? null}::text IS NULL OR n.short_id = ${templateId ?? null})
-  ORDER BY lower(n.title), n.short_id
-  LIMIT ${PAGE_TEMPLATE_LIMIT}`;
+  WHERE n.is_template AND n.notebook_id = ${notebookId}::uuid`;
 
-const byName = (a: PageTemplateSummary, b: PageTemplateSummary) => {
-  const [left, right] = [a.name.toLowerCase(), b.name.toLowerCase()];
-  return left < right ? -1 : left > right ? 1 : a.id < b.id ? -1 : 1;
+const noteTemplate = async (
+  notebookId: string,
+  templateId: string,
+  db: typeof sql | TransactionSQL = sql,
+): Promise<DbNoteTemplate | undefined> => {
+  const [row] = await db<DbNoteTemplate[]>`
+    SELECT n.id, n.short_id, n.title AS name, n.icon, n.cover_kind, n.cover_value, n.updated_at,
+      target.id AS target_id, target.short_id AS target_short_id, target.title AS target_title
+    ${fromNoteTemplates(notebookId)} AND n.short_id = ${templateId}`;
+  return row;
 };
 
 /** The notebook's own templates by name, then the built-in ones. */
@@ -127,24 +128,23 @@ export const list = async (params: {
   const allowed = await context.require(rule, params.notebookId, "read", err.forbidden(messages(params.locale).pageTemplateForbidden));
   if (!allowed.ok) return allowed;
   const notebookId = authorizedId(allowed.data, rule, "read");
-  const [stored, own] = await Promise.all([
-    sql<DbPageTemplate[]>`
-      SELECT short_id, name, updated_at
+  const rows = await sql<(DbNoteSummary & { is_note: boolean })[]>`
+    SELECT * FROM (
+      SELECT short_id, name, updated_at, false AS is_note, NULL AS icon, NULL AS target_short_id, NULL AS target_title
       FROM notebooks.page_templates
       WHERE notebook_id = ${notebookId}::uuid
-      ORDER BY lower(name), short_id
-      LIMIT ${PAGE_TEMPLATE_LIMIT}`,
-    noteTemplates(notebookId),
-  ]);
-  return ok([
-    ...[...stored.map(storedSummary), ...own.map(noteSummary)].sort(byName).slice(0, PAGE_TEMPLATE_LIMIT),
-    ...builtInSummaries(params.locale),
-  ]);
+      UNION ALL
+      SELECT n.short_id, n.title, n.updated_at, true, n.icon, target.short_id, target.title
+      ${fromNoteTemplates(notebookId)}
+    ) template
+    ORDER BY lower(name), short_id
+    LIMIT ${PAGE_TEMPLATE_LIMIT}`;
+  return ok([...rows.map((row) => (row.is_note ? noteSummary(row) : storedSummary(row))), ...builtInSummaries(params.locale)]);
 };
 
 /** What the page of a template shows about it, or null where the note is none. Call only for people who may write. */
 export const get = async (params: { notebookId: string; templateId: string }): Promise<PageTemplateSummary | null> => {
-  const [row] = await noteTemplates(params.notebookId, params.templateId);
+  const row = await noteTemplate(params.notebookId, params.templateId);
   return row ? noteSummary(row) : null;
 };
 
@@ -178,7 +178,7 @@ const readSource = async (notebookId: string, templateId: string, locale?: strin
     const { name, content } = localizedBuiltInPageTemplate(builtIn, locale);
     return { name, contentMd: content };
   }
-  const [row] = await noteTemplates(notebookId, templateId);
+  const row = await noteTemplate(notebookId, templateId);
   if (!row) {
     const stored = await findStored(notebookId, templateId);
     return stored && { name: stored.name, contentMd: stored.content_md };
@@ -186,7 +186,7 @@ const readSource = async (notebookId: string, templateId: string, locale?: strin
   const note = await notes.getCurrentWithContent({ id: row.id });
   return (
     note && {
-      name: row.title,
+      name: row.name,
       contentMd: note.contentMd ?? "",
       look: { icon: row.icon, cover: coverOf(row.cover_kind, row.cover_value) },
       note: { targetId: row.target_id, target: noteSummary(row).target },
@@ -443,7 +443,7 @@ export const update = async (
   }
   const name = params.name === undefined ? undefined : normalizePageTemplateName(params.name);
   if (name === null) return fail(err.badInput(t.pageTemplateNameInvalid));
-  const [own] = await noteTemplates(target, params.templateId);
+  const own = await noteTemplate(target, params.templateId);
   if (own) {
     const updated = await updateNote({ ...params, name }, own, target);
     if (!updated.ok) return updated;
@@ -509,7 +509,7 @@ export const remove = async (params: {
     const current = await lockTemplateNotebook(tx, params.permissions, target, params.locale);
     if (!current.ok) return current;
     const notebookId = current.data;
-    const [own] = await noteTemplates(notebookId, params.templateId, tx);
+    const own = await noteTemplate(notebookId, params.templateId, tx);
     if (own) {
       const files = await ownFiles(tx, notebookId, own.id);
       const deleted = await tx`DELETE FROM notebooks.notes WHERE id = ${own.id}::uuid AND is_template`;
@@ -547,7 +547,7 @@ export const turnIntoNote = async (params: {
     const current = await lockTemplateNotebook(tx, params.permissions, allowed.data, params.locale);
     if (!current.ok) return current;
     const notebookId = current.data;
-    const [template] = await noteTemplates(notebookId, params.templateId, tx);
+    const template = await noteTemplate(notebookId, params.templateId, tx);
     if (!template) return notFound(params.locale);
     const position = await notes.appendPosition(tx, notebookId, template.target_id);
     const [note] = await tx<{ id: string; short_id: string; notebook_id: string; created_at: Date }[]>`

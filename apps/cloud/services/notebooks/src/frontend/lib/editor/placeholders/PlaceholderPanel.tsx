@@ -1,11 +1,11 @@
 import { isolateHistory } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import { useLocale } from "@k2b/ui";
-import { Popover, useToast } from "@k2b/ui/v2";
+import { Canvas, Popover, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { placeholderSource } from "../../../../lib/placeholders";
 import { PLACEHOLDER_LABEL, placeholderOfLabel, placeOfLabel } from "./labels";
-import { PlaceholderList } from "./PlaceholderList";
+import { PlaceholderList } from "./PlaceholderList.port";
 import { placeholderMessages } from "./words";
 
 /** What a press on a label opens: the list that changes the placeholder or takes it away. */
@@ -55,12 +55,14 @@ export function PlaceholderPanel(props: { view: () => EditorView | undefined; au
           open={open()}
           onOpenChange={setOpen}
           content={
-            <PlaceholderList
-              author={props.author}
-              current={placeholderOfLabel(pressed)}
-              onPick={(placeholder) => replace(placeholderSource(placeholder))}
-              onRemove={() => replace("")}
-            />
+            <Canvas label={t().changePlaceholder}>
+              <PlaceholderList
+                author={props.author}
+                current={placeholderOfLabel(pressed)}
+                onPick={(placeholder) => replace(placeholderSource(placeholder))}
+                onRemove={() => replace("")}
+              />
+            </Canvas>
           }
         />
       )}

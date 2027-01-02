@@ -115,7 +115,7 @@
   margin-top: -34px;
 }
 .nb-look[data-cover] .nb-pageicon[data-kind="sign"] {
-  box-shadow: 0 0 0 4px var(--k2-surface);
+  box-shadow: 0 0 0 4px var(--nb-paper, var(--k2-surface));
 }
 
 /* ── the cover: a band across the whole note column, fixed height; the symbol overlaps its lower edge ── */
@@ -136,8 +136,8 @@
 .nb-cover[data-value="app"] {
   background: linear-gradient(
     120deg,
-    color-mix(in srgb, var(--k2-app, var(--k2-blue)) 26%, var(--k2-surface)),
-    color-mix(in srgb, var(--k2-app, var(--k2-blue)) 10%, var(--k2-surface))
+    color-mix(in srgb, var(--k2-app, var(--k2-blue)) 26%, var(--nb-paper, var(--k2-surface))),
+    color-mix(in srgb, var(--k2-app, var(--k2-blue)) 10%, var(--nb-paper, var(--k2-surface)))
   );
 }
 .nb-cover[data-value="sky"] {

@@ -8,6 +8,7 @@ import {
 } from "@k2b/editor/markdown";
 import { buildAttachmentCompletionSource } from "../../../../lib/editor/attachment-autocomplete";
 import { buildNoteLinkCompletionSource, noteLinkSuggestionsAfterDelete } from "../../../../lib/editor/note-link-autocomplete";
+import { placeholderOptions } from "../../../../lib/editor/placeholders/completion";
 import { buildTagCompletionSource } from "../../../../lib/editor/tag-autocomplete";
 import { slashCommands } from "./commands";
 import { slashCommandMessages } from "./messages";
@@ -55,5 +56,6 @@ export const slashCommandsExtension = (ctx: SlashCommandContext): Extension => [
       ...(ctx.placeholders ? [{ name: "placeholder", source: ctx.placeholders }] : []),
     ],
   }),
+  ctx.placeholders ? placeholderOptions : [],
   noteLinkSuggestionsAfterDelete,
 ];

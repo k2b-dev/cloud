@@ -7,7 +7,7 @@ import { isServer } from "solid-js/web";
 import type { NoteLook } from "../../../lib/note-appearance";
 import type { PageTemplateSummary } from "../../../lib/page-templates";
 import type { NoteHeadData } from "../../../service/note-head";
-import { PlaceholderButton } from "../../lib/editor/placeholders/PlaceholderButton";
+import { PlaceholderButton } from "../../lib/editor/placeholders/PlaceholderButton.port";
 import { notebookWorkspaceMessages } from "../messages";
 import { ACTIVE_HEADING_EVENT, type ActiveHeadingEventDetail, DETAIL_PANEL_STATE_EVENT, NOTE_SOFT_NAVIGATED_EVENT } from "./detail/events";
 import NoteDetails, { type NoteDetailsProps } from "./detail/NoteDetails";
@@ -26,7 +26,7 @@ import NotePillRow, { NotePagePill, type NotePageProps } from "./NotePageControl
 import NotebookSidebarBody from "./sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "./sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "./sidebar/types";
-import { TemplateStrip } from "./template/TemplateStrip";
+import { TemplateStrip } from "./template/TemplateStrip.port";
 
 export type NoteWorkspaceProps = {
   ctx: NotebookContext;

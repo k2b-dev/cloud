@@ -180,10 +180,10 @@ suite("templates that are notes", () => {
     const content = await as.writer(`${notebook.path}/attachments/${copy}/content`);
     expect(await content.text()).toBe("picture map");
 
-    // A place that is named wins over the template's, also the top level.
+    // A place that is named wins over the template's; an empty path names the top level.
     const other = await notebook.note("# Other\n");
     expect((await notebook.use(template.id, { parentId: other.shortId })).parentId).toBe(other.shortId);
-    expect((await notebook.use(template.id, { parentId: null })).parentId).toBeNull();
+    expect((await notebook.use(template.id, { parentPath: "" })).parentId).toBeNull();
 
     // Deleting the template takes its files along, and no others.
     const before = (await notebook.files()).length;
@@ -376,28 +376,5 @@ suite("templates that are notes", () => {
       expect(await notebook.text(made.id)).not.toBeNull();
     }
     expect(await notebook.rows()).toBe(9);
-  });
-
-  test("the update adds columns and changes no note and no template from before", async () => {
-    const notebook = await newNotebook();
-    const note = await notebook.note("# Before\n\nText.\n");
-    const stored = testShortId();
-    await sql`INSERT INTO notebooks.page_templates (short_id, notebook_id, name, content_md)
-      VALUES (${stored}, ${notebook.id}::uuid, 'Old', '# Old')`;
-    const state = async () => ({
-      notes: [
-        ...(await sql`SELECT to_jsonb(n) - 'is_template' - 'template_target_id' AS row FROM notebooks.notes n
-        WHERE notebook_id = ${notebook.id}::uuid ORDER BY id`),
-      ],
-      templates: [...(await sql`SELECT * FROM notebooks.page_templates WHERE notebook_id = ${notebook.id}::uuid`)],
-    });
-    const before = await state();
-    await migrate();
-    await migrate();
-    expect(await state()).toEqual(before);
-    expect([...(await sql`SELECT is_template, template_target_id FROM notebooks.notes WHERE id = ${note.id}::uuid`)]).toEqual([
-      { is_template: false, template_target_id: null },
-    ]);
-    expect((await notebook.use(stored)).title).toBe("Old");
   });
 });

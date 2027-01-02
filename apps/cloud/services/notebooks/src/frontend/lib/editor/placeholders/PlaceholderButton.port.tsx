@@ -1,8 +1,9 @@
 import { useLocale } from "@k2b/ui";
-import { Popover, useToast } from "@k2b/ui/v2";
+import { Canvas, useToast } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { insertsPlaceholder } from "../../../[id]/_components/detail/events";
-import { PlaceholderList } from "./PlaceholderList";
+import { StripPopover } from "../../../[id]/_components/template/StripPopover.port";
+import { PlaceholderList } from "./PlaceholderList.port";
 import { placeholderMessages } from "./words";
 
 /** In the strip above a template: the list whose placeholder goes to where the caret stood last. */
@@ -12,14 +13,15 @@ export function PlaceholderButton(props: { author: string }) {
   const toast = useToast();
   const [open, setOpen] = createSignal(false);
   return (
-    <span class="nb-template-placeholders" title={t().typingHint}>
-      <Popover
-        title={t().placeholders}
-        icon="braces"
-        width={300}
-        open={open()}
-        onOpenChange={setOpen}
-        content={
+    <StripPopover
+      title={t().placeholders}
+      hint={t().typingHint}
+      icon="braces"
+      width={300}
+      open={open()}
+      onOpenChange={setOpen}
+      content={
+        <Canvas label={t().filledIn}>
           <PlaceholderList
             author={props.author}
             onPick={(placeholder) => {
@@ -27,13 +29,13 @@ export function PlaceholderButton(props: { author: string }) {
               if (!insertsPlaceholder(placeholder)) toast(t().notInserted, { status: "bad" });
             }}
           />
-        }
-      >
-        <span class="nb-sr">{t().placeholders}</span>
-        <span class="nb-template-wide" aria-hidden="true">
-          {t().placeholders}
-        </span>
-      </Popover>
-    </span>
+        </Canvas>
+      }
+    >
+      <span class="nb-sr">{t().placeholders}</span>
+      <span class="nb-template-wide" aria-hidden="true">
+        {t().placeholders}
+      </span>
+    </StripPopover>
   );
 }

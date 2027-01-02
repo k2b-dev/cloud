@@ -1,8 +1,8 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, confirm, Lookup, Menu, Popover, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, type JSX } from "solid-js";
+import { confirm, Lookup, Menu, useToast } from "@k2b/ui/v2";
+import { createMemo, createSignal, type JSX, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { PageTemplateSummary } from "../../../../lib/page-templates";
 import { navigateToNotebookNote } from "../../../lib/soft-navigation";
@@ -11,6 +11,7 @@ import { noteIsSent } from "../detail/events";
 import { readErrorMessage } from "../settings/utils";
 import { leaveForDeletion } from "../sidebar/trashed-notes";
 import { templateMessages } from "./messages";
+import { StripPopover } from "./StripPopover.port";
 
 /** The value of the top level in the list of places; a note's ID has six characters. */
 const TOP_LEVEL = "top";
@@ -115,7 +116,7 @@ export function TemplateStrip(props: {
   const busy = () => use.loading() || turn.loading() || remove.loading();
 
   return (
-    <section class="nb-template" aria-label={t().template}>
+    <section class="nb-template" data-port aria-label={t().template}>
       <span class="nb-template-sign" aria-hidden="true">
         <i class="ti ti-template" />
       </span>
@@ -126,7 +127,8 @@ export function TemplateStrip(props: {
             {t().newNotesGoTo}
           </span>
           <span class="nb-template-place">
-            <Popover
+            <StripPopover
+              inline
               title={t().changePlace}
               open={choosing()}
               onOpenChange={setChoosing}
@@ -145,20 +147,28 @@ export function TemplateStrip(props: {
               }
             >
               <span class="nb-sr">{`${t().newNotesGoTo} `}</span>
-              {target() ? target()?.title || t().untitled : t().topLevel}
-            </Popover>
+              <span class="nb-strip-name">{target() ? target()?.title || t().untitled : t().topLevel}</span>
+            </StripPopover>
           </span>
           <span class="nb-template-wide nb-template-hint">{t().onlyNewNotes}</span>
         </div>
       </div>
       <div class="nb-template-deeds">
         {props.children}
-        <span class="nb-template-use">
-          <Button variant="primary" busy={use.loading()} disabled={busy()} onClick={() => void use.mutate()}>
-            <span class="nb-template-wide">{t().use}</span>
-            <span class="nb-template-narrow">{t().useShort}</span>
-          </Button>
-        </span>
+        <button
+          type="button"
+          class="nb-strip-btn"
+          data-primary=""
+          aria-busy={use.loading() ? "true" : undefined}
+          disabled={busy()}
+          onClick={() => void use.mutate()}
+        >
+          <span class="nb-template-wide">{t().use}</span>
+          <span class="nb-template-narrow">{t().useShort}</span>
+          <Show when={use.loading()}>
+            <i class="ti ti-loader-2 animate-spin" aria-hidden="true" />
+          </Show>
+        </button>
         <Menu
           label={t().moreActions}
           disabled={busy()}

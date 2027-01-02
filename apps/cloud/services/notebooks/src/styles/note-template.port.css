@@ -1,6 +1,6 @@
 /* A template: the note on slightly yellow paper, under a strip that says so. The strip stands beside the note's
    scroller, so it keeps its place while the text scrolls. Paper and strip have tokens of their own, because a template
-   must not look like a note: light and dark each name one set, and every text on them keeps a contrast of 4.5:1
+   must not look like a note: light and dark each name one set (the note draws its sign, cover and tags on --nb-paper too), and every text on them keeps a contrast of 4.5:1
    (template-page.browser.test.ts measures it). Scope: `.notebook-document-surface[data-template]`, the note's surface. */
 .notebook-document-surface[data-template] {
   --nb-paper: #fffcef;
@@ -37,12 +37,6 @@
     --nb-label-hover: #5a4719;
   }
 }
-/* what the note draws in the colour of its page: the ring of its sign, the ground of a tag */
-.notebook-document-surface[data-template] :is(.nb-look, .nb-head, .nb-inline-tag) {
-  --k2-surface: var(--nb-paper);
-}
-
-/* Its buttons have the colours of the strip: the surface before them outranks the accent of the app. */
 .nb-template {
   position: relative;
   z-index: 1;
@@ -92,18 +86,6 @@
   display: flex;
   min-width: 0;
 }
-.notebook-document-surface[data-template] .nb-template .nb-template-place .k2-btn {
-  height: 24px;
-  min-width: 0;
-  max-width: 100%;
-  padding-inline: 7px;
-  border-color: var(--nb-strip-edge);
-  border-radius: 5px;
-  background: var(--nb-strip-field);
-  color: var(--nb-strip-strong);
-  font: inherit;
-  font-weight: 500;
-}
 .nb-template-hint {
   overflow: hidden;
   margin-left: 8px;
@@ -115,27 +97,75 @@
   align-items: center;
   gap: 8px;
 }
-.notebook-document-surface[data-template] .nb-template .nb-template-use .k2-btn[data-variant="primary"]:not([data-danger]) {
+/* its own buttons, in the sizes of the design system and the colours of the strip */
+.nb-strip-pop {
+  display: flex;
+  min-width: 0;
+}
+.nb-strip-btn {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: var(--k2-h-control);
+  padding: 0 12px;
+  border: 1px solid var(--nb-strip-edge);
+  border-radius: var(--k2-r-control);
+  background: var(--nb-strip-field);
+  color: var(--nb-strip-strong);
+  font: var(--k2-t-row);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nb-strip-btn > i {
+  flex: none;
+  font-size: 16px;
+}
+.nb-strip-btn[data-inline] {
+  flex: 0 1 auto;
+  height: 24px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 7px;
+  border-radius: 5px;
+  font: inherit;
+  font-weight: 500;
+}
+.nb-strip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nb-strip-btn[data-primary] {
   border-color: var(--nb-strip-deed);
   background: var(--nb-strip-deed);
   color: var(--nb-strip-deed-ink);
 }
-.notebook-document-surface[data-template] .nb-template .nb-template-deeds > .k2-btn {
-  color: var(--nb-strip-ink);
+.nb-strip-btn:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+.nb-strip-btn:disabled {
+  cursor: default;
+}
+.nb-strip-btn:disabled:not([aria-busy]) {
+  opacity: 0.5;
+}
+/* the sign turns over the words, which keep the button's width */
+.nb-strip-btn[aria-busy] > span {
+  opacity: 0;
+}
+.nb-strip-btn[aria-busy] > i {
+  position: absolute;
 }
 @media (hover: hover) and (pointer: fine) {
-  .notebook-document-surface[data-template] .nb-template .nb-template-use .k2-btn[data-variant="primary"]:not([data-danger], :disabled):hover {
+  .nb-strip-btn[data-primary]:not(:disabled):hover {
     border-color: var(--nb-strip-deed-hover);
     background: var(--nb-strip-deed-hover);
   }
-}
-.nb-template-placeholders {
-  display: flex;
-}
-.notebook-document-surface[data-template] .nb-template .nb-template-placeholders .k2-btn {
-  border-color: var(--nb-strip-edge);
-  background: var(--nb-strip-field);
-  color: var(--nb-strip-strong);
 }
 
 /* the label of a placeholder: sized by the words around it, and never higher than their line, so nothing moves */
@@ -233,9 +263,8 @@
   flex-wrap: wrap;
   padding-block: 2px;
 }
-.nb-placeholder-days > .k2-input {
-  flex: 1;
-  width: 0;
+.nb-placeholder-count {
+  flex: 1 1 0;
   min-width: 54px;
 }
 @media (any-pointer: coarse) {
@@ -243,18 +272,15 @@
     min-height: 44px;
   }
   /* 44 px for a finger, without a higher strip */
-  .nb-template .k2-btn {
-    position: relative;
-  }
-  .nb-template .k2-btn::after {
+  .nb-strip-btn::after {
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));
     content: "";
   }
 }
 /* the values stand at the right edge of the list a typed {{ opens, too */
-.notebook-document-surface[data-template] .cm-tooltip-autocomplete .cm-completionDetail {
-  margin-left: auto;
+.nb-placeholder-option .cm-completion-detail {
+  text-align: right;
 }
 .nb-placeholder-invalid {
   flex: 1 0 100%;
