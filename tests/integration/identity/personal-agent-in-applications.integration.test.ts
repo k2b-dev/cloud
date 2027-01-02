@@ -395,7 +395,8 @@ suiteFor(
     const before = await asPerson("before");
     expect(before.assignees).toEqual([anna]);
     expect(before.reactions).toEqual([{ emoji: "🎉", count: 1, own: true, people: [] }]);
-    expect(before.histories).toEqual({ spaces: ["Helper"], notebooks: ["Helper"] });
+    // The account of the agent works for its person, so a history names both, also after the agent is deleted.
+    expect(before.histories).toEqual({ spaces: ["Anna Berger via Helper"], notebooks: ["Anna Berger via Helper"] });
 
     expect((await deletePersonalAgent({ userId: anna, shortId: agent.data.shortId })).ok).toBe(true);
     const refused = await ask(helper, "spaces", "queries", "item.read", { id: task.id });

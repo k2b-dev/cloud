@@ -21,6 +21,7 @@ import {
 import * as accessService from "@k2b/cloud/server";
 import { accessRevision, type RequestAuthority } from "@k2b/cloud/server";
 import { accountsAppService, audit } from "@k2b/cloud/services";
+import { err, fail } from "@k2b/stdlib";
 import { aiCapabilities } from "./capabilities";
 
 const user: User = {
@@ -166,6 +167,7 @@ describe("Core AI capabilities", () => {
     ];
     spyOn(aiSkills, "listAccess").mockResolvedValue(grants);
     const update = spyOn(aiSkills, "updateAccess").mockResolvedValue(true);
+    const refusal = spyOn(aiSkills, "grantRefusal").mockResolvedValue(null);
     spyOn(accessService, "resolveDisplayNames").mockImplementation(async (entries) =>
       entries.map((entry) => ({ ...entry, displayName: "Alice Example" })),
     );
@@ -198,9 +200,16 @@ describe("Core AI capabilities", () => {
     expect(await question({ ...newGrant, principal: { type: "group", groupId: user.id } })).toBe(
       "New access for group Alice Example: Edit.",
     );
-    expect(await question({ ...newGrant, principal: { type: "service_account", serviceAccountId: user.id } }, "de")).toBe(
-      "Neuer Zugriff für Dienstkonto Alice Example: Bearbeiten.",
-    );
+    const account = { type: "service_account" as const, serviceAccountId: user.id };
+    expect(await question({ ...newGrant, principal: account }, "de")).toBe("Neuer Zugriff für Dienstkonto Alice Example: Bearbeiten.");
+    // A new grant that the share itself would refuse is refused before anybody is asked. A change of a grant has no new recipient.
+    expect(refusal).toHaveBeenCalledTimes(3);
+    expect(refusal).toHaveBeenLastCalledWith(skill.id, { ...context, locale: "de" }, { principal: account, permission: "write" });
+    refusal.mockResolvedValueOnce(fail(err.forbidden("This account cannot get access.")));
+    expect(await operation.review({ ...newGrant, principal: account }, context)).toMatchObject({
+      ok: false,
+      error: { message: "This account cannot get access." },
+    });
     expect(await operation.review({ ...input, expectedAccessRevision: "0".repeat(64) }, context)).toMatchObject({ ok: false });
     expect(update).not.toHaveBeenCalled();
     expect(await operation.run(input, context)).toMatchObject({ ok: true, data: { data: { changed: true } } });
