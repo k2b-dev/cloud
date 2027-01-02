@@ -142,52 +142,52 @@ export default function RemindersScreen(props: RemindersScreenProps) {
         label={t().reminderHistory}
         scrollKey="accounts-reminders"
         status={
-          <>
-            <StatusRow
-              lead={historyList.rows() ? t().entryCount({ count: historyList.total() }) : r().loadFailed}
-              filters={
-                <For each={attention()}>
-                  {(item) => (
-                    <Button
-                      variant="ghost"
-                      icon={item.status === "bad" ? "alert-circle" : "clock"}
-                      href={item.href}
-                      pressed={state().filters.status === item.value}
-                    >
-                      {item.label}
-                    </Button>
-                  )}
-                </For>
-              }
-            />
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={
-                <Input
-                  type="search"
-                  icon="search"
-                  name="q"
-                  label={r().searchLabel}
-                  placeholder={r().searchLabel}
-                  value={state().search ?? ""}
-                  // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                  send={{
-                    action: REMINDERS_PATH,
-                    params: withKind("reminders", query().serialize({ ...state(), search: undefined })),
-                    onSearch: search,
-                    clearOnEscape: true,
-                  }}
-                />
-              }
-              resultsState={historyList.rows() ? undefined : "error"}
-              query={query()}
-              state={state()}
-              onChange={change}
-              icons={{ status: "circle-dot" }}
-              sheetResults={t().entryCount({ count: historyList.total() })}
-            />
-          </>
+          <StatusRow
+            lead={historyList.rows() ? t().entryCount({ count: historyList.total() }) : r().loadFailed}
+            filters={
+              <For each={attention()}>
+                {(item) => (
+                  <Button
+                    variant="ghost"
+                    icon={item.status === "bad" ? "alert-circle" : "clock"}
+                    href={item.href}
+                    pressed={state().filters.status === item.value}
+                  >
+                    {item.label}
+                  </Button>
+                )}
+              </For>
+            }
+          />
+        }
+        filters={
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={
+              <Input
+                type="search"
+                icon="search"
+                name="q"
+                label={r().searchLabel}
+                placeholder={r().searchLabel}
+                value={state().search ?? ""}
+                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                send={{
+                  action: REMINDERS_PATH,
+                  params: withKind("reminders", query().serialize({ ...state(), search: undefined })),
+                  onSearch: search,
+                  clearOnEscape: true,
+                }}
+              />
+            }
+            resultsState={historyList.rows() ? undefined : "error"}
+            query={query()}
+            state={state()}
+            onChange={change}
+            icons={{ status: "circle-dot" }}
+            sheetResults={t().entryCount({ count: historyList.total() })}
+          />
         }
         above={
           <>

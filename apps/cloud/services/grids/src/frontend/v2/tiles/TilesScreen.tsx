@@ -70,7 +70,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
       label={props.table.name}
       scrollKey={`grids-tiles-${props.view}`}
       head={props.head}
-      status={
+      filters={
         <FilterBar
           history="manual"
           query={props.query}

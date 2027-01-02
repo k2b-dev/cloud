@@ -49,29 +49,9 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
         label="Valkey"
         scrollKey="gateway-ops-valkey"
         status={
-          <>
-            <Show when={!props.error}>
-              <StatusRow lead={t().prefixesCount({ count: String(props.prefixes.length) })} facts={[{ value: props.sampled }]} />
-            </Show>
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={
-                <ListSearch
-                  label={t().searchRedisPrefixesLabel}
-                  placeholder={t().searchRedisPrefixes}
-                  href={valkeyHref(query(), props.state)}
-                  onSearch={search}
-                />
-              }
-              query={query()}
-              state={props.state}
-              onChange={(next) =>
-                void swapPage(valkeyHref(query(), { ...props.state, filters: next.filters, search: next.search }), { replace: true })
-              }
-              icons={{ depth: "hierarchy" }}
-            />
-          </>
+          <Show when={!props.error}>
+            <StatusRow lead={t().prefixesCount({ count: String(props.prefixes.length) })} facts={[{ value: props.sampled }]} />
+          </Show>
         }
         above={
           <>
@@ -95,6 +75,26 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
               </Show>
             </Show>
           </>
+        }
+        filters={
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={
+              <ListSearch
+                label={t().searchRedisPrefixesLabel}
+                placeholder={t().searchRedisPrefixes}
+                href={valkeyHref(query(), props.state)}
+                onSearch={search}
+              />
+            }
+            query={query()}
+            state={props.state}
+            onChange={(next) =>
+              void swapPage(valkeyHref(query(), { ...props.state, filters: next.filters, search: next.search }), { replace: true })
+            }
+            icons={{ depth: "hierarchy" }}
+          />
         }
       >
         <Show

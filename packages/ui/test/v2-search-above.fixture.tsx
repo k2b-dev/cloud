@@ -41,12 +41,12 @@ export type SearchAboveScene = {
   /** The list keeps a place per search and filters, as the applications do. */
   placePerQuery?: boolean;
   rows?: number;
+  /** Where the application hands over the bar: `Pane filters`, or `Pane status` as before there was such a place. */
+  place?: "filters" | "status";
   /** The bar holds filters alone. */
   noSearch?: boolean;
-  /** The application puts a count before the bar and a bar of controls after it, in the same `status`. */
-  beside?: boolean;
-  /** The pane has nothing above its list (`Pane above`). */
-  noAbove?: boolean;
+  /** The application puts a notice, figures, words and a count before the list, among the children of the pane. */
+  between?: boolean;
   /** Figures of the filtered orders stand above the bar; they load with every filter (`figures` ends that). */
   figures?: boolean;
 };
@@ -165,34 +165,14 @@ export function SearchAbove(props: SearchAboveScene) {
       />
     </Show>
   );
-  const over = {
-    get above(): JSX.Element {
-      return (
-        <>
-          <Show when={problem()}>
-            <Notice tone="bad">The totals could not be loaded.</Notice>
-          </Show>
-          <Show when={props.figures}>
-            <Figures
-              label="Orders"
-              loading={figures() === "loading"}
-              value={figures() === "failed" ? "–" : rows().length}
-              meta={figures() === "failed" ? "The total could not be loaded." : "In all warehouses"}
-            />
-          </Show>
-          <Pending
-            label="Upcoming work"
-            items={Array.from({ length: tiles() }, (_, index) => ({
-              ...tile(index),
-              // the first tile sets a filter, as the tiles of the recipe do
-              ...(index === 0 && {
-                current: state().filters.owner === "mira",
-                onOpen: pressTile,
-              }),
-            }))}
-          />
-        </>
-      );
+  const old = {
+    get status() {
+      return bar();
+    },
+  };
+  const own = {
+    get filters() {
+      return bar();
     },
   };
   return (
@@ -202,19 +182,40 @@ export function SearchAbove(props: SearchAboveScene) {
           label="Orders"
           scrollKey="orders"
           head={<Bar start={<Tabs label="Views" items={[{ label: "Orders", href: "/orders", current: true }]} />} />}
-          {...(props.noAbove ? {} : over)}
-          status={
+          above={
             <>
-              <Show when={props.beside}>
-                <StatusRow lead={`${rows().length} orders`} />
+              <Show when={problem()}>
+                <Notice tone="bad">The totals could not be loaded.</Notice>
               </Show>
-              {bar()}
-              <Show when={props.beside}>
-                <Bar start={<Text>Sorted by number</Text>} />
+              <Show when={props.figures}>
+                <Figures
+                  label="Orders"
+                  loading={figures() === "loading"}
+                  value={figures() === "failed" ? "–" : rows().length}
+                  meta={figures() === "failed" ? "The total could not be loaded." : "In all warehouses"}
+                />
               </Show>
+              <Pending
+                label="Upcoming work"
+                items={Array.from({ length: tiles() }, (_, index) => ({
+                  ...tile(index),
+                  // the first tile sets a filter, as the tiles of the recipe do
+                  ...(index === 0 && {
+                    current: state().filters.owner === "mira",
+                    onOpen: pressTile,
+                  }),
+                }))}
+              />
             </>
           }
+          {...(props.place === "status" ? old : own)}
         >
+          <Show when={props.between}>
+            <Notice tone="warn">Two orders wait for an answer.</Notice>
+            <Figures label="Orders" value={rows().length} />
+            <StatusRow lead={`${rows().length} orders`} />
+            <Text>Sorted by number</Text>
+          </Show>
           <Show when={rows().length > 0} fallback={<Empty fill text="No orders match." />}>
             <Show when={props.list === "drawing"}>
               <Canvas label="Orders">

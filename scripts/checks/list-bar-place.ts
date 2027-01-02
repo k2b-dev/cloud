@@ -6,18 +6,15 @@ import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /**
- * The search and the filters of a list stand right above it, below all figures: a pane draws the `FilterBar` of its
- * `status` right above its children. This rule follows each `FilterBar` from where it is written to where it is drawn,
- * through the functions, constants and components of the application, and then looks at what the same pane draws first
- * under the bar.
+ * The search and the filters of a list stand right above it, below all figures: `Pane filters` draws them there. This
+ * rule follows each `FilterBar` from where it is written to where it is drawn, through the functions, constants and
+ * components of the application, and then looks at what the same pane draws first under the bar.
  *
  * A view whose filters change several lists, or only figures and charts, keeps its bar above all of them. It says so
  * once, in a comment right above that place: `list-bar: several lists – <which>` or `list-bar: no list – <what>`.
  */
 const MARKER = /list-bar: (?:several lists|no list) [–—-] \S.*\S/;
-const PLACE = "hand it to `Pane status`, which draws it right above the list";
-const SAY =
-  "A view with several lists or none says so right above its `status`: `list-bar: several lists – <which>` or `list-bar: no list – <what>`.";
+const PLACE = "hand it to `Pane filters`, which draws it right above the list; figures, charts and notices go into `Pane above`";
 
 /** Solid's own control flow: it draws its children and nothing of its own. */
 const FLOW = new Set(["Show", "Switch", "Match", "For", "Index", "Suspense", "ErrorBoundary", "Dynamic", "Portal"]);
@@ -259,7 +256,7 @@ const program = (files: readonly string[]) => {
 
 export const rule: Rule = {
   name: "list-bar-place",
-  description: "The search and the filters of a list stand in `Pane status`, right above the list and below all figures",
+  description: "The search and the filters of a list stand in `Pane filters`, right above the list and below all figures",
   run: async ({ workspaceRoot }) => {
     const roots = [...packageRoots, ...siteRoots, "apps/cloud/docs/src"].map((dir) => join(workspaceRoot, dir));
     const library = join(workspaceRoot, "packages/ui/src/");
@@ -289,7 +286,7 @@ export const rule: Rule = {
       )?.[0];
     };
 
-    // ── 1. Every bar is handed to `Pane status` ─────────────────────────────────────────────────────────────────────
+    // ── 1. Every bar is handed to `Pane filters` ────────────────────────────────────────────────────────────────────
     type Place = { node: ts.Node; text: string; good: boolean };
     const functionAround = (node: ts.Node) => {
       let current: ts.Node | undefined = node;
@@ -323,12 +320,14 @@ export const rule: Rule = {
     };
     const placesOfAttribute = (owner: Jsx, name: string, at: ts.Node, seen: Set<ts.Node>): Place[] => {
       const part = app.part(owner);
-      if (part === "Pane") return [{ node: at, text: `\`Pane ${name}\``, good: name === "status" }];
+      if (part === "Pane") return [{ node: at, text: `\`Pane ${name}\``, good: name === "filters" }];
       if (part !== undefined || /^[a-z]/.test(tagOf(owner)))
         return [{ node: at, text: `\`${part ?? tagOf(owner)} ${name}\``, good: false }];
       const component = app.functionOf(owner, tagOf(owner));
       // a component of a package, such as the frame of an area: its places are no place for a list's bar
-      return component ? placesOfProp(component, name, seen) : [{ node: at, text: `\`${tagOf(owner)} ${name}\``, good: name === "status" }];
+      return component
+        ? placesOfProp(component, name, seen)
+        : [{ node: at, text: `\`${tagOf(owner)} ${name}\``, good: name === "filters" }];
     };
     /** Follows what is drawn at `node` up to the place that takes it. */
     const places = (node: ts.Node, seen: Set<ts.Node>): Place[] => {
@@ -348,7 +347,7 @@ export const rule: Rule = {
           const found = placesOfAttribute(owner, name, parent, seen);
           return wrapped === undefined
             ? found
-            : found.map((place) => (place.good ? { ...place, text: `\`<${wrapped}>\` in \`Pane status\``, good: false } : place));
+            : found.map((place) => (place.good ? { ...place, text: `\`<${wrapped}>\` in \`Pane filters\``, good: false } : place));
         }
         if (isJsx(parent)) {
           const tag = tagOf(parent);
@@ -520,60 +519,20 @@ export const rule: Rule = {
         return onlyWords(node) ? { first: [{ node, text: `\`<${tag}>\`` }], goes: true } : inside();
       }
       const component = app.functionOf(node, tag);
-      if (!component) return list;
-      const drawn = draws(component.node, [node, ...calls], depth + 1);
-      // named where the page uses it: a shared part is right, and its place on this page is not
-      return { ...drawn, first: drawn.first.length > 0 ? [{ node, text: `\`<${tag}>\`` }] : [] };
-    };
-    /** What a pane is given there holds a bar of its list, in any state. */
-    const holdsBar = (node: ts.Node, calls: Calls, depth = 0, seen = new Set<ts.Node>()): boolean => {
-      if (depth > 12 || seen.has(node)) return false;
-      seen.add(node);
-      const into = (next: ts.Node | undefined, with_ = calls) => next !== undefined && holdsBar(next, with_, depth + 1, seen);
-      if (isJsx(node)) {
-        const part = app.part(node);
-        if (part === "FilterBar") return attribute(node, "statements")?.initializer?.getText() !== '"only"';
-        const tag = tagOf(node);
-        if (part === undefined && /^[A-Z]/.test(tag) && !FLOW.has(tag) && into(app.functionOf(node, tag)?.node, [node, ...calls]))
-          return true;
-      } else if (ts.isIdentifier(node) && !ts.isPropertyAccessExpression(node.parent) && !ts.isJsxAttribute(node.parent)) {
-        return into(app.declared(node, node.text));
-      } else if (ts.isPropertyAccessExpression(node)) {
-        const around = functionAround(node);
-        const props = around && isFunction(around) ? around.parameters[0]?.name.getText() : undefined;
-        const [call, ...outer] = calls;
-        if (call && node.expression.getText() === props) return into(valueOf(attribute(call, node.name.text)), outer);
-        // `content().status()`: the member of that name in this file
-        if (ts.isCallExpression(node.parent) && node.parent.expression === node && node.expression.getText() !== props) {
-          let found = false;
-          const visit = (child: ts.Node) => {
-            if (ts.isPropertyAssignment(child) && child.name.getText() === node.name.text && isFunction(child.initializer))
-              found ||= into(child.initializer);
-            ts.forEachChild(child, visit);
-          };
-          visit(node.getSourceFile());
-          return found;
-        }
-        return false;
-      }
-      let found = false;
-      ts.forEachChild(node, (child) => {
-        // what a handler does later is not drawn here
-        found ||= !(ts.isJsxAttribute(child) && /^on[A-Z]/.test(child.name.getText())) && into(child);
-      });
-      return found;
+      return component ? draws(component.node, [node, ...calls], depth + 1) : list;
     };
     /** The uses of the component around a pane that takes its parts from its `props`. */
     const callsOf = (pane: Jsx, depth = 0): Calls[] => {
       const around = functionAround(pane);
-      const status = valueOf(attribute(pane, "status"));
+      const filters = valueOf(attribute(pane, "filters"));
       if (!around || !isFunction(around) || depth > 4) return [[]];
       const props = around.parameters[0]?.name.getText();
-      const takes = [status, ...childrenOf(pane)].some((node) => node?.getText().includes(`${props}.`));
+      const takes = [filters, ...childrenOf(pane)].some((node) => node?.getText().includes(`${props}.`));
       const declaration = ts.isFunctionDeclaration(around) ? around : around.parent;
       const name = (ts.isFunctionDeclaration(declaration) || ts.isVariableDeclaration(declaration)) && declaration.name;
       if (!takes || !name || !ts.isIdentifier(name)) return [[]];
-      const given = status && ts.isPropertyAccessExpression(status) && status.expression.getText() === props ? status.name.text : undefined;
+      const given =
+        filters && ts.isPropertyAccessExpression(filters) && filters.expression.getText() === props ? filters.name.text : undefined;
       let scope: ts.Node = declaration.parent;
       while (!ts.isBlock(scope) && !ts.isSourceFile(scope)) scope = scope.parent;
       const found = app.uses(declaration, name.text, scope).flatMap((use): Calls[] => {
@@ -585,7 +544,7 @@ export const rule: Rule = {
     };
 
     for (const [file, text] of app.texts) {
-      if (!text.includes("FilterBar") && !/\bstatus=/.test(text)) continue;
+      if (!text.includes("FilterBar") && !/\bfilters=/.test(text)) continue;
       const root = app.source(file);
       if (!root) continue;
       const visit = (node: ts.Node) => {
@@ -594,30 +553,39 @@ export const rule: Rule = {
           const only = attribute(node, "statements")?.initializer?.getText() === '"only"';
           for (const place of only ? [] : places(node, new Set())) {
             const reason = marker(node) ?? marker(place.node);
-            if (place.good) continue;
-            if (reason) marked.push(`${relative(workspaceRoot, where(place.node))} ${reason}`);
-            else report(place.node, `The search and the filters stand in ${place.text}, not right above their list: ${PLACE}. ${SAY}`);
+            if (place.good && !reason) continue;
+            if (place.good) report(place.node, "This bar stands in `Pane filters`, so the comment `list-bar: …` says nothing: remove it.");
+            else if (reason) marked.push(`${relative(workspaceRoot, where(place.node))} ${reason}`);
+            else
+              report(
+                place.node,
+                `The search and the filters stand in ${place.text}, not right above their list: ${PLACE}. A view with several lists or none says so right above this line: \`list-bar: several lists – <which>\` or \`list-bar: no list – <what>\`.`,
+              );
           }
         }
         if (isJsx(node) && app.part(node) === "Pane") {
-          const place = attribute(node, "status");
-          const status = valueOf(place);
-          for (const calls of place && status ? callsOf(node) : []) {
-            if (!place || !status || !holdsBar(status, calls)) continue;
-            const between = inOrder(childrenOf(node), calls, 0).first;
-            // the frame of an area takes the status of many pages: the page that gives it says what its bar changes
-            const given = calls.flatMap((call) => attribute(call, "status") ?? []);
-            const at = given.find((entry) => marker(entry)) ?? place;
-            const reason = marker(at);
-            if (reason && between.length > 0) marked.push(`${relative(workspaceRoot, where(at))} ${reason}`);
-            else if (reason) report(at, "The list stands right under this bar, so the comment `list-bar: …` says nothing: remove it.");
-            else
-              for (const leaf of between)
+          const filters = valueOf(attribute(node, "filters"));
+          if (filters)
+            for (const calls of callsOf(node)) {
+              for (const leaf of inOrder(childrenOf(node), calls, 0).first)
+                report(leaf.node, `${leaf.text} stands between the search and its list: put it into \`Pane above\`, or into the list.`);
+              const beside = (part: ts.Node) => {
+                if (isJsx(part)) {
+                  const name = app.part(part);
+                  if (name !== undefined && name !== "FilterBar") return [part];
+                  if (name === undefined && /^[a-z]/.test(tagOf(part))) return [part];
+                  return [];
+                }
+                return [];
+              };
+              const given = ts.isJsxFragment(filters) ? [...filters.children] : [];
+              const bar = given.some((part) => part.getText().includes("FilterBar"));
+              for (const part of bar ? given.flatMap(beside) : [])
                 report(
-                  leaf.node,
-                  `${leaf.text} stands between the search and its list: put it into \`Pane above\`, or into the list. ${SAY}`,
+                  part,
+                  `\`<${isJsx(part) ? tagOf(part) : ""}>\` stands beside the bar in \`Pane filters\`: put it into \`Pane above\`, or into the bar.`,
                 );
-          }
+            }
         }
         ts.forEachChild(node, visit);
       };

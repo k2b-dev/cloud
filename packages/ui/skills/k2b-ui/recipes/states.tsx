@@ -110,34 +110,32 @@ export default function IncomingGoods(props: Props) {
     >
       <Pane
         label="Goods in"
-        status={
-          <>
-            {props.reconnecting && <StatusRow lead="Connection lost · reconnecting…" />}
-            {!props.done && (
-              <FilterBar
-                query={query}
-                state={state()}
-                onChange={setState}
-                history="manual"
-                statements="below"
-                sheetResults={props.failed ? undefined : rows().length + " deliveries"}
-                resultsState={props.failed ? "error" : undefined}
-                search={
-                  <Input
-                    type="search"
-                    icon="search"
-                    label="Search deliveries"
-                    placeholder="Search deliveries"
-                    value={state().search ?? ""}
-                    onInput={(text) => {
-                      const next = query.set(state(), "q", text);
-                      if (next) setState(next);
-                    }}
-                  />
-                }
-              />
-            )}
-          </>
+        status={props.reconnecting && <StatusRow lead="Connection lost · reconnecting…" />}
+        filters={
+          !props.done && (
+            <FilterBar
+              query={query}
+              state={state()}
+              onChange={setState}
+              history="manual"
+              statements="below"
+              sheetResults={props.failed ? undefined : rows().length + " deliveries"}
+              resultsState={props.failed ? "error" : undefined}
+              search={
+                <Input
+                  type="search"
+                  icon="search"
+                  label="Search deliveries"
+                  placeholder="Search deliveries"
+                  value={state().search ?? ""}
+                  onInput={(text) => {
+                    const next = query.set(state(), "q", text);
+                    if (next) setState(next);
+                  }}
+                />
+              }
+            />
+          )
         }
         above={
           <>

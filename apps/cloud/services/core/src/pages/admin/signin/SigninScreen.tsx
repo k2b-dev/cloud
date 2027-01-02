@@ -93,6 +93,7 @@ function SigninFrame(
     actions?: JSX.Element;
     status?: JSX.Element;
     above?: JSX.Element;
+    filters?: JSX.Element;
     side?: AreaFrameProps["side"];
     children: JSX.Element;
   },
@@ -109,6 +110,7 @@ function SigninFrame(
       actions={props.actions}
       status={props.status}
       above={props.above}
+      filters={props.filters}
       side={props.side}
     >
       {props.children}
@@ -191,13 +193,9 @@ export function LinuxScreen(props: LinuxScreenProps) {
           {linux.t().refresh}
         </Button>
       }
-      status={
-        <>
-          <LinuxStatus linux={linux} />
-          <LinuxFilters linux={linux} />
-        </>
-      }
+      status={<LinuxStatus linux={linux} />}
       above={<LinuxSetup linux={linux} />}
+      filters={<LinuxFilters linux={linux} />}
     >
       <LinuxAccounts linux={linux} />
     </SigninFrame>

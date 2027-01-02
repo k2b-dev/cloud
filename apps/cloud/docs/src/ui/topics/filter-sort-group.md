@@ -66,23 +66,23 @@ A standalone filter bar directly above a table shares the line below its column 
 
 #### The search above its table
 
-A page shows its tabs first, then notices, figures and charts, then the search with its filters, then the rows. Hand the `FilterBar` to `status` of the [`Pane`](/en/ui/v2/frame/pane), with or without a search, and everything that stands above it to `above`. The pane draws the bar directly above its content, which begins with the rows:
+A page shows its tabs first, then notices, figures and charts, then the search with its filters, then the rows. Hand the `FilterBar` to `filters` of the [`Pane`](/en/ui/v2/frame/pane), with or without a search. The pane draws it directly above the rows:
 
 ```tsx
 <Pane
   head={<Bar start={<Tabs label="Views" items={views} />} />}
   above={<Figures label="Open orders" value={open()} />}
-  status={<FilterBar statements="below" search={search} query={orderQuery} state={state()} onChange={change} />}
+  filters={<FilterBar statements="below" search={search} query={orderQuery} state={state()} onChange={change} />}
 >
   <Table label="Orders" rows={rows()} columns={columns} />
 </Pane>
 ```
 
-Nothing stands between the search and the column headings: no count, no sort control, no notice and no heading. What you put beside the bar in `status`, such as a `StatusRow`, stays under the head. Notices, figures and the heading of the list belong in `above`. At the start of the content they would stand between the search and the rows.
+Nothing stands between the search and the column headings: no count, no sort control, no notice and no heading. If you place such a part of this library there, the pane draws it above the search. Your own markup stays where you put it, so hand it to `above`.
 
 A filter can change the figures above it, such as a period. Give each figure its room before its value is there, also while it loads and after it failed. Then the search and the rows stay where they are. What replaces the list, such as its own failure, belongs in the content.
 
-A view whose filters change several tables, or only figures and charts, has no single list. Its `FilterBar` stands in `status` too, and the figures and tables follow it in the content.
+A view whose filters change several tables, or only figures and charts, has no single list. Put its `FilterBar` into `status`, above all of them.
 
 `Pane` decides what stays in view. You set nothing for it:
 
@@ -92,7 +92,7 @@ A view whose filters change several tables, or only figures and charts, has no s
 - **A preset.** The filters in `base` count as empty until the person changes them. Order and grouping never count, because they leave no row out.
 - **Late parts.** Tiles and figures that arrive, change or leave never move the search while somebody uses it.
 
-A bar without a search follows the same rules in a pane with `above`. In a pane without `above` it joins the row of the head, which then ends directly above the rows. A search in a head stays with the head.
+A bar without a search follows the same rules. A search in a head stays with the head.
 
 ### Search field
 
@@ -143,7 +143,7 @@ It filters nothing. Read `state` in your service and query your data with it.
 
 Use a `FilterBar` when people narrow a list by several fields. It shows every active filter as a short sentence that opens its editor. For one search field, an [`Input`](/en/ui/v2/forms-and-input/input) with `type="search"` is enough.
 
-- Put it into the `status` of the [`Pane`](/en/ui/v2/frame/pane). [The search above its table](/en/ui/v2/filter-sort-group#the-search-above-its-table) says what stands where.
+- Put it into `filters` of the [`Pane`](/en/ui/v2/frame/pane). [The search above its table](/en/ui/v2/filter-sort-group#the-search-above-its-table) says what stands where.
 - Give it the `query` from [`defineListQuery`](/en/ui/v2/filter-sort-group#definelistquery) and the current `state`. Load the rows in `onChange`.
 - When the rows come from the server, set `history="manual"`, here and on `ListOrder`. Your code then writes the address once the new rows are there, and handles Back and Forward.
 
@@ -252,7 +252,7 @@ const columns: Column<Invoice>[] = [
 
 <Pane
   label={t.invoices}
-  status={<FilterBar query={query} state={state()} onChange={change} history="manual" />}
+  filters={<FilterBar query={query} state={state()} onChange={change} history="manual" />}
 >
   <Table label={t.invoices} columns={columns} rows={rows()} filters={filters} />
 </Pane>

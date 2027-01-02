@@ -13,7 +13,7 @@ with shared selection and group links, see `recipes/article-table.tsx`.
 2. **Read** the address on the server with `query.parse(searchParams)`, query
    your own data with your own access checks, and render the first picture
    from that state. Resolve the names of lookup codes there too.
-3. **Show** the controls in `Pane status`. For a searchable list, use
+3. **Show** the controls in `Pane filters`. For a searchable list, use
    `FilterBar` with `search` and `statements="below"`. Sort from the
    table headers. Put grouping and view choices at the end of the bar.
    `ListOrder` and `FilterBar` replace the current address by default.
@@ -24,40 +24,36 @@ with shared selection and group links, see `recipes/article-table.tsx`.
 
 ## Search above a list or table
 
-Put `FilterBar` in `Pane status`, with or without a `search`. The pane draws it
-directly above its `children`, which begin with the table. Every pane has this
-order:
+Put `FilterBar` in `Pane filters`, with or without a `search`. The pane draws
+it directly above the table, below everything else. Every pane has this order:
 
 | Order | Content | Where |
 | --- | --- | --- |
-| 1 | tabs and actions, then a `StatusRow` | `Pane head`, `Pane status` |
+| 1 | tabs and actions, then one state of the whole list | `Pane head`, `Pane status` |
 | 2 | `Pending`, a `Notice`, figures, charts, the heading of the list | `Pane above` |
-| 3 | search and filters | `Pane status` |
+| 3 | search and filters | `Pane filters` |
 | 4 | the table or list, or what replaces it | `children` |
 
 ```tsx
 <Pane
   head={<Bar start={<Tabs label="Views" items={views} />} />}
   above={<Figures label="Open orders" value={open()} />}
-  status={<FilterBar statements="below" search={search} query={query} state={state()} onChange={change} />}
+  filters={<FilterBar statements="below" search={search} query={query} state={state()} onChange={change} />}
 >
   <Table label="Orders" rows={rows()} columns={columns} />
 </Pane>
 ```
 
 Nothing stands between the search and the table: no count, no sort control,
-no notice and no heading. What stands beside the bar in `status` stays under
-the head. Put the rest in `above`, never at the start of the `children`.
+no notice and no heading. The pane moves such parts of this library above the
+bar. Your own markup stays where it is, so put it in `above` yourself.
 
 A filter often changes the figures above it, such as a period. Give each figure
 its room before its value is there, also while it loads and after it failed.
 Then neither the bar nor the first row moves.
 
-A view whose filters change several tables, or only figures and charts, has all
-of them in its `children`, below the bar.
-
-In a pane without `above`, a bar without `search` joins the row of the head,
-directly above the table.
+A view whose filters change several tables, or only figures and charts, keeps
+its bar in `Pane status`, above all of them.
 
 `Pane` does the scrolling, so set nothing for it:
 

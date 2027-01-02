@@ -98,23 +98,12 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         label="Postgres"
         scrollKey="gateway-ops-postgres"
         status={
-          <>
-            <Show when={!props.error}>
-              <StatusRow
-                lead={t().tablesOf({ count: String(props.tables.length), total: props.tablesTotal })}
-                filters={<ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
-              />
-            </Show>
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={<ListSearch label={t().searchTables} href={postgresHref(query(), props.state)} onSearch={search} />}
-              query={query()}
-              state={props.state}
-              onChange={change}
-              icons={{ schema: "folders" }}
+          <Show when={!props.error}>
+            <StatusRow
+              lead={t().tablesOf({ count: String(props.tables.length), total: props.tablesTotal })}
+              filters={<ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
             />
-          </>
+          </Show>
         }
         above={
           <>
@@ -138,6 +127,17 @@ export default function PostgresScreen(props: PostgresScreenProps) {
               <Section icon="table" title={t().tables} count={props.tables.length} />
             </Show>
           </>
+        }
+        filters={
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={<ListSearch label={t().searchTables} href={postgresHref(query(), props.state)} onSearch={search} />}
+            query={query()}
+            state={props.state}
+            onChange={change}
+            icons={{ schema: "folders" }}
+          />
         }
       >
         <Show

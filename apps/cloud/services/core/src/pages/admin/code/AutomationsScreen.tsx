@@ -718,24 +718,24 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
         </Canvas>
       }
       status={
-        <>
-          <Canvas label={t().automationSearch}>
-            <AutomationSearch query={query} search={search()} onSearch={setSearch} filters={() => setShowFilters((v) => !v)} />
-          </Canvas>
-          <Show when={showFilters()}>
-            <FilterBar
-              history="manual"
-              query={listQuery()}
-              state={state()}
-              onChange={(next) => {
-                setState(next);
-                void swapPage(codeListHref(next, selectedCode, query.view), { replace: true });
-              }}
-              icons={{ status: "circle-dot", app: "apps" }}
-              results={codes ? t().codeCount({ n: codes.total }) : undefined}
-            />
-          </Show>
-        </>
+        <Canvas label={t().automationSearch}>
+          <AutomationSearch query={query} search={search()} onSearch={setSearch} filters={() => setShowFilters((v) => !v)} />
+        </Canvas>
+      }
+      filters={
+        <Show when={showFilters()}>
+          <FilterBar
+            history="manual"
+            query={listQuery()}
+            state={state()}
+            onChange={(next) => {
+              setState(next);
+              void swapPage(codeListHref(next, selectedCode, query.view), { replace: true });
+            }}
+            icons={{ status: "circle-dot", app: "apps" }}
+            results={codes ? t().codeCount({ n: codes.total }) : undefined}
+          />
+        </Show>
       }
     >
       <Show when={codes} fallback={<LoadFailed />}>

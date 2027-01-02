@@ -361,41 +361,41 @@ export default function ActivityScreen(props: ActivityScreenProps) {
                 </>
               }
               status={
-                <>
-                  {kind === "open" ? undefined : (
-                    <StatusRow
-                      lead={results() ?? t().activityLoadFailed}
-                      loading={loading()}
-                      filters={
-                        <For each={problems()}>
-                          {(problem) => (
-                            <Chip
-                              status={problem === "denied" ? "warn" : "bad"}
-                              icon={pressed(problem) ? "check" : undefined}
-                              pressed={pressed(problem)}
-                              onClick={() => press(problem)}
-                            >
-                              {problemText(problem)}
-                            </Chip>
-                          )}
-                        </For>
-                      }
-                    />
-                  )}
-                  {kind === "open" ? undefined : (
-                    <FilterBar
-                      history="manual"
-                      statements="below"
-                      search={<Search />}
-                      query={query}
-                      state={state()}
-                      sheetResults={results()}
-                      resultsState={loading() ? "loading" : props.content.failed ? "error" : undefined}
-                      icons={{ status: "send", outcome: "circle-check", activityDays: "calendar" }}
-                      onChange={(next) => change(next)}
-                    />
-                  )}
-                </>
+                kind === "open" ? undefined : (
+                  <StatusRow
+                    lead={results() ?? t().activityLoadFailed}
+                    loading={loading()}
+                    filters={
+                      <For each={problems()}>
+                        {(problem) => (
+                          <Chip
+                            status={problem === "denied" ? "warn" : "bad"}
+                            icon={pressed(problem) ? "check" : undefined}
+                            pressed={pressed(problem)}
+                            onClick={() => press(problem)}
+                          >
+                            {problemText(problem)}
+                          </Chip>
+                        )}
+                      </For>
+                    }
+                  />
+                )
+              }
+              filters={
+                kind === "open" ? undefined : (
+                  <FilterBar
+                    history="manual"
+                    statements="below"
+                    search={<Search />}
+                    query={query}
+                    state={state()}
+                    sheetResults={results()}
+                    resultsState={loading() ? "loading" : props.content.failed ? "error" : undefined}
+                    icons={{ status: "send", outcome: "circle-check", activityDays: "calendar" }}
+                    onChange={(next) => change(next)}
+                  />
+                )
               }
             >
               <Show when={kind === "open"} fallback={<Entries />}>

@@ -496,7 +496,7 @@ export default function TableScreen(props: TableScreenProps) {
               }
             />
           }
-          status={
+          filters={
             <FilterBar
               history="manual"
               query={listQuery()}

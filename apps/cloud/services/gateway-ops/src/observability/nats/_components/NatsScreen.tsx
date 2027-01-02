@@ -170,27 +170,15 @@ export default function NatsScreen(props: NatsScreenProps) {
           label={t().streams}
           scrollKey="gateway-ops-nats"
           status={
-            <>
-              <StatusRow
-                lead={t().streamsCount({ count: props.streamsTotal })}
-                facts={[
-                  { value: props.facts.problems, after: t().problemStreams },
-                  { value: props.facts.deadLetters, after: t().deadLetterStreams },
-                  { value: props.facts.replication, after: t().replicationProblems },
-                  ...(props.facts.partial || partial() ? [{ after: t().partial }] : []),
-                ]}
-              />
-              <FilterBar
-                history="manual"
-                statements="below"
-                search={<ListSearch label={t().resourceFilter} href={listHref(PATH, query().serialize(props.state))} onSearch={search} />}
-                query={query()}
-                state={props.state}
-                onChange={(next) => change({ ...props.state, filters: next.filters, search: next.search })}
-                icons={{ app: "apps", namespace: "folders", state: "alert-triangle" }}
-                sheetResults={t().streamsCount({ count: props.streamsTotal })}
-              />
-            </>
+            <StatusRow
+              lead={t().streamsCount({ count: props.streamsTotal })}
+              facts={[
+                { value: props.facts.problems, after: t().problemStreams },
+                { value: props.facts.deadLetters, after: t().deadLetterStreams },
+                { value: props.facts.replication, after: t().replicationProblems },
+                ...(props.facts.partial || partial() ? [{ after: t().partial }] : []),
+              ]}
+            />
           }
           above={
             <>
@@ -254,6 +242,18 @@ export default function NatsScreen(props: NatsScreenProps) {
                 )}
               </Show>
             </>
+          }
+          filters={
+            <FilterBar
+              history="manual"
+              statements="below"
+              search={<ListSearch label={t().resourceFilter} href={listHref(PATH, query().serialize(props.state))} onSearch={search} />}
+              query={query()}
+              state={props.state}
+              onChange={(next) => change({ ...props.state, filters: next.filters, search: next.search })}
+              icons={{ app: "apps", namespace: "folders", state: "alert-triangle" }}
+              sheetResults={t().streamsCount({ count: props.streamsTotal })}
+            />
           }
         >
           <Table

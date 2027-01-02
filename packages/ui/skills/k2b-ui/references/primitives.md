@@ -204,8 +204,8 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   the column scrolls: a `StatusRow` of 52 px above a list, or a `Bar` of 40 px
   with the state of an open entry above a reader), `label`.
 - `above`: what stands between the head and the search of the list, such as
-  `Pending`, a `Notice`, figures or a chart. The `FilterBar` of the list stands
-  in `status` and is drawn directly above the `children`. See the
+  `Pending`, a `Notice`, figures or a chart. `filters`: the `FilterBar` of the
+  list, drawn directly above the `children`. See the
   [order above a table](list-queries.md#search-above-a-list-or-table).
 - `width={{ min, default }}`: only inside `Pane.Split`; puts a grip on its
   line. A drag or the keys (arrows 8 px, Shift 64 px, Home and End to the

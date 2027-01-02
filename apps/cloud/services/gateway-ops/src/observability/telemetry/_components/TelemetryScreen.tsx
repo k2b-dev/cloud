@@ -110,21 +110,12 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
           label={t().telemetry}
           scrollKey="gateway-ops-telemetry"
           status={
-            <>
-              <StatusRow
-                lead={t().routesCount({ count: props.routes.length })}
-                // k2b-ui gap: in a status row narrowed by an open detail, ListOrder loses its words to its icon; the order
-                // stays in the address and comes back when the route closes.
-                filters={props.route ? undefined : <ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
-              />
-              <FilterBar
-                history="manual"
-                query={query()}
-                state={props.state}
-                onChange={change}
-                icons={{ range: "clock", app: "apps", only: "filter" }}
-              />
-            </>
+            <StatusRow
+              lead={t().routesCount({ count: props.routes.length })}
+              // k2b-ui gap: in a status row narrowed by an open detail, ListOrder loses its words to its icon; the order
+              // stays in the address and comes back when the route closes.
+              filters={props.route ? undefined : <ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
+            />
           }
           above={
             <>
@@ -144,6 +135,15 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
               </Show>
               <Section icon="route" title={t().gatewayRoutesTitle} count={props.routes.length} />
             </>
+          }
+          filters={
+            <FilterBar
+              history="manual"
+              query={query()}
+              state={props.state}
+              onChange={change}
+              icons={{ range: "clock", app: "apps", only: "filter" }}
+            />
           }
         >
           <Table

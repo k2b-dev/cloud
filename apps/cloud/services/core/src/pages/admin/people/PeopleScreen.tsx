@@ -278,7 +278,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
       }
       // on the phone the figures stand under the tabs and scroll away with the rows
       above={<Canvas label={t().people}>{hero(true)}</Canvas>}
-      status={
+      filters={
         <FilterBar
           history="manual"
           statements="below"
