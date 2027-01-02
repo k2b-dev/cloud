@@ -93,6 +93,7 @@ import * as annotationStore from "./service/annotations";
 import * as bookStore from "./service/book";
 import * as commentStore from "./service/comments";
 import * as noteLinks from "./service/links";
+import * as propertyStore from "./service/note-property-definitions";
 import * as notebookStore from "./service/notebooks";
 import * as noteStore from "./service/notes";
 import * as noteSearch from "./service/search";
@@ -215,6 +216,7 @@ const note = {
 // The note preview names its change date in the installation's zone; the unit tests read no settings store.
 beforeEach(() => {
   trackedSpy(spyOn(coreSettings, "get")).mockResolvedValue("Europe/Berlin");
+  trackedSpy(spyOn(propertyStore, "listUnchecked")).mockResolvedValue([]);
 });
 
 afterEach(() => {

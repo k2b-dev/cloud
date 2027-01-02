@@ -107,6 +107,8 @@ import {
   TOGGLE_RICH_MODE_EVENT,
 } from "../detail/events";
 import {
+  HEAD_HISTORY_EVENT,
+  type HeadHistoryEventDetail,
   NOTE_HEAD_EVENT,
   type NoteHeadEventDetail,
   PROPERTIES_LEFT_EVENT,
@@ -1495,6 +1497,7 @@ function EditorInstance(
       });
     }),
   );
+  const onHeadHistory = (event: Event) => runHistory((event as CustomEvent<HeadHistoryEventDetail>).detail.direction);
   /** From the rows under the title back into the text. */
   const onPropertiesLeft = (event: Event) => {
     const view = editorView();
@@ -1913,6 +1916,7 @@ function EditorInstance(
     window.addEventListener(SHOW_FILE_EVENT, onShowFile);
     window.addEventListener(PROPERTY_WRITE_EVENT, onWriteProperty);
     window.addEventListener(PROPERTIES_LEFT_EVENT, onPropertiesLeft);
+    window.addEventListener(HEAD_HISTORY_EVENT, onHeadHistory);
 
     themeObserver = new MutationObserver(() => {
       setIsDark(document.documentElement.classList.contains("dark"));
@@ -1952,6 +1956,7 @@ function EditorInstance(
     window.removeEventListener(SHOW_FILE_EVENT, onShowFile);
     window.removeEventListener(PROPERTY_WRITE_EVENT, onWriteProperty);
     window.removeEventListener(PROPERTIES_LEFT_EVENT, onPropertiesLeft);
+    window.removeEventListener(HEAD_HISTORY_EVENT, onHeadHistory);
     themeObserver?.disconnect();
     documentAbort.abort();
     documentClient?.dispose();

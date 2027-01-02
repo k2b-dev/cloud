@@ -49,6 +49,10 @@ export type PropertyWriteEventDetail = { key: string; written: string };
 export const PROPERTIES_LEFT_EVENT = "notebooks.head.propertiesLeft";
 export type PropertiesLeftEventDetail = { to: "title" | "text" };
 
+/** Properties → editor: undo or redo from a row, as the same keys do in the text. */
+export const HEAD_HISTORY_EVENT = "notebooks.head.history";
+export type HeadHistoryEventDetail = { direction: "undo" | "redo" };
+
 /** The note's page → properties: offer a property, beside the element that was pressed. */
 export const PROPERTY_ADD_EVENT = "notebooks.head.addProperty";
 export type PropertyAddEventDetail = { from?: HTMLElement };

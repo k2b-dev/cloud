@@ -36,8 +36,10 @@ test("the caret and what a person types stay behind the lines; a value and anoth
   const at = (next: EditorState) => [next.selection.main.anchor, next.selection.main.head];
   expect(at(state.update({ selection: { anchor: 0 } }).state)).toEqual([BLOCK.length, BLOCK.length]);
   expect(at(state.update({ selection: { anchor: state.doc.length, head: 3 } }).state)).toEqual([state.doc.length, BLOCK.length]);
-  const erased = state.update({ changes: { from: 0, to: state.doc.length, insert: "x" }, userEvent: "input.type" }).state;
-  expect(erased.doc.toString()).toBe(`${BLOCK}x`);
+  const typed = state.update({ changes: { from: BLOCK.length, to: state.doc.length, insert: "x" }, userEvent: "input.type" }).state;
+  expect(typed.doc.toString()).toBe(`${BLOCK}x`);
+  const erased = state.update({ changes: { from: 0, to: state.doc.length }, userEvent: "delete.selection" }).state;
+  expect(erased.doc.toString()).toBe(BLOCK);
   const back = state.update({ changes: { from: BLOCK.length - 1, to: BLOCK.length }, userEvent: "delete.backward" }).state;
   expect(back.doc.toString()).toBe(state.doc.toString());
   for (const annotations of [propertyWrite.of(true), Transaction.remote.of(true)])

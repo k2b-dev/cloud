@@ -41,8 +41,8 @@ test("a note shows what has a value, in the order of the notebook and the langua
   const shown = (locale: string) => noteProperties(text, properties, locale).map(({ key, text }) => [key, text.replace(/\s/g, " ")]);
   expect(shown("de")).toEqual([
     ["price", "1.234,50 €"],
-    ["due", "15.1.2027"],
-    ["done", expect.any(String)],
+    ["due", "15. Jan. 2027"],
+    ["done", "Nein"],
   ]);
   expect(shown("en")[0]).toEqual(["price", "€1,234.50"]);
   // Nothing in the text below counts, and a note without a block has none.

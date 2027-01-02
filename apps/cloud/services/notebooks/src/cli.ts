@@ -998,7 +998,7 @@ function notebooksCommands(locale?: string) {
           }
           const blocks = shiftBlockLines(summarizeNoteEditBlocks(content), offset);
           const { contentMd: _contentMd, ...meta } = note;
-          const properties = ctx.options.json ? await readNoteProperties(ctx, note) : [];
+          const properties = ctx.options.output !== "text" ? await readNoteProperties(ctx, note) : [];
           const lineCount = content.split("\n").length;
           const result = {
             note: withCloudResourcePermalink(ctx, "notebooks.note", meta),

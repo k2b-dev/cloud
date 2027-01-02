@@ -163,7 +163,19 @@ suite("the properties of a notebook", () => {
     for (const allowed of [writer, agent, key]) expect(await statuses(allowed.call)).toEqual([200, 200, 200, 200, 200, 200]);
     // A service account with the scope "read" stays a reader, also where the notebook lets it write.
     for (const reading of [reader, limited]) expect(await statuses(reading.call)).toEqual([200, 403, 403, 403, 403, 403]);
-    for (const outside of [stranger, without, otherKey]) expect(await statuses(outside.call)).toEqual([404, 404, 404, 404, 404, 404]);
+    for (const outside of [stranger, without, otherKey]) {
+      const [read, made, counted, changed, written, removed] = await statuses(outside.call);
+      expect([read, made, counted, changed, removed]).toEqual([404, 404, 404, 404, 404]);
+      // A value goes the way of the text, and is refused as the text is.
+      const note = await newNote("# Soup\n");
+      const text = await outside.call(`/${notebook.shortId}/notes/${note.shortId}/content`, {
+        method: "PATCH",
+        body: { operations: [{ kind: "append", content: "Salt" }] },
+      });
+      expect([403, 404]).toContain(text.status);
+      expect(written).toBe(text.status);
+      expect(await textOf(note)).toBe("# Soup\n");
+    }
     // The refused calls changed nothing.
     expect(await list(reader.call)).toEqual([{ key: "status", name: "Status", kind: "text" }]);
     expect((await sql`SELECT 1 FROM notebooks.notes WHERE data_properties ? '_properties'`).length).toBe(0);
@@ -369,8 +381,8 @@ suite("the properties of a notebook", () => {
   test("the values are found by the search, and its excerpt shows the text of the note", async () => {
     await clear();
     await newNote(`${block("status: zweiundvierzig")}# Soup\n\nStir the pot.\n`);
-    const answer = (await (await writer.call("/search?q=zweiundvierzig")).json()) as { data: { title: string; snippet: string | null }[] };
-    expect(answer.data.map(({ title }) => title)).toEqual(["Soup"]);
+    const answer = (await (await writer.call("/search?q=zweiundvierzig")).json()) as { data: { note: { title: string } }[] };
+    expect(answer.data.map(({ note }) => note.title)).toEqual(["Soup"]);
     expect(JSON.stringify(answer.data)).not.toContain("_properties");
   });
 

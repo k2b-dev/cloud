@@ -109,18 +109,30 @@ for (const width of [1440, 390])
       await tab.locator("#notebook-note-preview .nb-head .nb-prop").first().waitFor();
       await settled(tab);
       const boxes = () =>
-        tab.evaluate(() =>
-          [...document.querySelectorAll(".nb-head .nb-prop, .nb-prop-name, .nb-prop-value, .nb-prop-add, .nb-contents, .cm-line")]
-            .filter((element) => element.textContent)
-            .map((element) => {
-              const { left, top, width, height } = element.getBoundingClientRect();
-              return { text: element.textContent, box: [left, top, width, height] };
-            }),
-        );
+        tab.evaluate(() => {
+          const box = (text: string | null, { left, top, width, height }: DOMRect) => ({ text, box: [left, top, width, height] });
+          const head = [...document.querySelectorAll(".nb-head .nb-prop, .nb-prop-name, .nb-prop-value, .nb-prop-add, .nb-contents")];
+          // The words of the text around the rows: the preview and the editor draw them with other elements.
+          const words = ["Harbour festival", "The crew keeps the paths free.", "Twelve people", "Six stands"];
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          const found = new Map<string, DOMRect>();
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const text = node.textContent!.trim();
+            if (!words.includes(text) || !node.parentElement?.closest("#notebook-note-preview, .cm-content")) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            found.set(text, range.getBoundingClientRect());
+          }
+          return [
+            ...head.map((element) => box(element.textContent, element.getBoundingClientRect())),
+            ...words.flatMap((text) => (found.has(text) ? [box(text, found.get(text)!)] : [])),
+          ];
+        });
       const before = await boxes();
       release();
       await ready();
       const after = await boxes();
+      expect(before.map(({ text }) => text)).toEqual(expect.arrayContaining(["Harbour festival", "Six stands"]));
       expect(after.map(({ text }) => text)).toEqual(before.map(({ text }) => text));
       after.forEach(({ text, box }, index) =>
         box.forEach((side, at) => expect(Math.abs(side - before[index]!.box[at]!), text ?? "").toBeLessThanOrEqual(1)),
@@ -611,11 +623,11 @@ for (const theme of ["light", "dark"] as const)
     const check = async (selector = ".nb-head") => {
       await settled(tab);
       const violations = await tab.evaluate(async (selector) => {
-        type Axe = { run: (context: string, options: unknown) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> };
+        type Axe = { run: (context: string, options: unknown) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> };
         const result = await (window as Window & { axe?: Axe }).axe!.run(selector, {
           runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
         });
-        return result.violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html }) => html).join(" ")}`);
+        return result.violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target }) => target.join(" ")).join(" ")}`);
       }, selector);
       expect(violations).toEqual([]);
     };

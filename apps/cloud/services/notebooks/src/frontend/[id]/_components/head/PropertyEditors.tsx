@@ -17,7 +17,14 @@ import {
 import { propertyMessages } from "../../../../lib/property-messages";
 import { reportUnsent } from "../../../lib/unsent-words";
 import { readErrorMessage } from "../settings/utils";
-import { PROPERTIES_LEFT_EVENT, PROPERTY_ADD_EVENT, type PropertiesLeftEventDetail, type PropertyAddEventDetail } from "./head-events";
+import {
+  HEAD_HISTORY_EVENT,
+  type HeadHistoryEventDetail,
+  PROPERTIES_LEFT_EVENT,
+  PROPERTY_ADD_EVENT,
+  type PropertiesLeftEventDetail,
+  type PropertyAddEventDetail,
+} from "./head-events";
 import type { NoteHeadStore } from "./head-store";
 import { type HeadProperty, KIND_ICONS } from "./note-head";
 import { notePropertyMessages } from "./property-messages";
@@ -428,12 +435,26 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
 
   const leave = (to: PropertiesLeftEventDetail["to"]) =>
     !window.dispatchEvent(new CustomEvent<PropertiesLeftEventDetail>(PROPERTIES_LEFT_EVENT, { detail: { to }, cancelable: true }));
+  /** The undo and redo keys of the text; the editor takes no key that is pressed in a row. */
+  const historyKey = (event: KeyboardEvent): HeadHistoryEventDetail["direction"] | undefined => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return undefined;
+    const key = event.key.toLowerCase();
+    return key === "z" ? (event.shiftKey ? "redo" : "undo") : key === "y" ? "redo" : undefined;
+  };
   /** The arrow keys walk through the rows and out of them; a letter starts a new value. */
   const onKeyDown = (event: KeyboardEvent) => {
     const button =
       event.target instanceof Element ? event.target.closest<HTMLElement>(".nb-props > .nb-prop-add, .nb-prop[data-kind] > button") : null;
     const surface = props.surface();
-    if (!button || !surface || event.ctrlKey || event.metaKey || event.altKey || isComposingKey(event)) return;
+    if (!button || !surface || isComposingKey(event)) return;
+    const direction = historyKey(event);
+    if (direction) {
+      event.preventDefault();
+      event.stopPropagation();
+      window.dispatchEvent(new CustomEvent<HeadHistoryEventDetail>(HEAD_HISTORY_EVENT, { detail: { direction } }));
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const column = button.hasAttribute("data-nb-property") ? "data-nb-property" : "data-nb-value";
     const key = button.getAttribute("data-nb-value");
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
