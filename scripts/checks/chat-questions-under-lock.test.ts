@@ -28,6 +28,30 @@ test.each([
   expect(lines(source)).toEqual([1]);
 });
 
+test.each([
+  ["an UPDATE", "await tx`UPDATE ai.conversations c SET done = true WHERE id = ${id} AND ${chatsOfAskerSql(asker, o)}`;"],
+  ["a DELETE", "await tx`DELETE FROM ai.files f USING ai.conversations c WHERE ${chatAccessSql(authority, o).condition}`;"],
+  [
+    "an UPDATE inside a query",
+    "await tx`WITH done AS (UPDATE ai.conversations c SET done = true WHERE ${chatsOfAskerSql(asker, o)}) SELECT 1`;",
+  ],
+])("a statement that asks and changes at once is found: %s", (_, source) => {
+  expect(lines(source)).toEqual([1]);
+});
+
+const LOCK = "await tx`SELECT id FROM ai.conversations WHERE id = ${id} FOR UPDATE`;";
+test.each([
+  ["a statement", "const act = async () => {\n await sql`SELECT 1 FROM ai.conversations c WHERE ${chatsOfAskerSql(asker, o)}`;"],
+  ["a function of the store", "const act = async () => {\n if (!(await aiConversations.getConversationToUse({ asker, id })).ok) return;"],
+  ["the rule for one chat", "const act = async () => {\n const { level } = await chatAccess(authority, id);"],
+])("a lock after the question, with no question after it, is found: %s", (_, asks) => {
+  expect(lines(`${asks}\n ${LOCK}\n};`)).toEqual([3]);
+  expect(lines(`${asks}\n await sql.begin(async (tx) => {\n ${LOCK}\n });\n};`)).toEqual([4]);
+  // The same with a question after the lock, and with the lock in another function.
+  expect(lines(`${asks}\n ${LOCK}\n if (!(await chatAccess(authority, id, { db: tx })).level) return;\n};`)).toEqual([]);
+  expect(lines(`${asks}\n};\nconst other = async () => {\n ${LOCK}\n};`)).toEqual([]);
+});
+
 test("a question after the lock is free, and so is a lock that never waits", () => {
   for (const source of [
     "await tx`SELECT 1 FROM ai.conversations WHERE id = ${id} FOR UPDATE`; await tx`SELECT 1 FROM ai.conversations c WHERE ${chatsOfAskerSql(asker, o)}`;",
