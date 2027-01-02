@@ -39,7 +39,9 @@ const load = (doc: string, collaborative = false, maxLength = 2097152, customHis
     host: {
       cellLabel: (row, column) => labels.cellLabel({ row, column }),
       // A host that calculates has the line above its tables.
-      ...(formulas ? { formulas: { move: () => [], rename: () => [] }, actionLabel: (name) => labels[name] } : {}),
+      ...(formulas
+        ? { formulas: { move: () => [], rename: () => [], read: () => [], point: () => null }, actionLabel: (name) => labels[name] }
+        : {}),
       maxLength,
       tabMovesFocus: () => tabMovesFocus,
       onCellSelection: (selection) => {

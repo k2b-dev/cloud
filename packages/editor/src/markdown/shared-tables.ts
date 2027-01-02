@@ -7,7 +7,10 @@ import { type TableHost, tablesIn } from "@k2b/ui/text-editor";
 import { displayCell, type Table } from "@k2b/ui/text-editor/model";
 import { isFormula } from "../formula";
 import { moveTableFormulas, renameTableColumn } from "../formula-references";
+import { parseFormula } from "../formula-syntax";
+import { pointInFormula, readTableFormula } from "../formula-writing";
 import { refreshMarkdownDecorationsEffect } from "./_lib/cursor-zone-field";
+import { formulaAtCaret } from "./_lib/formula-caret";
 import type { DrawnPart } from "./_lib/html-widget";
 import { connectReferences } from "./_lib/inline-references";
 import { linkDefinitions, type NamedAddress } from "./_lib/link-target";
@@ -20,6 +23,7 @@ import {
   type PrettyTableData,
   type PrettyTableOptions,
 } from "./pretty-table";
+import { functionHelp } from "./table-formulas";
 import { formulaPreviewWidget } from "./tables";
 
 export type TablePresentationOptions = Omit<PrettyTableOptions, "locale" | "named"> & {
@@ -83,6 +87,8 @@ const presentationTheme = EditorView.theme({
     font: "12.5px/1.4 var(--k2b-font-sans)",
     whiteSpace: "normal",
     overflowWrap: "anywhere",
+    // A press goes to the cell below it, which a formula may want.
+    pointerEvents: "none",
   },
   ".cm-notebook-active-result[data-error]": { background: "var(--k2b-danger-surface)", color: "var(--k2b-danger-text)" },
   ".cm-notebook-active-result > .ti": { flex: "none", alignSelf: "center" },
@@ -108,17 +114,21 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
     /** What the person writes in: the field, or the line above the table. */
     let input: Element | null = null;
     let result: HTMLElement | null = null;
+    /** The chip explains the function around the caret, so it follows the caret. */
+    let unfinished = false;
     let alive = true;
     const place = () => {
       const box = field?.getBoundingClientRect();
       if (!box || !result) return;
       result.style.left = `${Math.max(8, Math.min(box.left, innerWidth - result.offsetWidth - 8))}px`;
-      result.style.top = `${box.bottom + 4}px`;
+      const below = box.bottom + 4;
+      result.style.top = `${below + result.offsetHeight > innerHeight ? Math.max(0, box.top - 4 - result.offsetHeight) : below}px`;
     };
     const clear = () => {
       input?.removeAttribute("aria-describedby");
       result?.remove();
       result = null;
+      unfinished = false;
       field = null;
       input = null;
       removeEventListener("scroll", place, true);
@@ -167,8 +177,12 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
           clear();
           return;
         }
+        // Inside a function that is not finished, its arguments help more than the error.
+        unfinished = parseFormula(target.textContent ?? "").kind === "error";
+        const caret = unfinished && formulaAtCaret(view.state, view.state.selection.main.head);
+        const help = caret ? functionHelp(caret) : null;
         // An error says what is wrong and what helps, on one wrapping line; a valid result shows quietly.
-        const error = evaluated.kind === "error";
+        const error = evaluated.kind === "error" && !help;
         result.toggleAttribute("data-error", error);
         result.replaceChildren();
         if (error) {
@@ -178,9 +192,11 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
           result.append(icon);
         }
         const message = result.ownerDocument.createElement("span");
-        message.textContent = error
-          ? formatFormulaError(evaluated, locale).replace(/\n→ /, " · ")
-          : formatFormulaValue(evaluated.value, locale);
+        message.textContent =
+          help ??
+          (evaluated.kind === "error"
+            ? formatFormulaError(evaluated, locale).replace(/\n→ /, " · ")
+            : formatFormulaValue(evaluated.value, locale));
         result.append(message);
         yieldToCompletions();
         place();
@@ -195,7 +211,7 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
     view.contentDOM.addEventListener("k2b-ste-cell-focus", paint);
     return {
       update(update) {
-        if (update.docChanged) paint();
+        if (update.docChanged || (update.selectionSet && unfinished)) paint();
         yieldToCompletions();
       },
       destroy() {
@@ -270,7 +286,7 @@ export const createNotebookTablePresentation = (
   const cells: Extension = [presentationTheme, tablesOfNote];
   return {
     extension: [cells, activeFormulaPreview(optionsFor, currentLocale)],
-    formulas: { move: moveTableFormulas, rename: renameTableColumn },
+    formulas: { move: moveTableFormulas, rename: renameTableColumn, read: readTableFormula, point: pointInFormula },
     cells,
     cellHtml,
     connectCell,

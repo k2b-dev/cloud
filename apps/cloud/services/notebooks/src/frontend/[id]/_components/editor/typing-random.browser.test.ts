@@ -20,7 +20,7 @@ afterAll(async () => {
   server?.stop();
 });
 
-const STEPS = 50;
+const STEPS = 60;
 /** The end of the note, where only the second person writes. */
 const THEIR_LINE = "A quote with **strong** words";
 
@@ -60,6 +60,29 @@ test.each([1, 2])(
       ] as const);
     };
     const cell = () => page.locator(`.k2b-ste-cell[data-r="${1 + Math.floor(next() * 5)}"][data-c="${Math.floor(next() * 3)}"]`).first();
+    /** The suggestions of a formula lie over the cells below it, and the first Escape only closes them. */
+    const closeSuggestions = async () => {
+      if (await page.locator(".cm-tooltip-autocomplete").count()) await page.keyboard.press("Escape");
+    };
+    const formulaIsOpen = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll(".k2b-ste-field:is([data-state=over], [data-state=open])")].some((field) =>
+          field.textContent!.startsWith("="),
+        ),
+      );
+    /** The middle of a cell, for a formula that is open then. */
+    const aim = async () => {
+      if (!(await formulaIsOpen())) {
+        await actions.cell();
+        await page.keyboard.type("=");
+      }
+      await closeSuggestions();
+      const spot = async () => {
+        const box = (await cell().boundingBox())!;
+        return [box.x + box.width / 2, box.y + box.height / 2] as const;
+      };
+      return { from: await spot(), to: await spot() };
+    };
     /** Near the end of the line that begins like this, whatever was written in it before. Without one the caret stays. */
     const caretIn = (start: string) =>
       page.evaluate((start) => {
@@ -71,7 +94,10 @@ test.each([1, 2])(
       }, start);
     const actions = {
       text: () => caretIn("Write here"),
-      cell: () => cell().click({ position: { x: 14, y: 12 } }),
+      cell: async () => {
+        await closeSuggestions();
+        await cell().click({ position: { x: 14, y: 12 } });
+      },
       heading: () => page.locator(".cm-line").first().click(),
       list: () => caretIn("- [ ] "),
       write: () => page.keyboard.type(pick(["ab", "warm words ", "12", "x"])),
@@ -80,6 +106,9 @@ test.each([1, 2])(
       tab: () => page.keyboard.press("Tab"),
       move: () => page.keyboard.press(pick(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "End", "Home"])),
       menu: async () => {
+        // There a click on the head of a column adds it to the formula.
+        if (await formulaIsOpen()) await page.keyboard.press("Tab");
+        await closeSuggestions();
         const grip = page.locator('.k2b-ste-columnMenu[data-c="1"]').first();
         // The grip shows once the pointer is over its column.
         await page.locator('.k2b-ste-cell[data-r="1"][data-c="1"]').first().hover();
@@ -94,9 +123,22 @@ test.each([1, 2])(
         await inLine(".k2b-ste-line-formula");
         await page.keyboard.type(pick(["Price + 1", "B2 * 2", "SUM(Quantity)"]));
       },
+      point: async () => {
+        const { to } = await aim();
+        await page.mouse.click(...to);
+      },
+      drag: async () => {
+        const { from, to } = await aim();
+        await page.mouse.move(...from);
+        await page.mouse.down();
+        await page.mouse.move(...to, { steps: 3 });
+        await page.mouse.up();
+      },
+      operator: () => page.keyboard.type(pick(["+", "*", ",", ")"])),
     };
     /** Presses something in the line above the table of the chosen cell. */
     const inLine = async (part: string) => {
+      await closeSuggestions();
       const target = page.locator(`.k2b-ste-line[data-active] ${part}`);
       if (!(await target.count())) await cell().click({ position: { x: 14, y: 12 } });
       await target.click();
@@ -124,12 +166,19 @@ test.each([1, 2])(
           "line",
           "line",
           "formula",
+          "point",
+          "point",
+          "drag",
+          "operator",
         ] as const);
         done.push(name);
         await actions[name]();
       }
       expect(done).toContain("line");
       expect(done).toContain("formula");
+      expect(done).toContain("point");
+      expect(done).toContain("drag");
+      await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.peerText() === window.noteHarness.text());
       let before = "";
       for (let step = 0; step < STEPS * 2; step++) {
         const text = await page.evaluate(() => window.noteHarness.text());
@@ -140,6 +189,7 @@ test.each([1, 2])(
       const expected = shortNote.replace(THEIR_LINE, `${THEIR_LINE}${theirs}`);
       expect(await page.evaluate(() => window.noteHarness.text()), done.join(" ")).toBe(expected);
       expect(await page.evaluate(() => window.noteHarness.editorText())).toBe(expected);
+      await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.peerText() === window.noteHarness.text());
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       // The previews of the last text arrive after the pause.
       await page.waitForTimeout(600);

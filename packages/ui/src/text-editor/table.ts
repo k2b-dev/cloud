@@ -112,6 +112,8 @@ export type TableHost = {
   formulas?: {
     move: T.MoveFormulas;
     rename: T.RenameFormulas;
+    read: T.ReadFormula;
+    point: T.PointFormula;
   };
 };
 export type MenuAction = T.MenuAction;
@@ -131,6 +133,8 @@ export type Edit = {
   /** Takes back what this person wrote here and keeps what others did; for the document as it is now. */
   back: ChangeSet;
   wrote: boolean;
+  /** The next change begins an undo step of its own: an address that the person pointed at, or what they type after it. */
+  apart?: boolean;
   caret: [number, number];
   /** Until the next moment, while the field holds more than its cell. */
   owed?: Owed;
@@ -334,6 +338,7 @@ const measureScroll = (view: EditorView, wrap: HTMLElement): void =>
       const parts = deferredParts();
       parts?.fitTable(view, tableTools, wrap, width);
       parts?.attachLine(view, tableTools, wrap);
+      parts?.attachFormula(view, tableTools, wrap);
       if (wrap.style.getPropertyValue("--k2b-ste-bleed") === `${bleed}px`) return;
       wrap.style.setProperty("--k2b-ste-bleed", `${bleed}px`);
       // The grid has another width now, so its height and its scrollbar can be others too.
@@ -750,13 +755,16 @@ const commit = (view: EditorView) => {
   }
   if (!changes.empty) {
     const host = hostOf(view);
-    if (!edit.wrote) {
-      if (choice.a.r === 0) edit.title = { title: titleOf(table, choice.a.c), start: table, shown: new Set() };
+    const first = !edit.wrote || edit.apart;
+    if (first) {
+      if (!edit.wrote && choice.a.r === 0) edit.title = { title: titleOf(table, choice.a.c), start: table, shown: new Set() };
+      edit.closeUndo?.();
       edit.closeUndo = host?.groupUndo?.();
+      edit.apart = false;
     }
     const map = T.cellDisplayMap(local);
     const position = (offset: number) => place(map.offsets[offset] ?? local.length);
-    if (!dispatchChanges(view, changes, edit.wrote ? "join" : "first", { anchor: position(anchorAt), head: position(headAt) })) {
+    if (!dispatchChanges(view, changes, first ? "first" : "join", { anchor: position(anchorAt), head: position(headAt) })) {
       recover(view, next);
       show(view, wrap);
       refresh(view, wrap);
@@ -1250,11 +1258,12 @@ const writeCells = (view: EditorView, t: T.Table, changes: T.Change[]) => {
     if (titleOf(now, c) !== titleOf(t, c)) renameTitle(view, c, { title: titleOf(t, c), start: t, shown: new Set([titleOf(now, c)]) });
 };
 
-/** Undo and redo end the writing, and the field goes to the cell that they changed. An open cell stays open. */
+/** Undo and redo end the writing, and the field goes to the cell that they changed. An open cell and a formula stay open. */
 const runHistory = (view: EditorView, wrap: HTMLElement, step: "undo" | "redo") => {
   const edit = choices.get(view)?.edit;
+  const formula = hostOf(view)?.formulas && fieldOf(wrap).textContent!.startsWith("=");
   finish(view);
-  if (edit && !edit.over) open(view, wrap, edit.caret[1]);
+  if (edit && (!edit.over || formula)) open(view, wrap, edit.caret[1]);
   undoing.set(view, choices.get(view));
   hostOf(view)?.[step]();
   if (wrap.isConnected && choices.has(view)) show(view, wrap);
@@ -1353,7 +1362,12 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
     return;
   }
   if (altKey) {
-    if (!arrow || shiftKey) return;
+    if (!arrow) return;
+    if (edit && a.r && hostOf(view)?.formulas && field.textContent!.startsWith("=")) {
+      taken();
+      return deferredParts()?.pointByKey(view, tableTools, wrap, event);
+    }
+    if (shiftKey) return;
     taken();
     const action = down ? (down > 0 ? "moveRowDown" : "moveRowUp") : right > 0 ? "moveColRight" : "moveColLeft";
     return runTableAction(view, t.from, a.r, a.c, action);
@@ -1540,6 +1554,7 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
   const block = blockOf(wrap);
   block.addEventListener("mousedown", (event) => {
     const target = event.target as Element;
+    if (deferredParts()?.pressFormula(view, tableTools, wrap, event)) return;
     if (target.closest(".k2b-ste-grip, .k2b-ste-table-add, .k2b-ste-line-menu")) return event.preventDefault();
     const cell = cellIn(target);
     if (cell && event.button === 0 && !view.state.readOnly) pressCell(view, wrap, cell, event);

@@ -243,6 +243,49 @@
 .k2b-ui .k2b-ste-field[data-state] { opacity: 1; outline: 2px solid var(--k2b-focus-ring); outline-offset: -1px; }
 .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-field { outline: none; }
 .k2b-ui .k2b-ste-field:is([data-state="over"], [data-state="open"]) { overflow-y: auto; pointer-events: auto; caret-color: var(--k2b-action); background: var(--k2b-surface); }
+/* The cells that a formula uses, each address in one of six colors. The colors stay apart with a red-green weakness, which
+   `table-formula-colors.test.ts` calculates. The browser colors the words of the text itself, so writing never changes the
+   page, and it takes no variables there. */
+.k2b-ui { --k2b-ste-reference-1: #2563eb; --k2b-ste-reference-2: #c2410c; --k2b-ste-reference-3: #007b5a; --k2b-ste-reference-4: #683265; --k2b-ste-reference-5: #673d00; --k2b-ste-reference-6: #1c6f92; --k2b-ste-address-ground: #eff8f1; --k2b-ste-address-line: #d5e8db; --k2b-ste-address-text: #3a7350; --k2b-ste-address-current: #d2ead9; --k2b-ste-address-current-text: #14532d; }
+.k2b-ui ::highlight(k2b-ste-reference-1) { color: #2563eb; }
+.k2b-ui ::highlight(k2b-ste-reference-2) { color: #c2410c; }
+.k2b-ui ::highlight(k2b-ste-reference-3) { color: #007b5a; }
+.k2b-ui ::highlight(k2b-ste-reference-4) { color: #683265; }
+.k2b-ui ::highlight(k2b-ste-reference-5) { color: #673d00; }
+.k2b-ui ::highlight(k2b-ste-reference-6) { color: #1c6f92; }
+@media screen {
+ :is(.dark .k2b-ui, .k2b-ui.k2b-dark, .k2b-ui[data-theme="dark"]) { --k2b-ste-reference-1: #7aa7ff; --k2b-ste-reference-2: #fb923c; --k2b-ste-reference-3: #62f787; --k2b-ste-reference-4: #c860b2; --k2b-ste-reference-5: #ad7d46; --k2b-ste-reference-6: #58c2c4; --k2b-ste-address-ground: #17251c; --k2b-ste-address-line: #294334; --k2b-ste-address-text: #93c9a6; --k2b-ste-address-current: #254733; --k2b-ste-address-current-text: #d6f3df; }
+ :is(.dark .k2b-ui, .k2b-ui.k2b-dark, .k2b-ui[data-theme="dark"]) ::highlight(k2b-ste-reference-1) { color: #7aa7ff; }
+ :is(.dark .k2b-ui, .k2b-ui.k2b-dark, .k2b-ui[data-theme="dark"]) ::highlight(k2b-ste-reference-2) { color: #fb923c; }
+ :is(.dark .k2b-ui, .k2b-ui.k2b-dark, .k2b-ui[data-theme="dark"]) ::highlight(k2b-ste-reference-3) { color: #62f787; }
+ :is(.dark .k2b-ui, .k2b-ui.k2b-dark, .k2b-ui[data-theme="dark"]) ::highlight(k2b-ste-reference-4) { color: #c860b2; }
+ :is(.dark .k2b-ui, .k2b-ui.k2b-dark, .k2b-ui[data-theme="dark"]) ::highlight(k2b-ste-reference-5) { color: #ad7d46; }
+ :is(.dark .k2b-ui, .k2b-ui.k2b-dark, .k2b-ui[data-theme="dark"]) ::highlight(k2b-ste-reference-6) { color: #58c2c4; }
+}
+.k2b-ui .k2b-ste-references > div { position: absolute; box-sizing: border-box; border: 1.5px solid var(--k2b-ste-reference); background: color-mix(in srgb, var(--k2b-ste-reference) 7%, transparent); pointer-events: none; }
+.k2b-ui .k2b-ste-references > [data-quiet] { border: 1px dashed var(--k2b-ste-reference); background: color-mix(in srgb, var(--k2b-ste-reference) 5%, transparent); }
+.k2b-ui .k2b-ste-references > [hidden] { display: none; }
+.k2b-ui .k2b-ste-references > [data-color="1"] { --k2b-ste-reference: var(--k2b-ste-reference-1); }
+.k2b-ui .k2b-ste-references > [data-color="2"] { --k2b-ste-reference: var(--k2b-ste-reference-2); }
+.k2b-ui .k2b-ste-references > [data-color="3"] { --k2b-ste-reference: var(--k2b-ste-reference-3); }
+.k2b-ui .k2b-ste-references > [data-color="4"] { --k2b-ste-reference: var(--k2b-ste-reference-4); }
+.k2b-ui .k2b-ste-references > [data-color="5"] { --k2b-ste-reference: var(--k2b-ste-reference-5); }
+.k2b-ui .k2b-ste-references > [data-color="6"] { --k2b-ste-reference: var(--k2b-ste-reference-6); }
+/* With a formula, the grips become the letters of the columns and the numbers of the rows. They stand in the room that the
+   table keeps free for the grips, so nothing moves, and a click on one still opens its menu. */
+.k2b-ui .k2b-ste-table[data-addresses] { counter-reset: k2b-ste-row; }
+.k2b-ui .k2b-ste-table[data-addresses][data-header="false"] { counter-reset: k2b-ste-row 1; }
+.k2b-ui .k2b-ste-table[data-addresses] tr { counter-increment: k2b-ste-row; }
+.k2b-ui .k2b-ste-table[data-addresses] tr:first-child { counter-reset: k2b-ste-column; }
+.k2b-ui .k2b-ste-table[data-addresses] tr:first-child > * { counter-increment: k2b-ste-column; }
+.k2b-ui .k2b-ste-table[data-addresses] :is(.k2b-ste-rowMenu, .k2b-ste-columnMenu) { visibility: visible; z-index: 1; box-sizing: border-box; padding: 0; justify-content: center; border: 1px solid var(--k2b-ste-address-line); border-radius: 0; background: var(--k2b-ste-address-ground); color: var(--k2b-ste-address-text); font: 500 10.5px/1 var(--k2b-font-sans); font-variant-numeric: tabular-nums; }
+.k2b-ui .k2b-ste-table[data-addresses] :is(.k2b-ste-rowMenu, .k2b-ste-columnMenu)[data-current] { background: var(--k2b-ste-address-current); color: var(--k2b-ste-address-current-text); font-weight: 600; }
+.k2b-ui .k2b-ste-table[data-addresses] :is(.k2b-ste-rowMenu, .k2b-ste-columnMenu) .ti { display: none; }
+.k2b-ui .k2b-ste-table[data-addresses] .k2b-ste-columnMenu { top: -8px; left: -1px; right: -1px; width: auto; height: 14px; }
+.k2b-ui .k2b-ste-table[data-addresses] .k2b-ste-columnMenu::before { content: counter(k2b-ste-column, upper-alpha); }
+.k2b-ui .k2b-ste-table[data-addresses] .k2b-ste-rowMenu { top: -1px; bottom: -1px; left: calc(-1px - var(--k2b-ste-left)); width: calc(var(--k2b-ste-left) + 1px); height: auto; }
+.k2b-ui .k2b-ste-table[data-addresses] .k2b-ste-rowMenu::before { content: counter(k2b-ste-row); }
+.k2b-ui .k2b-ste-table[data-addresses] tr:nth-child(n + 1000) > * > .k2b-ste-rowMenu { font-size: 8px; }
 /* The line above a table, from its left edge to its right one. Its height never changes, so choosing a cell moves nothing.
    While a cell is chosen it stays at the top of the page, above the grid and its grips. */
 .k2b-ui .k2b-ste-line { position: relative; z-index: 4; display: flex; align-items: center; box-sizing: border-box; height: 30px; margin-right: calc(var(--k2b-ste-add) - var(--k2b-ste-right)); color: var(--k2b-text-muted); font: 13.5px/20px var(--k2b-font-sans); }
