@@ -11,28 +11,28 @@ import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs } from "./browser";
 import { type BuiltTable, buildTable, withTable } from "./table-scroll.browser-harness";
 import type { TableScene } from "./v2-table-scroll.client";
-import { change, compare, fastestPass, measuredPairs, type Pair, type Side, sidesOf } from "./virtual-list-comparison";
+import { change, compare, measuredPairs, type Pair, type Side, sidesOf } from "./virtual-list-comparison";
 
 const allowed = 1.05;
-const passes = 2;
+const frames = 300;
 /** The "…" shows only under the pointer, on the focus and while its menu is open, as it did before it stood in each row. */
 const underPointer =
   "@media (hover: hover) and (pointer: fine) { .k2-ui .k2-table tr:not(:hover, :focus-within, [data-menu-open]) > td[data-row-menu] > button { opacity: 0 } }";
 
 type Shown = { kind: TableScene["kind"]; style?: string; release?: true };
 const comparisons: { name: string; current: Shown; reference: Shown }[] = [
-  { name: "a plain table and the release", current: { kind: "plain" }, reference: { kind: "plain", release: true } },
-  { name: "groups with chosen rows and the release", current: { kind: "groups" }, reference: { kind: "groups", release: true } },
   { name: "'…' in each row and only under the pointer", current: { kind: "menu" }, reference: { kind: "menu", style: underPointer } },
   { name: "two actions and text in the same place", current: { kind: "actions" }, reference: { kind: "text" } },
+  { name: "a plain table and the release", current: { kind: "plain" }, reference: { kind: "plain", release: true } },
+  { name: "groups with chosen rows and the release", current: { kind: "groups" }, reference: { kind: "groups", release: true } },
 ];
 
 const cpuFile = process.env.TABLE_SCROLL_CPU;
 const cpuMs = () => (cpuFile ? Number(/usage_usec (\d+)/.exec(readFileSync(cpuFile, "utf8"))?.[1]) / 1000 : Number.NaN);
 
-/** Scrolls from the first row to the last, ten rows a frame, and takes the time from each step until its frame is drawn. */
+/** Scrolls from the first row to the last in as many steps and takes the time from each step until its frame is drawn. */
 const scrollToEnd = (page: Page) =>
-  page.evaluate(async () => {
+  page.evaluate(async (frames) => {
     const view = [...document.querySelectorAll(".k2-table-scroll, .k2-pane > .k2-scroll")].find(
       (box) => box.scrollHeight > box.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(box).overflowY),
     );
@@ -42,11 +42,11 @@ const scrollToEnd = (page: Page) =>
     channel.port1.onmessage = () => drawn();
     const end = view.scrollHeight - view.clientHeight;
     const times: number[] = [];
-    for (let top = 400; top < end + 400; top += 400)
+    for (let frame = 1; frame <= frames; frame++)
       await new Promise<void>((done) =>
         requestAnimationFrame(() => {
           const start = performance.now();
-          view.scrollTop = Math.min(top, end);
+          view.scrollTop = (end * frame) / frames;
           // a message posted in a frame comes after the browser has drawn it
           drawn = () => {
             times.push(performance.now() - start);
@@ -61,7 +61,7 @@ const scrollToEnd = (page: Page) =>
         (row) => row.textContent?.includes(" 4999") || row.textContent?.includes(" 399"),
       ),
     };
-  });
+  }, frames);
 
 let browser: Browser;
 let tables: Record<"own" | "release", BuiltTable>;
@@ -92,27 +92,25 @@ for (const { name, ...sides } of comparisons)
       async () => {
         const pairs: Record<"frame" | "cpu", Pair[]> = { frame: [], cpu: [] };
         for (let pair = 0; pair < measuredPairs; pair++) {
-          const times: Record<Side, number[][]> = { current: [], reference: [] };
-          const cpu: Record<Side, number[]> = { current: [], reference: [] };
-          for (let pass = 0; pass < passes; pass++)
-            for (const side of sidesOf(pair, pass)) {
-              const { kind, style, release } = sides[side];
-              await withTable(
-                browser,
-                tables[release ? "release" : "own"],
-                { kind, rows },
-                async (page) => {
-                  const before = cpuMs();
-                  const scrolled = await scrollToEnd(page);
-                  expect(scrolled.last).toBe(true);
-                  times[side].push(scrolled.times);
-                  cpu[side].push((cpuMs() - before) / scrolled.times.length);
-                },
-                style,
-              );
-            }
-          pairs.frame.push({ current: mean(fastestPass(times.current)), reference: mean(fastestPass(times.reference)) });
-          pairs.cpu.push({ current: Math.min(...cpu.current), reference: Math.min(...cpu.reference) });
+          const [frame, cpu]: [Pair, Pair] = [{}, {}];
+          for (const side of sidesOf(pair, 0)) {
+            const { kind, style, release } = sides[side];
+            await withTable(
+              browser,
+              tables[release ? "release" : "own"],
+              { kind, rows },
+              async (page) => {
+                const before = cpuMs();
+                const { times, last } = await scrollToEnd(page);
+                expect(last).toBe(true);
+                frame[side] = mean(times);
+                cpu[side] = (cpuMs() - before) / times.length;
+              },
+              style,
+            );
+          }
+          pairs.frame.push(frame);
+          pairs.cpu.push(cpu);
         }
         for (const ruler of cpuFile ? (["frame", "cpu"] as const) : (["frame"] as const)) {
           const { ratios, median: middle } = compare(pairs[ruler], allowed);

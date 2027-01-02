@@ -1028,6 +1028,13 @@ commit no longer installs or builds. Change it in a commit of its own that
 touches nothing else, and give the reason in the pull request. After such a
 change, the numbers of earlier nights no longer compare.
 
+The nightly job measures a table with text only. To compare a table with groups,
+with a "…" in each row, or with two actions in each row, run
+`packages/ui/test/table-scroll-benchmark.test-fixture.ts` by hand on a machine
+without other work. Its first lines say how. In Safari the time of a step grows
+with the number of elements in a row, whatever they are, so a cell with fewer
+elements is the first thing to try.
+
 ### Where CI images come from
 
 No workflow pulls from Docker Hub: its limit for anonymous pulls failed CI runs.
