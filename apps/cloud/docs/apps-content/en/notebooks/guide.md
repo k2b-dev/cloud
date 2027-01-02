@@ -397,7 +397,9 @@ then point at the cells, from the cell or from the line above the table:
 
 - Click a cell to add its address. The next click replaces that address.
 - Drag over several cells to add a range. On a phone, type the range.
-- Click the title or the letter of a column to add the whole column.
+- Click the title or the letter of a column to add the column. In `SUM` and
+  other functions for columns it means the whole column, elsewhere the cell in
+  the same row.
 - Press **Alt** and an arrow key to choose a cell with the keyboard. Add
   **Shift** for a range. Without **Alt**, the arrow keys move in the text.
 
