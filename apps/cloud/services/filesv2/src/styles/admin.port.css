@@ -468,7 +468,12 @@ button.fa-open.fa-ttl {
   color: var(--k2-bad);
 }
 .fa-word {
-  flex: none;
+  /* gives way before the name does */
+  flex: 0 4 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--k2-n500);
   font-size: 12px;
 }

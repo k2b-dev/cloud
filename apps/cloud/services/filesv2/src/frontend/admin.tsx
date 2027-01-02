@@ -74,7 +74,8 @@ export default ssr<AuthContext>(async (c) => {
       const storages = await filesService.machineStorage(requestCall(c), location.after);
       // the open storage's permissions come with the page, so its detail shows them from the first render
       const open = location.open ? storages.items.find((storage) => storage.id === location.open) : undefined;
-      machines = { storages, grants: open ? await filesService.storageGrants(requestCall(c), open.id) : undefined };
+      const call = { ...requestCall(c), locale: getLocale(c) };
+      machines = { storages, grants: open ? await filesService.storageGrants(call, open.id) : undefined };
     }
     if (location.view === "templates")
       templates = await templateService.list(requestCall(c), { q: location.q ?? "", after: location.after }, true);

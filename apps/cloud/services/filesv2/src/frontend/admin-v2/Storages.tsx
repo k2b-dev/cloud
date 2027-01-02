@@ -825,8 +825,13 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                         <div class="fa-grow">
                                           <GrantFace entry={entry} name={entry.displayName ?? t().unknownAccount} />
                                           <span class="fa-trunc">{entry.displayName ?? t().unknownAccount}</span>
-                                          {/* what the picker says about it, such as "Agent" */}
-                                          <Show when={accessMemberEntries([entry], { locale: locale() })[0]?.detail}>
+                                          {/* what the picker says about it, such as "Agent" or whose Code it is */}
+                                          <Show
+                                            when={
+                                              entry.serviceAccountDescription ??
+                                              accessMemberEntries([entry], { locale: locale() })[0]?.detail
+                                            }
+                                          >
                                             {(word) => <span class="fa-word">{word()}</span>}
                                           </Show>
                                           <code class="fa-muted">{entry.path ? `/${entry.path}` : "/"}</code>

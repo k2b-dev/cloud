@@ -699,7 +699,6 @@ export const machineStates: Record<string, () => FilesAdminData> = {
             displayName: "Empfang",
             serviceAccountKind: "agent",
             serviceAccountDescription: "Agent",
-            serviceAccountManagedByApp: true,
           },
           {
             id: crypto.randomUUID(),
@@ -708,6 +707,7 @@ export const machineStates: Record<string, () => FilesAdminData> = {
             path: "Ausgang",
             displayName: "Etiketten",
             serviceAccountKind: "code",
+            serviceAccountDescription: "Dienstkonto einer App",
           },
           {
             id: crypto.randomUUID(),

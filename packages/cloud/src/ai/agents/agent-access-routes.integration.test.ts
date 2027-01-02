@@ -43,7 +43,6 @@ suiteFor(
   let ben: string;
   let clara: string;
   let administrator: string;
-  let group: string;
   let program: string;
   let browser: Record<string, string>;
   /** Nobody changes these. A test that changes an agent takes one of its own from `addTeam()`. */
@@ -105,9 +104,6 @@ suiteFor(
     clara = await agents.addPerson("Clara Muster");
     administrator = await agents.addPerson("David Muster");
     await sql`UPDATE auth.users SET admin = true WHERE id = ${administrator}::uuid`;
-    const [reception] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
-      VALUES ('example-reception', 'example-reception', 'local') RETURNING id`;
-    group = reception!.id;
     browser = await sessionOf(anna);
     const account = await serviceAccounts.createStandalone({ name: "Example program" });
     if (!account.ok) throw new Error(account.error.message);
@@ -148,10 +144,21 @@ suiteFor(
 
   test("one recipient has one entry, however the request writes the ID", async () => {
     const agent = await addTeam();
+    // With letters, so that an ID in capitals is always another text.
+    const ids = {
+      person: "c1a7a000-0000-4000-8000-00000000000a",
+      group: "c1a7a000-0000-4000-8000-00000000000b",
+      account: "c1a7a000-0000-4000-8000-00000000000c",
+    };
+    await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
+      VALUES (${ids.person}::uuid, 'example-recipient', 'local', 'user', 'Clara Example')`;
+    await sql`INSERT INTO auth.groups (id, cn, name, provider) VALUES (${ids.group}::uuid, 'example-archive', 'example-archive', 'local')`;
+    await sql`INSERT INTO auth.service_accounts (id, name, kind, account_access)
+      VALUES (${ids.account}::uuid, 'Example archive program', 'agent', 'own')`;
     const recipients = (write: (id: string) => string): Principal[] => [
-      person(write(clara)),
-      { type: "group", groupId: write(group) },
-      { type: "service_account", serviceAccountId: write(program) },
+      person(write(ids.person)),
+      { type: "group", groupId: write(ids.group) },
+      { type: "service_account", serviceAccountId: write(ids.account) },
     ];
     const capitals = recipients((id) => id.toUpperCase());
     // Nobody names the state that the change starts from, so only the recipient tells that the entry is there.
@@ -203,6 +210,17 @@ suiteFor(
     if (!key.ok) throw new Error(key.error.message);
     const ownKey: Principal = { type: "service_account", serviceAccountId: key.data.id };
     const unknown: Principal = { type: "service_account", serviceAccountId: crypto.randomUUID() };
+    // Somebody takes these away after the dialog has offered them.
+    const stopped = await serviceAccounts.createStandalone({ name: "Stopped program" });
+    if (!stopped.ok) throw new Error(stopped.error.message);
+    const stoppedAccount: Principal = { type: "service_account", serviceAccountId: stopped.data.id };
+    expect((await serviceAccounts.setStatus({ id: stopped.data.id, status: "disabled" })).ok).toBe(true);
+    const gonePerson = person(await agents.addPerson("Clara Gone"));
+    if (gonePerson.type === "user") await sql`DELETE FROM auth.users WHERE id = ${gonePerson.userId}::uuid`;
+    const [former] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
+      VALUES ('example-former', 'example-former', 'local') RETURNING id`;
+    const goneGroup: Principal = { type: "group", groupId: former!.id };
+    await sql`DELETE FROM auth.groups WHERE id = ${former!.id}::uuid`;
     const entry = `${desk.shortId}/access/${own.id}`;
     const add = (agent: Agent, principal: Principal, permission: string) =>
       ["POST", `${agent.shortId}/access`, { principal, permission }] as const;
@@ -214,6 +232,9 @@ suiteFor(
       [add(team, account, "admin"), 400, "A service account can use", "Ein Dienstkonto kann einen Agenten nutzen"],
       [add(desk, account, "read"), 400, "only people can use it", "nur Personen nutzen, kein Dienstkonto"],
       [add(team, unknown, "read"), 403, "This service account cannot be added", "Dieses Dienstkonto lässt sich nicht hinzufügen"],
+      [add(team, stoppedAccount, "read"), 403, "it is disabled", "es ist deaktiviert"],
+      [add(team, gonePerson, "read"), 404, "This person does not exist any more", "Diese Person gibt es nicht mehr"],
+      [add(team, goneGroup, "read"), 404, "This group does not exist any more", "Diese Gruppe gibt es nicht mehr"],
       [add(team, ownKey, "read"), 403, "can do everything you can do", "kann alles, was du kannst"],
       [add(team, person(ben), "read"), 409, "already has access", "hat schon Zugriff"],
     ] as const)

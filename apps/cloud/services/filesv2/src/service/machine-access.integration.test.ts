@@ -277,6 +277,11 @@ suite("Files machine storage through actual API tokens", () => {
         expect(JSON.stringify(entry)).not.toContain(ownerId);
         expect(JSON.stringify(entry)).not.toContain("code:demo.item:");
       }
+      const german = (await service.storageGrants({ ...call(), locale: "de" }, storage.id)).items;
+      expect(german.find((row) => row.serviceAccountKind === "code")).toMatchObject({
+        displayName: "Code von Snapshot title",
+        serviceAccountDescription: "Dienstkonto eines Objekts",
+      });
       // The Service accounts section lists Code accounts alone; the path grants list everyone else.
       const listed = async (accounts: "code" | "other") =>
         (await service.storageGrants(call(), storage.id, undefined, accounts)).items.map((row) => row.serviceAccountKind);

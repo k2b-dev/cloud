@@ -399,6 +399,8 @@ describe("the access dialog of a shared agent", () => {
       return bar;
     };
     try {
+      // The dialog has read its list before somebody else saves.
+      await levelButton(dialog, "Ben Muster").waitFor();
       core.access = core.access.filter(({ id }) => id !== "desk");
       core.revision += 1;
       const bar = await raiseBen();

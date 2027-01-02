@@ -53,13 +53,16 @@ const refusalFor = (agent: Agent, principal: Principal, level: AgentAccessLevel,
   return level === "read" ? null : err.badInput(t.accountOnlyUses);
 };
 
-/** What `createAccess()` says about a service account, in the language of the person. */
-const inWords = (reason: ServiceError, locale: string | undefined): ServiceError => {
+/** What `createAccess()` says about this recipient, in the language of the person. */
+const inWords = (reason: ServiceError, principal: Principal, locale: string | undefined): ServiceError => {
   const t = agentWords(locale);
   const sentences: Record<string, string> = {
     ACCOUNT_NOT_AVAILABLE: t.accountNotAvailable,
     ACCOUNT_USES_RIGHTS_OF_ITS_PERSON: t.accountActsAsYou,
     ACCOUNT_ONLY_SIGNS_APP_IN: t.accountSignsAppIn,
+    // Somebody deleted the recipient after the person had picked them.
+    ...(principal.type === "user" ? { NOT_FOUND: t.personGone } : {}),
+    ...(principal.type === "group" ? { NOT_FOUND: t.groupGone } : {}),
   };
   return { ...reason, message: sentences[reason.code] ?? reason.message };
 };
@@ -105,9 +108,9 @@ export const addAgentGrant = async (
   agentId: string,
   input: { principal: Principal; permission: AgentAccessLevel },
   requestedBy: AccessSubject | null,
-): Promise<string> => {
-  const { id } = orRefuse(await createAccess({ ...input, ...ownAccountAt(agentId, requestedBy) }, tx));
-  return linkAccess("agent", agentId, id, tx);
+): Promise<Result<string>> => {
+  const created = await createAccess({ ...input, ...ownAccountAt(agentId, requestedBy) }, tx);
+  return created.ok ? ok(await linkAccess("agent", agentId, created.data.id, tx)) : created;
 };
 
 /**
@@ -134,6 +137,7 @@ export const grantAgentAccess = async (
 ): Promise<Result<{ access: AgentGrant } & Changed>> => {
   const { principal, permission } = params;
   const requestedBy = caller.authority.accessSubject;
+  const orInWords = <T>(result: Result<T>): T => (result.ok ? result.data : refuse(inWords(result.error, principal, caller.locale)));
   const granted = await changeAgent(async (tx) => {
     const agent = await lockForChange(tx, caller, params, { principal });
     const refusal = refusalFor(agent, principal, permission, caller.locale);
@@ -144,13 +148,13 @@ export const grantAgentAccess = async (
     if (existing) {
       if (!existing.atRest) return refuse(err.conflict(agentWords(caller.locale).alreadyHasAccess));
       const accessId = await linkedAccessId("agent", agent.id, existing.id, tx);
-      if (accessId) orRefuse(await renewAccess({ id: accessId, permission, ...ownAccountAt(agent.id, requestedBy) }, tx));
-    } else id = await addAgentGrant(tx, agent.id, { principal, permission }, requestedBy);
+      if (accessId) orInWords(await renewAccess({ id: accessId, permission, ...ownAccountAt(agent.id, requestedBy) }, tx));
+    } else id = orInWords(await addAgentGrant(tx, agent.id, { principal, permission }, requestedBy));
     const entries = await entriesOf(agent.id, tx);
     const entry = entries.find((item) => item.id === id);
     return entry ? ok({ access: entry, revision: accessRevision(entries) }) : fail(err.internal("Failed to read the new entry"));
   }, caller.locale);
-  if (!granted.ok) return fail(inWords(granted.error, caller.locale));
+  if (!granted.ok) return granted;
   const { access, revision } = granted.data;
   const [entry = access] = await resolveDisplayNames([access], { canManageTarget: true, locale: caller.locale });
   return ok({ access: entry, revision });

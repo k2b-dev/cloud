@@ -2170,9 +2170,10 @@ export function createFilesService(
         state: "active",
       };
     },
-    async storageGrants(call: UserFilesCall, baseId: string, after?: string, accounts?: StorageGrantAccounts) {
+    /** With `locale`, the name and the description of a Code account are in this language, as in the picker. */
+    async storageGrants(call: UserFilesCall & { locale?: string }, baseId: string, after?: string, accounts?: StorageGrantAccounts) {
       await requireAdmin(call.actor);
-      return storageGrants(baseId, after, undefined, "admin", accounts);
+      return storageGrants(baseId, after, undefined, "admin", accounts, call.locale);
     },
     async grantStorage(
       call: UserFilesCall,

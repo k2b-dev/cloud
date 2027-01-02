@@ -409,6 +409,7 @@ export async function storageGrants(
   accessId?: string,
   permission: PermissionLevel = "none",
   accounts?: StorageGrantAccounts,
+  locale?: string,
 ) {
   const rows = await sql<
     {
@@ -436,7 +437,7 @@ export async function storageGrants(
       path: row.path,
       createdAt: row.created_at.toISOString(),
     })),
-    { permission },
+    { permission, locale },
   );
   return { items, next: rows.length > 50 ? rows[49]!.id : null };
 }
