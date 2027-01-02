@@ -281,8 +281,9 @@ changes appear in it.
   `TableActionRefusal` whose `uncertain` is `true`. Then the message asks the
   person to look at the table, and there is no **Try again**, because that could
   do the action twice.
-- Without a connection, the editor refuses an action after three seconds. Letters
-  that somebody types without a connection stay on the device, but a picture of
+- Without a connection, the editor refuses an action at once. If the connection
+  breaks while an action waits for its turn, it refuses it after three seconds.
+  Letters that somebody types without a connection stay on the device, but a picture of
   an action would be lost with the page.
 - If an answer takes longer than ten seconds or the connection breaks, letters
   whose cell exists in the document go into it without waiting any longer.

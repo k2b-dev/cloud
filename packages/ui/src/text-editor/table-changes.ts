@@ -201,11 +201,11 @@ export const reshapeTable = (table: HTMLTableElement, next: HTMLTableElement) =>
     table.removeAttribute("style");
     delete table.dataset.sized;
   }
-  const rowsOf = (part: Element) => part.querySelectorAll<HTMLTableRowElement>(":scope > tr");
-  const rowOf = (part: Element, r?: string) => part.querySelector<HTMLTableRowElement>(`:scope > tr[data-r="${r}"]`);
-  for (const row of rowsOf(body)) if (!rowOf(fresh, row.dataset.r)) row.remove();
-  rowsOf(fresh).forEach((row, at) => {
-    const old = rowOf(body, row.dataset.r);
+  const byNumber = (part: HTMLTableSectionElement) => new Map(Array.from(part.rows, (row) => [row.dataset.r, row]));
+  const [olds, news] = [byNumber(body), byNumber(fresh)];
+  for (const [r, row] of olds) if (!news.has(r)) row.remove();
+  [...news.values()].forEach((row, at) => {
+    const old = olds.get(row.dataset.r);
     if (!old) return body.insertBefore(row, body.children[at] ?? null);
     while (old.cells.length > row.cells.length) old.lastElementChild!.remove();
     [...row.cells].forEach((cell, c) => {

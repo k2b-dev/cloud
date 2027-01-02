@@ -475,9 +475,13 @@ const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
     if (document.readyState === "complete") preloadParts();
     else addEventListener("load", preloadParts, { once: true });
   const field = fieldOf(wrap);
-  const waited = field.contentEditable === "false";
-  field.contentEditable = on ? "plaintext-only" : "false";
-  if (on && field.contentEditable !== "plaintext-only") field.contentEditable = "true";
+  const was = field.getAttribute("contenteditable");
+  const waited = was === "false";
+  // Setting it again makes the browser lay out the whole page, also when nothing changes.
+  if (!was || waited === on) {
+    field.contentEditable = on ? "plaintext-only" : "false";
+    if (on && field.contentEditable !== "plaintext-only") field.contentEditable = "true";
+  }
   field.tabIndex = on ? 0 : -1;
   field.setAttribute("aria-hidden", String(!on));
   // Without the field, a person reads, selects and copies in the cells themselves.
