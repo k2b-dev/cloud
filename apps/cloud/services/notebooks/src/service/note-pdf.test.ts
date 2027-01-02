@@ -70,7 +70,7 @@ describe("note PDF HTML", () => {
     expect(html).toContain('class="katex"');
     expect(html).toContain(".katex{");
     expect(html).not.toContain("@font-face");
-    expect(html).toContain('class="notebook-book-tag"');
+    expect(html).toContain('class="k2-ui nb-tag"');
     expect(html.match(/IMAGE\d+END/g)).toHaveLength(2);
     expect(html).not.toContain("<img");
     expect(html).toContain('type="checkbox"');
@@ -156,6 +156,19 @@ test("note PDF includes the chart, data fallback and Cloud light palette", () =>
     expect(browserPrintCss).toContain(`--stdlib-chart-c${index}: ${color};`);
   }
   expect(html).toContain("aspect-ratio: 480 / 280");
+});
+
+test("a table in a PDF has the lines and the sizes of the editor's grid, in proportion to the text", async () => {
+  const styles = await Bun.file(new URL("../../../../../../packages/ui/src/styles/text-editor.css", import.meta.url)).text();
+  const value = (name: string) => styles.match(new RegExp(`--k2b-ste-${name}: ([^;]+);`))![1]!;
+  const px = (name: string) => Number.parseFloat(value(name));
+  const html = build("| A | B |\n| --- | --: |\n| 1 | 2 |");
+  expect(html).toContain(`font-size: min(${px("font-size")}em / 16, .94em); line-height: min(${value("line-height").slice(5, -1)}, 1.55);`);
+  expect(html).toContain(`padding: min(${px("pad")}em / ${px("font-size")}, .5em) min(${px("pad-side")}em / ${px("font-size")}, .65em);`);
+  expect(html).toContain(`font-weight: ${value("head-weight")};`);
+  expect(value("line")).toBe("1px solid var(--k2b-border)");
+  const tokens = await Bun.file(new URL("../../../../../../packages/ui/src/styles/index.css", import.meta.url)).text();
+  expect(html).toContain(`border: 1px solid ${tokens.match(/--k2b-neutral-200: ([^;]+);/)![1]};`);
 });
 
 test("PDF builder returns the renderer's omissions alongside unchanged print HTML", () => {

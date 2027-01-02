@@ -1,4 +1,5 @@
 import { logger } from "@k2b/cloud/services";
+import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
 import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
 import { drawnInEditor, partsOf } from "../lib/drawn-parts";
 import {
@@ -16,7 +17,6 @@ import type { Attachment } from "./attachments";
 import { notebooksService } from "./index";
 import type { Backlink } from "./links";
 import type { Note, NoteVersion } from "./notes";
-import { extractTags } from "./tags";
 
 const log = logger("notebooks:note-head");
 
@@ -152,7 +152,7 @@ export const loadNoteHead = async (params: {
     titled: isTitled(note.contentMd),
     ownContents: hasOwnContents(note.contentMd),
     tasks,
-    tags: extractTags(note.contentMd),
+    tags: noteTags(note.contentMd),
     words: countWords(note.contentMd),
     textBytes: Buffer.byteLength(note.contentMd ?? ""),
     fileIds,

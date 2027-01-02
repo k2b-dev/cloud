@@ -8,6 +8,7 @@ const cloudServices = await import("@k2b/cloud/services");
 const cloud = await import("@k2b/cloud");
 const accessModule = await import("./access");
 const noteRefsModule = await import("./note-refs");
+const tagIndexModule = await import("./tag-index-rebuild");
 const snapshotWorkerModule = await import("./yjs-snapshot-worker");
 
 const existingServiceAccount: ServiceAccount = {
@@ -184,6 +185,11 @@ mock.module("./note-refs", () => ({
     reindexRuns += 1;
     return { notebooks: 0, notes: 0, failed: 0 };
   },
+}));
+
+mock.module("./tag-index-rebuild", () => ({
+  ...tagIndexModule,
+  tagIndexRebuild: { start: () => {}, stop: async () => {} },
 }));
 
 mock.module("./yjs-snapshot-worker", () => ({

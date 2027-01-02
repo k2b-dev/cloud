@@ -15,6 +15,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { hasPermission, type PermissionLevel } from "@k2b/cloud/server";
 import { type AuditActor, audit, coreSettings, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { noteTags as tagsOfNote } from "@k2b/editor/markdown/lib/note-tags";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import type { z } from "zod";
 import { annotationActions, annotationQueries } from "./annotation-capabilities";
@@ -644,7 +645,7 @@ const runNoteRead = async (input: z.infer<typeof NoteReadInputSchema>, context: 
   if (input.contentOffset > content.length) return fail(err.badInput(t.contentOffsetOutside));
   const end = Math.min(content.length, input.contentOffset + input.contentLimit);
   const blocks = summarizeNoteEditBlocks(content);
-  const tags = noteTags.extractTags(content);
+  const tags = tagsOfNote(content);
   const result = {
     data: {
       ...mapNote(note, resolved.data.notebook.shortId, await resolveParentShortId(note)),

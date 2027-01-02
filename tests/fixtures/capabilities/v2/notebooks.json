@@ -1746,8 +1746,7 @@
           "tag": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128,
-            "pattern": "^[a-zA-Z][\\w-]*(?:\\/[\\w-]+)*$",
+            "maxLength": 200,
             "description": "Notebook tag without the leading hash sign."
           },
           "query": {

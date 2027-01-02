@@ -33,6 +33,24 @@ const SYMBOL_LIGATURE_CSS = `:where(${LIGATURES.filter(({ symbol }) => /[←-⋿
   .map(({ source }) => `.${LIGATURE_CLASS}[title="${source}"]`)
   .join(", ")}) { font-family: "DejaVu Sans", sans-serif; }`;
 
+/** The text, the line and the room in a cell that each preset gives its own tables (`TEMPLATE_CSS` in @k2b/cloud). */
+const PRESET_TABLES: Record<MarkdownPdfTemplateId, { text: string; line: number; pad: string; side: string }> = {
+  document: { text: ".94em", line: 1.55, pad: ".5em", side: ".65em" },
+  // This preset draws no lines between its columns, so a line takes its place from the room beside the text.
+  report: { text: ".9em", line: 1.58, pad: ".55em", side: ".7em - 1px" },
+  compact: { text: ".88em", line: 1.38, pad: ".3em", side: ".42em" },
+};
+/**
+ * A table has the lines and the sizes of the editor's grid (text-editor.css in @k2b/ui), in proportion to the preset's text:
+ * the grid stands in text of 16px. Where the preset is smaller, its size counts, so that no table takes more of the page than
+ * the preset gives it. Tests hold both. Custom CSS for "table", "th" and "td" still wins.
+ */
+const tablePrintCss = ({ text, line, pad, side }: (typeof PRESET_TABLES)[MarkdownPdfTemplateId]) => `
+table:where(.md-table) { width: 100%; font-size: min(15em / 16, ${text}); line-height: min(22 / 15, ${line}); }
+:is(th, td):where(.md-table *) { border: 1px solid #e4e4e7; padding: min(7em / 15, ${pad}) min(10em / 15, ${side}); }
+th:where(.md-table *) { background: #fcfcfc; font-weight: 600; }
+`;
+
 /**
  * Print styles for the Book renderer's note blocks. They use `em` and plain
  * colours so they sit on top of every preset without Cloud's theme tokens.
@@ -66,7 +84,12 @@ ol ol ol ol ol ol { list-style-type: lower-roman; }
 .notebook-book-toc li[data-depth="2"] { padding-left: 1.2em; }
 .notebook-book-toc li[data-depth="3"] { padding-left: 2.4em; }
 .notebook-book-toc li[data-depth="4"], .notebook-book-toc li[data-depth="5"], .notebook-book-toc li[data-depth="6"] { padding-left: 3.6em; }
-a.notebook-book-tag { color: #047857; text-decoration: none; }
+/* A tag as on the screen (styles/tag.port.css), with the light colours of the theme. */
+.nb-tag { --nb-tag-ink: #047857; display: inline-block; padding: 0 .5em 0 .43em; border-radius: 3px; background: color-mix(in srgb, var(--nb-tag-ink) 10%, white); color: var(--nb-tag-ink); font-size: .875em; font-weight: 500; line-height: 1.6; text-decoration: none; }
+.nb-tag[data-tone="1"] { --nb-tag-ink: #1d4ed8; }
+.nb-tag[data-tone="2"] { --nb-tag-ink: #8e1b6f; }
+.nb-tag[data-tone="3"] { --nb-tag-ink: #92400e; }
+.nb-tag > i { margin-right: 1px; font-style: normal; opacity: .6; }
 i.ti { display: none; }
 .notebook-book-diagnostic { padding: .5em .8em; border-radius: 4px; background: #f1f5f9; color: #475569; }
 .notebook-book-empty, .notebook-book-mermaid figcaption { color: #64748b; }
@@ -83,7 +106,7 @@ i.ti { display: none; }
 .notebook-book-chart svg { display: block; width: 100%; height: 100%; }
 .notebook-book-chart .k2b-chart-legend { display: flex; flex-wrap: wrap; gap: .4em 1em; padding: 0; list-style: none; color: #334155; }
 .notebook-book-chart .k2b-chart-legend__swatch { display: inline-block; width: .8em; height: .8em; margin-right: .3em; background: var(--k2b-chart-legend-color); }
-.md-align-right { display: block; text-align: right; }
+.md-align-right { display: block; text-align: right; font-variant-numeric: tabular-nums; }
 .md-align-center { display: block; text-align: center; }
 .md-table-total-row td { font-weight: 600; }
 .md-table-progress-track { display: inline-block; width: 4em; height: .45em; margin-right: .4em; overflow: hidden; border-radius: 999px; background: #e2e8f0; vertical-align: middle; }
@@ -134,7 +157,8 @@ export const buildNotePdfHtml = (
     mapImages: input.mapImages,
     publicOrigin: input.publicOrigin,
   });
-  const css = html.includes("notebook-book-math") ? `${NOTE_PRINT_CSS}\n${KATEX_PRINT_CSS}` : NOTE_PRINT_CSS;
+  const noteCss = tablePrintCss(PRESET_TABLES[preset]) + NOTE_PRINT_CSS;
+  const css = html.includes("notebook-book-math") ? `${noteCss}\n${KATEX_PRINT_CSS}` : noteCss;
   const imageCss = `.notebook-book-image { max-width: 100%; height: auto; max-height: ${NOTE_PDF_PAGE_BOX_MM[preset].height}mm; object-fit: contain; }
 .notebook-book-image-missing { display: inline-block; box-sizing: border-box; max-width: 100%; padding: .5em .75em; border: 1px dashed #94a3b8; border-radius: 4px; color: #475569; font-style: italic; font-size: .9em; line-height: 1.4; vertical-align: middle; }`;
   // Table wrapping inserts <wbr> into long runs in cells. Each image slot is

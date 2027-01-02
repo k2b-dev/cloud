@@ -13,6 +13,28 @@ const lineBox = (view: EditorView, from: number) => {
 };
 
 /**
+ * A browser scrolls by whole pixels, so the text stays up to half a pixel away from its place. The next correction counts
+ * from that place and not from where the text stands: otherwise the rest of every change adds up.
+ */
+const rests = new WeakMap<EditorView, { scrollTop: number; rest: number }>();
+/** How far below its place the text stands since the last correction; nothing once the person has scrolled. */
+const restOf = (view: EditorView, scroller: HTMLElement) => {
+  const kept = rests.get(view);
+  return kept?.scrollTop === scroller.scrollTop ? kept.rest : 0;
+};
+/** Scrolls the text up to its place, `delta` pixels, as far as whole pixels go. Says whether it scrolled. */
+const correct = (view: EditorView, scroller: HTMLElement, delta: number) => {
+  const before = scroller.scrollTop;
+  // Half a pixel stays: rounded up, it would move the text by one pixel with every call.
+  if (Math.abs(delta) > 0.5) scroller.scrollTop += Math.round(delta);
+  const { scrollTop } = scroller;
+  const rest = delta - (scrollTop - before);
+  // More than a pixel is left only where the note ends, and there the text has a new place.
+  rests.set(view, { scrollTop, rest: Math.abs(rest) < 1 ? rest : 0 });
+  return scrollTop !== before;
+};
+
+/**
  * Showing or hiding a side region rewraps every line of the note. Call this before the change and the returned function
  * right after it, before the next paint: the text at the top of the scroll
  * port stays there, and the selection and focus are untouched. If the text
@@ -43,10 +65,12 @@ export const keepReadingPosition = (
   // The first visual line stays at the same offset when a paragraph rewraps.
   // Scaling even this small distance by the paragraph height loses whole pixels
   // on a round trip in WebKit. Scale only the part below that first line.
-  const above = Math.round(portTop - before.top);
+  const above = portTop - before.top + restOf(view, scroller);
   const first = Math.min(before.height, view.defaultLineHeight);
-  const within = above > first && before.height > first ? (above - first) / (before.height - first) : 0;
-  const offset = Math.min(above, first);
+  const inText = Math.min(above, before.height);
+  const within = inText > first ? (inText - first) / (before.height - first) : 0;
+  // A row is higher than its text: an edge in the space below the text stays as far below it.
+  const offset = Math.min(above, first) + above - inText;
   return (moved = (from) => from) => {
     // The editor takes in the new width now instead of a frame late. A
     // focused one, also one that just got focus from the navigation, scrolls
@@ -62,11 +86,8 @@ export const keepReadingPosition = (
       view.requestMeasure();
       if (!moves) return;
       const after = lineBox(view, moved(from));
-      // WebKit drops a fraction of a pixel from the scroll offset.
       const delta = after.top + offset + within * Math.max(0, after.height - first) - scroller.getBoundingClientRect().top;
-      // Half a pixel stays: rounded up, it would move the text by one pixel with every call.
-      if (Math.abs(delta) <= 0.5) return;
-      scroller.scrollTop += Math.round(delta);
+      if (!correct(view, scroller, delta)) return;
     }
   };
 };
@@ -205,10 +226,7 @@ export const scrollToReadingPosition = (view: EditorView, scroller: HTMLElement,
       const row = [...view.contentDOM.children].find((row) => doc.lineAt(view.posAtDOM(row)).from === from);
       const lineTop = row?.getBoundingClientRect().top ?? view.documentTop + view.lineBlockAt(from).top;
       const delta = lineTop + position.into - scroller.getBoundingClientRect().top;
-      // Browsers keep whole pixels, and WebKit cuts the rest off.
-      const top = Math.round(scroller.scrollTop + delta);
-      if (top === scroller.scrollTop) break;
-      scroller.scrollTop = top;
+      if (!correct(view, scroller, delta)) break;
     }
     return scroller.scrollTop;
   };

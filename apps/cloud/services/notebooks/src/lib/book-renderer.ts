@@ -5,6 +5,7 @@ import { anchorHash, headingAnchor, parseNoteLink } from "@k2b/editor/markdown/l
 import { frontMatterLength, LIGATURE_CLASS, ligatureHtml } from "@k2b/editor/markdown/lib/ligatures";
 import { literalMarkdownLines, notebookDirectiveLength } from "@k2b/editor/markdown/lib/markdown-context";
 import { extractNamedBlocks, type NamedDataValue, parseNamedDataBlockResult } from "@k2b/editor/markdown/lib/named-blocks";
+import { normalizeTag, tagMayStart } from "@k2b/editor/markdown/lib/tags";
 import { renderPrettyTableHtml } from "@k2b/editor/markdown/pretty-table";
 import { dates, highlight, text } from "@k2b/stdlib";
 import {
@@ -35,7 +36,7 @@ import {
   type QueryField,
 } from "./query-blocks";
 import { notebookTableOptions } from "./table-options";
-import { tagTone } from "./tag-tone";
+import { tagLabelHtml } from "./tag-label";
 
 export type BookImagePlacement = {
   token: string;
@@ -215,7 +216,7 @@ export const renderNotebookBook = (
     return url && !image ? bookHref(url, linkMode) : url;
   };
   const tag = (value: string) =>
-    `<a class="notebook-book-tag" data-tone="${tagTone(value)}" href="/app/notebooks/${notebookId}/tags/${encodeURIComponent(value.toLowerCase())}?mode=${linkMode}">#${escape(value)}</a>`;
+    tagLabelHtml(value, "a", ` href="/app/notebooks/${notebookId}/tags/${encodeURIComponent(normalizeTag(value))}?mode=${linkMode}"`);
   const valueHtml = (value: NamedDataValue | null | undefined): string => {
     if (value === null || value === undefined) return "—";
     if (Array.isArray(value)) return value.map((item) => `<span class="md-data-chip">${escape(String(item))}</span>`).join(" ");
@@ -291,8 +292,7 @@ export const renderNotebookBook = (
 
   // Links to notes, headings and attachments are references; any other relative URL is a page or file of Cloud.
   const standaloneLinks = new WeakSet<Tokens.Link>();
-  // A tag stands at the start of a line or after a space, as in the editor and in the notebook's list of tags. Right after
-  // another sign, as in **#bold**, "#" is a sign of the text.
+  // Where a "#" starts no tag, as in **#bold**, it is a sign of the text. Here the text before it is known.
   const plainHashes = new WeakSet<object>();
   const markPlainHashes = (token: Token) => {
     const lines =
@@ -303,8 +303,12 @@ export const renderNotebookBook = (
     for (const line of lines)
       for (const [index, part] of line.entries()) {
         if (part.type !== "bookInline" || !("hash" in part) || !part.hash || part.prefix) continue;
-        const before = line[index - 1];
-        if (before ? !/\s$/.test(before.raw) : insideMarks) plainHashes.add(part);
+        // The rule looks at two signs, and one piece of text may be a single one.
+        const before = `${insideMarks ? "*" : ""}${line
+          .slice(Math.max(0, index - 2), index)
+          .map(({ raw }) => raw)
+          .join("")}`;
+        if (!tagMayStart(before, before.length)) plainHashes.add(part);
       }
   };
   const markTokens = (token: Token) => {

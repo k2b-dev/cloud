@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { NamedDataProperties, NamedDataValue } from "@k2b/editor/markdown";
+import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
 import {
   isQueryField,
   isQueryFilter,
@@ -112,8 +113,8 @@ const propertyField = (field: QueryField) => {
 
 const normalizeFilterValue = (filter: QueryFilter): QueryScalar | QueryScalar[] | undefined => {
   if (filter.value === undefined || filter.field !== "$tags") return filter.value;
-  const normalizeTag = (value: QueryScalar): QueryScalar => (typeof value === "string" ? value.replace(/^#/, "").toLowerCase() : value);
-  return Array.isArray(filter.value) ? filter.value.map(normalizeTag) : normalizeTag(filter.value);
+  const tagOf = (value: QueryScalar): QueryScalar => (typeof value === "string" ? normalizeTag(value) : value);
+  return Array.isArray(filter.value) ? filter.value.map(tagOf) : tagOf(filter.value);
 };
 
 const boundJson = (value: QueryScalar | QueryScalar[]) => sql`((${JSON.stringify(value)}::text)::jsonb)`;

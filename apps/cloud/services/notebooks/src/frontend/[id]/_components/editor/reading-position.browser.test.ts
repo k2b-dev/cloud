@@ -75,6 +75,57 @@ window.run = async ({ focus, keep, focusOnHide, unnoticedScroll }) => {
   result.caret = paragraph.from + 5;
   return result;
 };
+
+const row = () => lines().find((line) => line.textContent.startsWith("Paragraph 40:"));
+const place = () => row().getBoundingClientRect().top - portTop();
+/** Scrolls paragraph 40, which is line \`number\` by now, to \`wanted\` pixels below the port's top edge. */
+const bringTo = async (number, wanted) => {
+  // The editor draws only what is near the port, so until the paragraph is drawn its height map says where to scroll.
+  const line = view.state.doc.line(number);
+  let away;
+  for (let i = 0; i < 20 && away !== 0; i++) {
+    const top = row() ? place() : view.documentTop + view.lineBlockAt(line.from).top - portTop();
+    port.scrollTop += Math.round(top - wanted);
+    for (let j = 0; j < 3; j++) await frame();
+    away = row() ? Math.round(place() - wanted) : undefined;
+  }
+  if (away !== 0) throw new Error("Paragraph 40 does not come to its place: " + away);
+};
+/** Writes four short lines at the start of this line, one after the other, and says how far the text stood from its place. */
+const writeAt = async (number) => {
+  const far = [];
+  const before = place();
+  for (let i = 0; i < 4; i++) {
+    const at = view.state.doc.line(number).from;
+    const restore = keepReadingPosition(view, port);
+    view.dispatch({ changes: { from: at, insert: "x\\n" } });
+    restore((from) => (from >= at ? from + 2 : from));
+    await frame();
+    far.push(Math.abs(place() - before));
+  }
+  return far;
+};
+
+window.writeAbove = async () => {
+  const far = [];
+  // The height of a line is no whole number of pixels, so each start stands at another fraction of one.
+  for (let start = 0; start < 5; start++) {
+    await bringTo(79 + start * 4, -40 - 4 * start);
+    far.push(...(await writeAt(75 + start * 4)));
+  }
+  return { far, line: view.defaultLineHeight };
+};
+
+/** The same while the port's top edge falls into the space below the text of a line with a single row. */
+window.writeAboveShortLine = async () => {
+  view.contentDOM.style.lineHeight = "2";
+  view.dispatch({ changes: { from: paragraph.from, insert: "A short line.\\n" } });
+  await bringTo(80, 3);
+  const text = document.createRange();
+  text.selectNodeContents(lines().find((line) => line.textContent === "A short line."));
+  const space = portTop() - text.getBoundingClientRect().bottom;
+  return { far: await writeAt(75), space };
+};
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the reading position fixture.");
@@ -90,15 +141,20 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const run = async (options: { focus: boolean; keep: boolean; focusOnHide?: boolean; unnoticedScroll?: boolean }): Promise<Run> => {
+const openFixture = async () => {
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
+  await page.setContent(
+    `<!doctype html><html><body style="margin:0;font:16px/1.5 sans-serif">` +
+      `<div style="display:flex;height:600px"><aside id="sidebar" style="flex:0 0 360px"><button id="row">Note</button></aside>` +
+      `<div id="port" style="flex:1;min-width:0;overflow:auto"></div></div></body></html>`,
+  );
+  await page.addScriptTag({ content: script });
+  return page;
+};
+
+const run = async (options: { focus: boolean; keep: boolean; focusOnHide?: boolean; unnoticedScroll?: boolean }): Promise<Run> => {
+  const page = await openFixture();
   try {
-    await page.setContent(
-      `<!doctype html><html><body style="margin:0;font:16px/1.5 sans-serif">` +
-        `<div style="display:flex;height:600px"><aside id="sidebar" style="flex:0 0 360px"><button id="row">Note</button></aside>` +
-        `<div id="port" style="flex:1;min-width:0;overflow:auto"></div></div></body></html>`,
-    );
-    await page.addScriptTag({ content: script });
     return (await page.evaluate("window.run(" + JSON.stringify(options) + ")")) as Run;
   } finally {
     await page.close();
@@ -107,6 +163,32 @@ const run = async (options: { focus: boolean; keep: boolean; focusOnHide?: boole
 
 /** The paragraph moves by less than a line in every painted frame. */
 const steady = (offsets: number[], expected: number) => offsets.every((offset) => Math.abs(offset - expected) < 24);
+
+// A browser scrolls by whole pixels. What each correction leaves must not add up, however many changes follow each other.
+test("changes above the text leave it within half a pixel of its place, also several in a row", async () => {
+  const page = await openFixture();
+  try {
+    const { far, line } = (await page.evaluate("window.writeAbove()")) as { far: number[]; line: number };
+    expect(Math.abs(line - Math.round(line))).toBeGreaterThan(0.2);
+    expect(far).toHaveLength(20);
+    expect(Math.max(...far)).toBeLessThan(0.6);
+  } finally {
+    await page.close();
+  }
+});
+
+// The text of a row is lower than the row. A place below it counted as its lower edge, and every change moved the text.
+test("changes above the text leave it in place while the edge falls below the text of a short line", async () => {
+  const page = await openFixture();
+  try {
+    const { far, space } = (await page.evaluate("window.writeAboveShortLine()")) as { far: number[]; space: number };
+    expect(space).toBeGreaterThan(1.5);
+    expect(far).toHaveLength(4);
+    expect(Math.max(...far)).toBeLessThan(0.6);
+  } finally {
+    await page.close();
+  }
+});
 
 describe("note reading position when the navigation hides and shows", () => {
   for (const focus of [true, false]) {

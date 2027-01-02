@@ -140,7 +140,7 @@ describe("Notebook shared table presentation", async () => {
       expect(h.dom.root.querySelector("strong")?.textContent).toBe("Work");
       expect(h.dom.root.querySelector('a[href="/notes/5ARr8F"]')).not.toBeNull();
       expect(h.dom.root.querySelector('a[href="https://example.test"]')).not.toBeNull();
-      expect(h.dom.root.querySelector('a[href="/tags/garden"]')).not.toBeNull();
+      expect(cell(h.dom.root, 1, 0).textContent).toContain("#garden");
       expect(h.dom.root.querySelector("time")?.getAttribute("datetime")).toBe("2026-05-14T18:01:15.575Z");
       expect(h.dom.root.querySelector(".md-table-progress-fill")?.getAttribute("style")).toBe("width:25%");
       expect(cell(h.dom.root, 3, 0).querySelector("[data-notebook-total]")).not.toBeNull();

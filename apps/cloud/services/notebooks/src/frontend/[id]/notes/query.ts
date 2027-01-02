@@ -4,6 +4,8 @@
  * server (`notebooksService.pages.list`) with the person's access. It replaces the tag page: `/tags/:tag` leads here
  * with the tag set (maintainer GO 25.11.).
  */
+
+import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
 import { defineListQuery, field, type ListQueryIssue, type ListQueryStateOf } from "@k2b/ui/v2/list-query";
 import { NOTES_PAGE_MAX, NOTES_SEARCH_MAX } from "../../../lib/notes-list";
 import { notesListMessages } from "./messages";
@@ -84,7 +86,7 @@ export const notesHref = (notebookShortId: string, query: NotesQuery, state: Not
 
 /** The list address an old tag page (`/tags/:tag?search=&page=&mode=`) leads to: the same notes, the tag as a filter. */
 export const legacyTagHref = (notebookShortId: string, tag: string, params: URLSearchParams): string => {
-  const next = new URLSearchParams({ tag: tag.toLowerCase() });
+  const next = new URLSearchParams({ tag: normalizeTag(tag) });
   const search = params.get("search")?.trim();
   if (search) next.set("q", search);
   for (const key of ["page", "mode"]) {

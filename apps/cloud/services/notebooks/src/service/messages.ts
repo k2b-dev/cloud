@@ -27,7 +27,6 @@ export const notebookServiceMessages = i18n.define({
       calloutChangeEmpty: "Name at least one thing to change: icon, color, colorTo, angle, or showName.",
       calloutLimit: ({ count }: { count: number }) =>
         `A notebook can have looks for at most ${count} kinds of boxes. Reset one of them first.`,
-      showNotesWithTag: ({ tag }: { tag: string }) => `Show notes with #${tag}`,
       noteNotFound: ({ id }: { id: string }) => `Note ${id} not found`,
       noteNotFoundPlain: "Note not found",
       notebookNotFound: "Notebook not found",
@@ -107,7 +106,6 @@ export const notebookServiceMessages = i18n.define({
       calloutChangeEmpty: "Nenne mindestens eine Änderung: icon, color, colorTo, angle oder showName.",
       calloutLimit: ({ count }) =>
         `Ein Notizbuch kann das Aussehen von höchstens ${count} Arten von Kästen speichern. Setze zuerst eine zurück.`,
-      showNotesWithTag: ({ tag }) => `Notizen mit #${tag} anzeigen`,
       noteNotFound: ({ id }) => `Notiz ${id} nicht gefunden`,
       noteNotFoundPlain: "Notiz nicht gefunden",
       notebookNotFound: "Notizbuch nicht gefunden",

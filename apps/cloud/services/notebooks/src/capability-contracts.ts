@@ -4,6 +4,7 @@ import {
   DiscussionActivityInputSchema,
   ResourceActivityEventSchema,
 } from "@k2b/cloud/contracts";
+import { isTagName, normalizeTag, TAG_MAX_LENGTH } from "@k2b/editor/markdown/lib/tags";
 import { z } from "zod";
 import { PAGE_TEMPLATE_LIMIT } from "./lib/page-templates";
 import { builtInPageTemplates } from "./templates/pages";
@@ -298,8 +299,8 @@ export const TagNotesInputSchema = z
       .string()
       .trim()
       .min(1)
-      .max(128)
-      .regex(/^[a-zA-Z][\w-]*(?:\/[\w-]+)*$/)
+      .max(TAG_MAX_LENGTH)
+      .refine((value) => isTagName(normalizeTag(value)))
       .describe("Notebook tag without the leading hash sign."),
     query: QuerySchema,
     cursor: CursorSchema,
