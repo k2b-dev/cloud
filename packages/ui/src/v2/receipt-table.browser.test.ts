@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import type { states } from "../../skills/k2b-ui/recipes/receipt-table";
-import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import { describeV2Page, measureV2Layout } from "./testing";
 
@@ -56,7 +56,15 @@ async function hydrate(page: Page) {
   await settled(page);
 }
 
-async function example(scene: keyof typeof states | "", width: number, exercise: (page: Page) => Promise<void>) {
+/** When the pages after the first one come: after their usual time, at once, or only when the test lets them (`release`). */
+type Pages = "usual" | "at once" | "held";
+declare global {
+  interface Window {
+    __releasePages: () => void;
+  }
+}
+
+async function example(scene: keyof typeof states | "", width: number, exercise: (page: Page) => Promise<void>, pages: Pages = "usual") {
   const phone = width < 660;
   const page = await browser.newPage({ viewport: { width, height: 700 }, hasTouch: width < 1024, reducedMotion: "reduce" });
   page.setDefaultTimeout(4000);
@@ -72,6 +80,23 @@ async function example(scene: keyof typeof states | "", width: number, exercise:
         </style></head><body class="k2-ui" data-theme="${phone ? "dark" : "light"}"><div id="root" data-scene="${scene}">${server.html}</div></body></html>`,
       }),
     );
+    // the recipe's service answers after 550 ms, and nothing else on the page waits that long
+    if (pages !== "usual")
+      await page.addInitScript((held) => {
+        const later = window.setTimeout.bind(window);
+        const waiting: (() => void)[] = [];
+        let open = !held;
+        window.__releasePages = () => {
+          open = true;
+          for (const run of waiting.splice(0)) run();
+        };
+        Object.assign(window, {
+          setTimeout: (run: () => void, ms?: number) => {
+            if (ms !== 550) return later(run, ms);
+            return open ? later(run, 0) : waiting.push(run);
+          },
+        });
+      }, pages === "held");
     await page.goto(`https://example.test/recipe?state=${scene}`);
     // Both server forms contain just the first page. Its last group continues on the next page.
     expect(await links(page).count()).toBe(18);
@@ -421,3 +446,357 @@ test(
     }),
   15000,
 );
+
+// After "Back" from a receipt the list stands where the person left it (#6808). Beside the receipt it is narrower and some
+// rows take two lines. On the way back the page gets shorter under a view near its end, and the browser pulls the offset
+// up before the list knows its rows again.
+type Seen = { at: number; end: number; rows: Record<string, number> };
+/** The list now: its offset, how far that is from the end, and where the receipts that are whole in view stand. */
+const seen = (page: Page): Promise<Seen> =>
+  viewport(page, 1440).evaluate((view) => {
+    const head = view.querySelector("thead");
+    const top = Math.max(view.getBoundingClientRect().top, head?.getBoundingClientRect().bottom ?? 0);
+    const rows: Record<string, number> = {};
+    for (const link of view.querySelectorAll('a[href^="#/receipts/"]')) {
+      const row = link.closest("tr")?.getBoundingClientRect();
+      const bottom = Math.min(view.getBoundingClientRect().bottom, window.innerHeight);
+      // free of the group's heading below the column heads
+      if (row?.height && row.top >= top + 36 && row.bottom <= bottom) rows[link.getAttribute("href")!.slice(11)] = row.top;
+    }
+    return { at: view.scrollTop, end: view.scrollHeight - view.clientHeight - view.scrollTop, rows };
+  });
+const goTo = async (page: Page, place: { end: number } | { start: number }) => {
+  await viewport(page, 1440).evaluate((view, place) => {
+    view.scrollTop = "end" in place ? view.scrollHeight - view.clientHeight - place.end : place.start;
+  }, place);
+  await settled(page);
+};
+const open = async (page: Page, id: string) => {
+  await receipt(page, id).click();
+  await page.getByRole("region", { name: id, exact: true }).waitFor();
+  await settled(page);
+};
+const goBack = async (page: Page, id: string) => {
+  await page.goBack();
+  await page.getByRole("region", { name: id, exact: true }).waitFor({ state: "hidden" });
+  await settled(page);
+};
+/** Opens the first, a middle and the last receipt in view from each place, goes back, and returns those that moved. */
+const moved = async (page: Page, places: readonly ({ end: number } | { start: number })[]) => {
+  const out: string[] = [];
+  for (const place of places)
+    for (const which of [0, 0.5, 1]) {
+      await goTo(page, place);
+      const before = await seen(page);
+      const ids = Object.keys(before.rows);
+      const id = ids[Math.round(which * (ids.length - 1))]!;
+      await open(page, id);
+      const beside = await seen(page);
+      await goBack(page, id);
+      const after = await seen(page);
+      const by = (after.rows[id] ?? Number.NaN) - before.rows[id]!;
+      const note = `${JSON.stringify(place)} ${id}: ${before.rows[id]} -> ${beside.rows[id]} -> ${after.rows[id]}, offset ${before.at} -> ${beside.at} -> ${after.at}`;
+      if (!(Math.abs(by) <= 1)) out.push(note);
+    }
+  return out;
+};
+const loadAll = async (page: Page) => {
+  // a page can bring the next one with it, so the last receipt says when all are there
+  for (let pages = 0; pages < 6 && (await receipt(page, "CN-2026-1729").count()) === 0; pages++) await goTo(page, { end: 0 });
+  await receipt(page, "CN-2026-1729").waitFor();
+  await settled(page);
+};
+
+test(
+  "back from a receipt, the list with all its rows stands where it stood, from its end to its start",
+  () =>
+    example(
+      "",
+      1440,
+      async (page) => {
+        await loadAll(page);
+        const ends = [0, 20, 60, 200, 600].map((end) => ({ end }));
+        expect(await moved(page, [...ends, { start: 2000 }, { start: 100 }, { start: 0 }])).toEqual([]);
+      },
+      "at once",
+    ),
+  90000,
+);
+
+test(
+  "back from a receipt, a list whose next page still loads stands where it stood, also with a folded group",
+  () =>
+    example(
+      "",
+      1440,
+      async (page) => {
+        const ends = [0, 20, 60, 200].map((end) => ({ end }));
+        expect(await moved(page, ends)).toEqual([]);
+        await goTo(page, { start: 0 });
+        await button(page, "Today").press("Space");
+        await settled(page);
+        expect(await moved(page, ends)).toEqual([]);
+        // the page comes at last: what is in view stays
+        await goTo(page, { end: 0 });
+        const before = await seen(page);
+        const id = Object.keys(before.rows).at(-1)!;
+        await page.evaluate(() => window.__releasePages());
+        await receipt(page, "IN-2026-1822").waitFor();
+        await settled(page);
+        expect(Math.abs((await seen(page)).rows[id]! - before.rows[id]!)).toBeLessThanOrEqual(1);
+      },
+      "held",
+    ),
+  90000,
+);
+
+test(
+  "back from a receipt, a list that scrolls only a little stands where it stood",
+  () =>
+    example("", 1440, async (page) => {
+      await page.setViewportSize({ width: 1440, height: 420 });
+      await page.getByRole("searchbox").fill("Credit note");
+      await count(page, "13 of 112").waitFor();
+      await settled(page);
+      expect(
+        await moved(
+          page,
+          [0, 20, 60, 200].map((end) => ({ end })),
+        ),
+      ).toEqual([]);
+    }),
+  90000,
+);
+
+test(
+  "back from a receipt, the list keeps what the person did beside it",
+  () =>
+    example(
+      "",
+      1440,
+      async (page) => {
+        await loadAll(page);
+        // a scroll beside the open receipt, with its row in view and far out of it
+        const moved: string[] = [];
+        for (const by of [-150, -900, 1200]) {
+          await goTo(page, { end: 1500 });
+          const id = Object.keys((await seen(page)).rows).at(4)!;
+          await open(page, id);
+          await hoverInPlace(viewport(page, 1440));
+          await settled(page);
+          const from = (await seen(page)).at;
+          await page.mouse.wheel(0, by);
+          // WebKit scrolls a while after the wheel turned
+          await page.waitForFunction(([view, to]) => view instanceof Element && Math.abs(view.scrollTop - Number(to)) <= 1, [
+            await viewport(page, 1440).elementHandle(),
+            from + by,
+          ] as const);
+          await settled(page);
+          const beside = await seen(page);
+          await goBack(page, id);
+          const after = await seen(page);
+          // With its own row out of view, the list holds the one at the top of the view. That one and the next can stand under
+          // the headings and take one line less now.
+          const inView = id in beside.rows;
+          const row = inView ? id : Object.keys(beside.rows)[1]!;
+          const note = `${by}, ${row}: ${beside.rows[row]} -> ${after.rows[row]}, offset ${beside.at} -> ${after.at}`;
+          if (!(Math.abs(after.rows[row]! - beside.rows[row]!) <= (inView ? 1 : 24))) moved.push(note);
+        }
+        expect(moved).toEqual([]);
+        // scrolled to the end beside the receipt: the list stands at its end, as the rows in view need less room now
+        await goTo(page, { end: 1500 });
+        const id = Object.keys((await seen(page)).rows).at(4)!;
+        await open(page, id);
+        await goTo(page, { end: 0 });
+        await goBack(page, id);
+        const end = await seen(page);
+        expect(Math.round(end.end)).toBe(0);
+        // the next receipt, opened from there
+        await goTo(page, { end: 300 });
+        const ids = Object.keys((await seen(page)).rows);
+        await open(page, ids[1]!);
+        await goTo(page, { end: 700 });
+        const next = Object.keys((await seen(page)).rows).at(-2)!;
+        await open(page, next);
+        const beside = await seen(page);
+        await page.goBack();
+        await page.goBack();
+        await page.getByRole("region", { name: ids[1]!, exact: true }).waitFor({ state: "hidden" });
+        await page.getByRole("region", { name: next, exact: true }).waitFor({ state: "hidden" });
+        await settled(page);
+        const after = await seen(page);
+        expect(Math.abs(after.rows[next]! - beside.rows[next]!)).toBeLessThanOrEqual(1);
+      },
+      "at once",
+    ),
+  90000,
+);
+
+// The narrow page scrolls as a whole. WebKit forgets the offset of the column meanwhile, so there the wide page starts at
+// its top again.
+test.skipIf(browserName === "webkit")(
+  "a window that gets narrow and wide again leaves the receipts where they stood, also with tiles above them that wrap",
+  () =>
+    example(
+      "",
+      1440,
+      async (page) => {
+        await loadAll(page);
+        const out: string[] = [];
+        for (const tiles of [false, true]) {
+          if (tiles)
+            await viewport(page, 1440).evaluate((view) => {
+              const style = document.createElement("style");
+              style.textContent = ".tiles { flex: none; height: 88px; } @media (max-width: 1100px) { .tiles { height: 164px; } }";
+              const box = document.createElement("div");
+              box.className = "tiles";
+              document.head.append(style);
+              view.querySelector(".k2-table-scroll")!.before(box);
+            });
+          for (const place of [...[0, 10, 20, 40, 60, 200, 600].map((end) => ({ end })), { start: 2000 }, { start: 0 }]) {
+            await goTo(page, place);
+            const before = await seen(page);
+            for (const width of [1000, 1440]) {
+              await page.setViewportSize({ width, height: 700 });
+              await settled(page);
+            }
+            const after = await seen(page);
+            const by = Object.keys(before.rows).map((id) => (after.rows[id] ?? Number.NaN) - before.rows[id]!);
+            if (!by.some((by) => Math.abs(by) <= 2) || by.some((by) => Math.abs(by) > 2))
+              out.push(`${tiles} ${JSON.stringify(place)}: by ${by[0]}, offset ${before.at} -> ${after.at}`);
+          }
+        }
+        expect(out).toEqual([]);
+      },
+      "at once",
+    ),
+  90000,
+);
+
+test.skipIf(browserName === "webkit")(
+  "a window that gets narrow and wide again leaves a list near its start there, also when it stood far down before",
+  () =>
+    example(
+      "",
+      1440,
+      async (page) => {
+        await loadAll(page);
+        const out: string[] = [];
+        for (const start of [2000, 30, 2000, 60, 10]) {
+          await goTo(page, { start });
+          for (const width of [1000, 1440]) {
+            await page.setViewportSize({ width, height: 700 });
+            await settled(page);
+          }
+          const { at } = await seen(page);
+          // the first rows are not held, so their heights in the narrow page can move them by a few pixels
+          if (Math.abs(at - start) > 8) out.push(`${start} -> ${at}`);
+        }
+        expect(out).toEqual([]);
+      },
+      "at once",
+    ),
+  90000,
+);
+
+test(
+  "rows that moved with a box above them stay there, whatever happens next",
+  () =>
+    example(
+      "",
+      1440,
+      async (page) => {
+        await loadAll(page);
+        const out: string[] = [];
+        const size = (width: number, height: number) => async () => {
+          await page.setViewportSize({ width, height });
+          await settled(page);
+        };
+        /** The box above the table gets this high, or comes new; with a transition its height changes over several frames. */
+        const box = async (height: number, transition = "none") => {
+          await viewport(page, 1440).evaluate(
+            (view, [height, transition]) => {
+              let box = view.querySelector<HTMLElement>("[data-box]");
+              if (!box) {
+                box = document.createElement("div");
+                box.dataset.box = "";
+                box.style.flex = "none";
+                view.querySelector(".k2-table-scroll")!.before(box);
+              }
+              box.style.setProperty("transition", transition, "important");
+              box.style.height = `${height}px`;
+            },
+            [height, transition] as const,
+          );
+          await settled(page);
+        };
+        for (const [from, to, transition] of [
+          [0, 76, "none"],
+          [76, 20, "none"],
+          [20, 96, "none"],
+          [20, 96, "height 100ms linear"],
+        ] as const)
+          for (const place of [{ start: 2000 }, { end: 300 }, { end: 0 }]) {
+            for (const step of ["a receipt and Back", "a lower window", "a wider window"]) {
+              if (from > 0) await box(from);
+              else await viewport(page, 1440).evaluate((view) => view.querySelector("[data-box]")?.remove());
+              await goTo(page, place);
+              await box(to, transition);
+              const before = await seen(page);
+              const id = Object.keys(before.rows)[2]!;
+              if (step === "a receipt and Back") {
+                await open(page, id);
+                await goBack(page, id);
+              } else if (step === "a lower window") await size(1440, 690)();
+              else await size(1500, 700)();
+              const after = await seen(page);
+              const by = after.rows[id]! - before.rows[id]!;
+              // a lower window at the end of the list leaves its rows too
+              if (!(Math.abs(by) <= 1))
+                out.push(
+                  `${from} -> ${to} (${transition}), ${JSON.stringify(place)}, ${step}: by ${by}, offset ${before.at} -> ${after.at}`,
+                );
+              await size(1440, 700)();
+            }
+          }
+        expect(out).toEqual([]);
+      },
+      "at once",
+    ),
+  90000,
+);
+
+// The next page can come in any frame around "Back", also right after the browser has pulled the offset up and before the
+// list has measured its rows. The steps run in the page, so each one is a counted number of frames after the other.
+for (const late of [1, 2])
+  test(`back from a receipt, the list stands where it stood when the next page comes ${late} frames later`, () =>
+    example(
+      "sticky",
+      1440,
+      async (page) => {
+        // the closed group leaves so few rows that the list stands at its end
+        await goTo(page, { start: 350 });
+        await button(page, "Today").press("Space");
+        await settled(page);
+        const link = receipt(page, "IN-2026-1832");
+        await link.focus();
+        await settled(page);
+        const before = (await seen(page)).rows["IN-2026-1832"];
+        expect((await seen(page)).end).toBeLessThanOrEqual(1);
+        await link.evaluate(async (link: HTMLElement, late) => {
+          const frames = async (count: number) => {
+            for (let frame = 0; frame < count; frame++) await new Promise((next) => requestAnimationFrame(next));
+          };
+          link.click();
+          await frames(2);
+          history.back();
+          await frames(late);
+          window.__releasePages();
+        }, late);
+        await receipt(page, "IN-2026-1822").waitFor();
+        await page.getByRole("region", { name: "IN-2026-1832", exact: true }).waitFor({ state: "hidden" });
+        await settled(page);
+        expect((await seen(page)).rows["IN-2026-1832"]).toBe(before);
+      },
+      "held",
+    ));

@@ -4,7 +4,6 @@ import { keymap } from "@codemirror/view";
 import { createTextEditor } from "../src/text-editor/engine";
 import { commands, type InlineFormat } from "../src/text-editor/format";
 import {
-  applyChanges,
   deleteColumn,
   deleteRow,
   deleteTable,
@@ -13,6 +12,7 @@ import {
   insertRow,
   moveColumn,
   moveRow,
+  moveWholeColumn,
 } from "../src/text-editor/markdown-table";
 import { textEditorMessages } from "../src/text-editor/messages";
 import { formatActiveCell, type MenuAction, runMenuAction } from "../src/text-editor/table";
@@ -88,20 +88,8 @@ window.sharedEditorHarness = {
       moveRow: () => moveRow(source, table, at, to),
       insertColumn: () => insertColumn(table, at),
       deleteColumn: () => deleteColumn(table, at),
-      // The server writes both columns anew, with the pipe between them (`moveColumns` in `table-actions.ts`).
-      moveColumn: () => {
-        const edits = moveColumn(table, at, to);
-        return table.lines.map((line) => {
-          const from = line.pipes[Math.min(at, to)]! + 1,
-            end = line.pipes[Math.max(at, to) + 1]!;
-          const own = edits.filter((edit) => edit.from >= from && edit.to <= end);
-          const insert = applyChanges(
-            source.slice(from, end),
-            own.map((edit) => ({ ...edit, from: edit.from - from, to: edit.to - from })),
-          );
-          return { from, to: end, insert };
-        });
-      },
+      // A move writes both columns anew, with the pipe between them.
+      moveColumn: () => moveWholeColumn(source, table, at, to),
       swapColumn: () => moveColumn(table, at, to),
       deleteTable: () => deleteTable(table),
     }[change]();

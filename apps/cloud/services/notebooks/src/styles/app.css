@@ -7,7 +7,6 @@
 @import "./admin.port.css";
 @import "./book.port.css";
 @import "./notes-list.port.css";
-@import "./note-details.port.css";
 @import "./note.port.css";
 @import "./note-look.port.css";
 @import "./note-head.port.css";
@@ -622,7 +621,7 @@
 }
 
 /* Two floating pills over the bottom edge of the note (layers and shadows, layer 3): formatting at the start edge,
-   comments, reading, and details at the end edge. The row lets the pointer through to the note between them; the
+   comments, reading, and the note's actions at the end edge. The row lets the pointer through to the note between them; the
    note scrolls beneath them and ends above them (`.notebook-editor-endgap`). Solid, never glass, over text. On touch
    screens the last button's enlarged hit area reaches past the screen edge, which would let the page scroll sideways
    on a phone; the row cuts it off, and menus and tooltips are popovers that stay visible. */
@@ -1524,20 +1523,6 @@
   .cm-annotation-orphan {
     forced-color-adjust: none;
     background-color: CanvasText;
-  }
-}
-
-/* The details stand behind the note in the page's HTML, so the browser often lays the note out before they arrive. Until
-   then their room (360 px with the line, at least 301 px, as NoteDetails.tsx sets it) stays free beside the note's
-   column: the text keeps its lines. The column itself must keep its width: when it gets narrower, WebKit also keeps the
-   room of a scroll bar that a wide table or a data block shows for a moment. Ask for the missing details, not for the
-   last column: a browser knows the last one only when the page has arrived. Below 1024 px the details are a sheet. */
-@media (min-width: 1024px) {
-  div:not(:has(> section[data-detail])):has(> section > * > * > .notebook-document-surface[data-detail-open])::after {
-    content: "";
-    flex: 0 1 auto;
-    width: 360px;
-    min-width: 301px;
   }
 }
 

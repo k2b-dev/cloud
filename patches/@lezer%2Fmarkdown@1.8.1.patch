@@ -1,0 +1,52 @@
+diff --git a/dist/index.js b/dist/index.js
+index bcaae77..a9ee8c3 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -2333,7 +2333,7 @@ Extension providing
+ [Pandoc-style](https://pandoc.org/MANUAL.html#superscripts-and-subscripts)
+ superscript using `^` markers.
+ */
+-const Superscript = {
++const Superscript = /*@__PURE__*/(() => ({
+     defineNodes: [
+         { name: "Superscript", style: tags.special(tags.content) },
+         { name: "SuperscriptMark", style: tags.processingInstruction }
+@@ -2342,13 +2342,13 @@ const Superscript = {
+             name: "Superscript",
+             parse: parseSubSuper(94 /* '^' */, "Superscript", "SuperscriptMark")
+         }]
+-};
++}))();
+ /**
+ Extension providing
+ [Pandoc-style](https://pandoc.org/MANUAL.html#superscripts-and-subscripts)
+ subscript using `~` markers.
+ */
+-const Subscript = {
++const Subscript = /*@__PURE__*/(() => ({
+     defineNodes: [
+         { name: "Subscript", style: tags.special(tags.content) },
+         { name: "SubscriptMark", style: tags.processingInstruction }
+@@ -2357,12 +2357,12 @@ const Subscript = {
+             name: "Subscript",
+             parse: parseSubSuper(126 /* '~' */, "Subscript", "SubscriptMark")
+         }]
+-};
++}))();
+ /**
+ Extension that parses two colons with only letters, underscores,
+ and numbers between them as `Emoji` nodes.
+ */
+-const Emoji = {
++const Emoji = /*@__PURE__*/(() => ({
+     defineNodes: [{ name: "Emoji", style: tags.character }],
+     parseInline: [{
+             name: "Emoji",
+@@ -2373,6 +2373,6 @@ const Emoji = {
+                 return cx.addElement(cx.elt("Emoji", pos, pos + 1 + match[0].length));
+             }
+         }]
+-};
++}))();
+ 
+ export { Autolink, BlockContext, Element, Emoji, GFM, InlineContext, LeafBlock, Line, MarkdownParser, Strikethrough, Subscript, Superscript, Table, TaskList, parseCode, parser };

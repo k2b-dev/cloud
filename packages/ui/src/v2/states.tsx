@@ -5,6 +5,7 @@ import { type InlineStateAction, StateAction } from "../internal/state-action";
 import { StateSentence } from "../internal/state-sentence";
 import { useUiMessages } from "../intl/messages";
 import { ActionButton } from "./button";
+import { linkAlone } from "./link-alone";
 import { custom, Icon } from "./marks";
 import type { Action } from "./types";
 
@@ -261,7 +262,7 @@ export const HeldValue = (props: {
   return (
     <>
       {/* one place for the value in both states; unseen while loading, so the bar lies over its first line */}
-      <span class="k2-held" aria-hidden={props.loading && holds() ? "true" : undefined}>
+      <span class="k2-held" data-link-alone={linkAlone(held())} aria-hidden={props.loading && holds() ? "true" : undefined}>
         {/* an empty value with a target is only its bar while loading: taken out and put back in the same place */}
         {props.loading && props.empty ? undefined : held()}
       </span>

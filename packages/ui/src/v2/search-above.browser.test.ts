@@ -525,6 +525,20 @@ for (const width of [1440, 390]) {
       });
   }, 60_000);
 
+  test(`${width}: the browser never holds the rows itself, also once the list was empty`, async () => {
+    for (const list of ["table", "heads"] as const)
+      await withPage({ address: "/orders", tiles: 3, list }, width, async (page) => {
+        const anchor = () => page.evaluate(() => getComputedStyle(document.querySelector(".k2-pane > .k2-scroll")!).overflowAnchor);
+        const seen = [await anchor()];
+        for (const word of ["A-1zz", "A-1", "zz", ""]) {
+          await search(page).fill(word);
+          await settled(page);
+          seen.push(await anchor());
+        }
+        expect({ list, seen }).toEqual({ list, seen: ["none", "none", "none", "none", "none"] });
+      });
+  }, 30_000);
+
   test(`${width}: the first word typed further down leads to the first result, with the search where it was`, async () => {
     await withPage({ address: "/orders", tiles: 3, placePerQuery: true }, width, async (page) => {
       await wheel(page, 30000);

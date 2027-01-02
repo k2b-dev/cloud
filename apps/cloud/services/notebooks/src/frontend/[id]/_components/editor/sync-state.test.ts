@@ -53,7 +53,7 @@ test("sync snapshots debounce offline, confirm drained saves, answer late panels
     bridge.unsentChanged();
     bridge.request();
     expect(states.at(-1)).toEqual({ connected: false, lastSavedAt: "2026-10-01T10:01:00.000Z", ended: false });
-    // An ended session says so, so the panel does not promise a resend; reconnecting clears it.
+    // An ended session says so, so the bar does not promise a resend; reconnecting clears it.
     bridge.end();
     expect(states.at(-1)?.ended).toBe(true);
     bridge.connectionChanged(true);
