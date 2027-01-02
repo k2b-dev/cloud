@@ -34,6 +34,8 @@ const GROUP_COUNT_LIMIT = 500;
 export type ChatInfoPanelProps = {
   conversation: Conversation;
   viewerId: string;
+  /** The reader is a guest, who adds no service account, not even an own one. */
+  guest?: boolean;
   /** Members load only while the panel shows. */
   active: boolean;
   /** Changes when the membership changed, by the viewer or through a live membership message, preserving the number of loaded rows. */
@@ -194,6 +196,7 @@ export function createMemberList(
    * Adding a paused account of the viewer gives it access again, with the level, place and read state it had. The list is
    * read again, because only the server knows what the entry gives now.
    */
+  const mayAddAgain = (member: Member) => manager() && !props.guest && canAddAgain(member);
   const addAgain = async (member: Member) => {
     const store = props.store;
     if (!store || changing() || member.principal.type !== "service_account") return;
@@ -251,6 +254,7 @@ export function createMemberList(
     more,
     changePermission,
     remove,
+    mayAddAgain,
     addAgain,
     commands,
   };
@@ -282,6 +286,7 @@ export default function ChatInfoPanel(props: ChatInfoPanelProps): JSX.Element {
     more,
     changePermission,
     remove,
+    mayAddAgain,
     addAgain,
     commands,
   } = createMemberList(props, { list: () => list, retry: () => retryMore });
@@ -351,7 +356,7 @@ export default function ChatInfoPanel(props: ChatInfoPanelProps): JSX.Element {
                       disabled={changing()}
                       onPermission={(permission) => void changePermission(member, permission)}
                       onRemove={() => void remove(member)}
-                      onAddAgain={() => void addAgain(member)}
+                      onAddAgain={mayAddAgain(member) ? () => void addAgain(member) : undefined}
                     />
                   )}
                 </For>
@@ -448,7 +453,7 @@ export function ChatMemberRow(props: {
         <Show when={markers().length > 0}>
           <span class="truncate text-xs text-dimmed">{markers().join(" · ")}</span>
         </Show>
-        <Show when={props.manager && canAddAgain(props.member)}>
+        <Show when={props.onAddAgain}>
           <Button
             variant="text"
             size="xs"

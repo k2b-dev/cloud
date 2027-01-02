@@ -1019,6 +1019,37 @@ describe("chat dialogs and info", () => {
         }
       });
     }
+    for (const guest of [false, true])
+      test(`${guest ? "a guest" : "the owner"} who manages ${guest ? "cannot add" : "adds"} their paused account again in ${locale}`, async () => {
+        const account = MemberSchema.parse({
+          ...nora,
+          principal: { type: "service_account", serviceAccountId: personId },
+          displayName: "Report",
+          serviceAccountOwner: "person",
+          yours: true,
+          atRest: true,
+        });
+        const addMembers = mock<ChatDialogStore["addMembers"]>(async () => ({ added: 1 }));
+        await mount(locale, () =>
+          createComponent(modules!.ChatInfoPanel, {
+            conversation,
+            viewerId,
+            guest,
+            active: true,
+            revision: 0,
+            store: store({ addMembers, members: async () => ({ items: [account], self, managers: 1, nextCursor: null }) }),
+            onClose: () => {},
+            onAddPeople: () => {},
+            onEditDetails: () => {},
+            onLeave: () => {},
+          }),
+        );
+        const again = [...dom.root.querySelectorAll("button")].filter((item) => item.textContent?.trim() === t.addAgain);
+        expect(again).toHaveLength(guest ? 0 : 1);
+        again[0]?.click();
+        await settle();
+        expect(addMembers.mock.calls).toEqual(guest ? [] : [[conversation.id, [account.principal]]]);
+      });
     for (const managers of [1, 2]) {
       test(`leaving with ${managers} managers ${managers === 1 ? "requires a successor" : "needs no successor"} in ${locale}`, async () => {
         const members = mock<ChatDialogStore["members"]>(async () => ({ items: [nora], self, managers, nextCursor: null }));

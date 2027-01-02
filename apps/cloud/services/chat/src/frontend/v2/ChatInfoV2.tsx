@@ -29,7 +29,7 @@ import type { MemberSchema, PermissionSchema, SharedItem } from "../../service/c
 import { type ChatInfoPanelProps, createMemberList } from "../ChatInfoPanel";
 import { type ChatNotificationSettingsProps, createNotificationChoice, NOTIFICATION_SETTINGS_HREF } from "../ChatNotificationSettings";
 import { type ChatSharedSectionProps, createSharedList, SHARED_KINDS, sharedRowView } from "../ChatSharedSection";
-import { canAddAgain, levelsOf, memberAccountLine } from "../member-accounts";
+import { levelsOf, memberAccountLine } from "../member-accounts";
 
 type Member = z.infer<typeof MemberSchema>;
 type Permission = z.infer<typeof PermissionSchema>;
@@ -476,7 +476,7 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
                     lines={[member.displayName, markers(member).join(" · ")]}
                     end={
                       <>
-                        <Show when={members.manager() && canAddAgain(member)}>
+                        <Show when={members.mayAddAgain(member)}>
                           <Button
                             variant="text"
                             about={titleId}
