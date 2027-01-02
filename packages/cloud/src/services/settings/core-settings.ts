@@ -611,9 +611,9 @@ export const CORE_SETTINGS = {
     label: "Global Instructions",
     default: "",
     description:
-      "Optional instructions applied to every Cloud AI conversation after platform guardrails. Supports Liquid: {{ user.displayName }}, {{ user.uid }}, {{ user.mail }}, {{ appId }}, {{ now }}, {{ today }}, {{ time }}.",
+      "Optional instructions applied to every Cloud AI conversation after platform guardrails. Supports Liquid: {{ user.displayName }}, {{ user.uid }}, {{ user.mail }}, {{ chatId }}, {{ appId }}, {{ now }}, {{ today }}, {{ time }}, {{ locale }}, {{ timeZone }}.",
     placeholder: "Keep answers concise. The current user is {{ user.displayName }} and today is {{ today }}.",
-    templateVars: ["user.displayName", "user.uid", "user.mail", "appId", "now", "today", "time"],
+    templateVars: ["user.displayName", "user.uid", "user.mail", "chatId", "appId", "now", "today", "time", "locale", "timeZone"],
   },
   "ai.local_client_instructions": {
     kind: "text",

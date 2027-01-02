@@ -229,6 +229,10 @@ export const SCENARIOS: Record<string, { text?: string; items: () => Annotation[
           .replaceAll(`"${people.jb.name}"`, '"Jana-Sophie Berger-Lindqvist von Hohenstein"'),
       ),
   },
+  /** The review in an earlier year: the longest dates, one beside "über Assistant". */
+  lastyear: {
+    items: () => SCENARIOS.review!.items().map((item) => ({ ...item, createdAt: new Date("2025-10-26T12:00:00.000Z").toISOString() })),
+  },
   error: { items: base, error: true },
   loading: { items: base, delay: 60_000 },
 };
@@ -511,7 +515,7 @@ export const startCommentsServer = async () => {
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:264px;flex:none;padding:16px;font:14px sans-serif;color:#555}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}#panel{width:360px;flex:none;padding:16px;font:14px sans-serif}@media(max-width:700px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0"><div id="layout"><nav id="navigation">Ruderverein Seewind</nav><main id="main" class="k2-ui">
-        <div class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col" data-comments=""${initial?.items.some((item) => item.state === "open") ? " data-comment-cards" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
+        <div class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col" data-comments=""><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
         </main>${panel ? '<aside id="panel">Details</aside>' : ""}</div><script type="module" src="/editor.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
@@ -530,7 +534,25 @@ export const startCommentsServer = async () => {
       message() {},
     },
   });
-  return { url: `http://127.0.0.1:${server.port}`, calls, stop: () => server.stop(true) };
+  return {
+    url: `http://127.0.0.1:${server.port}`,
+    calls,
+    /** What other people do with the comments of the page served last. The page learns it from the workspace's event. */
+    others: {
+      comment: (by: keyof typeof people, quote: string, body: string) => void items.push(make(by, quote, body, 0, {}, text)),
+      reply: (by: keyof typeof people, quote: string, body: string) =>
+        void items
+          .find((item) => item.quote === quote)!
+          .replies.push({ ...agentReply(""), ...noSuggestion, id: crypto.randomUUID(), author: people[by], via: null, body }),
+      resolve: (by: keyof typeof people, quote: string) =>
+        void Object.assign(items.find((item) => item.quote === quote)!, {
+          state: "resolved",
+          stateBy: people[by],
+          stateAt: new Date(NOW).toISOString(),
+        }),
+    },
+    stop: () => server.stop(true),
+  };
 };
 
 if (import.meta.main) {

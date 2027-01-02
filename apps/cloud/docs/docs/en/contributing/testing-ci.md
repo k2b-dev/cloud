@@ -26,7 +26,9 @@ tests locally while the PR is a draft.
 Marking a PR ready for review (`ready_for_review`) starts the full gate,
 even without a new commit. A pull request enters the merge queue only
 after the **new full gate run** passed: its `gate` job appears only after its
-dependencies finish, and the previous draft gate remains red until then.
+dependencies finish, and the previous draft gate remains red until then. A pull
+request from a line to `main` is the exception, see
+[Before a line goes to main](#before-a-line-goes-to-main).
 Opening, reopening, or pushing to a non-draft PR
 also runs the full gate. Which tests that gate runs depends on the event, see
 [Which tests run when](#which-tests-run-when). New PR runs cancel older runs of
@@ -49,7 +51,7 @@ does not start a stop job. The `ci-gate` check enforces these rules.
 A pull request runs the tests of what it changes, also in WebKit. The merge queue
 of `main` runs all unit tests, with Chromium, and all integration tests on the merge
 result. It starts no WebKit job. The nightly run tests everything in WebKit. Three
-test jobs keep a path filter in the queue too: the Grids certification, `mail-bm25`,
+test jobs keep a path filter in that queue too: the Grids certification, `mail-bm25`,
 and `runner-attacks`. The integration tests of Grids run only in its certification.
 
 A [fix merged from a security advisory](/en/docs/contributing/release-process#release-a-fix-merged-from-a-security-advisory)
@@ -61,11 +63,11 @@ does not go through the merge queue.
 | Pull request that [needs everything](#when-a-pull-request-runs-everything) | All | All three |
 | Draft pull request | None | None |
 | Merge queue of `main` | All unit and integration tests, no WebKit | Only when their application or a shared input changed |
-| Merge queue of a line | All | Only when their application or a shared input changed |
+| Merge queue of a [line](#a-line-beside-main) | As in a pull request, for what the entry changes, but on the merge result | When Grids, Mail, or Runner itself changed |
 | Workflow started by hand | All | All three |
 | Nightly run | All integration tests, on three versions of PostgreSQL, the first of 15 parts of the unit tests, and all of WebKit | Grids certification |
 
-The nightly run and the merge queue complete each other: the queue leaves out
+The nightly run and the merge queue of `main` complete each other: the queue leaves out
 WebKit, and the nightly run leaves out most unit tests.
 
 #### When the nightly run finds a fault in WebKit
@@ -84,25 +86,31 @@ WebKit. Set the label `full-tests` when it can change more.
 #### Lines and the release pull request
 
 A pull request to a branch `line/<name>` follows the same rows. The merge queue of
-a line keeps WebKit, because its work reaches `main` later in one piece. The release
-pull request changes `bun.lock`, so it runs everything, also all of WebKit. Type checks, repository checks, production bundles, packed packages,
-images, and the documentation build do not follow this selection.
+a line selects its tests as a pull request does, in Chromium and in WebKit. It runs
+everything for the same reasons, for example when the entry changes a critical path.
+The label `full-tests` is the exception: it counts only for the run of the pull
+request itself, not in the queue of the line.
+A pull request from a line to `main` always runs everything. The release pull request
+changes `bun.lock`, so it runs everything, also all of WebKit.
 
-`runner-attacks` runs the attack tests of Runner. In the merge queue it runs when
+Type checks, repository checks, production bundles, packed packages, images, and the
+documentation build do not follow this selection.
+
+`runner-attacks` runs the attack tests of Runner. In the merge queue of `main` it runs when
 a change touches Runner, a shared path, `apps/cloud/deploy/`, or a Compose file
 `apps/cloud/compose*.yml`. The shared paths are the pattern `shared` in the job
 `changes` of `ci.yml`, for example `packages/cloud/` and `bun.lock`. A pull request
 that changes Runner or needs everything runs the attack tests too. If it only
 touches a shared path, such as a file of `packages/cloud/` that is not critical,
-they run in the merge queue. For a change that touches none of these paths, the
-queue does not run them.
+they run in the merge queue of `main`. For a change that touches none of these paths,
+that queue does not run them. The queue of a line runs them as a pull request does.
 
 A pull request does not run the tests of a package only because it uses a
 changed one. A change to a component in `packages/ui` runs the tests of
 `packages/ui`, but not the browser tests of every application that shows the
 component. The same is true for a test that reads a file of another package.
-The full set in the merge queue is there to find such a failure, and for WebKit the
-nightly run.
+The full set in the merge queue of `main` is there to find such a failure, and for
+WebKit the nightly run.
 
 #### When a pull request runs everything
 
@@ -116,6 +124,7 @@ nightly run.
 - It changes a file of `packages/ui` that runs the tests of every package, such
   as `test/browser.ts`, or a file that it imports by path. `testRunnerFiles` in
   `scripts/affected-workspaces.ts` lists them.
+- It goes from a branch `line/<name>` to `main`.
 - It has the label `full-tests`.
 - The selection fails or finds no changed file.
 
@@ -128,7 +137,8 @@ git commit --allow-empty -m "ci: run all tests"
 ```
 
 Setting the label starts no run of its own, because that run would cancel one
-that may already do everything. Removing it also counts from the next push.
+that may already do everything. Removing it also counts from the next push. The label
+counts only for the run of the pull request, not in a merge queue.
 
 #### Planned test times in a pull request
 
@@ -339,11 +349,12 @@ from the workflow by accident.
 
 A line is a branch `line/<name>` for a long piece of work that is not ready for
 `main`. The name holds only lowercase letters, digits, and hyphens. The settings
-on GitHub decide which line has a merge queue. That queue runs the jobs of the
-queue of `main` and also the WebKit job, and asks for the same statuses. The
-review lock refuses the queue of any other branch. Pull requests land on a line
-with a merge commit, so the commits of `main` keep their identity there. The queue
-compares each entry with the state right before it.
+on GitHub decide which line has a merge queue. That queue asks for the same statuses
+as the one of `main`, but it runs only the
+[tests of what each entry changes](#which-tests-run-when). The review lock refuses the
+queue of any other branch. Pull requests land on a line with a merge commit, so
+the commits of `main` keep their identity there. The queue compares each entry
+with the state right before it.
 
 For a line, a path is critical when `factory.json` on `main` or on the line lists
 it. The two lists add up, so a line can add paths but never remove one of `main`.
@@ -367,7 +378,18 @@ only on `main`: on a line, every version, and the changelog of each changed one,
 must be those of the newest commit of `main` that the pull request contains. In a
 conflict, take both from `main`.
 
-Start the nightly run for a line by hand:
+#### Before a line goes to main
+
+The queue of a line leaves out what it does not expect to break. The nightly run on
+the line and the pull request to `main` find the rest. The pull request from
+`line/<name>` to `main` runs everything, also all of WebKit.
+
+Start the nightly run on the line by hand before its first pull request to `main`:
+
+- on every day on which something landed on the line;
+- on the last commit of the line, right before you open the pull request.
+
+Repair what it finds on the line first.
 
 ```bash
 gh workflow run nightly.yml --ref line/next
@@ -376,6 +398,26 @@ gh workflow run nightly.yml --ref line/next
 It tests the newest commit of the line, also in all of WebKit. It does not wait for
 the nightly run of `main` or replace it. It skips
 `gateway-load` and changes no issue, so read its result on the page of the run.
+
+The pull request shows a green `gate` as soon as it is open. This `gate` comes from
+the queue of the line, which tested the same commit, and it stands for only a part of
+the tests. Wait for the run of the pull request itself. It is the one with the event
+`pull_request`:
+
+```bash
+git fetch origin line/next
+gh run list --workflow ci.yml --event pull_request --commit "$(git rev-parse origin/line/next)"
+```
+
+Only the project lead sets the status `approval` on a pull request from a line to
+`main`, and only when this run is green on exactly this commit, also in WebKit. The
+newest commit of a line has no `approval` and no `review` yet, and those of older
+commits do not count. So the [review lock](#only-reviewed-commits-land) lets nothing
+land with the `gate` of the line alone. It reads only these statuses, not the run.
+
+The rule also applies when the pull request touches no critical path. The lock then
+asks only for `review`, so do not put the pull request into the queue before the
+project lead has set `approval`.
 
 The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
@@ -387,7 +429,7 @@ boot smoke, run when their inputs changed. See
 The path-filtered `mail-bm25` job runs Mail's migration and startup-index
 integration suites again on PostgreSQL 17 with checksum-pinned `pg_textsearch`
 1.5.1 preloaded. It covers BM25 builds, concurrent-build exclusion, interrupted
-index repair, and the shared Mail startup lease. In the merge queue it runs for
+index repair, and the shared Mail startup lease. In the merge queue of `main` it runs for
 Mail and shared input changes, including its Dockerfile. The ordinary integration
 shards keep covering native search without the optional extension. Development Compose
 uses PostgreSQL 15 without it; production Compose leaves Postgres to the
@@ -469,7 +511,7 @@ of reserve). Nightly uses the same server and readiness check in each Postgres
 matrix entry.
 
 A pull request runs Grids certification when it changes Grids or needs
-everything; the merge queue runs it when Grids or a shared path changed.
+everything; the merge queue of `main` runs it when Grids or a shared path changed.
 Its three jobs distribute whole phases. The first two share the browser tests
 so that they can run alongside the long database tests in the third job.
 Each Grids file runs exactly once in certification. A skipped test fails the job.
@@ -520,7 +562,7 @@ integration database bootstrap.
 To refresh the weights, run
 `bun scripts/test-weights.ts --mode <mode> --run <id> <id> <id>` with at least three
 recent completed runs, including slow or failed runs, using `gh-agent` authentication.
-Take nightly runs for `--mode browser`, and runs of the merge queue for `--mode unit`
+Take nightly runs for `--mode browser`, and runs of the merge queue of `main` for `--mode unit`
 and `--mode integration`. Without `--mode`, name three runs of each kind: each mode uses
 the runs that measured it. A mode that fewer than three of them measured keeps its
 weights, and the script says so. The script writes the
