@@ -1,8 +1,8 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { confirm, Lookup, Menu, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, type JSX, Show } from "solid-js";
+import { confirm, Lookup, Menu, Tools, useToast } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, type JSX, on, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { PageTemplateSummary } from "../../../../lib/page-templates";
 import { navigateToNotebookNote } from "../../../lib/soft-navigation";
@@ -34,11 +34,18 @@ export function TemplateStrip(props: {
   const toast = useToast();
   const [choosing, setChoosing] = createSignal(false);
   const [changed, setChanged] = createSignal<PageTemplateSummary["target"]>();
-  // A place chosen here shows at once; the notebook's list follows with the event of the change.
+  // A place chosen here shows at once, until the notebook's list follows with the event of the change.
   const target = () => {
     const chosen = changed();
     return chosen === undefined ? props.template.target : chosen;
   };
+  createEffect(
+    on(
+      () => props.template,
+      () => setChanged(undefined),
+      { defer: true },
+    ),
+  );
   const param = () => ({ id: props.notebookId, templateId: props.template.id });
   const failed = (error: Error) => toast(error.message, { status: "bad" });
 
@@ -169,15 +176,17 @@ export function TemplateStrip(props: {
             <i class="ti ti-loader-2 animate-spin" aria-hidden="true" />
           </Show>
         </button>
-        <Menu
-          label={t().moreActions}
-          disabled={busy()}
-          items={[
-            { label: t().turnIntoNote, icon: "file-text", onClick: () => void turn.mutate() },
-            "separator",
-            { label: t().deleteTemplate, icon: "trash", danger: true, onClick: () => void remove.mutate() },
-          ]}
-        />
+        <Tools>
+          <Menu
+            label={t().moreActions}
+            disabled={busy()}
+            items={[
+              { label: t().turnIntoNote, icon: "file-text", onClick: () => void turn.mutate() },
+              "separator",
+              { label: t().deleteTemplate, icon: "trash", danger: true, onClick: () => void remove.mutate() },
+            ]}
+          />
+        </Tools>
       </div>
     </section>
   );

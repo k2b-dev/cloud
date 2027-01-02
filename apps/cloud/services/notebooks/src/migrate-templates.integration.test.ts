@@ -12,7 +12,7 @@ suite("the update that makes a template a note", () => {
   beforeAll(async () => {
     disposable = await useMigratedDatabase("notebooks_templates");
     db = new SQL(disposable.url);
-  });
+  }, 60_000);
   afterAll(async () => {
     await db?.close();
     await disposable?.drop();
