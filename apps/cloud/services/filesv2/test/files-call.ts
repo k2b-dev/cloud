@@ -20,7 +20,8 @@ export const testAuthority = (actor: RequestActor): RequestAuthority => ({
       : actor.credentialId
         ? "api_key"
         : "oauth",
-  scopes: actor.kind === "user" ? [...(actor.oauthScopes ?? [])] : actor.scopes,
+  // Nobody signed in under a mandate, so only the actor carries the limit of its account.
+  scopes: actor.kind === "user" ? [...(actor.oauthScopes ?? [])] : actor.delegation?.credentialKind === "mandate" ? [] : actor.scopes,
 });
 /** A caller as the services of Files get one. */
 export const filesActor = (actor: RequestActor): FilesActor => ({ ...actor, authority: testAuthority(actor) });
