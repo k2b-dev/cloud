@@ -30,12 +30,16 @@ export const navigateToNotebookNote = async (href: string, options: { selectInit
   await swapPage(href);
 };
 
+/** Ends the hold of the note created before, which would write every letter a second time. */
+let dropHeld: (() => void) | undefined;
+
 /**
  * Keeps what a person types between the press that creates a note and the moment its title has the caret, so that nobody
  * has to wait before typing the name. Ends by itself once the caret is in a text, or when the person presses elsewhere.
  * Returns how to drop it, for a note that was not created.
  */
 export const holdTypedTitle = (): (() => void) => {
+  dropHeld?.();
   sessionStorage.removeItem(TYPED_TITLE_KEY);
   const typed = () => sessionStorage.getItem(TYPED_TITLE_KEY) ?? "";
   const hold = (event: KeyboardEvent) => {
@@ -54,6 +58,8 @@ export const holdTypedTitle = (): (() => void) => {
     if (typed()) drop();
   };
   const drop = () => {
+    if (dropHeld !== drop) return;
+    dropHeld = undefined;
     clearTimeout(limit);
     window.removeEventListener("keydown", hold, true);
     window.removeEventListener("pointerdown", press, true);
@@ -63,6 +69,7 @@ export const holdTypedTitle = (): (() => void) => {
   const limit = setTimeout(drop, 10_000);
   window.addEventListener("keydown", hold, true);
   window.addEventListener("pointerdown", press, true);
+  dropHeld = drop;
   return drop;
 };
 

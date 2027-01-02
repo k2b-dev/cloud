@@ -933,6 +933,19 @@ describe("Notebook sidebar order by hand", () => {
       await page.mouse.click(900, 600);
       await page.keyboard.type("lost");
       expect(await typed()).toBeNull();
+      // Two notes one after the other, before either title has the caret: every letter counts once.
+      for (const [id, title] of [
+        ["Reels1", "Reels"],
+        ["Rules1", "Content rules"],
+      ] as const) {
+        await row(page, id).hover();
+        const created = page.waitForResponse((response) => response.request().method() === "POST");
+        await add(page, title).click();
+        await created;
+        await settled(page);
+      }
+      await page.keyboard.type("Once");
+      expect(await typed()).toBe("Once");
     } finally {
       await page.context().close();
     }
