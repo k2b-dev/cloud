@@ -303,7 +303,7 @@ projection and `provisioningIdentity` live check are documented under
 resource-grant resolution from credential eligibility. Code accounts have only
 the first property; see [Service accounts](/en/docs/identity/service-accounts#code-accounts).
 `isOrganizationAccount`, `isOwnAccountOfPerson`, `isAccountOfObject`, and `isCodeAccount`
-say whose account it is, without the older `kind`; see [Service
+say whose account it is, so your code need not look at the older `kind`; see [Service
 accounts](/en/docs/identity/service-accounts).
 
 `ServiceAccount` names three facts beside the older `kind`. `owner` is a person, a

@@ -23,6 +23,7 @@ import {
   type ResourceAccessAdapter,
   renewAccess,
   requestCaller,
+  serviceAccountOwnerWordSql,
   updateAccess,
 } from "@k2b/cloud/server";
 import { accounts, audit, isCodeAccount, serviceAccountCredentials } from "@k2b/cloud/services";
@@ -55,6 +56,7 @@ type DbSpaceAccess = {
   service_account_handle: string | null;
   service_account_status: string | null;
   service_account_owner_name: string | null;
+  service_account_owner: AccessEntry["serviceAccountOwner"] | null;
   at_rest: boolean;
 };
 
@@ -146,6 +148,7 @@ export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: C
       account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle, account.status AS service_account_status,
       COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name,
+      ${serviceAccountOwnerWordSql(sql`account`)} AS service_account_owner,
       ${accessAtRest()} AS at_rest
     FROM spaces.space_access sa
     JOIN auth.access a ON sa.access_id = a.id
@@ -180,6 +183,7 @@ export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: C
     ...(row.at_rest ? { atRest: true as const } : {}),
     createdAt: row.created_at.toISOString(),
     serviceAccountKind: row.service_account_kind ?? undefined,
+    serviceAccountOwner: row.service_account_owner ?? undefined,
     displayName: row.user_id
       ? row.user_display_name || row.user_uid || undefined
       : row.group_id

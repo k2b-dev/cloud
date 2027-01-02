@@ -127,6 +127,8 @@ test("the new field alone says enough: the account of an object stays in its own
 });
 
 test("the account of a person says whose it is", () => {
-  const own = [entry(9, account(9), "write", { displayName: "Gießplan", serviceAccountOwnerName: "Anna Berger" })];
+  const own = [
+    entry(9, account(9), "write", { displayName: "Gießplan", serviceAccountOwner: "person", serviceAccountOwnerName: "Anna Berger" }),
+  ];
   expect(text(render("de", { entries: own }))).toContain("Gehört Anna Berger");
 });

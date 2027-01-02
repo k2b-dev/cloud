@@ -24,6 +24,7 @@ import {
   type RequestActor,
   type RequestAuthority,
   renewAccess,
+  serviceAccountOwnerWordSql,
   updateAccess,
 } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
@@ -208,6 +209,7 @@ type AccessRow = {
   service_account_status: string | null;
   of_base: boolean | null;
   service_account_owner_name: string | null;
+  service_account_owner: BaseAccessEntry["serviceAccountOwner"] | null;
   at_rest: boolean;
 };
 
@@ -224,7 +226,8 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
       account.title AS service_account_title, account.handle AS service_account_handle,
       account.status AS service_account_status,
       account.owned_by_type = 'grids.base' AND account.owned_by_id = ba.base_id::text AS of_base,
-      COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name, ${accessAtRest()} AS at_rest
+      COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name,
+      ${serviceAccountOwnerWordSql(sql`account`)} AS service_account_owner, ${accessAtRest()} AS at_rest
     FROM grids.base_access ba
     JOIN auth.access a ON a.id = ba.access_id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
@@ -260,6 +263,7 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
         ...(row.of_base ? { ofBase: true as const } : {}),
         createdAt: row.created_at.toISOString(),
         serviceAccountKind: row.service_account_kind ?? undefined,
+        serviceAccountOwner: row.service_account_owner ?? undefined,
         displayName: row.user_id
           ? row.user_display_name || row.user_uid || undefined
           : row.group_id

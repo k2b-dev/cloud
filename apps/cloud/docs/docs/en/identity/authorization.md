@@ -1285,7 +1285,7 @@ that is missing. Return entries from `resolveDisplayNames()`, or select
 `grantAccess`. A form that keeps new grants as a draft builds the entry from the
 `display` argument of `grantAccess`, which carries what the picker showed. An entry
 with neither field, or with a value that the app's `@k2b/cloud` version does not
-know yet, shows a key icon and no label. When you need both fields is described in
+know yet, shows a key icon and no label. Some entries need both fields, see
 [Show names instead of IDs](#show-names-instead-of-ids). A form that renders its own rows
 for `PrincipalPicker` selections keeps both fields from `onSelect` and uses the same icons
 and labels.
