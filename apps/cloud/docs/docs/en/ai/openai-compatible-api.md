@@ -111,7 +111,8 @@ access was changed at the same moment: send the request again.
 
 `lastUsedAt` is the last use of the account's current key that Cloud recorded, here or anywhere
 else, as on the page **Service accounts**. It can lag a little. `null` means that this key was
-never used. A request with the key of a service account gets the list without `lastUsedAt`.
+never used, or that the account has no key at the moment. A request with the key of a service
+account gets the list without `lastUsedAt`.
 
 An entry with `atRest: true` is [at rest](/en/docs/identity/service-accounts#show-what-is-at-rest):
 it stays in the list, but the key of its account gets `401` until the entry counts again. Add

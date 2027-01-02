@@ -222,7 +222,8 @@ Access here opens your models only: no chats, no files, and nothing Gustav remem
 account that you also use elsewhere keeps what it has there. What a program uses counts toward
 your limit.
 
-Each account shows when its key was last used. Cloud records this with a short delay.
+Each account shows when its key was last used. Cloud records this with a short delay. If
+an account is paused, its row says so there instead.
 
 To stop a program, remove its account under **Access** and save. This takes only the models
 away. The account and its key stay, and so does everything else the account may use.

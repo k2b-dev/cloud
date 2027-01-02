@@ -338,11 +338,11 @@ describe("the AI gateway in Gustav's settings", () => {
       await remove.click();
 
       const question = page.getByRole("alertdialog");
-      const stay = async () => {
+      const stay = async (open: Locator = row(dictation).getByText("Will be removed")) => {
         await question.getByText("Unsaved changes will be lost.").waitFor();
         await question.getByRole("button", { name: "Cancel" }).click();
         await question.waitFor({ state: "detached" });
-        await row(dictation).getByText("Will be removed").waitFor();
+        await open.waitFor();
         expect(new URL(page.url()).searchParams.get("prefs")).toBe("api-access");
       };
       const back = () => page.evaluate(() => window.history.back());
@@ -377,6 +377,16 @@ describe("the AI gateway in Gustav's settings", () => {
       await access.waitFor({ state: "detached" });
       expect(await question.count()).toBe(0);
       expect(gateway.writes).toEqual(["remove Diktier-App"]);
+
+      // the command "New chat" asks too: behind the settings is a chat of a Project, which gets the new one
+      await page.getByRole("link", { name: "Rechnung 2026-118 prüfen" }).first().click();
+      await page.waitForURL(/conversation=Tod003/);
+      await page.getByRole("button", { name: "Personalize" }).click();
+      await settingsTab("AI gateway").click();
+      await access.getByRole("searchbox").click();
+      await access.getByRole("button", { name: website.name }).click();
+      await page.keyboard.press("Control+Alt+n");
+      await stay(row(website).getByText("New", { exact: true }));
       expect(errors).toEqual([]);
     } finally {
       await context.close();

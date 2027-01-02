@@ -300,7 +300,7 @@ page.openShare = () => {
     ...(params.has("loadFails")
       ? { loadEntries: () => Promise.reject(new Error("offline")) }
       : params.has("loadFailsOnce")
-        ? { loadEntries: () => (loads++ ? Promise.resolve(entries) : Promise.reject(new Error("offline"))) }
+        ? { loadEntries: () => (loads++ ? Promise.resolve(params.has("ownOnly") ? [] : entries) : Promise.reject(new Error("offline"))) }
         : params.has("loading")
           ? { loadEntries: () => new Promise<AccessEntry[]>(() => {}) }
           : { initialEntries: params.has("ownOnly") ? [] : entries }),

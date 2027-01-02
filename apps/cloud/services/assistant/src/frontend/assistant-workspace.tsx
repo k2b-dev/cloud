@@ -1374,8 +1374,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         mentionsFor(conversationId).length === 0,
     );
   };
-  const createAndFocusConversation = async () => {
-    if (!artifactWorkspace.canLeave() || (prefsMayLeave && !(await prefsMayLeave(basePath)))) return false;
+  const createAndFocusConversation = async () => (prefsMayLeave && !(await prefsMayLeave(basePath)) ? false : newChat());
+  const newChat = async () => {
+    if (!artifactWorkspace.canLeave()) return false;
     if (!activeChatIsBlank()) return createConversation(true);
     // The approvals and Code views open over the chat they came from; New chat returns to that empty chat instead of a
     // new one.
@@ -1393,7 +1394,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       registerCommandHandler("assistant.chat.compose", ChatComposeInputSchema, async (input) => {
         if (input.projectId && !projects().some((project) => project.id === input.projectId))
           throw new Error(assistantCommandMessages.resolve([locale()]).t.unavailable);
-        const result = input.projectId ? await createConversation(true, input.projectId) : await createAndFocusConversation();
+        if (prefsMayLeave && !(await prefsMayLeave(basePath))) return;
+        const result = input.projectId ? await createConversation(true, input.projectId) : await newChat();
         if (!result) throw new Error(assistantCommandMessages.resolve([locale()]).t.failed);
       }),
     );

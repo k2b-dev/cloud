@@ -976,10 +976,11 @@ describe("own service accounts in the access dialog", () => {
   });
 
   test("after Retry the list stands there, and a press in the field still offers the own accounts", async () => {
-    const { context, tab, dialog, errors } = await open(views[0]!, "?own=3&loadFailsOnce");
+    const { context, tab, dialog, errors } = await open(views[0]!, "?embedded&own=3&ownOnly&loadFailsOnce");
     try {
+      await dialog.getByRole("tab", { name: "Access" }).click();
       await dialog.getByRole("button", { name: "Retry" }).click();
-      await row(dialog, "Lea Schmitt").waitFor();
+      await dialog.getByText("No service account yet.").waitFor();
       // the field has the focus, and the list is still there
       await tab.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
       await settled(tab);
@@ -1131,11 +1132,17 @@ describe("own service accounts in the access dialog", () => {
       expect(await calls(tab)).toMatchObject([{ grant: { type: "service_account" }, permission: "read" }]);
 
       // a row that was not saved goes with its button: the focus goes to the next row, or to the field, and opens nothing
-      await dialog.getByRole("searchbox").click();
-      await offer(dialog).getByRole("button", { name: "Mähroboter" }).press("Enter");
-      await row(dialog, "Mähroboter").getByRole("button", { name: "Remove Mähroboter", exact: true }).press("Enter");
-      await row(dialog, "Mähroboter").waitFor({ state: "detached" });
+      const addAndRemove = async () => {
+        await dialog.getByRole("searchbox").click();
+        await offer(dialog).getByRole("button", { name: "Mähroboter" }).press("Enter");
+        await row(dialog, "Mähroboter").getByRole("button", { name: "Remove Mähroboter", exact: true }).press("Enter");
+        await row(dialog, "Mähroboter").waitFor({ state: "detached" });
+      };
+      await addAndRemove();
       expect(await focused()).toBe("Remove Gießplan");
+      await remove.press("Enter");
+      await addAndRemove();
+      expect(await focused()).toBe("Undo");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

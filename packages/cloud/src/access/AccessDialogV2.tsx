@@ -419,11 +419,12 @@ function AccessContent(
   // Focus that the program gives the field does not open the choice: the person is still at the list. A press in the field,
   // the arrow key and the way there with Tab open it.
   let focusGiven = false;
-  /** "Retry" goes with the failure, and the focus goes on to the field, which comes back first. */
-  const retryList = () => {
-    focusGiven = true;
-    document.addEventListener("focusin", () => (focusGiven = false), { once: true });
-    void state.load();
+  /** "Retry" goes with the failure. If it has the focus, `Failed` gives it to the field, which comes back first. */
+  const retryList = async () => {
+    focusGiven = Boolean(document.activeElement?.closest('[data-k2-part="Failed"]'));
+    await state.load();
+    // `Failed` gives the focus once the page has changed, just after this.
+    setTimeout(() => (focusGiven = false));
   };
   const focusField = () => {
     focusGiven = true;
@@ -485,7 +486,8 @@ function AccessContent(
   const focusRowOf = (key: () => string | undefined) => queueMicrotask(() => buttonOfRow(key())?.focus());
   /** An account that was added and not saved goes at once when it is removed: the focus goes to the next row, or to the field. */
   const removeAndFocus = (row: DraftRow) => {
-    const keys = listed().map(({ key }) => key);
+    // a stored row that will be removed still stands there, with "Undo"
+    const keys = state.rows().map(({ key }) => key);
     const at = keys.indexOf(row.key);
     remove(row);
     queueMicrotask(() => {
@@ -987,7 +989,7 @@ function AccessContent(
         when={state.loadState() === "ready"}
         fallback={
           <Show when={state.loadState() === "failed"} fallback={<Loading rows={4} lines={2} />}>
-            <Failed text={t().loadFailed} onRetry={retryList} />
+            <Failed text={t().loadFailed} onRetry={() => void retryList()} />
           </Show>
         }
       >
