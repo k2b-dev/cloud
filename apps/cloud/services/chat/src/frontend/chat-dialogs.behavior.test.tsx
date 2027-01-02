@@ -1147,6 +1147,60 @@ describe("chat dialogs and info", () => {
         expect(close.mock.calls).toEqual([[true]]);
       });
     }
+    test(`only a person or an account of the organization can take over a chat, as the server decides, in ${locale}`, async () => {
+      // The server's answers stand in "the accounts of people and objects never hold a chat; …".
+      for (const [owner, can] of [
+        ["organization", true],
+        ["person", false],
+        ["object", false],
+        ["code", false],
+      ] as const) {
+        const account = MemberSchema.parse({
+          ...nora,
+          principal: { type: "service_account", serviceAccountId: personId },
+          displayName: "Report",
+          serviceAccountOwner: owner,
+        });
+        await mount(locale, () =>
+          createComponent(modules!.LeaveChatDialog, {
+            setDismissHandler: () => {},
+            store: store({ members: async () => ({ items: [account], self, managers: 1, nextCursor: null }) }),
+            conversation,
+            viewerId,
+            locale,
+            close: () => {},
+          }),
+        );
+        expect(dom.root.textContent?.includes(t.chooseSuccessor), owner).toBe(can);
+        expect(dom.root.textContent?.includes(t.cannotLeaveAlone), owner).toBe(!can);
+        dispose();
+      }
+    });
+    test(`a draft from before the update, with the older word for an account, still opens in ${locale}`, async () => {
+      const serviceAccount = { type: "service_account" as const, serviceAccountId: personId };
+      const input = { members: [serviceAccount], allowDuplicate: false, createKey: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" };
+      window.sessionStorage.setItem(
+        `chat.create:${viewerId}:new`,
+        JSON.stringify({ input, chosen: [{ principal: serviceAccount, displayName: "Report", serviceAccountKind: "standalone" }] }),
+      );
+      const create = mock<ChatDialogStore["create"]>(async () => ({ outcome: "created", conversation }));
+      await mount(locale, () =>
+        createComponent(modules!.NewChatDialog, {
+          store: store({ create }),
+          guest: false,
+          viewerId,
+          locale,
+          dateConfig: { timeZone: "UTC" },
+          close: () => {},
+          setDismissHandler: () => {},
+        }),
+      );
+      expect(dom.root.textContent).toContain("Report");
+      expect(dom.root.textContent).toContain(t.createRecovery);
+      button(t.retry).click();
+      await settle();
+      expect(create.mock.calls).toEqual([[input]]);
+    });
     test(`an effective admin with a direct write entry leaves without a successor in ${locale}`, async () => {
       const members = mock<ChatDialogStore["members"]>(async () => ({
         items: [{ ...nora, permission: "admin" }],

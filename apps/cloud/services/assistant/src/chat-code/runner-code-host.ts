@@ -9,7 +9,7 @@ import { runtimeCapabilities } from "./capability-runtime";
 import type { CodeToolContext } from "./context";
 import { LIMITS } from "./contracts";
 import { HttpRequest, HttpResult, HttpReview } from "./http-contracts";
-import { user } from "./identity";
+import { callerOf, user } from "./identity";
 import { artifactMessages } from "./messages";
 import { encodePdfRequest } from "./pdf-contracts";
 import { runnerMessages } from "./runner-messages";
@@ -153,6 +153,7 @@ export function createRunnerCodeHost(options: Options) {
   async function execute(call: Call) {
     const input = parseCodeToolInput(call.name, call.args);
     const { context, turnId } = options.current();
+    const { account, person } = callerOf(context);
     const conversationId = context.conversationId!;
     const scope = { conversationId };
     if (input.operation === "run") {
@@ -345,7 +346,8 @@ export function createRunnerCodeHost(options: Options) {
               context: {
                 locale: context.locale,
                 timeZone: context.timeZone,
-                user: context.actor.kind === "user" ? { id: context.actor.user.id, name: context.actor.user.displayName } : null,
+                // Only a person who runs the script themselves, and nobody behind a service account.
+                user: account.kind === "person" && person ? { id: person.id, name: person.displayName } : null,
               },
               files: files.map((file) => ({ path: file.path, size: file.size, type: file.mediaType })),
             },
