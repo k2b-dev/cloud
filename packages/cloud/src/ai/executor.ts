@@ -1675,7 +1675,8 @@ export class AiTurnExecutor {
           {
             chat,
             turnId,
-            asker: { storedPersonId: user.id },
+            // Like memories: what the person does elsewhere goes only into a chat that nobody else reads.
+            asker: remembers ? { storedPersonId: user.id } : null,
             input: config.input,
             quotes: config.quotes,
             instructions: [settings.globalInstructions, memory?.text],

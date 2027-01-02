@@ -2191,11 +2191,51 @@ suite("AI executor integration", () => {
     }
   });
 
-  test("answers a capability question with a summary of the user's recent chats", async () => {
+  /** The whole request to the model when this person asks in this chat what Cloud can do. */
+  const promptOfCapabilityQuestion = async (conversationId: string, userId: string) => {
+    let prompt = "";
+    const { turn } = await aiConversations.submitChatTurn({
+      conversationId,
+      modelId: MODEL_ID,
+      runConfig: {
+        kind: "chat",
+        input: "What can you do for me?",
+        actor: { kind: "user", user: actorUser(userId) },
+        toolSource: { kind: "default" },
+      },
+      userMessage: userMessage("What can you do for me?"),
+    });
+    const claim = await aiConversations.claimTurn({
+      conversationId,
+      turnId: turn.id,
+      leaseOwner: "recent-work-exec",
+      leaseMs: 30_000,
+      from: "queue",
+      maxAttempts: 5,
+      runBudgetMs: 60_000,
+    });
+    nextCompletion = textCompletion("Done");
+    onCompletionRequest = (body) => {
+      prompt = JSON.stringify(body);
+    };
+    try {
+      await createExecutor("recent-work-exec", undefined, fakeValidateToolTurn).run({
+        conversationId,
+        turnId: turn.id,
+        claim: claim!,
+        signal: new AbortController().signal,
+      });
+    } finally {
+      onCompletionRequest = null;
+    }
+    return prompt;
+  };
+
+  test("answers a capability question with a summary of the user's recent chats, but never where other people read", async () => {
+    const agents = prepareAgents();
     const userId = await insertUser();
     const earlier = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Weekly sales report" });
     const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
-    let prompt = "";
     try {
       await aiConversations.indexConversationResources({
         conversationId: earlier.id,
@@ -2205,43 +2245,19 @@ suite("AI executor integration", () => {
         conversationId: conversation.id,
         resources: [{ ref: { type: "notebooks.note", id: "N1" }, title: "Only in this chat" }],
       });
-      const { turn } = await aiConversations.submitChatTurn({
-        conversationId: conversation.id,
-        modelId: MODEL_ID,
-        runConfig: {
-          kind: "chat",
-          input: "What can you do for me?",
-          actor: { kind: "user", user: actorUser(userId) },
-          toolSource: { kind: "default" },
-        },
-        userMessage: userMessage("What can you do for me?"),
-      });
-      const claim = await aiConversations.claimTurn({
-        conversationId: conversation.id,
-        turnId: turn.id,
-        leaseOwner: "recent-work-exec",
-        leaseMs: 30_000,
-        from: "queue",
-        maxAttempts: 5,
-        runBudgetMs: 60_000,
-      });
-      nextCompletion = textCompletion("Done");
-      onCompletionRequest = (body) => {
-        prompt = JSON.stringify(body);
-      };
-      await createExecutor("recent-work-exec", undefined, fakeValidateToolTurn).run({
-        conversationId: conversation.id,
-        turnId: turn.id,
-        claim: claim!,
-        signal: new AbortController().signal,
-      });
+      const prompt = await promptOfCapabilityQuestion(conversation.id, userId);
       expect(prompt).toContain("# Recent work");
       // The current chat and the items used in it are not part of the summary.
       expect(prompt).toContain('Other chats: 1; pinned and recent: \\"Weekly sales report\\"');
       expect(prompt).toContain('- \\"Sales pipeline\\" (spaces.space)');
       expect(prompt).not.toContain("Only in this chat");
+
+      const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId }, level: "read" }] });
+      const shared = await promptOfCapabilityQuestion(await addChat({ agentId: team.id }), userId);
+      expect(shared).toContain("What can you do for me?");
+      for (const text of ["# Recent work", "Weekly sales report", "Sales pipeline"]) expect(shared).not.toContain(text);
     } finally {
-      onCompletionRequest = null;
+      await agents.cleanUp();
       await sql`DELETE FROM ai.conversations WHERE id IN (${conversation.id}::uuid, ${earlier.id}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }

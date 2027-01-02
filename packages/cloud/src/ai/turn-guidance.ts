@@ -474,8 +474,8 @@ export const loadAiTurnGuidance = async (
   input: {
     chat: AiTurnGuidanceChat;
     turnId: string;
-    /** The person the turn runs for. */
-    asker: AiChatAsker;
+    /** The person the turn runs for; `null` in a chat that other people read too, where their other chats stay out. */
+    asker: AiChatAsker | null;
     /** The turn input as sent, including attachment markers and attached Cloud items. */
     input: Input;
     /** The checked quotes of the turn's user message, whose text parts are no words of the person's own. */
@@ -493,6 +493,7 @@ export const loadAiTurnGuidance = async (
   const hasAttachments = Boolean(input.hasAttachments) || current.attachments;
   // With an attachment, "What can you do?" asks about that file, not about the user's work.
   if (!hasAttachments && isCapabilityQuestion(message)) {
+    if (!input.asker) return {};
     return { recentWork: await loadAiRecentWork({ asker: input.asker, chat: input.chat }, store) };
   }
   const candidate =
