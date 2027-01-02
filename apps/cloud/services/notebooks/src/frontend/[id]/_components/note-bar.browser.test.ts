@@ -148,7 +148,7 @@ for (const [width, page, style] of [
             const range = document.createRange();
             range.selectNode([...element.childNodes].find((node) => node instanceof Text)!);
             const { left, top, width, height } = range.getBoundingClientRect();
-            return { name: `text style: ${range.toString()}`, box: [left, top, width, height].map((value) => Math.round(value)) };
+            return { name: `text style: ${range.toString()}`, box: [left, top, width, height] };
           }),
         );
         const shown = [...parts, ...marks]
@@ -156,7 +156,7 @@ for (const [width, page, style] of [
           .map((element) => {
             const { left, top, width, height } = element.getBoundingClientRect();
             const name = element.matches(".ti") ? [...element.classList].find((one) => one.startsWith("ti-")) : element.classList.item(0);
-            return { name, box: [left, top, width, height].map((value) => Math.round(value)) };
+            return { name, box: [left, top, width, height] };
           });
         return [...shown, ...words.filter(({ box }) => box[2]! > 0)];
       });
@@ -180,7 +180,7 @@ for (const [width, page, style] of [
       expect(after.map(({ name }) => name)).toEqual(before.map(({ name }) => name));
       before.forEach(({ name, box }, index) =>
         box.forEach((value, side) =>
-          expect({ name, side, near: Math.abs(after[index]!.box[side]! - value) <= 1 }).toEqual({ name, side, near: true }),
+          expect({ name, side, near: Math.abs(after[index]!.box[side]! - value) < 0.5 }).toEqual({ name, side, near: true }),
         ),
       );
       expect(live.errors).toEqual([]);
