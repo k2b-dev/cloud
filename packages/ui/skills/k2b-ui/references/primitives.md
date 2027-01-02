@@ -1922,7 +1922,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   does another button in the `foot` (`foot={<><Button>Export</Button><UnsavedBar … /></>}`).
   `onShow` makes the number and its words one button that shows what changes, in
   the page or dialog itself, never in a window above it; after a failed save the
-  reason stands in its place.
+  reason stands in its place. In a dialog Escape is the dialog's, not the bar's:
+  ask in `onOpenChange` before open changes are lost.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls;

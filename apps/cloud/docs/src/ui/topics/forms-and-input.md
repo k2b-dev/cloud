@@ -255,7 +255,7 @@ What people change while a save is running stays in the draft as a new change.
 
 **Counting.** The draft counts fields, not keystrokes. A field that is back at its stored value no longer counts.
 
-**Discarding and leaving.** Escape discards too, and asks first when there is more than one change. Leaving the page, reloading and closing the tab ask as well, so you need no `beforeunload` handler.
+**Discarding and leaving.** On a page, Escape discards too, and asks first when there is more than one change. Leaving the page, reloading and closing the tab ask as well, so you need no `beforeunload` handler.
 
 **Other changes.** For something that is no form, such as a list of permissions, pass `changes` with `count`, `discard` and `save` instead of `draft` and `onSave`. A page that saves such changes by itself reports a failed save through `changes.failure`, not with a toast beside the bar: the bar shows the reason as it shows its own.
 
@@ -267,16 +267,25 @@ What people change while a save is running stays in the draft as a new change.
 <Dialog
   title="Access to Northwind"
   open={open()}
-  onOpenChange={setOpen}
+  onOpenChange={(next) => !next && close()}
   foot={
     <UnsavedBar
       changes={{ count, discard, save }}
-      idle={<Button onClick={() => setOpen(false)}>Close</Button>}
+      idle={<Button onClick={close}>Close</Button>}
     />
   }
 >
   <AccessList />
 </Dialog>
+```
+
+In a dialog, Escape belongs to the dialog and not to the bar. Escape and the close button call `onOpenChange`, so ask there before open changes are lost:
+
+```tsx
+const close = async () => {
+  if (count() > 0 && !(await Dialog.confirm({ title: "Discard your changes?", confirm: "Discard", danger: true }))) return;
+  setOpen(false);
+};
 ```
 
 The words of `saveLabel` have to fit beside the number, for example “Save”, “Preview” or “Review changes”. Longer words take a second row, and then the first change moves the dialog.

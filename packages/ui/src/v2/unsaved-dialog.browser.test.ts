@@ -858,6 +858,82 @@ test("the focus never falls to the page when a part of the line leaves with it",
   });
 }, 30_000);
 
+/** What had the focus leaves the page, as a search result does that was pressed: the focus falls to the page. */
+const loseFocus = async (page: Page, selector: string) => {
+  await page.evaluate((selector) => {
+    const result = document.createElement("button");
+    document.querySelector(selector)!.append(result);
+    result.focus();
+    result.remove();
+  }, selector);
+  await settled(page);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+};
+
+// The bar listens from the dialog's opening on, so it hears the key before the dialog does.
+for (const screen of [mouse, phone])
+  test(`${named(screen)}: Escape is the dialog's, also when the focus has fallen to the page: it asks once, and the changes stay`, async () => {
+    for (const wrap of [undefined, "div"] as const)
+      for (const changes of [1, 12])
+        for (const lost of [true, false])
+          await open(screen, { asks: true, wrap }, async (page) => {
+            const kept = async () => {
+              expect(await page.locator(".k2-unsaved .k2-bars-count").innerText()).toBe(`${changes}`);
+            };
+            await count(page, changes);
+            await page.getByRole("textbox", { name: "Notiz" }).focus();
+            if (lost) await loseFocus(page, ".k2-dialog-body");
+            await page.keyboard.press("Escape");
+            const question = page.locator(".k2-dialog[data-alert]");
+            await question.first().waitFor({ state: "visible" });
+            await settled(page);
+            expect(await question.locator(".k2-dialog-title").allInnerTexts()).toEqual(["Ohne Speichern schließen?"]);
+            // Escape answers the question with no
+            await page.keyboard.press("Escape");
+            await question.waitFor({ state: "detached" });
+            await settled(page);
+            await kept();
+            // and while a save runs the changes stay as well
+            await page.evaluate(() => window.__k2Line!.takes(null));
+            await page.getByRole("button", { name: "Speichern" }).click();
+            await page.waitForFunction(() => document.querySelector(".k2-unsaved .k2-btn[aria-busy='true']") !== null);
+            if (lost) await loseFocus(page, ".k2-dialog-body");
+            await page.keyboard.press("Escape");
+            await settled(page);
+            await kept();
+            expect(await hits(page)).toEqual(["save"]);
+          });
+  }, 60_000);
+
+test("Escape closes what is open above a page and leaves the page's change alone, also when the focus has fallen to the page", async () => {
+  await open(mouse, { page: true }, async (page) => {
+    await count(page, 1);
+    const bar = page.locator(".k2-unsaved");
+    await page.getByRole("button", { name: "Hinweis" }).click();
+    const dialog = page.getByRole("dialog", { name: "Hinweis" });
+    await dialog.waitFor({ state: "visible" });
+    await settled(page);
+    await loseFocus(page, ".k2-dialog-body");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    expect(await bar.count()).toBe(1);
+    await page.getByRole("button", { name: "Mehr" }).click();
+    const menu = page.getByRole("menu");
+    await menu.waitFor({ state: "visible" });
+    await settled(page);
+    await loseFocus(page, "[role=menu]");
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached" });
+    expect(await bar.count()).toBe(1);
+    expect(await hits(page)).toEqual([]);
+    // with nothing above it the page's bar has the key again
+    await loseFocus(page, "#root");
+    await page.keyboard.press("Escape");
+    await bar.waitFor({ state: "detached" });
+    expect(await hits(page)).toEqual(["discard"]);
+  });
+}, 30_000);
+
 test("the number and its words are one button with onShow, and a screen reader hears the number once", async () => {
   await open(mouse, { show: true }, async (page) => {
     const heard = () => page.locator('[data-k2-news="polite"]').allInnerTexts();

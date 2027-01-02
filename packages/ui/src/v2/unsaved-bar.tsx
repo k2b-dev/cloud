@@ -13,6 +13,7 @@ import {
   Show,
   useContext,
 } from "solid-js";
+import { coveredForEscape } from "../internal/open-layers";
 import { useLocale } from "../intl/locale";
 import { announce } from "./announce";
 import { BarsCount, BarsFailed, barsChars, barsNumber, barsRoom } from "./bars-count";
@@ -116,7 +117,8 @@ const Idle = (props: { part: (element: HTMLElement) => void; children: JSX.Eleme
  *   number's place and the reason on a line above the buttons; the bar keeps its width, so Speichern turns Erneut
  *   versuchen around the pointer that pressed it and Verwerfen never comes under it. The reason stays while a retry
  *   runs, so a retry moves neither button.
- * - Verwerfen and Escape go back to the stored values; Escape asks first when more than one change would go.
+ * - Verwerfen and Escape go back to the stored values; Escape asks first when more than one change would go. In a dialog
+ *   the bar has no Escape: the key is the dialog's.
  * - Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a document load with the browser's
  *   own question.
  */
@@ -275,6 +277,9 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !dirty() || saving()) return;
       if (event.target instanceof Element && event.target.closest(ownedEscape)) return;
+      // Where the bar stands decides, not who hears the key first, as the focus may have fallen to the page: in a dialog
+      // Escape is the dialog's, which asks before it lets changes go, and what is open above a page closes before.
+      if (!bar || bar.closest(".k2-dialog") || coveredForEscape(bar)) return;
       const many = count();
       if (many <= 1) return discard();
       void confirm({ title: t().discardQuestion({ count: many }), confirm: t().discard, danger: true }).then((yes) => {

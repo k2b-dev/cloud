@@ -2,7 +2,7 @@ import { createSignal, For, Match, Show, Switch } from "solid-js";
 import { createStore } from "solid-js/store";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, Dialog, Field, Input, List, Pane, Row, Text, UnsavedBar, Workspace } from "../src/v2";
+import { Button, confirm, Dialog, Field, Input, List, Menu, Pane, Row, Text, UnsavedBar, Workspace } from "../src/v2";
 
 // A dialog that collects changes and saves them as a whole, with an `UnsavedBar` as the line of its foot
 // (unsaved-dialog.browser.test.ts). A test sets `__k2Setup` before the script runs and then works the dialog as a person
@@ -28,6 +28,8 @@ export type Setup = {
   more?: readonly string[];
   /** An element of the application's own in the foot: around the bar, or around the other buttons beside it. */
   wrap?: "div" | "form" | "more";
+  /** The dialog asks before it closes with open changes. */
+  asks?: boolean;
   wide?: boolean;
   touch?: boolean;
 };
@@ -69,6 +71,8 @@ const App = () => {
   const [rows, setRows] = createSignal(setup.rows ?? 4);
   const [reason, setReason] = createSignal<string>();
   const [open, setOpen] = createSignal(true);
+  // what a page opens above itself
+  const [above, setAbove] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   let refused: string | null = null;
   let ms: number | null = 50;
@@ -170,6 +174,11 @@ const App = () => {
         <Pane label="Umbau">
           <Show when={setup.page} fallback={<Text>Umbau</Text>}>
             <Content />
+            <Button onClick={() => setAbove(true)}>Hinweis</Button>
+            <Menu label="Mehr" items={[{ label: "Drucken", onClick: () => hits.push("print") }]} />
+            <Dialog title="Hinweis" open={above()} onOpenChange={setAbove} foot={<Button onClick={() => setAbove(false)}>Fertig</Button>}>
+              <Text>Am Freitag ist geschlossen.</Text>
+            </Dialog>
             <Line />
           </Show>
         </Pane>
@@ -178,7 +187,11 @@ const App = () => {
             title={en ? "Access to Library rebuild" : "Zugriff auf Umbau Bücherei"}
             open={open()}
             onOpenChange={(next) => {
-              if (!next) close();
+              if (next) return;
+              if (!setup.asks || changes.count() === 0) return close();
+              void confirm({ title: "Ohne Speichern schließen?", confirm: "Schließen", danger: true }).then((yes) => {
+                if (yes) close();
+              });
             }}
             wide={setup.wide}
             status={setup.status}
