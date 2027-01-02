@@ -3,7 +3,7 @@ import { parseAiAttachmentMarkers } from "./attachments";
 import { type AiMessageQuote, aiQuoteModelTexts } from "./quote-markers";
 import { parseAiResourceMarker } from "./resource-markers";
 import { assistantVisibleTextFromMessage } from "./timeline";
-import type { AiConversation, AiConversationResourceOccurrence, AiConversationService, AiStoredMessage } from "./types";
+import type { AiChatAsker, AiConversation, AiConversationResourceOccurrence, AiConversationService, AiStoredMessage } from "./types";
 
 /**
  * Turn guidance: cheap, deterministic checks at the start of a followed turn
@@ -422,24 +422,24 @@ export const renderAiRecentWork = (work: AiRecentWork): string =>
 export type AiTurnGuidanceStore = {
   listMessagesPage(input: { conversationId: string; limit: number }): Promise<{ messages: AiStoredMessage[] }>;
   listConversationsPage(
-    input: Pick<Parameters<AiConversationService["listConversationsPage"]>[0], "ownerUserId" | "archived" | "page" | "perPage">,
+    input: Pick<Parameters<AiConversationService["listConversationsPage"]>[0], "asker" | "archived" | "page" | "perPage">,
   ): Promise<{ items: Pick<AiConversation, "id" | "title">[]; total: number }>;
   listUserConversationResources(input: {
-    ownerUserId: string;
+    asker: AiChatAsker;
     limit: number;
   }): Promise<{ resources: Pick<AiConversationResourceOccurrence, "ref" | "title" | "chat">[] }>;
 };
 
 /** The chat this turn runs in. */
-export type AiTurnGuidanceChat = Pick<AiConversation, "id" | "shortId" | "archivedAt" | "createdByUserId">;
+export type AiTurnGuidanceChat = Pick<AiConversation, "id" | "shortId" | "archivedAt">;
 
 export const loadAiRecentWork = async (
-  input: { ownerUserId: string; chat: AiTurnGuidanceChat },
+  input: { asker: AiChatAsker; chat: AiTurnGuidanceChat },
   store: AiTurnGuidanceStore,
 ): Promise<AiRecentWork> => {
   const [page, resources] = await Promise.all([
-    store.listConversationsPage({ ownerUserId: input.ownerUserId, archived: false, page: 1, perPage: RECENT_CHAT_LIMIT + 1 }),
-    store.listUserConversationResources({ ownerUserId: input.ownerUserId, limit: RESOURCE_OCCURRENCE_LIMIT }),
+    store.listConversationsPage({ asker: input.asker, archived: false, page: 1, perPage: RECENT_CHAT_LIMIT + 1 }),
+    store.listUserConversationResources({ asker: input.asker, limit: RESOURCE_OCCURRENCE_LIMIT }),
   ]);
   const seen = new Set<string>();
   const items: AiRecentWork["items"] = [];
@@ -450,8 +450,8 @@ export const loadAiRecentWork = async (
     items.push({ type: resource.ref.type, title: cleanTitle(resource.title) });
     if (items.length >= RECENT_RESOURCE_LIMIT) break;
   }
-  // The total counts this chat whenever it is one of the owner's active chats, wherever it sorts.
-  const countsCurrent = input.chat.archivedAt === null && input.chat.createdByUserId === input.ownerUserId;
+  // The asker reads this chat, because the turn runs for them. So the total counts it while it is active, wherever it sorts.
+  const countsCurrent = input.chat.archivedAt === null;
   return {
     chatCount: Math.max(0, page.total - (countsCurrent ? 1 : 0)),
     chats: page.items
@@ -474,7 +474,8 @@ export const loadAiTurnGuidance = async (
   input: {
     chat: AiTurnGuidanceChat;
     turnId: string;
-    ownerUserId: string;
+    /** The person the turn runs for. */
+    asker: AiChatAsker;
     /** The turn input as sent, including attachment markers and attached Cloud items. */
     input: Input;
     /** The checked quotes of the turn's user message, whose text parts are no words of the person's own. */
@@ -492,7 +493,7 @@ export const loadAiTurnGuidance = async (
   const hasAttachments = Boolean(input.hasAttachments) || current.attachments;
   // With an attachment, "What can you do?" asks about that file, not about the user's work.
   if (!hasAttachments && isCapabilityQuestion(message)) {
-    return { recentWork: await loadAiRecentWork({ ownerUserId: input.ownerUserId, chat: input.chat }, store) };
+    return { recentWork: await loadAiRecentWork({ asker: input.asker, chat: input.chat }, store) };
   }
   const candidate =
     (input.skillOffers && (isFormatCorrection(message) || refersToEarlierWork(message))) ||

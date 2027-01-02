@@ -4,6 +4,7 @@ import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src
 import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { migrateCloudAgents } from "./agents/agents-migrate";
 import { migrateCloudAi } from "./migrate";
 import { aiConversations } from "./store";
 import type { AiTodoPlan } from "./todo-contracts";
@@ -23,6 +24,7 @@ databaseSuite()("working plan and execution budget in disposable Postgres", () =
     await sql`CREATE TABLE settings.entries(key text PRIMARY KEY,value text)`;
     await migrateEvents();
     await migrateCloudAi();
+    await migrateCloudAgents();
     await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${userId},'plan-fixture','local','user')`;
   });
   test("plan survives compaction and fork, rolls back on retry, ignores failed updates", async () => {

@@ -238,6 +238,29 @@ Core adds the column `keeps_sound` to `ai.dictations` when it starts. Nothing is
 recordings from before the update stay files of the chat, and the person still finds them under
 **Voice recordings**. A recording that is open during the update can still be inserted.
 
+## Say who asks for a chat
+
+**Breaking:** Functions of `@k2b/cloud/ai` that take a chat ask the
+[rule for chats](/en/docs/ai/chat-runtime-and-streaming#who-may-use-a-chat) themselves. Your
+application says who asks, and no longer who owns the chat.
+
+| Removed or changed | Use instead |
+| --- | --- |
+| `ownerUserId` and `owner` in the input of `aiConversations`, `listAiOpenQuestions`, `statAiConversationFile`, `readAiConversationFile`, `writeAiConversationFile`, `createAiConversationArtifact`, and `createAiConversationView` | `asker` with the authority of the request, or `asker: { storedPersonId }` for work without a request |
+| `aiConversations.getConversation`, `getConversationByShortId`, and the functions that change one chat, without an owner | They need an `asker`. `getConversationUnchecked` returns a chat that your own work already holds. |
+| `countAiOpenQuestions(userId)` | `countAiOpenQuestions(asker)` |
+| A comparison with `createdByUserId` to find out who may use a chat | `getConversation()` before you read, and `getConversationToUse()` before you write |
+| A query of your own with `created_by_user_id` | `chatsOfAskerSql(asker, { atLeast, alias })` |
+| `choice` or `form` in the input of `submitChatTurn` without a person | Pass `asker` too. Without it, the answer is refused. |
+| `AiConversationOwner` and `AiConversationOwnerInput` | `AiChatAsker` and `AiChatAskerInput` |
+
+Nobody can open more chats than before. Two things are different for a person:
+
+- While an account is locked or expired, a message of its person waits in the queue. It starts
+  when the account can be used again. Before, it started and its answer failed.
+- If somebody loses a chat in the moment in which they send, they get the answer for a chat that
+  does not exist. The message, the draft, and its files stay as they were.
+
 ## Tables for agents
 
 Core creates the tables of agents when it starts. Every person gets a personal agent

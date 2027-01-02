@@ -310,7 +310,9 @@ databaseSuite()("who asks for a chat", () => {
     await expect(Promise.resolve().then(() => aiConversations.getConversation({ ...both, conversationId: chat.id }))).rejects.toThrow(
       "Say who asks",
     );
-    expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.id).toBe(chat.id);
+    // The work of Cloud itself that holds a chat already asks nobody.
+    const held = await addChat({ userId: member });
+    expect((await aiConversations.getConversationUnchecked({ conversationId: held }))?.id).toBe(held);
   });
 
   test("a refusal names the way only for one's own private chat", async () => {

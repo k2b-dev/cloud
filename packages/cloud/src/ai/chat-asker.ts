@@ -46,3 +46,12 @@ export const creationsOfAskerSql = (asker: AiChatAsker): SQLQuery => {
   const { userId, accountId } = identityOfAsker(asker);
   return userId ? sql`owner_user_id = ${userId}::uuid` : sql`owner_service_account_id = ${accountId}::uuid`;
 };
+
+/**
+ * Somebody may not use a chat any more, asked again while it is locked. They get the answer for a chat that does not exist.
+ */
+export class AiChatGone extends Error {
+  constructor() {
+    super("Conversation not found.");
+  }
+}

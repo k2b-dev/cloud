@@ -2020,6 +2020,7 @@ suite("AI executor integration", () => {
           conversationId: conversation.id,
           turnId: turn.id,
           prepared,
+          personId: userId,
           approvalContext,
           allowRememberedApprovals,
           rememberableCapabilityApprovals: new Map(),
@@ -2102,6 +2103,7 @@ suite("AI executor integration", () => {
           conversationId: conversation.id,
           turnId: turn.id,
           prepared,
+          personId: userId,
           allowRememberedApprovals: false,
           rememberableCapabilityApprovals: new Map(),
           capabilityActionReviews: new Map(),
@@ -2331,6 +2333,7 @@ suite("AI executor integration", () => {
           conversationId: chat.id,
           turnId: turn.id,
           prepared,
+          personId: userId,
           approvalContext: { actorUserId: userId },
           allowRememberedApprovals: true,
           rememberableCapabilityApprovals: new Map(),
@@ -2366,7 +2369,9 @@ suite("AI executor integration", () => {
         expect(href).toContain(`/turns/${turn.id}/reviews/run`);
         expect(JSON.stringify(pipeline.blocks)).not.toContain("x".repeat(1_000));
         expect(block.approval?.review).toMatchObject({ contentRef: { href, digest } });
-        expect(await readReviewContent({ conversationId: chat.id, turnId: turn.id, callId: "run" }, digest, userId)).toEqual(content);
+        expect(
+          await readReviewContent({ conversationId: chat.id, turnId: turn.id, callId: "run" }, digest, { storedPersonId: userId }),
+        ).toEqual(content);
         await pipeline.flush();
         const history = await aiConversations.listTurnMessages({ conversationId: chat.id, loopId: turn.id });
         expect(JSON.stringify(history)).not.toContain("x".repeat(1_000));
@@ -2382,7 +2387,9 @@ suite("AI executor integration", () => {
             requester: { kind: "assistant_turn", ref: request!.requesterRef },
           }),
         ).toMatchObject({ ok: true });
-        expect(await readReviewContent({ conversationId: chat.id, turnId: turn.id, callId: "run" }, digest, userId)).toEqual(content);
+        expect(
+          await readReviewContent({ conversationId: chat.id, turnId: turn.id, callId: "run" }, digest, { storedPersonId: userId }),
+        ).toEqual(content);
       }
       const decided = await codeApproval("code");
       await approvals.decide(decided, { approved: false }, { userId, via: "web_session" });
@@ -2483,6 +2490,7 @@ suite("AI executor integration", () => {
             conversationId: chat.id,
             turnId: turn.id,
             prepared,
+            personId: userId,
             approvalContext,
             allowRememberedApprovals: true,
             rememberableCapabilityApprovals: new Map(),

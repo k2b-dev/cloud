@@ -221,8 +221,8 @@ suiteFor(
     const originalSubmit = aiConversations.submitChatTurn;
     for (let n = 0; n < 33; n++) {
       const blocked = await aiConversations.createConversation({ ownerUserId: owner });
-      await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,status,error,quota_checked_at)
-        VALUES(${crypto.randomUUID()}::uuid,${blocked.id}::uuid,(${JSON.stringify(submission(blocked.id, "Quota head"))}::text)::jsonb,'[]','failed','quota_exhausted',clock_timestamp())`;
+      await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,author_user_id,status,error,quota_checked_at)
+        VALUES(${crypto.randomUUID()}::uuid,${blocked.id}::uuid,(${JSON.stringify(submission(blocked.id, "Quota head"))}::text)::jsonb,'[]',${owner}::uuid,'failed','quota_exhausted',clock_timestamp())`;
       await enqueueChatMessage(crypto.randomUUID(), submission(blocked.id, "Behind failed head"), []);
     }
     const submit = spyOn(aiConversations, "submitChatTurn");

@@ -990,10 +990,10 @@ suite("AI conversation store integration", () => {
       });
       if (!("contentRef" in compact) || !compact.contentRef) throw new Error("Missing content reference");
       const digest = compact.contentRef.digest;
-      expect(await readReviewContent(location, digest, userId)).toEqual(content);
-      expect(await readReviewContent(location, digest, strangerId)).toBeNull();
-      expect(await readReviewContent(location, "0".repeat(64), userId)).toBeNull();
-      expect(await readReviewContent({ ...location, callId: "other" }, digest, userId)).toBeNull();
+      expect(await readReviewContent(location, digest, { storedPersonId: userId })).toEqual(content);
+      expect(await readReviewContent(location, digest, { storedPersonId: strangerId })).toBeNull();
+      expect(await readReviewContent(location, "0".repeat(64), { storedPersonId: userId })).toBeNull();
+      expect(await readReviewContent({ ...location, callId: "other" }, digest, { storedPersonId: userId })).toBeNull();
       await aiConversations.savePendingTurnAction({
         ...location,
         kind: "approval",
@@ -1017,9 +1017,9 @@ suite("AI conversation store integration", () => {
       const fork = await aiConversations.forkConversation({ sourceConversationId: source.id, ownerUserId: userId, throughSeq: last!.seq });
       conversationIds.push(fork.id);
       await sql`DELETE FROM ai.conversations WHERE id=${source.id}::uuid`;
-      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, userId)).toEqual(content);
+      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, { storedPersonId: userId })).toEqual(content);
       await sql`UPDATE ai.conversations SET archived_at=now() WHERE id=${fork.id}::uuid`;
-      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, userId)).toBeNull();
+      expect(await readReviewContent({ ...location, conversationId: fork.id }, digest, { storedPersonId: userId })).toBeNull();
     } finally {
       await cleanupFixture({ userId, conversationIds });
       await sql`DELETE FROM auth.users WHERE id=${strangerId}::uuid`;
