@@ -620,7 +620,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
       noAccounts: true,
       ask: fromHost("/files", () => {
         const body = new FormData();
-        body.append("file", new File([`Example ${++ordinal}`], "example.txt", { type: "text/plain" }));
+        body.append("file", new File([bytes], `example-${++ordinal}.txt`, { type: "text/plain" }));
         return { method: "POST", body };
       }),
     },
