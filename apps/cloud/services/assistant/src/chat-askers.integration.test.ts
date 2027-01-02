@@ -9,7 +9,7 @@ import * as services from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { z } from "zod";
-import { prepareAgents } from "../../../../../scripts/fixtures/agents";
+import { defaultAgentId, prepareAgents } from "../../../../../scripts/fixtures/agents";
 import { aiConfigRequestScope } from "../../../../../scripts/fixtures/ai-config-scope";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
 import { asAccount, inBrowser, inEveryWay, WAYS, type Way } from "../../../../../scripts/fixtures/chat-askers";
@@ -28,18 +28,20 @@ const { encodePdfRequest } = await import("./chat-code/pdf-contracts");
 const { chatPdf } = await import("./chat-code/pdf-service");
 const { loadAssistantChatContextSnapshot } = await import("./chat-context");
 
-const CHATS = ["own", "personal", "team", "private", "account", "foreign"] as const;
+const CHATS = ["own", "personal", "team", "private", "otherTeam", "foreign"] as const;
 type Kind = (typeof CHATS)[number];
 type Chat = { id: string; shortId: string };
 /** The chats in which Anna may read, and those that something else than she herself may use for her. */
 const READS: Kind[] = ["own", "personal", "team", "private"];
 const USES: Kind[] = ["own", "personal", "team"];
+/** The lists show the chats of her default agent only. */
+const LISTED: Kind[] = ["own"];
 
 /** What came back, and whether the chat was open to the one who asks. */
 type Answer = { open: boolean; said?: unknown };
 type Row = {
-  /** `read` looks into the chat. `use` writes, answers, starts or stops something there. */
-  needs: "read" | "use";
+  /** `listed` shows a list. `read` looks into the chat. `use` writes, answers, starts or stops something there. */
+  needs: "listed" | "read" | "use";
   /** It is there for a person only, and not for an account that acts for them. */
   noAccounts?: true;
   ask: (authority: RequestAuthority, chat: Chat) => Promise<Answer>;
@@ -57,23 +59,23 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   let routes: Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>;
   let anna: string;
   let ben: string;
+  let clara: string;
   let annasAgent: string;
   let teamAgent: string;
   let teamAccount: string;
   /**
-   * By the kind of the chat: without an agent, of Anna's agent, of a team in which she has "Use", her private chat,
-   * started by an account, and the chat of Ben.
+   * By the kind of the chat: of Anna's default agent, of a further agent of hers, of a team in which she has "Use", her
+   * private chat, of a team in which she has nothing, and the chat of Ben. Clara has "Manage" in the team and at the agent
+   * of the private chat.
    */
   const chats = {} as Record<Kind, Chat>;
   const missing: Chat = { id: crypto.randomUUID(), shortId: ai.createAiShortId() };
   let ordinal = 0;
 
-  const addChat = async (facts: { agentId?: string; privateTo?: string; userId?: string; accountId?: string }): Promise<Chat> => {
+  const addChat = async (agentId: string, privateTo: string | null = null): Promise<Chat> => {
     const shortId = ai.createAiShortId();
-    const [chat] = await sql<{ id: string }[]>`
-      INSERT INTO ai.conversations (short_id, title, agent_id, private_to, created_by_user_id, created_by_service_account_id)
-      VALUES (${shortId}, 'Example chat', ${facts.agentId ?? null}::uuid, ${facts.privateTo ?? null}::uuid,
-        ${facts.userId ?? null}::uuid, ${facts.accountId ?? null}::uuid) RETURNING id`;
+    const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, agent_id, private_to, is_main)
+      VALUES (${shortId}, 'Example chat', ${agentId}::uuid, ${privateTo}::uuid, ${privateTo !== null}) RETURNING id`;
     if (!chat) throw new Error("The prepared chat is missing");
     await sql`INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin)
       VALUES (${chat.id}::uuid, '/example.txt', ${bytes}, 'text/plain', ${bytes.byteLength}, 'assistant')`;
@@ -82,17 +84,24 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
 
   beforeAll(async () => {
     database = await useMigratedDatabase("assistant_chat_askers");
-    [anna, ben] = [await agents.addPerson("Anna Example"), await agents.addPerson("Ben Example")];
-    const use = { principal: { type: "user" as const, userId: anna }, level: "read" as const };
-    const team = await agents.addTeam({ grants: [use] });
+    [anna, ben, clara] = [
+      await agents.addPerson("Anna Example"),
+      await agents.addPerson("Ben Example"),
+      await agents.addPerson("Clara Example"),
+    ];
+    const grants = [
+      { principal: { type: "user" as const, userId: anna }, level: "read" as const },
+      { principal: { type: "user" as const, userId: clara }, level: "admin" as const },
+    ];
+    const team = await agents.addTeam({ grants });
+    chats.own = await addChat(await defaultAgentId(anna));
     const personal = await agents.addPersonal(anna);
     [annasAgent, teamAgent, teamAccount] = [personal.accountId, team.id, team.accountId];
-    chats.own = await addChat({ userId: anna });
-    chats.personal = await addChat({ agentId: personal.id, userId: anna });
-    chats.team = await addChat({ agentId: team.id, userId: ben });
-    chats.private = await addChat({ agentId: (await agents.addPrivateChats({ grants: [use] })).id, privateTo: anna });
-    chats.account = await addChat({ accountId: team.accountId });
-    chats.foreign = await addChat({ userId: ben });
+    chats.personal = await addChat(personal.id);
+    chats.team = await addChat(team.id);
+    chats.private = await addChat((await agents.addPrivateChats({ grants })).id, anna);
+    chats.otherTeam = await addChat((await agents.addTeam()).id);
+    chats.foreign = await addChat(await defaultAgentId(ben));
 
     shell = prepareAssistantPage();
     const manifest = compileCapabilityManifest(
@@ -202,13 +211,14 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
 
   const secret = { name: "API", origin: "https://api.example.com", header: "authorization", prefix: "" };
   const secretCall = { operation: "secret" as const, ...secret };
-  /** Runs `ask` while a turn of this chat waits for a secret. A chat that does not exist has no turn. */
-  const inTurn = async <T>(chat: Chat, ask: (turnId: string) => Promise<T>): Promise<T> => {
+  /** Runs `ask` while a turn of this person waits for a secret in the chat. A chat that does not exist has no turn. */
+  const inTurn = async <T>(authority: RequestAuthority, chat: Chat, ask: (turnId: string) => Promise<T>): Promise<T> => {
     const turnId = crypto.randomUUID();
     if (chat === missing) return ask(turnId);
     const block = { id: "block", kind: "tool", callId: "call", name: "code_secret", args: secret, status: "awaiting_client" };
     // Started in the app, so that the app may answer it too.
-    const config = { kind: "chat", input: "Example", actor: { kind: "user", sessionKind: "app" } };
+    const actor = { kind: "user", user: { id: personOf(authority) }, sessionKind: "app" };
+    const config = { kind: "chat", input: "Example", actor };
     await sql`INSERT INTO ai.turns (id, short_id, conversation_id, status, run_config, live_blocks)
       VALUES (${turnId}::uuid, ${ai.createAiShortId()}, ${chat.id}::uuid, 'waiting_for_action', ${JSON.stringify(config)}::text::jsonb,
         ${JSON.stringify([{ ...block, frontendMode: "client" }])}::text::jsonb)`;
@@ -307,7 +317,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   const runTool =
     (name: "code_run" | "code_inspect" | "code_stop" | "code_export", args: Record<string, unknown>): Row["ask"] =>
     (authority, chat) =>
-      inTurn(chat, async (turnId) => {
+      inTurn(authority, chat, async (turnId) => {
         if (chat !== missing)
           await sql`INSERT INTO assistant.code_agent_calls (turn_id, call_id, user_id, conversation_id, host_id, input, status, result)
             VALUES (${turnId}::uuid, 'call', ${personOf(authority)}::uuid, ${chat.id}::uuid, gen_random_uuid(),
@@ -318,7 +328,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   const fromHost =
     (path: string, init?: () => RequestInit): Row["ask"] =>
     (authority, chat) =>
-      inTurn(chat, async (turnId) => {
+      inTurn(authority, chat, async (turnId) => {
         const { signal } = new AbortController();
         const context = { ...callOf(authority), authority, conversationId: chat.id, locale: "en", timeZone: "UTC", signal };
         const session: Parameters<typeof hostFetch>[1] = {
@@ -346,7 +356,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
 
   const ROUTES: Record<string, Row> = {
     "GET /workspace/sidebar": {
-      needs: "read",
+      needs: "listed",
       ask: async (authority, chat) => {
         const response = await send(authority, "GET", "/api/assistant/workspace/sidebar");
         if (response.status !== 200) return answerOf(response);
@@ -508,7 +518,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
     "POST /chat-code/runtime/claim": {
       needs: "use",
       ask: (authority, chat) =>
-        inTurn(chat, (turnId) =>
+        inTurn(authority, chat, (turnId) =>
           callApi(
             "POST",
             () => "/chat-code/runtime/claim",
@@ -519,7 +529,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
     "POST /chat-code/runtime/complete": {
       needs: "use",
       ask: (authority, chat) =>
-        inTurn(chat, async (turnId) => {
+        inTurn(authority, chat, async (turnId) => {
           const call = clientCall(chat, turnId);
           await sql`INSERT INTO assistant.code_client_calls (user_id, turn_id, call_id, client_id, input)
             VALUES (${personOf(authority)}::uuid, ${turnId}::uuid, ${call.callId}, ${call.clientId}::uuid,
@@ -594,8 +604,8 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
         return found.ok ? { open: true } : { open: false, said: found.error };
       },
     },
-    "chat.search": { needs: "read", ask: search("chat.search") },
-    "place.search": { needs: "read", ask: atPlace(search("place.search")) },
+    "chat.search": { needs: "listed", ask: search("chat.search") },
+    "place.search": { needs: "listed", ask: atPlace(search("place.search")) },
   };
   const OTHER: Record<string, Row> = {
     "the search for messages in one chat": { needs: "read", ask: search("chat.search", true) },
@@ -643,6 +653,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   };
   const expected = ({ needs, noAccounts }: Row, way: Way, authority: RequestAuthority) => {
     if (noAccounts && authority.actor.kind !== "user") return [];
+    if (needs === "listed") return LISTED;
     return needs === "read" || WAYS[way].inPerson ? READS : USES;
   };
 
@@ -663,6 +674,10 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
       const nowhere = await row.ask(stranger, missing);
       expect(nowhere.open).toBe(false);
       for (const kind of USES) expect([kind, await row.ask(stranger, chats[kind])]).toEqual([kind, nowhere]);
+      // Who manages an agent uses the chats of its team. A private chat there is one that does not exist.
+      const manager = await inBrowser(clara);
+      expect(["who manages", await openFor(row, manager)]).toEqual(["who manages", row.needs === "listed" ? [] : ["team"]]);
+      expect(["who manages", await row.ask(manager, chats.private)]).toEqual(["who manages", await row.ask(manager, missing)]);
     },
     60_000,
   );

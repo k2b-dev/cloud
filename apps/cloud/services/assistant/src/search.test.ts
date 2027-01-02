@@ -20,7 +20,6 @@ const chat: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: "owner",
   createdAt: "2026-09-16T00:00:00Z",
   updatedAt: "2026-09-16T00:00:00Z",
 };

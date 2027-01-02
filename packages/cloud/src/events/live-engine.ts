@@ -43,8 +43,16 @@ export type LiveChannel<Scope extends z.ZodType = z.ZodType> = {
   reauthorize?: true;
   /** Canonical access key for related delivery keys, e.g. mailbox:principal -> mailbox. */
   accessKey?: (key: string) => string;
-  /** Collections refresh on access events and, by default, every minute. */
-  collection?: true;
+  /**
+   * The keys can change while a subscription is open. They are read again on every access event of the topic and, unless the
+   * channel is `eventOnly`, every minute.
+   *
+   * With `accessPrefix` only access events whose key starts with it read them again, and only those count as missed after a
+   * reconnect. Name the prefix when many access events of the topic cannot change these keys. Every change that adds or
+   * removes a key has to publish such an event. What publishes none, such as a grant that ends by itself, is found within a
+   * minute, also on an `eventOnly` channel.
+   */
+  collection?: true | { accessPrefix: string };
 };
 
 /** One outbox row on the topic: `r` asks subscribers of `k` to reload, `a` announces an access change of `k`. */
@@ -161,7 +169,13 @@ export const createLiveEngine = (input: {
   const accessIndex = new Map<string, Map<string, number>>();
   const keyVersions = new Map<string, number>();
   const cache = new Map<string, { at: number; ok: boolean }>();
-  const periodic = Object.values(channels).some((channel) => !channel.eventOnly || channel.reauthorize);
+  const accessPrefixOf = (channel: string) => {
+    const collection = channels[channel]?.collection;
+    return typeof collection === "object" ? collection.accessPrefix : undefined;
+  };
+  const periodic = Object.entries(channels).some(
+    ([name, channel]) => !channel.eventOnly || channel.reauthorize || accessPrefixOf(name) !== undefined,
+  );
   let stopAccess: (() => void) | undefined;
   let ring: Entry[] = [];
   let ringBytes = 0;
@@ -175,6 +189,12 @@ export const createLiveEngine = (input: {
   let room: (() => void) | null = null;
   /** Sequence of the latest access update the follower read, already while it waits in the inbox or is checked. */
   let lastAccess = 0;
+  /** The same for a collection with an `accessPrefix`: its latest access update that could change the keys. */
+  const lastAccessByPrefix = new Map<string, number>();
+  const lastAccessOf = (channel: string) => {
+    const prefix = accessPrefixOf(channel);
+    return prefix === undefined ? lastAccess : (lastAccessByPrefix.get(prefix) ?? 0);
+  };
   // Admission watches only its returned keys (and their canonical access roots).
   // While keys() is pending, retain a bounded history so earlier changes are not lost.
   const admitting = new Set<(key: string) => void>();
@@ -439,8 +459,8 @@ export const createLiveEngine = (input: {
       .filter(
         (sub) =>
           sub.collection &&
-          (!periodicOnly || !channels[sub.channel]?.eventOnly) &&
-          (!onlyStale || sub.refreshedAt?.identity !== sub.conn.accessVersion || sub.refreshedAt?.domain !== lastAccess),
+          (!periodicOnly || !channels[sub.channel]?.eventOnly || accessPrefixOf(sub.channel) !== undefined) &&
+          (!onlyStale || sub.refreshedAt?.identity !== sub.conn.accessVersion || sub.refreshedAt?.domain !== lastAccessOf(sub.channel)),
       );
     const unchecked: Connection[] = [];
     let failure: unknown;
@@ -452,13 +472,13 @@ export const createLiveEngine = (input: {
           for (let pass = 0; pass < 2 && !sub.conn.closed; pass++) {
             const version = sub.conn.accessVersion;
             // A domain change can add a previously unknown collection key.
-            const domainVersion = lastAccess;
+            const domainVersion = lastAccessOf(sub.channel);
             const keys = await bounded("keys()", (channels[sub.channel] as LiveChannel).keys(sub.scope, sub.conn.viewer));
             if (version !== sub.conn.accessVersion) {
               deferRefresh();
               return;
             }
-            if (domainVersion !== lastAccess) continue;
+            if (domainVersion !== lastAccessOf(sub.channel)) continue;
             const listed = keys === null ? null : followed(sub.channel, keys);
             const added =
               listed === null
@@ -473,7 +493,7 @@ export const createLiveEngine = (input: {
               deferRefresh();
               return;
             }
-            if (domainVersion !== lastAccess) continue;
+            if (domainVersion !== lastAccessOf(sub.channel)) continue;
             sub.refreshedAt = { identity: version, domain: domainVersion };
             if (listed === null) {
               send(sub, frame.revoked(sub.id, "not_found"));
@@ -537,6 +557,10 @@ export const createLiveEngine = (input: {
     const { k, d, r, a } = parsed.data;
     if (a === true) {
       lastAccess = event.sequence;
+      for (const channel of Object.keys(channels)) {
+        const prefix = accessPrefixOf(channel);
+        if (prefix !== undefined && k.startsWith(prefix)) lastAccessByPrefix.set(prefix, event.sequence);
+      }
       for (const changed of admitting) changed(k);
       cacheVersion++;
       const keys = [k, ...(accessIndex.get(k)?.keys() ?? [])];
@@ -802,7 +826,7 @@ export const createLiveEngine = (input: {
     const scope = channel.scope.safeParse(request.scope);
     if (!scope.success) return violation(conn, "invalid_scope");
     await whenStarted();
-    const accessBefore = lastAccess;
+    const accessBefore = lastAccessOf(request.channel);
     const changedKeys = new Set<string>();
     let watchedKeys: Set<string> | undefined;
     let overflow = false;
@@ -847,25 +871,29 @@ export const createLiveEngine = (input: {
       const oldest = ring[0]?.seq ?? position + 1;
       // A collection cannot tell which keys it had at its cursor: any access update it missed may have
       // added one of its keys now or removed one it had then, and only `resync` drops a removed one.
-      const missedAccess = channel.collection === true && after !== null && lastAccess > after;
+      const missedAccess = channel.collection !== undefined && after !== null && lastAccessOf(request.channel) > after;
       // An access update read while `keys()` and `authorize` answered may postdate their answers,
       // which must not release a replay of what followed it.
-      const accessMeanwhile = lastAccess !== accessBefore;
+      const accessMeanwhile = lastAccessOf(request.channel) !== accessBefore;
       const resync = request.after !== undefined && (after === null || after < oldest - 1 || recreated || missedAccess || accessMeanwhile);
       const sub: Subscription = {
         id: request.id,
         conn,
         channel: request.channel,
-        collection: channel.collection === true,
+        collection: channel.collection !== undefined,
         scope: scope.data,
         keys: new Set(readable),
         from: after !== null && !resync && after > position ? after : position,
         backlog: null,
         backlogBytes: 0,
         refresh: null,
+        // These keys are as new as the access update before they were read, so an update of another prefix reads nothing.
+        refreshedAt: accessPrefixOf(request.channel) === undefined ? undefined : { identity: version, domain: accessBefore },
       };
       conn.subs.set(sub.id, sub);
       for (const key of sub.keys) indexKey(sub, key);
+      // The refresh of that update ran before this subscription was there.
+      if (accessMeanwhile && accessPrefixOf(request.channel) !== undefined) void refresh();
       if (resync) return send(sub, frame.resync(sub.id, cursorAt(position)));
       const replay =
         after === null || after >= position
@@ -980,8 +1008,8 @@ export const createLiveEngine = (input: {
           fail([conn], error, "credential check");
         }
       });
-      await eachLimited([...index.keys()], LIVE_LIMITS.sweepInFlight, (key) => reauthorize(key, selected, true));
-      if (round % LIVE_LIMITS.keysEveryRounds === 0) await refreshCollections(selected, true);
+      if (selected.size) await eachLimited([...index.keys()], LIVE_LIMITS.sweepInFlight, (key) => reauthorize(key, selected, true));
+      if (round % LIVE_LIMITS.keysEveryRounds === 0) await refreshCollections(connections, true);
     } catch (error) {
       log.error("Live sweep failed", { appId, error });
     } finally {

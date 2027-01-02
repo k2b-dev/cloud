@@ -10,10 +10,11 @@ import { editedDraftArguments } from "./draft-edit";
 import { userResourceContext } from "./resource-context.test-fixture";
 import { readReviewContent } from "./review-content";
 import "../../../../scripts/fixtures/authorization-preload";
-import { approvalArgsDigest, approvalReviewDigest, approvals } from "../services/approvals";
+import { approvals } from "../services/approvals";
 import { toPgTextArray } from "../services/postgres";
 import { session as authSession } from "../services/session";
 import { createTestSession } from "../services/session/session.test-fixture";
+import { defaultAgentId } from "./agents/agents.test-fixture";
 import { streamAnswer } from "./answer-stream.test-fixture";
 import {
   forgetAiToolApproval,
@@ -29,11 +30,12 @@ import { aiFileStore, readAiConversationFile } from "./files-store";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS } from "./limits";
 import { writeDraft } from "./message-drafts.test-fixture";
 import { migrateCloudAi } from "./migrate";
+import { AiConversationCreationError } from "./new-chat";
 import { buildBlocksFromMessages } from "./protocol";
 import { aiQuoteModelText } from "./quote-markers";
 import { resolveAiQuotes } from "./quote-sources";
 import { AI_SHORT_ID_PATTERN, createAiShortId } from "./short-id";
-import { AiConversationCreationError, aiConversations, recordAiToolCheck, recordAiToolReview } from "./store";
+import { aiConversations, recordAiToolCheck, recordAiToolReview } from "./store";
 import { loadAiStreamState } from "./stream";
 import { createTurnTimingRecorder } from "./turn-timing";
 
@@ -537,14 +539,13 @@ suite("AI conversation store integration", () => {
       await expect(aiConversations.createConversation(input)).rejects.toThrow("no longer available");
       await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
       await expect(aiConversations.createConversation(input)).rejects.toThrow("no longer available");
-      const [count] = await sql<
-        { count: number }[]
-      >`SELECT count(*)::int AS count FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+      const [count] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM ai.conversations
+        WHERE agent_id = ${await defaultAgentId(userId)}::uuid AND NOT is_main`;
       expect(count!.count).toBe(0);
       const deliberate = await aiConversations.createConversation({ ...input, requestId: crypto.randomUUID() });
       expect(deliberate.id).not.toBe(chat.id);
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id IN (${userId}::uuid, ${otherUserId}::uuid)`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id IN (${userId}::uuid, ${otherUserId}::uuid))`;
       await sql`DELETE FROM auth.users WHERE id IN (${userId}::uuid, ${otherUserId}::uuid)`;
     }
   });
@@ -627,63 +628,6 @@ suite("AI conversation store integration", () => {
     }
   });
 
-  test("backfills legacy pending approvals with canonical digests and the original deadline", async () => {
-    const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Legacy chat" });
-    try {
-      const { turn } = await aiConversations.submitChatTurn({
-        conversationId: chat.id,
-        modelId: "mock",
-        runConfig,
-        userMessage: userMessage("Run"),
-      });
-      const args = { z: "last", a: { second: 2, first: 1 } },
-        review = { message: "Write this item?" };
-      await aiConversations.savePendingTurnAction({
-        conversationId: chat.id,
-        turnId: turn.id,
-        callId: "legacy",
-        kind: "custom_approval",
-        status: "pending",
-        name: "demo.item.write",
-        args,
-        review,
-        message: "Write item?",
-        approvalScope: "one",
-        allowAlways: false,
-        allowChat: true,
-        resolvedEvent: null,
-      });
-      await sql`UPDATE ai.turns SET status='waiting_for_action',deadline=now()+interval '1 hour' WHERE id=${turn.id}::uuid`;
-      await migrateCloudAi();
-      const pending = await aiConversations.getPendingTurnAction({ conversationId: chat.id, turnId: turn.id, callId: "legacy" });
-      expect(pending?.approvalId).toBeDefined();
-      const record = await approvals.get(pending!.approvalId!);
-      // The first message titles the chat; the request keeps the title the chat has when the migration runs.
-      const current = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
-      expect(record).toMatchObject({
-        appId: "demo",
-        action: "item.write",
-        assurance: "standard",
-        requesterRef: `${turn.id}/legacy`,
-        requesterTitle: current?.title,
-        subjectId: userId,
-        approverUserId: userId,
-        argsDigest: approvalArgsDigest(args),
-        reviewDigest: approvalReviewDigest(review),
-      });
-      const [deadline] = await sql<{ deadline: Date }[]>`SELECT deadline FROM ai.turns WHERE id=${turn.id}::uuid`;
-      expect(record!.expiresAt).toEqual(deadline!.deadline);
-      await migrateCloudAi();
-      expect((await aiConversations.getPendingTurnAction({ conversationId: chat.id, turnId: turn.id, callId: "legacy" }))?.approvalId).toBe(
-        record!.id,
-      );
-      await aiConversations.clearPendingTurnActions({ conversationId: chat.id, turnId: turn.id });
-      expect(await approvals.get(record!.id)).toMatchObject({ status: "cancelled" });
-    } finally {
-      await cleanupFixture({ userId, conversationIds: [chat.id] });
-    }
-  });
   test("edited requests require the displayed digest and retain effective args across repeated approval waits", async () => {
     const userId = await insertUser();
     const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Edited draft" });
@@ -3417,8 +3361,8 @@ suite("AI conversation store integration", () => {
       const created: string[] = [];
       for (let index = 0; index < 12; index++) {
         const [row] = await tx<{ id: string }[]>`
-          INSERT INTO ai.conversations (short_id, title, created_by_user_id)
-          VALUES (${createAiShortId()}, ${`Paging ${index}`}, ${userId}::uuid)
+          INSERT INTO ai.conversations (short_id, title, agent_id)
+          VALUES (${createAiShortId()}, ${`Paging ${index}`}, ${await defaultAgentId(userId)}::uuid)
           RETURNING id
         `;
         created.push(row!.id);

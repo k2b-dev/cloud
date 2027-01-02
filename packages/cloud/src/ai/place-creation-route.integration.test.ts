@@ -77,7 +77,7 @@ suiteFor("database", "valkey")("place chat creation route", () => {
     } finally {
       load.mockRestore();
       for (const user of users) {
-        await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${user}::uuid`;
+        await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${user}::uuid)`;
         await sql`DELETE FROM auth.users WHERE id = ${user}::uuid`;
       }
     }

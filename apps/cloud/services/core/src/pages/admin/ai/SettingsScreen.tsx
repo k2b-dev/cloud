@@ -96,7 +96,7 @@ function EnrichmentState(props: { t: Messages; locale: string; enrichment: AiEnr
               <Row
                 icon={entry.status === "failed" ? "alert-circle" : "message-2"}
                 lines={[
-                  entry.conversationTitle || entry.conversationId,
+                  entry.conversationTitle === null ? t().privateChat : entry.conversationTitle || entry.conversationId,
                   `${entry.trigger === "manual" ? t().triggerManual : t().triggerScheduled} · ${entry.when}`,
                 ]}
                 time={formatDurationMs(entry.durationMs, { locale: props.locale })}

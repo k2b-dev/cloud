@@ -2,10 +2,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { meterSql, type SqlMeter } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
-import { prepareAgents } from "./agents/agents.test-fixture";
+import { memoryOwnerOf, moveChat, prepareAgents } from "./agents/agents.test-fixture";
 import { addChat } from "./agents/chat-access.test-fixture";
-import { type AiMemoryOwner, chatMemoryOwner, memoryOwnerForStoring } from "./agents/chat-memory-owner";
-import { createPersonalAgent, makeDefaultAgent } from "./agents/personal-agents";
+import { type AiMemoryOwner, chatMemoryOwner } from "./agents/chat-memory-owner";
+import { createPersonalAgent } from "./agents/personal-agents";
 import { aiMemoryLearningRuns } from "./memory-learning-runs";
 import { createAiShortId } from "./short-id";
 
@@ -20,7 +20,7 @@ const insertOwner = async (): Promise<AiMemoryOwner> => {
     VALUES (${`ai-runs-${suffix}`}, 'local', 'user', 'Learning Runs', ${`ai-runs-${suffix}@example.test`}, 'Learning', 'Runs')
     RETURNING id
   `;
-  return memoryOwnerForStoring({ agentId: null, userId: user!.id });
+  return memoryOwnerOf(user!.id);
 };
 
 /** A finished run at `at`, by its title; returns its public id. */
@@ -71,18 +71,19 @@ databaseSuite()("AI memory learning runs, paged (integration)", () => {
       bookings: () => sql`SELECT run_id, tokens FROM ai.memory_learning_bookings WHERE user_id = ${userId}::uuid`.values(),
     };
   };
-  /** The person chooses a new agent as default. Their chats without an agent stand for it from now on. */
-  const chooseAnother = async ({ userId }: AiMemoryOwner): Promise<AiMemoryOwner> => {
+  /** Gives the chat to another agent of the person. Cloud never does this. Only so could the same run be meant for another agent. */
+  const moveToAnother = async (chat: string, { userId }: AiMemoryOwner): Promise<AiMemoryOwner> => {
     const agent = await createPersonalAgent({ userId, name: "Helper" });
     if (!agent.ok) throw new Error(agent.error.message);
-    expect(await makeDefaultAgent({ userId, shortId: agent.data.shortId })).toMatchObject({ ok: true });
+    await moveChat(chat, { agentId: agent.data.id });
     return { agentId: agent.data.id, userId };
   };
 
   for (const runKind of ["turn", "workflow"] as const) {
     test(`a failed ${runKind} run starts again for its own agent with its one booking, and never for another agent`, async () => {
       const owner = await insertOwner();
-      const { start, fail, runs, bookings } = await prepareRun(await addChat({ userId: owner.userId }), owner.userId, runKind);
+      const chat = await addChat({ userId: owner.userId });
+      const { start, fail, runs, bookings } = await prepareRun(chat, owner.userId, runKind);
       const first = await start(owner, 100);
       if (!first) throw new Error("The run did not start");
       expect(await start(owner, 200)).toBeNull();
@@ -90,7 +91,7 @@ databaseSuite()("AI memory learning runs, paged (integration)", () => {
       expect(await start(owner, 300)).toBe(first);
       expect(await bookings()).toEqual([[first, 300]]);
       await fail(first);
-      const other = await chooseAnother(owner);
+      const other = await moveToAnother(chat, owner);
       const before = await runs();
       expect(before).toHaveLength(1);
       expect(await start(other, 400)).toBeNull();
@@ -100,7 +101,8 @@ databaseSuite()("AI memory learning runs, paged (integration)", () => {
 
     test(`a ${runKind} run that is stuck for more than 30 minutes is taken up again for its own agent, and never for another agent`, async () => {
       const owner = await insertOwner();
-      const { start, stuckFor, runs, bookings } = await prepareRun(await addChat({ userId: owner.userId }), owner.userId, runKind);
+      const chat = await addChat({ userId: owner.userId });
+      const { start, stuckFor, runs, bookings } = await prepareRun(chat, owner.userId, runKind);
       const first = await start(owner, 100);
       if (!first) throw new Error("The run did not start");
       await stuckFor(first, 29);
@@ -109,7 +111,7 @@ databaseSuite()("AI memory learning runs, paged (integration)", () => {
       expect(await start(owner, 300)).toBe(first);
       expect(await bookings()).toEqual([[first, 300]]);
       await stuckFor(first, 31);
-      const other = await chooseAnother(owner);
+      const other = await moveToAnother(chat, owner);
       const before = await runs();
       expect(before).toHaveLength(1);
       expect(await start(other, 400)).toBeNull();
@@ -125,13 +127,13 @@ databaseSuite()("AI memory learning runs, paged (integration)", () => {
         { agentId: shared.id, userId: anna },
         { agentId: shared.id, userId: ben },
       ];
-      const chat = await addChat({ agentId: shared.id, privateTo: anna, userId: anna });
+      const chat = await addChat({ agentId: shared.id, privateTo: anna });
       const { start, fail, runs, bookings } = await prepareRun(chat, anna, runKind);
       const first = await start(annas, 100);
       if (!first) throw new Error("The run did not start");
       await fail(first);
       // Cloud never does this. It is the only way that the same run could be meant for somebody else.
-      await sql`UPDATE ai.conversations SET private_to = ${ben}::uuid WHERE id = ${chat}::uuid`;
+      await moveChat(chat, { agentId: shared.id, privateTo: ben });
       expect(await chatMemoryOwner(chat)).toEqual(bens);
       const before = await runs();
       expect(before).toHaveLength(1);

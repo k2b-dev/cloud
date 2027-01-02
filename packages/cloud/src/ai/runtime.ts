@@ -11,7 +11,6 @@ import { logger } from "../services/logging";
 import { startRuntimeInterval, superviseRuntimeTask } from "../services/runtime-lifecycle";
 import { coreSettings } from "../services/settings/api";
 import type { AiModelRequest } from "../shared/ai-models";
-import { giveAgentForMemory } from "./agents/chat-memory-owner";
 import {
   AI_WEBSITE_APPROVAL_TOOL,
   type AiToolApprovalChangeContext,
@@ -20,6 +19,7 @@ import {
   rememberAiToolApproval,
 } from "./approvals";
 import { aiChatAccessSubject, selectAssistantAiModel } from "./assistant-models";
+import { changeChatToUse } from "./chat-asker";
 import { sweepAiChatDone } from "./chat-done";
 import { waitingAiApprovals } from "./conversation-watchers";
 import { startAiDictationRuntime } from "./dictation-runtime";
@@ -66,6 +66,7 @@ import { finishAiTurnAbort } from "./turn-abort";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
 import type {
   AiChatAsker,
+  AiChatAskerInput,
   AiChatTurnRunConfig,
   AiClientToolId,
   AiCompactionTurnRunConfig,
@@ -84,9 +85,10 @@ import type {
 import { isAiImageMediaType } from "./types";
 import { validateAiTurnRequest } from "./validate";
 
+export { AiChatGone } from "./chat-asker";
 export { createAiTurnCodeAndClientTools } from "./default-tools";
+export { AiConversationCreationError, type AiConversationCreationRefusal } from "./new-chat";
 export type { AiStoredMessageOrigin } from "./queue-contracts";
-export { AiConversationCreationError } from "./store";
 export type { ValidateAiTurnInput } from "./validate";
 export { isAiSettingsError, validateAiTurnRequest } from "./validate";
 
@@ -284,9 +286,6 @@ export const prepareAiChatTurn = async (input: SubmitAiChatTurnInput) => {
     ...(input.quotes?.length ? { quotes: input.quotes } : {}),
   };
 
-  // Only such a turn can remember something. An alarm is prepared with its chat locked, and the message before it did this.
-  if (runConfig.toolSource?.kind === "default" && !input.wakeup) await giveAgentForMemory(input.conversationId);
-
   return {
     conversationId: input.conversationId,
     ...(input.asker ? { asker: input.asker } : {}),
@@ -309,11 +308,14 @@ export const submitAiChatTurn = async (input: SubmitAiChatTurnInput): Promise<{ 
   return submitted;
 };
 
-export const sendQueuedAiChatMessageNow = async (conversationId: string, id: string) => {
+/** `use`, asked while the chat is locked. Throws `AiChatGone` when the asker may not use it any more. */
+export const sendQueuedAiChatMessageNow = async (conversationId: string, id: string, asker: AiChatAsker) => {
   const receipt = await queuedMessageReceipt(conversationId, id);
   if (!receipt || receipt.state === "submitted" || receipt.state === "sending") return receipt;
   await assertQueuedMessageQuota(conversationId, id);
-  const requested = await requestQueuedMessageSendNow(conversationId, id);
+  const requested = await changeChatToUse({ conversationId, asker }, (tx) => requestQueuedMessageSendNow(conversationId, id, tx), {
+    strength: "FOR NO KEY UPDATE",
+  });
   if (!requested) return null;
   if (requested.interrupt) {
     const target = { conversationId, turnId: requested.interrupt.turnId };
@@ -327,7 +329,7 @@ export const sendQueuedAiChatMessageNow = async (conversationId: string, id: str
   return queuedMessageReceipt(conversationId, id);
 };
 
-export type SubmitAiCompactionInput = {
+export type SubmitAiCompactionInput = AiChatAskerInput & {
   conversationId: string;
   actor?: RequestActor;
   modelPolicy?: AiModelPolicy;
@@ -345,6 +347,7 @@ export const submitAiCompaction = async (input: SubmitAiCompactionInput): Promis
     modelResolved: resolved.model,
   };
   const turn = await aiConversations.createCompactionTurn({
+    asker: input.asker,
     conversationId: input.conversationId,
     modelId: resolved.profile.id,
     runConfig,
@@ -369,6 +372,8 @@ export const registerAiTurnAbortHandler = (handler: (input: { conversationId: st
 export const abortAiTurn = async (input: {
   conversationId: string;
   turnId: string;
+  /** Needs `use`, asked while the chat is locked. Throws `AiChatGone` when they may not use it any more. `null`: Cloud itself. */
+  asker: AiChatAsker | null;
   actor: RequestActor;
   reason?: "retry";
 }): Promise<{ ok: true }> => {
@@ -379,7 +384,15 @@ export const abortAiTurn = async (input: {
   // Capture wire coordinates before the cancellation flag can wake its owner.
   const active = await aiConversations.getActiveTurn({ conversationId: input.conversationId }).catch(() => null);
   const reason = input.reason ?? (input.actor.kind === "user" ? "user" : "service_account");
-  const request = await aiConversations.requestTurnAbort({ conversationId: input.conversationId, turnId: input.turnId, reason });
+  const target = { conversationId: input.conversationId, turnId: input.turnId, reason };
+  const request =
+    input.asker === null
+      ? await aiConversations.requestTurnAbort(target)
+      : await changeChatToUse(
+          { conversationId: input.conversationId, asker: input.asker },
+          (tx) => aiConversations.requestTurnAbort(target, { db: tx }),
+          { strength: "FOR NO KEY UPDATE" },
+        );
   await finishAiTurnAbort(input, request, active);
   return { ok: true };
 };

@@ -181,7 +181,7 @@ databaseSuite()("the tables of the chats", () => {
     });
 
     test("the same place twice for an agent and a person, but not beside an archived one or at another agent", async () => {
-      const place = { place_type: "fixture.resource", place_id: "One" };
+      const place = { place_type: "fixture.resource", place_id: "One", place_title: "One" };
       await insert({ agent_id: team, ...place, archived_at });
       await insert({ agent_id: team, ...place });
       await insert({ agent_id: personal, ...place });
@@ -256,6 +256,7 @@ databaseSuite()("the tables of the chats", () => {
     await toChatsFromBefore();
     // cloud-v0.102.0 has nothing of agents at a chat. Dropping a column takes its index and its reference along.
     await sql`DROP TRIGGER chat_agent_kept ON ai.conversations; DROP TRIGGER chat_fits_agent ON ai.conversations;
+      DROP TRIGGER ai_live_conversations_changed ON ai.conversations;
       ALTER TABLE ai.conversation_creations DROP COLUMN agent_id;
       ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to, DROP COLUMN is_main`.simple();
     const chats = [await insert({ created_by_user_id: anna }), await insert({ created_by_user_id: ben })];

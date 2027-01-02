@@ -16,6 +16,7 @@ import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
 import { openRequests } from "../services/approvals/content";
 import { logger } from "../services/logging";
+import { personOfRunSql } from "./assistant-models";
 import { reviewShortText, toolActionCard, toolBlockReview } from "./chat/action-card";
 import { aiToolIcon } from "./chat/message-utils";
 import { aiChatMessages } from "./chat/messages";
@@ -79,6 +80,7 @@ const requestsOf = (userId: string, asker: AiChatAsker) => sql`
       AND ${readsChat(asker)}
   )`;
 
+/** Only the person for whom a turn runs can give it a secret, also where several people use the chat (`mayWriteIntoAiTurn()`). */
 const secretQuestionsOf = (asker: AiChatAsker) => sql`
   SELECT p.id, p.created_at, p.call_id, p.args->>'name' AS name, c.short_id, c.title
   FROM ai.pending_actions p JOIN ai.conversations c ON c.id=p.conversation_id
@@ -86,6 +88,7 @@ const secretQuestionsOf = (asker: AiChatAsker) => sql`
   WHERE ${readsChat(asker)} AND c.archived_at IS NULL
     AND p.kind='client_tool' AND p.tool_name='code_secret' AND p.status='pending'
     AND t.status='waiting_for_action'
+    AND COALESCE(${personOfRunSql(sql`t.run_config`)} = ${identityOfAsker(asker).userId}::uuid, TRUE)
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.live_blocks)='array' THEN t.live_blocks ELSE '[]'::jsonb END) b
       WHERE b->>'kind'='tool' AND b->>'name'='code_secret' AND b->>'callId'=p.call_id AND b->>'status'='awaiting_client')`;
 const countSecretQuestions = async (asker: AiChatAsker): Promise<number> => {

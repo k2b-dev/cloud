@@ -47,7 +47,9 @@ import { buildAiCapabilityCatalog, buildAiCapabilityHistoryCatalog } from "./cap
 import { checkAiCapability, resolveAiCapabilityActor } from "./capability-execution";
 import { userVisibleTextFromMessage } from "./chat/message-utils";
 import { aiChatMessages } from "./chat/messages";
+import { AiChatGone, changeChatToUse } from "./chat-asker";
 import { getAiChatQuotas } from "./chat-quotas";
+import { chatRefusalMessages } from "./chat-refusal-messages";
 import { createAiChoiceRoutes } from "./choice-routes";
 import { AiChoiceConflict } from "./choices";
 import { AI_CLIENT_TOOL_ACTION_MAX_BYTES, aiClientToolOutputSchemas } from "./client-tool-results";
@@ -112,6 +114,7 @@ import {
   messageSendHash,
   messageSendKeyOf,
 } from "./message-sends";
+import { AiConversationCreationError } from "./new-chat";
 import { dismissAiNextMessage } from "./next-message-store";
 import { type AiPageReader, aiMessagesForPage, aiTurnForPage } from "./page-view-level";
 import { loadPlaceAssistant } from "./place-assistant";
@@ -156,8 +159,8 @@ import { createCloudAiLoadSkillTool, createCloudAiSearchSkillsTool } from "./ski
 import { aiSkills } from "./skills";
 import {
   AI_TOOL_CHECK_STALE_MS,
-  AiConversationCreationError,
   AiConversationRestoreConflict,
+  AiMainChatKept,
   aiConversations,
   claimAiToolCheck,
   readAiToolCheck,
@@ -168,7 +171,7 @@ import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
 import { aiToolPromptHints } from "./tools";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
-import type { AiConversation, AiConversationDraft, AiDraftContentPart, AiTurn } from "./types";
+import type { AiChatAsker, AiConversation, AiConversationDraft, AiDraftContentPart, AiTurn } from "./types";
 import { isAiViewFile } from "./view-block";
 import { nameViewReferences } from "./view-names";
 import { aiWakeupRoutes } from "./wakeup-routes";
@@ -379,11 +382,15 @@ const publicPendingAction = (
   turnId: string,
 ) => ({ ...action, args: publicAiToolInput(action.name, action.args), conversationId, turnId });
 
-const prepareConversationForMessageRetry = async (conversationId: string, actor: RequestActor): Promise<"ready" | "busy"> => {
+const prepareConversationForMessageRetry = async (
+  conversationId: string,
+  asker: AiChatAsker,
+  actor: RequestActor,
+): Promise<"ready" | "busy"> => {
   const active = await aiConversations.getActiveTurn({ conversationId });
   if (!active) return "ready";
   if (active.turn.status !== "waiting_for_action") return "busy";
-  await abortAiTurn({ conversationId, turnId: active.turn.id, actor, reason: "retry" });
+  await abortAiTurn({ conversationId, turnId: active.turn.id, asker, actor, reason: "retry" });
   return (await aiConversations.getActiveTurn({ conversationId })) ? "busy" : "ready";
 };
 
@@ -437,11 +444,36 @@ export const aiRoutes = (() => {
     return found.reason === "only_in_person" ? refuseProgram(c) : notFound(c);
   };
 
+  /** The answer when no chat was created or copied. Any other failure goes on. */
+  const refuseNewChat = (c: Context<AuthContext>, error: unknown) => {
+    if (!(error instanceof AiConversationCreationError)) throw error;
+    const t = chatRefusalMessages(getLocale(c));
+    switch (error.reason) {
+      case "conflict":
+        return respond(c, fail(err.conflict(error.message)));
+      case "unavailable":
+        return respond(c, fail({ ...err.notFound("Conversation"), message: t.newChatDeleted }));
+      case "no_person":
+        return respond(c, fail(err.forbidden(t.newChatNoPerson)));
+      case "no_agent":
+        return respond(c, fail(err.notFound("Agent")));
+      case "only_in_person":
+        return refuseProgram(c);
+      case "no_threads":
+        return respond(c, fail({ ...err.conflict("Conversation"), message: t.privateChatCopy }));
+    }
+  };
+
   const loadTurn = (conversation: AiConversation, shortId: string | undefined): Promise<AiTurn | null> =>
     shortId ? aiConversations.getTurnByShortId({ conversationId: conversation.id, shortId }) : Promise.resolve(null);
 
   return (
     new Hono<AuthContext>()
+      // Whoever lost the chat while their change waited for it gets the answer for a chat that does not exist.
+      .onError((error, c) => {
+        if (error instanceof AiChatGone) return notFound(c);
+        throw error;
+      })
       .use("*", noTransform())
       .use(rateLimit())
       .use("*", auth.requireRole("authenticated"))
@@ -782,10 +814,7 @@ export const aiRoutes = (() => {
           } catch (error) {
             const refused = messageDraftRefusal(c, error);
             if (refused) return refused;
-            if (error instanceof AiConversationCreationError) {
-              return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
-            }
-            throw error;
+            return refuseNewChat(c, error);
           }
         }
         const draft = await prepareLaunchDraft(body, resourceContext(c), appAccessAuthority(c));
@@ -833,6 +862,7 @@ export const aiRoutes = (() => {
           const conversation = await aiConversations.createConversation({
             requestId: body.requestId,
             asker: ctx.authority,
+            agentShortId: body.agentId,
             title: body.title,
             // An untitled chat, such as one from `cld assistant chats create`, is named in the caller's language.
             defaultTitle: aiChatMessages(getLocale(c)).newChat,
@@ -843,10 +873,7 @@ export const aiRoutes = (() => {
           });
           return respond(c, ok(await withFormerDraft(c, conversation)), 201);
         } catch (error) {
-          if (error instanceof AiConversationCreationError) {
-            return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
-          }
-          throw error;
+          return messageDraftRefusal(c, error) ?? refuseNewChat(c, error);
         }
       })
       .get("/conversations/:conversationId", async (c) => {
@@ -1110,7 +1137,10 @@ export const aiRoutes = (() => {
             ),
             401: jsonResponse(ErrorResponseSchema, "Authentication required"),
             404: jsonResponse(ErrorResponseSchema, "Chat not found"),
-            409: jsonResponse(ErrorResponseSchema, "Stop the active turn or answer its decision before archiving"),
+            409: jsonResponse(
+              ErrorResponseSchema,
+              "Stop the active turn or answer its decision before archiving, or it is a main chat, which cannot be archived",
+            ),
           },
         }),
         async (c) => {
@@ -1121,10 +1151,14 @@ export const aiRoutes = (() => {
           const active = await aiConversations.getActiveTurn({ conversationId: conversation.id });
           const archived =
             !active &&
-            (await aiConversations.archiveConversation({
-              conversationId: conversation.id,
-              asker: ctx.authority,
-            }));
+            (await aiConversations
+              .archiveConversation({ conversationId: conversation.id, asker: ctx.authority })
+              .catch((error: unknown) => {
+                if (error instanceof AiMainChatKept) return "main_chat" as const;
+                throw error;
+              }));
+          if (archived === "main_chat")
+            return respond(c, fail({ ...err.conflict("Conversation"), message: chatRefusalMessages(getLocale(c)).mainChatKept }));
           if (!archived) {
             const blocker = active ?? (await aiConversations.getActiveTurn({ conversationId: conversation.id }));
             if (!blocker) return notFound(c);
@@ -1194,10 +1228,16 @@ export const aiRoutes = (() => {
           if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
           if (ctx.actor.kind !== "user") return respond(c, fail(err.forbidden("Only the author may edit a queued message.")));
           try {
-            const edited = await editQueuedMessage(conversation.id, c.req.param("messageId") ?? "", c.req.valid("json").text, {
-              signedInSession: ctx.signedInSession,
-              author: ctx.actor,
-            });
+            const author = ctx.actor;
+            const edited = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
+              editQueuedMessage(
+                conversation.id,
+                c.req.param("messageId") ?? "",
+                c.req.valid("json").text,
+                { signedInSession: ctx.signedInSession, author },
+                tx,
+              ),
+            );
             if (edited === "forbidden") return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
             return edited === "edited" ? respond(c, ok({ ok: true })) : notFound(c);
           } catch (error) {
@@ -1212,7 +1252,10 @@ export const aiRoutes = (() => {
         const conversation = await loadUsableConversation(c, ctx);
         if (conversation instanceof Response) return conversation;
         if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
-        if (!(await updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "cancel"))) return notFound(c);
+        const removed = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
+          updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "cancel", tx),
+        );
+        if (!removed) return notFound(c);
         wakeAiMessageQueue(conversation.id);
         return respond(c, ok({ ok: true }));
       })
@@ -1224,7 +1267,10 @@ export const aiRoutes = (() => {
         if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
         if (!(await mayChangeQueuedMessage(conversation.id, c.req.param("messageId") ?? "", ctx.actor)))
           return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
-        if (!(await updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "retry"))) return notFound(c);
+        const retried = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
+          updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "retry", tx),
+        );
+        if (!retried) return notFound(c);
         wakeAiMessageQueue(conversation.id);
         return respond(c, ok({ ok: true }));
       })
@@ -1238,7 +1284,7 @@ export const aiRoutes = (() => {
         if (!(await mayChangeQueuedMessage(conversation.id, id, ctx.actor)))
           return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
         try {
-          const receipt = await sendQueuedAiChatMessageNow(conversation.id, id);
+          const receipt = await sendQueuedAiChatMessageNow(conversation.id, id, ctx.authority);
           return receipt ? respond(c, ok(receipt)) : notFound(c);
         } catch (error) {
           if (error instanceof AiMessageQueueConflict) return respond(c, fail(err.conflict(error.message)));
@@ -1434,7 +1480,7 @@ export const aiRoutes = (() => {
 
         try {
           const model = await selectAssistantAiModel(c.get("accessSubject"), body.model, ctx.modelPolicy);
-          if ((await prepareConversationForMessageRetry(conversation.id, ctx.actor)) === "busy") {
+          if ((await prepareConversationForMessageRetry(conversation.id, ctx.authority, ctx.actor)) === "busy") {
             return respond(c, fail(err.conflict("Stop the active response before trying a message again.")));
           }
           const result = await submitAiChatTurn({
@@ -1516,13 +1562,20 @@ export const aiRoutes = (() => {
         }
 
         const body = c.req.valid("json");
-        const forked = await aiConversations.forkConversation({
-          sourceConversationId: conversation.id,
-          throughSeq: target.seq,
-          asker: ctx.authority,
-          title: body.title ?? conversation.title,
-          ...(isInPerson(auth.getAuthority(c)) ? { draftOf: auth.getAuthority(c) } : {}),
-        });
+        let forked: AiConversation;
+        try {
+          forked = await aiConversations.forkConversation({
+            sourceConversationId: conversation.id,
+            throughSeq: target.seq,
+            asker: ctx.authority,
+            title: body.title ?? conversation.title,
+            ...(isInPerson(auth.getAuthority(c)) ? { draftOf: auth.getAuthority(c) } : {}),
+          });
+        } catch (error) {
+          // Somebody deleted the chat meanwhile, or took the right to it away.
+          if (error instanceof AiConversationCreationError && error.reason === "unavailable") return notFound(c);
+          return refuseNewChat(c, error);
+        }
         return respond(
           c,
           ok(
@@ -1567,6 +1620,7 @@ export const aiRoutes = (() => {
         const body = c.req.valid("json");
         try {
           const result = await submitAiCompaction({
+            asker: ctx.authority,
             conversationId: conversation.id,
             actor: ctx.actor,
             model: body.model,
@@ -1584,7 +1638,7 @@ export const aiRoutes = (() => {
         if (conversation instanceof Response) return conversation;
         const turn = await loadTurn(conversation, c.req.param("turnId"));
         if (!turn) return notFound(c);
-        await abortAiTurn({ conversationId: conversation.id, turnId: turn.id, actor: ctx.actor });
+        await abortAiTurn({ conversationId: conversation.id, turnId: turn.id, asker: ctx.authority, actor: ctx.actor });
         return respond(c, ok({ ok: true }));
       })
       .post("/conversations/:conversationId/turns/:turnId/calls/:callId/check", async (c) => {
@@ -1827,7 +1881,7 @@ export const aiRoutes = (() => {
           },
           // Only a signed-in tab shows approvals in the page; other readers, such as `cld`, leave notices and pushes as they are.
           ...(ctx.signedInSession
-            ? { watch: await watchAiConversation(conversation.id, () => notifyAiConversationUnwatched(conversation.id)) }
+            ? { watch: await watchAiConversation(conversation.id, ctx.userId, () => notifyAiConversationUnwatched(conversation.id)) }
             : {}),
           // The actor is a request-time snapshot: re-authenticate its
           // credential first, so a revoked session or API key ends the stream,
@@ -1879,14 +1933,18 @@ export const aiRoutes = (() => {
         if (!path) return respond(c, fail(err.badInput("Invalid file name")));
 
         try {
-          const stat = await aiFileStore.createUserUpload({
+          const upload = {
             conversationId: conversation.id,
             path,
             bytes: new Uint8Array(await file.arrayBuffer()),
             mediaType: normalizeAiUploadMediaType(path, file.type),
-          });
+          };
+          const stat = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
+            aiFileStore.createUserUpload(upload, tx),
+          );
           return respond(c, ok({ file: stat }));
         } catch (error) {
+          if (error instanceof AiChatGone) throw error;
           if (error instanceof ImageMetadataError)
             return respond(c, { ok: false, error: aiChatMessages(getLocale(c)).malformedImage, status: 422, code: error.code });
           logger("ai:files").warn("Conversation upload failed", {
@@ -1932,7 +1990,9 @@ export const aiRoutes = (() => {
         // A folder goes with everything below it, never the whole chat at once.
         const recursive = query.recursive === "true";
         if (recursive && path === "/") return respond(c, fail(err.badInput("Choose a folder below /.")));
-        const removed = await aiFileStore.remove({ conversationId: conversation.id, path, recursive });
+        const removed = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
+          aiFileStore.remove({ conversationId: conversation.id, path, recursive }, tx),
+        );
         if (removed === 0) return fileNotFound(c);
         return respond(c, ok({ deleted: true }));
       })
@@ -1946,15 +2006,17 @@ export const aiRoutes = (() => {
         if (!path) return respond(c, fail(err.badInput("Use an absolute conversation file path.")));
         const existing = await aiFileStore.stat({ conversationId: conversation.id, path });
         try {
-          await aiFileStore.write({
+          const file = {
             conversationId: conversation.id,
             path,
             bytes: decodeAiFileContent(body.content, body.encoding),
             mediaType: guessAiMediaType(path),
-            origin: existing?.origin ?? "user",
+            origin: existing?.origin ?? ("user" as const),
             allowUserOverwrite: existing?.origin === "user",
-          });
+          };
+          await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) => aiFileStore.write(file, tx));
         } catch (error) {
+          if (error instanceof AiChatGone) throw error;
           if (error instanceof ImageMetadataError)
             return respond(c, { ok: false, error: aiChatMessages(getLocale(c)).malformedImage, status: 422, code: error.code });
           return respond(c, fail(err.badInput(error instanceof Error ? error.message : "Failed to write file")));
@@ -1970,7 +2032,9 @@ export const aiRoutes = (() => {
         const from = normalizeAiFilePath(body.from);
         const to = normalizeAiFilePath(body.to);
         if (!from || !to) return respond(c, fail(err.badInput("Use absolute conversation file paths.")));
-        const renamed = await aiFileStore.rename({ conversationId: conversation.id, from, to });
+        const renamed = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
+          aiFileStore.rename({ conversationId: conversation.id, from, to }, tx),
+        );
         if (renamed === "not_found") return notFound(c);
         if (renamed === "conflict") return respond(c, fail(err.conflict(`File "${to}" already exists`)));
         return respond(c, ok({ renamed: true }));

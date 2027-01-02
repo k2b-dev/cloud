@@ -7,7 +7,7 @@ import { type RequestAuthority, userFromActor } from "@k2b/cloud/server";
 import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
 import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
 import * as deliveryRuntime from "@k2b/cloud/services/notifications/runtime";
-import { prepareAgents } from "../../../../../scripts/fixtures/agents";
+import { defaultAgentId, prepareAgents } from "../../../../../scripts/fixtures/agents";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
 import { asAccount, inBrowser, inEveryWay, passedOn, WAYS, type Way } from "../../../../../scripts/fixtures/chat-askers";
 import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
@@ -29,7 +29,7 @@ import { app } from "./config";
 import type { CoreNotificationSender } from "./notifications";
 
 type Notice = Parameters<CoreNotificationSender["sendCodeReview"]>[0];
-const CHATS = ["own", "personal", "team", "private", "account", "foreign"] as const;
+const CHATS = ["own", "personal", "team", "private", "otherTeam", "foreign"] as const;
 type Chat = (typeof CHATS)[number];
 /** What Cloud may do for Anna in each chat while nobody sits there: her private chat is only read. */
 const READS: Chat[] = ["own", "personal", "team", "private"];
@@ -43,22 +43,22 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
   const agents = prepareAgents();
   let anna: string;
   let ben: string;
+  let clara: string;
   let annasAgent: string;
   let teamId: string;
   let teamAccount: string;
   /**
-   * By the kind of the chat: without an agent, of Anna's agent, of a team in which she has "Use", her private chat,
-   * started by an account, and the chat of Ben.
+   * By the kind of the chat: of Anna's default agent, of a further agent of hers, of a team in which she has "Use", her
+   * private chat, of a team in which she has nothing, and the chat of Ben. Clara has "Manage" in the team and at the agent
+   * of the private chat.
    */
   const chats = {} as Record<Chat, { id: string; shortId: string }>;
   let ordinal = 0;
 
-  const addChat = async (facts: { agentId?: string; privateTo?: string; userId?: string; accountId?: string }) => {
+  const addChat = async (agentId: string, privateTo: string | null = null) => {
     const shortId = createAiShortId();
-    const [chat] = await sql<{ id: string }[]>`
-      INSERT INTO ai.conversations (short_id, title, agent_id, private_to, created_by_user_id, created_by_service_account_id)
-      VALUES (${shortId}, 'Example chat', ${facts.agentId ?? null}::uuid, ${facts.privateTo ?? null}::uuid,
-        ${facts.userId ?? null}::uuid, ${facts.accountId ?? null}::uuid) RETURNING id`;
+    const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, agent_id, private_to, is_main)
+      VALUES (${shortId}, 'Example chat', ${agentId}::uuid, ${privateTo}::uuid, ${privateTo !== null}) RETURNING id`;
     if (!chat) throw new Error("The prepared chat is missing");
     return { id: chat.id, shortId };
   };
@@ -66,17 +66,24 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     database = await useMigratedDatabase("core_chat_owner_answers");
     settings = spyOn(codeSettings, "get").mockResolvedValue(1);
     await registerNotificationDefinitions(app.meta.id, app.notifications);
-    [anna, ben] = [await agents.addPerson("Anna Example"), await agents.addPerson("Ben Example")];
-    const use = { principal: { type: "user" as const, userId: anna }, level: "read" as const };
-    const team = await agents.addTeam({ grants: [use] });
-    chats.own = await addChat({ userId: anna });
+    [anna, ben, clara] = [
+      await agents.addPerson("Anna Example"),
+      await agents.addPerson("Ben Example"),
+      await agents.addPerson("Clara Example"),
+    ];
+    const grants = [
+      { principal: { type: "user" as const, userId: anna }, level: "read" as const },
+      { principal: { type: "user" as const, userId: clara }, level: "admin" as const },
+    ];
+    const team = await agents.addTeam({ grants });
+    chats.own = await addChat(await defaultAgentId(anna));
     const personal = await agents.addPersonal(anna);
     [annasAgent, teamId, teamAccount] = [personal.accountId, team.id, team.accountId];
-    chats.personal = await addChat({ agentId: personal.id, userId: anna });
-    chats.team = await addChat({ agentId: team.id, userId: ben });
-    chats.private = await addChat({ agentId: (await agents.addPrivateChats({ grants: [use] })).id, privateTo: anna });
-    chats.account = await addChat({ accountId: team.accountId });
-    chats.foreign = await addChat({ userId: ben });
+    chats.personal = await addChat(personal.id);
+    chats.team = await addChat(team.id);
+    chats.private = await addChat((await agents.addPrivateChats({ grants })).id, anna);
+    chats.otherTeam = await addChat((await agents.addTeam()).id);
+    chats.foreign = await addChat(await defaultAgentId(ben));
   }, 60_000);
   afterAll(async () => {
     settings?.mockRestore();
@@ -142,6 +149,7 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
       (await ownedActiveChat({ storedPersonId: person }, chat.shortId, sql)) !== null;
     await expectOnly(USES, finds(anna));
     expect(await chatsWhere(finds(ben))).toEqual(["foreign"]);
+    expect(await chatsWhere(finds(clara))).toEqual(["team"]);
     await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${chats.own.id}::uuid`;
     expect(await chatsWhere(finds(anna))).toEqual(["personal", "team"]);
     await sql`UPDATE ai.conversations SET archived_at = NULL WHERE id = ${chats.own.id}::uuid`;
@@ -170,6 +178,7 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
         expect([way, state, await whileAnnaIs(state, () => chatsWhere(finds(authority)))]).toEqual([way, state, []]);
     }
     expect(await chatsWhere(finds(await inBrowser(ben)))).toEqual(["foreign"]);
+    expect(await chatsWhere(finds(await inBrowser(clara)))).toEqual(["team"]);
   });
 
   type Found = (context: CapabilityExecutionContext, chat: { id: string; shortId: string }) => Promise<boolean>;
@@ -199,31 +208,59 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     },
   };
 
+  /** These list the chats of the default agent only. */
+  const LISTS = ["ai.chats.search", "ai.chats.resources"];
+
   test("each query about chats answers for the person in every way, and for nobody else", async () => {
-    for (const { id, shortId } of Object.values(chats)) {
+    for (const [kind, { id, shortId }] of Object.entries(chats)) {
       await aiConversations.indexConversationResources({
         conversationId: id,
         resources: [{ ref: { type: "example.item", id: shortId }, title: "Example" }],
       });
-      const turnId = await addTurn(id, "waiting_for_action", {});
+      const person = kind === "foreign" ? ben : anna;
+      const turnId = await addTurn(id, "waiting_for_action", { actor: { kind: "user", user: { id: person } } });
       const block = { kind: "tool", name: "code_secret", callId: "secret", status: "awaiting_client" };
       await sql`UPDATE ai.turns SET live_blocks = ${JSON.stringify([block])}::text::jsonb WHERE id = ${turnId}::uuid`;
       await sql`INSERT INTO ai.pending_actions (conversation_id, turn_id, call_id, kind, status, tool_name, args, approval_scope)
         VALUES (${id}::uuid, ${turnId}::uuid, 'secret', 'client_tool', 'pending', 'code_secret', '{"name":"EXAMPLE"}'::jsonb, 'code_secret')`;
     }
     const ways = await waysOf(anna, annasAgent);
-    const others = { ben: await inBrowser(ben), account: await asAccount(teamAccount) };
+    const others = { ben: await inBrowser(ben), clara: await inBrowser(clara), account: await asAccount(teamAccount) };
     for (const [name, finds] of Object.entries(QUERIES)) {
       const ask = (authority: RequestAuthority) => chatsWhere((chat) => finds(callFor(authority), chat));
-      for (const [way, authority] of ways) expect([name, way, await ask(authority)]).toEqual([name, way, READS]);
+      const shown: Chat[] = LISTS.includes(name) ? ["own"] : READS;
+      for (const [way, authority] of ways) expect([name, way, await ask(authority)]).toEqual([name, way, shown]);
       for (const state of ["locked", "expired"] as const)
         for (const [way, authority] of ways.slice(0, 1))
           expect([name, way, state, await whileAnnaIs(state, () => ask(authority))]).toEqual([name, way, state, []]);
       expect([name, await ask(others.ben)]).toEqual([name, ["foreign"]]);
+      // Who manages an agent reads the chats of its team, and no private chat. The question there waits for Anna alone.
+      const shownToManager: Chat[] = LISTS.includes(name) || name === "ai.open_questions" ? [] : ["team"];
+      expect([name, await ask(others.clara)]).toEqual([name, shownToManager]);
       expect([name, await ask(others.account)]).toEqual([name, []]);
       expect([name, await finds({ ...callFor(others.ben), authority: undefined }, chats.foreign)]).toEqual([name, false]);
     }
     await sql`DELETE FROM ai.turns WHERE status = 'waiting_for_action'`;
+  });
+
+  test("a chat says to whoever reads it whether they may write there", async () => {
+    const permissionIn = async (authority: RequestAuthority, kind: Chat) => {
+      const found = await aiCapabilities.queries["ai.chat.read"].run({ ...page, id: chats[kind].shortId }, callFor(authority));
+      return found.ok ? found.data.data.view.permission : null;
+    };
+    for (const [way, authority] of await waysOf(anna, annasAgent))
+      for (const kind of READS)
+        expect([way, kind, await permissionIn(authority, kind)]).toEqual([
+          way,
+          kind,
+          kind === "private" && !WAYS[way].inPerson ? "read" : "write",
+        ]);
+    // A chat has no access of its own to manage, also not for somebody who manages its agent.
+    expect(await permissionIn(await inBrowser(clara), "team")).toBe("write");
+    expect(await permissionIn(await inBrowser(clara), "private")).toBeNull();
+    await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${chats.own.id}::uuid`;
+    expect(await permissionIn(await inBrowser(anna), "own")).toBe("write");
+    await sql`UPDATE ai.conversations SET archived_at = NULL WHERE id = ${chats.own.id}::uuid`;
   });
 
   test("a turn writes into another chat only for somebody who reads the chat of the turn", async () => {
@@ -243,6 +280,7 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
       };
       await expectOnly(READS, writes(await passedOn(await inBrowser(anna)), anna));
       expect(await chatsWhere(writes(await passedOn(await inBrowser(ben)), ben))).toEqual(["foreign"]);
+      expect(await chatsWhere(writes(await passedOn(await inBrowser(clara)), clara))).toEqual(["team"]);
     } finally {
       lease.mockRestore();
     }
@@ -256,42 +294,50 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     await expectOnly(USES, async (chat) => (await readCodeChatBinding(codeOf(chat), sql))?.chat?.short_id === chat.shortId);
   });
 
-  test("the limit for messages of Code counts the chats of a person, also while they are locked", async () => {
+  test("the limit for messages of Code counts what runs for its person, also in the chat of a team and while they are locked", async () => {
     const countsFor = (person: string) => async (chat: { id: string }) => {
       const id = crypto.randomUUID();
+      const runConfig = { codeOrigin: {}, actor: { kind: "user", user: { id: anna } } };
       await sql`INSERT INTO ai.queued_messages (id, conversation_id, submission, content, status, automation_source)
-        VALUES (${id}::uuid, ${chat.id}::uuid, '{"runConfig":{"codeOrigin":{}}}', '[]', 'pending', 'automation:example')`;
+        VALUES (${id}::uuid, ${chat.id}::uuid, ${JSON.stringify({ runConfig })}::text::jsonb, '[]', 'pending', 'automation:example')`;
       const queued = await openOwnerCodeChatWork(person, sql);
       await sql`DELETE FROM ai.queued_messages WHERE id = ${id}::uuid`;
-      const turnId = await addTurn(chat.id, "running", { codeOrigin: {} });
+      const turnId = await addTurn(chat.id, "running", runConfig);
       const running = await openOwnerCodeChatWork(person, sql);
       await sql`DELETE FROM ai.turns WHERE id = ${turnId}::uuid`;
       expect(running).toBe(queued);
       return queued;
     };
-    expect(await chatsWhere(countsFor(anna))).toEqual(["own", "personal", "private"]);
-    expect(await chatsWhere(countsFor(ben))).toEqual(["foreign"]);
-    expect(await whileAnnaIs("locked", () => chatsWhere(countsFor(anna)))).toEqual(["own", "personal", "private"]);
+    expect(await chatsWhere(countsFor(anna))).toEqual([...CHATS]);
+    for (const other of [ben, clara]) expect(await chatsWhere(countsFor(other))).toEqual([]);
+    expect(await whileAnnaIs("locked", () => chatsWhere(countsFor(anna)))).toEqual([...CHATS]);
   });
 
-  test("an answer is announced to the person for whom the chat counts, and to nobody for a team or an account", async () => {
+  test("an answer is announced to the person of the chat, and in a team to whoever gave the task and may still read it", async () => {
     // The notification is stored as always, only nothing carries it to a browser.
     const enqueue = spyOn(deliveryRuntime, "enqueueNotificationDeliveries").mockResolvedValue();
-    const recipients: Record<string, string | null> = {};
+    const service = createAiNotificationService(app.notifications);
+    /** Who hears of an answer in this chat after a task of this person. */
+    const toldAfterTaskOf = async (person: string, kind: Chat) => {
+      const turnId = await addTurn(chats[kind].id, "completed", { actor: { kind: "user", user: { id: person } } });
+      await service.notifyTurnCompleted(turnId);
+      const events = await sql<{ recipient_user_id: string }[]>`SELECT recipient_user_id FROM notifications.events
+        WHERE idempotency_key = ${`turn:${turnId}`}`;
+      expect(events.length).toBeLessThanOrEqual(1);
+      return events[0]?.recipient_user_id ?? null;
+    };
     try {
-      const service = createAiNotificationService(app.notifications);
-      for (const kind of CHATS) {
-        const turnId = await addTurn(chats[kind].id, "completed", {});
-        await service.notifyTurnCompleted(turnId);
-        const events = await sql<{ recipient_user_id: string }[]>`SELECT recipient_user_id FROM notifications.events
-          WHERE idempotency_key = ${`turn:${turnId}`}`;
-        expect(events.length).toBeLessThanOrEqual(1);
-        recipients[kind] = events[0]?.recipient_user_id ?? null;
-      }
+      const recipients: Record<string, string | null> = {};
+      for (const kind of CHATS) recipients[kind] = await toldAfterTaskOf(anna, kind);
+      expect(recipients).toEqual({ own: anna, personal: anna, team: anna, private: anna, otherTeam: null, foreign: ben });
+      expect(await toldAfterTaskOf(clara, "team")).toBe(clara);
+      // Somebody who is gone hears nothing, and nobody of the team in their place.
+      expect(await toldAfterTaskOf(ben, "team")).toBeNull();
+      expect(await toldAfterTaskOf(crypto.randomUUID(), "team")).toBeNull();
+      for (const state of ["locked", "expired"] as const) expect(await whileAnnaIs(state, () => toldAfterTaskOf(anna, "team"))).toBeNull();
     } finally {
       enqueue.mockRestore();
     }
-    expect(recipients).toEqual({ own: anna, personal: anna, team: null, private: anna, account: null, foreign: ben });
   });
 
   test("a turn learns the pages of Code from a chat that its person reads", async () => {
@@ -303,7 +349,7 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
       (await loadCodeChatPages({ conversationId: chat.id, userId, signal: signal() })).length > 0;
     await expectOnly(READS, names(anna));
     // The Code is Anna's, so a chat alone opens nothing to somebody else.
-    expect(await chatsWhere(names(ben))).toEqual([]);
+    for (const other of [ben, clara]) expect(await chatsWhere(names(other))).toEqual([]);
   });
 
   test("what waits is listed from the chats that the person reads, and the notice links to them", async () => {
@@ -319,7 +365,7 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
       return list.count === 1;
     };
     await expectOnly(READS, waits(anna));
-    expect(await chatsWhere(waits(ben))).toEqual([]);
+    for (const other of [ben, clara]) expect(await chatsWhere(waits(other))).toEqual([]);
 
     const sent: Notice[] = [];
     const sender = {

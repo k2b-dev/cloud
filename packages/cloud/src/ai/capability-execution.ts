@@ -60,7 +60,7 @@ export const resolveAiCapabilityActor = async (input: {
     };
   }
   // Assistant persists a user actor, not a reusable transport credential. Its supported
-  // delegation is the current conversation owner's session authority.
+  // delegation is the current session authority of the person whom the turn names.
   return { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id }, credentialKind: "session", scopes: [] };
 };
 

@@ -13,6 +13,7 @@ import {
   DEFAULT_AGENT_CONSTRAINT,
 } from "./contracts";
 import { migrateAgentJobs } from "./jobs-migrate";
+import { migrateAgentLive } from "./live-migrate";
 import { migrateAgentMemory } from "./memory-migrate";
 
 const list = (values: readonly string[]) => values.map((value) => `'${value}'`).join(", ");
@@ -308,6 +309,7 @@ export const migrateCloudAgents = async (db: SQL = sql): Promise<void> => {
     "EXECUTE FUNCTION ai.refuse_person_without_default_agent()",
   );
   await migrateAgentAccess(db);
+  await migrateAgentLive(db);
   await migrateChats(db);
   await migrateAgentJobs(db);
   await migrateAgentMemory(db);

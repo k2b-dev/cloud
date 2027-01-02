@@ -33,7 +33,6 @@ test("the read snapshot clears thinking from legacy live blocks without rewritin
     runStatus: "running",
     runError: null,
     unreadCompletion: false,
-    createdByUserId: "user",
     createdAt: date,
     updatedAt: date,
   };

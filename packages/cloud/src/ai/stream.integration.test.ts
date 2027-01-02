@@ -36,6 +36,8 @@ afterEach(async () => {
 
 const userMessage = (text: string): Message => ({ role: "user", content: [{ type: "text", text }] });
 
+/** The person of each chat from here. */
+const personOf = new Map<string, string>();
 const createChat = async (): Promise<AiConversation> => {
   const suffix = crypto.randomUUID();
   const [user] = await sql<{ id: string }[]>`
@@ -44,6 +46,7 @@ const createChat = async (): Promise<AiConversation> => {
     RETURNING id
   `;
   const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
+  personOf.set(chat.id, user!.id);
   cleanup.push(async () => {
     await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
     await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
@@ -178,7 +181,7 @@ suite("AI conversation stream repair", () => {
     await sql`UPDATE ai.messages SET meta=${JSON.stringify({ toolPresentations: { run: { kind: "capability", appId: "notebooks", appName: "Stored name", appIcon: "ti ti-app", title: "Notiz erstellen", capabilityKind: "action" } }, toolReviews: { run: { ...reviewFixture(), locale: "de" } } })}::text::jsonb
       WHERE conversation_id=${chat.id}::uuid AND role='assistant'`;
     for (const origin of [
-      { kind: "person", id: chat.createdByUserId },
+      { kind: "person", id: personOf.get(chat.id) },
       { kind: "chat", id: chat.shortId, turnId: turn.shortId },
       { kind: "automation", id: "c_private" },
     ]) {
@@ -209,9 +212,9 @@ suite("AI conversation stream repair", () => {
     const paged = await publicAiStoredMessages(page.messages, chat, undefined, { locale: "en" });
     expectPublic(paged);
     assertAuthors(paged);
-    const authorized = await publicAiStoredMessages(page.messages, chat, chat.createdByUserId, {
+    const authorized = await publicAiStoredMessages(page.messages, chat, personOf.get(chat.id), {
       locale: "en",
-      userId: chat.createdByUserId,
+      userId: personOf.get(chat.id),
     });
     const chatOrigin = authorized.flatMap((message) => (message.meta?.origin?.kind === "chat" ? [message.meta.origin] : []))[0];
     expect(chatOrigin?.href).toBe(`/app/assistant?conversation=${chat.shortId}`);
@@ -458,7 +461,7 @@ suite("AI conversation stream repair", () => {
 
   test("only the triggering person gets a small follow-up after the answer has finished", async () => {
     const chat = await createChat();
-    const userId = chat.createdByUserId!;
+    const userId = personOf.get(chat.id)!;
     const { turn, event } = await startTurn(chat);
     const target = { conversationId: chat.id, turnId: turn.id, userId };
     const me = follow(chat, { locale: "en", userId });

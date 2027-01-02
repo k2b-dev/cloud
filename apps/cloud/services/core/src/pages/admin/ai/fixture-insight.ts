@@ -114,7 +114,7 @@ const feedbackRow = (index: number, worst: boolean): AiUsageFeedback => {
     conversationTitle:
       worst && index === 0
         ? "Ein Chat mit einem sehr langen Titel über die Planung des Jahresabschlusses und der Inventur"
-        : ["Angebot für Holzwerk", "Protokoll Teamrunde", "Reisekosten November", "Übersetzung Vertrag"][index % 4]!,
+        : ["Angebot für Holzwerk", "Protokoll Teamrunde", "Reisekosten November", null][index % 4]!,
     userId: uuid("11111111", index % 8),
     userLabel: person,
     modelId: model,

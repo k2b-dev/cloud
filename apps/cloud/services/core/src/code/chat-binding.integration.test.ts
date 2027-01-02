@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:tes
 import { sql } from "@k2b/cloud";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import { type CapabilityExecutionContext, type CodeCheckedVersionManifest, UserSchema } from "@k2b/cloud/contracts";
+import { defaultAgentId } from "../../../../../../scripts/fixtures/agents";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import type { CodeContext } from "./access";
@@ -45,8 +46,8 @@ function context(id = owner): CodeContext {
   };
 }
 async function chat(id: string, account = owner) {
-  const [row] = await sql<{ id: string }[]>`INSERT INTO ai.conversations(short_id,title,created_by_user_id)
-    VALUES(${id},${`Chat ${id}`},${account}::uuid) RETURNING id`;
+  const [row] = await sql<{ id: string }[]>`INSERT INTO ai.conversations(short_id,title,agent_id)
+    VALUES(${id},${`Chat ${id}`},${await defaultAgentId(account)}::uuid) RETURNING id`;
   if (!row) throw new Error("Missing chat fixture");
   return row.id;
 }

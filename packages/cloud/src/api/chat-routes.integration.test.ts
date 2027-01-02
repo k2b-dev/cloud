@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
+import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
 import { initializeTestPlatform, suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
 import { reviewFixture } from "../_internal/capability-review.test-fixture";
@@ -9,6 +10,8 @@ import { addChat, inBrowser } from "../ai/agents/chat-access.test-fixture";
 import { spoken } from "../ai/dictations.test-fixture";
 import { mapFixture } from "../ai/map.test-fixture";
 import { enqueueChatMessage } from "../ai/message-queue";
+import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "../ai/model-fixture";
+import * as aiSettings from "../ai/settings";
 import { createAiShortId } from "../ai/short-id";
 import { recordAiToolReview } from "../ai/store";
 import type { CloudRuntime } from "../contracts/app";
@@ -20,6 +23,7 @@ import { serviceAccountCredentials } from "../services/service-account-credentia
 import { serviceAccounts } from "../services/service-accounts";
 import { createTestBrowserSignIn, createTestSession } from "../services/session/session.test-fixture";
 import { loadCurrentUser } from "../services/session/user";
+import * as settings from "../services/settings";
 import { createCoreApiRouter } from "./index";
 
 /**
@@ -33,32 +37,55 @@ import { createCoreApiRouter } from "./index";
 
 // ---- Who asks, which chats there are, and what each of them may do there ----
 
-const ASKERS = ["the owner", "a program of the owner", "a stranger", "a service account"] as const;
+/** The owner has the agent of their own, and wrote in every chat. Two others have a grant at both shared agents, and the service account at the team. */
+const ASKERS = [
+  "the owner",
+  "a program of the owner",
+  'somebody with "Use"',
+  'somebody with "Manage"',
+  "a stranger",
+  "a service account",
+] as const;
 type Asker = (typeof ASKERS)[number];
 const CHATS = {
-  "started by the owner": {
+  "of the owner's agent": {
     "the owner": "manage",
     "a program of the owner": "manage",
+    'somebody with "Use"': "none",
+    'somebody with "Manage"': "none",
     "a stranger": "none",
     "a service account": "none",
   },
-  // These routes refuse every account without a person, and a chat of its own is no exception.
-  "started by the service account": {
-    "the owner": "none",
-    "a program of the owner": "none",
+  "of a team": {
+    "the owner": "use",
+    "a program of the owner": "use",
+    'somebody with "Use"': "use",
+    'somebody with "Manage"': "manage",
+    "a stranger": "none",
+    // These routes refuse every account without a person, also where it has "Use".
+    "a service account": "none",
+  },
+  // Nobody else sees it, not even whoever manages the agent.
+  "private to the owner": {
+    "the owner": "manage",
+    "a program of the owner": "read",
+    'somebody with "Use"': "none",
+    'somebody with "Manage"': "none",
     "a stranger": "none",
     "a service account": "none",
   },
-  // No page opens a private chat yet (#7686).
-  "private to the owner": { "a program of the owner": "read", "a stranger": "none", "a service account": "none" },
-} as const satisfies Record<string, Partial<Record<Asker, ChatLevel>>>;
+} as const satisfies Record<string, Record<Asker, ChatLevel>>;
 type ChatName = keyof typeof CHATS;
+/** These may use the chat of the team too, and have written nothing there. */
+const OTHERS: readonly Asker[] = ['somebody with "Use"', 'somebody with "Manage"'];
+/** What only the person who wrote or said it ever reads. */
+const ONLY_THE_WRITER = "Only its writer reads this";
 
 /** Who may use a route at all, whatever the chat. Everybody else hears that before anything about the chat. */
 const GATES = {
-  "every person": ["the owner", "a program of the owner", "a stranger"],
+  "every person": ["the owner", "a program of the owner", ...OTHERS, "a stranger"],
   /** In the browser or the mobile app, never a program. */
-  "signed in": ["the owner", "a stranger"],
+  "signed in": ["the owner", ...OTHERS, "a stranger"],
 } as const satisfies Record<string, readonly Asker[]>;
 
 // ---- The routes ----
@@ -92,10 +119,16 @@ type Entry = {
   gate?: keyof typeof GATES;
   /** The status for a program that may use the chat, where only the person gets an answer. */
   program?: number;
+  /** The status for the others of a team, where a part of the chat belongs to the person who wrote it. */
+  others?: number;
+  /** The status for the person in their private chat, where it differs. */
+  inPrivate?: number;
   /** What a program hears in a private chat, where it does not hear that only the person may write there. */
   inPersonOnly?: "as nowhere";
   /** The status for a chat that does not exist, 404 when not named. */
   missing?: number;
+  /** `false`: what is asked for here never holds the chat, so nobody loses it while the change waits. */
+  holdsChat?: false;
   /** What has to happen in the chat before. */
   before?: (content: Content) => Promise<unknown>;
 };
@@ -146,7 +179,12 @@ const ROUTES: Record<string, Entry> = {
   "GET /ai/conversations/:conversationId/timeline": { needs: "read", answers: 200, call: (c) => ({ path: at(c, "/timeline") }) },
   "GET /ai/conversations/:conversationId/stream": { needs: "read", answers: 200, call: (c) => ({ path: at(c, "/stream") }) },
   "GET /ai/conversations/:conversationId/enrichment": { needs: "read", answers: 200, call: (c) => ({ path: at(c, "/enrichment") }) },
-  "POST /ai/conversations/:conversationId/reindex": { needs: "use", answers: 201, call: (c) => ({ path: at(c, "/reindex") }) },
+  "POST /ai/conversations/:conversationId/reindex": {
+    needs: "use",
+    answers: 201,
+    holdsChat: false,
+    call: (c) => ({ path: at(c, "/reindex") }),
+  },
   "POST /ai/conversations/:conversationId/pin": { needs: "use", answers: 200, call: (c) => ({ path: at(c, "/pin") }) },
   "DELETE /ai/conversations/:conversationId/pin": { needs: "use", answers: 200, call: (c) => ({ path: at(c, "/pin") }) },
   "PUT /ai/conversations/:conversationId/done": {
@@ -154,12 +192,28 @@ const ROUTES: Record<string, Entry> = {
     answers: 200,
     call: (c) => ({ path: at(c, "/done"), body: { done: null } }),
   },
-  "POST /ai/conversations/:conversationId/viewed": { needs: "use", answers: 200, call: (c) => ({ path: at(c, "/viewed") }) },
-  "POST /ai/conversations/:conversationId/archive": { needs: "use", answers: 200, call: (c) => ({ path: at(c, "/archive") }) },
+  "POST /ai/conversations/:conversationId/viewed": {
+    needs: "use",
+    answers: 200,
+    // Only something new is marked, and holds the chat.
+    before: (c) =>
+      sql`UPDATE ai.conversations SET last_viewed_at = '2026-01-01', background_received_at = now() WHERE id = ${c.chatId}::uuid`,
+    call: (c) => ({ path: at(c, "/viewed") }),
+  },
+  "POST /ai/conversations/:conversationId/archive": {
+    needs: "use",
+    answers: 200,
+    // A private chat is the main chat of its person, which stays.
+    inPrivate: 409,
+    call: (c) => ({ path: at(c, "/archive") }),
+  },
   "POST /ai/conversations/:conversationId/restore": {
     needs: "use",
     answers: 200,
-    before: (c) => sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${c.chatId}::uuid`,
+    // A private chat is never in the archive, so nobody finds it there.
+    inPrivate: 404,
+    inPersonOnly: "as nowhere",
+    before: (c) => sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${c.chatId}::uuid AND NOT is_main`,
     call: (c) => ({ path: at(c, "/restore") }),
   },
 
@@ -173,16 +227,20 @@ const ROUTES: Record<string, Entry> = {
   "PUT /ai/conversations/:conversationId/messages/:messageId/feedback": {
     needs: "use",
     answers: 200,
+    holdsChat: false,
     call: (c) => ({ path: at(c, `/messages/${c.answer}/feedback`), body: { rating: "up" } }),
   },
   "DELETE /ai/conversations/:conversationId/messages/:messageId/feedback": {
     needs: "use",
     answers: 200,
+    holdsChat: false,
     call: (c) => ({ path: at(c, `/messages/${c.answer}/feedback`) }),
   },
   "DELETE /ai/conversations/:conversationId/messages/:messageId/suggested-next-message": {
     needs: "use",
     answers: 200,
+    others: 404,
+    holdsChat: false,
     // Only the person whose turn it was gets a suggestion, so a program of theirs finds none.
     program: 404,
     call: (c) => ({ path: at(c, `/messages/${c.answer}/suggested-next-message`) }),
@@ -195,6 +253,8 @@ const ROUTES: Record<string, Entry> = {
   "POST /ai/conversations/:conversationId/messages/:messageId/fork": {
     needs: "use",
     answers: 200,
+    // A person has one chat with such an agent, and no copy of it.
+    inPrivate: 409,
     call: (c) => ({ path: at(c, `/messages/${c.answer}/fork`), body: {} }),
   },
   "POST /ai/conversations/:conversationId/compact": { needs: "use", answers: 409, call: (c) => ({ path: at(c, "/compact"), body: {} }) },
@@ -206,6 +266,9 @@ const ROUTES: Record<string, Entry> = {
   "POST /ai/conversations/:conversationId/turns/:turnId/steer": {
     needs: "use",
     answers: 409,
+    // Words in a running answer have the rights of its person.
+    others: 403,
+    holdsChat: false,
     call: (c) => ({ path: at(c, `/turns/${c.turn}/steer`), body: { message: "Example", clientRequestId: "example" } }),
   },
   "POST /ai/conversations/:conversationId/turns/:turnId/abort": {
@@ -216,12 +279,17 @@ const ROUTES: Record<string, Entry> = {
   "POST /ai/conversations/:conversationId/turns/:turnId/calls/:callId/check": {
     needs: "use",
     answers: 409,
+    holdsChat: false,
+    others: 403,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/turns/${c.turn}/calls/call/check`) }),
   },
   "POST /ai/conversations/:conversationId/turns/:turnId/actions/:callId": {
     needs: "use",
     answers: 200,
+    // Only the person whom it asks decides.
+    others: 404,
+    holdsChat: false,
     before: waitForDecision,
     call: (c) => ({ path: at(c, `/turns/${c.turn}/actions/call`), body: { type: "approval_response", approved: false } }),
   },
@@ -253,6 +321,7 @@ const ROUTES: Record<string, Entry> = {
     answers: 200,
     // Only the author may change what they wrote, and a program is not the author.
     program: 403,
+    others: 404,
     call: (c) => ({ path: at(c, `/queue/${c.queued}`), body: { text: "New text" } }),
   },
   "DELETE /ai/conversations/:conversationId/queue/:messageId": {
@@ -264,11 +333,14 @@ const ROUTES: Record<string, Entry> = {
     needs: "use",
     answers: 200,
     before: (c) => sql`UPDATE ai.queued_messages SET status = 'failed', error = 'example' WHERE id = ${c.queued}::uuid`,
+    // It runs with the rights of its author.
+    others: 403,
     call: (c) => ({ path: at(c, `/queue/${c.queued}/retry`) }),
   },
   "POST /ai/conversations/:conversationId/queue/:messageId/send-now": {
     needs: "use",
     answers: 200,
+    others: 403,
     call: (c) => ({ path: at(c, `/queue/${c.queued}/send-now`) }),
   },
   "GET /ai/conversations/:conversationId/queue/:messageId/send-now": {
@@ -279,6 +351,8 @@ const ROUTES: Record<string, Entry> = {
   "POST /ai/conversations/:conversationId/queue/:messageId/take-back": {
     needs: "use",
     answers: 200,
+    // It goes back into the draft of its author.
+    others: 404,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/queue/${c.queued}/take-back`) }),
   },
@@ -317,6 +391,8 @@ const ROUTES: Record<string, Entry> = {
   "PUT /ai/conversations/:conversationId/draft": {
     needs: "use",
     answers: 200,
+    // Their own draft is empty, so it is at another version.
+    others: 409,
     gate: "signed in",
     call: (c) => ({ path: at(c, "/draft"), body: draft }),
   },
@@ -335,12 +411,14 @@ const ROUTES: Record<string, Entry> = {
   "DELETE /ai/conversations/:conversationId/draft/files/:fileId": {
     needs: "use",
     answers: 200,
+    others: 404,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/draft/files/${c.upload}`) }),
   },
   "GET /ai/conversations/:conversationId/draft/files/:fileId/content": {
     needs: "use",
     answers: 200,
+    others: 404,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/draft/files/${c.upload}/content`) }),
   },
@@ -348,6 +426,8 @@ const ROUTES: Record<string, Entry> = {
     needs: "use",
     // The recording of this person still waits in the chat.
     answers: 409,
+    // Nothing of theirs waits, and no model for speech is set up here.
+    others: 400,
     gate: "signed in",
     call: (c) => ({ path: at(c, "/dictations"), form: file(spoken(1), "memo.wav", "audio/wav", { operationId: crypto.randomUUID() }) }),
   },
@@ -366,12 +446,14 @@ const ROUTES: Record<string, Entry> = {
   "GET /ai/conversations/:conversationId/dictations/:dictationId": {
     needs: "use",
     answers: 200,
+    others: 404,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/dictations/${c.dictation}`) }),
   },
   "POST /ai/conversations/:conversationId/dictations/:dictationId/apply": {
     needs: "use",
     answers: 200,
+    others: 400,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/dictations/${c.dictation}/apply`), body: draft }),
   },
@@ -390,12 +472,14 @@ const ROUTES: Record<string, Entry> = {
   "DELETE /ai/conversations/:conversationId/recordings/:recordingId": {
     needs: "use",
     answers: 200,
+    others: 404,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/recordings/${c.dictation}`) }),
   },
   "GET /ai/conversations/:conversationId/recordings/:recordingId/content": {
     needs: "use",
     answers: 200,
+    others: 404,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/recordings/${c.dictation}/content`) }),
   },
@@ -406,6 +490,7 @@ const ROUTES: Record<string, Entry> = {
     needs: "use",
     // The map is at another revision.
     answers: 409,
+    holdsChat: false,
     call: (c) => ({ path: at(c, `/maps/${c.map}/action`), body: { revision: 99, command: { type: "retry" } } }),
   },
   "GET /ai/conversations/:conversationId/wakeups": {
@@ -417,6 +502,8 @@ const ROUTES: Record<string, Entry> = {
   "POST /ai/conversations/:conversationId/wakeups": {
     needs: "use",
     answers: 201,
+    // An alarm writes without its person, which nothing may do in a private chat.
+    inPrivate: 404,
     gate: "signed in",
     call: (c) => ({
       path: at(c, "/wakeups"),
@@ -426,12 +513,16 @@ const ROUTES: Record<string, Entry> = {
   "PATCH /ai/conversations/:conversationId/wakeups/:wakeupId": {
     needs: "use",
     answers: 200,
+    // It sends with the rights of whoever set it.
+    others: 403,
+    inPrivate: 404,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/wakeups/${c.wakeup}`), body: { revision: 0, note: "New note" } }),
   },
   "DELETE /ai/conversations/:conversationId/wakeups/:wakeupId": {
     needs: "use",
     answers: 200,
+    inPrivate: 404,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/wakeups/${c.wakeup}`), body: { revision: 0 } }),
   },
@@ -439,6 +530,7 @@ const ROUTES: Record<string, Entry> = {
     needs: "use",
     // The alarm was not missed.
     answers: 409,
+    holdsChat: false,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/wakeups/${c.wakeup}/catch-up`), body: { revision: 0 } }),
   },
@@ -452,6 +544,8 @@ const ROUTES: Record<string, Entry> = {
   "POST /approvals/:id/decision": {
     needs: "use",
     answers: 200,
+    others: 404,
+    holdsChat: false,
     // The request names no chat, so a program hears that there is nothing to decide.
     inPersonOnly: "as nowhere",
     before: waitForDecision,
@@ -461,6 +555,8 @@ const ROUTES: Record<string, Entry> = {
     needs: "use",
     // The draft is at another version.
     answers: 409,
+    others: 404,
+    holdsChat: false,
     gate: "signed in",
     before: waitForDecision,
     call: (c) => ({ path: `/approvals/${c.approval}/draft`, body: { values: {}, digest: "0".repeat(64) } }),
@@ -468,6 +564,7 @@ const ROUTES: Record<string, Entry> = {
   "GET /approvals/:id/content": {
     needs: "read",
     answers: 200,
+    others: 404,
     before: waitForDecision,
     call: (c) => ({ path: `/approvals/${c.approval}/content?digest=${c.review}` }),
   },
@@ -509,8 +606,13 @@ const WITHOUT_A_CHAT = [
   "GET /ai/status",
   "POST /ai/agents/default",
 ];
-/** Only the code of a running turn calls these, with a proof for exactly this turn: `ai/code-capability-routes.test.ts`. */
-const OF_A_RUNNING_TURN = "/_internal/ai/code/";
+/**
+ * Only the code of a running turn calls these, with a proof for exactly this turn. `ai/code-capability-routes.test.ts` has the
+ * answers of each one, so a new route goes there first.
+ */
+const OF_A_RUNNING_TURN = ["actions/:appId/:capabilityId/review", ":kind{queries|actions}/:appId/:capabilityId", "streams/:verb"].map(
+  (path) => `POST /_internal/ai/code/:conversationId/:turnId/capabilities/v1/${path}`,
+);
 /** An application that names a chat or a part of it in any other path needs an entry as well. */
 const NAMES_A_CHAT = /\/(ai|approvals)(\/|$)|:(conversation|chat|turn|message|dictation|recording|draft)/i;
 const NOT_ABOUT_CHATS = ["/ai/skills", "/admin/"];
@@ -535,12 +637,12 @@ const app = new Hono<{ Variables: { runtime: CloudRuntime } }>()
   })
   .route("/", api);
 const agents = prepareAgents();
-const people = {} as Record<"the owner" | "a stranger", string>;
+const PEOPLE = ["the owner", ...OTHERS, "a stranger"] as const;
+const people = {} as Record<Asker, string>;
 const tokens = {} as Record<Asker, string>;
-/** Nobody who asks here. */
-let somebodyElse: string;
 let accountId: string;
 let privateAgentId: string;
+let teamAgentId: string;
 const chats: string[] = [];
 
 const TABLES = ["messages", "turns", "files", "queued_messages", "message_drafts", "message_draft_files", "dictations", "maps", "wakeups"];
@@ -561,10 +663,12 @@ const addContent = async (name: ChatName): Promise<Content> => {
   const owner = people["the owner"];
   const user = await loadCurrentUser({ userId: owner });
   if (!user) throw new Error("The prepared person is missing");
+  // A person has one private chat with an agent, so the one of the question before goes.
+  if (name === "private to the owner") await sql`DELETE FROM ai.conversations WHERE agent_id = ${privateAgentId}::uuid`;
   const chatId = await addChat(
     {
-      "started by the owner": { userId: owner },
-      "started by the service account": { accountId },
+      "of the owner's agent": { userId: owner },
+      "of a team": { agentId: teamAgentId },
       "private to the owner": { agentId: privateAgentId, privateTo: owner },
     }[name],
   );
@@ -572,7 +676,7 @@ const addContent = async (name: ChatName): Promise<Content> => {
   const content: Content = {
     chat: "",
     chatId,
-    personId: name === "started by the service account" ? somebodyElse : owner,
+    personId: owner,
     turn: createAiShortId(),
     turnId: crypto.randomUUID(),
     question: createAiShortId(),
@@ -614,26 +718,24 @@ const addContent = async (name: ChatName): Promise<Content> => {
     await tx`INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin)
       VALUES (${chatId}::uuid, '/example.txt', ${new TextEncoder().encode("Example")}, 'text/plain', 7, 'user')`;
     await tx`INSERT INTO ai.message_drafts (conversation_id, user_id, content, revision, updated_at)
-      VALUES (${chatId}::uuid, ${owner}::uuid, '[{"type": "text", "text": "Draft"}]'::jsonb, 1, now())`;
+      VALUES (${chatId}::uuid, ${owner}::uuid, ${JSON.stringify([{ type: "text", text: ONLY_THE_WRITER }])}::text::jsonb, 1, now())`;
     await tx`INSERT INTO ai.message_draft_files (conversation_id, user_id, id, name, media_type, size, bytes)
-      VALUES (${chatId}::uuid, ${owner}::uuid, ${content.upload}::uuid, 'draft.txt', 'text/plain', 5, ${new TextEncoder().encode("Draft")})`;
+      VALUES (${chatId}::uuid, ${owner}::uuid, ${content.upload}::uuid, ${`${ONLY_THE_WRITER}.txt`}, 'text/plain',
+        ${ONLY_THE_WRITER.length}, ${new TextEncoder().encode(ONLY_THE_WRITER)})`;
     await tx`INSERT INTO ai.dictations (short_id, conversation_id, user_id, operation_id, request_hash, source_path, source_bytes, media_type,
         model_profile_id, status, result, keeps_sound)
       VALUES (${content.dictation}, ${chatId}::uuid, ${owner}::uuid, ${crypto.randomUUID()}::uuid, 'example', '/memo.wav', ${spoken()}, 'audio/wav',
-        'example', 'succeeded', 'Memo', true)`;
+        'example', 'succeeded', ${ONLY_THE_WRITER}, true)`;
     await tx`INSERT INTO ai.maps (id, conversation_id, revision, snapshot)
       VALUES (${content.map}::uuid, ${chatId}::uuid, 1, ${JSON.stringify({ ...mapFixture(), id: content.map, conversationId: content.chat })}::text::jsonb)`;
     await tx`INSERT INTO ai.wakeups (id, conversation_id, created_by, next_at, timezone, note_source, note)
       VALUES (${content.wakeup}::uuid, ${chatId}::uuid, ${owner}::uuid, now() + interval '1 day', 'Europe/Berlin',
         ${JSON.stringify({ kind: "person", userId: owner })}::text::jsonb, 'Example')`;
   });
-  // Nobody can put a message into the queue of a chat that is not theirs.
-  if (name !== "started by the service account") {
-    const later = { role: "user" as const, content: [{ type: "text" as const, text: "Later" }] };
-    const runConfig = { kind: "chat" as const, input: "Later", actor };
-    const message = { conversationId: chatId, asker: await inBrowser(owner), modelId: "example", runConfig, userMessage: later };
-    await enqueueChatMessage(content.queued, message, [{ type: "text", text: "Later" }]);
-  }
+  const later = { role: "user" as const, content: [{ type: "text" as const, text: "Later" }] };
+  const runConfig = { kind: "chat" as const, input: "Later", actor };
+  const message = { conversationId: chatId, asker: await inBrowser(owner), modelId: "example", runConfig, userMessage: later };
+  await enqueueChatMessage(content.queued, message, [{ type: "text", text: "Later" }]);
   return content;
 };
 
@@ -649,9 +751,14 @@ const ask = async (route: string, { path, body, form }: Call, asker: Asker) => {
     headers: { Authorization: `Bearer ${tokens[asker]}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
   });
+  // It says nothing about a chat, so it must never pass as the answer for one that does not exist.
+  if (response.status === 429) throw new Error(`${route} was not asked: too many requests`);
   if (!response.headers.get("content-type")?.includes("text/event-stream")) return { status: response.status, text: await response.text() };
-  await response.body?.cancel();
-  return { status: response.status, text: "a stream" };
+  // Its first words are the state of the chat.
+  const reader = response.body!.getReader();
+  const first = await reader.read();
+  await reader.cancel();
+  return { status: response.status, text: new TextDecoder().decode(first.value) };
 };
 
 suiteFor(
@@ -662,15 +769,19 @@ suiteFor(
   useRegisteredTestApp("core", { kind: "signedIn" });
   beforeAll(async () => {
     await initializeTestPlatform();
-    people["the owner"] = await agents.addPerson("Anna Example");
-    people["a stranger"] = await agents.addPerson("Ben Example");
-    somebodyElse = await agents.addPerson("Clara Example");
+    // Each route gets many requests within a moment.
+    await settings.set("security.rate_limit_per_second", 100_000);
+    for (const who of PEOPLE) people[who] = await agents.addPerson(who);
     const user = await loadCurrentUser({ userId: people["the owner"] });
     const organizationAccount = await serviceAccounts.createStandalone({ name: `Example account ${crypto.randomUUID()}` });
     if (!user || !organizationAccount.ok) throw new Error("The prepared people are missing");
     accountId = organizationAccount.data.id;
-    const mayUse = { principal: { type: "user" as const, userId: user.id }, level: "read" as const };
-    privateAgentId = (await agents.addPrivateChats({ grants: [mayUse] })).id;
+    const grantTo = (who: Asker, level: "read" | "admin") => ({ principal: { type: "user" as const, userId: people[who] }, level });
+    const grants = [grantTo("the owner", "read"), grantTo('somebody with "Use"', "read"), grantTo('somebody with "Manage"', "admin")];
+    privateAgentId = (await agents.addPrivateChats({ grants })).id;
+    // An agent with private chats takes no service account at all.
+    const ofAccount = { principal: { type: "service_account" as const, serviceAccountId: accountId }, level: "read" as const };
+    teamAgentId = (await agents.addTeam({ grants: [...grants, ofAccount] })).id;
     const browserSignIn = await createTestBrowserSignIn(user.id);
     const program = await serviceAccountCredentials.createUserApiToken({ user, browserSignIn, name: "Example program" });
     const account = await serviceAccountCredentials.createStandaloneApiToken({
@@ -679,8 +790,7 @@ suiteFor(
       name: "Example key",
     });
     if (!program.ok || !account.ok) throw new Error("The prepared keys are missing");
-    tokens["the owner"] = await createTestSession(people["the owner"]);
-    tokens["a stranger"] = await createTestSession(people["a stranger"]);
+    for (const who of PEOPLE) tokens[who] = await createTestSession(people[who]);
     tokens["a program of the owner"] = program.data.token;
     tokens["a service account"] = account.data.token;
   }, 60_000);
@@ -694,17 +804,18 @@ suiteFor(
     const routes = [...new Set(api.routes.filter(({ method }) => method !== "ALL").map(({ method, path }) => `${method} ${path}`))].filter(
       (route) => {
         const path = route.slice(route.indexOf(" ") + 1);
-        return NAMES_A_CHAT.test(path) && !path.startsWith(OF_A_RUNNING_TURN) && !NOT_ABOUT_CHATS.some((prefix) => path.startsWith(prefix));
+        return NAMES_A_CHAT.test(path) && !NOT_ABOUT_CHATS.some((prefix) => path.startsWith(prefix));
       },
     );
-    expect(routes.sort()).toEqual([...Object.keys(ROUTES), ...WITHOUT_A_CHAT].sort());
+    expect(routes.sort()).toEqual([...Object.keys(ROUTES), ...WITHOUT_A_CHAT, ...OF_A_RUNNING_TURN].sort());
   });
 
   describe("answers whoever may, and everybody else as for a chat that does not exist", () => {
     test.each(Object.entries(ROUTES))(
       "%s",
       async (route, entry) => {
-        const { needs, call, answers, gate = "every person", program = answers, inPersonOnly, missing = 404, before } = entry;
+        const { needs, call, answers, gate = "every person", program = answers, others = answers, inPrivate = answers } = entry;
+        const { inPersonOnly, missing = 404, before } = entry;
         const [found, expected]: [Record<string, unknown>, Record<string, unknown>] = [{}, {}];
         for (const [name, asker, level] of everyQuestion()) {
           const content = await addContent(name);
@@ -723,8 +834,9 @@ suiteFor(
           const key = `${asker}, chat ${name}`;
           const answer = `${given.status} ${given.text.slice(0, 300)}`;
           if (passesGate && chatLevelReaches(level, needs)) {
-            const status = asker === "a program of the owner" ? program : answers;
-            // What a program may not do changes nothing either.
+            const inPerson = name === "private to the owner" ? inPrivate : answers;
+            const status = asker === "a program of the owner" ? program : OTHERS.includes(asker) ? others : inPerson;
+            // What a program or the others may not do changes nothing either.
             expected[key] = status === answers ? status : `${status}, nothing changed`;
             found[key] = given.status !== status ? answer : status === answers ? status : `${status}, ${unchanged}`;
           } else if (passesGate && level !== "none" && !inPersonOnly) {
@@ -735,6 +847,7 @@ suiteFor(
             expected[key] = "as nowhere, nothing changed";
             found[key] = `${asNowhere ? "as nowhere" : answer}, ${unchanged}`;
           }
+          if (asker !== "the owner" && given.text.includes(ONLY_THE_WRITER)) found[key] = `read what only its writer reads: ${answer}`;
           expected[`${key}: nowhere`] = passesGate ? missing : "refused";
           found[`${key}: nowhere`] = !passesGate && nowhere.status >= 400 ? "refused" : nowhere.status;
         }
@@ -742,6 +855,73 @@ suiteFor(
       },
       30_000,
     );
+  });
+
+  /**
+   * Somebody loses the team while their request waits for its chat. Whoever decided before the wait would still change it, so
+   * everything that holds the chat asks again after the wait. The others never hold it, and end before the grant goes.
+   */
+  describe("whoever loses the chat while their change waits for it changes nothing", () => {
+    const changes = Object.entries(ROUTES).filter(([route, { needs }]) => needs === "use" && !route.startsWith("GET "));
+    const moveGrant = (from: string, to: string) => sql`UPDATE auth.access SET user_id = ${to}::uuid WHERE user_id = ${from}::uuid
+      AND id IN (SELECT access_id FROM ai.agent_access WHERE agent_id = ${teamAgentId}::uuid)`;
+    const MODEL = `chat-routes-${crypto.randomUUID()}`;
+    let models: { mockRestore(): void };
+    beforeAll(async () => {
+      // With a model for everybody, a new turn is refused only by the chat.
+      const state = aiSettingsFixture({ profiles: [aiModelFixture({ id: MODEL })], assignments: [aiAssignmentFixture("balanced", MODEL)] });
+      models = spyOn(aiSettings, "readAiSettingsState").mockResolvedValue(state);
+      await sql`INSERT INTO ai.model_access_resources (model_id) VALUES (${MODEL})`;
+      await sql`WITH entry AS (INSERT INTO auth.access (authenticated_only, permission) VALUES (true, 'read') RETURNING id)
+        INSERT INTO ai.model_access (model_id, access_id) SELECT ${MODEL}, id FROM entry`;
+    });
+    afterAll(async () => {
+      models.mockRestore();
+      await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM ai.model_access WHERE model_id = ${MODEL})`;
+      await sql`DELETE FROM ai.model_access_resources WHERE model_id = ${MODEL}`;
+    });
+
+    test.each(changes)("%s", async (route, { call, before, holdsChat = true }) => {
+      const owner = people["the owner"];
+      const content = await addContent("of a team");
+      await before?.(content);
+      const contentBefore = await contentOf(content.chatId);
+      const order: string[] = [];
+      let given: Awaited<ReturnType<typeof ask>> | undefined;
+      try {
+        await inLockOrder(
+          (holder) => holder`SELECT id FROM ai.conversations WHERE id = ${content.chatId}::uuid FOR UPDATE`,
+          [
+            async () => {
+              given = await ask(route, call(content), "the owner");
+              order.push("the request ended");
+            },
+            async () => {
+              await moveGrant(owner, people["a stranger"]);
+              order.push("the grant went");
+            },
+          ],
+        );
+        const nowhere = await ask(
+          route,
+          call({ ...content, chat: createAiShortId(), chatId: crypto.randomUUID(), approval: crypto.randomUUID() }),
+          "the owner",
+        );
+        const after = {
+          waited: order[0] === "the grant went",
+          answer:
+            given?.status === nowhere.status && given.text === nowhere.text
+              ? "as nowhere"
+              : `${given?.status} ${given?.text.slice(0, 300)}`,
+          content: (await contentOf(content.chatId)) === contentBefore ? "nothing changed" : "the chat changed",
+        };
+        expect(holdsChat ? after : { waited: after.waited }).toEqual(
+          holdsChat ? { waited: true, answer: "as nowhere", content: "nothing changed" } : { waited: false },
+        );
+      } finally {
+        await moveGrant(people["a stranger"], owner);
+      }
+    });
   });
 
   test("a list shows a chat only to whoever may read it", async () => {
@@ -756,7 +936,9 @@ suiteFor(
       for (const [route, path] of Object.entries(lists)) {
         const { text } = await ask(route, { path }, asker);
         const shown = text.includes(route === "GET /approvals" ? content.approval : content.chat);
-        expect({ route, asker, name, shown }).toEqual({ route, asker, name, shown: chatLevelReaches(level, "read") });
+        // The lists of chats show those of the default agent only, and an approval is there for the person whom it asks.
+        const listed = route === "GET /approvals" ? !OTHERS.includes(asker) : name === "of the owner's agent";
+        expect({ route, asker, name, shown }).toEqual({ route, asker, name, shown: listed && chatLevelReaches(level, "read") });
       }
     }
   });

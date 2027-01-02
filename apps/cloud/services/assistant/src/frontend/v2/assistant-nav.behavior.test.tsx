@@ -34,7 +34,6 @@ const conversation = (id: string, over: Partial<AiConversation> = {}): AiConvers
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: "user01",
   createdAt: now,
   updatedAt: now,
   ...over,

@@ -29,6 +29,7 @@ suite("Gustav's page on the server", () => {
   const request = (href: string, credential?: "session" | "read") => page.request(user, href, credential);
 
   test("whoever has no agent asks Core for one at both addresses, and the page opens whatever Core says", async () => {
+    const newcomer = await addPageReader("page-newcomer");
     const asked: string[] = [];
     let answer = async () => new Response(null, { status: 503 });
     const core = spyOn(globalThis, "fetch").mockImplementation((async (input: Request) => {
@@ -37,31 +38,30 @@ suite("Gustav's page on the server", () => {
     }) as unknown as typeof fetch);
     try {
       const open = async (path: string) => {
-        const response = await request(`https://cloud.example.test${path}`);
+        const response = await page.request(newcomer, `https://cloud.example.test${path}`);
         await response.text();
         return response.status;
       };
-      const wanted = "POST /api/ai/agents/default session_token=example";
+      const wanted = `POST /api/ai/agents/default session_token=${newcomer.id}`;
       expect(await open("/app/assistant")).toBe(200);
       expect(await open("/app/assistant/panel")).toBe(200);
-      // The first address opens a chat and brings the person's text in its input along.
-      expect(asked).toEqual([wanted, expect.stringMatching(/^GET \/api\/ai\/conversations\/\w+\/draft session_token=example$/), wanted]);
+      // Whoever has no agent has no chat either, so there is no text of theirs to bring along.
+      expect(asked).toEqual([wanted, wanted]);
       answer = async () => {
-        await ai.ensureDefaultAgent({ userId: user.id });
+        await ai.ensureDefaultAgent({ userId: newcomer.id });
         return Response.json({});
       };
       expect(await open("/app/assistant/panel")).toBe(200);
-      const forAgents = () => asked.filter((call) => call === wanted);
-      expect(forAgents()).toHaveLength(3);
+      expect(asked).toEqual([wanted, wanted, wanted]);
       for (const path of ["/app/assistant", "/app/assistant/panel"]) expect(await open(path)).toBe(200);
-      expect(forAgents()).toHaveLength(3);
+      expect(asked).toHaveLength(3);
     } finally {
       core.mockRestore();
     }
   }, 60_000);
 
   test("a Read page marks only its owner receipt without changing authority, content or decisions", async () => {
-    await sql`UPDATE ai.conversations SET last_viewed_at='2026-01-01T00:00:00Z' WHERE short_id=${open}`;
+    await sql`UPDATE ai.conversations SET last_viewed_at='2026-01-01T00:00:00Z',background_received_at='2026-01-02T00:00:00Z' WHERE short_id=${open}`;
     const state = () => sql`SELECT to_jsonb(c)-'last_viewed_at' AS conversation,
       (SELECT jsonb_agg(a ORDER BY a.id) FROM auth.access a WHERE a.user_id=${user.id}::uuid) AS grants,
       (SELECT jsonb_agg(k ORDER BY k.id) FROM auth.service_account_credentials k JOIN auth.service_accounts a ON a.id=k.service_account_id WHERE a.delegated_user_id=${user.id}::uuid) AS credentials,
@@ -104,7 +104,7 @@ suite("Gustav's page on the server", () => {
  * Measured on the test VM (02.12.) with the request scope every app mounts (`aiConfigRequestScope`): 32 statements, and
  * none is read per chat. Without the scope it was 56, because `@k2b/cloud/ai` read its configuration again per function
  * (#4484). A new statement on this path, or a lost scope, shows here first. One more asks whether the person has a default
- * agent (#7312).
+ * agent (#7312). A chat with something new costs five more, because the mark for viewed then holds it (#7686).
  */
 const STATEMENTS = 33;
 /**

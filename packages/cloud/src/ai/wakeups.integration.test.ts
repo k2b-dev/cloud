@@ -3,7 +3,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services";
-import { prepareAgents } from "./agents/agents.test-fixture";
+import { giveChatTo, moveChat, prepareAgents } from "./agents/agents.test-fixture";
 import { AUTOMATION_TURN_BUDGET } from "./code-authoring-turn";
 import { aiLiveChannels } from "./live";
 import { draftOf, writeDraft } from "./message-drafts.test-fixture";
@@ -43,7 +43,7 @@ suiteFor(
   }, 30_000);
   beforeEach(async () => {
     setSystemTime(now);
-    await sql`DELETE FROM ai.conversations WHERE created_by_user_id IN (${owner}::uuid,${other}::uuid)`;
+    await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id IN (${owner}::uuid,${other}::uuid))`;
     spyOn(runtime, "wakeAiMessageQueue").mockImplementation(() => {});
     spyOn(runtime, "prepareAiChatTurn").mockImplementation(async (input) => ({
       conversationId: input.conversationId,
@@ -82,7 +82,7 @@ suiteFor(
   const giveTo = async (kind: "team" | "private_chats", chatId: string) => {
     const grants = [{ principal: { type: "user" as const, userId: owner }, level: "read" as const }];
     const agent = await (kind === "team" ? agents.addTeam({ grants }) : agents.addPrivateChats({ grants }));
-    await sql`UPDATE ai.conversations SET agent_id=${agent.id}::uuid,private_to=${kind === "team" ? null : owner}::uuid WHERE id=${chatId}::uuid`;
+    await moveChat(chatId, { agentId: agent.id, ...(kind === "team" ? {} : { privateTo: owner }) });
   };
   const tick = (at = due) => tickAiWakeups(async () => {}, { now: at });
 
@@ -229,7 +229,7 @@ suiteFor(
   test.each([
     ["is locked", (_chatId: string) => sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`],
     ["is expired", (_chatId: string) => sql`UPDATE auth.users SET account_expires='2000-01-01' WHERE id=${owner}::uuid`],
-    ["lost the chat", (chatId: string) => sql`UPDATE ai.conversations SET created_by_user_id=${other}::uuid WHERE id=${chatId}::uuid`],
+    ["lost the chat", (chatId: string) => giveChatTo(chatId, other)],
     ["has only a private chat there", (chatId: string) => giveTo("private_chats", chatId)],
   ])("a due alarm of a person who %s sends nothing and stays to catch up", async (_, change) => {
     const own = await chat();
@@ -250,6 +250,37 @@ suiteFor(
     await aiWakeups.create(own.shortId, note, subject, "de", now);
     await giveTo("team", own.id);
     expect(await tick()).toMatchObject({ queued: 1 });
+  });
+
+  test("in the chat of a team, an alarm is changed and caught up only by the person who set it", async () => {
+    const colleague = await accounts.users.get({ id: other });
+    if (!colleague) throw new Error("Fixture colleague missing");
+    const ben: AiWakeupAuthority = { actor: { kind: "user", user: colleague }, accessSubject: { type: "user", userId: other } };
+    const own = await chat();
+    const alarm = await aiWakeups.create(own.shortId, note, subject, "de", now);
+    const team = await agents.addTeam({
+      grants: [owner, other].map((userId) => ({ principal: { type: "user" as const, userId }, level: "read" as const })),
+    });
+    await moveChat(own.id, { agentId: team.id });
+    // Ben sees the alarm, and sets one of his own.
+    expect((await aiWakeups.list(own.shortId, ben, "de")).items.map((item) => item.id)).toEqual([alarm.id]);
+    const his = await aiWakeups.create(own.shortId, { ...note, note: "Ben" }, ben, "de", now);
+    for (const patch of [{ note: "Other words" }, { at: "2026-11-18T13:00:00Z" }])
+      await expect(aiWakeups.update(own.shortId, alarm.id, { revision: 0, ...patch }, ben, "de", now)).rejects.toMatchObject({
+        code: "other_person",
+      });
+    await expect(aiWakeups.update(own.shortId, his.id, { revision: 0, note: "Anna" }, subject, "de", now)).rejects.toMatchObject({
+      code: "other_person",
+    });
+    await sql`UPDATE ai.wakeups SET status='missed',missed_reason='access',updated_at=${now} WHERE id=${alarm.id}::uuid`;
+    await expect(catchUpAiWakeup(own.shortId, alarm.id, 0, ben, "de", now)).rejects.toMatchObject({ code: "other_person" });
+    const [row] = await sql`SELECT note,next_at,status,revision::int AS revision FROM ai.wakeups WHERE id=${alarm.id}::uuid`;
+    expect(row).toEqual({ note: note.note, next_at: due, status: "missed", revision: 0 });
+    expect(await sql`SELECT id FROM ai.queued_messages WHERE conversation_id=${own.id}::uuid`).toHaveLength(0);
+    // Anna catches up her own, and Ben can take her next one out of the chat.
+    await catchUpAiWakeup(own.shortId, alarm.id, 0, subject, "de", now);
+    const next = await aiWakeups.create(own.shortId, note, subject, "de", now);
+    expect(await aiWakeups.remove(own.shortId, next.id, 0, ben, "de", now)).toMatchObject({ status: "deleted" });
   });
 
   test("downtime coalesces recurrence, pending source stays unique, archive pauses", async () => {

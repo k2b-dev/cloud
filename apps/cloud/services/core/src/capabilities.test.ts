@@ -79,7 +79,6 @@ const chat: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: user.id,
   createdAt: "2026-08-04T12:00:00.000Z",
   updatedAt: "2026-08-04T13:00:00.000Z",
 };
@@ -122,7 +121,11 @@ const storedMessage = (seq: number, message: AiStoredMessage["message"], overrid
   ...overrides,
 });
 
-beforeEach(() => setSystemTime(new Date("2026-04-07T09:00:00.000Z")));
+beforeEach(() => {
+  setSystemTime(new Date("2026-04-07T09:00:00.000Z"));
+  // Whoever reads the chat of this file may also write there.
+  spyOn(aiConversations, "getConversationToUse").mockResolvedValue({ ok: true, conversation: chat });
+});
 afterEach(() => {
   mock.restore();
   setSystemTime();

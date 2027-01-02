@@ -319,15 +319,17 @@ suite("Core AI completion notifications", () => {
       const older = await ask();
       const open = await ask();
       const closed = async () => void (await service.notifyApprovalWaiting(open.id));
-      const tabs = await Promise.all([1, 2].map(() => watchAiConversation(open.chatId, closed)));
-      // The newest request shows in a tab, so the notice names the older one from the closed chat.
+      const tabs = await Promise.all([1, 2].map(() => watchAiConversation(open.chatId, userId, closed)));
+      // Somebody else of a team may have the other chat open, which shows this person nothing.
+      const elsewhere = await watchAiConversation(older.chatId, crypto.randomUUID(), async () => {});
+      // The newest request shows in a tab, so the notice names the older one, whose chat this person has closed.
       expect(await service.notifyApprovalWaiting(open.id)).toMatchObject({ scanned: 1, sent: 1 });
       expect(await notices()).toEqual([`approval:${older.id}`]);
       await sql`UPDATE notifications.events SET created_at=created_at-interval '16 minutes'
         WHERE definition_id=${app.notifications.approvalWaiting.id} AND recipient_user_id=${userId}::uuid`;
       expect(await service.notifyApprovalWaiting(open.id)).toEqual({ scanned: 0, sent: 0, failed: 0 });
       // Two tabs close on two replicas at once; the request is noticed once.
-      await Promise.all(tabs.map((tab) => tab.release()));
+      await Promise.all([...tabs, elsewhere].map((tab) => tab.release()));
       expect(await notices()).toEqual([`approval:${older.id}`, `approval:${open.id}`]);
       expect(await service.notifyApprovalWaiting(open.id)).toEqual({ scanned: 0, sent: 0, failed: 0 });
     } finally {

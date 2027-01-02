@@ -31,7 +31,6 @@ const conversation: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: user.id,
   createdAt: at,
   updatedAt: at,
   place: { ref, title: "Marta snapshot" },

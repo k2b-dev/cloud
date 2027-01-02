@@ -14,32 +14,37 @@ const AI_WATCH_REFRESH_MS = 10_000;
 
 /**
  * Signed-in browser tabs that stream a conversation now: one entry per open
- * stream, keyed by the conversation as tenant. A person who watches sees an
- * approval in the page, so Cloud sends no notice or Cloud Login push for it.
+ * stream, keyed by the conversation as tenant, with the id of its person. A
+ * person who watches sees an approval in the page, so Cloud sends them no
+ * notice or Cloud Login push for it. Somebody else's tab says nothing about them.
  */
 const aiConversationWatchers = lazySync((sync) =>
-  sync.ephemeral<true>({ id: "cloud-ai-conversation-watchers", owner: "cloud", ttlMs: AI_WATCH_TTL_MS }),
+  sync.ephemeral<string>({ id: "cloud-ai-conversation-watchers", owner: "cloud", ttlMs: AI_WATCH_TTL_MS }),
 );
 
-const watchedBy = async (conversationId: string, except?: string): Promise<boolean> => {
+const watchedBy = async (conversationId: string, personId: string, except?: string): Promise<boolean> => {
   const { entries } = await aiConversationWatchers().snapshot({ tenantId: conversationId });
-  return entries.some((entry) => entry.key !== except);
+  return entries.some((entry) => entry.value === personId && entry.key !== except);
 };
 
 export type AiConversationWatch = {
   /** Keeps the watch alive; the stream calls it on each heartbeat. */
   refresh: () => void;
-  /** Ends the watch once. When no other tab watches, `onUnwatched` runs; the promise never rejects. */
+  /** Ends the watch once. When no other tab of this person watches, `onUnwatched` runs; the promise never rejects. */
   release: () => Promise<void>;
 };
 
 /**
- * Registers one open stream as a watcher of the conversation before the stream
+ * Registers one open stream of a person as a watcher of the conversation before the stream
  * sends its first state. Registration and refresh failures only log: an
  * unregistered tab means Cloud also notifies outside the page, never that it
  * stays silent.
  */
-export const watchAiConversation = async (conversationId: string, onUnwatched: () => Promise<void>): Promise<AiConversationWatch> => {
+export const watchAiConversation = async (
+  conversationId: string,
+  personId: string,
+  onUnwatched: () => Promise<void>,
+): Promise<AiConversationWatch> => {
   const key = crypto.randomUUID();
   let released = false;
   let refreshedAt = 0;
@@ -47,7 +52,7 @@ export const watchAiConversation = async (conversationId: string, onUnwatched: (
   const put = () => {
     refreshedAt = Date.now();
     write = write
-      .then(() => aiConversationWatchers().upsert({ tenantId: conversationId, key, value: true }))
+      .then(() => aiConversationWatchers().upsert({ tenantId: conversationId, key, value: personId }))
       .catch((error) => log.warn("AI conversation watch failed", { conversationId, error }));
   };
   put();
@@ -64,7 +69,7 @@ export const watchAiConversation = async (conversationId: string, onUnwatched: (
         .then(() => aiConversationWatchers().delete({ tenantId: conversationId, key }))
         .catch(() => undefined)
         // This stream's own entry never counts, even when its delete failed.
-        .then(() => watchedBy(conversationId, key))
+        .then(() => watchedBy(conversationId, personId, key))
         .then((watched) => (watched ? undefined : onUnwatched()))
         .catch((error) => log.warn("AI conversation unwatch failed", { conversationId, error }));
     },
@@ -72,17 +77,19 @@ export const watchAiConversation = async (conversationId: string, onUnwatched: (
 };
 
 /**
- * Whether the person can only learn about this approval outside the page: no
- * signed-in browser tab streams a conversation that waits on it. Cloud Login
+ * Whether the person whom it asks can only learn about this approval outside the page: no
+ * signed-in browser tab of theirs streams a conversation that waits on it. Cloud Login
  * push and the Pending approvals notification share this one rule. When the
  * watchers cannot be read, the approval counts as unwatched, so a notice may
  * repeat what a tab shows but is never lost.
  */
 export const aiApprovalUnwatched = async (approvalId: string): Promise<boolean> => {
-  const rows = await sql<{ conversation_id: string }[]>`
-    SELECT DISTINCT conversation_id FROM ai.pending_actions WHERE approval_id=${approvalId}::uuid AND status='pending'`;
+  const rows = await sql<{ conversation_id: string; approver_user_id: string }[]>`
+    SELECT DISTINCT action.conversation_id, request.approver_user_id
+    FROM ai.pending_actions action JOIN approvals.requests request ON request.id = action.approval_id
+    WHERE action.approval_id=${approvalId}::uuid AND action.status='pending' AND request.approver_user_id IS NOT NULL`;
   try {
-    for (const row of rows) if (await watchedBy(row.conversation_id)) return false;
+    for (const row of rows) if (await watchedBy(row.conversation_id, row.approver_user_id)) return false;
   } catch (error) {
     log.warn("AI conversation watchers unavailable", {
       approvalId,

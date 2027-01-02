@@ -5,6 +5,7 @@ import { SignJWT } from "jose";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import type { Principal } from "../contracts/shared";
 import { startLiveOutbox } from "../events/live";
 import { sql } from "../runtime/clients";
 import { type AuthContext, auth } from "../server";
@@ -92,6 +93,7 @@ suiteFor(
   const spies: { mockRestore(): void }[] = [];
   let anna: string;
   let accountId: string;
+  let teamId: string;
   let origin: string;
   let live: ReturnType<typeof Bun.serve>;
   let stopOutbox: Awaited<ReturnType<typeof startLiveOutbox>> = null;
@@ -128,6 +130,10 @@ suiteFor(
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES ('Example robot', 'standalone')
       RETURNING id`;
     accountId = account!.id;
+    const use = (principal: Principal) => ({ principal, level: "read" as const });
+    teamId = (
+      await agents.addTeam({ grants: [use({ type: "user", userId: anna }), use({ type: "service_account", serviceAccountId: accountId })] })
+    ).id;
     const ownKey = await serviceAccountCredentials.createApiToken({
       serviceAccountId: accountId,
       name: "Example robot key",
@@ -214,10 +220,10 @@ suiteFor(
     const text = await response.text();
     return { status: response.status, text, json: () => JSON.parse(text) };
   };
-  /** A chat of the person, or of the robot for the ways in which the robot acts for itself. */
+  /** A chat of the person, or of a team for the ways in which the robot acts for itself: both may use that. */
   const chatOf = async (way: Way) => {
-    const authority = authorities.get(way)!;
-    const id = await addChat(authority.accessSubject.type === "service_account" ? { accountId } : { userId: anna });
+    const ownOrder = authorities.get(way)!.accessSubject.type === "service_account";
+    const id = await addChat(ownOrder ? { agentId: teamId } : { userId: anna });
     return (await aiConversations.getConversationUnchecked({ conversationId: id }))!;
   };
   const stored = async (conversationId: string) => [
@@ -245,7 +251,7 @@ suiteFor(
     const { inPerson } = WAYS[way];
     test(`${way}: ${inPerson ? "reads and saves the draft" : "learns nothing about the draft and cannot change it"}`, async () => {
       const chat = await chatOf(way);
-      if (chat.createdByUserId) await writeDraft(chat.id, anna, SECRET);
+      await writeDraft(chat.id, anna, SECRET);
       const before = await stored(chat.id);
       const path = `/conversations/${chat.shortId}/draft`;
       const read = await ask(way, "GET", path);
@@ -276,7 +282,7 @@ suiteFor(
         sql<
           { name: string }[]
         >`SELECT id, name, size::int, last_named_at FROM ai.message_draft_files WHERE conversation_id = ${chat.id}::uuid ORDER BY id`;
-      const attached = chat.createdByUserId ? await attach(chat.id, anna, "walnut.txt", SECRET) : null;
+      const attached = await attach(chat.id, anna, "walnut.txt", SECRET);
       const before = [...(await files())];
       /** Every route of a file, for one that is there and one that is not. */
       const calls = async (shortId: string, id: string) => {
@@ -288,11 +294,11 @@ suiteFor(
           await ask(way, "DELETE", `${path}/${id}`),
         ];
       };
-      const answers = await calls(chat.shortId, attached?.id ?? crypto.randomUUID());
+      const answers = await calls(chat.shortId, attached.id);
       if (inPerson) {
         expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200]);
         expect(answers[0]!.json()).toEqual({
-          files: [{ id: attached!.id, name: "walnut.txt", mediaType: "text/plain", size: SECRET.length }],
+          files: [{ id: attached.id, name: "walnut.txt", mediaType: "text/plain", size: SECRET.length }],
         });
         expect(answers[1]!.text).toBe(SECRET);
         expect(answers[2]!.json().file).toMatchObject({ name: "other.txt", size: 5 });
@@ -325,7 +331,7 @@ suiteFor(
     const { inPerson } = WAYS[way];
     test(`${way}: ${inPerson ? "makes, lists, reads, saves and deletes a recording" : "learns nothing about a recording and cannot make one"}`, async () => {
       const chat = await chatOf(way);
-      const recorded = chat.createdByUserId ? await record(chat.id, { done: SECRET }) : null;
+      const recorded = await record(chat.id, { done: SECRET });
       const before = await recordingsOf(chat.id);
       /** Every route of a recording, for one that is there and one that is not. */
       const calls = async (shortId: string, id: string, operationId: string) => {
@@ -342,7 +348,7 @@ suiteFor(
           "DELETE /recordings/:recordingId": await ask(way, "DELETE", `${recordings}/${id}`),
         };
       };
-      const answers = await calls(chat.shortId, recorded?.id ?? createAiShortId(), recorded?.operationId ?? crypto.randomUUID());
+      const answers = await calls(chat.shortId, recorded.id, recorded.operationId);
       // A new route of a recording fails here until somebody decides who may use it.
       const prefix = "/conversations/:conversationId";
       const routes = aiRoutes.routes.filter(({ method, path }) => method !== "ALL" && /\/(dictations|recordings)\b/.test(path));
@@ -352,17 +358,17 @@ suiteFor(
       if (inPerson) {
         expect(Object.entries(answers).filter(([, answer]) => answer.status !== 200)).toEqual([]);
         const made = answers["POST /dictations"].json();
-        expect(answers["GET /dictations"].json().items).toMatchObject([{ id: recorded!.id, status: "succeeded", disposition: "pending" }]);
+        expect(answers["GET /dictations"].json().items).toMatchObject([{ id: recorded.id, status: "succeeded", disposition: "pending" }]);
         expect(answers["GET /dictations/:dictationId"].json()).toMatchObject({ text: SECRET });
         expect(answers["POST /dictations/:dictationId/apply"].json()).toMatchObject({
           disposition: "applied",
           draft: { content: [{ type: "text", text: SECRET }], revision: 1 },
         });
         expect(answers["POST /dictations/discard"].json()).toEqual({ disposition: "applied" });
-        expect(answers["GET /recordings"].json().recordings).toMatchObject([{ id: made.id }, { id: recorded!.id, size: 44 }]);
+        expect(answers["GET /recordings"].json().recordings).toMatchObject([{ id: made.id }, { id: recorded.id, size: 44 }]);
         expect(answers["GET /recordings/:recordingId/content"].text).toBe(new TextDecoder().decode(spoken()));
         expect(await recordingsOf(chat.id)).toMatchObject([
-          { short_id: recorded!.id, keeps_sound: false },
+          { short_id: recorded.id, keeps_sound: false },
           { short_id: made.id, keeps_sound: true },
         ]);
         return;
@@ -404,7 +410,7 @@ suiteFor(
       // An account without a person has no way into these routes at all.
       const refused = way === "OAuth program that may only read" || way === "service account with a key of its own";
       const chat = await chatOf(way);
-      if (chat.createdByUserId) await writeDraft(chat.id, anna, SECRET);
+      await writeDraft(chat.id, anna, SECRET);
       const before = await stored(chat.id);
       const path = `/conversations/${chat.shortId}/turns`;
       const sent = await ask(way, "POST", path, { key: crypto.randomUUID(), content: [{ type: "text", text: "Own words" }] });
@@ -471,17 +477,12 @@ suiteFor(
     for (const [way, sent] of headers) {
       const chat = await chatOf(way);
       await sql`UPDATE ai.conversations SET title = 'Linen quote' WHERE id = ${chat.id}::uuid`;
-      if (chat.createdByUserId) {
-        await attach(chat.id, anna, "walnut.txt", SECRET);
-        await writeDraft(chat.id, anna, SECRET);
-      }
+      await attach(chat.id, anna, "walnut.txt", SECRET);
+      await writeDraft(chat.id, anna, SECRET);
       // The text of this one waits, and that of the other was inserted.
-      const recordings: { id: string }[] = [];
-      if (chat.createdByUserId) {
-        recordings.push(await record(chat.id, { done: SECRET }));
-        await sql`UPDATE ai.dictations SET disposition = 'applied' WHERE conversation_id = ${chat.id}::uuid`;
-        recordings.push(await record(chat.id, { mark: 1, done: SECRET }));
-      }
+      const inserted = await record(chat.id, { done: SECRET });
+      await sql`UPDATE ai.dictations SET disposition = 'applied' WHERE conversation_id = ${chat.id}::uuid`;
+      const recordings = [inserted, await record(chat.id, { mark: 1, done: SECRET })];
       const named: string[] = [];
       const look = async (label: string, path: string, init: RequestInit = {}) => {
         const response = await aiRoutes.request(path, {
@@ -514,8 +515,8 @@ suiteFor(
         // A search for the text finds nothing either.
         if (/page|search|conversations$/.test(path)) await look(`${path}?q`, `${samples(path, chat.shortId)}?q=walnut`);
       }
-      // The walk really opened the chat: its page, a list and the stream name it.
-      if (WAYS[way].kind !== "api_key" || chat.createdByUserId)
+      // The walk really opened the chat: its page, a list and the stream name it. These routes refuse an account without a person.
+      if (way !== "service account with a key of its own")
         expect(named).toEqual(expect.arrayContaining(["/conversations/:conversationId", "/conversations", "/conversations/page"]));
       if (way === "OAuth program that may only read") continue;
       const changes: [string, string, unknown?][] = [

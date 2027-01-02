@@ -2,14 +2,13 @@ import type { Message } from "@k2b/nessi";
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
 import type { RequestActor, RequestAuthority, UserRequestActor } from "../server";
-import { isAppSessionActor } from "../server/actor";
 import { logger } from "../services/logging";
 import { toPgTextArray } from "../services/postgres";
 import { coreSettings } from "../services/settings/api";
 import { isUnknownActionOutcome } from "./action-review";
-import { chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
+import { chatCountsForPersonSql, personCounts, storedPersonChatAccessSql } from "./agents/chat-access";
 import { aiChatAccessSubject } from "./assistant-models";
-import { AiChatGone, chatsOfAskerSql } from "./chat-asker";
+import { AiChatGone, chatsOfAskerSql, identityOfAsker } from "./chat-asker";
 import { appendAiQueuedChatDone } from "./chat-done";
 import {
   aiDraftTurnContent,
@@ -79,16 +78,16 @@ export class AiQueuedChatStartError extends Error {
   }
 }
 /**
- * Whether the writer of a message may use the chat `chat`. Without an asker it is work that Cloud or an application does for the
- * person of the run, and this person is asked as a stored one. An account without a person never may, and a run that names nobody
- * is not asked.
+ * Whether the writer of a message may use the chat `chat`. The run works with the rights of its person, so nobody else asks
+ * for it. Without an asker it is work that Cloud or an application does for the person of the run, and this person is asked as
+ * a stored one. An account without a person never may, and a run that names nobody is not asked.
  */
 const writerMaySql = ({ asker, runConfig }: Submission) => {
   const may = (who: AiChatAsker) => chatsOfAskerSql(who, { atLeast: "use", alias: "chat" });
-  if (asker) return may(asker);
   const subject = runConfig.accessSubject ?? aiChatAccessSubject(runConfig.actor);
-  if (!subject) return sql`TRUE`;
-  return subject.type === "user" ? may({ storedPersonId: subject.userId }) : sql`FALSE`;
+  if (!subject) return asker ? may(asker) : sql`TRUE`;
+  if (subject.type !== "user" || (asker && identityOfAsker(asker).userId !== subject.userId)) return sql`FALSE`;
+  return may(asker ?? { storedPersonId: subject.userId });
 };
 const automationSource = (origin: AiStoredMessageOrigin) => (origin.kind !== "person" ? `${origin.kind}:${origin.id}` : null);
 
@@ -169,9 +168,12 @@ export const queuedMessageReceipt = async (conversationId: string, id: string): 
   };
 };
 
+/** In the transaction of a caller who has asked who may use the chat and holds it, or in one of its own. */
+const inTransaction = <T>(db: SQL | undefined, run: (tx: SQL) => Promise<T>): Promise<T> => (db ? run(db) : sql.begin(run));
+
 /** One serialized request. An entry keeps its FIFO position even when explicitly sent ahead. */
-export const requestQueuedMessageSendNow = async (conversationId: string, id: string) =>
-  sql.begin(async (tx) => {
+export const requestQueuedMessageSendNow = async (conversationId: string, id: string, db?: SQL) =>
+  inTransaction(db, async (tx) => {
     const [conversation] =
       await tx`SELECT id FROM ai.conversations WHERE id=${conversationId}::uuid AND archived_at IS NULL FOR NO KEY UPDATE`;
     if (!conversation) return null;
@@ -244,10 +246,11 @@ export const enqueueAutomationChatMessage = (id: string, input: Submission, cont
 /** Puts a message into the queue of a chat. Throws `AiChatGone` when its writer may not use the chat any more. */
 export const enqueueChatMessage = async (id: string, input: Submission, content: AiDraftContentPart[], db?: SQL) => {
   const enqueue = async (tx: SQL) => {
-    const [conversation] = await tx<{ person: string | null }[]>`
-    SELECT ${chatCountsForPersonSql("chat")} AS person FROM ai.conversations chat
-    WHERE chat.id = ${input.conversationId}::uuid AND chat.archived_at IS NULL FOR UPDATE`;
-    if (!conversation) throw new AiMessageQueueConflict("Conversation not found.");
+    const [conversation] = await tx<{ person: string | null; archived: boolean }[]>`
+    SELECT ${chatCountsForPersonSql("chat")} AS person, chat.archived_at IS NOT NULL AS archived FROM ai.conversations chat
+    WHERE chat.id = ${input.conversationId}::uuid FOR UPDATE`;
+    if (!conversation) throw new AiChatGone();
+    if (conversation.archived) throw new AiMessageQueueConflict("Conversation not found.");
     if (input.sendKey) await assertNewMessageSend(input.conversationId, input.sendKey, tx);
     // A statement of its own after the lock: it sees a right that was taken away while this one waited.
     const [entry] = await tx<{ may_write: boolean; existing: boolean }[]>`SELECT ${writerMaySql(input)} AS may_write,
@@ -305,16 +308,15 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
     if (sendKey) await recordMessageSend(tx, input.conversationId, sendKey, { queuedMessageId: id });
     await tx`UPDATE ai.conversations SET last_used_at = now(), done = CASE WHEN done IS TRUE THEN NULL ELSE done END, queue_held_at = CASE WHEN ${origin.kind === "person"} THEN NULL ELSE queue_held_at END WHERE id = ${input.conversationId}::uuid`;
   };
-  return db ? enqueue(db) : sql.begin(enqueue);
+  return inTransaction(db, enqueue);
 };
 
 /**
- * Whether `writer` may retry or send now the queued entry `id`. The entry runs as the actor that queued it, so a
- * session of the Cloud app may run only entries queued in the app; other writers skip the lookup. A missing entry
- * passes, so the change itself answers that it is gone. Removing an entry adds no text and needs no such check.
+ * Whether `writer` may retry or send now the queued entry `id`. The entry runs as the actor that queued it, so only this
+ * person may, and a session of the Cloud app only for entries queued in the app. A missing entry passes, so the change itself
+ * answers that it is gone. Removing an entry adds no text and needs no such check.
  */
 export const mayChangeQueuedMessage = async (conversationId: string, id: string, writer: RequestActor): Promise<boolean> => {
-  if (!isAppSessionActor(writer)) return true;
   const [row] = await sql<{ actor: RequestActor | null }[]>`SELECT submission#>'{runConfig,actor}' AS actor FROM ai.queued_messages
     WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid`;
   return !row || mayWriteIntoAiTurn(writer, row.actor ?? undefined);
@@ -335,9 +337,9 @@ const cancelQueuedMessage = async (tx: SQL, conversationId: string, id: string, 
 };
 
 /** Cancellation and retry share the conversation lock with promotion. */
-export const updateQueuedMessage = async (conversationId: string, id: string, action: "cancel" | "retry") => {
+export const updateQueuedMessage = async (conversationId: string, id: string, action: "cancel" | "retry", db?: SQL) => {
   const timeZone = action === "retry" ? (await coreSettings.get<string>("app.timezone")) || "UTC" : "UTC";
-  return sql.begin(async (tx) => {
+  return inTransaction(db, async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid FOR UPDATE`;
     if (action === "cancel") return cancelQueuedMessage(tx, conversationId, id);
     const changed = await tx`UPDATE ai.queued_messages SET status = 'pending', error = NULL, revision=revision+1
@@ -390,8 +392,9 @@ export const editQueuedMessage = async (
   id: string,
   text: string,
   source: { signedInSession: boolean; author: UserRequestActor },
+  db?: SQL,
 ): Promise<"edited" | "not_found" | "forbidden"> =>
-  sql.begin(async (tx) => {
+  inTransaction(db, async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid FOR UPDATE`;
     const [row] = await tx<
       { submission: Submission; content: StoredAiDraftContentPart[]; error: string | null }[]
@@ -565,13 +568,6 @@ export const readQueuedTurnInterruption = async (conversationId: string, turnId:
   return queuedClientInterruptionState({ expectedCount: entry.expected_count, expired: entry.expired, actions: entry.actions });
 };
 
-/**
- * Whether the message of a person may start now. They were asked with their request when they wrote it, so here it is enough
- * that they still have the chat: in a private chat nobody writes without a request, and the message would wait for ever.
- */
-const authorMaySql = (message: string, chat: string) =>
-  storedPersonChatAccessSql(sql.unsafe(`${message}.author_user_id`), { atLeast: "read", alias: chat });
-
 /** Read the current payload and revision under the chat lock; Send now only changes its priority. */
 export const drainQueuedMessages = async (
   enqueue: (job: { conversationId: string; turnId: string }) => Promise<unknown>,
@@ -589,10 +585,8 @@ export const drainQueuedMessages = async (
     : undefined;
   if (interruptions) await reconcileQueuedInterruptionRows(interruptions);
   else await reconcileQueuedInterruptions(conversationId);
-  // The rule is asked only for the messages that could start: as a part of the join it makes PostgreSQL read every chat.
   const chats = await sql<{ conversation_id: string; person: boolean }[]>`
-    WITH ready AS MATERIALIZED (
-      SELECT q.conversation_id,q.automation_source,q.author_user_id,q.send_requested_at,q.quota_checked_at,q.position
+      SELECT q.conversation_id,q.automation_source IS NULL AS person
       FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
       WHERE (q.status='pending' OR (q.status='failed' AND q.automation_source IS NULL AND q.error IN ${sql([...AI_QUEUE_RETRYABLE_ERRORS])}))
         AND (q.error IS DISTINCT FROM 'dispatch_failed' OR q.quota_checked_at IS NULL
@@ -608,10 +602,6 @@ export const drainQueuedMessages = async (
         AND (${conversationId ?? null}::uuid IS NULL OR q.conversation_id=${conversationId ?? null}::uuid)
         AND NOT EXISTS (SELECT 1 FROM ai.turns t WHERE t.conversation_id=q.conversation_id
           AND NOT COALESCE(t.run_config ? 'background',false) AND t.status IN ('queued','running','waiting_for_action'))
-    )
-    SELECT q.conversation_id,q.automation_source IS NULL AS person FROM ready q
-    WHERE q.automation_source IS NOT NULL
-      OR (SELECT ${authorMaySql("q", "c")} FROM ai.conversations c WHERE c.id=q.conversation_id)
     ORDER BY q.send_requested_at NULLS LAST,q.quota_checked_at NULLS FIRST,q.position LIMIT ${AI_QUEUE_SWEEP_CHAT_LIMIT}`;
   for (const chat of chats) {
     // Composer settings use their normal cache; load the catalog snapshot before holding the chat lock.
@@ -654,13 +644,15 @@ export const drainQueuedMessages = async (
           if (!row || (row.status === "failed" && !isAiQueueRetryableError(row.error))) return null;
           if (row.submission.runConfig?.wakeup && (!conversation || conversation.archived_at)) return null;
           if (conversation?.queue_held_at && !row.send_requested_at) return null;
-          if (!row.automation_source) {
-            if (!conversation || conversation.archived_at) return null;
-            const may = await tx`SELECT 1 FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
-              WHERE q.id=${row.id}::uuid AND ${authorMaySql("q", "c")}`;
-            // It stays in the queue: a person whose account is locked or expired now can come back.
-            if (!may.length) return null;
-          }
+          if (!row.automation_source && (!conversation || conversation.archived_at)) return null;
+          // The author was asked for `use` with their request, so here it is enough that they still have the chat: in a private
+          // chat nobody writes without a request, and the message would never start.
+          const [author] = row.automation_source
+            ? []
+            : await tx<{ may: boolean; counts: boolean }[]>`
+              SELECT ${storedPersonChatAccessSql(tx`q.author_user_id`, { atLeast: "read", alias: "c" })} AS may,
+                ${personCounts(tx`q.author_user_id`)} AS counts
+              FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id WHERE q.id=${row.id}::uuid`;
           // Recheck the retry deadline after locking: another dispatcher may just have failed this head.
           let dispatchExpired = false;
           if (row.error === "dispatch_failed" && row.quota_checked_at) {
@@ -679,6 +671,9 @@ export const drainQueuedMessages = async (
           try {
             // Reuse the queued-turn deadline; composer entries otherwise have no expiry.
             if (dispatchExpired) throw new AiQueuedChatStartError("dispatch_failed");
+            // Who lost the chat, or whose account does not count any more, sees why, and only "try again" starts it.
+            if (!row.automation_source && !author?.may)
+              throw new AiQueuedChatStartError(author?.counts ? "chat_unavailable" : "source_restricted");
             // Its file is gone with the Project. The entry stays with its text until the person changes or removes it.
             if (hasFormerProjectFile(row.content)) throw new AiQueuedChatStartError(AI_QUEUE_PROJECT_FILE_GONE);
             // Savepoint prevents a failed submission from committing partial turn/message writes.

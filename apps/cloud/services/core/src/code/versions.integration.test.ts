@@ -24,6 +24,7 @@ import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.tes
 import { encryptValue } from "@k2b/cloud/services/settings/crypto";
 import { z } from "zod";
 import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { giveChatTo } from "../../../../../../scripts/fixtures/agents";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { createCodeAdminRoutes } from "../api/code-admin";
@@ -1017,7 +1018,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       const submissionOrigin = { kind: "ai_chat" as const, conversationId: chat.id, cardAnchor: "card", automaticAfterReview: false };
       const submitted = await submitCodeVersion(input(code, `chat ${change}`), createCodeResourceContext({ ...author, submissionOrigin }));
       await sql`UPDATE approvals.requests SET expires_at=created_at-interval '1 second' WHERE id=${submitted.approvalId}::uuid`;
-      if (change === "taken over") await sql`UPDATE ai.conversations SET created_by_user_id=${strangerId}::uuid WHERE id=${chat.id}::uuid`;
+      if (change === "taken over") await giveChatTo(chat.id, strangerId);
       if (change === "deleted") await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
       const next = codeAuthoringContracts.reviewRequestAgain.data.parse(
         await codeAuthoringServices.reviewRequestAgain(

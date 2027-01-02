@@ -123,7 +123,7 @@ suiteFor(
     const agent = await agents.addTeam({
       grants: [starter, ...others].map(({ id }) => ({ principal: { type: "user" as const, userId: id }, level: "read" as const })),
     });
-    return { agentId: agent.id, chat: await addChat({ agentId: agent.id, userId: starter.id }) };
+    return { agentId: agent.id, chat: await addChat({ agentId: agent.id }) };
   };
 
   /**
@@ -372,7 +372,7 @@ suiteFor(
     const [anna, last, ben] = [await addPerson("anna"), await addPerson("last"), await addPerson("ben", { inDirectory: false })];
     await chatOf(ben, [anna]);
     const own = await agents.addPersonal(anna.id);
-    await addChat({ agentId: own.id, userId: ben.id });
+    await addChat({ agentId: own.id });
     await sql`UPDATE auth.users SET account_expires = now() - interval '1 day', account_expires_observed_at = now() WHERE id = ${anna.id}::uuid`;
     const running: Promise<unknown>[] = [];
     await sql.begin(async (holder) => {

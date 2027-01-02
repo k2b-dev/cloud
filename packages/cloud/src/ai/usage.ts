@@ -2,7 +2,7 @@ import { sql } from "../runtime/clients";
 
 import { unlistedAccountOfPersonSql } from "../services/accounts/group-sql";
 import { type AiUsageQuery, AiUsageQuerySchema } from "../shared/ai-usage";
-import { chatCountsForPersonSql } from "./agents/chat-access";
+import { chatCountsForPersonSql, textForAdministrationSql } from "./agents/chat-access";
 import { aiQuotas } from "./quotas";
 
 export { AI_USAGE_RANGES, type AiUsageRange } from "../shared/ai-usage";
@@ -46,7 +46,8 @@ export type AiUsageRun = {
 export type AiUsageFeedback = {
   id: string;
   conversationId: string;
-  conversationTitle: string;
+  /** `null` for a private chat, which only its person knows. */
+  conversationTitle: string | null;
   userId: string | null;
   userLabel: string | null;
   modelId: string | null;
@@ -248,7 +249,7 @@ const reportParts = (range = "30d", options: AiUsageReportOptions = {}) => {
   const runRows = sql`SELECT ${runColumns()} FROM (${filtered}) e LEFT JOIN auth.users u ON u.id=e.user_id LEFT JOIN auth.service_accounts sa ON sa.id=e.user_id
     WHERE ${runFilter(q)} ORDER BY e.created_at DESC,e.kind,e.id`;
   // The response period is authoritative for both summary and feedback. Editing a rating never moves its response into a different period.
-  const feedbackRows = sql`SELECT m.id::text AS id,c.id::text AS "conversationId",c.title AS "conversationTitle",
+  const feedbackRows = sql`SELECT m.id::text AS id,c.id::text AS "conversationId",${textForAdministrationSql("c", sql`c.title`)} AS "conversationTitle",
     e.user_id::text AS "userId",COALESCE(NULLIF(u.display_name,''),u.uid,sa.name) AS "userLabel",
     e.model_profile_id AS "modelId",e.provider_model AS "providerModel",
     CASE WHEN m.feedback_rating=1 THEN 'up' ELSE 'down' END AS rating,

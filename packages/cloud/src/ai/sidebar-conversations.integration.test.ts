@@ -64,7 +64,7 @@ suite("the sidebar's open chats", () => {
         AI_SIDEBAR_CONVERSATIONS_MAX + 1,
       );
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
@@ -87,7 +87,7 @@ suite("the sidebar's open chats", () => {
       }
       expect(counts?.hasArchived).toBe(true);
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });

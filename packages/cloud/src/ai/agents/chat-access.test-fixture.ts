@@ -6,21 +6,30 @@ import { resolveIssuanceAuthority } from "../../services/identity/issue-invocati
 import { serviceAccounts } from "../../services/service-accounts";
 import { loadCurrentUser } from "../../services/session/user";
 import { createAiShortId } from "../short-id";
-import { addMandate } from "./agents.test-fixture";
+import { addMandate, defaultAgentId } from "./agents.test-fixture";
 
 const HOUR = 3_600_000;
 
-type NewChat = { agentId?: string; privateTo?: string; userId?: string; accountId?: string };
+/** A thread of this agent, or of the default agent of `userId`. `privateTo` names the person of a private chat. */
+type NewChat = { userId: string } | { agentId: string; privateTo?: string };
 
-/** A chat with exactly these facts, also a state that Cloud never writes. */
-export const addChat = async ({ agentId, privateTo, userId, accountId }: NewChat, db: typeof sql = sql): Promise<string> => {
-  const [chat] = await db<{ id: string }[]>`
-    INSERT INTO ai.conversations (short_id, title, agent_id, private_to, created_by_user_id, created_by_service_account_id)
-    VALUES (${createAiShortId()}, 'Example chat', ${agentId ?? null}::uuid, ${privateTo ?? null}::uuid, ${userId ?? null}::uuid,
-      ${accountId ?? null}::uuid) RETURNING id`;
-  if (!chat) throw new Error("The prepared chat is missing");
-  return chat.id;
+export const addChat = async (chat: NewChat, db: typeof sql = sql): Promise<string> => {
+  const { agentId, privateTo = null } = "userId" in chat ? { agentId: await defaultAgentId(chat.userId, db) } : chat;
+  const [row] = await db<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, agent_id, private_to, is_main)
+    VALUES (${createAiShortId()}, 'Example chat', ${agentId}::uuid, ${privateTo}::uuid, ${privateTo !== null}) RETURNING id`;
+  if (!row) throw new Error("The prepared chat is missing");
+  return row.id;
 };
+
+/** A chat that the database refuses, such as a private one without its person. */
+export const addRefusedChat = ({ agentId, privateTo }: { agentId: string; privateTo?: string }): Promise<string> =>
+  sql.begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`.simple();
+    const [row] = await tx<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, agent_id, private_to)
+      VALUES (${createAiShortId()}, 'Example chat', ${agentId}::uuid, ${privateTo ?? null}::uuid) RETURNING id`;
+    if (!row) throw new Error("The prepared chat is missing");
+    return row.id;
+  });
 
 /** A browser session as the sign-in leaves it on the request. */
 export const inBrowser = async (userId: string): Promise<RequestAuthority> => {

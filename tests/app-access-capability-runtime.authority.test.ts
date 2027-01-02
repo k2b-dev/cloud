@@ -36,7 +36,6 @@ const conversation: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: identity.user.id,
   createdAt: at,
   updatedAt: at,
 };
@@ -177,7 +176,10 @@ test("Chat prepare reaches a declared app review only with actual authority and 
   app.access = { kind: "roles", roles: ["admin"] };
   await expect(runtimeCapabilities.prepare(input, { ...identity, authority }, caller)).rejects.toMatchObject({ code: "NOT_FOUND" });
   app.access = { kind: "signedIn" };
-  await expect(runtimeCapabilities.prepare(input, identity, caller)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Without the request nobody asks, also when the person is known.
+  await expect(runtimeCapabilities.prepare(input, { ...identity, authority: null }, caller)).rejects.toMatchObject({
+    code: "ACCESS_DENIED",
+  });
   expect(review).toHaveBeenCalledTimes(1);
 });
 

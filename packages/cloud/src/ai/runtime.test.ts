@@ -51,6 +51,7 @@ test("review submission hooks cannot block cancellation of an ordinary turn", as
       await abortAiTurn({
         conversationId: "chat",
         turnId: "turn",
+        asker: null,
         actor: userResourceContext({ type: "user", userId: "11111111-1111-4111-8111-111111111111" }).actor,
       }),
     ).toEqual({ ok: true });
@@ -82,6 +83,7 @@ test("Composer cancellation closes a review host's submission gate before aborti
     await abortAiTurn({
       conversationId: "chat",
       turnId: "turn",
+      asker: null,
       actor: userResourceContext({ type: "user", userId: "11111111-1111-4111-8111-111111111111" }).actor,
     });
     expect(steps).toEqual(["submission-gate-closed", "turn-aborted"]);
@@ -121,7 +123,7 @@ describe("interactive cancellation intent", () => {
     const active = spyOn(aiConversations, "getActiveTurn").mockResolvedValue(null);
     const request = spyOn(aiConversations, "requestTurnAbort").mockResolvedValue({ found: false });
     try {
-      await abortAiTurn({ conversationId: "chat", turnId: "turn", actor, reason });
+      await abortAiTurn({ conversationId: "chat", turnId: "turn", asker: null, actor, reason });
       expect(request).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "chat", turnId: "turn", reason: expected }));
     } finally {
       request.mockRestore();

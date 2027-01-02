@@ -36,7 +36,6 @@ const chat: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: ownerId,
   allowedTools: null,
   createdAt: at,
   updatedAt: at,

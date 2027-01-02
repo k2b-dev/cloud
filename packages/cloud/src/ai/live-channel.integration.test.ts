@@ -13,8 +13,12 @@ import { session } from "../services/session";
 import { createTestSession } from "../services/session/session.test-fixture";
 import * as settings from "../services/settings";
 import { publicCloudOrigin } from "../shared/app-url";
+import { defaultAgentId, prepareAgents } from "./agents/agents.test-fixture";
+import { inBrowser } from "./agents/chat-access.test-fixture";
+import { createJob } from "./agents/jobs";
 import { aiLive, aiLiveChannels } from "./live";
 import { AiInvalidationSchema } from "./live-events";
+import { enqueueChatMessage } from "./message-queue";
 import { aiConversations } from "./store";
 
 // Core's AI channel over the real socket, outbox, topic, and sessions. The
@@ -29,11 +33,20 @@ const url = (pod: number) => `ws://127.0.0.1:${pods[pod]?.server?.port}/api/ai/l
 let origin = "";
 let stopOutbox: (() => Promise<void>) | null = null;
 const users: string[] = [];
+const agents = prepareAgents();
+
+/** Gives the person their agent and its main chat before anybody listens, so the updates of a test are only its own. */
+const withAgent = (userId: string) =>
+  sql.begin(async (tx) => {
+    await defaultAgentId(userId, tx);
+    await tx`DELETE FROM events.outbox WHERE kind = 'live' AND app_id = 'core' AND ordering_key = ${`u:${userId}`}`;
+  });
 
 const person = async (name: string) => {
   const id = crypto.randomUUID();
   await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name) VALUES (${id}::uuid, ${`ai-live-${id}`}, 'local', 'user', ${name})`;
   users.push(id);
+  await withAgent(id);
   const token = await createTestSession(id);
   return { id, headers: { cookie: `session_token=${token}`, origin, "x-forwarded-for": uniqueCallerAddress() } };
 };
@@ -100,6 +113,7 @@ suite("AI live channel", () => {
   afterAll(async () => {
     await stopOutbox?.();
     for (const pod of pods) await pod.server?.stop(true);
+    await agents.cleanUp();
     if (users.length > 0) await sql`DELETE FROM auth.users WHERE id IN ${sql(users)}`;
   });
 
@@ -203,6 +217,168 @@ suite("AI live channel", () => {
       LIVE_LIMITS.ringEvents = ringEvents;
     }
     second.socket.close();
+  });
+
+  const mainChats = new Set<string>();
+  /** An agent that Anna manages and that the group of Ben may use, with a window of each person. Clara has nothing of it. */
+  const sharedWith = async (kind: "team" | "private chats") => {
+    const [anna, ben, clara] = [await person("Anna Example"), await person("Ben Example"), await person("Clara Example")];
+    const name = `example-live-${crypto.randomUUID()}`;
+    const [group] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.groups (cn, name, provider) VALUES (${name}, ${name}, 'local') RETURNING id`;
+    const join = (who: Person) => sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${who.id}::uuid, ${group!.id}::uuid)`;
+    const leave = (who: Person) => sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${who.id}::uuid AND group_id = ${group!.id}::uuid`;
+    await join(ben);
+    const input = {
+      grants: [
+        { principal: { type: "user" as const, userId: anna.id }, level: "admin" as const },
+        { principal: { type: "group" as const, groupId: group!.id }, level: "read" as const },
+      ],
+    };
+    const agent = kind === "team" ? await agents.addTeam(input) : await agents.addPrivateChats(input);
+    const mains = await sql<{ id: string }[]>`SELECT short_id AS id FROM ai.conversations WHERE agent_id = ${agent.id}::uuid`;
+    for (const main of mains) mainChats.add(main.id);
+    return { anna, ben, clara, agent, join, leave, asker: await inBrowser(anna.id) };
+  };
+  const window = async (pod: number, who: Person, after?: string) => {
+    const socket = await open(pod, who);
+    socket.sub("s", {}, after);
+    await until(() => socket.of("s").some(({ t }) => t === "ready" || t === "resync"));
+    return socket;
+  };
+  /** The news of a window. An agent comes with its main chat, and a window that opens just after it can still hear of that one. */
+  const newsOf = (socket: Awaited<ReturnType<typeof open>>) =>
+    socket.events("s").filter(({ conversationId }) => !conversationId || !mainChats.has(conversationId));
+  const chatsOf = (socket: Awaited<ReturnType<typeof open>>) => [...new Set(newsOf(socket).map((event) => event.conversationId))];
+
+  test("Ben sees without a reload what Anna does in a chat of their team, and Clara hears nothing", async () => {
+    const { anna, ben, clara, agent, asker } = await sharedWith("team");
+    const windows = { anna: await window(0, anna), ben: await window(1, ben), clara: await window(1, clara) };
+    const chat = await aiConversations.createConversation({ asker, agentShortId: agent.shortId });
+    const conversationId = chat.id;
+    const words = [{ type: "text" as const, text: "Quote for linen" }];
+    const runConfig = {
+      kind: "chat" as const,
+      input: "Quote for linen",
+      actor: asker.actor,
+      writerOrigin: { kind: "person" as const, id: anna.id },
+      toolSource: { kind: "none" as const },
+    };
+    const submission = {
+      conversationId,
+      asker,
+      modelId: "example",
+      runConfig,
+      userMessage: { role: "user" as const, content: words },
+    };
+    let turnId = "";
+    const changes: Record<string, () => Promise<unknown>> = {
+      message: async () => {
+        const { turn } = await aiConversations.submitChatTurn(submission);
+        turnId = turn.id;
+      },
+      queue: () => enqueueChatMessage(crypto.randomUUID(), submission, words),
+      answer: async () => {
+        await sql`DELETE FROM ai.queued_messages WHERE conversation_id = ${conversationId}::uuid`;
+        await aiConversations.claimTurn({
+          conversationId,
+          turnId,
+          leaseOwner: "example",
+          leaseMs: 60_000,
+          from: "queue",
+          maxAttempts: 1,
+          runBudgetMs: 60_000,
+        });
+        const ended = { conversationId, turnId, leaseOwner: "example", status: "completed" as const, error: null };
+        expect(await aiConversations.completeTurn(ended)).toBe("completed");
+      },
+      title: () => aiConversations.updateConversationMetadata({ conversationId, asker, title: "Linen for the hotel" }),
+      job: () =>
+        sql.begin((tx) =>
+          createJob(tx, {
+            agentId: agent.id,
+            conversationId,
+            source: "message",
+            sourceId: null,
+            key: "example",
+            ceiling: null,
+            givenBy: { kind: "person", id: anna.id },
+            content: words,
+            files: [],
+          }),
+        ),
+      archive: async () => expect(await aiConversations.archiveConversation({ conversationId, asker })).toBeTruthy(),
+    };
+    for (const [name, change] of Object.entries(changes)) {
+      const seen = { anna: newsOf(windows.anna).length, ben: newsOf(windows.ben).length };
+      await change();
+      aiLive.wake();
+      await until(() => newsOf(windows.anna).length > seen.anna && newsOf(windows.ben).length > seen.ben);
+      const news = newsOf(windows.ben).slice(seen.ben);
+      expect({ name, chats: [...new Set(news.map((event) => event.conversationId))] }).toEqual({ name, chats: [chat.shortId] });
+    }
+    // Clara hears of her own new chat, so everything before it has passed her window.
+    const own = await newChat(clara);
+    await until(() => windows.clara.events("s").length > 0);
+    expect(chatsOf(windows.clara)).toEqual([own]);
+    for (const { socket } of Object.values(windows)) socket.close();
+  });
+
+  test("whoever loses the team hears nothing of it any more, also when it happened while they were away", async () => {
+    const { anna, ben, agent, asker, join, leave } = await sharedWith("team");
+    const [annas, bens] = [await window(0, anna), await window(1, ben)];
+    const talk = async () => {
+      const chat = await aiConversations.createConversation({ asker, agentShortId: agent.shortId });
+      aiLive.wake();
+      await until(() => chatsOf(annas).includes(chat.shortId));
+      return chat.shortId;
+    };
+    const first = await talk();
+    await until(() => chatsOf(bens).includes(first));
+    await leave(ben);
+    aiLive.wake();
+    await until(() => bens.of("s").some(({ t }) => t === "resync"));
+    await talk();
+    const own = await newChat(ben);
+    await until(() => chatsOf(bens).includes(own));
+    expect(chatsOf(bens)).toEqual([first, own]);
+
+    // He gets the team back, and his open window hears of it again.
+    const before = bens.of("s").filter(({ t }) => t === "resync").length;
+    await join(ben);
+    aiLive.wake();
+    await until(() => bens.of("s").filter(({ t }) => t === "resync").length > before);
+    const second = await talk();
+    await until(() => chatsOf(bens).includes(second));
+
+    const cursor = bens.of("s").at(-1)?.cursor as string;
+    bens.socket.close();
+    await leave(ben);
+    const missed = await talk();
+    const back = await window(0, ben, cursor);
+    expect(back.of("s")[0]?.t).toBe("resync");
+    await talk();
+    const later = await newChat(ben);
+    await until(() => chatsOf(back).includes(later));
+    expect(chatsOf(back)).toEqual([later]);
+    expect(missed).not.toBe(later);
+    for (const { socket } of [annas, back]) socket.close();
+  });
+
+  test("a private chat tells only its person, and the others who may use the agent hear nothing", async () => {
+    const { anna, ben, agent, asker } = await sharedWith("private chats");
+    const [annas, bens] = [await window(0, anna), await window(1, ben)];
+    const chat = await aiConversations.createConversation({ asker, agentShortId: agent.shortId });
+    await aiConversations.updateConversationMetadata({ conversationId: chat.id, asker, title: "Only for Anna" });
+    aiLive.wake();
+    await until(() => annas.events("s").length >= 2);
+    expect(chatsOf(annas)).toEqual([chat.shortId]);
+    const own = await newChat(ben);
+    await until(() => bens.events("s").length > 0);
+    expect(chatsOf(bens)).toEqual([own]);
+    expect(JSON.stringify(bens.of("s"))).not.toContain(chat.shortId);
+    for (const { socket } of [annas, bens]) socket.close();
   });
   useRegisteredTestApp("core");
 });

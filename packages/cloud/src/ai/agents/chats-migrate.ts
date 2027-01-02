@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { addColumns, createIndexes, type MigrationIndex, replaceTrigger, withTableLock } from "../../services/migration-ddl";
 import { migrateChatReferenceIndexes } from "./chat-reference-indexes";
+import { AGENT_LIVE_KEY } from "./live-migrate";
 
 /**
  * Whether this installation still has chats from before agents: then a chat names the person who started it. A new database
@@ -51,25 +52,38 @@ const createFunctions = (db: SQL) => {
           END IF;
           RETURN NULL;`,
         ),
-        // Every part of a chat tells of its change through these two. They hear nobody in a chat without an agent, which
-        // exists only until the changeover.
+        // Everybody who may use a chat hears of its changes: one person, or all who may use its shared agent. A private chat is
+        // never told under the key of its agent. A chat without an agent exists only until the changeover and tells nobody, and
+        // so does one that goes with its agent, because losing the agent already reloads every window.
+        define(
+          "enqueue_live_for_chat(agent uuid, private_to uuid, chat text, domains text[])",
+          "void",
+          "DECLARE person uuid := private_to;",
+          `IF person IS NULL THEN
+            SELECT owner_user_id INTO person FROM ai.agents WHERE id = agent;
+            IF NOT FOUND THEN RETURN; END IF;
+          END IF;
+          IF person IS NOT NULL THEN
+            PERFORM ai.enqueue_live_for_user(gen_random_uuid(), person, chat, NULL, domains);
+          ELSE
+            PERFORM events.enqueue(gen_random_uuid(), 'core', 'live', '${AGENT_LIVE_KEY}' || agent::text,
+              ai.live_invalidation('${AGENT_LIVE_KEY}' || agent::text, gen_random_uuid(), chat, domains));
+          END IF;`,
+        ),
+        // Every part of a chat tells of its change through these two.
         define(
           "enqueue_live_for_conversation(p_conversation_id uuid, p_domains text[])",
           "void",
           "DECLARE target record;",
-          `SELECT COALESCE(chat.private_to, agent.owner_user_id) AS person, chat.short_id INTO target
-            FROM ai.conversations chat JOIN ai.agents agent ON agent.id = chat.agent_id WHERE chat.id = p_conversation_id;
-          IF FOUND THEN
-            PERFORM ai.enqueue_live_for_user(gen_random_uuid(), target.person, target.short_id, NULL, p_domains);
-          END IF;`,
+          `SELECT agent_id, private_to, short_id INTO target FROM ai.conversations WHERE id = p_conversation_id;
+          IF FOUND THEN PERFORM ai.enqueue_live_for_chat(target.agent_id, target.private_to, target.short_id, p_domains); END IF;`,
         ),
         define(
           "live_conversation_row_changed()",
           "trigger",
-          "DECLARE chat record; person uuid;",
+          "DECLARE chat record;",
           `IF TG_OP = 'DELETE' THEN chat := OLD; ELSE chat := NEW; END IF;
-          person := COALESCE(chat.private_to, (SELECT owner_user_id FROM ai.agents WHERE id = chat.agent_id));
-          PERFORM ai.enqueue_live_for_user(gen_random_uuid(), person, chat.short_id, NULL, ARRAY['conversation-list', 'conversation-detail']);
+          PERFORM ai.enqueue_live_for_chat(chat.agent_id, chat.private_to, chat.short_id, ARRAY['conversation-list', 'conversation-detail']);
           -- No output and no message sends this: only a change that can end a stream that Cloud has let in.
           IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND OLD.archived_at IS DISTINCT FROM NEW.archived_at) THEN
             PERFORM events.enqueue(gen_random_uuid(), 'core', 'live', 'ai.conversation:' || chat.id::text,

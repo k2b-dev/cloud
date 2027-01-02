@@ -18,7 +18,6 @@ const conversation = (overrides: Partial<AiConversation> = {}): AiConversation =
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: "user-1",
   createdAt: "2026-07-12T00:00:00.000Z",
   updatedAt: "2026-07-12T00:00:00.000Z",
   ...overrides,

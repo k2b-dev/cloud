@@ -36,7 +36,6 @@ const chat = (id: string, title: string, minutes: number, extra: Partial<AiConve
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: "robin",
   createdAt: ago(minutes + 30),
   updatedAt: ago(minutes),
   ...extra,

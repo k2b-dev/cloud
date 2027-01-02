@@ -22,7 +22,7 @@ import { migrate as migrateSecrets } from "../migrate/core/code-secrets";
 import { migrate as migrateVersions } from "../migrate/core/code-versions";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
-import { type CodeContext, CodeDataError, codePerson } from "./access";
+import { type CodeContext, CodeDataError } from "./access";
 import { previewCodeActivation } from "./activation";
 import { codeAuthoringServices } from "./authoring";
 import { createCodeCheckRequest } from "./authoring-check";
@@ -179,7 +179,6 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
       runStatus: "running",
       runError: null,
       unreadCompletion: false,
-      createdByUserId: codePerson(author).id,
       createdAt: fixed.toISOString(),
       updatedAt: fixed.toISOString(),
     });
@@ -682,7 +681,6 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
       runStatus: "running",
       runError: null,
       unreadCompletion: false,
-      createdByUserId: id,
       createdAt: fixed.toISOString(),
       updatedAt: fixed.toISOString(),
     });

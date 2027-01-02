@@ -14,7 +14,7 @@ import * as registry from "../_internal/registry";
 import { capabilityCallDigest, capabilityValueDigest } from "../capabilities/calls";
 import { NormalizedCapabilityCallSchema } from "../contracts/capabilities";
 import { approvalReviewDigest, approvals } from "../services/approvals";
-import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
+import { defaultAgentId, memoryOwnerOf } from "./agents/agents.test-fixture";
 import { projectMigratedCapabilityCalls } from "./capability-targets-history";
 import { migrateAiCapabilityTargets } from "./capability-targets-migrate";
 import { buildBlocksFromMessages } from "./protocol";
@@ -48,8 +48,8 @@ databaseSuite()("capability target upgrade with existing Assistant data", () => 
       const [user] = await db<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,mail)
         VALUES('fictional-target-upgrade','local','user','fictional-target-upgrade@example.test') RETURNING id`;
       const userId = user!.id;
-      const [chat] = await db<{ id: string }[]>`INSERT INTO ai.conversations(short_id,created_by_user_id,title)
-        VALUES(${testShortId()},${userId}::uuid,'Fictional old chat') RETURNING id`;
+      const [chat] = await db<{ id: string }[]>`INSERT INTO ai.conversations(short_id,agent_id,title)
+        VALUES(${testShortId()},${await defaultAgentId(userId, db)}::uuid,'Fictional old chat') RETURNING id`;
       const chatId = chat!.id;
       const [historyTurn] = await db<{ id: string }[]>`INSERT INTO ai.turns(short_id,conversation_id,status,run_config)
         VALUES(${testShortId()},${chatId}::uuid,'completed','{"kind":"chat","input":"Old format"}') RETURNING id`;
@@ -76,7 +76,7 @@ databaseSuite()("capability target upgrade with existing Assistant data", () => 
       await db`INSERT INTO ai.files(conversation_id,path,bytes,media_type,size,origin)
         VALUES(${chatId}::uuid,'fictional.txt',decode('68656c6c6f','hex'),'text/plain',5,'user')`;
       await db`INSERT INTO ai.projects(short_id,name) VALUES(${testShortId()},'Fictional project')`;
-      const { agentId } = await memoryOwnerForStoring({ agentId: null, userId }, db);
+      const { agentId } = await memoryOwnerOf(userId, db);
       await db`INSERT INTO ai.memories(short_id,agent_id,user_id,kind,content)
         VALUES(${testShortId()},${agentId}::uuid,${userId}::uuid,'fact','Fictional memory')`;
       await db`INSERT INTO ai.skills(short_id,name,description,instructions)
@@ -97,8 +97,8 @@ databaseSuite()("capability target upgrade with existing Assistant data", () => 
         const [approvalChat] =
           index === 0
             ? [{ id: chatId }]
-            : await db<{ id: string }[]>`INSERT INTO ai.conversations(short_id,created_by_user_id,title)
-          VALUES(${testShortId()},${userId}::uuid,'Another fictional approval chat') RETURNING id`;
+            : await db<{ id: string }[]>`INSERT INTO ai.conversations(short_id,agent_id,title)
+          VALUES(${testShortId()},${await defaultAgentId(userId, db)}::uuid,'Another fictional approval chat') RETURNING id`;
         const pendingChatId = approvalChat!.id;
         const [turn] = await db<{ id: string }[]>`INSERT INTO ai.turns(short_id,conversation_id,status,run_config)
           VALUES(${testShortId()},${pendingChatId}::uuid,'waiting_for_action','{"kind":"chat","input":"Fictional request"}') RETURNING id`;

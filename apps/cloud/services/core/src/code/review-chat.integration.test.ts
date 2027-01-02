@@ -9,6 +9,7 @@ import { approvals } from "@k2b/cloud/services/approvals";
 import { PgOutboxDeferred } from "@k2b/cloud/services/outbox";
 import type { Provider } from "@k2b/nessi";
 import { z } from "zod";
+import { giveChatTo } from "../../../../../../scripts/fixtures/agents";
 import {
   AiTurnExecutor,
   aiModelFixture,
@@ -466,7 +467,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
     expect(await aiConversations.listMessages({ conversationId: f.chat.id })).toEqual([]);
     await sql`WITH a AS (INSERT INTO auth.access(user_id,permission) VALUES(${owner}::uuid,'write') RETURNING id)
       INSERT INTO code.shares(code_id,access_id) SELECT ${f.codeId},id FROM a`;
-    await sql`UPDATE ai.conversations SET created_by_user_id=${admin}::uuid WHERE id=${f.chat.id}::uuid`;
+    await giveChatTo(f.chat.id, admin);
     await deliverCodeReviewChatFacts(await f.effects());
     expect(await aiConversations.listMessages({ conversationId: f.chat.id })).toEqual([]);
   });
@@ -563,7 +564,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
       const f = await fixture("changes_requested", false, false, shared);
       await deliverCodeReviewChatFacts(await f.effects());
       await sql`INSERT INTO ai.message_drafts(conversation_id,user_id,content,revision,updated_at)
-        SELECT id,created_by_user_id,'[{"type":"text","text":"My unsent answer"}]',7,now() FROM ai.conversations WHERE id=${f.chat.id}::uuid`;
+        SELECT id,${owner}::uuid,'[{"type":"text","text":"My unsent answer"}]',7,now() FROM ai.conversations WHERE id=${f.chat.id}::uuid`;
       await sql`UPDATE auth.users SET display_name='send mail' WHERE id=${admin}::uuid`;
       await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,status,error,automation_source)
       VALUES(${crypto.randomUUID()}::uuid,${f.chat.id}::uuid,'{}','[]','failed','code_inactive','automation:paused-code')`;
@@ -783,7 +784,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
       await deliverCodeReviewChatFacts(await f.effects());
       const prepare = spyOn(runtime, "prepareAiChatTurn").mockImplementation(async (input) => {
         if (change === "deleted") await sql`DELETE FROM ai.conversations WHERE id=${f.chat.id}::uuid`;
-        if (change === "taken over") await sql`UPDATE ai.conversations SET created_by_user_id=${admin}::uuid WHERE id=${f.chat.id}::uuid`;
+        if (change === "taken over") await giveChatTo(f.chat.id, admin);
         if (change === "locked") await sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`;
         return {
           conversationId: input.conversationId,

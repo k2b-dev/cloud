@@ -120,6 +120,12 @@ const TRIGGERS: [table: string, name: string, definition: string][] = [
   ["ai.agent_jobs", "agent_job_giver", "AFTER INSERT ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.refuse_unknown_agent_job_giver()"],
   ["ai.agent_jobs", "agent_job_kept", "AFTER DELETE ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_job_delete()"],
   ["ai.agent_jobs", "agent_job_chat", "AFTER INSERT ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_job_in_foreign_chat()"],
+  // `ai.live_conversation_child_changed()` of `../migrate` tells of every part of a chat.
+  [
+    "ai.agent_jobs",
+    "ai_live_agent_jobs_changed",
+    "AFTER INSERT OR UPDATE ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-list,conversation-detail')",
+  ],
 ];
 
 /**
@@ -159,8 +165,8 @@ const linkToJob = async (db: SQL, table: string, constraint: string) => {
  *   created and can be deleted later. The id then stays, so no exception to the rule above is needed. Whoever puts another
  *   person under that id gives them everything of the first one, not only jobs, so no rule here looks for it.
  * - A message and a turn point only to a job of their own chat.
- * - Its chat belongs to its agent, and stays there. So a new job only reads its chat. It writes nothing there, and nobody is
- *   told that the chat has changed.
+ * - Its chat belongs to its agent, and stays there. So a new job only reads its chat and writes nothing there. Everybody who
+ *   may use the chat is told of it and of its end.
  */
 export const migrateAgentJobs = async (db: SQL): Promise<void> => {
   const [installed] = await db<{ exists: boolean }[]>`SELECT to_regclass('ai.agent_jobs') IS NOT NULL AS exists`;

@@ -31,10 +31,10 @@ one of these levels:
 | Level | What it allows |
 | --- | --- |
 | `read` | Open the chat, find it in lists and in the search, and read its files |
-| `use` | Write, answer, start, and stop something, change files, rename, pin, and archive |
+| `use` | Write, answer, start, and stop something, change files, rename, pin, and archive. A main chat cannot be archived (`409`) |
 | `manage` | Everything. No function needs this level yet. |
 
-A chat without an agent belongs to whoever started it. A chat with a personal agent belongs to
+Every chat belongs to one agent. A chat with a personal agent belongs to
 the person of this agent. In a chat with a shared agent, the access to the agent decides: "Use"
 gives `use`, and "Manage" gives `manage`. In a private chat, a program or an agent of the person
 only reads. A person whose account is locked or expired gets nothing, and neither does anybody
@@ -80,11 +80,39 @@ while your transaction waits.
 may not use the chat any more, nothing is sent and Cloud answers like for a chat that does not
 exist. An answer to a choice or a form always needs the `asker`.
 
-`AiConversation.createdByUserId` and `createdByServiceAccountId` say who started a chat. They do
-not say who may use it. `chatCountsForPersonSql()` names the person for whom a chat counts in
-usage and reports, and it does not decide about access either.
+`chatCountsForPersonSql()` names the person for whom a chat counts in usage and reports. It does
+not decide about access.
 
-A service account can have chats in the store. The routes for chats refuse it with `403`.
+A service account has no chats. The store refuses to create one for it, and the routes for chats
+answer it with `403`.
+
+## When several people use a chat
+
+Everybody who may use a shared agent reads and writes in all of its chats, except in private ones.
+An answer still works with the rights of the person who wrote the message. So some things belong to
+one person, also in a shared chat:
+
+- **The text in the input,** its files, and recordings belong to
+  [the person who writes](#the-draft-belongs-to-the-person-who-writes-it).
+- **A running answer** takes more text only from the person who started it. Others send a message of
+  their own, and it waits until the answer is there. Everybody can stop the answer.
+- **A waiting message** is changed, sent now, or tried again only by its author. Everybody can remove
+  it.
+- **An approval** is given only by the person whom it asks. They get the notice, unless they have the
+  chat open themselves.
+- **A question for a secret** waits only for the person who wrote the message.
+- **An alarm** is changed only by the person who set it, because it sends with their rights. Everybody
+  can delete it.
+- **Code that still runs** from an earlier answer ends as soon as Code of another person starts in the
+  chat. It never goes on with the rights of that person.
+- **The notice that an answer is ready** goes to the person who wrote the message, and only as long as
+  they may open the chat. If they may not, nobody gets it. In the chat of a personal agent and in a
+  private chat it goes to the person of the chat, whoever wrote.
+- **Limits and costs** count for the person who wrote the message.
+- **What an agent learns** never comes from a chat that several people read, and never goes into one.
+
+Everybody who may use the agent hears of changes in its chats at once. In a private chat only its
+person does.
 
 ## The draft belongs to the person who writes it
 
@@ -1164,9 +1192,9 @@ do not replace the worker's configuration. Custom tool sources are unchanged.
 This advanced host seam lets Core register its permission-aware Code services
 without importing application contracts into the platform. Every tool must
 recheck its own authority. `resolveAiCapabilityActor` from `@k2b/cloud/ai`
-resolves the current conversation owner's user-backed session authority from
-a persisted actor and the conversation store, including account status and
-mobile-session limits. It is for the trusted runtime host, not an application
+loads the person whom the turn names again and returns their current session
+authority, if their account still counts and they may still open the chat. It
+keeps the limits of a mobile session. It is for the trusted runtime host, not an application
 credential exchange. `createCodeSourceTool` from `@k2b/cloud/ai/tools` exposes a retained chat
 file tool through its authenticated transport.
 
@@ -1281,7 +1309,7 @@ explanations through the same contract.
 
 Core's `ai.chat.create` Action and `POST /api/ai/conversations` share
 `aiConversations.createConversation`. A stable `requestId` claims one durable
-`ai.conversation_creations` receipt per person or service account, with normalized input hash.
+`ai.conversation_creations` receipt per person and agent, with normalized input hash.
 Concurrent retries return the same active chat. Conflicting input fails;
 archiving or deleting the original never creates a replacement.
 `AiConversationCreationError` from `@k2b/cloud/ai/runtime` distinguishes

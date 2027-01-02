@@ -399,8 +399,11 @@ databaseSuite()("a shared agent", () => {
 
   /** What a person can have to do with an agent that somebody else deletes at the same moment. */
   const ties: Record<string, (agent: Agent, ben: string) => Promise<unknown>> = {
-    "started a chat": async (agent, ben) =>
-      sql`UPDATE ai.conversations SET created_by_user_id = ${ben}::uuid WHERE id = ${await jobs.addChat(agent.id)}::uuid`,
+    "began a chat": async (agent, ben) => {
+      const chatId = await jobs.addChat(agent.id);
+      await sql`INSERT INTO ai.conversation_creations (owner_user_id, request_id, agent_id, input_hash, conversation_id)
+        VALUES (${ben}::uuid, ${crypto.randomUUID()}::uuid, ${agent.id}::uuid, 'example', ${chatId}::uuid)`;
+    },
     "has Use": async (agent, ben) => grantTo(agent, { type: "user", userId: ben }, "read"),
     "is in a group with Manage": async (agent, ben) => {
       const name = `example-${agent.shortId}`;
@@ -441,7 +444,7 @@ databaseSuite()("a shared agent", () => {
   test("a transaction that removes several people never fails because of agents that are changed meanwhile", async () => {
     const [anna, ben, tom] = [await agents.addPerson(), await agents.addPerson(), await agents.addPerson()];
     const [agent, own] = [await create(anna), await agents.addPersonal(tom)];
-    await ties["started a chat"]!(agent, ben);
+    await ties["began a chat"]!(agent, ben);
     const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
       VALUES (${`example-${agent.shortId}`}, ${`example-${agent.shortId}`}, 'local') RETURNING id`;
     const [asAnna, asTom] = [await inBrowser(anna), await inBrowser(tom)];
@@ -466,7 +469,7 @@ databaseSuite()("a shared agent", () => {
     expect(await Promise.all(changes)).toEqual([BUSY, BUSY]);
     expect(await sql`SELECT 1 FROM auth.users WHERE id IN (${ben}::uuid, ${tom}::uuid)`).toHaveLength(0);
     // Nothing of the deletion stays, and it works a moment later.
-    expect(await sql`SELECT 1 FROM ai.conversations WHERE agent_id = ${agent.id}::uuid`).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM ai.conversations WHERE agent_id = ${agent.id}::uuid AND NOT is_main`).toHaveLength(1);
     expect(said(await deleteSharedAgent({ shortId: agent.shortId }, { authority: asAnna }))).toBe("ok");
     await sql`DELETE FROM auth.groups WHERE id = ${group!.id}::uuid`;
   }, 30_000);
@@ -496,7 +499,7 @@ databaseSuite()("a shared agent", () => {
         await until(async () => (await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).length > 0);
       });
       expect(await Promise.all(running)).toEqual([BUSY, "ok"]);
-      expect(await sql`SELECT 1 FROM ai.conversations WHERE agent_id = ${id}::uuid`).toHaveLength(401);
+      expect(await sql`SELECT 1 FROM ai.conversations WHERE agent_id = ${id}::uuid AND NOT is_main`).toHaveLength(401);
       expect(said((await end()) as Answer)).toBe("ok");
       expect(await sql`SELECT 1 FROM ai.conversations WHERE agent_id = ${id}::uuid`).toHaveLength(0);
     }

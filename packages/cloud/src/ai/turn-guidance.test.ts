@@ -508,6 +508,12 @@ describe("loadAiTurnGuidance", () => {
     expect(archived.recentWork?.chatCount).toBe(10);
   });
 
+  test("in a chat that other people read, a capability question reads and names nothing that the person does elsewhere", async () => {
+    const { store, calls } = fakeStore({ chats: [{ id: "a", title: "Wochenbericht" }], total: 2 });
+    expect(await loadAiTurnGuidance({ ...base, asker: null, input: "Was kannst du für mich tun?" }, store)).toEqual({});
+    expect(calls).toEqual([]);
+  });
+
   test("a capability question sent with a file asks about the file, so no summary", async () => {
     const file = aiAttachmentMarker({ path: "/report.pdf", mediaType: "application/pdf", size: 3 });
     const { store, calls } = fakeStore({});

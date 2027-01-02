@@ -5,7 +5,7 @@ import { AI_WEBSITE_APPROVAL_TOOL, aiConversations, forgetAiToolApproval, rememb
 import * as capabilityClient from "@k2b/cloud/capabilities/server";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import type { ChatRunInput } from "@k2b/cloud/code/chat-run";
-import { defineCapabilities } from "@k2b/cloud/contracts";
+import { defineCapabilities, type User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { secrets } from "@k2b/cloud/services";
 import { approvalReviewDigest, approvals, migrateApprovals } from "@k2b/cloud/services/approvals";
@@ -47,11 +47,17 @@ function checkConversation(conversationId: string, userId: string) {
     runStatus: "idle" as const,
     runError: null,
     unreadCompletion: false,
-    createdByUserId: userId,
     createdAt: "2026-10-22T00:00:00.000Z",
     updatedAt: "2026-10-22T00:00:00.000Z",
   };
 }
+
+const chatTurnOf = (user: User) => ({
+  kind: "chat" as const,
+  input: "Run",
+  actor: { kind: "user" as const, user },
+  toolSource: { kind: "none" as const },
+});
 
 databaseSuite()("Assistant chat runner persistence", () => {
   const owner = testIdentity("00000000-0000-4000-8000-000000000001");
@@ -70,7 +76,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
       CREATE TABLE auth.group_groups_v2(parent_group_id uuid,child_group_id uuid);
       CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,group_id uuid,service_account_id uuid,basis_id uuid,basis_inherited boolean NOT NULL DEFAULT false,authenticated_only boolean DEFAULT false,permission auth.permission_level,created_at timestamptz DEFAULT now());
       CREATE SCHEMA ai;
-      CREATE TABLE ai.conversations(id uuid PRIMARY KEY,created_by_user_id uuid,archived_at timestamptz);
+      CREATE TABLE ai.conversations(id uuid PRIMARY KEY,archived_at timestamptz);
       CREATE TABLE ai.turns(id uuid PRIMARY KEY,status text,conversation_id uuid,run_config jsonb);
       CREATE TABLE ai.tool_approval_preferences(id uuid DEFAULT gen_random_uuid(),actor_user_id uuid,tool_name text,approval_scope text,
         conversation_id uuid REFERENCES ai.conversations(id) ON DELETE CASCADE,created_at timestamptz DEFAULT now(),last_used_at timestamptz,expires_at timestamptz);
@@ -105,7 +111,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
     const host = chatHost;
     const conversationId = crypto.randomUUID(),
       turnId = crypto.randomUUID();
-    await sql`INSERT INTO ai.conversations(id,created_by_user_id) VALUES(${conversationId}::uuid,${owner.user.id}::uuid)`;
+    await sql`INSERT INTO ai.conversations(id) VALUES(${conversationId}::uuid)`;
     // The host reads the turn's run_config through its conversation to detect task-scoped grants.
     await sql`INSERT INTO ai.turns(id,status,conversation_id) VALUES(${turnId}::uuid,'running',${conversationId}::uuid)`;
     const conversation = answerForChats((person) =>
@@ -127,7 +133,6 @@ databaseSuite()("Assistant chat runner persistence", () => {
             runStatus: "running",
             runError: null,
             unreadCompletion: false,
-            createdByUserId: owner.user.id,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
           },
@@ -155,11 +160,8 @@ databaseSuite()("Assistant chat runner persistence", () => {
     const getTurn = spyOn(aiConversations, "getTurn").mockImplementation(
       async () => (await aiConversations.getActiveTurn({ conversationId }))?.turn ?? null,
     );
-    const runConfig = spyOn(aiConversations, "getTurnRunConfig").mockResolvedValue({
-      kind: "chat",
-      input: "Run",
-      toolSource: { kind: "none" },
-    });
+    const ofOwner = chatTurnOf(owner.user);
+    const runConfig = spyOn(aiConversations, "getTurnRunConfig").mockResolvedValue(ofOwner);
     const abort = new AbortController();
     const context = { ...owner, conversationId, locale: "en", timeZone: "UTC", signal: abort.signal };
     const call = {
@@ -242,7 +244,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
         const fetchCode = (url: string, init = "{}") =>
           `export default async()=>(await cloud.http.fetch(${JSON.stringify(url)},${init})).status`;
         const website = { toolName: AI_WEBSITE_APPROVAL_TOOL, approvalScope: "https://example.com", always: false };
-        runConfig.mockResolvedValue({ kind: "chat", input: "Run", toolSource: { kind: "none" }, signedInSession: true });
+        runConfig.mockResolvedValue({ ...ofOwner, signedInSession: true });
         const first = await runCode("website-first", fetchCode("https://example.com/data"));
         expect(first.pending).toMatchObject({ remember: website });
         // A read says that it reads, not that it may change data or incur charges.
@@ -306,12 +308,12 @@ databaseSuite()("Assistant chat runner persistence", () => {
         expect(other.pending).toMatchObject({ remember: { ...website, approvalScope: "https://api.example.com" } });
         await decline(other);
         // A turn without a signed-in session (`cld`, an API key, a task) never uses it.
-        runConfig.mockResolvedValue({ kind: "chat", input: "Run", toolSource: { kind: "none" } });
+        runConfig.mockResolvedValue(ofOwner);
         const delegated = await runCode("website-delegated", fetchCode("https://example.com/data"));
         expect(delegated.pending).toMatchObject({ remember: website });
         await decline(delegated);
         // Revoked, the next request asks again.
-        runConfig.mockResolvedValue({ kind: "chat", input: "Run", toolSource: { kind: "none" }, signedInSession: true });
+        runConfig.mockResolvedValue({ ...ofOwner, signedInSession: true });
         await forgetAiToolApproval({ actorUserId: owner.user.id }, { ...website, conversationId });
         const revoked = await runCode("website-revoked", fetchCode("https://example.com/data"));
         expect(revoked.pending).toBeDefined();
@@ -362,6 +364,78 @@ databaseSuite()("Assistant chat runner persistence", () => {
     }
   }, 120_000);
 
+  test("code of one person ends before the code of the next one starts in a shared chat", async () => {
+    const conversationId = crypto.randomUUID();
+    await sql`INSERT INTO ai.conversations(id) VALUES(${conversationId}::uuid)`;
+    let running = { turnId: "", user: owner.user };
+    const activeTurn = () => ({
+      id: running.turnId,
+      shortId: "abc345",
+      conversationId,
+      status: "running" as const,
+      attempt: 1,
+      modelId: null,
+      createdAt: new Date().toISOString(),
+      completedAt: null,
+      error: null,
+    });
+    const spies = [
+      spyOn(cloudAi, "createCodeCapabilityTransport").mockReturnValue(async () => {
+        throw new Error("Unexpected Core capability dispatch");
+      }),
+      answerForChats((person) => checkConversation(conversationId, person)),
+      spyOn(aiConversations, "getTurn").mockImplementation(async () => activeTurn()),
+      spyOn(aiConversations, "getActiveTurn").mockImplementation(async () => ({
+        turn: activeTurn(),
+        liveBlocks: [],
+        liveSeq: 1,
+        actionWaitMs: 0,
+        waitingSince: null,
+      })),
+      spyOn(aiConversations, "getTurnRunConfig").mockImplementation(async () => chatTurnOf(running.user)),
+    ];
+    // Each host keeps what it started, as a run that goes on after its call has answered.
+    const hosts: { person: () => string | null; closed: boolean }[] = [];
+    const host = createAgentHost({
+      createHost: ({ current }) => {
+        const entry = {
+          person: () => {
+            const { actor } = current().context;
+            return actor.kind === "user" ? actor.user.id : null;
+          },
+          closed: false,
+        };
+        hosts.push(entry);
+        return {
+          execute: async () => ({ status: "running" }),
+          health: async () => {},
+          close: async () => {
+            entry.closed = true;
+          },
+        };
+      },
+    });
+    const runAs = async (person: typeof owner) => {
+      running = { turnId: crypto.randomUUID(), user: person.user };
+      await sql`INSERT INTO ai.turns(id,status,conversation_id) VALUES(${running.turnId}::uuid,'running',${conversationId}::uuid)`;
+      const context = { ...person, conversationId, locale: "en", timeZone: "UTC", signal: new AbortController().signal };
+      await host.call({ turnId: running.turnId, callId: "run", name: "code_run", args: { code: "export default () => 1" } }, context);
+      return hosts.map(({ person, closed }) => [person(), closed]);
+    };
+    try {
+      expect(await runAs(owner)).toEqual([[owner.user.id, false]]);
+      // Her next message goes on with what she started.
+      expect(await runAs(owner)).toEqual([[owner.user.id, false]]);
+      expect(await runAs(stranger)).toEqual([
+        [owner.user.id, true],
+        [stranger.user.id, false],
+      ]);
+    } finally {
+      await host.close();
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
   test("retired Studio approvals cannot be admitted", async () => {
     await expect(
       approvals.request({
@@ -382,8 +456,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
   test("personal HTTP secrets stay encrypted, scoped and bound; requests execute only once", async () => {
     const conversationId = crypto.randomUUID(),
       otherId = crypto.randomUUID();
-    for (const id of [conversationId, otherId])
-      await sql`INSERT INTO ai.conversations(id,created_by_user_id) VALUES(${id}::uuid,${owner.user.id}::uuid)`;
+    for (const id of [conversationId, otherId]) await sql`INSERT INTO ai.conversations(id) VALUES(${id}::uuid)`;
     const conversation = answerForChats((person, id) => (person === owner.user.id ? checkConversation(id, person) : null));
     const scope = { conversationId };
     try {
@@ -486,7 +559,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
 
   test("a saved script approval follows current place declarations and can still be declined", async () => {
     const conversationId = crypto.randomUUID();
-    await sql`INSERT INTO ai.conversations(id,created_by_user_id) VALUES(${conversationId}::uuid,${owner.user.id}::uuid)`;
+    await sql`INSERT INTO ai.conversations(id) VALUES(${conversationId}::uuid)`;
     const conversation = answerForChats((person, id) => (person === owner.user.id ? checkConversation(id, person) : null));
     const { capabilities } = createAssistantPlaceFixture();
     const manifest = compileCapabilityManifest(PLACE_FIXTURE_APP_ID, capabilities);
@@ -541,7 +614,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
 
   test("script capabilities require real approval, remember scopes and never execute twice", async () => {
     const conversationId = crypto.randomUUID();
-    await sql`INSERT INTO ai.conversations(id,created_by_user_id) VALUES(${conversationId}::uuid,${owner.user.id}::uuid)`;
+    await sql`INSERT INTO ai.conversations(id) VALUES(${conversationId}::uuid)`;
     const conversation = answerForChats((person, id) => (person === owner.user.id ? checkConversation(id, person) : null));
     const definitions = defineCapabilities({
       protocolVersion: 2,
@@ -826,8 +899,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
     // The card for the other chat words the call from the live registry, which this test does not run.
     const wording = spyOn(capabilityClient, "getCapabilityActionWording").mockResolvedValue(null);
     const [remembered, other] = [crypto.randomUUID(), crypto.randomUUID()];
-    for (const chat of [remembered, other])
-      await sql`INSERT INTO ai.conversations(id,created_by_user_id) VALUES(${chat}::uuid,${owner.user.id}::uuid)`;
+    for (const chat of [remembered, other]) await sql`INSERT INTO ai.conversations(id) VALUES(${chat}::uuid)`;
     const conversation = answerForChats((person, id) => checkConversation(id, person));
     const request = (conversationId: string) => ({
       id: crypto.randomUUID(),
@@ -857,7 +929,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
 
   test("binary streams require this user's completed consent and fresh resource access", async () => {
     const conversationId = crypto.randomUUID();
-    await sql`INSERT INTO ai.conversations(id,created_by_user_id) VALUES(${conversationId}::uuid,${owner.user.id}::uuid)`;
+    await sql`INSERT INTO ai.conversations(id) VALUES(${conversationId}::uuid)`;
     let accessible = true;
     const conversation = answerForChats((person) =>
       accessible && person === owner.user.id ? checkConversation(conversationId, person) : null,
@@ -1112,7 +1184,6 @@ databaseSuite()("Assistant chat runner persistence", () => {
             runStatus: "needs_attention",
             runError: null,
             unreadCompletion: false,
-            createdByUserId: owner.user.id,
             createdAt: "2026-11-18T00:00:00.000Z",
             updatedAt: "2026-11-18T00:00:00.000Z",
           },

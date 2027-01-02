@@ -6,6 +6,7 @@ const messages = i18n.define({
     en: {
       origin: "Alarm",
       forbidden: "You cannot manage alarms in this chat with this access. Open your own chat with unrestricted access.",
+      other_person: "Only the person who set this alarm can change it. You can delete it and set one of your own.",
       not_found: "The chat or alarm is unavailable. Open the chat again.",
       limit: "This chat already has five alarms. Change or delete one first.",
       conflict: "The alarm changed. Open the list again before saving.",
@@ -17,6 +18,7 @@ const messages = i18n.define({
       origin: "Wecker",
       forbidden:
         "Mit diesem Zugang lassen sich in diesem Chat keine Wecker verwalten. Den eigenen Chat mit uneingeschränktem Zugang öffnen.",
+      other_person: "Nur die Person, die diesen Wecker gestellt hat, kann ihn ändern. Löschen und einen eigenen stellen ist möglich.",
       not_found: "Der Chat oder Wecker ist nicht verfügbar. Den Chat erneut öffnen.",
       limit: "Dieser Chat hat schon fünf Wecker. Zuerst einen davon ändern oder löschen.",
       conflict: "Der Wecker wurde geändert. Die Liste vor dem Speichern erneut öffnen.",

@@ -66,6 +66,19 @@ describe("usage explorer", () => {
     expect(html).toContain("—");
   });
 
+  for (const [locale, name] of [
+    ["en", "Private chat"],
+    ["de", "Privater Chat"],
+  ] as const)
+    test(`a rating in a private chat names the chat neutrally in ${locale}`, () => {
+      const { view } = usageFixture(input("sec=usage&view=feedback", locale));
+      const row = view.kind === "feedback" ? view.feedback.items.find((item) => item.conversationTitle === null) : undefined;
+      if (!row) throw new Error("Missing rating of a private chat");
+      const data = usageFixture(input(`sec=usage&view=feedback&feedback=${row.id}`, locale));
+      const html = render(locale, () => createComponent(UsageScreen, { nav, data }));
+      expect(html.split(name).length - 1).toBeGreaterThanOrEqual(2);
+    });
+
   test("an empty period says so where the charts would stand", () => {
     const data = usageFixture(input("sec=usage", "en", "empty"));
     const html = render("en", () => createComponent(UsageScreen, { nav, data }));

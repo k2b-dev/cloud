@@ -4,6 +4,7 @@ import * as publicAi from "@k2b/cloud/ai";
 import { aiConversations, aiWakeups } from "@k2b/cloud/ai";
 import { type AiChatTurnAdmission, enqueueAutomationChatMessage, type QueuedChatSubmission } from "@k2b/cloud/ai/runtime";
 import { accounts, coreSettings } from "@k2b/cloud/services";
+import { giveChatTo } from "../../../../../scripts/fixtures/agents";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
 import { aiModelFixture, aiSettingsFixture } from "../../../../../scripts/fixtures/code-platform";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
@@ -43,7 +44,7 @@ suiteFor(
     await sql`DELETE FROM ai.inference_calls WHERE task='wakeup'`;
     await sql`DELETE FROM code.chat_turn_budgets`;
     await sql`DELETE FROM code.ai_daily_budget`;
-    await sql`DELETE FROM ai.conversations WHERE created_by_user_id=${owner}::uuid`;
+    await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${owner}::uuid)`;
     await sql`UPDATE ai.cost_config SET enabled=false,rules='[]',background=NULL WHERE singleton`;
     budgetSettings = spyOn(codeSettings, "get").mockResolvedValue(1);
     globalSettings = spyOn(coreSettings, "get").mockResolvedValue("UTC");
@@ -144,7 +145,7 @@ suiteFor(
 
   test("an alarm in a chat that belongs to somebody else by now starts nothing", async () => {
     const f = await fixture();
-    await sql`UPDATE ai.conversations SET created_by_user_id=${other}::uuid WHERE id=${f.chat.id}::uuid`;
+    await giveChatTo(f.chat.id, other);
     await expect(validate(f)).rejects.toMatchObject({ code: "chat_unavailable" });
     await expect(admitCodeChatTurn(f.worker)).rejects.toMatchObject({ code: "not_allowed" });
     await sql`DELETE FROM ai.conversations WHERE id=${f.chat.id}::uuid`;

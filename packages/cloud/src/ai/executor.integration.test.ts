@@ -26,9 +26,8 @@ import { panelContextConsent } from "../services/panel-context-consent";
 import { serviceAccounts } from "../services/service-accounts";
 import { createTestSession } from "../services/session/session.test-fixture";
 import { normalizeLocale } from "../shared/locale";
-import { prepareAgents } from "./agents/agents.test-fixture";
+import { memoryOwnerOf, prepareAgents } from "./agents/agents.test-fixture";
 import { addChat } from "./agents/chat-access.test-fixture";
-import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
 import { reconcileAppSkills } from "./app-skill-store";
 import { type AppSkillDefinition, skill as appSkill, appSkillManifestHash, registerAppSkills } from "./app-skills";
 import { AI_WEBSITE_APPROVAL_TOOL, aiTurnAllowsRememberedApprovals, rememberAiToolApproval } from "./approvals";
@@ -2192,11 +2191,51 @@ suite("AI executor integration", () => {
     }
   });
 
-  test("answers a capability question with a summary of the user's recent chats", async () => {
+  /** The whole request to the model when this person asks in this chat what Cloud can do. */
+  const promptOfCapabilityQuestion = async (conversationId: string, userId: string) => {
+    let prompt = "";
+    const { turn } = await aiConversations.submitChatTurn({
+      conversationId,
+      modelId: MODEL_ID,
+      runConfig: {
+        kind: "chat",
+        input: "What can you do for me?",
+        actor: { kind: "user", user: actorUser(userId) },
+        toolSource: { kind: "default" },
+      },
+      userMessage: userMessage("What can you do for me?"),
+    });
+    const claim = await aiConversations.claimTurn({
+      conversationId,
+      turnId: turn.id,
+      leaseOwner: "recent-work-exec",
+      leaseMs: 30_000,
+      from: "queue",
+      maxAttempts: 5,
+      runBudgetMs: 60_000,
+    });
+    nextCompletion = textCompletion("Done");
+    onCompletionRequest = (body) => {
+      prompt = JSON.stringify(body);
+    };
+    try {
+      await createExecutor("recent-work-exec", undefined, fakeValidateToolTurn).run({
+        conversationId,
+        turnId: turn.id,
+        claim: claim!,
+        signal: new AbortController().signal,
+      });
+    } finally {
+      onCompletionRequest = null;
+    }
+    return prompt;
+  };
+
+  test("answers a capability question with a summary of the user's recent chats, but never where other people read", async () => {
+    const agents = prepareAgents();
     const userId = await insertUser();
     const earlier = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Weekly sales report" });
     const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
-    let prompt = "";
     try {
       await aiConversations.indexConversationResources({
         conversationId: earlier.id,
@@ -2206,43 +2245,19 @@ suite("AI executor integration", () => {
         conversationId: conversation.id,
         resources: [{ ref: { type: "notebooks.note", id: "N1" }, title: "Only in this chat" }],
       });
-      const { turn } = await aiConversations.submitChatTurn({
-        conversationId: conversation.id,
-        modelId: MODEL_ID,
-        runConfig: {
-          kind: "chat",
-          input: "What can you do for me?",
-          actor: { kind: "user", user: actorUser(userId) },
-          toolSource: { kind: "default" },
-        },
-        userMessage: userMessage("What can you do for me?"),
-      });
-      const claim = await aiConversations.claimTurn({
-        conversationId: conversation.id,
-        turnId: turn.id,
-        leaseOwner: "recent-work-exec",
-        leaseMs: 30_000,
-        from: "queue",
-        maxAttempts: 5,
-        runBudgetMs: 60_000,
-      });
-      nextCompletion = textCompletion("Done");
-      onCompletionRequest = (body) => {
-        prompt = JSON.stringify(body);
-      };
-      await createExecutor("recent-work-exec", undefined, fakeValidateToolTurn).run({
-        conversationId: conversation.id,
-        turnId: turn.id,
-        claim: claim!,
-        signal: new AbortController().signal,
-      });
+      const prompt = await promptOfCapabilityQuestion(conversation.id, userId);
       expect(prompt).toContain("# Recent work");
       // The current chat and the items used in it are not part of the summary.
       expect(prompt).toContain('Other chats: 1; pinned and recent: \\"Weekly sales report\\"');
       expect(prompt).toContain('- \\"Sales pipeline\\" (spaces.space)');
       expect(prompt).not.toContain("Only in this chat");
+
+      const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId }, level: "read" }] });
+      const shared = await promptOfCapabilityQuestion(await addChat({ agentId: team.id }), userId);
+      expect(shared).toContain("What can you do for me?");
+      for (const text of ["# Recent work", "Weekly sales report", "Sales pipeline"]) expect(shared).not.toContain(text);
     } finally {
-      onCompletionRequest = null;
+      await agents.cleanUp();
       await sql`DELETE FROM ai.conversations WHERE id IN (${conversation.id}::uuid, ${earlier.id}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
@@ -3262,7 +3277,7 @@ suite("AI executor integration", () => {
 
     try {
       await aiMemories.create({
-        ...(await memoryOwnerForStoring({ agentId: null, userId })),
+        ...(await memoryOwnerOf(userId)),
         kind: "preference",
         content: "Prefers concise German answers.",
       });
@@ -3319,8 +3334,8 @@ suite("AI executor integration", () => {
     const agents = prepareAgents();
     const conversationIds: string[] = [];
     /** What the model is asked when the person writes in this chat. */
-    const askIn = async (chat: { agentId?: string }) => {
-      const conversationId = await addChat({ ...chat, userId });
+    const askIn = async (agentId: string) => {
+      const conversationId = await addChat({ agentId });
       conversationIds.push(conversationId);
       const requests: { messages: unknown[]; tools?: { function: { name: string } }[] }[] = [];
       onCompletionRequest = (body) => {
@@ -3360,11 +3375,11 @@ suite("AI executor integration", () => {
     };
 
     try {
-      const owner = await memoryOwnerForStoring({ agentId: null, userId });
+      const owner = await memoryOwnerOf(userId);
       await aiMemories.create({ ...owner, kind: "fact", content: "Keeps bees in Example Town." });
       const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId }, level: "admin" }] });
-      expect(await askIn({ agentId: owner.agentId })).toEqual({ memoryTool: true, entry: true });
-      expect(await askIn({ agentId: team.id })).toEqual({ memoryTool: false, entry: false });
+      expect(await askIn(owner.agentId)).toEqual({ memoryTool: true, entry: true });
+      expect(await askIn(team.id)).toEqual({ memoryTool: false, entry: false });
     } finally {
       onCompletionRequest = null;
       for (const id of conversationIds) await sql`DELETE FROM ai.conversations WHERE id = ${id}::uuid`;
@@ -3842,6 +3857,7 @@ suite("AI executor integration", () => {
       const turn = manual
         ? await aiConversations.createCompactionTurn({
             conversationId: conversation.id,
+            asker: { storedPersonId: userId },
             modelId: MODEL_ID,
             runConfig: { kind: "compact" },
           })

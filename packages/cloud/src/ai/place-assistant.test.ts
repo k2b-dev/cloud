@@ -30,7 +30,6 @@ const chat = (owner: string): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: owner,
   createdAt: at,
   updatedAt: at,
   place: { ref, title: "Marta snapshot" },

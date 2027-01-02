@@ -171,7 +171,11 @@ export type AiCallDetails = {
 };
 
 const AI_CALL_ERROR_MAX_CHARS = 500;
-export const redactAiCallError = (message: string): string => message.replace(/\s+/g, " ").trim().slice(0, AI_CALL_ERROR_MAX_CHARS);
+const redactAiCallError = (message: string): string => message.replace(/\s+/g, " ").trim().slice(0, AI_CALL_ERROR_MAX_CHARS);
+
+/** The error as a call keeps it. A provider may quote what it was sent, so a call of a private chat keeps only its error code. */
+const storedCallErrorSql = (message: string) => sql`CASE WHEN NOT EXISTS (SELECT 1 FROM ai.conversations chat
+  WHERE chat.id=ai.inference_calls.conversation_id AND chat.private_to IS NOT NULL) THEN ${redactAiCallError(message)}::text END`;
 
 export type AiCallUsage = Pick<
   Usage,
@@ -204,7 +208,7 @@ export async function finishAiCall(id: string, usage: AiCallUsage | undefined, s
     await db`UPDATE ai.inference_calls SET input=${usage?.input ?? null},output=${usage?.output ?? null},cache_read=${usage?.cacheRead ?? null},cache_write=${usage?.cacheWrite ?? null},estimated=${usage?.estimated ?? false},
       audio_ms=${duration},cost=${cost}::numeric,reported_cost=${reported ? String(reported.amount) : null}::numeric,reported_currency=${reported?.currency ?? null},
       finished_at=clock_timestamp(),status=${status},error_code=${status === "failed" ? "ai_provider_call_failed" : null},
-      error=${status === "failed" && details.error ? redactAiCallError(details.error) : null},cancelled=${details.cancelled ?? false},
+      error=${status === "failed" && details.error ? storedCallErrorSql(details.error) : null},cancelled=${details.cancelled ?? false},
       request_started_at=${started && Number.isFinite(started.getTime()) ? started : null},
       headers_ms=${storedDurationMs(details.headersMs)},first_byte_ms=${storedDurationMs(details.firstByteMs)},first_block_ms=${storedDurationMs(details.firstBlockMs)} WHERE id=${id}::uuid`;
     if (call.kind === "background") await checkBackgroundBudget(db);

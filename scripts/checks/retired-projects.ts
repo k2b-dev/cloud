@@ -11,6 +11,8 @@ import type { Finding, Rule } from "./rule";
 const ALLOWED: Readonly<Record<string, string>> = {
   "packages/cloud/src/ai/migrate.ts":
     "creates the tables and the link of a chat, and drops what an older Core installs; the database test reads its functions",
+  "packages/cloud/src/ai/agents/chats-migrate.ts":
+    "the index that finds the chats of a Project when it goes with its person, as long as its table stays",
   "apps/cloud/services/assistant/src/migrate.ts": "the old step that removes Studio also removes the references of a Project to it",
 };
 

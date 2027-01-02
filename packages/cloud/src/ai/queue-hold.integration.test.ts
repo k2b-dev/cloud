@@ -409,6 +409,7 @@ integration("a service-account Stop aborts its target without holding the foregr
     await abortAiTurn({
       conversationId: f.chat.id,
       turnId: f.turnId,
+      asker: null,
       actor: { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["write"] },
     });
     expect(await aiConversations.getTurn({ conversationId: f.chat.id, turnId: f.turnId })).toMatchObject({
