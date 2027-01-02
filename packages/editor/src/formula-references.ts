@@ -61,10 +61,10 @@ const spanAfter = (step: T.TableStep, axis: "row" | "column", { start, end }: Sp
 const sorted = (a: number, b: number): Span => ({ start: Math.min(a, b), end: Math.max(a, b) });
 const ADDRESSES = /^[A-Za-z0-9$:]+$/;
 const WORD = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
-const writeTitle = (title: string): string => (WORD.test(title) ? title : `\`${title.replace(/[\\`]/g, "\\$&")}\``);
+export const writeTitle = (title: string): string => (WORD.test(title) ? title : `\`${title.replace(/[\\`]/g, "\\$&")}\``);
 
 /** Titles win over addresses, so a new title can take the meaning of an address; `$` marks one that is no title. */
-const addressText = (address: Address & { row: number }, titles: ReadonlyMap<string, number>): string => {
+export const addressText = (address: Address & { row: number }, titles: ReadonlyMap<string, number>): string => {
   const text = writeAddress(address);
   return titles.has(text.toLowerCase()) ? writeAddress({ ...address, fixedColumn: true, fixedRow: true }) : text;
 };
@@ -167,7 +167,7 @@ export const formulaEdits = (source: string, before: TableShape, after: TableSha
 };
 
 const gridOf = (table: T.Table): T.Cell[][] => table.lines.filter((_, line) => line !== 1).map((line) => line.cells);
-const titlesIn = (cells: readonly T.Cell[] | undefined, columns: number): string[] =>
+export const titlesIn = (cells: readonly T.Cell[] | undefined, columns: number): string[] =>
   Array.from({ length: columns }, (_, column) => T.displayCell(cells?.[column]?.text ?? ""));
 
 const shapeAfter = (before: TableShape, grid: readonly T.Cell[][], step: T.TableStep): TableShape => {

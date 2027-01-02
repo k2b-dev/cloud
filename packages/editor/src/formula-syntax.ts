@@ -1,6 +1,7 @@
 /**
- * The one reader of table formulas: its words, its grammar, and its cell addresses. The evaluator in `formula.ts` and
- * the function that moves addresses in `formula-references.ts` both start here, so they always mean the same cell.
+ * The one reader of table formulas: its words, its grammar, and its cell addresses. The evaluator in `formula.ts`, the
+ * function that moves addresses in `formula-references.ts`, and the colors, suggestions and clicks of an open formula in
+ * `formula-writing.ts` all start here, so they always mean the same cell.
  *
  * An address counts like a spreadsheet: the header is row 1, the first row below it is row 2, and `E:E` is every row
  * below the header. The title of a column wins over a letter or an address that is spelled the same.
@@ -102,7 +103,20 @@ const LIST_ARGUMENTS: Record<string, (index: number) => boolean> = {
 // Lexer
 // =============================================================================
 
-type TokenKind = "NUMBER" | "STRING" | "IDENT" | "ADDRESS" | "GONE" | "LPAREN" | "RPAREN" | "SEPARATOR" | "COLON" | "OPERATOR" | "EOF";
+/** `UNKNOWN` is what no formula holds: a sign without a meaning, or a text and a name whose end is still missing. */
+type TokenKind =
+  | "NUMBER"
+  | "STRING"
+  | "IDENT"
+  | "ADDRESS"
+  | "GONE"
+  | "LPAREN"
+  | "RPAREN"
+  | "SEPARATOR"
+  | "COLON"
+  | "OPERATOR"
+  | "UNKNOWN"
+  | "EOF";
 type Token = { kind: TokenKind; value: string; from: number; to: number; quoted?: true };
 
 const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
@@ -132,8 +146,10 @@ const matchAt = (pattern: RegExp, source: string, at: number): string | undefine
   return pattern.exec(source)?.[0];
 };
 
-const tokenize = (source: string, start: number, end: number): Token[] | SyntaxError => {
+/** Every word up to the end, and the first thing that is wrong. */
+const tokenize = (source: string, start: number, end: number): { tokens: Token[]; error?: SyntaxError } => {
   const tokens: Token[] = [];
+  let error: SyntaxError | undefined;
   // Open parentheses, true for those of a function. Inside a function a comma separates, elsewhere it can start decimals.
   const open: boolean[] = [];
   let calls = 0;
@@ -169,8 +185,10 @@ const tokenize = (source: string, start: number, end: number): Token[] | SyntaxE
         value += source[j];
         j++;
       }
-      if (j >= end) return fail(`Unterminated ${c === '"' ? "string" : "backtick-quoted identifier"} starting at position ${i - start}`);
-      push(c === '"' ? "STRING" : "IDENT", value, j + 1, c === "`" ? true : undefined);
+      if (j >= end) {
+        error ??= fail(`Unterminated ${c === '"' ? "string" : "backtick-quoted identifier"} starting at position ${i - start}`);
+        push("UNKNOWN", value, end, c === "`" ? true : undefined);
+      } else push(c === '"' ? "STRING" : "IDENT", value, j + 1, c === "`" ? true : undefined);
     } else if (isDigit(c) || (c === "." && isDigit(source[i + 1]))) {
       let j = i;
       while (isDigit(source[j])) j++;
@@ -185,11 +203,32 @@ const tokenize = (source: string, start: number, end: number): Token[] | SyntaxE
       const operator = OPERATORS[source.slice(i, i + 2)] ? source.slice(i, i + 2) : c;
       if (word) push(address ? "ADDRESS" : "IDENT", word, i + word.length);
       else if (Object.hasOwn(OPERATORS, operator)) push("OPERATOR", OPERATORS[operator]!, i + operator.length);
-      else return fail(`Unexpected character "${c}" at position ${i - start}`);
+      else {
+        error ??= fail(`Unexpected character "${c}" at position ${i - start}`);
+        push("UNKNOWN", c, i + 1);
+      }
     }
   }
   tokens.push({ kind: "EOF", value: "", from: end, to: end });
-  return tokens;
+  return { tokens, error };
+};
+
+/** What one word names. `$E$4` is always an address, also when a column has the title E4. */
+const wordReference = (token: Token): NameNode | CellNode | RangeNode => {
+  const { from, to } = token;
+  if (token.kind === "IDENT") return { kind: "col", name: token.value, quoted: !!token.quoted, from, to };
+  const address = readAddress(token.value)!;
+  return address.row === undefined
+    ? { kind: "range", start: address, end: address, from, to }
+    : { kind: "cell", address: { ...address, row: address.row }, from, to };
+};
+
+/** The range between two words with a colon; null when they are no two ends of one. */
+const rangeReference = (first: Token, second: Token): RangeNode | null => {
+  const start = first.quoted ? null : readAddress(first.value);
+  const end = (second.kind === "IDENT" || second.kind === "ADDRESS") && !second.quoted ? readAddress(second.value) : null;
+  if (!start || !end || (start.row === undefined) !== (end.row === undefined)) return null;
+  return { kind: "range", start, end, from: first.from, to: second.to };
 };
 
 // =============================================================================
@@ -286,9 +325,7 @@ class Parser {
       case "ADDRESS":
         if (token.kind === "IDENT" && this.take("LPAREN")) return this.call(token.value);
         if (this.peek().kind === "COLON") return this.range(token);
-        if (token.kind === "IDENT")
-          return this.reference({ kind: "col", name: token.value, quoted: !!token.quoted, from: token.from, to: token.to });
-        return this.fixed(token);
+        return this.reference(wordReference(token));
       case "EOF":
         return refuse("Unexpected end of formula");
       default:
@@ -310,23 +347,13 @@ class Parser {
     return { kind: "call", name, args };
   }
 
-  /** `$E$4` is always an address, also when a column has the title E4. */
-  private fixed(token: Token): AST {
-    const address = readAddress(token.value)!;
-    if (address.row !== undefined)
-      return this.reference({ kind: "cell", address: { ...address, row: address.row }, from: token.from, to: token.to });
-    return this.reference({ kind: "range", start: address, end: address, from: token.from, to: token.to });
-  }
-
   private range(first: Token): AST {
     this.at++;
     const second = this.peek();
-    const start = first.quoted ? null : readAddress(first.value);
-    const end = (second.kind === "IDENT" || second.kind === "ADDRESS") && !second.quoted ? readAddress(second.value) : null;
-    if (!start || !end || (start.row === undefined) !== (end.row === undefined))
-      return refuse(`"${first.value}:${second.value}" is not a range such as D2:D5 or E:E`);
+    const range = rangeReference(first, second);
+    if (!range) return refuse(`"${first.value}:${second.value}" is not a range such as D2:D5 or E:E`);
     this.at++;
-    return this.reference({ kind: "range", start, end, from: first.from, to: second.to });
+    return this.reference(range);
   }
 }
 
@@ -337,8 +364,8 @@ export const parseFormula = (source: string): ParsedFormula | SyntaxError => {
   const start = source.length - source.slice(1).trimStart().length;
   const end = source.trimEnd().length;
   if (start >= end) return fail("Empty formula");
-  const tokens = tokenize(source, start, end);
-  if (!Array.isArray(tokens)) return tokens;
+  const { tokens, error } = tokenize(source, start, end);
+  if (error) return error;
   const parser = new Parser(tokens, start);
   try {
     return { kind: "formula", ast: parser.parse(), references: parser.references, calls: parser.calls };
@@ -346,6 +373,99 @@ export const parseFormula = (source: string): ParsedFormula | SyntaxError => {
     if (error instanceof FormulaSyntaxError) return error.error;
     throw error;
   }
+};
+
+/** One place in a formula that is still being written. */
+export type FormulaPlace = {
+  /** An address or a name can stand here. */
+  free: boolean;
+  /** Behind `D2:`, where only the other end of the range can stand: its first end. */
+  rangeFrom?: Address;
+  /** The name that ends here: where it starts, what it says so far, and whether it stands in a backtick. */
+  word?: { from: number; text: string; quoted: boolean };
+  /** The innermost function around this place, in capitals, and which of its arguments it is. */
+  call?: { name: string; argument: number; list: boolean };
+};
+
+/**
+ * What can be read of a formula while a person writes it: its addresses, also when its end is missing, and what fits at a
+ * place. A complete formula has the same references here as in `parseFormula`.
+ */
+export const readFormula = (source: string): { references: ReferenceNode[]; at: (place: number) => FormulaPlace } => {
+  const length = Math.min(source.length, MAX_FORMULA_LENGTH);
+  const { tokens } = source.startsWith("=") ? tokenize(source, 1, length) : { tokens: [] };
+  const references: ReferenceNode[] = [];
+  /** The open parentheses behind each token; those of a function count their arguments. */
+  const around: ({ name: string; argument: number } | null)[][] = [];
+  let open: ({ name: string; argument: number } | null)[] = [];
+  const isList = (call: { name: string; argument: number } | null | undefined) => !!call && !!LIST_ARGUMENTS[call.name]?.(call.argument);
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    const before = tokens[i - 1];
+    const next = tokens[i + 1];
+    if (token.kind === "LPAREN") open = [...open, before?.kind === "IDENT" ? { name: before.value.toUpperCase(), argument: 0 } : null];
+    else if (token.kind === "RPAREN") open = open.slice(0, -1);
+    else if (token.kind === "SEPARATOR") {
+      const call = open.at(-1);
+      if (call) open = [...open.slice(0, -1), { ...call, argument: call.argument + 1 }];
+    } else if (token.kind === "GONE") references.push({ kind: "gone", from: token.from, to: token.to });
+    else if ((token.kind === "IDENT" || token.kind === "ADDRESS") && !(token.kind === "IDENT" && next?.kind === "LPAREN")) {
+      const range = next?.kind === "COLON" && tokens[i + 2] ? rangeReference(token, tokens[i + 2]!) : null;
+      const node = range ?? wordReference(token);
+      const end = range ? i + 2 : i;
+      const after = tokens[end + 1]?.kind;
+      // The whole argument is this one reference.
+      if (
+        isList(open.at(-1)) &&
+        (before?.kind === "LPAREN" || before?.kind === "SEPARATOR") &&
+        (after === "SEPARATOR" || after === "RPAREN" || after === "EOF")
+      )
+        node.list = true;
+      references.push(node);
+      for (; i < end; i++) around.push(open);
+    }
+    around.push(open);
+  }
+  const callAt = (index: number): Pick<FormulaPlace, "call"> => {
+    const call = around[index]?.findLast((open) => open !== null);
+    return call ? { call: { ...call, list: isList(around[index]?.at(-1)) } } : {};
+  };
+  const at = (place: number): FormulaPlace => {
+    if (place < 1 || place > length || !tokens.length) return { free: false };
+    let index = tokens.findLastIndex((token) => token.kind !== "EOF" && token.to <= place);
+    const inside = tokens[index + 1];
+    // An unfinished name reaches up to the end, so the caret can only stand in it.
+    const unfinished = [tokens[index], inside].find((token) => token?.kind === "UNKNOWN" && token.quoted && token.from < place);
+    if (!unfinished && inside && inside.from < place) return { free: false, ...callAt(index) };
+    if (unfinished && unfinished === tokens[index]) index--;
+    const next = tokens[unfinished ? index + 2 : index + 1];
+    const clear = (at: number) => {
+      const before = tokens[at];
+      if (!before || before.kind === "OPERATOR" || before.kind === "LPAREN") return true;
+      // Outside of a function nothing has a second argument.
+      return before.kind === "SEPARATOR" && !!around[at]?.at(-1);
+    };
+    const ending = !next || ["EOF", "OPERATOR", "RPAREN", "SEPARATOR"].includes(next.kind);
+    const word = unfinished ?? tokens[index];
+    if (word && word.to >= place && (unfinished || (word.kind === "IDENT" && !word.quoted))) {
+      const first = unfinished ? index : index - 1;
+      if (!clear(first)) return { free: false, ...callAt(first) };
+      const quoted = !!word.quoted;
+      return {
+        free: false,
+        ...callAt(first),
+        ...(ending ? { word: { from: word.from, text: source.slice(word.from + (quoted ? 1 : 0), place), quoted } } : {}),
+      };
+    }
+    const colon = tokens[index]?.kind === "COLON" && tokens[index - 1];
+    if (colon && ending && !colon.quoted && (colon.kind === "IDENT" || colon.kind === "ADDRESS")) {
+      const rangeFrom = readAddress(colon.value);
+      if (rangeFrom) return { free: true, rangeFrom, ...callAt(index) };
+    }
+    return { free: clear(index) && ending, ...callAt(index) };
+  };
+  const parsed = parseFormula(source);
+  return { references: parsed.kind === "formula" ? parsed.references : references, at };
 };
 
 // =============================================================================
