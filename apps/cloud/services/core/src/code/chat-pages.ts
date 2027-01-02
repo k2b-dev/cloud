@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { storedPersonChatAccessSql } from "@k2b/cloud/ai";
 import type { AiChatTurnAdmission } from "@k2b/cloud/ai/runtime";
 import { ASSISTANT_PLACE_CONTEXT_MAX_BYTES, CodeCheckedVersionManifestSchema, type CodePageLinks } from "@k2b/cloud/contracts";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
@@ -18,7 +19,8 @@ export const CODE_CHAT_PAGE_READ_MS = REQUEST_IDLE_TIMEOUT_SECONDS * 1000;
 
 export type CodeChatPages = { title: string; links: CodePageLinks };
 
-/** One snapshot per turn, independent of message count and compaction. No history text supplies URLs or authority. */
+/** One snapshot per turn, independent of message count and compaction. No history text supplies URLs or authority.
+ * The answer only names pages, so reading the chat is enough for the person of the turn. */
 export async function loadCodeChatPages(
   input: { conversationId: string; userId: string; signal: AbortSignal },
   db: SQL = sql,
@@ -30,7 +32,7 @@ export async function loadCodeChatPages(
     FROM code.codes c JOIN code.versions v ON v.code_id=c.id AND v.id=c.active_version_id
     WHERE (c.state='active' OR (c.state='paused' AND c.pause_reason='manual'))
       AND (c.owner_kind<>'person' OR c.owner_user_id=${input.userId}::uuid) AND EXISTS (SELECT 1 FROM ai.conversations chat
-      WHERE chat.id=${input.conversationId}::uuid AND chat.created_by_user_id=${input.userId}::uuid)
+      WHERE chat.id=${input.conversationId}::uuid AND ${storedPersonChatAccessSql(input.userId, { atLeast: "read", alias: "chat" })})
       AND (c.chat_conversation_id=${input.conversationId}::uuid OR EXISTS (
       SELECT 1 FROM code.review_chat_work w WHERE w.code_id=c.id AND w.conversation_id=${input.conversationId}::uuid
     )) ORDER BY c.id LIMIT ${CODE_CHAT_PAGE_CANDIDATES}`,

@@ -6,6 +6,7 @@ import {
   readAiSettingsState,
   selectAiModelProfile,
   selectAssistantAiModel,
+  storedPersonChatAccessSql,
 } from "@k2b/cloud/ai";
 import { AiQueuedChatStartError, type ValidateQueuedChatStart } from "@k2b/cloud/ai/runtime";
 import { accounts, coreSettings, isAccountAllowed } from "@k2b/cloud/services";
@@ -34,13 +35,15 @@ export const validateQueuedChatStart: ValidateQueuedChatStart = async (input, db
     config.actor.delegation
   )
     throw new AiQueuedChatStartError("source_restricted");
-  const [chat] = await db<{ id: string }[]>`SELECT id FROM ai.conversations WHERE id=${input.conversationId}::uuid
-    AND created_by_user_id=${owner}::uuid AND archived_at IS NULL`;
-  if (!chat) throw new AiQueuedChatStartError("chat_unavailable");
   const user = await accounts.users.get({ id: owner }, { db });
   if (!user || isAccountExpired(user.accountExpires)) throw new AiQueuedChatStartError("source_restricted");
+  // The start is the moment of execution: whoever lost the chat or whose account was locked since then starts nothing.
+  const [chat] = await db<{ id: string }[]>`SELECT chat.id FROM ai.conversations chat WHERE chat.id=${input.conversationId}::uuid
+    AND ${storedPersonChatAccessSql(owner, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL`;
+  if (!chat) throw new AiQueuedChatStartError((await isAccountAllowed(user, db)) ? "chat_unavailable" : "source_restricted");
   if (origin.kind === "person" && origin.id !== owner) throw new AiQueuedChatStartError("source_restricted");
   if (origin.kind === "chat") {
+    // Nothing is written there, so reading the chat that the message came from is enough.
     const [source] = await db<
       {
         allowed_tools: unknown;
@@ -49,7 +52,7 @@ export const validateQueuedChatStart: ValidateQueuedChatStart = async (input, db
     >`
       SELECT c.allowed_tools,t.run_config FROM ai.conversations c JOIN ai.turns t ON t.conversation_id=c.id
       WHERE c.short_id=${origin.id} AND t.short_id=${origin.turnId}
-        AND c.created_by_user_id=${owner}::uuid AND c.archived_at IS NULL`;
+        AND ${storedPersonChatAccessSql(owner, { atLeast: "read", alias: "c" })} AND c.archived_at IS NULL`;
     if (!source || source.allowed_tools !== null || source.run_config.sourceRestricted || source.run_config.actor?.sessionKind === "app")
       throw new AiQueuedChatStartError("source_restricted");
     if (source.run_config.turnTrigger?.kind !== "person" || source.run_config.turnTrigger.id !== owner)

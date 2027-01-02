@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { storedPersonChatAccessSql } from "@k2b/cloud/ai";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { audit } from "@k2b/cloud/services";
@@ -66,6 +67,9 @@ export const codeChatBindingContracts = {
 };
 export type CodeChatBinding = z.infer<typeof CodeChatBindingSchema>;
 
+/** Code writes into its chat later and without a request, so its owner needs `use` there at that moment. */
+const ownerUsesChat = (owner: Parameters<typeof storedPersonChatAccessSql>[0]) =>
+  storedPersonChatAccessSql(owner, { atLeast: "use", alias: "chat" });
 export async function codeChatSchemaAvailable(db: SQL = sql): Promise<boolean> {
   const [row] = await db<{ available: boolean }[]>`SELECT to_regclass('ai.conversations') IS NOT NULL AS available`;
   return row?.available === true;
@@ -77,7 +81,7 @@ export async function codeChatSchemaAvailable(db: SQL = sql): Promise<boolean> {
 export function codeChatMissingCondition(chatSchemaAvailable: boolean, db: SQL = sql) {
   const missing = chatSchemaAvailable
     ? db`NOT EXISTS(SELECT 1 FROM ai.conversations chat WHERE chat.id=c.chat_conversation_id
-        AND chat.created_by_user_id=c.owner_user_id AND chat.archived_at IS NULL)`
+        AND chat.archived_at IS NULL AND ${ownerUsesChat(sql`c.owner_user_id`)})`
     : db`TRUE`;
   return db`(c.owner_kind='person' AND ${codeUsesBoundChatCondition(db)} AND ${missing})`;
 }
@@ -101,8 +105,8 @@ async function readBindingChat(
   db: SQL,
 ): Promise<BindingChat | null> {
   if (!row.chat_conversation_id || !chatSchemaAvailable) return null;
-  const [chat] = await db<BindingChat[]>`SELECT short_id,title,archived_at FROM ai.conversations
-    WHERE id=${row.chat_conversation_id}::uuid AND created_by_user_id=${row.owner_user_id}::uuid`;
+  const [chat] = await db<BindingChat[]>`SELECT chat.short_id,chat.title,chat.archived_at FROM ai.conversations chat
+    WHERE chat.id=${row.chat_conversation_id}::uuid AND ${ownerUsesChat(row.owner_user_id)}`;
   return chat ?? null;
 }
 /** Internal data only. Callers must authorize Code access before exposing this projection. */

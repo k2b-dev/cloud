@@ -1,4 +1,4 @@
-import { type AiChatOrigin, type AiChatTurnTrigger, aiConversations } from "@k2b/cloud/ai";
+import { type AiChatOrigin, type AiChatTurnTrigger, aiConversations, storedPersonChatAccessSql } from "@k2b/cloud/ai";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
 import { err, fail, ok } from "@k2b/stdlib";
@@ -23,10 +23,11 @@ export const personalCodeRun = (context: CapabilityExecutionContext) => {
 };
 /** A chat's own turn never writes into the same chat; it answers there directly. */
 export const sendsToItself = (origin: AiChatOrigin, chatShortId: string) => origin.kind === "chat" && origin.id === chatShortId;
+/** Whoever writes into the chat, or lets Code write there later, needs `use`. */
 export const ownedActiveChat = async (account: string, chatId: string, db: SQL, options: { lock?: boolean } = {}) => {
   const [chat] = await db<{ id: string; short_id: string; title: string }[]>`
-    SELECT id,short_id,title FROM ai.conversations
-    WHERE short_id=${chatId} AND created_by_user_id=${account}::uuid AND archived_at IS NULL
+    SELECT chat.id,chat.short_id,chat.title FROM ai.conversations chat
+    WHERE chat.short_id=${chatId} AND ${storedPersonChatAccessSql(account, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL
     ${options.lock ? db`FOR UPDATE` : db``}`;
   return chat ?? null;
 };
