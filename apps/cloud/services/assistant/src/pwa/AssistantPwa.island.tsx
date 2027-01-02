@@ -174,7 +174,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   const t = () => pwaMessages.resolve([locale()]).t;
   const online = createOnline();
   const [address, setAddress] = createSignal<PwaAddress>(props.initialAddress);
-  const [missing, setMissing] = createSignal(props.initialAddress.level === "chat" && !props.initialDetail);
+  const [unknown, setUnknown] = createSignal(props.initialAddress.level === "chat" && !props.initialDetail);
   const initialChatId = props.initialDetail && props.initialAddress.level === "chat" ? props.initialAddress.id : null;
   const chat = createAiChatController({
     baseUrl: "/api/ai",
@@ -188,6 +188,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     frontendTools: createChatSecretRuntime({ cards: true }),
     uploadFile: uploadWithProgress,
   });
+  const missing = () => unknown() || Boolean(chat.ended());
   const [openFailed, setOpenFailed] = createSignal(false);
 
   // ---- the list
@@ -279,7 +280,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     if (next.level === "start") setListView(null);
     if (next.level === "all") setListView({ archived: next.archived });
     setOpenFailed(false);
-    setMissing(false);
+    setUnknown(false);
     if (next.level === "chat") void openChat(next.id);
     else chat.setActiveConversationId(null);
   };
@@ -685,6 +686,10 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     window.addEventListener("beforeunload", beforeUnload);
     onCleanup(() => window.removeEventListener("beforeunload", beforeUnload));
   });
+  // Whoever speaks while they lose the chat keeps what they said so far, with the ways out.
+  createEffect(() => {
+    if (chat.ended()) void recorder.stopRecording();
+  });
   /** Above the field: the recording's level with Discard and Stop, then its text on the way, a failure, or the result. */
   const Recording = () => (
     <Show when={recorder.recording() || recorder.processing() || recorder.problem() || recorder.pendingResult()}>
@@ -1076,11 +1081,12 @@ export default function AssistantPwa(props: AssistantPwaProps) {
         <div class="assistant-pwa-full">
           <Placeholder
             variant="panel"
-            description={t().chatUnavailableText}
+            description={chat.ended()?.reason ?? t().chatUnavailableText}
             inlineAction={{ label: t().backToChats, onClick: () => go({ level: "start" }) }}
             illustration={<Illustration name="lock" />}
             state="no-access"
           />
+          <Recording />
         </div>
       </Match>
       <Match when={address().level === "new" || (address().level !== "chat" && !chat.activeConversationId())}>

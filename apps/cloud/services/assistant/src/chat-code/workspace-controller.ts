@@ -286,10 +286,11 @@ export function createChatWorkspace(
     hasDirty: () => dirty.size > 0 || !canLeave(undefined, false),
     /**
      * Shows the tabs of another chat: what this device last had for it at once, then the server's, unless the person
-     * changed something meanwhile. Unsaved changes of the chat left are sent first.
+     * changed something meanwhile. Unsaved changes of the chat left are sent first. A `lost` chat closes its tabs in any
+     * case, because its files are not for this person any more.
      */
-    bindChat: (next: string | null) => {
-      if (next === chatId || !canLeave()) return;
+    bindChat: (next: string | null, { lost = false }: { lost?: boolean } = {}) => {
+      if (next === chatId || (!lost && !canLeave())) return;
       if (chatId && timer) flush(chatId);
       chatId = next;
       dirty.clear();

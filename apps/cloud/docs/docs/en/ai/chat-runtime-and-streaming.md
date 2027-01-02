@@ -901,10 +901,13 @@ that is archived or no longer the caller's ends the stream. The next
 connection attempt then receives 401, 403, or 404. The controller's default
 SSE transport does not retry these statuses. It stops the stream:
 `streamStatus()` becomes `idle` and `error()` explains, in the page's language,
-that the session ended, that access to the chat ended, or that the chat is no
-longer available. The transport reports the status as an `AiStreamError` code;
-the controller chooses the text. Reopening or refreshing the chat, or acting in
-it, subscribes again. Other failures keep reconnecting with backoff.
+that the session ended or that access to the chat ended. A chat that is gone
+gives the same answer as one that the person may not open. The controller then
+holds nothing of the chat any more, and `ended()` returns
+`{ id, reason, signedOut }` until the chat opens again. Show it in the place of
+the chat. The transport reports the status as an `AiStreamError` code; the
+controller chooses the text. Reopening or refreshing the chat, or acting in it,
+subscribes again. Other failures keep reconnecting with backoff.
 
 Each attempt numbers its events without holes and starts with
 `turn_started`, and a turn ends with `turn_finished` before the next one

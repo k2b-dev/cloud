@@ -257,6 +257,45 @@ suiteFor("database")("a recording belongs to the person who spoke", () => {
     }
   });
 
+  test("two people speak at the same time in the chat of a team: who loses it meanwhile sends nothing, and the other goes on", async () => {
+    const { team, chat } = await sharedChat(anna, ben);
+    // Anna's words are on their way while Ben still speaks: his sound is only in his browser.
+    const annas = await record(chat);
+    const transcribed = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<void>();
+    const work = processAiDictation(annas.rowId, never, async () => {
+      reached.resolve();
+      await transcribed.promise;
+      return { text: "Words of Anna", modelId: MODEL };
+    });
+    await reached.promise;
+
+    // Both at one moment: his upload waits for the chat, and his access ends before it goes on.
+    let upload!: Promise<string | null>;
+    await sql.begin(async (tx) => {
+      const [self] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      await tx`SELECT 1 FROM ai.conversations WHERE id = ${chat}::uuid FOR UPDATE`;
+      upload = refusal(record(chat, ben, { mark: 1 }));
+      const waits = () => sql`SELECT 1 FROM pg_stat_activity WHERE ${self!.pid}::int = ANY(pg_blocking_pids(pid))`;
+      for (const deadline = Date.now() + 10_000; !(await waits()).length; await Bun.sleep(10))
+        if (Date.now() > deadline) throw new Error("The upload does not wait for the chat");
+      await leave(team.id, ben);
+    });
+    expect(await upload).toBe("not_found");
+    // Again, as a page does that got no answer.
+    expect(await refusal(record(chat, ben, { mark: 1 }))).toBe("not_found");
+
+    transcribed.resolve();
+    await work;
+    const applied = await aiDictations.apply({ ...annas, content: [], expectedRevision: 0 });
+    expect(applied.draft?.content).toEqual([{ type: "text", text: "Words of Anna" }]);
+    const left = await sql<{ user_id: string }[]>`
+      SELECT user_id FROM ai.dictations WHERE conversation_id = ${chat}::uuid
+      UNION ALL SELECT user_id FROM ai.message_drafts WHERE conversation_id = ${chat}::uuid`;
+    expect(left.map(({ user_id }) => user_id)).toEqual([anna, anna]);
+    expect(await filesOf(chat)).toEqual([]);
+  });
+
   test("a locked person gets no text, and an archived chat neither", async () => {
     const dora = await agents.addPerson("Dora Example");
     const expired = await record(await newChat(dora), dora);

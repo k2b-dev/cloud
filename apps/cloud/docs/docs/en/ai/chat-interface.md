@@ -189,8 +189,9 @@ snapshot is never cut off, and a stream that reconnects already starts from a
 fresh snapshot. A turn that waits for an approval, an answer, or a frontend
 tool is not silent; once the server accepts the action, the turn runs and is
 watched again. When access to the conversation ends, the controller stops the
-stream and shows, in the page's language, why the chat cannot continue,
-instead of reconnecting. `refreshActiveConversation()` does the same and
+stream, lets go of everything in the chat, and shows, in the page's language,
+why the chat cannot continue, instead of reconnecting. `ended()` tells a page
+to show this reason in the place of the chat. `refreshActiveConversation()` does the same and
 resolves `false` when the chat is gone, so a caller does not retry it; an
 answer that a newer refresh or opening of a chat overtook changes nothing.
 Opening a chat that is gone shows the same reason. Reopening or refreshing the

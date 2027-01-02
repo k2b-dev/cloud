@@ -1,4 +1,5 @@
 import { AI_SEPARATE_DRAFT_HEADERS } from "@k2b/cloud/ai/solid";
+import { downloadFileFromContent } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { Button, Dropdown, IconButton, toast, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, Index, onCleanup, Show } from "solid-js";
@@ -241,6 +242,11 @@ export const createAssistantDictation = (props: {
       fail("record", t().recordFailed, start);
     }
   };
+  /** Hands the sound that Core does not have to the person, such as after they lost the chat in which they spoke. */
+  const save = () => {
+    const sound = own()?.blob;
+    if (sound) downloadFileFromContent(sound, "recording.wav");
+  };
   const discard = async (bound: string, operationId: string) => {
     if (disposed || applying() || phase() === "discarding") return;
     const task = own();
@@ -378,6 +384,12 @@ export const createAssistantDictation = (props: {
     recording: () => phase() === "recording",
     /** Turns a stopped recording into text: from Stop until the text is ready, as long as nothing failed. */
     processing: () => !failure() && processing(),
+    stopRecording: stop,
+    /** The ways out for a sound that only this page has. */
+    unsent: () => {
+      const task = own();
+      return task?.blob ? { save, discard: () => void discard(task.target, task.operationId) } : null;
+    },
     /** What failed last, until it is tried again or discarded. */
     problem: () => failure()?.message ?? null,
     RecordingFooter: () => (
@@ -462,6 +474,7 @@ export const createAssistantDictation = (props: {
           label={t().retry}
           items={[
             { label: t().retry, icon: "ti ti-refresh", action: () => void retry() },
+            ...(own()?.blob ? [{ label: t().saveRecording, icon: "ti ti-download", action: save }] : []),
             ...(discardable()
               ? [
                   {

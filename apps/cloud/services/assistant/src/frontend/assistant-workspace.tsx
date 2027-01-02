@@ -113,6 +113,7 @@ import type { ChatSidebarJump } from "./AssistantChatSidebar";
 import AssistantCodeBlock, { type AssistantCodeBlockInitial } from "./AssistantCodeBlock";
 import { openAssistantCloudReference, resolveAssistantCloudResource } from "./AssistantContextContent";
 import AssistantEmptyChat, { type AssistantStarterAction } from "./AssistantEmptyChat";
+import { AssistantLostChat } from "./AssistantLostChat";
 import AssistantPanelContext from "./AssistantPanelContext";
 import AssistantPlaceBar, { type AssistantPlaceBarState } from "./AssistantPlaceBar";
 import type { AssistantQueueEntry } from "./AssistantQueue";
@@ -569,8 +570,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const [composerFocusToken, setComposerFocusToken] = createSignal(0);
   const [composerDrafts, setComposerDrafts] = createSignal<Record<string, string>>({});
   const [composerAttachments, setComposerAttachments] = createSignal<Record<string, AiComposerAttachment[]>>({});
+  /** The chat whose queue, files and tabs belong beside it. None once its reader lost it, while the page says so. */
+  const readableChatId = () => (chat.ended() ? null : chat.activeConversationId());
   const queuedMessages = query.create({
-    source: () => chat.activeConversationId(),
+    source: readableChatId,
     load: async (conversationId, { abortSignal }) => ({
       conversationId,
       messages: conversationId ? await assistantApi.loadQueuedMessages(conversationId, abortSignal) : [],
@@ -579,7 +582,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   // A refresh keeps the last good rows, but those of another chat never belong to this field.
   const currentQueue = () => {
     const snapshot = queuedMessages.data();
-    return snapshot && snapshot.conversationId === chat.activeConversationId() ? snapshot.messages : undefined;
+    return snapshot && snapshot.conversationId === readableChatId() ? snapshot.messages : undefined;
   };
   const queueUnavailable = () => Boolean(chat.activeConversationId() && (queuedMessages.error() || !currentQueue()));
   /** "Send now" of one entry runs; the queue locks its other buttons meanwhile. */
@@ -1768,8 +1771,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     setBusy: setQueueBusy,
   };
 
-  const activeConversation = () =>
-    conversations().find((conversation) => conversation.id === chat.activeConversationId()) ?? chat.conversation();
+  const activeConversation = () => conversations().find((conversation) => conversation.id === readableChatId()) ?? chat.conversation();
   const todoItems = () => {
     const checkpoint = chat.conversation()?.todoPlan;
     let todos = checkpoint?.todos ?? [];
@@ -1854,7 +1856,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const contextState = createAssistantChatContextState(
     {
       get chatId() {
-        return chat.activeConversationId() ?? "";
+        return readableChatId() ?? "";
       },
       initial: props.initialContext,
     },
@@ -1991,13 +1993,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       }),
     );
   // The tabs belong to the chat and the person: another chat shows its own tabs.
-  createEffect(
-    on(
-      () => chat.activeConversationId(),
-      (id) => artifactWorkspace.bindChat(id ?? null),
-      { defer: true },
-    ),
-  );
+  createEffect(on(readableChatId, (id) => artifactWorkspace.bindChat(id, { lost: Boolean(chat.ended()) }), { defer: true }));
   /**
    * A prepared message from a version card, such as "Revise version 5 the way Jana wants it". An empty field sends it
    * at once; text the person already typed stays, and the message joins it in the field instead.
@@ -2295,6 +2291,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       });
       return Boolean(applied);
     },
+  });
+
+  // Whoever speaks while they lose the chat keeps what they said so far. Core refuses it, and the page offers the ways out.
+  createEffect(() => {
+    if (chat.ended()) void dictation.stopRecording();
   });
 
   const QueuePart = (partProps: { layout: "line" | "chip" | "box"; end?: JSX.Element }) => (
@@ -3341,7 +3342,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   };
   const PanelTop = () => (
     <>
-      <Show when={props.embedded && !mainView()}>
+      <Show when={props.embedded && !mainView() && !chat.ended()}>
         <Show when={placeBar()}>{(state) => <AssistantPlaceBar state={state()} />}</Show>
         <Show when={composerDraft(composerSessionKey()).trim()}>
           <AssistantViewTarget
@@ -3379,9 +3380,21 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const MainContent = () => (
     <>
       <PanelTop />
+      <Show when={!mainView() && chat.ended()}>
+        {(ended) => (
+          <AssistantLostChat
+            reason={ended().reason}
+            signedOut={ended().signedOut}
+            onOpenOwnAgent={() => void createAndFocusConversation()}
+            text={composerDraft(ended().id)}
+            onDiscardText={() => hydrateComposer(ended().id, { content: [], revision: 0, updatedAt: props.renderedAt })}
+            recording={dictation.unsent()}
+          />
+        )}
+      </Show>
       <Show
         // The views beside the chat (Waiting for you, Code, the settings) are the frames' own.
-        when={!mainView()}
+        when={!mainView() && !chat.ended()}
       >
         <Chat class="assistant-chat-shell min-h-0 flex-1">
           <div class="assistant-chat-layout" ref={chatLayout} data-tabs={artifactWorkspace.state().tabs.length > 0 ? "open" : undefined}>

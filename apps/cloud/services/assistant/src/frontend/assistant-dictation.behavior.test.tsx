@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
@@ -266,6 +266,33 @@ describe("A recording always has a way out", () => {
     expect(page.recorder.problem()).toBe(t.discardFailed);
     await page.play("mend");
     await page.play("retry");
+    expect(page.recorder.hasLocalAudio()).toBe(false);
+    await page.play("leave");
+    await expectNextRecording(page);
+  });
+
+  test("a person who loses the chat while they speak keeps what they said, and can save or discard it", async () => {
+    const page = open();
+    const written: Blob[] = [];
+    const address = spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      written.push(blob as Blob);
+      return "blob:recording";
+    });
+    cleanups.push(() => address.mockRestore());
+    await page.play("record");
+    expect(page.recorder.recording()).toBe(true);
+    expect(page.recorder.unsent()).toBeNull();
+
+    await page.play("remove");
+    await page.recorder.stopRecording();
+
+    expect(page.core.rows).toEqual([]);
+    page.recorder.unsent()!.save();
+    expect(await written[0]!.text()).toBe("sound");
+    // Saving is not the end of it: the person still has it here until they discard it.
+    page.recorder.unsent()!.discard();
+    await page.play("news");
+    expect(page.recorder.unsent()).toBeNull();
     expect(page.recorder.hasLocalAudio()).toBe(false);
     await page.play("leave");
     await expectNextRecording(page);
