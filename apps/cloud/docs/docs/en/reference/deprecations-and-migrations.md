@@ -1262,11 +1262,9 @@ resource by granting a new manager first. Pulse, Venue, and Contacts now also
 check under the same lock that the person who makes the change still manages
 the resource.
 
-Spaces, notebooks, Assistant projects and skills, and Studio
-artifacts keep their own older checks for now. They also refuse to
-remove the last admin, but they count every `admin` entry, including API keys
-bound to the resource, and answer with their own status and message, not
-`LAST_MANAGER`.
+Spaces, notebooks, and Assistant projects and Skills got the same check in a later
+release. Before that, they also counted API keys bound to the resource and answered
+with a status and message of their own.
 
 Mailboxes use the shared guard too, and count only managers with an active
 account: a person who is neither locked nor expired, an active service account,
@@ -1283,7 +1281,7 @@ service-account entry, as the API-key guide used to recommend, hide only the
 resource-bound ones; otherwise a person who manages next to an account of the organization is locked.
 The access settings of contact books, Spaces, notebooks, and Venues now show
 every grant except the resource's own API keys, which stay in the API key list. In a
-notebook and in a venue they are in the section **Service accounts**.
+contact book, a notebook and a venue they are in the section **Service accounts**.
 
 Grids access lists now name people by their display name and show their photo.
 The `displayName` of a person's entry in the Grids API and CLI is their

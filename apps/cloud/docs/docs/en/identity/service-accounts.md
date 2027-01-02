@@ -1116,10 +1116,10 @@ entries of this person instead; see
 An API key at a resource belongs to that resource and ends with it. Whether its account can
 also use other resources that somebody shares with it is
 [decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
-in Chat, Contacts, Grids, Mail, Notebooks, Pulse and Venue it can, except for the key of a Pulse source. That
-key only sends data to its source and reads nothing, also when somebody shares a base with its account.
-In these as elsewhere, the account cannot create a resource at the top level. In Contacts it also reads
-public books. Only in Mail and Chat does it have personal views of its own.
+in Chat, Contacts, Grids, Mail, Notebooks, Pulse, Spaces and Venue it can, except for the key of a Pulse
+source. That key only sends data to its source and reads nothing, also when somebody shares a base with its
+account. In these as elsewhere, the account cannot create a resource at the top level. In Contacts it also
+reads public books. Only in Chat, Mail and Spaces does it have personal views of its own, such as "My tasks".
 
 Mail asks only for access entries, also for the account of a mailbox and for an
 [account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).

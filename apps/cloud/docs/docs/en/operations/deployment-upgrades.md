@@ -501,8 +501,8 @@ need a new key, see
 After the update, Pulse refuses the old source keys. Open the source in Pulse and create an API
 key in its details. Enter it in the program that sends the data.
 
-Keys of other objects work the same way: create a new key at the Space, the notebook or
-the other object, and enter it where the old one was used.
+If the account of another object still shows **Waiting for its app** after its application has started,
+do the same: create a new key at this object, and enter it where the old one was used.
 
 An old key works again when its application [takes over its
 account](#when-an-application-takes-over-its-accounts), unless [its object is gone or in the
