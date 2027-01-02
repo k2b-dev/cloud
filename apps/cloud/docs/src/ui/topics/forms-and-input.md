@@ -249,17 +249,61 @@ Use it on a settings page that saves all its changes at once. Keep the values in
 - Return nothing when the server stored what you sent.
 - Return the stored values when the server changed them, for example trimmed a name.
 - Throw an `Error` when saving failed. People see its `message`, so write it for them. The changes stay and the button becomes “Try again”.
-- Return `false` when people went back from a step before saving. Name that step in `saveLabel`, for example “Preview”.
+- Return `false` when people went back from a step before saving. Name that step in `saveLabel`, for example “Preview”. In a dialog, keep these words short (see “In a dialog” below).
 
 What people change while a save is running stays in the draft as a new change.
 
 **Counting.** The draft counts fields, not keystrokes. A field that is back at its stored value no longer counts.
 
-**Discarding and leaving.** Escape discards too, and asks first when there is more than one change. Leaving the page, reloading and closing the tab ask as well, so you need no `beforeunload` handler.
+**Discarding and leaving.** On a page, Escape discards too, and asks first when there is more than one change. A dialog or a menu that is open above the page closes first, and the changes stay. Leaving the page, reloading and closing the tab ask as well, so you need no `beforeunload` handler.
 
 **Other changes.** For something that is no form, such as a list of permissions, pass `changes` with `count`, `discard` and `save` instead of `draft` and `onSave`. A page that saves such changes by itself reports a failed save through `changes.failure`, not with a toast beside the bar: the bar shows the reason as it shows its own.
 
 **Typed dates and times.** The draft does not know text that a date or time field refused, or a day without its time. Count that with `pending` of `createTypedFields`, as in a [DateInput](/en/ui/v2/forms-and-input/date-input).
+
+**In a dialog.** A dialog that collects changes, such as a list of who has access, takes the bar as its `foot`. The low line is for an `UnsavedBar` that is the `foot` or stands directly in it: inside an element of your own, such as a `<div>`, the bar stays higher. The line is 44 px high, and 52 px on a phone and on every touch screen. You set no height. Say with `idle` what stands there while nothing is open. The line is as high with it as with open changes, so the first change and the last discarded one move nothing:
+
+```tsx
+<Dialog
+  title="Access to Northwind"
+  open={open()}
+  onOpenChange={(next) => !next && close()}
+  foot={
+    <UnsavedBar
+      changes={{ count, discard, save }}
+      idle={<Button onClick={close}>Close</Button>}
+    />
+  }
+>
+  <AccessList />
+</Dialog>
+```
+
+In a dialog, Escape belongs to the dialog and not to the bar. Escape and the close button call `onOpenChange`, so ask there before open changes are lost:
+
+```tsx
+const close = async () => {
+  if (count() > 0 && !(await Dialog.confirm({ title: "Discard your changes?", confirm: "Discard", danger: true }))) return;
+  setOpen(false);
+};
+```
+
+The words of `saveLabel` have to fit beside the number, for example “Save”, “Preview” or “Review changes”. Longer words take a second row, and then the first change moves the dialog.
+
+Without `idle`, show your own buttons while nothing is open. Ordinary buttons are higher than the line, so the foot then changes its height with the first change. After a failed save, the reason stands beside the buttons. If it needs more room, it takes lines above them. The line then grows over the end of the content. The buttons and the content stay where they are, and the covered end can be scrolled into view. A dialog with only a row or two grows upwards instead. The line never covers the field people are writing in, for example when you report a failure through `changes.failure`: the dialog then grows downwards. On a page, `idle` shows nothing.
+
+The `status` and the `footStart` of the dialog stand beside the line, or above it where they do not fit. The line keeps its height with them too, as long as `saveLabel` is short. The same is true for another button that you put into the `foot` next to the bar.
+
+**Show what changes.** With `onShow`, the number and its words become one button. Open a list of the changes there, in the page or the dialog itself and not in a second dialog:
+
+```tsx
+const [listed, setListed] = createSignal(false);
+
+<Show when={listed()}>
+  <ChangeList changes={changes()} />
+</Show>
+<UnsavedBar changes={{ count: () => changes().length, discard, save }} onShow={() => setListed(!listed())} />
+```
 
 <Props of="UnsavedBar UnsavedChanges" />
 
