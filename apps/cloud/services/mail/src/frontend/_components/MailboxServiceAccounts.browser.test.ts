@@ -486,6 +486,29 @@ describe("the service accounts of a mailbox", () => {
     });
   });
 
+  test.each([
+    ["en", "last used", "The access could not be loaded.", "Your change may be saved", "Retry"],
+    ["de", "zuletzt", "Der Zugriff konnte nicht geladen werden.", "Deine Änderung ist vielleicht gespeichert", "Erneut versuchen"],
+  ] as const)(
+    "%s: an access that cannot be read without a change says nothing about a change",
+    async (locale, used, text, change, retry) => {
+      const mailbox = new Mailbox();
+      mailbox.accessFails = true;
+      await withSettings(mailbox, { locale }, async (page) => {
+        await openTab(page, words[locale].accounts);
+        const whole = locale === "de" ? "Ganzes Postfach" : "Whole mailbox";
+        expect(await line(page, FORM, used)).not.toContain(whole);
+        await settings(page).getByText(text, { exact: false }).waitFor();
+        expect(await visibleCount(settings(page).getByText(change, { exact: false }))).toBe(0);
+        const again = settings(page).getByRole("button", { name: retry });
+        mailbox.accessFails = false;
+        await again.click();
+        await line(page, FORM, whole);
+        await again.waitFor({ state: "detached" });
+      });
+    },
+  );
+
   test("when the access cannot be read after a change, the section says so and never shows the old limit", async () => {
     const mailbox = new Mailbox();
     await withSettings(mailbox, {}, async (page) => {
@@ -499,7 +522,7 @@ describe("the service accounts of a mailbox", () => {
       expect(await line(page, FORM, "Can edit")).not.toContain("Whole mailbox");
       const again = settings(page).getByRole("button", { name: "Retry" });
       await again.waitFor();
-      await settings(page).getByText("The lists here can be out of date.", { exact: false }).waitFor();
+      await settings(page).getByText("Your change may be saved, but the access could not be loaded again.", { exact: false }).waitFor();
       await picture(page, "access-not-read-1440");
       // The access shows the same entries, so it says the same.
       await openTab(page, words.en.access);

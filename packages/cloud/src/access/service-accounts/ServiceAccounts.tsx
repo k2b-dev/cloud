@@ -26,9 +26,10 @@ export type ServiceAccountsProps = {
    */
   onChange?: () => void;
   /**
-   * Runs each time the section has read accounts again, for a page whose `accessNote` comes from data of its own: read that
-   * data here, because somebody else may have changed it too. The section shows the accounts when the promise has ended, so
-   * both change together. It shows them also when the promise fails; what `accessNote` says then is up to the page.
+   * Runs each time the section has read accounts, for a page whose `accessNote` comes from data of its own: read that
+   * data here, because somebody else may have changed it too. The section shows the accounts only when the promise has
+   * ended, so both change together, and a promise that never ends holds them back. It shows them also when the promise
+   * fails; what `accessNote` says then is up to the page.
    */
   onRead?: () => void | Promise<void>;
   /**

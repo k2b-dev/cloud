@@ -294,9 +294,12 @@ export default function MailboxSettings(
   // "Access", "Service accounts" and the overview show the same entries, and a visited tab stays open behind the others.
   // `readAccess` is the one way to read them again for all three: "Service accounts" calls it each time it reads its accounts.
   const [accessRead, setAccessRead] = createSignal<"ready" | "reading" | "failed">("ready");
+  /** Somebody changed the access here, and it was not read since. */
+  const [changeUnread, setChangeUnread] = createSignal(false);
   let accessReads = 0;
   const showAccess = (accessEntries: AccessEntry[]) => {
     props.onContextChange((context) => (context.admin ? { ...context, admin: { ...context.admin, accessEntries } } : context));
+    setChangeUnread(false);
     setAccessRead("ready");
   };
   /** Not `refresh`: that joins a request on its way, which may have left before the change. The overview says itself when it fails. */
@@ -311,10 +314,14 @@ export default function MailboxSettings(
       if (mine === accessReads && !accessDialog.signal.aborted) setAccessRead("failed");
     }
   };
-  /** After a change from here: what was read before it says nothing any more. */
   const readAccessAgain = () => {
     setAccessRead("reading");
     return readAccess();
+  };
+  /** After a change from here: what was read before it says nothing any more. */
+  const accessChanged = () => {
+    setChangeUnread(true);
+    return readAccessAgain();
   };
   /** Each count is a new section "Service accounts", which reads its accounts again. */
   const [accountsOutdated, setAccountsOutdated] = createSignal(1);
@@ -352,7 +359,7 @@ export default function MailboxSettings(
         initialEntries={storedAccess()}
         afterSave={async () => {
           setAccountsOutdated((count) => count + 1);
-          await readAccessAgain();
+          await accessChanged();
         }}
         allowAuthenticated={false}
         allowedLevels={mailboxAccessLevels(locale())}
@@ -409,7 +416,7 @@ export default function MailboxSettings(
           accessNote={serviceAccountNote}
           onRead={readAccess}
           onChange={() => {
-            void readAccessAgain();
+            void accessChanged();
             props.onWorkspaceChange();
           }}
         />
@@ -616,7 +623,7 @@ export default function MailboxSettings(
           </Notice>
         ) : accessRead() === "failed" ? (
           <Notice tone="bad" primary={{ label: messages().retry, onClick: () => void readAccessAgain() }}>
-            {messages().accessNotReadAgain}
+            {changeUnread() ? messages().accessNotReadAgain : messages().accessNotRead}
           </Notice>
         ) : undefined
       }

@@ -260,6 +260,7 @@ export const mailSettingsMessages = i18n.define({
       serviceAccounts: "Service accounts",
       accessWholeMailbox: "Whole mailbox",
       accessAssignedOnly: "Assigned conversations only",
+      accessNotRead: "The access could not be loaded. The lists here can be out of date.",
       accessNotReadAgain: "Your change may be saved, but the access could not be loaded again. The lists here can be out of date.",
       automaticReplies: "Automatic replies",
       automaticRepliesDescription: "Choose who may manage absences and acknowledgements.",
@@ -1175,6 +1176,7 @@ export const mailSettingsMessages = i18n.define({
       serviceAccounts: "Dienstkonten",
       accessWholeMailbox: "Ganzes Postfach",
       accessAssignedOnly: "Nur zugewiesene Unterhaltungen",
+      accessNotRead: "Der Zugriff konnte nicht geladen werden. Die Listen hier können veraltet sein.",
       accessNotReadAgain:
         "Deine Änderung ist vielleicht gespeichert, aber der Zugriff konnte nicht neu geladen werden. Die Listen hier können veraltet sein.",
       automaticReplies: "Automatische Antworten",
