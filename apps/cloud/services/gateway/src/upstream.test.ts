@@ -124,11 +124,14 @@ test.each(["ECONNRESET", "ETIMEDOUT", "EMFILE", "ENOTFOUND", "TimeoutError"])("d
   const lookup = spyOn(Bun.dns, "lookup").mockResolvedValue([first, second]);
   const error = code === "TimeoutError" ? new DOMException("timeout", code) : Object.assign(new TypeError("failure"), { code });
   const send = spyOn(globalThis, "fetch").mockRejectedValue(error);
+  // The address still takes connections, so a reset proves nothing.
+  const listening = Bun.serve({ hostname: first.address, port: 0, fetch: () => new Response() });
   try {
-    await expect(fetchUpstream(new URL("http://replicas.invalid/"), {}, 0)).rejects.toBe(error);
+    await expect(fetchUpstream(new URL(`http://replicas.invalid:${listening.port}/`), {}, 0)).rejects.toBe(error);
     expect(send).toHaveBeenCalledTimes(1);
     expect(lookup).toHaveBeenCalledTimes(1);
   } finally {
+    await listening.stop(true);
     lookup.mockRestore();
     send.mockRestore();
   }

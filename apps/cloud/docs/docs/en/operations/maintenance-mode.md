@@ -5,7 +5,7 @@ section: Operations
 order: 1151
 description: Switch maintenance mode on and off with cld or the admin settings, get past it as an administrator, and know what browsers, API clients, sockets and probes see while it is on or while one app restarts.
 tags: [maintenance, gateway, cli, operations]
-updated: 2026-12-29
+updated: 2027-01-02
 ---
 
 # Put Cloud into maintenance mode
@@ -261,7 +261,13 @@ returns `504` with `upstream_timeout`, and exhausted gateway ports or file descr
 return `503` with `gateway_resource_exhausted`. Navigations get a static page
 without automatic reload; other requests get problem JSON without
 `X-Cloud-Unavailable` or `Retry-After`. The maintenance notice does not hold
-or resend these reads. Page swaps can fall back to a full navigation after
+or resend these reads. The gateway itself sends one kind of them again, once: a
+`GET` or `HEAD` without a body that a stopping replica reset before it took it.
+A changing request in the same gap gets the `503` and is not sent again. See
+[Scaling and shutdown](/en/docs/operations/scaling-and-shutdown) for the exact
+conditions. If the app crashes within a second after it got such a request, the
+request can run a second time, also one that changes something, such as a page
+of a Code project. Page swaps can fall back to a full navigation after
 a non-200 response, which loads the address again. `cld` treats them as ordinary
 errors (exit code `1`), not `75`; check the outcome before repeating a change. If the app left the registry during the
 request, the app-unavailable response above applies instead.

@@ -5,7 +5,7 @@ section: Platform services
 order: 680
 description: Build checked TSX pages, serve routes and call application operations through a generated typed Code SDK.
 tags: [code, capabilities, sdk, handles]
-updated: 2026-12-12
+updated: 2027-01-02
 ---
 
 # Code SDK
@@ -825,6 +825,12 @@ route's pages run their own JavaScript and needs the `page_scripts` policy row
 [Where a page appears](#where-a-page-appears). Paths contain literal segments and named parameters
 such as `:id`; declarations match in order. A literal segment may hold dots,
 such as `/export.csv`, but is never `.` or `..`. `HEAD` uses the GET handler.
+
+A `GET` can run twice: when Core crashes within a second after a page request
+was sent to it, the gateway sends the request once more. Store, book or send
+something only in a `post`, `put` or `delete` route, and let `get` routes only
+read and show.
+
 Handlers return a page (`` html`…` ``), `c.html(page, status?)`, `c.json(value, status?)`,
 `c.text(text, status?)`, `c.file(body, { name, type? })` or
 `c.redirect(path, status?)`. Redirects stay inside this Code's namespace;

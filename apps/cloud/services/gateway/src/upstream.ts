@@ -1,4 +1,4 @@
-import { isIP } from "node:net";
+import { connect, isIP } from "node:net";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server/request-timeout.ts";
 import { withNetworkDeadline } from "@k2b/cloud/services/network-transport";
 import { kernelConnections } from "./kernel-connections";
@@ -35,13 +35,43 @@ const errorCode = (error: unknown) =>
  * repeating an idempotent request is safe. Bun leaves the body untouched until a
  * socket is open; a locked stream proves the opposite. An unreachable host can
  * also end an established connection, so it stays limited to bodyless idempotent
- * requests. A peer reset, a timeout or an HTTP response never gets here.
+ * requests. A timeout or an HTTP response never gets here, and a peer reset only
+ * through the proof below.
  */
 const mayTryAnotherAddress = (code: string | undefined, init: BunFetchRequestInit) => {
   if (code === undefined) return false;
   if (REFUSED_ERRORS.has(code)) return !(init.body instanceof ReadableStream && init.body.locked);
   return UNREACHABLE_ERRORS.has(code) && !init.body && IDEMPOTENT_METHODS.has(init.method ?? "GET");
 };
+
+/**
+ * Only a reset this soon after the gateway sent the request can be the one of a
+ * replica that stopped before it took it. A later one more likely ends work.
+ */
+const EARLY_RESET_MS = 1_000;
+/**
+ * A replica on the same network answers a connection request within milliseconds.
+ * Without an answer nothing is proven, and Linux repeats the request only after 1 s.
+ */
+const REFUSAL_PROOF_MS = 250;
+
+/**
+ * Does the address refuse a new connection? Then nothing listens there any more,
+ * and a replica that stops in order has no request left that it took and did not
+ * finish. An accepted connection is closed without a byte; silence and any other
+ * failure prove nothing.
+ */
+const refusesConnections = (address: string, port: number) =>
+  new Promise<boolean>((resolve) => {
+    const socket = connect({ host: address, port });
+    const finish = (refused: boolean) => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(refused);
+    };
+    const timer = setTimeout(finish, REFUSAL_PROOF_MS, false);
+    socket.once("connect", () => finish(false)).on("error", (error) => finish(REFUSED_ERRORS.has(errorCode(error) ?? "")));
+  });
 
 /**
  * How long a GET or HEAD may wait before the gateway asks the kernel whether its
@@ -132,16 +162,17 @@ export const fetchUpstream = async (target: URL, init: BunFetchRequestInit, requ
     const candidates = healthy.length ? healthy : untried;
     return candidates.length ? candidates[requestIndex % candidates.length] : undefined;
   };
-  const mayLeaveSilentAddress = !init.body && READ_METHODS.has(init.method ?? "GET");
+  const bodylessRead = !init.body && READ_METHODS.has(init.method ?? "GET");
+  const port = Number(target.port) || (target.protocol === "https:" ? 443 : 80);
   const send = async (address: string) => {
     const pinned = new URL(target);
     pinned.hostname = isIP(address) === 6 ? `[${address}]` : address;
     tried.add(address);
     // Watch only a request that has somewhere else to go.
-    const silent = mayLeaveSilentAddress && pick(addresses) !== undefined ? new AbortController() : undefined;
+    const silent = bodylessRead && pick(addresses) !== undefined ? new AbortController() : undefined;
     const stopWatching =
       silent &&
-      watchSilentConnect(target.origin, address, Number(target.port) || (target.protocol === "https:" ? 443 : 80), () =>
+      watchSilentConnect(target.origin, address, port, () =>
         silent.abort(Object.assign(new TypeError("Upstream did not answer the connection request"), { code: SILENT_CONNECT_ERROR })),
       );
     try {
@@ -164,16 +195,36 @@ export const fetchUpstream = async (target: URL, init: BunFetchRequestInit, requ
   let addresses = await resolveAddresses(hostname, signal);
   let address = pick(addresses)!;
   let silentAddress: string | undefined;
+  let sentAfterReset = false;
   for (;;) {
+    const sent = performance.now();
     try {
       return await send(address);
     } catch (error) {
       const code = errorCode(error);
-      if (signal?.aborted || !(code === SILENT_CONNECT_ERROR || mayTryAnotherAddress(code, init))) throw error;
+      if (signal?.aborted) throw error;
+      // Once for the whole request, and only with both proofs: an early reset, and a refused connection right after it.
+      const replicaStopped =
+        code === "ECONNRESET" &&
+        !sentAfterReset &&
+        bodylessRead &&
+        performance.now() - sent <= EARLY_RESET_MS &&
+        (await refusesConnections(address, port));
+      // The person may have left, or the time limit ended, while the gateway asked.
+      signal?.throwIfAborted();
+      if (replicaStopped) {
+        sentAfterReset = true;
+        rememberFailure(target.origin, address);
+      } else if (!(code === SILENT_CONNECT_ERROR || mayTryAnotherAddress(code, init))) throw error;
       if (code === SILENT_CONNECT_ERROR) silentAddress = address;
       // One fresh lookup per request, then every other address at most once.
       if (tried.size === 1) {
-        const fresh = await resolveAddresses(hostname, signal);
+        const fresh = await resolveAddresses(hostname, signal).catch((failure: unknown) => {
+          // After a reset, a DNS that names nobody leaves the answer about the reset.
+          if (!replicaStopped) throw failure;
+          signal?.throwIfAborted();
+          throw error;
+        });
         // The replicas known before stay an option if DNS meanwhile lists only the silent one.
         if (code !== SILENT_CONNECT_ERROR || pick(fresh)) addresses = fresh;
       }
