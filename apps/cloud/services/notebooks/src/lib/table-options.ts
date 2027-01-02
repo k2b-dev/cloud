@@ -4,7 +4,6 @@ import { extractAttachmentId } from "@k2b/editor/markdown/urls";
 
 export const notebookTableOptions = (notebookId?: string): PrettyTableOptions => ({
   resolveUrl: (kind, ref) => {
-    if (kind === "tag") return notebookId ? `/app/notebooks/${notebookId}/tags/${encodeURIComponent(ref.toLowerCase())}` : "#";
     const file = extractAttachmentId(ref);
     if (notebookId && file) return `/api/notebooks/${notebookId}/attachments/${file}/content?v=1`;
     const note = parseNoteLink(ref);

@@ -37,7 +37,7 @@ test("suggests server-indexed tags after typing a tag prefix", async () => {
     { tag: "travel", count: 1 },
   ]);
 
-  await expect(complete("tag-server-test", "#t")).resolves.toEqual(["todo", "travel"]);
+  await expect(complete("tag-server-test", "#t")).resolves.toEqual(["todo", "travel", "t"]);
 });
 
 test("suggests known tags for a bare hash after the delayed path", async () => {
@@ -70,11 +70,11 @@ test("explicit bare hash completion stays available for slash command insertion"
 test("uses tags from the current document before the server index catches up", async () => {
   mockTags([]);
 
-  await expect(complete("tag-local-test", "#daily\n\nPlanning #t")).resolves.toEqual(["daily"]);
+  await expect(complete("tag-local-test", "#daily\n\nPlanning #d")).resolves.toEqual(["daily", "d"]);
 });
 
-test("does not suggest the active partial tag as a local tag", async () => {
+test("offers the tag that is being written only as a new one", async () => {
   mockTags([]);
 
-  await expect(complete("tag-active-word-test", "#t")).resolves.toEqual([]);
+  await expect(complete("tag-active-word-test", "#t")).resolves.toEqual(["t"]);
 });

@@ -1,4 +1,5 @@
 import { parseSizedMarkdownImage } from "@k2b/editor/markdown/lib/markdown-image";
+import { hashWordAt } from "@k2b/editor/markdown/lib/tags";
 import { Marked, type Token, type TokenizerExtension } from "marked";
 
 /** Where code that begins in the first `length` signs of `source` ends, as the last such place; 0 without one. */
@@ -30,7 +31,7 @@ export const inlineMathSyntax: TokenizerExtension = {
 export const inlineMarksSyntax: TokenizerExtension = {
   name: "bookInline",
   level: "inline",
-  start: (src) => src.search(/==|(?<!~)~(?!~)|\^|(?:^|\s)#[A-Za-z]/),
+  start: (src) => src.search(/==|(?<!~)~(?!~)|\^|(?:^|[\s(])#/),
   tokenizer(src) {
     const formatting = /^(?:==([^\n]+?)==|~([^~\s]+)~|\^([^\^\s]+)\^)/.exec(src);
     // A mark that ends in the middle of code is a sign of that code.
@@ -42,8 +43,9 @@ export const inlineMarksSyntax: TokenizerExtension = {
         tokens: this.lexer.inlineTokens(formatting[1] ?? formatting[2] ?? formatting[3]!),
       };
     // the end of the line before stays a line break
-    const hash = /^([^\S\n]*)#([A-Za-z][\w-]*(?:\/[\w-]+)*)/.exec(src);
-    return hash ? { type: "bookInline", raw: hash[0], hash: hash[2], prefix: hash[1] } : undefined;
+    const prefix = /^[^\S\n]*/.exec(src)![0];
+    const hash = hashWordAt(src, prefix.length);
+    return hash ? { type: "bookInline", raw: src.slice(0, hash.to), hash: hash.written, prefix } : undefined;
   },
 };
 

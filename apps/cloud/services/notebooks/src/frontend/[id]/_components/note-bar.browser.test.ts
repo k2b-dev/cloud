@@ -456,6 +456,10 @@ for (const as of ["reader", "viewer"] as const)
       expect(await head.locator("a").allInnerTexts()).toEqual(["#harbour", "#crew"]);
       expect(await head.locator("button").count()).toBe(0);
       expect(await tab.locator(".nb-pill .k2b-button:visible, .nb-pill-tools-room").count()).toBe(0);
+      // a link to its notes, while a tag in the text opens a menu
+      await tab.route("**/notes?tag=*", (route) => route.fulfill({ contentType: "text/html", body: "Notes" }));
+      await head.locator("a").first().click();
+      await tab.waitForURL("**/app/notebooks/book01/notes?tag=harbour*");
     } finally {
       await close();
     }

@@ -46,7 +46,7 @@ beforeAll(async () => {
   page = await browser.newPage({ viewport: { width: 420, height: 900 } });
   await page.setContent(
     `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>* { transition: none !important; }</style></head>` +
-      `<body class="k2b-ui cloud-app-canvas" style="--app-accent:#0d9488"><button id="start">Start</button><i id="tag-ink" style="color:var(--color-emerald-700)"></i>` +
+      `<body class="k2b-ui cloud-app-canvas" style="--app-accent:#0d9488"><button id="start">Start</button>` +
       `<article id="book" class="notebook-book-content">${html}</article></body></html>`,
   );
 }, 60_000);
@@ -104,7 +104,7 @@ test(`Book references read as calm pills and web links as quiet text in ${browse
       web: [web.color === ink, web.textDecorationLine],
       // The table of contents is quiet text, not a blue link.
       toc: style(".notebook-book-toc a").color === ink,
-      tag: style("a.notebook-book-tag").color === getComputedStyle(document.getElementById("tag-ink")!).color,
+      tag: style("a.nb-tag").color === ink,
       crumb: root.querySelector(".k2b-reference__document")?.textContent,
       sizes: [...root.querySelectorAll(".k2b-reference__size")].map((size) => size.textContent),
     };
@@ -120,8 +120,8 @@ test(`Book references read as calm pills and web links as quiet text in ${browse
     fills: 1,
     web: [true, "underline"],
     toc: true,
-    // Tags stay as they are.
-    tag: true,
+    // A tag has a colour of its own.
+    tag: false,
     crumb: "Farbsystem ›",
     sizes: ["4,2 MB"],
   });

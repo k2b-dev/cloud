@@ -497,19 +497,19 @@ describe("Notebook Book HTML", () => {
     expect(html).toContain("/tags/team%2Fnews?mode=book");
     expect(html).not.toContain("/tags/code");
     expect(html).not.toContain("/tags/label");
-    expect(html).toContain('class="notebook-book-tag"');
+    expect(html).toContain('class="k2-ui nb-tag"');
   });
 
   test("a tag stands at the start of a line or after a space, as in the editor", () => {
     const tags = (markdown: string) =>
-      [...render(markdown).html.matchAll(/class="notebook-book-tag"[^>]*>#([^<]*)</g)].map((match) => match[1]);
+      [...render(markdown).html.matchAll(/class="k2-ui nb-tag"[^>]*><i>#<\/i>([^<]*)</g)].map((match) => match[1]);
     expect(tags("#one at the start, then #two and\n#three on its own line")).toEqual(["one", "two", "three"]);
     expect(tags("- #one\n- **bold** #two\n\n> #three\n\n| #four |\n| --- |\n| a #five |")).toEqual(["one", "two", "three", "four", "five"]);
     // right after another sign it is text of the note, which the notebook does not list as a tag either
     expect(tags("**#bold** *#italic* ~~#struck~~ **bold**#behind ***#both***")).toEqual([]);
     expect(render("**#bold**").html).toContain("<strong>#bold</strong>");
     // the line before a tag keeps its break
-    expect(render("Line\n#tag").html).toMatch(/<p>Line<br \/><a class="notebook-book-tag"/);
+    expect(render("Line\n#tag").html).toMatch(/<p>Line<br \/><a class="k2-ui nb-tag"/);
   });
 
   test("every line of a quote carries its mark, no other line does", () => {

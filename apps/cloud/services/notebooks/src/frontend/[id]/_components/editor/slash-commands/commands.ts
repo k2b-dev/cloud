@@ -410,15 +410,14 @@ export const slashCommands: SlashCommand[] = [
     // tag reference at the caret, not for starting a new block.
     inline: true,
     // No modal — we insert `#` at the cursor and programmatically
-    // open the autocomplete popup. The tag-autocomplete source's
-    // explicit-mode branch (matchBefore `#\w*`) surfaces the full
-    // tag list immediately; the user types to narrow.
+    // open the autocomplete popup with the full tag list; the user
+    // types to narrow.
     run: (view) => {
       insertAtCursor(view, "#");
       // Defer to next microtask so the dispatch from `insertAtCursor`
       // settles before we kick off the completion query — otherwise
       // `startCompletion` runs against the pre-insert state and the
-      // source's matchBefore doesn't see the `#` yet.
+      // source doesn't see the `#` yet.
       queueMicrotask(() => startCompletion(view));
     },
   },

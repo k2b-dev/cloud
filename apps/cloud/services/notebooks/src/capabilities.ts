@@ -15,6 +15,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { hasPermission, type PermissionLevel } from "@k2b/cloud/server";
 import { type AuditActor, audit, coreSettings, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { noteTags as tagsOfNote } from "@k2b/editor/markdown/lib/note-tags";
 import { noteBody } from "@k2b/editor/markdown/lib/property-block";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import type { z } from "zod";
@@ -655,7 +656,7 @@ const runNoteRead = async (input: z.infer<typeof NoteReadInputSchema>, context: 
   if (input.contentOffset > content.length) return fail(err.badInput(t.contentOffsetOutside));
   const end = Math.min(content.length, input.contentOffset + input.contentLimit);
   const blocks = summarizeNoteEditBlocks(content);
-  const tags = noteTags.extractTags(content);
+  const tags = tagsOfNote(content);
   const locale = context.locale ?? "en";
   const properties = await notePropertyDefinitions.listUnchecked(resolved.data.notebook.id);
   const values = noteProperties(content, properties, locale);

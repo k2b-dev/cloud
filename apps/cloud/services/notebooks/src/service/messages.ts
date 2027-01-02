@@ -36,7 +36,6 @@ export const notebookServiceMessages = i18n.define({
       propertyLimit: ({ count }: { count: number }) => `A notebook can have at most ${count} properties. Delete one first.`,
       propertyValueInvalid: ({ name, kind }: { name: string; kind: string }) =>
         `The value does not fit the property “${name}”, which is of the kind “${kind}”.`,
-      showNotesWithTag: ({ tag }: { tag: string }) => `Show notes with #${tag}`,
       noteNotFound: ({ id }: { id: string }) => `Note ${id} not found`,
       noteNotFoundPlain: "Note not found",
       notebookNotFound: "Notebook not found",
@@ -124,7 +123,6 @@ export const notebookServiceMessages = i18n.define({
         `In diesem Notizbuch gibt es schon eine Eigenschaft „${name}“. Nimm sie, oder wähle einen anderen Namen.`,
       propertyLimit: ({ count }) => `Ein Notizbuch kann höchstens ${count} Eigenschaften haben. Lösche zuerst eine.`,
       propertyValueInvalid: ({ name, kind }) => `Der Wert passt nicht zur Eigenschaft „${name}“. Sie hat die Art „${kind}“.`,
-      showNotesWithTag: ({ tag }) => `Notizen mit #${tag} anzeigen`,
       noteNotFound: ({ id }) => `Notiz ${id} nicht gefunden`,
       noteNotFoundPlain: "Notiz nicht gefunden",
       notebookNotFound: "Notizbuch nicht gefunden",

@@ -21,6 +21,7 @@ import {
   markdownEditorFocused,
   notebookSourceFormulasExtension,
   refreshMarkdownDecorationsEffect,
+  tabIndentExtension,
 } from "@k2b/editor/markdown";
 import { encoding } from "@k2b/stdlib";
 import { AppWorkspace, Button, installAppWorkspaceController, LocaleProvider, NoticeCard, ScrollArea } from "@k2b/ui";
@@ -317,7 +318,7 @@ function Harness() {
   const [readOnly, setReadOnly] = createSignal(false);
   const [unknown, setUnknown] = createSignal<UnknownTableAction | null>(null);
   const [format, setFormat] = createSignal(caretFormat(EditorState.create()), { equals: sameCaretFormat });
-  const decorateNotice = tagBody("Book01", () => locale);
+  const decorateNotice = tagBody(() => locale);
   const presentation = createNotebookTablePresentation({ ...notebookTableOptions("Book01"), locale: () => locale });
 
   const structure = createNotebookTableStructure({
@@ -371,6 +372,8 @@ function Harness() {
     slashCommandsExtension({ notebookId: "Book01", notebookName: "Budget", locale, openTablePicker: () => openTablePicker() }),
   );
   extensions.use(() => formattingKeymap({ notebookId: "Book01" }));
+  // As for a person who lets Tab indent (tab-key-preference.ts).
+  extensions.use(() => (params.has("tab") ? tabIndentExtension() : []));
   extensions.use(editor.markdownExtension());
   extensions.use(editor.searchTheme());
   extensions.use(() =>
@@ -690,7 +693,7 @@ function Harness() {
               groupUndo: () => actions.groupUndo(),
               withoutUndo: (change) => withoutUndoStep(undoManager, change),
               structure,
-              renderCell: taggedCells("Book01", () => locale, presentation).renderCell,
+              renderCell: taggedCells(() => locale, presentation).renderCell,
               formulas: presentation.formulas,
             }}
             onDroppedImages={(count, files) => files.length >= count}

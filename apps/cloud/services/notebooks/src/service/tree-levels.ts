@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
 import { compareNoteOrder } from "../lib/note-order";
 import { SIDEBAR_FIRST_ROWS, SIDEBAR_MAX_WINDOW, SIDEBAR_PAGE_SIZE, type SidebarTreeSort } from "../lib/sidebar-tree";
 
@@ -414,7 +415,7 @@ export const listFiltered = async (params: {
           WHERE f.user_id = ${params.userId}::uuid AND f.notebook_id = ${params.notebookId}::uuid`
       : params.view === "tag"
         ? sql`notebooks.note_tags t JOIN notebooks.notes n ON n.id = t.note_id
-            WHERE t.notebook_id = ${params.notebookId}::uuid AND t.tag = ${params.tag ?? ""}`
+            WHERE t.notebook_id = ${params.notebookId}::uuid AND t.tag = ${normalizeTag(params.tag ?? "")}`
         : sql`notebooks.notes n WHERE n.notebook_id = ${params.notebookId}::uuid`;
   // The page is read first and only its rows ask for sub-notes and tags, so the planner never hashes those indexes
   // for the whole table.

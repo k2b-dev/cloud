@@ -5,7 +5,7 @@
  * Builds shared UI entry points from source so a stale dist cannot mask a regression.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
+import { type Browser, type BrowserContextOptions, type Locator, type Page, devices as playwrightDevices } from "playwright";
 import { expect as playwrightExpect } from "playwright/test";
 import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
@@ -122,27 +122,25 @@ describe("Notebook on the shared text editor", () => {
   test("tag actions distinguish groups, single tags, code, cells and notices", async () => {
     const { page, close } = await open({ doc: tagDoc });
     try {
-      expect(await page.locator(".cm-tag-pill").count()).toBe(10);
+      expect(await page.locator(".cm-tag").count()).toBe(10);
       expect(await page.locator(".cm-tag-add").count()).toBe(4);
-      expect(await page.locator(".cm-tag-remove").count()).toBe(10);
-      expect(await page.locator(".cm-tag-pill").first().getAttribute("href")).toBe("/app/notebooks/Book01/tags/alone");
-      const style = await page
-        .locator(".cm-tag-pill")
-        .first()
-        .evaluate((el) => ({
-          height: el.getBoundingClientRect().height,
-          font: getComputedStyle(el).fontSize,
-          fill: getComputedStyle(el).backgroundColor,
-        }));
-      expect(style.height).toBe(20);
-      expect(style.font).toBe("12px");
-      expect(style.fill).not.toBe("rgba(0, 0, 0, 0)");
+      const look = (tag: Locator) =>
+        tag.evaluate((el) => {
+          const { fontSize, backgroundColor, color } = getComputedStyle(el);
+          return { height: el.getBoundingClientRect().height, fontSize, backgroundColor, color };
+        });
+      const inText = await look(page.locator(".cm-line > * .cm-tag, .cm-line > .cm-tag").filter({ hasText: "#blue" }).first());
+      const inCell = await look(page.locator(".k2b-ste-cell .cm-tag", { hasText: "#blue" }).first());
+      expect([inText.height, inText.fontSize, inCell.height, inCell.fontSize]).toEqual([23, "14px", 20, "13px"]);
+      // One name, one colour, wherever it stands.
+      expect([inCell.color, inCell.backgroundColor]).toEqual([inText.color, inText.backgroundColor]);
+      expect(inText.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
       await page.evaluate(() => window.noteHarness.setReadOnly(true));
       await page.waitForFunction(() => document.querySelector(".k2b-ste-table")?.getAttribute("data-readonly") === "1");
-      expect(await page.locator(".cm-tag-remove:visible, .cm-tag-add:visible").count()).toBe(0);
-      expect(await page.locator(".cm-tag-pill").count()).toBe(10);
+      expect(await page.locator(".cm-tag-add:visible").count()).toBe(0);
+      expect(await page.locator(".cm-tag").count()).toBe(10);
       await page.evaluate(() => window.noteHarness.setRich(false));
-      await page.locator(".cm-tag-pill").first().waitFor({ state: "detached" });
+      await page.locator(".cm-tag").first().waitFor({ state: "detached" });
       expect(await text(page)).toBe(tagDoc);
     } finally {
       await close();
@@ -150,7 +148,7 @@ describe("Notebook on the shared text editor", () => {
   });
 
   for (const by of ["typed", "written by another person"] as const)
-    test(`a tag with a slash that is ${by} becomes one pill, and its x removes all of it`, async () => {
+    test(`a tag with a slash that is ${by} becomes one tag, and its menu removes all of it`, async () => {
       const { page, close } = await open({ doc: "# Costs\n\nWrite here\n\nLast line" });
       try {
         const words = " #project/alpha for the kickoff";
@@ -162,11 +160,13 @@ describe("Notebook on the shared text editor", () => {
             for (let at = 0; at < words.length; at++) window.noteHarness.peerType(`Write here${words.slice(0, at)}`, words[at]!);
           }, words);
         await page.locator(".cm-line", { hasText: "Last line" }).click();
-        const pill = page.locator(".cm-tag-pill");
-        await playwrightExpect(pill).toHaveText(["#project/alpha"]);
-        expect(await pill.getAttribute("href")).toBe("/app/notebooks/Book01/tags/project%2Falpha");
-        await page.locator(".nb-inline-tag").hover();
-        await page.locator(".cm-tag-remove").click();
+        const tag = page.locator(".cm-tag");
+        await playwrightExpect(tag).toHaveText(["#project/alpha"]);
+        await tag.click();
+        expect(await page.getByRole("menuitem", { name: "Show in the list of notes" }).getAttribute("href")).toBe(
+          "/app/notebooks/Book01/notes?tag=project%2Falpha",
+        );
+        await page.getByRole("menuitem", { name: "Remove tag" }).click();
         expect(await text(page)).toBe("# Costs\n\nWrite here for the kickoff\n\nLast line");
       } finally {
         await close();
@@ -282,7 +282,8 @@ describe("Notebook on the shared text editor", () => {
         const before = tagDoc.replace("Intro", "Intro with a peer");
         await waitForText(page, "with a peer");
         const area = page.locator(selector);
-        await area.getByRole("button", { name: "Remove #blue here" }).last().click();
+        await area.getByRole("button", { name: "#blue: notes with this tag" }).last().click();
+        await page.getByRole("menuitem", { name: "Remove tag" }).click();
         expect(await text(page)).toBe(before.replace(group, group.slice(6)));
         await page.evaluate(() => window.noteHarness.undo());
         expect(await text(page)).toBe(before);

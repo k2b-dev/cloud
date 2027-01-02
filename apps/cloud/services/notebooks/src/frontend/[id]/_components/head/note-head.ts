@@ -7,7 +7,7 @@ import type { TaskProgress } from "../../../../lib/note-insights";
 import { type NoteProperty, type NotePropertyValue, propertyValues } from "../../../../lib/note-properties";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
 import { propertyMessages } from "../../../../lib/property-messages";
-import { tagTone } from "../../../../lib/tag-tone";
+import { tagLabelHtml } from "../../../../lib/tag-label";
 import type { NoteHeadData } from "../../../../service/note-head";
 import { dayAndTime } from "../../../lib/short-when";
 import { buildTagPageUrl } from "../../../params";
@@ -301,7 +301,7 @@ const tagsHtml = (tags: readonly string[], options: HeadOptions): string => {
   const t = notebookWorkspaceMessages.resolve([options.locale]).t;
   const chips = tags.map(
     (tag) =>
-      `<span data-nb-key="${highlight.escape(tag)}"><a class="nb-tag" data-tone="${tagTone(tag)}" href="${highlight.escape(buildTagPageUrl(options.notebookId, tag, options.presentationMode))}">#${highlight.escape(tag)}</a></span>`,
+      `<span data-nb-key="${highlight.escape(tag)}">${tagLabelHtml(tag, "a", ` href="${highlight.escape(buildTagPageUrl(options.notebookId, tag, options.presentationMode))}"`)}</span>`,
   );
   const add = options.addsTags
     ? `<button type="button" class="nb-tag nb-tag-add" data-nb-add-tag="">${icon("ti ti-plus")}${highlight.escape(t.inlineTag)}</button>`

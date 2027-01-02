@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { compareNoteOrder } from "../../../../lib/note-order";
 import type { SidebarLevel, SidebarNote, SidebarTreeState } from "../../../../lib/sidebar-tree";
-import { extractTags } from "../../../lib/tag-extract";
 import type { NotebookContext } from "./types";
 
 /** A note of the fake notebook: a sidebar row plus the Markdown its tags come from. */
@@ -207,7 +207,7 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
         view === "favorites"
           ? api.favoriteNoteIds.includes(node.id)
           : view === "tag"
-            ? extractTags(node.contentMd).includes(query.get("tag")!)
+            ? noteTags(node.contentMd).includes(query.get("tag")!)
             : true,
       )
       .sort(byDate("updatedAt"))
@@ -215,7 +215,7 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
     return Response.json({
       total: notes.length,
       offset: 0,
-      items: notes.map((node) => ({ ...row(node), favorite: api.favoriteNoteIds.includes(node.id), tags: extractTags(node.contentMd) })),
+      items: notes.map((node) => ({ ...row(node), favorite: api.favoriteNoteIds.includes(node.id), tags: noteTags(node.contentMd) })),
     });
   }
   const body = (await request.json()) as { before?: string; after?: string; parentId?: string | null; favorite?: boolean };
@@ -506,7 +506,7 @@ describe("One notebook sidebar with its views", () => {
         expect(await favorites.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(idle);
         expect((await listed(page)).map((row) => row.id)).toEqual(["Reels1", "Exam01"]);
         // At most two tags follow the date.
-        expect((await listed(page))[0]!.meta).toMatch(/^Tue, 09\/01\/2026 · #video #social$/);
+        expect((await listed(page))[0]!.meta).toBe("Tue, 09/01/2026#video#social");
         expect(await page.locator('[role="tree"]').getAttribute("aria-label")).toBe("Favorites");
         expect(await frame(page)).toEqual(before);
 
@@ -593,10 +593,10 @@ describe("One notebook sidebar with its views", () => {
     const page = await open(desktop, filtered());
     try {
       await page.getByRole("button", { name: "Tags" }).click();
-      await page.getByRole("menuitemradio", { name: /^video/ }).click();
+      await page.getByRole("menuitemradio", { name: /^#?video/ }).click();
       expect((await listed(page)).map((row) => row.id)).toEqual(["Reels1", "Exam01"]);
       await page.getByRole("button", { name: "Tags: video" }).click();
-      await page.getByRole("menuitemradio", { name: /^video/ }).click();
+      await page.getByRole("menuitemradio", { name: /^#?video/ }).click();
       expect(new URL(page.url()).search).toBe("");
       expect((await listed(page)).map((row) => row.id)).toEqual(["Home01", "Rules1", "Exam01", "Reels1"]);
 

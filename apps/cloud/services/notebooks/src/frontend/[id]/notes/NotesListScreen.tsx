@@ -29,6 +29,7 @@ import { withSidebarFilter } from "../../../lib/sidebar-filter";
 import type { SidebarNote } from "../../../lib/sidebar-tree";
 import type { PageListEntry } from "../../../service/page-list";
 import { usePageSwap } from "../../lib/page-swap";
+import { TagLabel } from "../../lib/TagLabel";
 import { buildNoteUrl } from "../../params";
 import { NoteSymbolGlyph } from "../_components/look/NoteLook";
 import type { useNotebookSidebar } from "../_components/sidebar/notebook-sidebar-state";
@@ -375,13 +376,7 @@ export default function NotesListScreen(
                     </td>
                     <td>
                       <span class="nb-chips">
-                        <For each={note().tags.slice(0, 2)}>
-                          {(tag) => (
-                            <a class="nb-chip" href={tagHref(tag)}>
-                              {tag}
-                            </a>
-                          )}
-                        </For>
+                        <For each={note().tags.slice(0, 2)}>{(tag) => <TagLabel tag={tag} href={tagHref(tag)} />}</For>
                       </span>
                     </td>
                     <td>

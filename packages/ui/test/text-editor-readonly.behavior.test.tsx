@@ -251,8 +251,7 @@ else
         ]);
         expect(h.cell().textContent).toBe("3");
         expect(h.editor.view.state.doc.toString()).toBe(doc);
-        expect(getComputedStyle(h.cell()).maxWidth).toBe("136px");
-        expect(getComputedStyle(h.cell().parentElement!).maxWidth).toBe("224px");
+        expect(getComputedStyle(h.cell()).maxWidth).toBe("208px");
       } finally {
         await h.cleanup();
       }
@@ -348,11 +347,12 @@ else
         expect(column.querySelector(".ti-plus")).not.toBeNull();
         expect(column.getAttribute("aria-label")).toBe("Add column");
         expect(row.getAttribute("aria-label")).toBe("+ Row");
-        expect(getComputedStyle(column).gridColumn).toBe("2");
+        expect(getComputedStyle(column).gridColumn).toBe("1 / -1");
+        expect(getComputedStyle(column).justifySelf).toBe("end");
         expect(getComputedStyle(column).gridRow).toBe("1");
         expect(getComputedStyle(row).gridRow).toBe("2");
-        expect(getComputedStyle(h.cell()).minWidth).toBe("72px");
-        expect(getComputedStyle(h.cell()).maxWidth).toBe("288px");
+        expect(getComputedStyle(h.cell().parentElement!).minWidth).toBe("84px");
+        expect(getComputedStyle(h.cell()).maxWidth).toBe("420px");
       } finally {
         await h.cleanup();
       }
