@@ -220,8 +220,8 @@ const looksIn = (wrap: HTMLElement, table: Table) => {
 };
 
 /** To freeze the widths of new columns lays out the whole table once more, so the person sees them first. */
-const showFirst = (view: EditorView, { chosenWrap, show }: TableTools, wrap: HTMLElement | null | undefined) => {
-  const table = wrap?.querySelector("table");
+const showFirst = (view: EditorView, { chosenWrap, show }: TableTools, wrap: HTMLElement) => {
+  const table = wrap.querySelector("table");
   if (!table || table.dataset.fresh) return;
   table.dataset.fresh = "1";
   requestAnimationFrame(() =>
@@ -265,12 +265,11 @@ const draw = (view: EditorView, tools: TableTools, queue: Queue, keeps = true) =
     real.set(view.state.doc, scan);
     scans.set(view.state.doc, { ...scan, tables });
   }
-  const current = queue.grids
-    .flatMap(({ index }) => findWrap(view, index) ?? [])
-    .filter((wrap) => renderedDocuments.get(wrap) === view.state.doc);
+  const wraps = queue.grids.flatMap(({ index }) => findWrap(view, index) ?? []);
+  const current = wraps.filter((wrap) => renderedDocuments.get(wrap) === view.state.doc);
   // The note is the same, but the result of a formula can be another one.
   for (const wrap of current) renderedDocuments.delete(wrap);
-  for (const { index } of queue.grids) showFirst(view, tools, findWrap(view, index));
+  for (const wrap of wraps) showFirst(view, tools, wrap);
   own(view, () => view.dispatch({ annotations: inTable.of(true) }));
   for (const wrap of current) renderedDocuments.set(wrap, view.state.doc);
   // The person is somewhere else already, and the event of it comes later.
