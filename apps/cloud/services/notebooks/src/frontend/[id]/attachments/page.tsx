@@ -77,7 +77,6 @@ export default ssr<AuthContext>(async (c) => {
       : Promise.all([
           notebooksService.notebook.get({ id: notebookId }),
           notebooksService.tag.listForNotebook({ notebookId }),
-          notebooksService.note.trash.count({ notebookId }),
           get<string>("app.url"),
         ]),
   ]);
@@ -120,7 +119,7 @@ export default ssr<AuthContext>(async (c) => {
     } satisfies ListingResponse);
   }
 
-  const [snapshotNotebook, tags, trashCount, appUrl] = shell;
+  const [snapshotNotebook, tags, appUrl] = shell;
   if (!snapshotNotebook) return ssr.error(c, 404);
   const publicNotebook = projectNotebook(snapshotNotebook);
   const sidebarFilter = parseSidebarFilter(new URL(c.req.url).searchParams);
@@ -131,6 +130,7 @@ export default ssr<AuthContext>(async (c) => {
     locale: getLocale(c),
     filter: sidebarFilter,
     permissions,
+    canWrite: true,
   });
   const ctx = listingContext({
     notebook: publicNotebook,
@@ -142,7 +142,6 @@ export default ssr<AuthContext>(async (c) => {
     navigationHidden: parseNavigationHidden(cookieHeader),
     permission,
     attachmentCount: figures.count,
-    trashCount,
     tags,
     workspaceCursor,
     dateConfig,

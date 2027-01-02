@@ -50,7 +50,6 @@ export default ssr<AuthContext>(async (c) => {
       : Promise.all([
           notebooksService.workspaceEvents.latestCursor({ notebookId: found.id }),
           notebooksService.attachment.count({ notebookId: found.id }),
-          permission === "read" ? null : notebooksService.note.trash.count({ notebookId: found.id }),
           get<string>("app.url"),
         ]),
   ]);
@@ -76,7 +75,15 @@ export default ssr<AuthContext>(async (c) => {
     }),
     paneOnly
       ? null
-      : loadSidebarWithoutNote({ notebook, userId: user.id, sort: settings.treeSort, locale, filter: sidebarFilter, permissions }),
+      : loadSidebarWithoutNote({
+          notebook,
+          userId: user.id,
+          sort: settings.treeSort,
+          locale,
+          filter: sidebarFilter,
+          permissions,
+          canWrite: permission !== "read",
+        }),
   ]);
   const pages = Math.max(1, Math.ceil(list.total / NOTES_PER_PAGE));
   // A deletion or an old link can leave the requested page past the end; open the last page instead.
@@ -119,7 +126,7 @@ export default ssr<AuthContext>(async (c) => {
     } satisfies ListingResponse);
   }
 
-  const [workspaceCursor, attachmentCount, trashCount, appUrl] = shell;
+  const [workspaceCursor, attachmentCount, appUrl] = shell;
   const ctx = listingContext({
     notebook: projectNotebook(notebook),
     ...sidebar,
@@ -130,7 +137,6 @@ export default ssr<AuthContext>(async (c) => {
     navigationHidden: parseNavigationHidden(cookieHeader),
     permission,
     attachmentCount,
-    trashCount,
     tags,
     workspaceCursor,
     dateConfig,

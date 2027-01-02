@@ -284,7 +284,7 @@ suite("the trash of a notebook", () => {
         figures: figures.count,
         attachments: await notebooksService.attachment.count({ notebookId: notebook.id }),
         files: names(JSON.stringify(files)),
-        sidebar: names(JSON.stringify(await notebooksService.note.sidebar.tree({ ...scope, selectedNoteId: bird.id }))),
+        sidebar: names(JSON.stringify(await notebooksService.note.sidebar.tree({ ...scope, selectedNoteId: bird.id, showsTrash: false }))),
         bookSidebar: names(JSON.stringify(await notebooksService.note.sidebar.book({ ...scope, selectedNoteId: null }))),
         first: (await notebooksService.note.sidebar.firstNote({ ...scope, book: true })) === bird.shortId,
         recents: names(JSON.stringify(await notebooksService.note.recentForUser({ userId: users.writer, limit: 20 }))),

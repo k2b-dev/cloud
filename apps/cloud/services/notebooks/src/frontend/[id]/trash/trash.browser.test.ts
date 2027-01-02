@@ -134,14 +134,24 @@ const open = async (view: View, options: { address?: string; sample?: string; ru
       tree = all.filter((note) => note.shortId !== deleted);
       return route.fulfill({ json: { message: "trashed", notes: 3 } });
     }
-    if (api === "trash")
+    if (api === "trash") {
+      if (refuse) return route.fulfill({ status: 500, json: { message: "Der Server antwortet nicht." } });
+      const page = Number(url.searchParams.get("page"));
+      const perPage = Number(url.searchParams.get("per_page"));
       return route.fulfill({
         json: {
-          data: trash,
+          data: trash.slice((page - 1) * perPage, page * perPage),
           notes: notes(),
-          pagination: { page: 1, per_page: 50, total: trash.length, total_pages: 1, has_next: false },
+          pagination: {
+            page,
+            per_page: perPage,
+            total: trash.length,
+            total_pages: Math.ceil(trash.length / perPage),
+            has_next: page * perPage < trash.length,
+          },
         },
       });
+    }
     if (api === "workspace-state") {
       const { notebook, favoriteNoteIds, tags, pageTemplates, sidebarTree } = notesContext(tree);
       return route.fulfill({
@@ -271,6 +281,31 @@ describe("the trash of a notebook", () => {
       }
     });
   }
+
+  test("a long trash goes on page by page, and a page that failed loads again", async () => {
+    const { context, tab, errors, refuse } = await open(wide, { sample: "paged" });
+    try {
+      const rows = list(tab).getByRole("listitem");
+      const more = tab.getByRole("button", { name: "Mehr anzeigen" });
+      expect(await visibleCount(rows)).toBe(2);
+      refuse(true);
+      await more.click();
+      await tab.getByText("Weitere Notizen konnten nicht geladen werden.").waitFor();
+      expect(await visibleCount(rows)).toBe(2);
+      refuse(false);
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await rows.nth(2).waitFor();
+      await more.waitFor({ state: "detached" });
+      // the loaded pages stay when one of their notes is restored
+      await tab.getByRole("button", { name: "Inventur wiederherstellen" }).click();
+      await rows.filter({ hasText: "Inventur" }).waitFor({ state: "detached" });
+      await settled(tab);
+      expect(await visibleCount(rows)).toBe(2);
+      expect(errors.filter((error) => !error.includes("500"))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 
   test("where only admins delete, editors read the trash and change nothing", async () => {
     const { context, tab } = await open(wide, { rule: "admin" });

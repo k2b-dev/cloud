@@ -80,19 +80,26 @@ export const renderTrashPage = async (c: PageContext, noteShortId: string | null
     view = { kind: "note", note: shown, html };
   } else {
     const list = await notebooksService.note.trash.list({ notebookId: found.id, pagination: { limit: TRASH_PER_PAGE, offset: 0 } });
-    view = { kind: "list", ...list, perPage: TRASH_PER_PAGE };
+    view = { kind: "list", first: { ...list, page: 1, hasNext: list.items.length < list.total }, perPage: TRASH_PER_PAGE };
   }
 
   const cookieHeader = c.req.header("Cookie");
   const settings = parseSettings(cookieHeader, found.shortId);
   const search = new URL(c.req.url).searchParams;
   const sidebarFilter = parseSidebarFilter(search);
-  const [attachmentCount, trashCount, tags, appUrl, sidebar] = await Promise.all([
+  const [attachmentCount, tags, appUrl, sidebar] = await Promise.all([
     notebooksService.attachment.count({ notebookId: found.id }),
-    notebooksService.note.trash.count({ notebookId: found.id }),
     notebooksService.tag.listForNotebook({ notebookId: found.id }),
     get<string>("app.url"),
-    loadSidebarWithoutNote({ notebook, userId: user.id, sort: settings.treeSort, locale, filter: sidebarFilter, permissions }),
+    loadSidebarWithoutNote({
+      notebook,
+      userId: user.id,
+      sort: settings.treeSort,
+      locale,
+      filter: sidebarFilter,
+      permissions,
+      canWrite: true,
+    }),
   ]);
   const ctx = listingContext({
     notebook: projectNotebook(notebook),
@@ -104,7 +111,6 @@ export const renderTrashPage = async (c: PageContext, noteShortId: string | null
     navigationHidden: parseNavigationHidden(cookieHeader),
     permission,
     attachmentCount,
-    trashCount,
     tags,
     workspaceCursor,
     dateConfig: getDateConfig(c),

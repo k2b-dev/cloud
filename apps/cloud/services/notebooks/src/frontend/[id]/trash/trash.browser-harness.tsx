@@ -7,7 +7,7 @@ import { trashedSample } from "./trash.fixture";
 
 /**
  * The trash for a browser test, rendered as the server would: `data-sample` is `normal`, `worst` (long and foreign
- * names) or `empty`. An address with a note shows that note.
+ * names), `paged` (two rows per page) or `empty`. An address with a note shows that note.
  */
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
@@ -16,6 +16,7 @@ const items = trashedSample(sample);
 const noteId = location.pathname.match(/\/notes\/(\w+)$/)?.[1];
 const entry = items.find((item) => item.id === noteId) ?? items[0];
 const notes = items.reduce((sum, item) => sum + 1 + item.subnotes, 0);
+const perPage = sample === "paged" ? 2 : 50;
 const view: TrashView =
   noteId && entry
     ? {
@@ -28,7 +29,11 @@ const view: TrashView =
         },
         html: "<h1>Inventur</h1><p>Zählteams, Zählzettel, Sperrlager.</p>",
       }
-    : { kind: "list", items, total: items.length, notes, perPage: 50 };
+    : {
+        kind: "list",
+        first: { items: items.slice(0, perPage), total: items.length, notes, page: 1, hasNext: items.length > perPage },
+        perPage,
+      };
 const context = notesContext(sampleNotes());
 
 render(
@@ -38,7 +43,7 @@ render(
         ctx={listingContext({
           ...context,
           notebook: { ...context.notebook, noteDeletePermission: rule === "admin" ? "admin" : "write" },
-          trashCount: notes,
+          sidebarTree: { ...context.sidebarTree, trashed: notes },
         })}
         view={view}
       />

@@ -237,7 +237,7 @@ export const notebooksService = {
     /** Deleted notes of a notebook, kept for 30 days. */
     trash: {
       put: trash.moveToTrash,
-      count: trash.count,
+      counts: trash.counts,
       list: trash.list,
       has: trash.has,
       get: trash.get,

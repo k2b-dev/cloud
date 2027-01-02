@@ -5,6 +5,7 @@ import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { migrate } from "../migrate";
 import { testPermissions } from "../permissions.test-fixture";
 import { create, get, getRoomAccessState, move, type Note, type NotePlacement, save } from "./notes";
+import { loadSidebarTree } from "./sidebar-tree";
 import * as trash from "./trash";
 import { countNotes } from "./tree-levels";
 import * as workspaceEvents from "./workspace-events";
@@ -76,7 +77,11 @@ postgresTest("deleting and restoring returns to the start, also in a level arran
   // Each note in turn, also one inside another, deleted in one order and restored in the other.
   expect(await put(b)).toBe(3);
   expect(await level(notebookId)).toEqual(["C", "A"]);
-  expect(await trash.count({ notebookId })).toBe(3);
+  expect(await trash.counts({ notebookId })).toEqual({ notes: 2, trashed: 3 });
+  // The sidebar tells only people who may write how many notes lie in the trash.
+  const scope = { notebookId, sort: "title" as const, locale: "en", homepageId: null, selectedNoteId: null };
+  expect(await loadSidebarTree({ ...scope, showsTrash: true })).toMatchObject({ total: 2, trashed: 3 });
+  expect(await loadSidebarTree({ ...scope, showsTrash: false })).not.toHaveProperty("trashed");
   await put(a);
   expect(await restore(a)).toMatchObject({ notes: 1, movedToTop: false });
   expect(await restore(b)).toMatchObject({ notes: 3, movedToTop: false });
@@ -174,11 +179,11 @@ postgresTest("a note is deleted for good 30 days after it was deleted, not earli
   const lastMoment = at("2026-03-31T11:59:59Z");
   await trash.purgeExpired({ now: lastMoment });
   expect(await stored(notebookId)).toEqual(["Live", "Old", "Old below", "Young"]);
-  expect(await trash.count({ notebookId, now: lastMoment })).toBe(3);
+  expect((await trash.counts({ notebookId, now: lastMoment })).trashed).toBe(3);
 
   // From that moment on nobody sees or restores it, even before the next run.
   const after = at("2026-03-31T12:00:00Z");
-  expect(await trash.count({ notebookId, now: after })).toBe(1);
+  expect((await trash.counts({ notebookId, now: after })).trashed).toBe(1);
   expect(await trash.has({ notebookId, shortId: old.shortId, now: after })).toBe(false);
   expect(await trash.restore({ shortId: old.shortId, notebookId, permissions, locale: "en", now: after })).toMatchObject({
     ok: false,

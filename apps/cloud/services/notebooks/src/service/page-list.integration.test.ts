@@ -294,7 +294,14 @@ suite("the notes list's pages", () => {
         await sql`INSERT INTO notebooks.notes(short_id,notebook_id,parent_id,title,created_at,updated_at)
         VALUES (${testShortId()},${id},${home!.id},'Appendix',${day(1)},${day(1)})`;
         const statements = await meter.during(async () => {
-          const tree = await loadSidebarTree({ notebookId: id, locale: "de", sort: "title", homepageId: home!.id, selectedNoteId: null });
+          const tree = await loadSidebarTree({
+            notebookId: id,
+            locale: "de",
+            sort: "title",
+            homepageId: home!.id,
+            selectedNoteId: null,
+            showsTrash: true,
+          });
           expect(tree.total).toBe(total + 1);
           expect(tree.levels[0]?.total).toBe(total);
           expect(tree.levels[0]?.items.map((item) => item.title)).toEqual([

@@ -17,9 +17,10 @@ type FixtureNode = {
 
 /**
  * Stands in for the notebook's tree in page tests that run without a database: the sidebar's levels, the first note,
- * the Book's reading order and the lookup of public IDs all answer from these nodes, sorted by the real rules.
+ * the Book's reading order and the lookup of public IDs all answer from these nodes, sorted by the real rules. `trashed`
+ * notes lie in the trash.
  */
-export const mockNoteTree = (source: FixtureNode[] | (() => FixtureNode[])) => {
+export const mockNoteTree = (source: FixtureNode[] | (() => FixtureNode[]), trashed = 0) => {
   const read = () => {
     const nodes = typeof source === "function" ? source() : source;
     const all: Array<FixtureNode & { parentId: string | null }> = [];
@@ -74,7 +75,12 @@ export const mockNoteTree = (source: FixtureNode[] | (() => FixtureNode[])) => {
           })),
         };
       });
-      return { total: all.length, levels, expandedIds: parents.filter((id): id is string => !!id).map((id) => shortIdOf.get(id)!) };
+      return {
+        total: all.length,
+        ...(scope.showsTrash ? { trashed } : {}),
+        levels,
+        expandedIds: parents.filter((id): id is string => !!id).map((id) => shortIdOf.get(id)!),
+      };
     }),
     spyOn(notebooksService.note.sidebar, "firstNote").mockImplementation(async (scope) => level(null, scope)[0]?.shortId ?? null),
     spyOn(notebooksService.note.sidebar, "list").mockResolvedValue({ total: 0, offset: 0, items: [] }),
@@ -117,8 +123,6 @@ export const mockNoteTree = (source: FixtureNode[] | (() => FixtureNode[])) => {
       const ids = new Map(read().all.map((node) => [node.shortId, node.id]));
       return new Map(shortIds.map((shortId) => [shortId, ids.get(shortId) ?? `id-${shortId}`]));
     }),
-    // nothing is in the trash
-    spyOn(notebooksService.note.trash, "count").mockResolvedValue(0),
     spyOn(notebooksService.note.trash, "has").mockResolvedValue(false),
     spyOn(notebooksService.note.trash, "get").mockResolvedValue(null),
   ] as const;

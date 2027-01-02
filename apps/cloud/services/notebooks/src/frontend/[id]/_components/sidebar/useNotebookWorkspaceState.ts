@@ -51,7 +51,7 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
           tags: ctx.tags,
           noteCount: ctx.sidebarTree.total,
           attachmentCount: ctx.attachmentCount,
-          trashCount: ctx.trashCount,
+          trashCount: ctx.sidebarTree.trashed,
           pageTemplates: ctx.pageTemplates,
           calloutLooks: ctx.calloutLooks,
         },

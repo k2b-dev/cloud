@@ -268,12 +268,14 @@ natsSuite()("notebook reindex runtime", () => {
     await reindexRuntime.start();
 
     expect(schedulerStarts).toBe(1);
-    expect(createdSchedules.map((schedule) => [schedule.id, schedule.cron, schedule.timezone])).toEqual([
-      ["notebooks:note-updates", "* * * * *", "Europe/Berlin"],
-      ["notebooks:yjs-snapshot-reconcile", "0 * * * *", "Europe/Berlin"],
-      ["notebooks:yjs-legacy-migration", "*/5 * * * *", "Europe/Berlin"],
-      ["notebooks:reindex", "0 */12 * * *", "Europe/Berlin"],
-    ]);
+    expect(createdSchedules).toHaveLength(5);
+    expect(Object.fromEntries(createdSchedules.map((schedule) => [schedule.id, [schedule.cron, schedule.timezone]]))).toEqual({
+      "notebooks:note-updates": ["* * * * *", "Europe/Berlin"],
+      "notebooks:yjs-snapshot-reconcile": ["0 * * * *", "Europe/Berlin"],
+      "notebooks:yjs-legacy-migration": ["*/5 * * * *", "Europe/Berlin"],
+      "notebooks:trash-purge": ["20 * * * *", "Europe/Berlin"],
+      "notebooks:reindex": ["0 */12 * * *", "Europe/Berlin"],
+    });
     expect(submittedJobs).toEqual([]);
     expect(reindexRuns).toBe(0);
 

@@ -1,7 +1,7 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
-import { mutation } from "@k2b/stdlib/solid";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Button,
@@ -18,11 +18,11 @@ import {
   VisuallyHidden,
   Workspace,
 } from "@k2b/ui/v2";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { noteEmoji, parseNoteIcon } from "../../../lib/note-appearance";
 import { mayDeleteOrLockNotes } from "../../../lib/note-delete-permission";
-import type { TrashEntry, TrashedNote } from "../../../lib/trash";
+import type { TrashEntry, TrashedNote, TrashPage } from "../../../lib/trash";
 import { buildNoteUrl, buildTrashUrl } from "../../params";
 import BookCharts from "../_components/book/BookCharts";
 import BookMermaid from "../_components/book/BookMermaid";
@@ -35,11 +35,16 @@ import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../_components/sideb
 import { notebookWorkspaceMessages } from "../messages";
 import { trashMessages } from "./messages";
 
+/** One page of the list; `total` counts the deletions, `notes` also the notes below them. */
+type TrashListPage = TrashPage & { page: number; hasNext: boolean };
+
 export type TrashView =
-  | { kind: "list"; items: TrashEntry[]; total: number; notes: number; perPage: number }
+  | { kind: "list"; first: TrashListPage; perPage: number }
   | { kind: "note"; note: Omit<TrashedNote, "contentMd">; html: string };
 
 const CONTENT_ID = "notebook-trash-content";
+/** The page of a single note lists nothing. */
+const NO_NOTES: TrashListPage = { items: [], total: 0, notes: 0, page: 1, hasNext: false };
 
 /** The trash of a notebook beside the notebook's sidebar: the list of deleted notes, or one of them to read. */
 export default function TrashWorkspace(props: { ctx: ListingContext; view: TrashView }) {
@@ -56,62 +61,43 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
   const day = (at: string) => dates.formatDate(at, ctx.dateConfig);
 
   const view = props.view;
-  const first = view.kind === "list" ? view : { items: [], total: 0, notes: 0, perPage: 1 };
-  const [list, setList] = createSignal({ items: first.items, total: first.total, notes: first.notes });
-  const [failed, setFailed] = createSignal<"refresh" | "more" | null>(null);
-  const [loading, setLoading] = createSignal(false);
-  let request: AbortController | undefined;
+  const list = query.createInfinite<string, TrashListPage, number>({
+    source: () => notebookId,
+    initial: { source: notebookId, pages: [view.kind === "list" ? view.first : NO_NOTES] },
+    loadPage: async (source, { cursor = 1, abortSignal }) => {
+      const perPage = view.kind === "list" ? view.perPage : 1;
+      const response = await apiClient[":id"].trash.$get(
+        { param: { id: source }, query: { page: String(cursor), per_page: String(perPage) } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(`Trash request returned ${response.status}`);
+      const { data, notes, pagination } = await response.json();
+      return { items: data, notes, total: pagination.total, page: cursor, hasNext: pagination.has_next };
+    },
+    getNextCursor: (page) => (page.hasNext ? page.page + 1 : null),
+  });
+  /** Every loaded row once: a deletion between two pages moves a row from the end of one to the start of the next. */
+  const items = createMemo(() => [...new Map(list.pages().flatMap((page) => page.items.map((item) => [item.id, item]))).values()]);
+  const notes = () => list.pages().at(-1)?.notes ?? 0;
+  const loading = () => list.loading() || list.refreshing() || list.loadingMore();
+  /** Whether the last failure was that of "Show more". */
+  const moreFailed = createMemo<boolean>((failed) => list.loadingMore() || (!!list.error() && failed), false);
 
-  /** Reads as many pages as needed for at least `rows` rows; a newer request replaces one still running. */
-  const load = async (rows: number, failure: "refresh" | "more") => {
-    request?.abort();
-    const current = new AbortController();
-    request = current;
-    setLoading(true);
-    try {
-      const items: TrashEntry[] = [];
-      for (let page = 1; ; page++) {
-        const response = await apiClient[":id"].trash.$get(
-          { param: { id: notebookId }, query: { page: String(page), per_page: String(first.perPage) } },
-          { init: { signal: current.signal } },
-        );
-        if (!response.ok) throw new Error(`Trash request returned ${response.status}`);
-        const body = await response.json();
-        if (current.signal.aborted) return;
-        items.push(...body.data);
-        if (items.length >= rows || !body.pagination.has_next) {
-          setList({ items, total: body.pagination.total, notes: body.notes });
-          break;
-        }
-      }
-      setFailed(null);
-    } catch {
-      if (!current.signal.aborted) setFailed(failure);
-    } finally {
-      if (request === current) setLoading(false);
-    }
+  const onWorkspaceEvent = (raw: Event) => {
+    const { event } = (raw as CustomEvent<WorkspaceEventDetail>).detail;
+    if (event.notebookId !== notebookId || (event.type !== "note.deleted" && event.type !== "workspace.invalidated")) return;
+    if (view.kind === "list") return void list.refresh();
+    // Somebody restored the note or deleted it for good: the page shows what the address holds now.
+    void apiClient[":id"].trash[":noteId"]
+      .$get({ param: { id: notebookId, noteId: view.note.id } })
+      .then((response) => {
+        if (response.status === 404 && !leaving) void refreshCurrentPath();
+      })
+      .catch(() => undefined);
   };
-  const refresh = () => load(Math.max(list().items.length, first.perPage), "refresh");
-  const showMore = () => load(list().items.length + first.perPage, "more");
-
   onMount(() => {
-    const onWorkspaceEvent = (raw: Event) => {
-      const { event } = (raw as CustomEvent<WorkspaceEventDetail>).detail;
-      if (event.notebookId !== notebookId || (event.type !== "note.deleted" && event.type !== "workspace.invalidated")) return;
-      if (view.kind === "list") return void refresh();
-      // Somebody restored the note or deleted it for good: the page shows what the address holds now.
-      void apiClient[":id"].trash[":noteId"]
-        .$get({ param: { id: notebookId, noteId: view.note.id } })
-        .then((response) => {
-          if (response.status === 404 && !leaving) void refreshCurrentPath();
-        })
-        .catch(() => undefined);
-    };
     window.addEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
-    onCleanup(() => {
-      window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
-      request?.abort();
-    });
+    onCleanup(() => window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent));
   });
 
   let leaving = false;
@@ -127,7 +113,7 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
       }
       const message = restored.movedToTop ? words().noteRestoredToTop(restored) : words().noteRestored(restored);
       toast(message, { status: "ok" });
-      await Promise.all([refresh(), sidebar.refreshWorkspace()]);
+      await Promise.all([list.refresh(), sidebar.refreshWorkspace()]);
     },
     onError: (error) => toast(error.message, { status: "bad" }),
   });
@@ -151,7 +137,7 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
         await swapPage(sidebar.trashHref());
         return;
       }
-      await Promise.all([refresh(), sidebar.refreshSnapshot()]);
+      await Promise.all([list.refresh(), sidebar.refreshSnapshot()]);
     },
     onError: (error) => toast(error.message, { status: "bad" }),
   });
@@ -173,8 +159,8 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
             label={t().trash}
             scrollKey={`notebooks-trash-${notebookId}`}
             status={
-              <Show when={list().notes > 0}>
-                <StatusRow loading={loading() || busy()} lead={t().summary({ notes: list().notes })} />
+              <Show when={notes() > 0}>
+                <StatusRow loading={loading() || busy()} lead={t().summary({ notes: notes() })} />
               </Show>
             }
             above={
@@ -182,23 +168,21 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
                 <Show when={!mayChange()}>
                   <Notice tone="neutral">{t().adminOnly}</Notice>
                 </Show>
-                <Show when={failed()}>
-                  {(what) => (
-                    <Notice
-                      tone="bad"
-                      actions={[{ label: words().retry, onClick: () => void (what() === "more" ? showMore() : refresh()) }]}
-                    >
-                      {what() === "more" ? t().moreNotLoaded : t().notLoaded}
-                    </Notice>
-                  )}
+                <Show when={list.error()}>
+                  <Notice
+                    tone="bad"
+                    actions={[{ label: words().retry, onClick: () => void (moreFailed() ? list.loadMore() : list.refresh()) }]}
+                  >
+                    {moreFailed() ? t().moreNotLoaded : t().notLoaded}
+                  </Notice>
                 </Show>
               </>
             }
           >
             <VisuallyHidden as="h1">{t().trash}</VisuallyHidden>
-            <Show when={list().items.length > 0} fallback={<Empty illustration={<Illustration name="done" />} text={t().empty} />}>
+            <Show when={items().length > 0} fallback={<Empty illustration={<Illustration name="done" />} text={t().empty} />}>
               <List label={t().trash}>
-                <For each={list().items}>
+                <For each={items()}>
                   {(entry) => (
                     <Row
                       icon={symbol(entry)}
@@ -218,6 +202,7 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
                             <Button
                               variant="ghost"
                               icon="trash"
+                              danger
                               label={t().deleteNoteForGood({ title: titleOf(entry) })}
                               disabled={busy()}
                               onClick={() => void remove.mutate(entry)}
@@ -229,8 +214,8 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
                   )}
                 </For>
               </List>
-              <Show when={list().items.length < list().total}>
-                <Button variant="ghost" icon="chevron-down" disabled={loading()} onClick={() => void showMore()}>
+              <Show when={list.hasMore()}>
+                <Button variant="ghost" icon="chevron-down" disabled={loading()} onClick={() => void list.loadMore()}>
                   {t().showMore}
                 </Button>
               </Show>

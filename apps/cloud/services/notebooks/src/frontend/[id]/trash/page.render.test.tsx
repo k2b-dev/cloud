@@ -71,7 +71,7 @@ const TEXT = "Count hall 2 on Friday";
 
 /** The pages as a person with this permission gets them: one note lies in the trash, and no other exists. */
 const pagesFor = (permission: "none" | "read" | "write") => {
-  spies.push(...mockNoteTree([]));
+  spies.push(...mockNoteTree([], 2));
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
   spies.push(spyOn(notebooksService.notebook, "get").mockResolvedValue(notebook));
@@ -83,7 +83,6 @@ const pagesFor = (permission: "none" | "read" | "write") => {
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   spies.push(spyOn(notebooksService.note, "getByShortId").mockResolvedValue(null));
-  spies.push(spyOn(notebooksService.note.trash, "count").mockResolvedValue(2));
   spies.push(spyOn(notebooksService.note.trash, "has").mockImplementation(async ({ shortId }) => shortId === entry.id));
   spies.push(spyOn(notebooksService.note.trash, "list").mockResolvedValue({ items: [entry], total: 1, notes: 2 }));
   const read = spyOn(notebooksService.note.trash, "get").mockImplementation(async ({ shortId }) =>

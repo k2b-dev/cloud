@@ -115,11 +115,15 @@ const toEntry = (row: EntryRow): TrashEntry => ({
   expiresAt: row.expires_at.toISOString(),
 });
 
-/** How many notes lie in the trash of a notebook. Call only for people who may write in it. */
-export const count = async ({ notebookId, now }: { notebookId: string } & Clock): Promise<number> => {
-  const [row] = await sql<{ count: number }[]>`
-    SELECT COUNT(*)::int AS count FROM notebooks.notes n WHERE n.notebook_id = ${notebookId}::uuid AND ${inTrash(now)}`;
-  return row?.count ?? 0;
+/**
+ * The notes of a notebook and those in its trash, counted in one statement, because the sidebar shows both. Show
+ * `trashed` only to people who may write in the notebook.
+ */
+export const counts = async ({ notebookId, now }: { notebookId: string } & Clock): Promise<{ notes: number; trashed: number }> => {
+  const [row] = await sql<{ notes: number; trashed: number }[]>`
+    SELECT COUNT(*) FILTER (WHERE n.trashed_at IS NULL)::int AS notes, COUNT(*) FILTER (WHERE ${inTrash(now)})::int AS trashed
+    FROM notebooks.notes n WHERE n.notebook_id = ${notebookId}::uuid`;
+  return row ?? { notes: 0, trashed: 0 };
 };
 
 /** The deletions in the trash of a notebook, newest first. Call only for people who may write in it. */

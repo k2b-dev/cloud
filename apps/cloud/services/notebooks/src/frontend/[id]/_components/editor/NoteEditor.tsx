@@ -1805,9 +1805,13 @@ function EditorInstance(
         return readSavedText(request, attempt + 1);
       }
     };
+    /** Opens the address again, which shows what it holds now. A page that deletes its own note goes elsewhere itself. */
+    const reopenDeleted = () => {
+      if (!leavesForTrash()) void refreshCurrentPath();
+    };
     const leaveIfDeleted = async () => {
       const response = await apiClient[":id"].notes[":noteId"].$get({ param: { id: props.notebookId, noteId: props.noteId } });
-      if (response.status === 404 && !documentAbort.signal.aborted && !collabStarted() && !leavesForTrash()) void refreshCurrentPath();
+      if (response.status === 404 && !documentAbort.signal.aborted && !collabStarted()) reopenDeleted();
     };
     const onWorkspaceEvent = (raw: Event) => {
       const detail = (raw as CustomEvent<WorkspaceEventDetail>).detail;
@@ -1815,7 +1819,7 @@ function EditorInstance(
       if (collabStarted() || event.notebookId !== props.notebookId) return;
       // A note deleted elsewhere before anyone typed here reopens as the server now shows it.
       if (event.type === "note.deleted" && event.noteId === props.noteId) {
-        if (!leavesForTrash()) void refreshCurrentPath();
+        reopenDeleted();
         return;
       }
       // A note below a deleted one goes with it, without an event of its own.

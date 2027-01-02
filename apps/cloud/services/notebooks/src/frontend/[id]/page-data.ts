@@ -151,7 +151,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     graph,
     versionHistory,
     attachmentCount,
-    trashCount,
     tags,
     favoriteRows,
     pageTemplates,
@@ -188,7 +187,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
       : null,
     // Book and its graph have their own navigation. Only tags are shared with the workspace sidebar.
     readsBook ? 0 : notebooksService.attachment.count({ notebookId }),
-    readsBook || !canWrite ? null : notebooksService.note.trash.count({ notebookId }),
     notebooksService.tag.listForNotebook({ notebookId }),
     readsBook ? [] : notebooksService.note.favorites.listIds({ notebookId, userId: user.id }),
     readsBook ? null : notebooksService.pageTemplate.list({ notebookId, permissions, locale }),
@@ -213,7 +211,9 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
           .catch(() => null)
       : null,
     readsBook ? loadBookNavigation(notebook, selectedInternalId, locale) : EMPTY_NAVIGATION,
-    readsBook ? EMPTY_NAVIGATION : notebooksService.note.sidebar.tree({ ...sidebarScope, selectedNoteId: selectedInternalId }),
+    readsBook
+      ? EMPTY_NAVIGATION
+      : notebooksService.note.sidebar.tree({ ...sidebarScope, selectedNoteId: selectedInternalId, showsTrash: canWrite }),
     readsBook ? null : loadFirstListPage(notebookId, user.id, sidebarFilter),
     get<string>("app.url"),
     // Without the count Book just leaves out its comments entry; the note itself still opens.
@@ -232,7 +232,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     navigationHidden: parseNavigationHidden(cookieHeader),
     permission,
     attachmentCount,
-    trashCount,
     favoriteNoteIds: favoriteRows.map((row) => row.noteId),
     tags,
     pageTemplates: pageTemplates?.ok ? pageTemplates.data : [],
@@ -509,6 +508,7 @@ export const loadSidebarWithoutNote = async (params: {
   locale: string;
   filter: SidebarFilter;
   permissions: NotebookPermissions;
+  canWrite: boolean;
 }) => {
   const [sidebarTree, sidebarList, pageTemplates] = await Promise.all([
     notebooksService.note.sidebar.tree({
@@ -517,6 +517,7 @@ export const loadSidebarWithoutNote = async (params: {
       locale: params.locale,
       homepageId: params.notebook.homepageNoteId,
       selectedNoteId: null,
+      showsTrash: params.canWrite,
     }),
     loadFirstListPage(params.notebook.id, params.userId, params.filter),
     notebooksService.pageTemplate.list({ notebookId: params.notebook.id, permissions: params.permissions, locale: params.locale }),
