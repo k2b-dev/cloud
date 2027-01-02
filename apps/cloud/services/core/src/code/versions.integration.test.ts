@@ -2682,6 +2682,28 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       code: "code_approval_revoked",
     });
   });
+  test("a changed password of the approver ends the approval, and the same content needs a new version with a new one", async () => {
+    const code = await newCode(),
+      ctx = createCodeResourceContext(author),
+      first = await submitCodeVersion(input(code, "approved"), ctx);
+    await decideCodeVersion(first.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
+    await activate(code, first);
+    await setCodePaused(code.id, true, ctx);
+    await auth.session.endOtherSignIns(reviewerId, { reason: "password_change" });
+    await expect((async () => setCodePaused(code.id, false, ctx))()).rejects.toMatchObject({ code: "code_approval_revoked" });
+    // The old version keeps the one decision it has. Approving it again answers with that decision and changes nothing.
+    const repeated = await decideCodeVersion(first.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
+    expect(repeated.approvalId).toBe(first.approvalId);
+    await expect((async () => setCodePaused(code.id, false, ctx))()).rejects.toMatchObject({ code: "code_approval_revoked" });
+    const again = await submitCodeVersion(input(code, "approved", first.version.id), ctx);
+    expect(again.version.id).not.toBe(first.version.id);
+    expect(again.binding.sourceHash).toBe(first.binding.sourceHash);
+    expect(again.status).toBe("pending");
+    await decideCodeVersion(again.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
+    await activate(code, again);
+    await setCodePaused(code.id, true, ctx);
+    expect(await setCodePaused(code.id, false, ctx)).toEqual({ state: "active" });
+  });
   test("Cloud Login device revocation invalidates a Code approval before resume", async () => {
     const code = await newCode(),
       submission = await submitCodeVersion(input(code, "approved"), createCodeResourceContext(author));

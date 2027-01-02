@@ -7,6 +7,7 @@ import { accounts } from "@k2b/cloud/services";
 import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import { z } from "zod";
+import { giveOldCodeAccountName } from "../../../../../../scripts/fixtures/code-account";
 import {
   compileCapabilities,
   createCodeOwnerRoutes,
@@ -400,6 +401,8 @@ suiteFor(
         body: JSON.stringify(ref),
       });
     try {
+      expect(await (await read(f.ref)).json()).toEqual({ data: { title: expect.stringContaining("Lifecycle") } });
+      await giveOldCodeAccountName(f.principal!);
       expect(await (await read(f.ref)).json()).toEqual({ data: { title: expect.stringContaining("Lifecycle") } });
       expect((await read(other.ref)).status).toBe(403);
       expect((await read({ type: "spaces.space", id: "123456" })).status).toBe(403);

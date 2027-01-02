@@ -830,6 +830,30 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
     await sql`UPDATE approvals.requests SET expires_at='infinity'::timestamptz WHERE id=${request.id}::uuid`;
     expect((await read()).items.find((item) => item.id === `code:${expired.versionId}`)).toBeUndefined();
   });
+  test("a switch that stopped because of the person who started it says so and blames no target", async () => {
+    await sql`UPDATE code.codes SET state='deleting'`;
+    const f = await fixture();
+    const title = "Long title ".repeat(18).trim();
+    await sql`UPDATE code.codes SET active_version_id=${f.versionId}::uuid,state='active',title=${title} WHERE id=${f.codeId}`;
+    await sql`INSERT INTO auth.mandates(subject_kind,subject_user_id,owner_app_id,workload_type,workload_id,policy,state,confirmed_at)
+      VALUES('user',${owner}::uuid,'core','code.version',${f.versionId},'{"version":1}','active',now())`;
+    const next = crypto.randomUUID();
+    await sql`INSERT INTO code.versions(id,code_id,number,source_files,bundle,source_hash,bundle_hash,manifest,source_bytes,bundle_bytes,created_by)
+      VALUES(${next}::uuid,${f.codeId},6,'{}','fixture',${"c".repeat(64)},${"d".repeat(64)},'{"entrypoints":[],"secrets":[]}'::jsonb,1,7,${owner}::uuid)`;
+    await sql`INSERT INTO code.activations(id,code_id,version_id,activating_person,locale,cloud_admin,state,failure)
+      VALUES(gen_random_uuid(),${f.codeId},${next}::uuid,NULL,'de',false,'failed','{"code":"person_inactive"}')`;
+    for (const [locale, state] of [
+      ["de", ": Das Einschalten wurde gestoppt und lässt sich neu starten"],
+      ["en", ": Switching on stopped and can be started again"],
+    ] as const) {
+      const { items } = await listCodeWaiting({ ownerUserId: owner, locale, timeZone: "UTC" }, signal());
+      const entry = items.find((item) => item.id === `code-attention:${f.codeId}`);
+      expect(entry?.short).toStartWith("Long title");
+      expect(entry?.short).toEndWith(state);
+      expect(entry?.short).toHaveLength(160);
+      expect(entry).not.toHaveProperty("reason");
+    }
+  });
   test("an unavailable event app only omits its own attention entry; restored access removes it", async () => {
     await sql`UPDATE code.codes SET state='deleting'`;
     const failed = await fixture(),

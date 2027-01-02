@@ -171,7 +171,7 @@ async function listCodeAttentionWaiting(
             WHERE NOT EXISTS(SELECT 1 FROM code.secrets s WHERE s.code_id=c.id AND s.name=b->>'name'
               AND s.binding_revision=(b->>'binding_revision')::uuid AND s.encrypted IS NOT NULL)) THEN 'secret'
           WHEN c.active_version_id IS NOT NULL AND (m.id IS NULL OR m.state<>'active' OR m.confirmed_at IS NULL OR m.expires_at<=now()) THEN 'mandate'
-          WHEN c.activation_state='failed' AND c.failure->>'code' IN ('FORBIDDEN','authority_changed','authority_revoked','not_owner_manager') THEN 'access'
+          WHEN c.activation_state='failed' AND c.failure->>'code' IN ('FORBIDDEN','authority_changed','authority_revoked','not_owner_manager','person_inactive','access_lost') THEN 'access'
         END AS reason
       FROM candidates c LEFT JOIN code.versions v ON v.id=c.version_id LEFT JOIN LATERAL
         (SELECT id,state,expires_at,confirmed_at FROM auth.mandates WHERE owner_app_id IN ('core','runner') AND workload_type='code.version'
@@ -202,9 +202,16 @@ async function listCodeAttentionWaiting(
         }
       }
       const de = input.locale.startsWith("de");
-      const short = de
-        ? `${row.title} ${row.reason === "chat_missing" ? "braucht einen Chat" : row.reason === "secret" ? "braucht ein Secret" : row.reason === "mandate" ? "braucht deine Bestätigung" : "braucht Zugriff"}`
-        : `${row.title} ${row.reason === "chat_missing" ? "needs a chat" : row.reason === "secret" ? "needs a secret" : row.reason === "mandate" ? "needs your confirmation" : "needs access"}`;
+      // Only a place whose events the account cannot read needs access. Every other stop is about the person who started it:
+      // no reason of the contract fits, so the entry carries none and says by itself what happened and what helps.
+      const stopped = row.reason === "access" && row.failure_code !== "FORBIDDEN";
+      const state = de
+        ? stopped
+          ? ": Das Einschalten wurde gestoppt und lässt sich neu starten"
+          : ` ${row.reason === "chat_missing" ? "braucht einen Chat" : row.reason === "secret" ? "braucht ein Secret" : row.reason === "mandate" ? "braucht deine Bestätigung" : "braucht Zugriff"}`
+        : stopped
+          ? ": Switching on stopped and can be started again"
+          : ` ${row.reason === "chat_missing" ? "needs a chat" : row.reason === "secret" ? "needs a secret" : row.reason === "mandate" ? "needs your confirmation" : "needs access"}`;
       count++;
       const item: AiOpenQuestion = {
         id: `code-attention:${row.code_id}`,
@@ -212,9 +219,10 @@ async function listCodeAttentionWaiting(
         conversationId: "",
         conversationTitle: null,
         anchor: "",
-        short: [...short].slice(0, 160).join(""),
+        // A long title gives way, never what happened.
+        short: `${[...row.title].slice(0, 160 - state.length).join("")}${state}`,
         app: { name: "Code", icon: "ti ti-code" },
-        reason: row.reason,
+        ...(stopped ? {} : { reason: row.reason }),
         ...(row.reason === "chat_missing" && row.archived_chat_id
           ? { archivedChat: { id: row.archived_chat_id, title: [...(row.archived_chat_title ?? "")].slice(0, 200).join("") } }
           : {}),

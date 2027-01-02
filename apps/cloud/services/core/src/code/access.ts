@@ -7,6 +7,7 @@ import {
   cloudResourceRefAppId,
   codeOwnerRead,
   resolveCapabilityResourceReader,
+  type User,
 } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
 import {
@@ -18,11 +19,13 @@ import {
   hasCredentialScope,
   type PermissionLevel,
   type RequestAuthority,
-  userFromActor,
+  requestCaller,
 } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
+import type { AuditActor } from "@k2b/cloud/services/audit";
 import { z } from "zod";
 import type { Code, CodeOwner, CodePermission } from "./contracts";
+import { codeAccountName, managedForCode } from "./service-account";
 
 /** All Code reads and writes retain the caller's credential ceiling. No ambient user field is authority. */
 export type CodeContext = {
@@ -113,18 +116,25 @@ export async function readCodeOwners(refs: CloudResourceRef[], context: CodeCont
 export const codePerson = (context: CodeContext, write = false) => {
   const { authority } = context;
   context.signal?.throwIfAborted();
-  const user = userFromActor(authority.actor);
+  // A key that uses all rights of a person counts as that person; an account with rights of its own has no person.
+  const { person: user } = requestCaller(authority);
   if (
     !user ||
     authority.accessSubject.type !== "user" ||
     authority.accessSubject.userId !== user.id ||
-    (authority.actor.kind === "service_account" &&
-      (authority.actor.serviceAccount.kind === "code" || authority.actor.serviceAccount.status !== "active"))
+    (authority.actor.kind === "service_account" && authority.actor.serviceAccount.status !== "active")
   )
     throw new CodeDataError("FORBIDDEN", "Code requires a person.");
   const ceiling = codeCredentialCeiling(context);
   if (ceiling === "none" || (write && ceiling !== "write")) throw new CodeDataError("FORBIDDEN", "Credential does not allow Code access.");
   return user;
+};
+
+/** Who acts, for an entry of the audit log: the person whose rights apply and the account that used them. */
+export const codeAuditActor = (context: CodeContext): AuditActor => {
+  const { id, uid, provider, roles } = codePerson(context);
+  const { account } = requestCaller(context.authority);
+  return { userId: id, uid, provider, roles, account: { kind: account.kind, id: account.id } };
 };
 
 // Ownership is a fact about the person. Reading it does not authorize an administrative operation.
@@ -135,18 +145,17 @@ const ownerApp = grantRule({
     WHERE aa.app_id = ${id} AND a.permission = 'admin'`,
 });
 
-/** Resolve the resource's current title and permission through its canonical reader under this exact authority. */
-export const readCodeOwner = async (
-  owner: CodeOwner,
-  context: CodeContext,
-): Promise<{ title: string; admin: boolean; href?: string } | null> => {
+type CodeOwnerAnswer = { title: string; admin: boolean; href?: string } | null;
+
+/** `absent`: the application of the owner is not registered, so nobody was asked. */
+const askCodeOwner = async (owner: CodeOwner, context: CodeContext): Promise<CodeOwnerAnswer | "absent"> => {
   if (owner.kind === "person") {
     const user = codePerson(context);
     return user.id === owner.userId ? { title: user.displayName || user.uid, admin: true } : null;
   }
   if (owner.kind === "app") {
     const app = await getApp(owner.appId);
-    if (!app) return null;
+    if (!app) return "absent";
     const admin =
       app.access?.kind === "grants" &&
       (await createPermissionContext(context.authority, { app: "core", signal: context.signal }).require(ownerApp, app.id, "read")).ok;
@@ -166,6 +175,7 @@ export const readCodeOwner = async (
     if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(catalog.error.code)) return null;
     throw new CodeOwnerUnavailableError("Code owner provider unavailable");
   }
+  if (catalog.absent) return "absent";
   const reader = catalog.data && resolveCapabilityResourceReader(catalog.data.manifest, owner.ref);
   if (!reader) return null;
   const schema = z.object({ view: CloudResourceReaderViewSchema });
@@ -193,16 +203,32 @@ export const readCodeOwner = async (
   return { title: result.data.data.view.title, admin: result.data.data.view.permission === "admin", ...(href ? { href } : {}) };
 };
 
+/** Resolve the resource's current title and permission through its canonical reader under this exact authority. */
+export const readCodeOwner = async (owner: CodeOwner, context: CodeContext): Promise<CodeOwnerAnswer> => {
+  const answer = await askCodeOwner(owner, context);
+  return answer === "absent" ? null : answer;
+};
+
+/** For a decision that is kept: an application that is not registered did not say no, so this throws like any outage. */
+export const readAnsweringCodeOwner = async (owner: CodeOwner, context: CodeContext): Promise<CodeOwnerAnswer> => {
+  const answer = await askCodeOwner(owner, context);
+  if (answer === "absent") throw new CodeOwnerUnavailableError("Code owner application is not registered");
+  return answer;
+};
+
 /** Who looks at a Code page, as hosting resolved the request; any part is missing for a visitor without an account. */
 export type CodePageViewerAuthority = Partial<Pick<RequestAuthority, "actor" | "accessSubject" | "credentialKind">>;
 
+/** The signed-in person who opened a Code page in their own browser session, also a guest. A program is never one. */
+export const codePageVisitor = ({ actor, accessSubject, credentialKind }: CodePageViewerAuthority): User | null => {
+  if (credentialKind !== "session" || !actor || accessSubject?.type !== "user") return null;
+  const { person } = requestCaller({ actor, accessSubject, credentialKind, scopes: [] });
+  return person?.id === accessSubject.userId ? person : null;
+};
+
 /** A member of this Cloud on a Code page: a signed-in person in their own browser session who is not a guest. */
 export const isCodePageMember = ({ actor, accessSubject, credentialKind }: CodePageViewerAuthority): boolean =>
-  credentialKind === "session" &&
-  actor?.kind === "user" &&
-  accessSubject?.type === "user" &&
-  accessSubject.userId === actor.user.id &&
-  actor.user.profile !== "guest";
+  codePageVisitor({ actor, accessSubject, credentialKind })?.profile === "user";
 
 /**
  * F26: members may read the name of the person who owns a Code page they open, on its label and its card. Visitors
@@ -303,7 +329,8 @@ export const codeLiveReaders = async (
 export const codeAccountDisplayName = async (code: Code, context: CodeContext): Promise<string | null> => {
   codePerson(context);
   if (!code.serviceAccountId) return null;
-  const [account] = await sql<{ name: string; title: string | null; status: string }[]>`
-    SELECT name,title,status FROM auth.service_accounts WHERE id=${code.serviceAccountId}::uuid AND kind='code'`;
-  return account ? (await codeAccountPresenter({ locale: context.locale })(account)).displayName : null;
+  const [account] = await sql<{ title: string | null; status: string }[]>`
+    SELECT title,status FROM auth.service_accounts WHERE id=${code.serviceAccountId}::uuid AND ${managedForCode(code.id)}`;
+  if (!account || code.owner.kind === "person") return null;
+  return (await codeAccountPresenter({ locale: context.locale })({ ...account, name: codeAccountName(code.owner) })).displayName;
 };

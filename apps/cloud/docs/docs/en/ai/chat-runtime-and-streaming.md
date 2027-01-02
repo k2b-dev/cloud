@@ -937,7 +937,9 @@ tool block, and it never carries tool arguments or results. A Code change appear
 queued or running; withdrawn, replaced or activated versions leave the list.
 Operational attention names a missing Secret, access, mandate or chat and
 carries an `href` to the Code page, plus `reason` (`secret`, `access`,
-`mandate` or `chat_missing`) so the page can name the way out. Entries without a chat use an empty `conversationId`
+`mandate` or `chat_missing`) so the page can name the way out. If switching on stopped
+because of the person who started it, the entry has no `reason`, and its `short`
+says that it stopped and can be started again. Entries without a chat use an empty `conversationId`
 and `anchor`. Use this same snapshot for the page, sidebar and badge. Domain
 notification senders reuse the source's text and target.
 

@@ -16,13 +16,13 @@ import {
   middleware,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   setRequestTimeout,
-  userFromActor,
 } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
 import { publicCloudOrigin, readThemeFromCookieHeader } from "@k2b/cloud/shared";
 import { i18n } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { ssr } from "../config";
+import { codePageVisitor } from "./access";
 import { awaitCodeFileSettlement, type CodeFileTransfer, codeFileBody } from "./file-channel";
 import { codeDownloadBinding, offerCodeDownload, takeCodeDownload } from "./file-download";
 import { codeFrameKit } from "./frame-kit";
@@ -146,8 +146,8 @@ export function createCodeHostingRoutes(
   } = { version: codeRequestVersion, request: requestCodeRoute },
 ) {
   const router = new Hono<CodePageHostingContext>();
-  const downloadBinding = (c: Context) =>
-    codeDownloadBinding(c.get("sessionToken"), c.get("actor") ? userFromActor(c.get("actor"))?.id : undefined);
+  const downloadBinding = (c: Context<CodePageHostingContext>) =>
+    codeDownloadBinding(c.get("sessionToken"), c.get("actor") ? auth.getCaller(c).person?.id : undefined);
   const fileResponse = (c: Context, answer: CodeRouteAnswer, route: { public: boolean; audience?: "owner-data" }) => {
     if (answer.kind !== "file") throw new CodeRequestError("code_invalid_file", 503);
     const file = answer.file;
@@ -292,17 +292,17 @@ export function createCodeHostingRoutes(
         if (csrf !== null) c.header("X-Code-CSRF", csrf);
         const effectiveGroups =
           !isPublic && subject?.type === "user" ? await waitCodeRequest(getEffectiveGroups({ userId: subject.userId }), signal) : [];
-        const user =
-          !isPublic && actor?.kind === "user" && subject?.type === "user"
-            ? {
-                id: actor.user.id,
-                username: actor.user.uid,
-                groupIds: effectiveGroups.map((group) => group.id),
-                groupNames: effectiveGroups.map((group) => group.name),
-                kind: actor.user.profile,
-                name: actor.user.displayName,
-              }
-            : null;
+        const visitor = isPublic ? null : codePageVisitor({ actor, accessSubject: subject, credentialKind: c.get("credentialKind") });
+        const user = visitor
+          ? {
+              id: visitor.id,
+              username: visitor.uid,
+              groupIds: effectiveGroups.map((group) => group.id),
+              groupNames: effectiveGroups.map((group) => group.name),
+              kind: visitor.profile,
+              name: visitor.displayName,
+            }
+          : null;
         const response = await waitCodeRequest(
           deps.request({
             codeId,

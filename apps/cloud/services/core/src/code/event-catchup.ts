@@ -14,6 +14,7 @@ import { canReadCodeEventPlace, codeEventEntry, codeEventPrincipal } from "./eve
 import { CODE_EVENT_CONSUMER } from "./event-subscriptions";
 import { codeEventTargetKey } from "./events";
 import type { CodeResourceContext } from "./permissions";
+import { managedForCode } from "./service-account";
 import { codeSettings } from "./settings";
 import { findCode, insertCodeRun, readEditableCode } from "./store";
 import { requireCodeVersionApproval } from "./versions";
@@ -91,7 +92,7 @@ export const codeEventCatchupPumpConfig: PumpConfig<Input, number, Item> = {
           const [account] =
             principal.type === "user"
               ? await db`SELECT id FROM auth.users WHERE id=${principal.userId}::uuid FOR SHARE`
-              : await db`SELECT id FROM auth.service_accounts WHERE id=${principal.serviceAccountId}::uuid AND kind='code' AND status='active' FOR SHARE`;
+              : await db`SELECT id FROM auth.service_accounts WHERE id=${principal.serviceAccountId}::uuid AND ${managedForCode(code.id)} AND status='active' FOR SHARE`;
           const [execution] = await db`SELECT mandate.id FROM auth.mandates mandate
         JOIN events.app_subscriptions subscription ON subscription.resource_binding->>'mandateId'=mandate.id::text
         WHERE subscription.id=${subscription.id} AND mandate.id=${subscription.resource_binding.mandateId}::uuid
