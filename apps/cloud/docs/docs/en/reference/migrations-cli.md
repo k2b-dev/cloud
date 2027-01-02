@@ -94,8 +94,9 @@ and approval requirements.
 Update scripts, scheduled tasks, and agents that call the removed operations.
 
 Refresh the Pulse CLI plugin for each profile with `cld plugins update pulse`.
-Token creation now requires `cld pulse source-tokens create --output-file <path>`:
-it creates a new file with mode `0600` and prints no token in any output mode.
+The tokens of a source are
+[service accounts of this source](/en/docs/reference/deprecations-and-migrations#service-accounts-of-a-pulse-base-and-its-sources)
+now. `cld service-accounts add … --out <path>` writes a new key to a new file with mode `0600`.
 Moving a metrics endpoint to another origin removes its bearer token unless a
 replacement is supplied. Collectors can use an `Idempotency-Key` from the first
 attempt for safe batch retries; see [Pulse](/en/apps/pulse/automation#send-a-batch-with-http-ingest).

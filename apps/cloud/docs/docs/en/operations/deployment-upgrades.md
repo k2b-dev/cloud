@@ -29,8 +29,9 @@ is described for the people who use them. For you, four things matter:
   the earliest 10 minutes after the application of the object is ready, if it still does not find
   the object then. [Until then you can keep these keys](#when-an-application-takes-over-its-accounts).
 - **Keys of a Space, a notebook or another object are refused** until a version of
-  their application takes their accounts over. The source keys of Pulse are such keys
-  too. You do not have to wait: a key that you create after the update works right away.
+  their application takes their accounts over. Pulse does this for the keys of its
+  sources when it starts. A program that sends data before gets `401` and has to send it again.
+  You do not have to wait: a key that you create after the update works right away.
   Metrics tokens with the scope `metrics:read` go on by themselves as soon as Gateway
   operations has started. An OAuth client that signs in as the account of an object is
   refused as well, until the application takes this account over or you link the client to
@@ -292,7 +293,7 @@ end.
    [the deletion begins](#when-an-application-takes-over-its-accounts), and only the backup brings
    back what is deleted.
 
-6. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
+6. [Replace the keys that still wait](#replace-a-key-that-still-waits). Your monitoring
    needs no new key, because [metrics tokens with the scope `metrics:read` go on by
    themselves](#metrics-tokens-go-on-by-themselves).
 7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
@@ -441,12 +442,11 @@ Each table is needed for something else:
   the names itself.
 - **`auth.changeover_disabled_accounts`** is new and lists the accounts that the
   changeover disabled. Without the grant, an application cannot find or create the
-  account for the keys of an object. Nobody can create a key in Spaces and Notebooks or
-  a source key in Pulse.
+  account for the keys of an object. Nobody can create a key in Spaces and Notebooks.
 - **`auth.ended_resources`** is new and lists the objects that are deleted, so that
   nobody can add a service account or Code to them. It holds only the type and the ID of
-  each object. Without the grant, Contacts, Grids, Mail, Notebooks, Spaces, Venue and
-  every other application that calls `resourceEnded()` cannot delete or restore an
+  each object. Without the grant, Contacts, Grids, Mail, Notebooks, Pulse, Spaces, Venue
+  and every other application that calls `resourceEnded()` cannot delete or restore an
   object. Deleting an object also changes `auth.service_accounts` and `auth.access` and
   adds an entry to `events.outbox`. If you grant rights table by table, grant `SELECT`,
   `UPDATE` and `DELETE` on the first two.
@@ -499,13 +499,10 @@ Every other metrics token ends, because it could not read the metrics.
 need a new key, see
 [Scrape platform metrics](/en/docs/operations/observability#scrape-platform-metrics).
 
-### Replace the source keys of Pulse
+### Replace a key that still waits
 
-After the update, Pulse refuses the old source keys. Open the source in Pulse and create an API
-key in its details. Enter it in the program that sends the data.
-
-If the account of another object still shows **Waiting for its app** after its application has started,
-do the same: create a new key at this object, and enter it where the old one was used.
+If the account of an object still shows **Waiting for its app** after its application has started,
+create a new key at this object, and enter it where the old one was used.
 
 An old key works again when its application [takes over its
 account](#when-an-application-takes-over-its-accounts), unless [its object is gone or in the
