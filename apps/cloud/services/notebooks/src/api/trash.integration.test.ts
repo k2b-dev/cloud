@@ -210,7 +210,8 @@ suite("the trash of a notebook", () => {
           // An answer that there is nothing here repeats what was asked for, and so does an empty level of the tree.
           if (response.status === 404) continue;
           const body = Buffer.from(await response.arrayBuffer()).toString("latin1");
-          const found = place(body.replace(`"parentId":"${bird.shortId}","total":0`, ""));
+          // `linkedIds` names the links in the shown note's own text, as the text itself does.
+          const found = place(body.replace(`"parentId":"${bird.shortId}","total":0`, "").replace(/"linkedIds":\[[^\]]*\]/, ""));
           if (found === null) continue;
           shown.push(label);
           places.set(label, found);

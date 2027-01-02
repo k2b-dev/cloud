@@ -184,11 +184,11 @@ describe("the trash of a notebook", () => {
           else {
             const row = list(tab).getByRole("listitem").filter({ hasText: "Inventur" });
             const text = await row.innerText();
-            expect(text).toContain("Gelöscht von Ada Renz, 20.11.2026");
-            expect(text).toContain("endgültig weg am 20.12.2026");
+            expect(text).toContain("Gelöscht von Ada Renz, 20. Nov. 2026, 10:30");
+            expect(text).toContain("endgültig weg am 20. Dez. 2026");
             expect(text).toContain("2 Unternotizen");
             // a deletion nobody is named for, of a note without a title
-            expect(await list(tab).getByRole("listitem").filter({ hasText: "Ohne Titel" }).innerText()).toContain("Gelöscht 02.11.2026");
+            expect(await list(tab).getByRole("listitem").filter({ hasText: "Ohne Titel" }).innerText()).toContain("Gelöscht 2. Nov. 2026");
           }
           await shoot(tab, `${sample}-${view.width}`);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
@@ -281,11 +281,8 @@ describe("the trash of a notebook", () => {
     const { context, tab, errors, calls } = await open(wide);
     try {
       await tab.getByRole("link", { name: "Papierkorb" }).waitFor();
-      await tab.getByRole("link", { name: "Onboarding Lager" }).first().hover();
-      await tab
-        .getByRole("button", { name: /Onboarding Lager/ })
-        .first()
-        .click();
+      await tab.locator('[data-k2b-nav-tree-id="N00002"]').hover();
+      await tab.getByRole("button", { name: "Aktionen für Onboarding Lager" }).click();
       await tab.getByRole("menuitem", { name: "Löschen", exact: true }).click();
       await tab.getByText("„Onboarding Lager“ und 2 Unternotizen liegen im Papierkorb.").waitFor();
       await shoot(tab, "undo-1440");
