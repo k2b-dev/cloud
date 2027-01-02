@@ -1063,3 +1063,20 @@ test("print resolves safe Cloud links after rendering without changing browser l
   expect(print).toContain('data-reference="file"');
   expect(print.match(/href="https:\/\/public.example.test:8443[^"]*notes\/DEF456/g)).toHaveLength(2);
 });
+
+test("the properties with a value stand under the title, in the reader's language, and the block itself never shows", () => {
+  const properties = [
+    { key: "price", name: "Price <b>", kind: "euro" as const },
+    { key: "due", name: "Due", kind: "date" as const },
+  ];
+  const text = "@_properties\n:::data\nprice: 1234.5\nold: gone\n:::\n";
+  const draw = (markdown: string, given?: typeof properties) =>
+    renderNotebookBook({ markdown, notebookId: "book01", noteId: "note01", locale: "de", properties: given }).html;
+  const html = draw(`${text}# Market\n\nText\n`, properties);
+  expect(html).toMatch(/^\s*<h1[^>]*>[\s\S]*?<\/h1><div class="md-data-block">/);
+  expect(html).toContain("1.234,50");
+  expect(html).not.toMatch(/_properties|:::|<b>|Due|gone/);
+  // Without a title they stand above the text; without the notebook's properties nothing tells of them.
+  expect(draw(`${text}Text\n`, properties)).toMatch(/^\s*<div class="md-data-block">/);
+  expect(draw(`${text}# Market\n`)).not.toMatch(/md-data|1234/);
+});

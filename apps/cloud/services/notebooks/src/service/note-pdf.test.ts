@@ -6,10 +6,12 @@ import * as pdfModule from "@k2b/cloud/services/pdf";
 import { GotenbergRenderError, MarkdownPdfError, PDF_IMAGE_MAX_INPUT_BYTES, type PdfImageVariant } from "@k2b/cloud/services/pdf";
 import { DOCUMENTED_IMAGE_FORMS } from "../../../../../../packages/editor/src/markdown/lib/markdown-image.fixtures";
 import { renderNotebookBook } from "../lib/book-renderer";
+import { emojiIcon, signIcon } from "../lib/note-appearance";
 import { decodeNotePdfOmissions, encodeNotePdfOmissions, notePdfOmissionLabel } from "../lib/pdf-omissions";
 import type { Attachment } from "./attachments";
 import { buildNotePdfHtml, notePdfPhaseMs, renderNotePdf } from "./note-pdf";
 import { type NotePdfImageDependencies, notePdfImageBoxes, prepareNotePdfImages } from "./note-pdf-images";
+import { printSign } from "./print-sign";
 
 const NOTICES = ["note", "info", "success", "warning", "danger"] as const;
 const TONES = { note: "neutral", info: "info", success: "success", warning: "warning", danger: "danger" } as const;
@@ -128,6 +130,28 @@ describe("note PDF HTML", () => {
     const customOnly = build(":::info\nHello\n:::", { customCss: "body { color: #111; }" });
     expect(customOnly).not.toContain("@page { size: A4;");
     expect(customOnly).toContain('.k2b-notice-card[data-tone="info"]');
+  });
+
+  test("the symbol and the cover stand above the title, drawn without the page's icon font", async () => {
+    const sign = await printSign("star");
+    expect(sign).toStartWith('<svg viewBox="0 0 24 24" fill="none"');
+    const html = build("# Trip\n\nText.", { look: { icon: signIcon("star"), cover: { kind: "gradient", value: "sky" } }, sign });
+    const body = html.slice(html.indexOf("<body"));
+    expect(body).toContain('<div class="nb-cover" data-kind="gradient" data-value="sky">');
+    expect(body).toContain(`<span class="nb-pageicon" data-kind="sign" aria-hidden="true">${sign}</span>`);
+    expect(body).not.toContain("ti ti-star");
+    expect(body.indexOf("nb-cover")).toBeLessThan(body.indexOf("nb-pageicon"));
+    expect(body.indexOf("nb-pageicon")).toBeLessThan(body.indexOf("Trip"));
+    expect((await printSign("star-filled"))!).toContain('fill="currentColor"');
+  });
+
+  test("a note without a symbol and a cover, or with a sign that has no drawing, prints no empty place", async () => {
+    expect(await printSign("no-such-sign")).toBeNull();
+    for (const look of [
+      { icon: null, cover: null },
+      { icon: signIcon("no-such-sign"), cover: null },
+    ])
+      expect(build("# Trip", { look, sign: null })).not.toContain('class="nb-look"');
   });
 
   test("rejects empty notes and invalid custom CSS with the platform's errors", () => {
@@ -259,6 +283,53 @@ describe("PDF attachment packing", () => {
       ]);
       expect(result.omissions).toEqual([{ code: "not_found", kind: "image", label: "missing" }]);
       expect(render.mock.calls[0]![0].assets).toHaveLength(2);
+    } finally {
+      render.mockRestore();
+    }
+  });
+
+  test("the picture of a cover is packed like the pictures of the text, and its slot never reaches the page", async () => {
+    const render = spyOn(pdfModule, "renderHtmlToPdfWithConfig").mockResolvedValue({
+      pdf: new Uint8Array(),
+      contentType: "application/pdf",
+    });
+    const print = async (markdown: string, missing: string[] = []) => {
+      const result = await renderNotePdf(
+        {
+          markdown,
+          look: { icon: emojiIcon("\u{1F33F}"), cover: { kind: "image", value: "CVR123" } },
+          notebookId: "notebook",
+          notebookShortId: "ABC123",
+          publicOrigin: "https://cloud.example.test",
+          noteId: "note",
+          userId: null,
+          serviceAccountId: null,
+          boundNotebookId: null,
+          locale: "en",
+          title: "Cover",
+        },
+        {
+          config: { url: "http://gotenberg.invalid", timeoutMs: 1000, maxHtmlBytes: 1024 * 1024, maxPdfBytes: 1024 * 1024 },
+          maxAttachmentBytes: 1000,
+          imageDependencies: imageDeps({
+            list: async ({ shortIds }) => shortIds.filter((id) => !missing.includes(id)).map((id) => fixtureAttachment(id)),
+          }),
+        },
+      );
+      return { ...result, ...render.mock.calls.at(-1)![0] };
+    };
+    try {
+      const only = await print("# Plants");
+      expect(only.assets).toHaveLength(1);
+      expect(only.html).toMatch(/<div class="nb-cover" data-kind="image"><img [^>]*class="notebook-book-image"/);
+      expect(only.html).toContain('<span class="nb-emoji">\u{1F33F}</span>');
+
+      const both = await print("# Plants\n\n![photo](attach://ABC123)");
+      expect(both.assets).toHaveLength(2);
+
+      const gone = await print("# Plants", ["CVR123"]);
+      expect(gone.assets ?? []).toHaveLength(0);
+      for (const { html } of [only, both, gone]) expect(html).not.toMatch(/NOTEBOOK\w*SLOT/);
     } finally {
       render.mockRestore();
     }

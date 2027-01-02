@@ -7,6 +7,7 @@ import { MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadFile } from 
 import { noteLookMessages } from "./messages";
 import { type LookPicker, type NoteLookStore, recentSymbols } from "./note-look";
 import { PickerRemove, PickerTabs, SignPicker } from "./picker-controls";
+import { NOTE_LOOK_BUTTON } from "./title-offers";
 
 export type LookPickersProps = {
   store: NoteLookStore;
@@ -81,7 +82,7 @@ export default function NoteLookPickers(props: LookPickersProps) {
   const [tab, setTab] = createSignal<"emoji" | "signs" | "colors" | "images">(
     props.picker === "symbol" ? (symbol()?.kind === "sign" ? "signs" : "emoji") : look().cover?.kind === "image" ? "images" : "colors",
   );
-  const [place, setPlace] = createSignal<{ top: number; left: number }>({ top: 0, left: 0 });
+  const [place, setPlace] = createSignal<{ top: number; left: number }>();
   const [uploading, setUploading] = createSignal(false);
   const [uploadError, setUploadError] = createSignal<string | null>(null);
   const emoji = recentSymbols(props.me, "emoji");
@@ -137,14 +138,14 @@ export default function NoteLookPickers(props: LookPickersProps) {
   };
 
   onMount(() => {
-    // under the control that opened it, inside the note's column, never past its edge
+    // under the control that opened it, never past the note's edge; an offer stands behind the title, beside the look
     const host = panel?.offsetParent as HTMLElement | null;
     const from = props.opener();
-    if (host && from && host.contains(from)) {
+    if (host && from?.matches(`[${NOTE_LOOK_BUTTON}]`) && from.getClientRects().length > 0) {
       const box = from.getBoundingClientRect();
       const frame = host.getBoundingClientRect();
       const width = Math.min(PANEL_WIDTH, frame.width);
-      const left = props.picker === "cover" && from.closest(".nb-cover-act") ? box.right - frame.left - width : box.left - frame.left;
+      const left = props.picker === "cover" && from.matches(".nb-cover-act") ? box.right - frame.left - width : box.left - frame.left;
       setPlace({ top: box.bottom - frame.top + 6, left: Math.max(0, Math.min(left, frame.width - width)) });
     }
     if (props.picker === "cover")
@@ -175,7 +176,7 @@ export default function NoteLookPickers(props: LookPickersProps) {
       role="dialog"
       aria-label={props.picker === "symbol" ? t().chooseSymbol : t().chooseCover}
       data-picker={props.picker}
-      style={{ "--nb-pick-top": `${place().top}px`, "--nb-pick-left": `${place().left}px` }}
+      style={place() && { "--nb-pick-top": `${place()!.top}px`, "--nb-pick-left": `${place()!.left}px` }}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();

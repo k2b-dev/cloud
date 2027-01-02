@@ -1,5 +1,9 @@
+import { type NamedDataScalar, parseDataScalar } from "./data-scalar";
 import { literalMarkdownLines } from "./markdown-context";
 import { isIndentedCodeLine } from "./markdown-fences";
+import { propertyBlockEnd } from "./property-block";
+
+export { DATA_MAX_STRING_LENGTH, type NamedDataScalar } from "./data-scalar";
 
 export type NamedBlockType = "table" | "list" | "data" | "section" | "unknown";
 
@@ -26,7 +30,6 @@ export type NamedDataEntry = {
   value: NamedDataValue;
 };
 
-export type NamedDataScalar = string | number | boolean;
 export type NamedDataValue = NamedDataScalar | NamedDataScalar[];
 export type NamedDataDiagnostic = {
   code: "duplicate-block" | "duplicate-key" | "invalid-value" | "too-many-items" | "unclosed-block" | "unexpected-line";
@@ -38,7 +41,6 @@ export type NamedDataProperties = Record<string, Record<string, NamedDataValue>>
 
 export const DATA_MAX_ENTRIES = 64;
 export const DATA_MAX_LIST_ITEMS = 128;
-export const DATA_MAX_STRING_LENGTH = 2_000;
 
 type Line = {
   text: string;
@@ -196,9 +198,12 @@ export const extractDataBlocks = (md: string | null | undefined): DataBlock[] =>
   const namedDataStarts = new Set(namedDataBlocks.map((block) => block.blockStart));
   const blocks: DataBlock[] = namedDataBlocks.map((block) => ({ ...block }));
   const literal = literalMarkdownLines(md);
+  // The values of the note's properties stand under its title, not as a block of the text.
+  const properties = propertyBlockEnd(md);
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
+    if (line.from < properties) continue;
     const trimmed = line.text.trim();
     if (literal.has(i) || isIndentedCodeLine(line.text) || !/^:::data\b/.test(trimmed) || namedDataStarts.has(line.from)) continue;
 
@@ -246,31 +251,6 @@ export const namedBlockBody = (
   const firstContent = lineBreak === -1 ? md.length : lineBreak + 1;
   const closingLineStart = block.endLine > block.startLine ? md.lastIndexOf("\n", block.blockEnd - 1) + 1 : block.blockEnd;
   return md.slice(firstContent, closingLineStart).trim();
-};
-
-const parseDataScalar = (raw: string): NamedDataScalar | null => {
-  const value = raw.trim();
-  if (!value) return null;
-  if (value === "true") return true;
-  if (value === "false") return false;
-  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  if (value.startsWith('"') && value.endsWith('"')) {
-    try {
-      const parsed: unknown = JSON.parse(value);
-      return typeof parsed === "string" && parsed.length <= DATA_MAX_STRING_LENGTH ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-  if (value.startsWith("'") && value.endsWith("'")) {
-    const parsed = value.slice(1, -1).replace(/''/g, "'");
-    return parsed.length <= DATA_MAX_STRING_LENGTH ? parsed : null;
-  }
-  if (/^[\[\]{}&*!|>@`]/.test(value)) return null;
-  return value.length <= DATA_MAX_STRING_LENGTH ? value : null;
 };
 
 export const parseNamedDataBlockResult = (src: string): { entries: NamedDataEntry[]; diagnostics: NamedDataDiagnostic[] } => {

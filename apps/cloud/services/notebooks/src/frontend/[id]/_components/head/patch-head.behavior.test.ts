@@ -48,3 +48,17 @@ test("a focused heading keeps the focus when it gets other words and the one abo
   expect(b.ownerDocument.activeElement).toBe(b);
   expect(head.textContent).toBe("otherc");
 });
+
+test("a field that the page put into a row keeps its words, its place and the focus while the row changes around it", () => {
+  const row = (value: string) => `<div><div data-nb-key="p:status"><button data-nb-value="status">${value}</button></div></div>`;
+  const head = mount(row("open"));
+  const field = dom.document.createElement("textarea") as unknown as HTMLTextAreaElement;
+  field.setAttribute("data-nb-own", "");
+  head.querySelector('[data-nb-key="p:status"]')!.append(field);
+  field.value = "half a wo";
+  field.focus();
+  patchHead(head, row("closed"));
+  expect(head.querySelector("[data-nb-value]")!.textContent).toBe("closed");
+  expect(field.isConnected).toBe(true);
+  expect([field.value, field.ownerDocument.activeElement === field]).toEqual(["half a wo", true]);
+});

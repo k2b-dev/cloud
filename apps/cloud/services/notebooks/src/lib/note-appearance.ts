@@ -9,6 +9,8 @@
 export type NoteCoverKind = "color" | "gradient" | "image";
 export type NoteCover = { kind: NoteCoverKind; value: string };
 export type NoteLook = { icon: string | null; cover: NoteCover | null };
+/** The note one level up, as the way there shows it: its public ID, its name and its symbol. */
+export type NoteAbove = { id: string; title: string; icon: string | null };
 
 export type NoteSymbol = { kind: "emoji"; emoji: string } | { kind: "sign"; name: string };
 

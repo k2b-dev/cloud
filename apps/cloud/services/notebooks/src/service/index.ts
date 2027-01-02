@@ -13,6 +13,7 @@ import * as exporter from "./export";
 import * as favorites from "./favorites";
 import * as links from "./links";
 import * as notePaths from "./note-paths";
+import * as propertyDefinitions from "./note-property-definitions";
 import * as noteQuery from "./note-query";
 import * as noteRefs from "./note-refs";
 import * as notebookFigures from "./notebook-figures";
@@ -171,6 +172,15 @@ export const notebooksService = {
     change: calloutLooks.change,
     reset: calloutLooks.reset,
   },
+  /** What the properties of a notebook's notes are. */
+  property: {
+    list: propertyDefinitions.list,
+    usage: propertyDefinitions.usage,
+    create: propertyDefinitions.create,
+    change: propertyDefinitions.change,
+    remove: propertyDefinitions.remove,
+    resolveEdits: propertyDefinitions.resolveEdits,
+  },
   template: {
     list: templates.list,
     get: templates.get,
@@ -211,6 +221,7 @@ export const notebooksService = {
     getCurrentWithContent: notes.getCurrentWithContent,
     getWithContentByShortId: notes.getWithContentByShortId,
     resolveIdsToShortIds: notes.resolveIdsToShortIds,
+    getAbove: notes.getAbove,
     resolveShortIdsToNotebookShortIds: notes.resolveShortIdsToNotebookShortIds,
     getTree: notes.getTree,
     /** The sidebar's bounded view of the tree: opened levels as windows, and the filtered lists. */

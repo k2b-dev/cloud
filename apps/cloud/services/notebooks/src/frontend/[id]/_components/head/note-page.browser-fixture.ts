@@ -9,6 +9,8 @@ import * as Y from "yjs";
 import { fontPreloadLinks } from "../../../../../../../../../scripts/fixtures/cloud-font-head";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
+import type { NoteAbove, NoteLook } from "../../../../lib/note-appearance";
+import { type NoteProperty, propertyKey } from "../../../../lib/note-properties";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type { Backlink } from "../../../../service/links";
 import type { NoteHeadData } from "../../../../service/note-head";
@@ -16,13 +18,31 @@ import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import { earlyViewOf } from "../editor/early-view.fixture";
 import type { NoteView } from "../NoteWorkspace";
 import "../detail/ssr-test-plugin";
-import { headState, noteHeadHtml } from "./note-head";
+import { titleOffersHtml } from "../look/title-offers";
+import { hasPropertyRows, headState, noteHeadHtml } from "./note-head";
 import { noteHeadOf } from "./note-head.fixture";
 
 const { default: NotePageView } = await import("./NotePage.browser-fixture");
 const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
 
 export const NOW = "2026-11-20T12:00:00.000Z";
+/** The page's clock starts at the pinned time and runs; its timers and animation frames stay the browser's own. */
+export const pinPageClock = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned instant
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned instant
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
 export type NotePage = {
   text: string;
   head?: Partial<NoteHeadData>;
@@ -39,7 +59,13 @@ export type NotePage = {
   notes?: Backlink[];
   /** The files of the notebook; without them, those of `head`. */
   files?: NoteHeadData["attachments"];
+  /** The properties of the notebook; those of the note that the page opens with count. */
+  properties?: NoteProperty[];
+  look?: NoteLook;
+  /** The note one level up, which the sidebar holds as well. */
+  above?: NoteAbove;
 };
+const NO_LOOK: NoteLook = { icon: null, cover: null };
 
 /**
  * The page of one note as Cloud serves it, with everybody who has it open: the server renders the page, its island
@@ -96,7 +122,12 @@ export const startNotePage = async () => {
   let connected = true;
   /** The server answers what a page writes with this error, as after the end of a session. */
   let refusal: string | null = null;
+  /** The server takes no new symbol or cover. */
+  let keepsLook = false;
   const calls: string[] = [];
+  let properties: NoteProperty[] = [];
+  /** How many notes the server counts for a question about a property. */
+  let usage = { notes: 0, unfit: 0 };
   const open = new Set<Bun.ServerWebSocket<{ peer: string }>>();
   const state = (noteId: string) => Buffer.from(Y.encodeStateAsUpdate(docs.get(noteId)!)).toString("base64");
   const text = (noteId = "note01") => docs.get(noteId)!.getText("codemirror").toString();
@@ -139,7 +170,7 @@ export const startNotePage = async () => {
     items: notes[noteId]!.annotations ?? [],
     nextCursor: null,
   });
-  const headOf = (noteId: string) => noteHeadOf(text(noteId), { ...notes[noteId]!.head, noteId });
+  const headOf = (noteId: string) => noteHeadOf(text(noteId), { properties, ...notes[noteId]!.head, noteId });
 
   const markup = (noteId: string) => {
     const { as, lockedAt, locale = "en", mode = "rich", dictation } = notes[noteId]!;
@@ -149,25 +180,41 @@ export const startNotePage = async () => {
     const list = sampleNotes().map((entry, index) => (index === 0 ? { ...entry, shortId: noteId, title: titleOf(noteId) } : entry));
     const ctx = { ...notesContext(list, canWrite ? "write" : "read"), selectedNoteId: noteId };
     ctx.notebook = { ...ctx.notebook, id: "book01" };
+    const { above = null, look = NO_LOOK } = notes[noteId]!;
+    if (above) {
+      const [root] = ctx.sidebarTree.levels;
+      const [row, ...others] = root!.items;
+      ctx.sidebarTree = {
+        ...ctx.sidebarTree,
+        levels: [
+          { ...root!, items: [{ ...row!, ...above, hasChildren: true }, ...others] },
+          { parentId: above.id, total: 1, offset: 0, items: [{ ...row!, parentId: above.id }] },
+        ],
+        expandedIds: [above.id],
+      };
+    }
     const head = headOf(noteId);
+    const noteHead = noteHeadHtml(headState(head), {
+      now: NOW,
+      timeZone: ctx.dateConfig.timeZone ?? "UTC",
+      locale,
+      notebookId: "book01",
+      addsTags: !readOnly,
+    });
     const note: NoteView = {
       text: content,
       early: earlyViewOf(content, {
         locale,
         mode,
         editable: !readOnly,
-        head: noteHeadHtml(headState(head), {
-          now: NOW,
-          timeZone: ctx.dateConfig.timeZone ?? "UTC",
-          locale,
-          notebookId: "book01",
-          addsTags: !readOnly,
-        }),
+        head: noteHead,
+        offers: readOnly ? null : titleOffersHtml({ look, property: !hasPropertyRows(noteHead), open: null, locale }),
       }),
       head,
       now: NOW,
-      look: { icon: null, cover: null },
-      images: [],
+      look,
+      above,
+      images: head.attachments.filter((attachment) => attachment.kind === "image"),
       editor: {
         noteId,
         noteTitle: titleOf(noteId),
@@ -234,7 +281,8 @@ export const startNotePage = async () => {
         if (!notes[noteId]) return Response.json({ kind: "fallback", reason: "not-found" });
         if (notes[noteId].as) return Response.json({ kind: "fallback", reason: "readonly" });
         const contentMd = text(noteId);
-        const detail = { ...detailOf(noteId), contentMd, head: headOf(noteId), look: { icon: null, cover: null } };
+        const { look = NO_LOOK, above = null } = notes[noteId]!;
+        const detail = { ...detailOf(noteId), contentMd, head: headOf(noteId), look, above };
         return Response.json({
           kind: "ok",
           state: {
@@ -253,6 +301,14 @@ export const startNotePage = async () => {
           locked: false,
           durable: { state: state(noteId), cursor: null },
         });
+      if (url.pathname.endsWith("/appearance")) {
+        if (keepsLook) return Response.json({ message: "Not now" }, { status: 503 });
+        notes[noteId]!.look = { ...NO_LOOK, ...notes[noteId]!.look, ...(await request.json()) };
+        return Response.json({ id: noteId, ...notes[noteId]!.look });
+      }
+      if (url.pathname === `/api/notebooks/book01/notes/${noteId}`)
+        return Response.json({ id: noteId, ...NO_LOOK, ...notes[noteId]!.look });
+      if (url.pathname === "/api/notebooks/overview/activity") return Response.json({ data: [], nextCursor: null });
       if (url.pathname.endsWith("/annotations")) return Response.json({ text: text(noteId), ...annotationsOf(noteId) });
       if (url.pathname.endsWith("/block-preview")) {
         const { markdown = text(noteId) }: { markdown?: string } = await request.json();
@@ -270,6 +326,22 @@ export const startNotePage = async () => {
       }
       if (url.pathname === "/api/notebooks/book01/attachments")
         return Response.json(notes[noteId]!.files ?? notes[noteId]!.head?.attachments ?? []);
+      const key = /^\/api\/notebooks\/book01\/properties(?:\/([^/]+))?/.exec(url.pathname);
+      if (key) {
+        const property = properties.find((other) => other.key === key[1]);
+        if (url.pathname.endsWith("/usage")) return Response.json(usage);
+        if (request.method === "GET") return Response.json(properties);
+        if (request.method === "POST") {
+          const given: Pick<NoteProperty, "name" | "kind"> = await request.json();
+          const created = { key: propertyKey(given.name, new Set(properties.map((other) => other.key))), ...given };
+          properties = [...properties, created];
+          return Response.json(created);
+        }
+        if (!property) return Response.json({ message: "This property does not exist in this notebook." }, { status: 404 });
+        const changed: NoteProperty = request.method === "PATCH" ? { ...property, ...(await request.json()) } : property;
+        properties = properties.flatMap((other) => (other !== property ? other : request.method === "PATCH" ? changed : []));
+        return Response.json(changed);
+      }
       if (url.pathname.endsWith("/versions")) {
         const versions = notes[noteId]!.head?.versions ?? { items: [], total: 0 };
         return Response.json({ data: versions.items, pagination: { page: 1, per_page: 3, total: versions.total, has_next: false } });
@@ -323,7 +395,9 @@ export const startNotePage = async () => {
       held = null;
       connected = true;
       refusal = null;
+      keepsLook = false;
       calls.length = 0;
+      properties = page.properties ?? [];
       return `http://127.0.0.1:${server.port}/app/notebooks/book01/notes/note01`;
     },
     /** The answers with another note wait until the returned function is called. */
@@ -346,10 +420,28 @@ export const startNotePage = async () => {
     refuse: (code: (typeof notebooksYjs.errorCode)[keyof typeof notebooksYjs.errorCode]) => {
       refusal = code;
     },
+    /** The server takes no new symbol or cover, or takes them again. */
+    keepLook: (keeps: boolean) => {
+      keepsLook = keeps;
+    },
+    look: () => notes.note01!.look ?? NO_LOOK,
+    /** Someone else changes the symbol or the cover; the pages learn it from the live message. */
+    restyle: (look: NoteLook) => {
+      notes.note01!.look = look;
+    },
     /** The note's text as the server has it. */
     text,
     write,
     calls,
+    /** What the server has of the notebook's properties, and what it counts. */
+    properties: () => properties,
+    counts: (next: typeof usage) => {
+      usage = next;
+    },
+    /** Someone else changes the properties; the pages learn it from the live message (`workspaceChanged`). */
+    define: (next: NoteProperty[]) => {
+      properties = next;
+    },
     stop: () => server.stop(true),
   };
 };

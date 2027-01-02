@@ -38,6 +38,8 @@ export default function NoteViewMenu(props: {
    * offers to change them (look/NoteLook.tsx).
    */
   look?: () => NoteLook;
+  /** The offers stand behind the title (look/title-offers.ts): a note without a title and Markdown have them here instead. */
+  offers?: () => boolean;
   /** The open comments, for the phone's "⋯": a wide window has them beside the text. */
   comments?: NoteComments;
   /** An element inside the app host, whose width decides whether the phone's entries show. */
@@ -63,39 +65,30 @@ export default function NoteViewMenu(props: {
   // the menu closes first; the picker then opens over the note
   const openLook = (picker: LookPicker) =>
     requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(NOTE_LOOK_OPEN_EVENT, { detail: { picker } })));
-  const phoneEntries = (): MenuItem[] =>
-    phone()
+  // each with what it is now, as the pickers show it
+  const lookEntries = (look: NoteLook): MenuItem[] => [
+    { label: lookText().symbol, icon: "mood-smile", meta: noteEmoji(look.icon) ?? undefined, onClick: () => openLook("symbol") },
+    {
+      label: lookText().cover,
+      icon: "photo",
+      meta: look.cover ? (look.cover.kind === "image" ? lookText().image : lookText().colour) : undefined,
+      onClick: () => openLook("cover"),
+    },
+  ];
+  const noteEntries = (): MenuItem[] => [
+    ...(props.look && (phone() || props.offers?.() === false) ? lookEntries(props.look()) : []),
+    ...(phone() && props.comments
       ? [
-          // each with what it is now, as the pickers over the title show it
-          ...(props.look
-            ? [
-                {
-                  label: lookText().symbol,
-                  icon: "mood-smile",
-                  meta: noteEmoji(props.look().icon) ?? undefined,
-                  onClick: () => openLook("symbol"),
-                },
-                {
-                  label: lookText().cover,
-                  icon: "photo",
-                  meta: props.look().cover ? (props.look().cover?.kind === "image" ? lookText().image : lookText().colour) : undefined,
-                  onClick: () => openLook("cover"),
-                },
-              ]
-            : []),
-          ...(props.comments
-            ? [
-                {
-                  label: commentMessages.resolve([locale()]).t.commentsButton({ count: props.comments.open }),
-                  icon: "message-circle",
-                  onClick: () => props.comments?.onOpen(),
-                },
-              ]
-            : []),
+          {
+            label: commentMessages.resolve([locale()]).t.commentsButton({ count: props.comments.open }),
+            icon: "message-circle",
+            onClick: () => props.comments?.onOpen(),
+          },
         ]
-      : [];
+      : []),
+  ];
   const items = (): MenuEntry[] => {
-    const here = phoneEntries();
+    const here = noteEntries();
     return [
       ...props.actions.menu(),
       ...(props.mode === "edit"

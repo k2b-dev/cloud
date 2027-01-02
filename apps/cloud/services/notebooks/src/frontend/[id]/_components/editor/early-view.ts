@@ -27,6 +27,7 @@ import { earlyText } from "./early-text";
 import { earlyViewClasses } from "./early-view-styles";
 import { lineStyle } from "./line-style";
 import { type EarlyView, editorAnnotations, editorText } from "./note-preview";
+import { propertiesEnd, propertyLinesDrawn } from "./property-lines";
 import { titleLineExtension } from "./title-line";
 
 /** So many rows fill a common screen. The later ones stand in groups of as many, which cost nothing until they come near the screen. */
@@ -44,6 +45,8 @@ type Input = {
   editable: boolean;
   /** What stands under the title (`noteHeadHtml`). */
   head: string | null;
+  /** What a writer can add behind the title (`titleOffersHtml`). */
+  offers?: string | null;
   annotations: AnnotationProjection | null;
   /** The reader's user ID, whose own comments read as "you". */
   me: string;
@@ -79,12 +82,13 @@ const openMarks = (projection: AnnotationProjection | null, text: string, me: st
 
 /** The extensions that draw the formatted text of a page, in the editor's order. */
 export const earlyViewExtensions = (
-  input: Pick<Input, "notebookId" | "locale" | "editable" | "head" | "imageSize"> & { blocks?: BlockPreviewResult },
+  input: Pick<Input, "notebookId" | "locale" | "editable" | "head" | "offers" | "imageSize"> & { blocks?: BlockPreviewResult },
 ): Extension => {
   const locale = () => input.locale;
   return [
     staticHighlighting(earlyViewClasses),
-    titleLineExtension(input.head, { rich: true }),
+    propertyLinesDrawn,
+    titleLineExtension(input.head, { rich: true, offers: input.offers }),
     pageNoteBlocks({
       notebookId: input.notebookId,
       locale: input.locale,
@@ -142,10 +146,12 @@ export const drawEarlyView = (input: Input): EarlyView => {
     }
   }
   if (rich && rows > GROUP_ROWS) add("</div>");
+  // Where the caret stands at first: the title, not the lines above it that hold the properties.
+  const first = rich ? state.update({ selection: { anchor: propertiesEnd(state.doc) } }).state : state;
   return {
     parts,
     lastNumber: "9".repeat(String(text.split("\n").length).length),
-    style: lineStyle(state, syntaxTree(state)),
+    style: lineStyle(first, syntaxTree(first)),
     check: tableCheck(text, input.locale),
   };
 };

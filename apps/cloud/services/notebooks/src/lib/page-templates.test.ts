@@ -46,6 +46,8 @@ describe("isBlankPage", () => {
     // A title typed over leaves "# " behind, which is still only a title.
     expect(isBlankPage("# ")).toBe(true);
     expect(isBlankPage("   # Indented title")).toBe(true);
+    // Its properties are no text either.
+    expect(isBlankPage("@_properties\n:::data\nstatus: open\n:::\n# New Document\n")).toBe(true);
   });
 
   test("four spaces before # are indented code, not a title, so a template never replaces it", () => {

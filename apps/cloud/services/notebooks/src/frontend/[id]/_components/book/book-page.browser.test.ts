@@ -8,7 +8,7 @@ import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
-import { bookLookHtml } from "../../../../service/book";
+import { coverImageHtml, noteLookHtml } from "../../../../lib/note-look-html";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import { earlyViewOf } from "../editor/early-view.fixture";
 import { headState, noteHeadHtml } from "../head/note-head";
@@ -179,7 +179,10 @@ const SAMPLES: Record<string, Sample> = {
     ]),
     noteTitle: "Blöcke",
   },
-  cover: { html: bookLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, "book01") + OVERVIEW.html },
+  cover: {
+    html:
+      noteLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, { image: coverImageHtml("book01") }) + OVERVIEW.html,
+  },
   // tasks, a link and three headings: everything a note can have under its title
   belongs: {
     ...bookNote(
@@ -345,6 +348,7 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
                   },
                 },
                 look: { icon: null, cover: null },
+                above: null,
                 images: [],
               },
             });
@@ -582,7 +586,7 @@ for (const width of [1440, 1280, 390])
     }
     const [first] = measured;
     expect(measured).toEqual(views.map(([view]) => ({ ...first, view })));
-    expect(first).toMatchObject({ head: 0, type: [width === 390 ? 26 : 32, "600"], bar: [44, width === 390 ? 28 : 20] });
+    expect(first).toMatchObject({ head: 0, type: [width === 390 ? 28 : 34, "600"], bar: [44, width === 390 ? 28 : 20] });
     expect(first!.text).toBe("Lena Hartwig · zuletzt 16. Okt., 19:26");
   }, 60_000);
 
@@ -920,7 +924,7 @@ for (const width of [1440, 390])
       expect(measured.tones).toBe(5);
       expect(measured.title).toBe(measured.sign);
       // the first heading is the title, in the type the editor gives the note's first line
-      expect(measured.headings).toEqual([width === 390 ? 26 : 32, 18, 14, 14, 14, 14]);
+      expect(measured.headings).toEqual([width === 390 ? 28 : 34, 18, 14, 14, 14, 14]);
       // the 16 px box in the middle of the list step, 26 px on the desktop and 22 px on the phone
       expect(measured.task).toEqual([width === 390 ? 3 : 5, '""']);
       const opened = ["none", "text", false];

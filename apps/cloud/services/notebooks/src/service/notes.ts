@@ -19,7 +19,7 @@ import { ConflictError, RetentionGapError } from "@k2b/sync";
 import type { TransactionSQL } from "bun";
 import * as Y from "yjs";
 import { markNoteUpdated, publishNoteCreated } from "../app-events";
-import { coverOf, type NoteCover } from "../lib/note-appearance";
+import { coverOf, type NoteAbove, type NoteCover } from "../lib/note-appearance";
 import { NOTE_DELETE_ADMIN_ONLY, NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "../lib/note-delete-permission";
 import {
   applyNoteEdits,
@@ -44,6 +44,7 @@ import type { NotebookPermissions } from "../permissions";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 import * as activity from "./activity";
 import { dataPropertiesForContent } from "./note-properties";
+import { adopt } from "./note-property-definitions";
 import { reindexNoteRefsSafe } from "./note-refs";
 import { buildTextQuery } from "./search";
 import { invalidated, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
@@ -796,6 +797,20 @@ export const resolveIdsToShortIds = async (params: { ids: string[] }): Promise<M
     WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])
   `;
   return new Map(rows.map((row) => [row.id, row.short_id]));
+};
+
+/**
+ * The note one level up, for the way there. Access belongs to the notebook, so the caller's right to read the note
+ * covers it; a parent in any other notebook is none.
+ */
+export const getAbove = async (note: Pick<Note, "notebookId" | "parentId">): Promise<NoteAbove | null> => {
+  if (!note.parentId) return null;
+  const [row] = await sql<{ short_id: string; title: string; icon: string | null }[]>`
+    SELECT short_id, title, icon
+    FROM notebooks.notes
+    WHERE id = ${note.parentId}::uuid AND notebook_id = ${note.notebookId}::uuid
+  `;
+  return row ? { id: row.short_id, title: row.title, icon: row.icon } : null;
 };
 
 /** Titles of the notes of one notebook with these public IDs; IDs of other notebooks are left out. */
@@ -2568,6 +2583,7 @@ export const copyToNotebook = async (params: {
   targetNotebookId: string;
   targetParentId?: string | null;
   creatorId: string | null;
+  actor?: activity.NotebookActivityIdentity;
 }): Promise<MutationResult<Note>> => {
   const { noteId, targetNotebookId, targetParentId, creatorId } = params;
 
@@ -2590,12 +2606,29 @@ export const copyToNotebook = async (params: {
     });
     return { ok: false, error: "Failed to copy note content", status: 500 };
   }
-  return create({
-    data: {
-      notebookId: targetNotebookId,
-      parentId: targetParentId ?? undefined,
-      contentMd: contentMd ?? undefined,
-    },
-    creatorId,
-  });
+  const actor = params.actor ?? (creatorId ? { kind: "user" as const, id: creatorId } : { kind: "system" as const, id: null });
+  // A note that is not created leaves no property behind in the other notebook.
+  let refused: Extract<MutationResult<Note>, { ok: false }> | null = null;
+  try {
+    return await workspaceTransaction(async (tx) => {
+      const created = await create({
+        data: {
+          notebookId: targetNotebookId,
+          parentId: targetParentId ?? undefined,
+          contentMd: contentMd === null ? undefined : await adopt(tx, { contentMd, from: source.notebookId, to: targetNotebookId, actor }),
+        },
+        creatorId,
+        actor,
+        tx,
+      });
+      if (!created.ok) {
+        refused = created;
+        throw new Error(created.error);
+      }
+      return created;
+    });
+  } catch (error) {
+    if (refused) return refused;
+    throw error;
+  }
 };

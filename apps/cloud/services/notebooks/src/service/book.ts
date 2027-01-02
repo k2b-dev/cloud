@@ -1,10 +1,10 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { type Authorized, authorizedId } from "@k2b/cloud/server";
 import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
-import { highlight } from "@k2b/stdlib";
+import { noteAboveLink } from "../frontend/[id]/_components/look/note-above";
 import { type BookReferences, renderNotebookBook } from "../lib/book-renderer";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "../lib/book-renderer-messages";
-import { parseNoteIcon } from "../lib/note-appearance";
+import { coverImageHtml, noteLookHtml } from "../lib/note-look-html";
 import { parseNotebookQueryBlocks, queryPageSize } from "../lib/query-blocks";
 import type { NotebookPermissions } from "../permissions";
 import * as attachments from "./attachments";
@@ -38,41 +38,25 @@ export const readBookNote = async (
   const notebookId = authorizedId(proof, rule, "read");
   const note = await notes.getWithContentByShortId({ shortId: params.noteShortId });
   if (!note || note.notebookId !== notebookId) return null;
-  const { document } = await renderBookDocument({
-    ...params,
-    notebookId,
-    noteId: note.id,
-    markdown: note.contentMd ?? "",
-    pages: params.pages ?? new Map(),
-  });
+  const [{ document }, above] = await Promise.all([
+    renderBookDocument({
+      ...params,
+      notebookId,
+      noteId: note.id,
+      markdown: note.contentMd ?? "",
+      pages: params.pages ?? new Map(),
+    }),
+    notes.getAbove(note),
+  ]);
+  const look = noteLookHtml(
+    { icon: note.icon ?? null, cover: note.cover ?? null },
+    {
+      image: coverImageHtml(params.notebookShortId),
+      above: above && noteAboveLink(above, { notebookId: params.notebookShortId, locale: params.locale, presentationMode: "book" }),
+    },
+  );
   // Do not return a collaboration snapshot or raw notebook data to the Book surface.
-  return { note, document: { ...document, html: bookLookHtml(note, params.notebookShortId) + document.html } };
-};
-
-/**
- * The page's symbol and cover above its title, as the note shows them for readers (note-look.port.css), in the server's
- * HTML so Book needs no script for them. The symbol is decoration next to the title; the cover image too.
- */
-export const bookLookHtml = (note: Pick<notes.Note, "icon" | "cover">, notebookShortId: string): string => {
-  const symbol = parseNoteIcon(note.icon);
-  const cover = note.cover;
-  if (!symbol && !cover) return "";
-  const attr = highlight.escape;
-  const coverHtml = !cover
-    ? ""
-    : `<div class="nb-cover-wrap"><div class="nb-cover" data-kind="${attr(cover.kind)}"${
-        cover.kind === "image" ? "" : ` data-value="${attr(cover.value)}"`
-      }>${
-        cover.kind === "image"
-          ? `<img class="nb-cover-img" alt="" src="/api/notebooks/${encodeURIComponent(notebookShortId)}/attachments/${encodeURIComponent(cover.value)}/content?v=1">`
-          : ""
-      }</div></div>`;
-  const symbolHtml = !symbol
-    ? ""
-    : `<div class="nb-look-col"><span class="nb-pageicon" data-kind="${symbol.kind}" aria-hidden="true">${
-        symbol.kind === "emoji" ? `<span class="nb-emoji">${attr(symbol.emoji)}</span>` : `<i class="ti ti-${attr(symbol.name)}"></i>`
-      }</span></div>`;
-  return `<div class="nb-look" data-book=""${cover ? ' data-cover=""' : ""}${symbol ? ' data-symbol=""' : ""}>${coverHtml}${symbolHtml}</div>`;
+  return { note, document: { ...document, html: look + document.html } };
 };
 
 /** Query results for the reading subject, keyed by the query's one-based source line. */

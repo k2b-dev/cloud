@@ -126,6 +126,7 @@ export default ssr<AuthContext>(async (c) => {
     readonlyMode,
     graph,
     versionHistory,
+    properties,
     ctx,
     appUrl,
     currentHref,
@@ -156,9 +157,12 @@ export default ssr<AuthContext>(async (c) => {
           noteId={selectedNote?.id ?? selectedNoteId}
           noteTitle={selectedNote?.title ?? ""}
           noteIcon={selectedNote?.icon ?? null}
+          noteCover={selectedNote?.cover ?? null}
+          noteAbove={selectedNote?.above ?? null}
           initialComparison={c.req.query("compare") || undefined}
           isLocked={!!selectedNote?.lockedAt}
           currentContentMd={selectedNote?.contentMd ?? null}
+          properties={properties}
           dateConfig={dateConfig}
           initialVersions={versionHistory?.versions}
           initialTotal={versionHistory?.total}
@@ -222,9 +226,11 @@ export default ssr<AuthContext>(async (c) => {
                       historyIncomplete: selectedNote.historyIncomplete,
                       isLocked: !!selectedNote.lockedAt,
                       look: { icon: selectedNote.icon ?? null, cover: selectedNote.cover ?? null },
+                      above: selectedNote.above,
                     },
                   },
                   look: { icon: selectedNote.icon ?? null, cover: selectedNote.cover ?? null },
+                  above: selectedNote.above,
                   images: head.attachments.filter((attachment) => attachment.kind === "image"),
                 }
               : null

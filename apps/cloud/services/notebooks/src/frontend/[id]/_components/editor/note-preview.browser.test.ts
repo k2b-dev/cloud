@@ -250,7 +250,7 @@ for (const fixture of [
       const before = await measure(page, ".notebook-note-preview__line", count);
       const metaBefore = await measure(page, HEAD_PARTS, 40);
       if ("head" in fixture) {
-        if (fixture.mode === "rich") closeTo(before[0]!.box.height, fixture.width === 390 ? 32 : 40, "Title: height");
+        if (fixture.mode === "rich") closeTo(before[0]!.box.height, fixture.width === 390 ? 35 : 42, "Title: height");
         expect(metaBefore.length).toBeGreaterThan(1);
       }
       release?.();
@@ -473,11 +473,11 @@ const beginnings = {
 const beginning = (page: Page, words: string[]) =>
   page.evaluate((words) => {
     const root = document.querySelector(".cm-content, #notebook-book-content")!;
-    const found: Record<string, { left: number; top: number; look: string }> = {};
+    const found: Record<string, { left: number; top: number; width: number; look: string }> = {};
     const head = root.querySelector(".nb-head");
     if (head) {
       const box = head.getBoundingClientRect();
-      found["the line below the title"] = { left: box.x, top: box.y, look: `${Math.round(box.width)}` };
+      found["the line below the title"] = { left: box.x, top: box.y, width: box.width, look: "" };
     }
     for (const text of words) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, (node) =>
@@ -491,8 +491,8 @@ const beginning = (page: Page, words: string[]) =>
       range.setEnd(node, at + text.length);
       const box = range.getClientRects()[0]!;
       const style = getComputedStyle(node.parentElement!);
-      const look = [Math.round(Number.parseFloat(style.fontSize) * 10) / 10, style.fontWeight, style.color, Math.round(box.width)];
-      found[text] = { left: box.x, top: box.y, look: look.join(" ") };
+      const look = [Math.round(Number.parseFloat(style.fontSize) * 10) / 10, style.fontWeight, style.color];
+      found[text] = { left: box.x, top: box.y, width: box.width, look: look.join(" ") };
     }
     const first = Math.min(...Object.values(found).map(({ top }) => top));
     const underline = [...root.querySelectorAll(".cm-line")].find((line) => line.textContent === "===")?.getBoundingClientRect();
@@ -522,6 +522,7 @@ for (const width of [1440, 390])
         for (const [part, there] of Object.entries(edit)) {
           closeTo(read[part]!.left, there.left, `${part}: left`);
           closeTo(read[part]!.top, there.top, `${part}: top`);
+          closeTo(read[part]!.width, there.width, `${part}: width`);
           expect([part, read[part]!.look]).toEqual([part, there.look]);
         }
       } finally {

@@ -44,6 +44,8 @@ test("the head stands below the title and above a text without one", () => {
     ["\n# Plan", "above 1"],
     ["## Plan", "above 1"],
     ["- Plan\n===", "above 1"],
+    ["@_properties\n:::data\nstatus: open\n:::\n# Plan\nText", "below 5"],
+    ["@_properties\n:::data\nstatus: open\n:::\nText\n# Plan", "above 5"],
   ] as const)
     expect([text, place(note(text))]).toEqual([text, where]);
 });

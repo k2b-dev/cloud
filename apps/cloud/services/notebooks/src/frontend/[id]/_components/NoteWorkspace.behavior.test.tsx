@@ -34,6 +34,7 @@ const noteView = (
   now: NOTES_NOW,
   images: [],
   look: { icon: null, cover: null },
+  above: null,
   text,
   early: {
     parts: [

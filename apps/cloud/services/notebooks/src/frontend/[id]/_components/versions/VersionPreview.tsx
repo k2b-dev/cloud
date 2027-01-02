@@ -6,24 +6,26 @@ import { notebookWorkspaceMessages } from "../../messages";
 import { type DiffRow, foldUnchanged } from "./version-history";
 
 /**
- * A saved version as the reader sees it: the note's rendered Markdown with its charts. It stands inside the
+ * A saved version as the reader sees it: what stands above the note's title, then its rendered Markdown with its charts. It stands inside the
  * version pane's `Canvas`, so it keeps the note's own typography.
  */
-export const VersionContent = (props: { html: string }) => {
+export const VersionContent = (props: { look: string; html: string }) => {
   const locale = useLocale();
   return (
-    <div class="mx-auto w-full max-w-4xl p-4">
-      <article
-        class="notebook-book-content"
-        innerHTML={props.html}
-        ref={(element) =>
-          // User effects run after the render effect that writes the version's HTML.
-          createEffect(() => {
-            void props.html;
-            onCleanup(enhanceNotebookCharts(element, locale(), notebookChartOptions));
-          })
-        }
-      />
+    <div class="nb-version">
+      <div class="mx-auto w-full max-w-4xl p-4">
+        <article
+          class="notebook-book-content"
+          innerHTML={props.look + props.html}
+          ref={(element) =>
+            // User effects run after the render effect that writes the version's HTML.
+            createEffect(() => {
+              void (props.look + props.html);
+              onCleanup(enhanceNotebookCharts(element, locale(), notebookChartOptions));
+            })
+          }
+        />
+      </div>
     </div>
   );
 };

@@ -1,36 +1,35 @@
-/* Ported from cloud-dev/notebooks-editor-pill v4, section 5 "Symbol und Titelbild" (appearance.css `.offers`,
-   `.pageicon`, `.cover`, `.pick`, `.swatches`, `.thumbs`): a note's symbol and cover above its title, outside
-   its text (look/NoteLook.tsx, NoteLookPickers.tsx; Book draws the same markup from service/book.ts). Values map to
-   @k2b/ui v2 tokens where one exists. Scope: `.nb-look`, the look's own element, inside the note's Canvas, and `.nb-pick`
-   inside it; v2 parts inside a picker (Tabs, Input, Button) keep their own look.
+/* What stands above a note's title, outside its text: the way to the note above, the cover and the symbol
+   (look/NoteLook.tsx; Book, a version and the printed note draw the same markup from lib/note-look-html.ts), the offers
+   behind the title (look/title-offers.ts), and the pickers (NoteLookPickers.tsx). Values map to @k2b/ui v2 tokens where
+   one exists. Scope: `.nb-look`, the look's own element, inside the note's Canvas, `.nb-offers` in the title's line, and
+   `.nb-pick`; v2 parts inside a picker (Tabs, Input, Button) keep their own look.
 
-   Mockup values without a token (kept as numbers):
-   - offers row 28 px high, 6 px below it, its buttons 8 px inside, radius 8, sign 16 px;
-   - symbol 64 px (48 px on the phone), emoji 52 px (40), sign tile radius 16 with a 36 px sign, 12 px below it (8);
-   - with a cover the symbol lifts 34 px (26) over its lower edge, a sign tile ringed 4 px in the surface colour;
-   - cover band 200 px (120 px on the phone); its buttons 28 px, 10 px inside, 20 px from the right, 14 px from the bottom;
+   Values of the approved mockup without a token (kept as numbers):
+   - the title's line stands 38 px below the note's top or its cover (26 px on the phone);
+   - cover 196 px (148 px on the phone); the buttons on it 28 px high, 10 px inside, radius 7, 14 px from its top;
+   - symbol 44 px, with a cover 68 px (60 px on the phone), 4 px inside; on a cover its middle stands on the lower edge;
+   - the note above 20 px high with 3/8 px inside, its symbol's left edge 8 px left of the text;
+   - offers 30 px, radius 7, 2 px apart, 10 px behind the title, icons 18 px;
    - picker 352 px, radius 12, the v2 float shadow; tabs row 40 px; body 10/12/12 px inside;
      swatches 44 px in four columns, thumbnails 58 px in three, 8 px apart; upload 36 px with a dashed edge;
-   - cover colours: the gradients of the mockup's swatches (sky, green, rose, violet, amber, night) have no token. */
+   - cover colours: the gradients of the swatches (sky, green, rose, violet, amber, night) have no token. */
 
-/* ── the column: as wide as the note's text, beside it in every layout (app.css `.notebook-note-preview__content`) ── */
+/* ── the note's top: every height here is known before a picture or a font has loaded, so nothing moves ── */
 .nb-look {
+  /* where the text begins */
+  --nb-look-inset: var(--notebook-inset, 0px);
+  --nb-symbol: 44px;
   position: relative;
+  display: flow-root;
+  /* with the text column's 4 px above its first line, the title's 38 px */
+  padding-bottom: 34px;
 }
-/* The title's line stands 40 px below the note's top, as in cloud-dev/notebooks-lesen v3 and in Book (book.port.css):
-   this room, the offers' row (28 px and 6 px below it) and the text column's 4 px above its first line. */
-.nb-look:not([data-cover]) {
-  padding-top: 2px;
+.nb-look[data-cover] {
+  --nb-symbol: 68px;
 }
-/* the pickers place themselves in .nb-look, under the control that opened them, wherever it stands */
 .nb-look-col {
-  max-width: min(100% - 2 * var(--notebook-inset), var(--notebook-measure));
-  margin-inline: var(--notebook-inset) auto;
-}
-@container notebook-surface (min-width: 48rem) {
-  .nb-look-col {
-    max-width: min(100% - 7rem, var(--notebook-measure));
-  }
+  max-width: min(100% - 2 * var(--nb-look-inset), var(--notebook-measure));
+  margin-inline: var(--nb-look-inset) auto;
 }
 /* the text below starts right under the look: the scroller's own top room is the look's */
 .nb-look + .notebook-note-preview__scroller,
@@ -38,94 +37,133 @@
   padding-top: 0;
 }
 
-/* ── the offers: a fixed row, always there and invisible at rest, so a pointer over the title moves nothing ── */
-.nb-look .nb-offers {
+/* ── the note above: a quiet button over the title, and on a cover one of its own ground ── */
+.nb-look .nb-above {
   display: flex;
-  gap: 2px;
-  height: 28px;
-  margin: 0 0 6px -8px;
-  opacity: 0;
-}
-.nb-look[data-cover] .nb-offers {
-  margin-top: 14px;
-}
-.nb-look:hover .nb-offers,
-.nb-look:focus-within .nb-offers,
-.nb-look:has(+ .notebook-comments-host .cm-content > :first-child:hover) .nb-offers,
-.nb-look:has(+ .notebook-note-preview__scroller .notebook-note-preview__line:first-of-type:hover) .nb-offers {
-  opacity: 1;
-}
-.nb-look .nb-offer {
-  display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(100% - 2 * var(--nb-look-inset) + 16px, var(--notebook-measure));
+  height: 26px;
+  margin: 26px 0 -14px calc(var(--nb-look-inset) - 8px);
   padding: 0 8px;
+  border-radius: var(--k2-r-mark);
+  color: var(--k2-n600);
+  font: var(--k2-t-meta);
+  font-size: 13px;
+  line-height: 20px;
+  text-decoration: none;
+}
+.nb-look .nb-above > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-look .nb-above > :is(i, .nb-emoji) {
+  flex: none;
+  width: 16px;
+  font-size: 14px;
+  line-height: 1;
+  text-align: center;
+}
+.nb-look .nb-above:hover {
+  background: var(--k2-n100);
+  color: var(--k2-n950);
+}
+.nb-look[data-cover] .nb-above,
+.nb-look .nb-cover-act {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--k2-surface) 94%, transparent);
+  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
+  color: var(--k2-n800);
+  font: var(--k2-t-meta);
+  font-size: 13px;
+}
+.nb-look[data-cover] .nb-above {
+  left: var(--nb-look-inset);
+  /* beside "Change cover" in every language */
+  max-width: calc(100% - var(--nb-look-inset) - 190px);
+}
+.nb-look[data-cover] .nb-above:hover,
+.nb-look .nb-cover-act:hover {
+  background: var(--k2-surface);
+  color: var(--k2-n950);
+}
+
+/* ── the symbol: an emoji, or a Tabler sign on the app's tint, left above the title ── */
+.nb-look .nb-pageicon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: calc(var(--nb-symbol) + 8px);
+  height: calc(var(--nb-symbol) + 8px);
+  margin: 34px 0 -20px -4px;
+  padding: 4px;
   border: 0;
   border-radius: 8px;
   background: none;
-  color: var(--k2-n500);
-  font: var(--k2-t-meta);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.nb-look .nb-offer i {
-  font-size: 16px;
-}
-.nb-look .nb-offer:hover,
-.nb-look .nb-offer:focus-visible {
-  background: var(--k2-n100);
-  color: var(--k2-n800);
-}
-
-/* ── the symbol: an emoji or a Tabler sign, large, left above the title ── */
-.nb-look .nb-pageicon {
-  display: block;
-  width: 64px;
-  height: 64px;
-  margin: 0 0 12px;
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  background: none;
   color: inherit;
-  font-size: 52px;
-  line-height: 64px;
-  text-align: center;
+  font-size: var(--nb-symbol);
+  line-height: 1;
 }
-.nb-look .nb-pageicon[data-kind="sign"] {
+.nb-look .nb-above + .nb-look-col .nb-pageicon {
+  margin-top: 20px;
+}
+.nb-look .nb-pageicon[data-kind="sign"] > i {
   display: grid;
   place-items: center;
-  border-radius: 16px;
+  width: var(--nb-symbol);
+  height: var(--nb-symbol);
+  border-radius: 22%;
   background: var(--k2-app-tint);
   color: var(--k2-app-text);
-  font-size: 36px;
+  font-size: calc(var(--nb-symbol) * 0.58);
 }
 .nb-look button.nb-pageicon {
   cursor: pointer;
 }
 .nb-look button.nb-pageicon:hover,
 .nb-look button.nb-pageicon[aria-expanded="true"] {
-  outline: 2px solid var(--k2-n200);
-  outline-offset: 4px;
+  background: var(--k2-n100);
 }
+/* its middle on the cover's lower edge */
 .nb-look[data-cover] .nb-pageicon {
-  position: relative;
-  margin-top: -34px;
+  margin-top: calc(var(--nb-symbol) / -2 - 4px);
+  margin-bottom: -24px;
 }
-.nb-look[data-cover] .nb-pageicon[data-kind="sign"] {
-  box-shadow: 0 0 0 4px var(--k2-surface);
+/* On a cover an emoji keeps an edge in the page's colour and a thin dark one below it, whatever colours the picture has. */
+.nb-look[data-cover] .nb-pageicon[data-kind="emoji"] > .nb-emoji {
+  filter: drop-shadow(1px 0 0 var(--k2-surface)) drop-shadow(-1px 0 0 var(--k2-surface)) drop-shadow(0 1px 0 var(--k2-surface))
+    drop-shadow(0 -1px 0 var(--k2-surface)) drop-shadow(0 1px 0 rgb(15 23 42 / 0.3));
+}
+.nb-look[data-cover] .nb-pageicon[data-kind="sign"] > i {
+  box-shadow: 0 0 0 3px var(--k2-surface);
 }
 
-/* ── the cover: a band across the whole note column, fixed height; the symbol overlaps its lower edge ── */
+/* ── the cover: a band across the whole note, as high without its picture as with it ── */
 .nb-look .nb-cover-wrap {
   position: relative;
 }
 .nb-look .nb-cover {
   position: relative;
-  height: 200px;
+  height: 196px;
   overflow: hidden;
+  print-color-adjust: exact;
+}
+/* the ground until the picture is there, and for one that never comes */
+.nb-cover[data-kind="image"] {
+  background: var(--k2-n100);
 }
 .nb-cover-img {
   display: block;
@@ -161,69 +199,132 @@
 .nb-cover[data-value="night"] {
   background: linear-gradient(120deg, #0f172a, #334155);
 }
-/* "Change cover" and "Remove" show only while the pointer is over the cover or the focus is in it; they stay in the
-   order of the Tab key, and focusing one shows both. They lie over the band, so nothing moves. */
+/* "Change cover" shows while the pointer is over the cover or the focus is on it, and always where no pointer can be. It
+   lies on the band, so nothing moves. */
 .nb-look .nb-cover-act {
-  position: absolute;
-  right: 20px;
-  bottom: 14px;
-  z-index: 1;
+  right: 16px;
   display: flex;
-  gap: 6px;
-  opacity: 0;
-}
-.nb-look .nb-cover-wrap:hover .nb-cover-act,
-.nb-look .nb-cover-wrap:focus-within .nb-cover-act {
-  opacity: 1;
-}
-.nb-look .nb-cover-act button {
-  display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: rgb(255 255 255 / 0.92);
-  color: var(--k2-n800);
-  font: var(--k2-t-meta);
-  font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 400;
+  white-space: nowrap;
   cursor: pointer;
+  opacity: 0;
 }
-.nb-look .nb-cover-act button:focus-visible,
-.nb-look .nb-offer:focus-visible,
-.nb-look button.nb-pageicon:focus-visible {
+.nb-look .nb-cover-act i {
+  font-size: 15px;
+}
+.nb-look .nb-cover-wrap:hover .nb-cover-act,
+.nb-look .nb-above:hover ~ .nb-cover-wrap .nb-cover-act,
+.nb-look .nb-cover-act:is(:focus-visible, [aria-expanded="true"]) {
+  opacity: 1;
+}
+.nb-look :is(.nb-above, .nb-cover-act, button.nb-pageicon):focus-visible,
+.nb-offers .nb-offer:focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
 }
 
-/* touch: the offers always show; the cover's buttons never do (a tap on the band, or the bar's "⋯", changes it) */
-@media (pointer: coarse) {
-  .nb-look .nb-offers {
-    opacity: 1;
+/* ── the offers behind the title: a part of its last line without any width or height, so the title breaks as it does
+   for a reader, and nothing moves when they show ── */
+.nb-offers {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 0;
+  line-height: 0;
+  letter-spacing: 0;
+  user-select: none;
+}
+.nb-offers > span {
+  position: absolute;
+  bottom: -3px;
+  left: 10px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+}
+.nb-title-line:hover .nb-offers > span,
+.nb-offers:is(:focus-within, :has([aria-expanded="true"])) > span {
+  opacity: 1;
+}
+.nb-offers .nb-offer {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--k2-n600);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.nb-offers .nb-offer:is(:hover, [aria-expanded="true"]) {
+  background: var(--k2-n100);
+  color: var(--k2-n950);
+}
+/* A title as wide as its column has them beside it. Where that room is missing, every view of the note leaves it free. */
+@container notebook-surface (max-width: 61rem) {
+  :is(.nb-title-line, .nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1)) {
+    padding-right: 88px;
   }
+}
+@media (hover: none) {
+  .nb-offers > span,
   .nb-look .nb-cover-act {
-    display: none;
+    opacity: 1;
   }
 }
 
-/* ── Book: the look leads the page's article, as wide as its text ── */
+/* ── Book and a version: the look leads the page's article, as wide as its text, and the title follows at once ── */
 .nb-look[data-book] {
-  margin-bottom: 0;
-  padding-top: 0;
+  --nb-look-inset: 0px;
+  padding-bottom: 38px;
 }
-.nb-look[data-book] .nb-look-col {
-  max-width: none;
-  margin: 0;
+.notebook-book-content > .nb-look + * {
+  margin-block-start: 0;
+}
+/* A cover spans the whole pane, whatever the column beside it does. */
+.nb-book .nb-look[data-book] .nb-cover-wrap {
+  width: 100cqi;
+  margin-inline: calc(-1 * var(--notebook-inset));
+}
+.nb-version {
+  container-type: inline-size;
+}
+.nb-version .nb-look[data-book] {
+  /* from the pane's top, as the note */
+  margin-top: calc(-1rem - var(--notebook-book-inset));
+}
+.nb-version .nb-look[data-book] .nb-cover-wrap {
+  width: 100cqi;
+  margin-inline: calc(50% - 50cqi);
+}
+:is(.nb-version .notebook-book-content, .notebook-note-print) > h1:is(:first-child, .nb-look + h1) {
+  font-size: 34px;
+  line-height: 42px;
+  letter-spacing: -0.6px;
+}
+/* On paper nobody follows the way to another note or adds anything. */
+@media print {
+  .nb-look .nb-above,
+  .nb-offers,
+  .nb-look .nb-cover-act {
+    display: none;
+  }
 }
 
 /* ── the pickers: a panel under the control that opened it ── */
 .nb-pick {
   position: absolute;
   z-index: 8;
-  top: var(--nb-pick-top, 0);
-  left: var(--nb-pick-left, 0);
+  /* opened from "⋯", it has no button to stand under */
+  top: var(--nb-pick-top, 12px);
+  left: var(--nb-pick-left, var(--nb-look-inset));
   display: flex;
   flex-direction: column;
   width: 352px;
@@ -339,33 +440,33 @@
   color: var(--k2-bad);
 }
 
-/* ── the phone: a lower band and a smaller symbol; the offers live in the bar's "⋯", and a picker is a sheet from the
-   bottom ── */
+/* ── the phone: a lower cover and a smaller symbol on it; the offers live in the bar's "⋯", and a picker is a sheet from
+   the bottom ── */
 @container k2b-app-area (max-width: 600px) {
+  .nb-look {
+    padding-bottom: 22px;
+  }
+  .nb-look[data-book] {
+    padding-bottom: 26px;
+  }
+  .nb-look[data-cover] {
+    --nb-symbol: 60px;
+  }
   .nb-look .nb-cover {
-    height: 120px;
-  }
-  .nb-look .nb-pageicon {
-    width: 48px;
-    height: 48px;
-    margin-bottom: 8px;
-    font-size: 40px;
-    line-height: 48px;
-  }
-  .nb-look .nb-pageicon[data-kind="sign"] {
-    border-radius: 12px;
-    font-size: 26px;
+    height: 148px;
   }
   .nb-look[data-cover] .nb-pageicon {
-    margin-top: -26px;
+    margin-bottom: -14px;
   }
-  .nb-look .nb-offers,
-  .nb-look .nb-cover-act {
+  .nb-offers {
     display: none;
   }
-  /* without the offers' row the title stands 20 px below the top: this room and the column's 4 px */
-  .nb-look:not([data-cover]) {
-    padding-top: 16px;
+  :is(.nb-title-line, .nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1)) {
+    padding-right: 0;
+  }
+  .nb-version .notebook-book-content > h1:is(:first-child, .nb-look + h1) {
+    font-size: 28px;
+    line-height: 35px;
   }
   .nb-pick {
     position: fixed;

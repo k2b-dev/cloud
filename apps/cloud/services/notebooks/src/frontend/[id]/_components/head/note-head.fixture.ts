@@ -1,3 +1,4 @@
+import { readProperties } from "@k2b/editor/markdown/lib/property-block";
 import { drawnInEditor, partsOf } from "../../../../lib/drawn-parts";
 import { countWords, extractHeadingLines, hasOwnContents, isTitled, outlineSections } from "../../../../lib/note-insights";
 import type { NoteHeadData } from "../../../../service/note-head";
@@ -17,6 +18,8 @@ export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): Note
     ownContents: hasOwnContents(text),
     tasks,
     tags: extractTags(text),
+    properties: [],
+    propertyValues: readProperties(text),
     words: countWords(text),
     textBytes: new TextEncoder().encode(text).length,
     fileIds: files,

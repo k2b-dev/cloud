@@ -32,6 +32,8 @@ export type NotePageProps = {
   initialRich: boolean;
   /** The note's symbol and cover: in Bearbeiten the phone's "⋯" offers to change them (look/NoteLook.tsx). */
   look?: () => NoteLook;
+  /** Whether the offers stand behind the title; without them "⋯" has them at every width. */
+  offers?: () => boolean;
   /** The way to the contents where the page is too narrow to have them beside the text (head/ContentsButton.tsx). */
   contents?: () => JSX.Element;
   /** In Bearbeiten the phone's "⋯" opens the comments, which a wide window has beside the text. */
@@ -105,6 +107,7 @@ export function NotePagePill(props: NotePageProps) {
         initialRich={props.initialRich}
         actions={props.actions}
         look={writing() && props.canEdit ? props.look : undefined}
+        offers={props.offers}
         comments={props.comments}
         host={() => document.querySelector(".notebook-document-surface")}
       />

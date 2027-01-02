@@ -25,6 +25,7 @@
     "./markdown/fade-scroll-margins": "./src/markdown/fade-scroll-margins.ts",
     "./collab": "./src/collab/index.ts",
     "./formula": "./src/formula.ts",
+    "./values": "./src/values.ts",
     "./formula-references": "./src/formula-references.ts",
     "./charts": "./src/charts.ts",
     "./chart-schema": "./src/chart-schema.ts",

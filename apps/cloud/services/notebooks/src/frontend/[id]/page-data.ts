@@ -24,7 +24,8 @@ import { earlyText } from "./_components/editor/early-text";
 import { drawEarlyView } from "./_components/editor/early-view";
 import { type EarlyView, editorText } from "./_components/editor/note-preview";
 import { parseGraphViewState } from "./_components/graph/view-state";
-import { headState, noteHeadHtml } from "./_components/head/note-head";
+import { hasPropertyRows, headState, noteHeadHtml } from "./_components/head/note-head";
+import { titleOffersHtml } from "./_components/look/title-offers";
 import { parseNavigationHidden, parseSettings } from "./_components/settings/NotebookSettingsStore";
 import type { NotebookContext } from "./_components/sidebar/types";
 
@@ -242,6 +243,17 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   /** One base for relative dates, so the server render and the browser show the same text. */
   const now = new Date().toISOString();
   if (showsEditor) await loadCodeLanguages(earlyText(text));
+  const noteHead =
+    showsEditor && selected.head
+      ? noteHeadHtml(headState(selected.head), {
+          now,
+          timeZone: ctx.dateConfig.timeZone ?? "UTC",
+          locale,
+          notebookId: notebook.shortId,
+          presentationMode: ctx.presentationMode,
+          addsTags: !readonlyMode,
+        })
+      : null;
   const view: EarlyView = showsEditor
     ? drawEarlyView({
         text,
@@ -249,16 +261,16 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
         notebookId: notebook.shortId,
         locale,
         editable: !readonlyMode,
-        head:
-          selected.head &&
-          noteHeadHtml(headState(selected.head), {
-            now,
-            timeZone: ctx.dateConfig.timeZone ?? "UTC",
-            locale,
-            notebookId: notebook.shortId,
-            presentationMode: ctx.presentationMode,
-            addsTags: !readonlyMode,
-          }),
+        head: noteHead,
+        offers:
+          readonlyMode || !selected.note
+            ? null
+            : titleOffersHtml({
+                look: { icon: selected.note.icon ?? null, cover: selected.note.cover ?? null },
+                property: !hasPropertyRows(noteHead),
+                open: null,
+                locale,
+              }),
         annotations: initialAnnotations,
         me: user.id,
         blocks: earlyBlocks?.blocks ?? undefined,
@@ -266,8 +278,12 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
       })
     : { parts: [], lastNumber: "" };
 
+  // A version holds keys and values only: what they are called and how they are shown, the notebook says today.
+  const properties = isVersionsMode ? await notebooksService.property.list({ notebookId, permissions, locale }) : null;
+
   return {
     kind: "ok" as const,
+    properties: properties?.ok ? properties.data : [],
     user,
     notebook: publicNotebook,
     permission,
@@ -407,6 +423,8 @@ async function loadSelectedNote(params: {
         createdBy: book.note.createdBy,
         icon: book.note.icon,
         cover: book.note.cover,
+        // the way to the note above stands in the page's own HTML
+        above: null,
       },
       head: await loadNoteHead({ ...params, note: book.note, book: book.document }),
       bookHtml: book.document.html,
@@ -431,6 +449,7 @@ async function loadSelectedNote(params: {
         icon: note.icon,
         cover: note.cover,
         parentId: null,
+        above: null,
         contentMd: null,
       },
       head: null,
@@ -443,15 +462,15 @@ async function loadSelectedNote(params: {
     if (!noteMeta) {
       return { internalNoteId: null, note: null, head: null, bookHtml: null };
     }
+    const above = await notebooksService.note.getAbove(noteMeta);
     const note = {
       id: noteMeta.shortId,
       title: noteMeta.title,
       historyIncomplete: noteMeta.historyIncomplete,
       contentMd: noteMeta.contentMd,
       lockedAt: noteMeta.lockedAt,
-      parentId: noteMeta.parentId
-        ? ((await notebooksService.note.resolveIdsToShortIds({ ids: [noteMeta.parentId] })).get(noteMeta.parentId) ?? null)
-        : null,
+      parentId: above?.id ?? null,
+      above,
       createdAt: noteMeta.createdAt,
       updatedAt: noteMeta.updatedAt,
       createdBy: noteMeta.createdBy,

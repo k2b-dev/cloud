@@ -3,7 +3,8 @@ import { useLocale } from "@k2b/ui";
 import { Canvas, Empty, Illustration, Pane, Workspace } from "@k2b/ui/v2";
 import { batch, type Component, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
-import type { NoteLook } from "../../../lib/note-appearance";
+import type { NoteAbove, NoteLook } from "../../../lib/note-appearance";
+import { coverImageHtml, noteLookHtml } from "../../../lib/note-look-html";
 import type { NoteHeadData } from "../../../service/note-head";
 import { notebookWorkspaceMessages } from "../messages";
 import { ACTIVE_HEADING_EVENT, type ActiveHeadingEventDetail, NOTE_SOFT_NAVIGATED_EVENT } from "./detail/events";
@@ -15,9 +16,13 @@ import type { EarlyView } from "./editor/note-preview";
 import { ContentsButton } from "./head/ContentsButton";
 import { HeadPanels } from "./head/HeadPanels";
 import { HeadStrokes } from "./head/HeadStrokes";
+import { PROPERTY_ADD_EVENT, type PropertyAddEventDetail } from "./head/head-events";
 import { createNoteHead, type NoteHeadStore } from "./head/head-store";
+import { PropertyEditors } from "./head/PropertyEditors";
 import NoteLookHead from "./look/NoteLook";
+import { noteAboveLink } from "./look/note-above";
 import { createNoteLook, type LookImage } from "./look/note-look";
+import { titleOffersHtml } from "./look/title-offers";
 import NotePillRow, { NotePagePill, type NotePageProps } from "./NotePageControls";
 import { createNotePeople, type NotePeople } from "./NotePeople";
 import { createNoteActions, type NoteActions } from "./note-actions";
@@ -54,6 +59,8 @@ export type NoteView = {
   /** The note's symbol and cover, and the images of the note a cover can be chosen from. */
   look: NoteLook;
   images: LookImage[];
+  /** The note one level up, when this person may open it. */
+  above: NoteAbove | null;
   /** What stands under its title, with its panels, and the server's time it was read at. */
   head: NoteHeadData;
   now: string;
@@ -77,6 +84,10 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
   const [openedHead, setOpenedHead] = createSignal<NoteHeadData>();
   /** The heading the reader is at, as the editor sees it. */
   const [heading, setHeading] = createSignal<string | null>(null);
+  /** The note shows a title with the offers behind it, as the server drew it and then as the editor says. */
+  const [offersStand, setOffersStand] = createSignal(
+    !!props.note?.early.parts.some((part) => typeof part === "string" && part.includes('class="nb-offers"')),
+  );
 
   // The editor loads after the first picture: the server and the first browser render both show the preview.
   const [Editor, setEditor] = createSignal<Component<NoteEditorProps>>();
@@ -167,9 +178,27 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
               notebookId: props.ctx.notebook.id,
               noteId: view().editor.noteId,
               look: view().look,
+              above: view().above,
               images: view().images,
               locale,
             });
+            /** The note above now: the sidebar follows a new name, a new symbol and a move; a note it does not hold stays as it opened. */
+            const above = createMemo(() => {
+              const row = sidebar.tree.findNote(look.noteId());
+              const known = look.above();
+              if (!row) return known;
+              const parent = row.parentId ? sidebar.tree.findNote(row.parentId) : undefined;
+              if (parent) return { id: parent.id, title: parent.title, icon: parent.icon ?? null };
+              return known?.id === row.parentId ? known : null;
+            });
+            const aboveLink = createMemo(() => {
+              const note = above();
+              return (
+                note &&
+                noteAboveLink(note, { notebookId: props.ctx.notebook.id, locale: locale(), presentationMode: props.ctx.presentationMode })
+              );
+            });
+            const changesLook = () => props.mode === "edit" && props.canEdit;
             // one store for what stands under the title too: the preview and the editor draw its markup
             const head = createNoteHead({
               notebookId: props.ctx.notebook.id,
@@ -198,11 +227,26 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                 return node && (() => void sidebar.actions.handleDelete(node));
               },
             });
+            const titleOffers = createMemo(() =>
+              changesLook()
+                ? titleOffersHtml({ look: look.look(), property: !head.properties.hasRows(), open: look.picker(), locale: locale() })
+                : null,
+            );
             const lookHead = () => (
               <NoteLookHead
                 store={look}
-                canEdit={props.mode === "edit" && props.canEdit}
+                canEdit={changesLook()}
+                above={aboveLink()}
+                surface={() => surface}
                 unavailable={failed()}
+                onAddProperty={
+                  head.properties.hasRows()
+                    ? undefined
+                    : (from) =>
+                        window.dispatchEvent(
+                          new CustomEvent<PropertyAddEventDetail>(PROPERTY_ADD_EVENT, { detail: { from }, cancelable: true }),
+                        )
+                }
                 me={view().editor.userId}
               />
             );
@@ -225,9 +269,18 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                             {...editing()}
                             dateConfig={props.ctx.dateConfig}
                             noteHead={(noteId) => (head.noteId() === noteId ? head.html() : null)}
+                            titleOffers={(noteId) => (look.noteId() === noteId ? titleOffers() : null)}
+                            onTitleOffers={setOffersStand}
+                            printLook={() => noteLookHtml(look.look(), { image: coverImageHtml(props.ctx.notebook.id) })}
+                            noteProperties={head.properties.all}
                             lookHead={lookHead}
                             pagePill={(comments) => (
-                              <NotePagePill {...page(view(), head, people, actions)} look={look.look} comments={comments} />
+                              <NotePagePill
+                                {...page(view(), head, people, actions)}
+                                look={look.look}
+                                offers={offersStand}
+                                comments={comments}
+                              />
                             )}
                           />
                         );
@@ -240,6 +293,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                       mode={view().editor.initialRichMode}
                       readOnly={!!view().editor.readOnly}
                       noteHead={head.html()}
+                      titleOffers={titleOffers()}
                       historyIncomplete={view().editor.historyIncomplete}
                       head={lookHead()}
                       onRetry={failed() ? () => void loadEditor() : undefined}
@@ -252,9 +306,13 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                       <NotePillRow
                         {...page(view(), head, people, actions)}
                         look={look.look}
+                        offers={offersStand}
                         style={view().early.style}
                         dictation={view().editor.liveDictation}
                       />
+                    </Show>
+                    <Show when={props.mode === "edit" && view().editor.canWrite}>
+                      <PropertyEditors head={head} surface={() => surface} dateConfig={props.ctx.dateConfig} />
                     </Show>
                     <HeadPanels
                       head={head}

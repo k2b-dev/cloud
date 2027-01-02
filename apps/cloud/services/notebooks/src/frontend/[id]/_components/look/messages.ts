@@ -1,13 +1,15 @@
 import { i18n } from "@k2b/stdlib";
 
-/** A note's symbol and cover: the offers above its title, the pickers and the entries of the phone's "⋯". */
+/** A note's symbol and cover: the offers behind its title, the way to the note above, the pickers and the entries of the phone's "⋯". */
 export const noteLookMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
       addSymbol: "Add symbol",
       addCover: "Add cover",
+      addProperty: "Add property",
       changeCover: "Change cover",
+      above: ({ name }: { name: string }) => `Note above: ${name}`,
       remove: "Remove",
       symbol: "Symbol",
       cover: "Cover",
@@ -40,7 +42,9 @@ export const noteLookMessages = i18n.define({
     de: {
       addSymbol: "Symbol hinzufügen",
       addCover: "Titelbild hinzufügen",
+      addProperty: "Eigenschaft hinzufügen",
       changeCover: "Titelbild ändern",
+      above: ({ name }: { name: string }) => `Übergeordnete Notiz: ${name}`,
       remove: "Entfernen",
       symbol: "Symbol",
       cover: "Titelbild",
