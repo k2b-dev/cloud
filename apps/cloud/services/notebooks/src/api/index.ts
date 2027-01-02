@@ -49,6 +49,7 @@ import {
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { toBase64 } from "@k2b/cloud/shared-text";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
+import { isIconName } from "@k2b/ui/icon-names";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
@@ -73,7 +74,6 @@ import {
   NoteTableActionRequestSchema,
   NoteTableActionResponseSchema,
 } from "@/lib/table-actions";
-import { isTablerName } from "@/lib/tabler-signs";
 import { readAdminActivity } from "../admin-activity";
 import { editorText } from "../frontend/[id]/_components/editor/note-preview";
 import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
@@ -92,6 +92,7 @@ import type { Note, NotePlacement } from "../service/notes";
 import { loadEditableNoteRouteData } from "../service/route-state";
 import { resolveNotebookNoteIds } from "../service/tree-levels";
 import { annotationResourceRoutes, annotationRoutes } from "./annotations";
+import { CalloutLookSchema, calloutRoutes } from "./callouts";
 import { notebookApiMessages } from "./messages";
 import {
   ResourceShortIdSchema,
@@ -187,7 +188,7 @@ const NoteIconSchema = z
   .max(NOTE_ICON_MAX_LENGTH)
   .refine((icon) => {
     const symbol = parseNoteIcon(icon);
-    return symbol?.kind === "emoji" ? isSingleEmoji(symbol.emoji) : symbol?.kind === "sign" ? isTablerName(symbol.name) : false;
+    return symbol?.kind === "emoji" ? isSingleEmoji(symbol.emoji) : symbol?.kind === "sign" ? isIconName(symbol.name) : false;
   }, "A symbol is `emoji:` with one emoji or `ti:` with a Tabler sign name Cloud ships");
 
 const NoteCoverSchema = z
@@ -421,6 +422,7 @@ const WorkspaceStateSchema = z.object({
   tags: z.array(TagSummarySchema),
   attachmentCount: z.number().int().nonnegative(),
   pageTemplates: z.array(PageTemplateSchema),
+  calloutLooks: z.array(CalloutLookSchema).describe("Looks of the kinds of boxes that differ from their default"),
 });
 
 const CreateNoteSchema = z
@@ -773,6 +775,7 @@ const BookSnapshotSchema = z.object({
   historyIncomplete: z.boolean(),
   cursor: z.string().nullable(),
   head: NoteHeadSchema.nullable().describe("What stands under the title of the open note"),
+  calloutLooks: z.array(CalloutLookSchema).describe("Looks of the kinds of boxes that differ from their default"),
 });
 // Same request envelope budget as a collaboration sync payload. Preview never
 // persists the draft; query block/row work is further bounded by its parser.
@@ -1314,6 +1317,7 @@ const app = new Hono<AuthContext>()
   .route("/templates", templatesRoutes)
   .route("/annotations", annotationResourceRoutes)
   .route("/notes/:noteId/annotations", annotationRoutes)
+  .route("/:id/callouts", calloutRoutes)
 
   // ==========================
   // NOTEBOOKS
@@ -1688,13 +1692,16 @@ const app = new Hono<AuthContext>()
       const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
 
-      const [favoriteRows, tags, attachmentCount, pageTemplates] = await Promise.all([
+      const permissions = c.get("notebookPermissions");
+      const [favoriteRows, tags, attachmentCount, pageTemplates, calloutLooks] = await Promise.all([
         notebooksService.note.favorites.listIds({ notebookId: notebook!.id, userId: userResult.data.id }),
         notebooksService.tag.listForNotebook({ notebookId: notebook!.id }),
         notebooksService.attachment.count({ notebookId: notebook!.id }),
-        notebooksService.pageTemplate.list({ notebookId: notebook!.id, permissions: c.get("notebookPermissions"), locale: getLocale(c) }),
+        notebooksService.pageTemplate.list({ notebookId: notebook!.id, permissions, locale: getLocale(c) }),
+        notebooksService.calloutLook.list({ notebookId: notebook!.id, permissions, locale: getLocale(c) }),
       ]);
       if (!pageTemplates.ok) return respond(c, pageTemplates);
+      if (!calloutLooks.ok) return respond(c, calloutLooks);
       return respond(
         c,
         ok({
@@ -1703,6 +1710,7 @@ const app = new Hono<AuthContext>()
           tags,
           attachmentCount,
           pageTemplates: pageTemplates.data,
+          calloutLooks: calloutLooks.data,
         }),
       );
     },

@@ -11,7 +11,8 @@
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
     "test:part:workspace": "bun test --preload ../../../../scripts/fixtures/test-infra.ts --path-ignore-patterns '**/*.behavior.test.*' src/frontend/ChatWorkspace src/frontend/ChatPanel",
     "test:part:switch": "bun test --preload ../../../../scripts/fixtures/test-infra.ts --path-ignore-patterns '**/*.behavior.test.*' src/frontend/chat-switch",
-    "test:part:rest": "bun test --preload ../../../../scripts/fixtures/test-infra.ts --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/frontend/ChatWorkspace*' --path-ignore-patterns 'src/frontend/ChatPanel*' --path-ignore-patterns 'src/frontend/chat-switch*'"
+    "test:part:v2": "bun test --preload ../../../../scripts/fixtures/test-infra.ts --path-ignore-patterns '**/*.behavior.test.*' ./src/frontend/v2",
+    "test:part:rest": "bun test --preload ../../../../scripts/fixtures/test-infra.ts --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/frontend/ChatWorkspace*' --path-ignore-patterns 'src/frontend/ChatPanel*' --path-ignore-patterns 'src/frontend/chat-switch*' --path-ignore-patterns 'src/frontend/v2/**'"
   },
   "dependencies": {
     "@k2b/cloud": "workspace:*",

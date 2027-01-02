@@ -238,6 +238,7 @@ With `tip` it is a short hint on one element. Never put information there that p
 - **Closing:** Escape and a press outside close the panel, and the focus returns to the button. To close it yourself, for example after a choice, control it with `open` and `onOpenChange`.
 - **Long content** scrolls inside the panel. The buttons of a `foot` stay in view under it.
 - **Phone:** the panel is a sheet from the bottom.
+- **A colour or an icon** in the panel is chosen inside it: the picker of a [`ColorInput`](/en/ui/v2/forms-and-input/color-input) or an [`IconInput`](/en/ui/v2/forms-and-input/icon-input) takes the place of the content, and an arrow leads back. The panel stays where it is and grows only as far as the window allows.
 - **Icon buttons** already show their `label` as their tip and need no `Popover`.
 - **Outside Cloud:** add `<script>${popupPropertiesScript}</script>` to the page's `<head>`. Without it everything works, but Safari recalculates the whole page once when the first menu, popover or drawer is used. Cloud pages already contain the script.
 

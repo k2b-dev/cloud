@@ -209,6 +209,14 @@ export class AiSkillInputError extends Error {
   }
 }
 
+/** Cloud could not ask the app that owns the Skill, so this is no answer about access: trying again can help. */
+export class AiSkillAccessUnknownError extends Error {
+  constructor() {
+    super("Skill access could not be checked. Try again.");
+    this.name = "AiSkillAccessUnknownError";
+  }
+}
+
 const iso = (value: Date | string): string => (value instanceof Date ? value.toISOString() : new Date(value).toISOString());
 
 const jsonObject = (value: AiSkillExtraFrontmatter | string): AiSkillExtraFrontmatter =>
@@ -263,6 +271,8 @@ type SkillAudience = {
   usableAppIds: readonly string[];
   declaredAppIds: readonly string[];
   brokerReadAppIds: readonly string[];
+  /** Registered apps whose access rule gave an answer. Any other app is neither usable nor refused. */
+  answeredAppIds: readonly string[];
 };
 const subjectRoles = async (subject: AiResourceContext | null, authority: RequestAuthority | null = null): Promise<SkillAudience> => {
   const actor = authority?.actor ?? subject?.actor;
@@ -273,7 +283,8 @@ const subjectRoles = async (subject: AiResourceContext | null, authority: Reques
   });
   // Registry Skill summaries are optional. Existing app Skills remain readable
   // through their persisted ownership and grants even without that summary.
-  const usable = [...(await usableAppIds(authority, apps))];
+  const unanswered = new Set<string>();
+  const usable = [...(await usableAppIds(authority, apps, { onUnavailable: (appId) => unanswered.add(appId) }))];
   const resourceActor = subject?.actor;
   // App Skill brokers support independent machines, including resource bindings.
   // Keep identity matching and credential checks even for legacy undeclared apps.
@@ -296,7 +307,15 @@ const subjectRoles = async (subject: AiResourceContext | null, authority: Reques
         evaluateAppAccess(authority, { id, access: { kind: "signedIn" } }) &&
         evaluateAppAccess(brokerAuthority, { id, access: { kind: "signedIn" } }),
     ),
+    answeredAppIds: apps.filter((app) => !unanswered.has(app.id)).map((app) => app.id),
   };
+};
+
+/** Whether a refused Skill may only look refused: only an app that is there and answered can say no, however long it is away. */
+const skillAccessUnknown = async (skillId: string, roles: SkillAudience, db: SQL): Promise<boolean> => {
+  const [app] = await db<{ app_id: string; available: boolean }[]>`
+    SELECT app_id, available FROM ai.app_skills WHERE skill_id = ${skillId}::uuid`;
+  return app !== undefined && !(app.available && roles.answeredAppIds.includes(app.app_id));
 };
 
 // App access applies to every grant; the older navigation audience keeps its legacy grant behavior.
@@ -1267,6 +1286,7 @@ export const aiSkills = {
     });
   },
 
+  /** `null` means that the person may not use the Skill now. Throws when that could not be found out. */
   async loadForTurn(
     turnId: string,
     selector: string | { id: string },
@@ -1282,7 +1302,12 @@ export const aiSkills = {
         SELECT * FROM ai.skills WHERE name = ${name} OR short_id = ${shortId} FOR SHARE
       `;
       if (roles.guest && row?.name === "code-authoring") return null;
-      const skill = await requireSkill(row ?? null, subject, "read", tx, roles);
+      let skill = await requireSkill(row ?? null, subject, "read", tx, roles);
+      if (row && !skill) {
+        if (await skillAccessUnknown(row.id, roles, tx)) throw new AiSkillAccessUnknownError();
+        // The app can have come back after the first decision: only a no that is given while it is there counts.
+        skill = await requireSkill(row, subject, "read", tx, roles);
+      }
       if (!skill?.enabled) return null;
       if (name !== null && skill.manualOnly)
         throw new AiSkillInputError(

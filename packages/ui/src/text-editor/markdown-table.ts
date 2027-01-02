@@ -4,38 +4,30 @@
  * tables or prose is attempted. Extra and missing body cells remain inspectable.
  */
 import type { ChangeDesc } from "@codemirror/state";
+import { appendCells, type Change, escapeCell, gridLine, index, normalizeBreaks, type Table, width } from "./table-lines";
+import { planCells } from "./table-ops";
 import { scanTables, tableIssues } from "./table-scan";
 
-export type Align = "left" | "center" | "right" | null;
-export type Change = { from: number; to: number; insert: string };
-/** Trimmed raw content, with absolute UTF-16 source offsets. */
-export type Cell = { from: number; to: number; text: string };
-export type Line = {
-  from: number;
-  to: number;
-  pipes: number[];
-  leadingPipe: boolean;
-  trailingPipe: boolean;
-  cells: Cell[];
-  /** Original terminator, used when inserting rows. */
-  lineBreak?: string;
-};
-export type Table = {
-  from: number;
-  to: number;
-  /** Header, delimiter, then body rows. */
-  lines: Line[];
-  align: Align[];
-  columns: number;
-};
+export { type Align, type Cell, type Change, escapeCell, gridLine, insertRow, type Line, rowCount, type Table, width } from "./table-lines";
+export {
+  applyChanges,
+  completeColumns,
+  deleteColumn,
+  deleteRow,
+  deleteTable,
+  insertColumn,
+  moveColumn,
+  moveRow,
+  moveWholeColumn,
+  parseTsv,
+  setAlign,
+  stepOf,
+  tableFromGrid,
+  toggleHeader,
+} from "./table-ops";
 
-const index = (value: number) => Number.isSafeInteger(value) && value >= 0;
-const normalizeBreaks = (value: string) => value.replace(/\r\n|[\r\n\u2028\u2029]/g, " ");
-const splitsCharacter = (value: string, at: number): boolean => {
-  const before = value.charCodeAt(at - 1),
-    after = value.charCodeAt(at);
-  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
-};
+/** Whether a place in a text lies inside one character, such as an emoji. */
+const splitsCharacter = (value: string, at: number) => value.codePointAt(at - 1)! > 0xffff;
 
 /** Only top-level Lezer GFM tables: never code, block quotes, or list items. */
 export const findTables = (doc: string): Table[] => scanTables(doc).tables;
@@ -45,12 +37,6 @@ export const tableAt = (doc: string, pos: number): Table | null =>
 
 /** Problems that must stay visible before formatted output is sent. This only inspects; it does not repair any text. */
 export const inspectTableStructure = (doc: string): { extraCells: boolean; missingSeparator: boolean } => tableIssues(scanTables(doc));
-export const gridLine = (table: Table, row: number): Line | undefined => (index(row) ? table.lines[row === 0 ? 0 : row + 1] : undefined);
-export const rowCount = (table: Table): number => table.lines.length - 1;
-
-/** Literal displayed text → safe raw content. Call once, never on existing raw Markdown. */
-export const escapeCell = (value: string): string => normalizeBreaks(value).replace(/[\\|]/g, "\\$&");
-
 /** Display text and a raw offset for every displayed UTF-16 boundary. */
 export const cellDisplayMap = (raw: string): { text: string; offsets: number[] } => {
   let text = "";
@@ -148,17 +134,6 @@ export const mappedCellChanges = (raw: string, nextDisplayed: string, from: numb
   return result.sort((a, b) => a.from - b.from || a.to - b.to);
 };
 
-const appendCells = (line: Line, count: number, separator = false): Change[] =>
-  count > 0
-    ? [
-        {
-          from: line.to,
-          to: line.to,
-          insert: (line.trailingPipe ? "" : " |") + (separator ? " --- |" : "   |").repeat(count),
-        },
-      ]
-    : [];
-
 /** Spike-compatible escaped RAW input; fills ragged cells within the existing grid width. */
 export const setCellText = (table: Table, row: number, col: number, next: string): Change[] => {
   const line = gridLine(table, row);
@@ -172,118 +147,6 @@ export const setCellText = (table: Table, row: number, col: number, next: string
       insert: (line.trailingPipe ? "" : " |") + "   |".repeat(col - line.cells.length) + ` ${escapeCell(displayCell(next))} |`,
     },
   ];
-};
-
-export const insertRow = (table: Table, after: number): Change[] => {
-  const line = after === 0 ? table.lines[1] : gridLine(table, after);
-  if (!line) return [];
-  const newline = table.lines[0]?.lineBreak || "\n";
-  return [{ from: line.to, to: line.to, insert: `${newline}|${"   |".repeat(table.columns)}` }];
-};
-export const deleteRow = (table: Table, row: number): Change[] => {
-  const line = gridLine(table, row),
-    previous = table.lines[row];
-  return row > 0 && line && previous ? [{ from: previous.to, to: line.to, insert: "" }] : [];
-};
-/** Move a body row, retaining every untouched row's original source and identities. */
-export const moveRow = (source: string, table: Table, row: number, to: number): Change[] => {
-  if (!index(row) || !index(to) || row === 0 || to === 0 || row === to) return [];
-  const line = gridLine(table, row),
-    target = gridLine(table, to),
-    previous = table.lines[row];
-  if (!line || !target || !previous) return [];
-  const insertAt = row < to ? target.to : table.lines[to]!.to;
-  return [
-    { from: previous.to, to: line.to, insert: "" },
-    { from: insertAt, to: insertAt, insert: source.slice(previous.to, line.to) },
-  ].sort((a, b) => a.from - b.from);
-};
-
-/** Swap adjacent columns, including their alignment, without rewriting other cells. */
-export const moveColumn = (table: Table, column: number, to: number): Change[] => {
-  if (!index(column) || !index(to) || Math.abs(column - to) !== 1 || column >= table.columns || to >= table.columns) return [];
-  // Complete ragged rows first, so a move cannot discard or invent a target.
-  if (table.lines.some((line) => line.cells.length !== table.columns)) return [];
-  return table.lines
-    .flatMap((line) => {
-      const a = line.cells[column]!,
-        b = line.cells[to]!;
-      return a.text === b.text
-        ? []
-        : [
-            { from: a.from, to: a.to, insert: b.text },
-            { from: b.from, to: b.to, insert: a.text },
-          ];
-    })
-    .sort((a, b) => a.from - b.from);
-};
-
-/** A hidden header is an empty GFM header; its former values become the first body row. */
-export const toggleHeader = (source: string, table: Table): Change[] => {
-  const header = table.lines[0]!,
-    separator = table.lines[1]!;
-  const newline = header.lineBreak || "\n";
-  const marker = source.slice(separator.from, separator.to);
-  if (header.cells.some((cell) => cell.text))
-    return [
-      { from: table.from, to: table.from, insert: `|${"   |".repeat(table.columns)}${newline}${marker}${newline}` },
-      { from: header.to, to: separator.to, insert: "" },
-    ];
-  const first = table.lines[2];
-  if (!first || !first.cells.some((cell) => cell.text) || first.cells.length > table.columns) return [];
-  const padding = appendCells(first, table.columns - first.cells.length)[0]?.insert ?? "";
-  return [
-    { from: table.from, to: first.from, insert: "" },
-    { from: first.to, to: first.to, insert: `${padding}${newline}${marker}` },
-  ];
-};
-
-/** Delete only the selected table; surrounding prose remains byte-for-byte intact. */
-export const deleteTable = (table: Table): Change[] => [{ from: table.from, to: table.to, insert: "" }];
-
-/** Columns of the widest line, extra cells included. */
-export const width = (table: Table) => table.lines.reduce((max, line) => Math.max(max, line.cells.length), table.columns);
-
-/** Insert before `at`, including at the widest row's end; pad ragged rows without dropping cells. */
-export const insertColumn = (table: Table, at: number): Change[] => {
-  if (!index(at) || at > width(table)) return [];
-  return table.lines.flatMap((line, i) => {
-    if (at >= line.cells.length) return appendCells(line, at - line.cells.length + 1, i === 1);
-    const pos = line.leadingPipe ? line.pipes[at]! + 1 : at === 0 ? line.from : line.pipes[at - 1]! + 1;
-    return [{ from: pos, to: pos, insert: (at === 0 && !line.leadingPipe ? "|" : "") + (i === 1 ? " --- |" : "   |") }];
-  });
-};
-/** Complete a ragged grid without changing or removing any existing cell. */
-export const completeColumns = (table: Table): Change[] => {
-  const columns = width(table);
-  return table.lines.flatMap((line, i) => appendCells(line, columns - line.cells.length, i === 1));
-};
-
-export const deleteColumn = (table: Table, col: number): Change[] => {
-  if (!index(col) || col >= width(table) || (table.columns <= 1 && col < table.columns)) return [];
-  return table.lines.flatMap((line, row) => {
-    if (col >= line.cells.length) return [];
-    const before = line.leadingPipe ? line.pipes[col]! : col === 0 ? line.from - 1 : line.pipes[col - 1]!;
-    const after = line.leadingPipe ? line.pipes[col + 1] : line.pipes[col];
-    // A blank physical line would end the table and orphan later body rows.
-    // Preserve a delimiter as the explicit empty row, or insert one if absent.
-    if (line.cells.length === 1 && !line.leadingPipe) {
-      return [{ from: line.from, to: after ?? line.to, insert: after === undefined ? "|" : "" }];
-    }
-    // Keep the last delimiter when reducing to one cell. Lezer additionally
-    // needs a trailing delimiter on a one-cell separator (a leading one alone
-    // is not recognized), so add it only on that marker line when necessary.
-    if (line.cells.length === 2 && !line.trailingPipe) {
-      if (col === 1) return [{ from: before + 1, to: line.to, insert: "" }];
-      if (!line.leadingPipe)
-        return [{ from: line.from, to: after!, insert: "" }, ...(row === 1 ? [{ from: line.to, to: line.to, insert: "|" }] : [])];
-      return [{ from: before + 1, to: after! + 1, insert: "" }, ...(row === 1 ? [{ from: line.to, to: line.to, insert: "|" }] : [])];
-    }
-    // With omitted outer pipes, remove the preceding delimiter for the last cell.
-    if (after === undefined && col > 0) return [{ from: before, to: line.to, insert: "" }];
-    if (after === undefined) return [{ from: before + 1, to: line.to, insert: "" }];
-    return [{ from: before + 1, to: after + 1, insert: "" }];
-  });
 };
 
 export type MenuAction =
@@ -324,37 +187,6 @@ export type RenameFormulas = (table: Table, column: number, edit: { title: strin
 export type FormulaChange = Change & { loses?: true };
 export type MoveFormulas = (table: Table, step: TableStep) => FormulaChange[];
 
-/** The step of a menu action; null when every cell keeps its place. */
-export const stepOf = (table: Table, action: MenuAction, row: number, column: number): TableStep | null => {
-  switch (action) {
-    case "rowAbove":
-      return { kind: "insert", axis: "row", at: Math.max(1, row) };
-    case "rowBelow":
-      return { kind: "insert", axis: "row", at: row + 1 };
-    case "deleteRow":
-      return { kind: "remove", axis: "row", at: row };
-    case "moveRowUp":
-      return { kind: "move", axis: "row", from: row, to: row - 1 };
-    case "moveRowDown":
-      return { kind: "move", axis: "row", from: row, to: row + 1 };
-    case "colLeft":
-      return { kind: "insert", axis: "column", at: column };
-    case "colRight":
-      return { kind: "insert", axis: "column", at: column + 1 };
-    case "deleteCol":
-      return { kind: "remove", axis: "column", at: column };
-    case "moveColLeft":
-      return { kind: "move", axis: "column", from: column, to: column - 1 };
-    case "moveColRight":
-      return { kind: "move", axis: "column", from: column, to: column + 1 };
-    // A hidden header is an empty row above the former one.
-    case "toggleHeader":
-      return { kind: table.lines[0]!.cells.some((cell) => cell.text) ? "insert" : "remove", axis: "row", at: 0 };
-    default:
-      return null;
-  }
-};
-
 /**
  * Edits inside cells together with a change of rows or columns, both in the coordinates of the source. The structure is
  * planned on the edited cells, because moving a row or a column writes its text again; `cells` keeps the other edits.
@@ -364,104 +196,7 @@ export const planWithCells = <Edit extends Change, CellEdit extends Change>(
   table: Table,
   edits: readonly CellEdit[],
   plan: (source: string, table: Table) => Edit[],
-): { cells: CellEdit[]; structure: Edit[] } => {
-  if (!edits.length) return { cells: [], structure: plan(source, table) };
-  const sorted = [...edits].sort((a, b) => a.from - b.from);
-  const edited = applyChanges(source, sorted);
-  const target = findTables(edited).find((candidate) => candidate.from === table.from);
-  if (!target) return { cells: [], structure: plan(source, table) };
-  // The ends of a structural edit are ends of cells, so they never lie inside an edited part.
-  const inSource = (at: number): number => {
-    let shift = 0;
-    for (const edit of sorted) {
-      if (edit.from + shift + edit.insert.length > at) break;
-      shift += edit.insert.length - (edit.to - edit.from);
-    }
-    return at - shift;
-  };
-  const structure = plan(edited, target).map((edit) => ({ ...edit, from: inSource(edit.from), to: inSource(edit.to) }));
-  const cells = structure.length ? sorted.filter((cell) => !structure.some((edit) => cell.from >= edit.from && cell.to <= edit.to)) : [];
-  return { cells, structure };
-};
-
-export const setAlign = (table: Table, col: number, align: Align): Change[] => {
-  if (!index(col)) return [];
-  const cell = table.lines[1]?.cells[col];
-  if (!cell) return [];
-  const result: Change[] = [];
-  const left = align === "left" || align === "center",
-    right = align === "right" || align === "center";
-  const hasLeft = cell.text.startsWith(":"),
-    hasRight = cell.text.endsWith(":");
-  if (left !== hasLeft) result.push({ from: cell.from, to: cell.from + Number(hasLeft), insert: left ? ":" : "" });
-  if (right !== hasRight) result.push({ from: cell.to - Number(hasRight), to: cell.to, insert: right ? ":" : "" });
-  return result;
-};
-
-/** First grid row is the header; pad short rows, preserve every extra cell. */
-export const tableFromGrid = (grid: string[][]): string => {
-  const columns = grid.reduce((max, row) => Math.max(max, row.length), 1);
-  const rows = (grid.length ? grid : [[]]).map(
-    (row) => `| ${Array.from({ length: columns }, (_, col) => escapeCell(row[col] ?? "")).join(" | ")} |`,
-  );
-  rows.splice(1, 0, `|${" --- |".repeat(columns)}`);
-  return rows.join("\n");
-};
-
-/** Quoted TSV (including doubled quotes and embedded newlines). Invalid quotes stay raw. */
-export const parseTsv = (text: string): string[][] | null => {
-  if (!text.includes("\t")) return null;
-  const rows: string[][] = [];
-  let row: string[] = [],
-    cell = "",
-    quoted = false,
-    closed = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (quoted) {
-      if (ch === '"' && text[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (ch === '"') {
-        quoted = false;
-        closed = true;
-      } else cell += ch;
-    } else if (ch === '"' && cell === "" && !closed) quoted = true;
-    else if (ch === "\t") {
-      row.push(cell);
-      cell = "";
-      closed = false;
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = "";
-      closed = false;
-    } else if (closed) return null;
-    else cell += ch;
-  }
-  if (quoted) return null;
-  if (cell !== "" || row.length || closed) {
-    row.push(cell);
-    rows.push(row);
-  }
-  return rows.length ? rows : null;
-};
-
-/** Apply sorted or unsorted, non-overlapping edits in old-document coordinates. */
-export const applyChanges = (doc: string, changes: Change[]): string => {
-  const sorted = [...changes].sort((a, b) => a.from - b.from || a.to - b.to);
-  let result = "",
-    pos = 0;
-  for (const change of sorted) {
-    if (!index(change.from) || !index(change.to) || change.from < pos || change.to < change.from || change.to > doc.length)
-      throw new RangeError("Invalid or overlapping table changes");
-    result += doc.slice(pos, change.from) + change.insert;
-    pos = change.to;
-  }
-  return result + doc.slice(pos);
-};
+): { cells: CellEdit[]; structure: Edit[] } => planCells(findTables, source, table, edits, plan);
 
 /**
  * Settle recognized ragged GFM tables without deleting or rewriting source.

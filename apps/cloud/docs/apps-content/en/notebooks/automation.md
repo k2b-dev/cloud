@@ -221,12 +221,50 @@ The response contains `page`, `items`, and `hasMore`. Each item includes the
 note's public ID and the caller's favorite status. Keep the same filters and
 sort order when requesting the next page.
 
+## Change how the boxes of a notebook look
+
+A notebook keeps one look for each kind of box, such as `recipe` for
+`> [!recipe]`. The look applies to every box of this kind in all notes of the
+notebook. Notes do not show saved looks yet. You can save and read them, and
+every box keeps its default look on the page for now.
+
+- `GET /api/notebooks/{id}/callouts` lists the looks that differ from their
+  default. It needs Read.
+- `PATCH /api/notebooks/{id}/callouts/{kind}` changes the fields that you name
+  and returns the whole look. It needs Edit.
+- `DELETE /api/notebooks/{id}/callouts/{kind}` brings back the default look. It
+  needs Edit.
+
+Upper and lower case name the same kind. This request gives all boxes named
+`recipe` a chef's hat on a gradient:
+
+```json
+{ "icon": "chef-hat", "color": "amber", "colorTo": "#b45309", "angle": 90 }
+```
+
+| Field | Value |
+| --- | --- |
+| `icon` | Name of a Tabler icon without `ti-` |
+| `color` | `zinc`, `red`, `orange`, `amber`, `emerald`, `cyan`, `blue`, `violet`, `rose`, or a color code such as `#b45309` |
+| `colorTo` | Second color of a gradient. `null` removes the gradient |
+| `angle` | Direction of the gradient, a whole number from 0 to 359. 0 points up, 90 to the right |
+| `showName` | Whether a box without a title shows its word |
+
+A gradient needs both `colorTo` and `angle`. A look that equals the default is
+not stored. A notebook holds up to 100 looks, and the next one is refused with
+status 409.
+
+Everyone with Edit can change a look, and it also applies to locked notes. Their
+text does not change. Looks belong to their notebook. A copied note or an
+exported notebook does not include them.
+
 ## Review notebook activity
 
 Cloud administrators can open `/admin/notebooks` to find notebooks with no
 access grants or no changes in the last 30 days. Open a notebook and use
 Back to return to the same search, view, and page. History shows note titles
-only to people who can read that notebook.
+only to people who can read that notebook. A change of how boxes look names the
+kind of box.
 
 `GET /api/notebooks/admin/activity` returns up to 100 notebooks per page
 with counts and access previews. It omits note content. Pass `page` starting

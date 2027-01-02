@@ -548,6 +548,31 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   console.log("  ✓ notebooks.page_templates table");
 
+  // How the boxes of a kind look in one notebook (lib/callout-looks.ts); a kind without a row has its default look. The
+  // reference makes Postgres lock `notebooks.notebooks` against writers while it creates the table, so this waits only
+  // briefly and tries again; once the table exists, no start takes a lock. Who changed a look is in `activity_events`.
+  await withTableLock(sql, "notebooks.notebooks", async (tx) => {
+    await tx`
+      CREATE TABLE IF NOT EXISTS notebooks.callout_looks (
+        notebook_id UUID NOT NULL REFERENCES notebooks.notebooks(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CONSTRAINT callout_looks_kind_length CHECK (char_length(kind) BETWEEN 1 AND 120),
+        word TEXT NOT NULL CONSTRAINT callout_looks_word_length CHECK (char_length(word) BETWEEN 1 AND 60),
+        icon TEXT NOT NULL CONSTRAINT callout_looks_icon_name CHECK (char_length(icon) <= 64 AND icon ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+        color TEXT NOT NULL CONSTRAINT callout_looks_color CHECK (
+          color IN ('blue', 'emerald', 'violet', 'orange', 'red', 'amber', 'zinc', 'cyan', 'rose') OR color ~ '^#[0-9a-f]{6}$'
+        ),
+        color_to TEXT CONSTRAINT callout_looks_color_to CHECK (
+          color_to IN ('blue', 'emerald', 'violet', 'orange', 'red', 'amber', 'zinc', 'cyan', 'rose') OR color_to ~ '^#[0-9a-f]{6}$'
+        ),
+        angle SMALLINT CONSTRAINT callout_looks_angle CHECK (angle BETWEEN 0 AND 359),
+        show_name BOOLEAN NOT NULL,
+        PRIMARY KEY (notebook_id, kind),
+        CONSTRAINT callout_looks_gradient CHECK ((color_to IS NULL) = (angle IS NULL))
+      )
+    `.simple();
+  });
+  console.log("  ✓ notebooks.callout_looks table");
+
   // Short-id backfill — fills `short_id` for any rows created before
   // the column existed (or before the new code path was deployed).
   // Idempotent: each call is just a `WHERE short_id IS NULL` SELECT.

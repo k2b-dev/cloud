@@ -16,7 +16,7 @@
     "catalog": {
       "@firecrawl/anydoc": "0.2.4",
       "@k2b/rsql": "1.4.0",
-      "@k2b/sync": "7.3.0",
+      "@k2b/sync": "7.4.1",
       "@modelcontextprotocol/sdk": "1.32.2",
       "@nats-io/jetstream": "3.4.0",
       "@nats-io/transport-node": "3.4.0",
@@ -65,7 +65,7 @@
   },
   "overrides": {
     "zod": "4.6.7",
-    "@k2b/sync": "7.3.0",
+    "@k2b/sync": "7.4.1",
     "bun": "1.4.4",
     "fast-uri": "3.1.9",
     "nanoid": "3.3.18",

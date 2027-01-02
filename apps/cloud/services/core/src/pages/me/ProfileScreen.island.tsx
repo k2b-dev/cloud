@@ -85,7 +85,6 @@ export default function ProfileScreen(props: ProfileScreenProps) {
   });
   return (
     <AccountWorkspace
-      user={props.user}
       place="profile"
       waiting={props.waiting}
       actions={
@@ -149,6 +148,7 @@ export default function ProfileScreen(props: ProfileScreenProps) {
                     </Inline>
                   ),
                 },
+                { label: t().displayName, value: props.user.name },
                 { label: t().username, value: props.user.uid, copy: props.user.uid },
                 ...props.personal,
               ]}

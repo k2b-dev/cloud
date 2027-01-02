@@ -1474,6 +1474,78 @@ const restrictTurnSource = (tx: SQL, input: { conversationId: string; turnId: st
   tx`UPDATE ai.turns SET run_config=jsonb_set(run_config,'{sourceRestricted}','true'::jsonb)
     WHERE id=${input.turnId}::uuid AND conversation_id=${input.conversationId}::uuid AND run_config->>'kind'='chat'`;
 
+/**
+ * A suspended client step has no live Nessi loop to journal its receipt.
+ * Serialize with queue promotion and skip any result the live loop already saved.
+ * With `declined`, a question the person declined becomes the result of its call too, if the call asked nothing after it.
+ * An approval is no result: nothing proves what became of the call, so recordTurnEnd keeps only the decision.
+ */
+const saveClientReceipts = async (tx: typeof sql, input: { conversationId: string; turnId: string }, declined = false): Promise<void> => {
+  const receipts = await tx<PendingActionRow[]>`SELECT action.* FROM ai.pending_actions action WHERE turn_id=${input.turnId}::uuid
+    AND status='resolved' AND (kind='client_tool' OR (${declined} AND resolved_event->>'approved'='false' AND NOT EXISTS (
+      SELECT 1 FROM ai.pending_actions later WHERE later.turn_id=action.turn_id AND later.created_at>action.created_at
+        AND regexp_replace(later.call_id,'-approval-[0-9]+$','')=regexp_replace(action.call_id,'-approval-[0-9]+$',''))))
+    ORDER BY resolved_at,call_id`;
+  for (const receipt of receipts) {
+    const action = rowToPendingActionRecord(receipt);
+    if (!action.resolvedEvent) continue;
+    const parent = action.callId.replace(/-(client|approval)-[0-9]+$/, "");
+    const [existing] = await tx`SELECT id FROM ai.messages WHERE loop_id=${input.turnId}::text AND role='tool_result'
+      AND message->>'callId'=${parent} LIMIT 1`;
+    if (existing) continue;
+    if (action.resolvedEvent.type === "approval_response") {
+      // The result names the tool as the model called it, like every result the loop saves; the action has Cloud's own name.
+      const [call] = await tx<
+        { name: string }[]
+      >`SELECT block->>'name' AS name FROM ai.messages, jsonb_array_elements(message->'content') block
+        WHERE conversation_id=${input.conversationId}::uuid AND loop_id=${input.turnId}::text AND role='assistant'
+          AND block->>'type'='tool_call' AND block->>'id'=${parent} LIMIT 1`;
+      await insertMessageLocked(
+        {
+          conversationId: input.conversationId,
+          loopId: input.turnId,
+          message: {
+            role: "tool_result",
+            callId: parent,
+            name: call?.name ?? action.name,
+            // As Nessi words it. A call that asked while it ran can have had effects before the question.
+            result:
+              action.kind === "approval"
+                ? "User denied this action"
+                : "User denied this action. What they denied did not run, and the turn ended before the call returned. Check any earlier effects of this call before you repeat it.",
+            isError: true,
+            reason: "approval_denied",
+          },
+          meta: { toolOutcomes: { [parent]: "rejected" } },
+        },
+        tx,
+      );
+      continue;
+    }
+    const [tool] = await tx<{ tool_name: string }[]>`SELECT tool_name FROM ai.tool_calls
+      WHERE turn_id=${input.turnId}::uuid AND call_id=${parent}`;
+    await insertMessageLocked(
+      {
+        conversationId: input.conversationId,
+        loopId: input.turnId,
+        message: {
+          role: "tool_result",
+          callId: parent,
+          name: tool?.tool_name ?? action.name,
+          result:
+            parent === action.callId
+              ? action.resolvedEvent.result
+              : {
+                  error: "Turn interrupted after the client step finished.",
+                  clientResult: { callId: action.callId, name: action.name, result: action.resolvedEvent.result },
+                },
+        },
+      },
+      tx,
+    );
+  }
+};
+
 export const aiConversations: AiConversationService = {
   getDraftSubmission: async (input) => {
     const { conversationId, revision } = input;
@@ -3772,41 +3844,12 @@ export const aiConversations: AiConversationService = {
           // The queue reconciler records the visible failure and withdraws the request.
           if (state !== "confirmed") return "waiting_for_client" as const;
         }
-        // A suspended client step has no live Nessi loop to journal its receipt.
-        // Serialize with queue promotion and skip any result the live loop already saved.
-        const receipts = await tx<PendingActionRow[]>`SELECT * FROM ai.pending_actions WHERE turn_id=${input.turnId}::uuid
-          AND kind='client_tool' AND status='resolved' ORDER BY resolved_at,call_id`;
-        for (const receipt of receipts) {
-          const action = rowToPendingActionRecord(receipt);
-          if (action.resolvedEvent?.type !== "tool_result") continue;
-          const parent = action.callId.replace(/-client-[0-9]+$/, "");
-          const [existing] = await tx`SELECT id FROM ai.messages WHERE loop_id=${input.turnId}::text AND role='tool_result'
-            AND message->>'callId'=${parent} LIMIT 1`;
-          if (existing) continue;
-          const [tool] = await tx<{ tool_name: string }[]>`SELECT tool_name FROM ai.tool_calls
-            WHERE turn_id=${input.turnId}::uuid AND call_id=${parent}`;
-          await insertMessageLocked(
-            {
-              conversationId: input.conversationId,
-              loopId: input.turnId,
-              message: {
-                role: "tool_result",
-                callId: parent,
-                name: tool?.tool_name ?? action.name,
-                result:
-                  parent === action.callId
-                    ? action.resolvedEvent.result
-                    : {
-                        error: "Turn interrupted after the client step finished.",
-                        clientResult: { callId: action.callId, name: action.name, result: action.resolvedEvent.result },
-                      },
-              },
-            },
-            tx,
-          );
-        }
+        await saveClientReceipts(tx, input);
         input = { ...input, status: "aborted", error: null, turnError: null };
       }
+      // The person's reply stays in the chat when the turn ends before the loop could take it up. Read it only now: a reply
+      // that held the turn's lock until a moment ago is not visible to the statement above.
+      if (input.status === "failed") await saveClientReceipts(tx, input, true);
 
       if (input.status === "completed") {
         const pending = await tx<{ id: string }[]>`
@@ -3875,21 +3918,66 @@ export const aiConversations: AiConversationService = {
     const limit = Math.min(Math.max(Math.floor(input?.limit ?? 200), 1), 1_000);
     const maxAttempts = Math.max(1, Math.floor(input?.maxAttempts ?? 5));
     const result: AiTurnSweepResult = { requeued: [], failed: [], aborted: [] };
+    type SweptTurn = { id: string; conversation_id: string; attempt: number; live_seq: number | string; version: string };
+
+    /**
+     * Ends one turn in the lock order of completeTurn; without `turnError` the person stopped it. `version` is the row as
+     * the sweep read it: a turn that a worker finished, took up, or suspended since then is no longer the sweep's to end.
+     */
+    const endTurn = async (turn: SweptTurn, status: "failed" | "aborted", turnError: AiTurnError | null): Promise<void> => {
+      const target = { conversationId: turn.conversation_id, turnId: turn.id };
+      // The sweep does not know a turn's language; the chat words the recorded reason in the reader's.
+      const error = turnError && status === "failed" ? aiTurnErrorText({ code: turnError.code }, "en") : null;
+      const end = sql.begin(async (tx) => {
+        await tx`SELECT id FROM ai.conversations WHERE id = ${turn.conversation_id}::uuid FOR NO KEY UPDATE`;
+        const [ended] = await tx`
+          UPDATE ai.turns
+          SET status = ${status},
+              completed_at = now(),
+              error = COALESCE(${error}, error),
+              cancellation_reason = CASE WHEN ${status} = 'aborted' THEN COALESCE(cancellation_reason, 'sweep') ELSE cancellation_reason END,
+              lease_owner = NULL,
+              lease_expires_at = NULL,
+              live_blocks = NULL
+          WHERE id = ${turn.id}::uuid AND xmin::text = ${turn.version}
+          RETURNING id
+        `;
+        if (!ended) return false;
+        // As in completeTurn, a statement of its own after the lock: it also finds a reply that held the turn until now.
+        if (turnError) await saveClientReceipts(tx, target, true);
+        // History tells a stop from a turn that failed or whose wait expired, as it does for turns that end on their own.
+        await recordTurnEnd(tx, { ...target, reason: turnError ? "error" : "aborted", turnError });
+        await tx`
+          UPDATE ai.pending_actions
+          SET status = 'aborted', resolved_at = COALESCE(resolved_at, now())
+          WHERE turn_id = ${turn.id}
+            AND status = 'pending'
+        `;
+        await cancelTurnApprovals(tx, turn.id);
+        await tx`
+          UPDATE ai.turn_steers
+          SET status = 'discarded', consumed_at = COALESCE(consumed_at, now())
+          WHERE turn_id = ${turn.id}
+            AND status = 'pending'
+        `;
+        return true;
+      });
+      const ended = await end.catch((error) => {
+        // One turn that cannot be ended must not hold up the others. It stays active, so the next sweep tries again.
+        logger("ai:runtime").error("AI turn could not be ended", { ...target, error });
+        return false;
+      });
+      if (!ended) return;
+      const finalized = { ...target, attempt: Number(turn.attempt), seq: Number(turn.live_seq) + 1 };
+      if (error === null) result.aborted.push(finalized);
+      else result.failed.push({ ...finalized, error });
+    };
 
     // 1) Finalize turns that exhausted actual recovery attempts. Resuming a
     // resolved user/frontend action is normal progress and does not consume
     // this budget.
-    // The sweep does not know a turn's language; the chat words the recorded reason in the reader's.
-    const exhaustedRows = await sql<{ id: string; conversation_id: string; error: string; attempt: number; live_seq: number | string }[]>`
-      UPDATE ai.turns
-      SET status = 'failed',
-          completed_at = now(),
-          error = ${aiTurnErrorText({ code: "interrupted" }, "en")},
-          lease_owner = NULL,
-          lease_expires_at = NULL,
-          live_blocks = NULL
-      WHERE id IN (
-        SELECT turn_row.id
+    const exhaustedRows = await sql<SweptTurn[]>`
+        SELECT turn_row.id, turn_row.conversation_id, turn_row.attempt, turn_row.live_seq, turn_row.xmin::text AS version
         FROM ai.turns turn_row
         WHERE turn_row.cancel_requested_at IS NULL
           AND (turn_row.lease_owner IS NULL OR turn_row.lease_expires_at IS NULL OR turn_row.lease_expires_at < now())
@@ -3928,23 +4016,12 @@ export const aiConversations: AiConversationService = {
             )
           )
         LIMIT ${limit}
-      )
-      RETURNING id, conversation_id, error, attempt, live_seq
     `;
+    for (const row of exhaustedRows) await endTurn(row, "failed", { code: "interrupted" });
 
     // 2) Finalize over-budget turns without a live lease.
-    const budgetRows = await sql<
-      { id: string; conversation_id: string; error: string; attempt: number; live_seq: number | string; run_budget_ms: number | null }[]
-    >`
-      UPDATE ai.turns
-      SET status = 'failed',
-          completed_at = now(),
-          error = ${aiTurnErrorText({ code: "time_limit" }, "en")},
-          lease_owner = NULL,
-          lease_expires_at = NULL,
-          live_blocks = NULL
-      WHERE id IN (
-        SELECT id FROM ai.turns
+    const budgetRows = await sql<(SweptTurn & { run_budget_ms: number | null })[]>`
+        SELECT id, conversation_id, attempt, live_seq, run_budget_ms, xmin::text AS version FROM ai.turns
         WHERE status IN ('queued', 'running')
           AND (
             (deadline IS NOT NULL AND deadline < now())
@@ -3952,32 +4029,12 @@ export const aiConversations: AiConversationService = {
           )
           AND (lease_owner IS NULL OR lease_expires_at IS NULL OR lease_expires_at < now())
         LIMIT ${limit}
-      )
-      RETURNING id, conversation_id, error, attempt, live_seq, run_budget_ms
     `;
-    const turnErrors = new Map<string, AiTurnError>([
-      ...exhaustedRows.map((row): [string, AiTurnError] => [row.id, { code: "interrupted" }]),
-      ...budgetRows.map((row): [string, AiTurnError] => [row.id, new AiRunTimeout(Number(row.run_budget_ms) || null).turnError()]),
-    ]);
-    result.failed = [...exhaustedRows, ...budgetRows].map((row) => ({
-      conversationId: row.conversation_id,
-      turnId: row.id,
-      error: row.error,
-      attempt: Number(row.attempt),
-      seq: Number(row.live_seq) + 1,
-    }));
+    for (const row of budgetRows) await endTurn(row, "failed", new AiRunTimeout(Number(row.run_budget_ms) || null).turnError());
 
     // 3) Finalize aborts: cancel-requested turns without a live lease, and expired waits.
-    const abortedRows = await sql<{ id: string; conversation_id: string; attempt: number; live_seq: number | string; stopped: boolean }[]>`
-      UPDATE ai.turns
-      SET status = 'aborted',
-          completed_at = now(),
-          cancellation_reason = COALESCE(cancellation_reason, 'sweep'),
-          lease_owner = NULL,
-          lease_expires_at = NULL,
-          live_blocks = NULL
-      WHERE id IN (
-        SELECT id FROM ai.turns
+    const abortedRows = await sql<(SweptTurn & { stopped: boolean })[]>`
+        SELECT id, conversation_id, attempt, live_seq, cancel_requested_at IS NOT NULL AS stopped, xmin::text AS version FROM ai.turns
         WHERE status IN ('queued', 'running', 'waiting_for_action')
           AND (
             (cancel_requested_at IS NOT NULL AND (lease_owner IS NULL OR lease_expires_at IS NULL OR lease_expires_at < now())
@@ -3987,40 +4044,8 @@ export const aiConversations: AiConversationService = {
             OR (status = 'waiting_for_action' AND deadline IS NOT NULL AND deadline < now())
           )
         LIMIT ${limit}
-      )
-      RETURNING id, conversation_id, attempt, live_seq, cancel_requested_at IS NOT NULL AS stopped
     `;
-    result.aborted = abortedRows.map((row) => ({
-      conversationId: row.conversation_id,
-      turnId: row.id,
-      attempt: Number(row.attempt),
-      seq: Number(row.live_seq) + 1,
-    }));
-
-    // History tells a stop from a turn that failed or whose wait expired, as it does for turns that end on their own.
-    const stopped = new Set(abortedRows.filter((row) => row.stopped).map((row) => row.id));
-    for (const finalized of [...result.failed, ...result.aborted]) {
-      const stop = stopped.has(finalized.turnId);
-      await recordTurnEnd(sql, {
-        conversationId: finalized.conversationId,
-        turnId: finalized.turnId,
-        reason: stop ? "aborted" : "error",
-        turnError: stop ? null : (turnErrors.get(finalized.turnId) ?? { code: "wait_expired" }),
-      });
-      await sql`
-        UPDATE ai.pending_actions
-        SET status = 'aborted', resolved_at = COALESCE(resolved_at, now())
-        WHERE turn_id = ${finalized.turnId}
-          AND status = 'pending'
-      `;
-      await cancelTurnApprovals(sql, finalized.turnId);
-      await sql`
-        UPDATE ai.turn_steers
-        SET status = 'discarded', consumed_at = COALESCE(consumed_at, now())
-        WHERE turn_id = ${finalized.turnId}
-          AND status = 'pending'
-      `;
-    }
+    for (const row of abortedRows) await endTurn(row, "aborted", row.stopped ? null : { code: "wait_expired" });
 
     // 4) Requeue crashed running turns (lease expired, still within budget).
     const requeuedRows = await sql<{ id: string; conversation_id: string }[]>`

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Marked, type Tokens } from "marked";
-import { renderSafeMarkdown } from "./MarkdownView";
+import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import {
   markdownFileType,
   markdownLinkReference,
@@ -9,6 +9,10 @@ import {
   markStandaloneLinks,
   renderMarkdownLink,
 } from "./markdown-links";
+
+registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
+
+const { renderSafeMarkdown } = await import("./MarkdownView");
 
 const ARROW = '<i class="k2b-text-link__external ti ti-arrow-up-right" aria-hidden="true"></i>';
 

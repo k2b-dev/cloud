@@ -1,3 +1,4 @@
+import { showPopover } from "../../internal/top-layer";
 import type { Calendar } from "./calendar";
 import { clamp, DAY_MINUTES, dayOfKey } from "./days";
 import { editMessages } from "./edit-messages";
@@ -35,7 +36,7 @@ const float = (root: HTMLElement, made: HTMLElement): HTMLElement => {
   made.setAttribute("popover", "manual");
   made.setAttribute("aria-hidden", "true");
   root.append(made);
-  made.showPopover();
+  showPopover(made);
   return made;
 };
 
