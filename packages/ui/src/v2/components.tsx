@@ -30,7 +30,7 @@ import { ActionButton, CopyButton } from "./button";
 import { PaneHeadContext, RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
-import { type FoldParts, measureRecordHead, measureSteps, measureTabs, settleTabs } from "./fold-measure";
+import { type FoldParts, measureSteps, measureTabs, settleTabs } from "./fold-measure";
 import { holdsContent } from "./holds-content";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
@@ -44,6 +44,7 @@ import type { NavTreeGroup } from "./nav-tree";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
+import { keepRecordHead } from "./record-head-form";
 import { type RecordPager, RecordPagerControls } from "./record-pager";
 import { keepEventFocus } from "./row-focus";
 import { safeProps } from "./safe-props";
@@ -2182,80 +2183,12 @@ const RecordBlock = (props: RecordHeadProps) => {
   const actions = head.deeds;
   let block: HTMLElement | undefined;
   onMount(() => {
-    const element = block;
-    const more = element?.nextElementSibling;
-    if (!element || !more) return;
-    // Where everything stands is decided when the page opens, when the head's width changes, and when another record
-    // comes: its name, its quiet line or which facts there are. A name that follows what a person types is no other
-    // record. Once a person was in a field of the record, no value or control that changes moves anything under the
-    // head: a value without room is cut. Before that, such as for a value that loads late, its words come first.
-    const column = element.closest('[data-slot="head"]')?.parentElement;
-    const inContent = (target: EventTarget | null): target is Element =>
-      target instanceof Element && column?.contains(target) === true && !element.contains(target) && !more.contains(target);
-    const whose = () =>
-      [
-        props.name,
-        element.querySelector(".k2-ohead-meta")?.textContent,
-        ...facts().map((fact) => `${fact.label} ${fact.wideOnly === true}`),
-      ].join("\n");
-    let edited = false;
-    const onFocus = ({ target }: Event) => {
-      edited ||= inContent(target) && target.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
-    };
-    column?.addEventListener("focusin", onFocus);
-    let decided: { width: number; of: string } | undefined;
-    const measure = () => {
-      const last = decided;
-      decided = { width: element.getBoundingClientRect().width, of: whose() };
-      const same = last?.of === decided.of || inContent(document.activeElement);
-      if (!same) edited = false;
-      if (last?.width !== decided.width || !same || (measureRecordHead(element, true) && !edited)) measureRecordHead(element, false);
-    };
-    // after the fold of its deeds (mounted before this), in the same task
-    measure();
-    let frame = 0;
-    // in the next frame, as the fold does: a change inside an observer's delivery can leave others undelivered
-    const later = () => {
-      frame ||= requestAnimationFrame(() => {
-        frame = 0;
-        measure();
-      });
-    };
-    // Every size the measuring reads, and every word: a part of an app inside a fact or the quiet line changes on its
-    // own, without a new prop, and a cut line that gets other words keeps its size.
-    const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(later) : undefined;
-    const sized = new WeakSet<Element>();
-    const watch = () => {
-      const parts = [element, more].flatMap((part) => [
-        ...part.querySelectorAll(
-          ":scope > .k2-ohead-top, :scope > .k2-ohead-top > :is(.k2-ohead-end, .k2-chip), :scope .k2-ohead-meta, :scope > .k2-ohead-line .k2-ohead-fact > *",
-        ),
-      ]);
-      for (const part of parts) {
-        if (sized.has(part)) continue;
-        sized.add(part);
-        sizes?.observe(part);
-      }
-    };
-    watch();
-    const words = new MutationObserver(() => {
-      watch();
-      later();
-    });
-    for (const part of [element, more]) words.observe(part, { childList: true, characterData: true, subtree: true });
-    // a font that arrives late decides anew
-    const fonts = () => {
-      decided = undefined;
-      later();
-    };
-    document.fonts?.addEventListener("loadingdone", fonts);
-    onCleanup(() => {
-      cancelAnimationFrame(frame);
-      sizes?.disconnect();
-      words.disconnect();
-      document.fonts?.removeEventListener("loadingdone", fonts);
-      column?.removeEventListener("focusin", onFocus);
-    });
+    if (!block) return;
+    const which = () =>
+      facts()
+        .map((fact) => `${fact.label} ${fact.wideOnly === true}`)
+        .join("\n");
+    onCleanup(keepRecordHead(block, () => props.name, which));
   });
   return (
     <>

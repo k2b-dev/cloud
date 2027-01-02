@@ -409,47 +409,48 @@ test("a value that changes keeps the facts where they stand, and words it declar
   });
 }, 90_000);
 
+/** Where the field that has the focus stands, and what lies over each other or ends unseen in the head. */
+const underTyping = (page: Page) =>
+  page.evaluate(() => {
+    const box = (element: Element) => element.getBoundingClientRect();
+    const facts = [...document.querySelectorAll<HTMLElement>(".k2-ohead-fact")];
+    const ends = [...document.querySelectorAll(".k2-ohead-end > *")].filter((part) => part.getClientRects().length > 0).map(box);
+    const name = box(document.querySelector(".k2-ohead-name")!);
+    const line = document.querySelector(".k2-ohead-more")!;
+    return {
+      top: Math.round(box(document.activeElement!).top * 10) / 10,
+      beside: line.hasAttribute("data-k2-beside"),
+      clear: facts.every((fact, index) => {
+        const own = box(fact);
+        const before = index === 0 ? undefined : box(facts[index - 1]!);
+        return (
+          own.right <= innerWidth &&
+          (!before || own.left >= before.right || own.top >= before.bottom) &&
+          [...ends, name].every((other) => own.right <= other.left || own.left >= other.right || own.top >= other.bottom)
+        );
+      }),
+      // a value that is cut says so, and its tooltip holds the whole of it
+      told: facts.every((fact) => {
+        const value = fact.querySelector<HTMLElement>("dd")!;
+        return value.scrollWidth <= value.clientWidth || (fact.hasAttribute("data-k2-cut") && value.title === value.textContent);
+      }),
+    };
+  });
+
 test("while a person types in a record, nothing under its head moves, whatever a value, its name or its quiet line becomes", async () => {
   const words = "Delivery note B-2207, second part, for the workshop in hall 4 behind the north gate, without the two pumps";
-  // the first field of the content, and what lies over each other or ends unseen in the head
-  const read = (page: Page) =>
-    page.evaluate(() => {
-      const box = (element: Element) => element.getBoundingClientRect();
-      const facts = [...document.querySelectorAll<HTMLElement>(".k2-ohead-fact")];
-      const ends = [...document.querySelectorAll(".k2-ohead-end > *")].filter((part) => part.getClientRects().length > 0).map(box);
-      const name = box(document.querySelector(".k2-ohead-name")!);
-      const line = document.querySelector(".k2-ohead-more")!;
-      return {
-        top: Math.round(box(document.activeElement!).top * 10) / 10,
-        beside: line.hasAttribute("data-k2-beside"),
-        clear: facts.every((fact, index) => {
-          const own = box(fact);
-          const before = index === 0 ? undefined : box(facts[index - 1]!);
-          return (
-            own.right <= innerWidth &&
-            (!before || own.left >= before.right || own.top >= before.bottom) &&
-            [...ends, name].every((other) => own.right <= other.left || own.left >= other.right || own.top >= other.bottom)
-          );
-        }),
-        // a value that is cut says so, and its tooltip holds the whole of it
-        told: facts.every((fact) => {
-          const value = fact.querySelector<HTMLElement>("dd")!;
-          return value.scrollWidth <= value.clientWidth || (fact.hasAttribute("data-k2-cut") && value.title === value.textContent);
-        }),
-      };
-    });
   for (const facts of [3, 9])
     for (const width of [1440, 1180, 1040, 700, 390])
       await withPage({ ...plain, tabs: 0, facts, live: true, content: "fields" }, { width }, async (page) => {
         await page.getByRole("textbox", { name: "Field 1", exact: true }).focus();
         await settled(page);
-        const start = await read(page);
+        const start = await underTyping(page);
         expect({ width, facts, ...start }).toMatchObject({ width, facts, clear: true, told: true });
         for (const part of ["say", "rename", "quiet"] as const)
           for (let length = 6; length <= words.length; length += 14) {
             await page.evaluate(([part, text]) => window.__place![part](text), [part, words.slice(0, length)] as const);
             await settled(page);
-            expect({ width, facts, part, length, ...(await read(page)) }).toEqual({ width, facts, part, length, ...start });
+            expect({ width, facts, part, length, ...(await underTyping(page)) }).toEqual({ width, facts, part, length, ...start });
           }
         // shorter words leave no gap either
         await page.evaluate(() => {
@@ -458,7 +459,7 @@ test("while a person types in a record, nothing under its head moves, whatever a
           window.__place!.quiet("C");
         });
         await settled(page);
-        expect({ width, facts, ...(await read(page)) }).toEqual({ width, facts, ...start });
+        expect({ width, facts, ...(await underTyping(page)) }).toEqual({ width, facts, ...start });
         // once nobody is in the record, another name is another record: everything finds its place anew, with every word whole
         await page.evaluate((text) => {
           (document.activeElement as HTMLElement).blur();
@@ -471,6 +472,33 @@ test("while a person types in a record, nothing under its head moves, whatever a
         await page.evaluate(() => window.__place!.say("Active"));
       });
 }, 90_000);
+
+test("a record drawn anew after a save keeps the form of its head while a person is in a field", async () => {
+  const words = "Delivery note B-2207, second part, for the workshop in hall 4 behind the north gate";
+  for (const [width, facts] of [
+    [1180, 3],
+    [1040, 9],
+    [390, 3],
+  ] as const)
+    await withPage({ ...plain, tabs: 0, facts, live: true, content: "fields" }, { width }, async (page) => {
+      await page.getByRole("textbox", { name: "Field 1", exact: true }).focus();
+      await settled(page);
+      const start = await underTyping(page);
+      await page.evaluate((words) => {
+        window.__place!.say(words);
+        window.__place!.rename(words);
+      }, words);
+      await settled(page);
+      await page.evaluate(() => window.__place!.again());
+      await settled(page);
+      expect({ width, facts, ...(await underTyping(page)) }).toEqual({ width, facts, ...start });
+      // with nobody in a field the record drawn anew shows every word
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await page.evaluate(() => window.__place!.again());
+      await settled(page);
+      expect(await page.locator(".k2-ohead-fact[data-k2-cut]").count()).toBe(0);
+    });
+}, 60_000);
 
 test("a count that grows in a tab moves no head: the tabs stay beside the name or under it", async () => {
   await withPage({ list: "title-tabs", alone: true, listTabs: 6 }, { width: 1024 }, async (page) => {

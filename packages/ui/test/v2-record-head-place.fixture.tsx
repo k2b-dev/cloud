@@ -60,6 +60,8 @@ declare global {
       rename: (name: string) => void;
       /** A number behind the words of the first tab of the list. */
       count: (count: number) => void;
+      /** Draws the record anew in one task, as a page read again after a save does, with the focus in its first field. */
+      again: () => void;
     };
     __placeProps?: Place;
     __placeLive?: boolean;
@@ -173,6 +175,11 @@ const [said, say] = createSignal("Active");
 const [line, quietLine] = createSignal("Erika Brandl");
 const [renamed, rename] = createSignal<string>();
 const [counted, count] = createSignal(0);
+const [round, setRound] = createSignal(1);
+const again = () => {
+  setRound(round() + 1);
+  document.querySelector<HTMLInputElement>('input[type="text"], input:not([type])')?.focus({ preventScroll: true });
+};
 /** Parts of an app that change without a new prop of the head. */
 const Said = () => <span>{said()}</span>;
 const Line = () => <span>{line()}</span>;
@@ -228,7 +235,7 @@ const listStatus = (kind: Place["list"]): JSX.Element => {
 
 export const Fixture = (props: Place) => {
   const [open, setOpen] = createSignal(!props.closed);
-  if (typeof window !== "undefined") window.__place = { open: setOpen, say, quiet: quietLine, rename, count };
+  if (typeof window !== "undefined") window.__place = { open: setOpen, say, quiet: quietLine, rename, count, again };
   const content = () =>
     props.content === "table" ? (
       <Table
@@ -271,7 +278,14 @@ export const Fixture = (props: Place) => {
     );
   return (
     <Workspace>
-      <Show when={props.list} fallback={pane(false)}>
+      <Show
+        when={props.list}
+        fallback={
+          <Show when={round()} keyed>
+            {(_) => pane(false)}
+          </Show>
+        }
+      >
         <Pane.Split>
           <Pane
             label="List"
