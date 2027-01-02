@@ -210,13 +210,6 @@ const countUnread = async (context: ChatContext, db: typeof sql, conversationId?
     AbortSignal.timeout(DISCUSSION_DEADLINE_MS),
     ...(context.caller?.signal ? [context.caller.signal] : []),
   ]);
-  // Inside a snapshot or a write, an account counts only what was decided before it began.
-  const accountReads =
-    context.accessSubject.type === "user"
-      ? null
-      : db === sql
-        ? await warmSystemReaderCounts(context)
-        : await (context.caller && countPreparations.get(context.caller));
   let total = 0;
   let cursor: Cursor | null = null;
   for (let batch = 0; batch < FOR_YOU_COUNT_BATCHES && total < FOR_YOU_COUNT_CAP; batch++) {
@@ -256,23 +249,15 @@ const countUnread = async (context: ChatContext, db: typeof sql, conversationId?
         )
           total += group.length;
       }
-    } else {
-      total += systems.filter((row) => accountReads?.has(row.id)).length;
     }
     if (page.length < RESOURCE_PAGE_SIZE) break;
     cursor = position(page.at(-1)!);
   }
   return Math.min(total, FOR_YOU_COUNT_CAP);
 };
-/**
- * Warm only bounded yes/no decisions before entering a local read snapshot. New candidates in the snapshot fail closed.
- * For a service account it returns the system messages that For you shows it.
- */
-const warmSystemReaderCounts = async (context: ChatContext): Promise<ReadonlySet<string>> => {
-  const accountReads = new Set<string>();
-  if (!allowedPersonal(context)) return accountReads;
-  // A copied caller has a read budget of its own, so that the count never uses up that of the request.
-  const counting = context.caller ? { ...context, caller: { ...context.caller } } : context;
+/** Warm only bounded yes/no decisions before entering a local read snapshot. New candidates in the snapshot fail closed. */
+const warmSystemReaderCounts = async (context: ChatContext) => {
+  if (!allowedPersonal(context) || context.accessSubject.type !== "user") return;
   const readerSignal = AbortSignal.any([
     AbortSignal.timeout(DISCUSSION_DEADLINE_MS),
     ...(context.caller?.signal ? [context.caller.signal] : []),
@@ -282,27 +267,22 @@ const warmSystemReaderCounts = async (context: ChatContext): Promise<ReadonlySet
     context.caller?.signal?.throwIfAborted();
     const page = await candidates(sql, context, RESOURCE_PAGE_SIZE, cursor, true);
     const systems = page.filter((row) => row.conversation_kind === "system");
-    if (context.accessSubject.type !== "user") {
-      for (const row of (await visible(sql, counting, systems)).rows) accountReads.add(row.id);
-    } else {
-      for (const threadId of new Set(systems.map((row) => row.thread_id))) {
-        const row = systems.find((row) => row.thread_id === threadId)!;
-        if (readerSignal.aborted) break;
-        await readableSystemRecipients(row.conversation_id, row.thread_id, [context.accessSubject.userId], sql, "interactive", {
-          signal: readerSignal,
-          locale: context.locale,
-          requestId: context.requestId,
-        });
-      }
+    for (const threadId of new Set(systems.map((row) => row.thread_id))) {
+      const row = systems.find((row) => row.thread_id === threadId)!;
+      if (readerSignal.aborted) break;
+      await readableSystemRecipients(row.conversation_id, row.thread_id, [context.accessSubject.userId], sql, "interactive", {
+        signal: readerSignal,
+        locale: context.locale,
+        requestId: context.requestId,
+      });
     }
     if (page.length < RESOURCE_PAGE_SIZE) break;
     cursor = position(page.at(-1)!);
   }
-  return accountReads;
 };
 // Context objects are spread by services; the request's caller identity survives those copies.
-const countPreparations = new WeakMap<object, Promise<ReadonlySet<string>>>();
-export const prepareSystemReaderCounts = (context: ChatContext): Promise<ReadonlySet<string>> => {
+const countPreparations = new WeakMap<object, Promise<void>>();
+export const prepareSystemReaderCounts = (context: ChatContext): Promise<void> => {
   if (!context.caller) return warmSystemReaderCounts(context);
   const existing = countPreparations.get(context.caller);
   if (existing) return existing;

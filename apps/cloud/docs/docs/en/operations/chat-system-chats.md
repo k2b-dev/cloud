@@ -494,6 +494,10 @@ replies counts once. It uses the same recipient sources, read boundaries,
 access checks and cap of 99 as **For you**. Counts scan at most five pages of
 100 candidates; inaccessible candidates can make the displayed count lower.
 
+For a service account with rights of its own, `mentionsUnread` and
+`forYouUnread` leave out the discussions of applications. **For you** lists
+those mentions with `unread`.
+
 All paths below start with `/api/chat` and require current read access and a
 participant row. Unreadable resources return 404; a readable chat without
 participation returns 403. Mutations also require write credential scope.
