@@ -577,7 +577,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
         const statements = await meter.during(async () => {
           await expect(startCodeReviewRevision(f.versionId)).rejects.toBeInstanceOf(PgOutboxDeferred);
         });
-        expect(statements).toHaveLength(29);
+        expect(statements).toHaveLength(28);
         expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
         await expect(startCodeReviewRevision(f.versionId)).rejects.toBeInstanceOf(PgOutboxDeferred);
         expect(prepare).toHaveBeenCalledTimes(1);

@@ -1025,7 +1025,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
           createCodeResourceContext(author),
         ),
       );
-      expect(next.origin.kind).toBe(change === "kept" ? "ai_chat" : "cli");
+      expect(next.origin?.kind).toBe(change === "kept" ? "ai_chat" : "cli");
     }
   });
   test("a new review request answers with the stored summary only to an editor who may read it", async () => {

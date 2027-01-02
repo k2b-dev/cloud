@@ -6,6 +6,7 @@ import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { type RequestAuthority, userFromActor } from "@k2b/cloud/server";
 import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
 import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
+import * as deliveryRuntime from "@k2b/cloud/services/notifications/runtime";
 import { prepareAgents } from "../../../../../scripts/fixtures/agents";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
 import { asAccount, inBrowser, inEveryWay, passedOn, WAYS, type Way } from "../../../../../scripts/fixtures/chat-askers";
@@ -187,7 +188,7 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     },
     "ai.chats.resources": async (context, chat) => {
       const found = await aiCapabilities.queries["ai.chats.resources"].run(page, context);
-      return found.ok && found.data.data.resources.some(({ ref }) => ref.id === chat.shortId);
+      return found.ok && found.data.data.some(({ ref }) => ref.id === chat.shortId);
     },
     "ai.open_questions": async (context, chat) => {
       const found = await aiCapabilities.queries["ai.open_questions"].run({ timeZone: "UTC", kind: "secret" }, context);
@@ -204,8 +205,8 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
       const turnId = await addTurn(id, "waiting_for_action", {});
       const block = { kind: "tool", name: "code_secret", callId: "secret", status: "awaiting_client" };
       await sql`UPDATE ai.turns SET live_blocks = ${JSON.stringify([block])}::text::jsonb WHERE id = ${turnId}::uuid`;
-      await sql`INSERT INTO ai.pending_actions (conversation_id, turn_id, call_id, kind, status, tool_name, args)
-        VALUES (${id}::uuid, ${turnId}::uuid, 'secret', 'client_tool', 'pending', 'code_secret', '{"name":"EXAMPLE"}'::jsonb)`;
+      await sql`INSERT INTO ai.pending_actions (conversation_id, turn_id, call_id, kind, status, tool_name, args, approval_scope)
+        VALUES (${id}::uuid, ${turnId}::uuid, 'secret', 'client_tool', 'pending', 'code_secret', '{"name":"EXAMPLE"}'::jsonb, 'code_secret')`;
     }
     const ways = await waysOf(anna, annasAgent);
     const others = { ben: await inBrowser(ben), account: await asAccount(teamAccount) };
@@ -271,15 +272,21 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
   });
 
   test("an answer is announced to the person for whom the chat counts, and to nobody for a team or an account", async () => {
-    const service = createAiNotificationService(app.notifications);
+    // The notification is stored as always, only nothing carries it to a browser.
+    const enqueue = spyOn(deliveryRuntime, "enqueueNotificationDeliveries").mockResolvedValue();
     const recipients: Record<string, string | null> = {};
-    for (const kind of CHATS) {
-      const turnId = await addTurn(chats[kind].id, "completed", {});
-      await service.notifyTurnCompleted(turnId);
-      const events = await sql<{ recipient_user_id: string }[]>`SELECT recipient_user_id FROM notifications.events
-        WHERE idempotency_key = ${`turn:${turnId}`}`;
-      expect(events.length).toBeLessThanOrEqual(1);
-      recipients[kind] = events[0]?.recipient_user_id ?? null;
+    try {
+      const service = createAiNotificationService(app.notifications);
+      for (const kind of CHATS) {
+        const turnId = await addTurn(chats[kind].id, "completed", {});
+        await service.notifyTurnCompleted(turnId);
+        const events = await sql<{ recipient_user_id: string }[]>`SELECT recipient_user_id FROM notifications.events
+          WHERE idempotency_key = ${`turn:${turnId}`}`;
+        expect(events.length).toBeLessThanOrEqual(1);
+        recipients[kind] = events[0]?.recipient_user_id ?? null;
+      }
+    } finally {
+      enqueue.mockRestore();
     }
     expect(recipients).toEqual({ own: anna, personal: anna, team: null, private: anna, account: null, foreign: ben });
   });

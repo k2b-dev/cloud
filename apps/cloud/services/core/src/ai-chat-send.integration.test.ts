@@ -1632,6 +1632,7 @@ suiteFor(
         const [row] = await sql<{ status: string; error: string | null; content: unknown; submission: unknown; files: number }[]>`
         SELECT status,error,content,submission,(SELECT count(*)::int FROM ai.queued_message_files WHERE message_id=q.id) AS files
         FROM ai.queued_messages q WHERE id=${id}::uuid`;
+        if (!row) throw new Error("The message is gone");
         return row;
       };
       const accepted = await kept();
