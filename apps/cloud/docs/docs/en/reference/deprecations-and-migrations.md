@@ -165,9 +165,11 @@ What else changes:
   cannot go on with it. Somebody takes the task over, or the account that kept the ID
   finishes it.
 - **A task is free if the account that holds it does not work.** Before, a task stayed held by
-  an account that was disabled or gone. Now everybody sees it as free and can take it over, and
-  its history says why. If somebody enables the account again before that, the task is held by it
-  again.
+  an account that was disabled or gone. Now everybody who sees the task sees it as free, and its
+  history says why. Whoever may edit the task can take it, as long as it is open and nothing
+  blocks it. If somebody enables the account again, it holds the task again, unless somebody took
+  or completed the task before, made an event of it, moved it to another Space or took the account
+  off it.
 - **More people see the name of a key.** Everyone with access of their own to the Space sees
   which service accounts have access to it, with name and level. Before, all keys stood there as
   one entry, "<Space> API keys". If the name of a key says too much, change the name of its

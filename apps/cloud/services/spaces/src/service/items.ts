@@ -2414,7 +2414,7 @@ export const update = async (params: {
     if (!assigneeCheck.ok) return assigneeCheck;
 
     // Claim writes also hold this row lock. Refuse stale assignee replacements before any write.
-    const { claim } = await taskWork.read(id, tx);
+    const { claim, idle } = await taskWork.readClaim(id, tx);
     const nextAssignees =
       assigneeIds === undefined ? undefined : await resolveAssigneePrincipals(locked.space_id, assigneeIds, tx, currentAssignees);
     const dropsClaimHolder =
@@ -2454,8 +2454,8 @@ export const update = async (params: {
       data.recurrence === undefined
         ? movedRecurrence
         : data.recurrence && { ...data.recurrence, exdate: data.recurrence.exdate ?? current.recurrence?.exdate ?? [] };
-    if (!current.startsAt && !current.endsAt && (startsAt || endsAt) && claim)
-      return { ok: false, error: "Release the task claim before converting it to an event", status: 409 };
+    const becomesEvent = !current.startsAt && !current.endsAt && Boolean(startsAt || endsAt);
+    if (becomesEvent && claim) return { ok: false, error: "Release the task claim before converting it to an event", status: 409 };
     if (startsAt && endsAt && new Date(endsAt) <= new Date(startsAt)) {
       return { ok: false, error: "End time must be after start time", status: 400 };
     }
@@ -2623,10 +2623,12 @@ export const update = async (params: {
     }
 
     const claimTakenOver = takenOver?.ok ? takenOver.data : null;
-    const dropsIdleHolder =
-      claim === null && nextAssignees !== undefined && (await taskWork.unassignsIdleHolder(id, currentAssignees, nextAssignees, tx));
+    // A claim that does not count must not come back with its account once its holder is off the task or the task is an event.
+    const endsIdleClaim =
+      idle !== null &&
+      (becomesEvent || (nextAssignees !== undefined && (await taskWork.unassignsHolder(idle, currentAssignees, nextAssignees, tx))));
     // Completion ends any claim, and so do a take-over and removing the person who holds it.
-    if (dropsClaimHolder || dropsIdleHolder || claimTakenOver || (completes && completed))
+    if (dropsClaimHolder || endsIdleClaim || claimTakenOver || (completes && completed))
       await taskWork.finish(id, undefined, undefined, params.actor ?? systemActor, tx);
     if (nextAssignees !== undefined) await replaceItemAssignees(tx, id, nextAssignees);
     if (claimTakenOver)
@@ -3657,7 +3659,7 @@ export const setAssignees = async (params: {
     const currentAssignees = await readAssigneePrincipals(id, tx);
     const assigneeCheck = await validateAssigneeReplacementInSpace(current.space_id, currentAssignees, userIds, tx);
     if (!assigneeCheck.ok) return assigneeCheck;
-    const { claim } = await taskWork.read(id, tx);
+    const { claim, idle } = await taskWork.readClaim(id, tx);
     const nextAssignees = await resolveAssigneePrincipals(current.space_id, userIds, tx, currentAssignees);
     if (claim && (await taskWork.unassignsHolder(claim, currentAssignees, nextAssignees, tx))) {
       const check = await taskWork.checkClaim(id, params.actor ?? systemActor, params.claimId, tx, params.force);
@@ -3668,7 +3670,7 @@ export const setAssignees = async (params: {
           { spaceId: current.space_id, itemId: id, itemTitle: current.title, actor: params.actor ?? systemActor, claim: check.data },
           tx,
         );
-    } else if (!claim && (await taskWork.unassignsIdleHolder(id, currentAssignees, nextAssignees, tx)))
+    } else if (idle && (await taskWork.unassignsHolder(idle, currentAssignees, nextAssignees, tx)))
       await taskWork.finish(id, undefined, undefined, params.actor ?? systemActor, tx);
     await replaceItemAssignees(tx, id, nextAssignees);
     const assignees = assigneeChange(currentAssignees, nextAssignees);

@@ -333,7 +333,7 @@ one. Choose the lowest level that works:
 | Level | What the program can do |
 | --- | --- |
 | **View** | Read tasks, events, comments, and attachments |
-| **Edit** | Also create, change, and claim tasks and events, comment, and react |
+| **Edit** | Also create and change tasks and events, claim tasks, comment, and react |
 | **Manage** | Also change access and wormholes, and delete the Space |
 
 Cloud shows the key once, so store it at once. The list also shows the Code of the Space.

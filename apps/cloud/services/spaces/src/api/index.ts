@@ -385,15 +385,19 @@ const requireExistingSpace = async (c: Context<AuthContext>, shortId: string) =>
 };
 
 /** Scripts can still call the former routes for API keys, and read which commands to use now. */
-const keysHaveMoved = (c: Context<AuthContext>) =>
-  respond(
+const keysHaveMoved = (c: Context<AuthContext>) => {
+  const locale = getLocale(c);
+  // Marked as rendered, or the general text for this status would replace the commands.
+  c.header("Content-Language", locale);
+  return respond(
     c,
     fail({
       code: "API_KEYS_MOVED",
       status: 410 as const,
-      message: spacesMessages(getLocale(c)).apiKeysMoved({ space: c.req.param("id") ?? "" }),
+      message: spacesMessages(locale).apiKeysMoved({ space: c.req.param("id") ?? "" }),
     }),
   );
+};
 
 /**
  * Wraps mutation results and returns a standardized message payload for API handlers.

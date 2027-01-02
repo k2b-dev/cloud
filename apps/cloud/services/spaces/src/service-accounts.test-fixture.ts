@@ -32,7 +32,7 @@ const askWith =
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-export const withKey = (token: string) => askWith({ authorization: `Bearer ${token}` });
+export const withKey = (token: string, headers: Record<string, string> = {}) => askWith({ ...headers, authorization: `Bearer ${token}` });
 
 export const addPerson = async (name: string, admin = false): Promise<Person> => {
   const id = crypto.randomUUID();

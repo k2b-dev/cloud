@@ -144,9 +144,11 @@ A task that your personal API key claims is yours too. You find it under
 comments and reactions. The name says which key it was, such as "Anna via
 Backup script".
 
-If a service account that holds a task is disabled or deleted, the task is free and
-you can take it. The activity of the task says why. If somebody enables the account
-before you take the task, the account holds it again.
+If a service account that holds a task is disabled or deleted, the task is free.
+You can take it if you may edit it and it is open and not blocked. The activity of
+the task says why it is free. If somebody enables the account again, it holds the
+task again, unless the task was taken, completed, made an event or moved to another
+Space before, or the account was taken off it.
 
 **Take over** makes you the current worker and replaces the previous worker's
 assignment. Completing or transferring another worker's claimed task asks for

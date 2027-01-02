@@ -337,8 +337,8 @@ suiteFor(
   test("a key never allows more than the last release allowed it, and not less", async () => {
     const compared = [];
     for (const { scopes, entry, made } of combinations) {
-      // The last release took the lower one of the entry and the scopes, and counted the scopes of Spaces too.
-      const ceiling = credentialScopeCeiling({ credentialKind: "api_key", scopes }, "spaces");
+      // The last release took the lower one of the entry and the scopes. A scope such as `spaces:write` opened nothing.
+      const ceiling = credentialScopeCeiling({ credentialKind: "api_key", scopes }, null);
       const before = !entry || !hasPermission(ceiling, entry) ? (entry ? ceiling : "none") : entry;
       compared.push({ scopes, entry, before, after: await levelAt(made.tokens[0]!, ledger) });
     }

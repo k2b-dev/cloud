@@ -42,11 +42,11 @@ suiteFor(
     return JSON.parse(body) as T;
   };
   const createAccount = async (by: Person, space: Space, name: string, level: Level) => {
-    const made = await json<{ account: { id: string }; token: string }>(
+    const { account: made, key } = await json<{ account: { id: string }; key: { token: string } }>(
       await by.api(accountsAt(space), "POST", { name, level, key: { expiresAt: null } }),
       201,
     );
-    return { id: made.account.id, api: withKey(made.token), token: made.token };
+    return { id: made.id, api: withKey(key.token), token: key.token };
   };
   const accountsOf = async (by: Person, space: Space) =>
     (await json<{ items: { id: string; name: string; level: Level | null }[] }>(await by.api(accountsAt(space)))).items;
@@ -80,13 +80,11 @@ suiteFor(
     expect(await reaches(write.api, space, task)).toEqual([200, 200, 403]);
     expect(await reaches(manage.api, space, task)).toEqual([200, 200, 200]);
     for (const { api } of [read, write, manage]) expect(await reaches(api, other, otherTask)).toEqual([403, 403, 403]);
-    // An administrator of Cloud manages the accounts of every Space, as its access.
-    for (const by of [anna, admin])
-      expect((await accountsOf(by, space)).map(({ name, level }) => `${name}: ${level}`).sort()).toEqual([
-        "Backup: admin",
-        "Import: write",
-        "Lobby screen: read",
-      ]);
+    expect((await accountsOf(anna, space)).map(({ name, level }) => `${name}: ${level}`).sort()).toEqual([
+      "Backup: admin",
+      "Import: write",
+      "Lobby screen: read",
+    ]);
     // Everybody with access of their own reads their names and levels, as for people and groups.
     const members = await json<{ displayName: string; permission: Level }[]>(await ben.api(`/${space.shortId}/access/members`));
     expect(members.map(({ displayName }) => displayName)).toEqual(expect.arrayContaining(["Backup", "Import", "Lobby screen"]));
@@ -95,6 +93,7 @@ suiteFor(
     for (const [who, api, status] of [
       ["somebody with Write", ben.api, 403],
       ["somebody without access", bea.api, 404],
+      ["an administrator of Cloud without access", admin.api, 404],
       ["an account that writes", write.api, 403],
       ["an account that manages", manage.api, 403],
     ] as const)
@@ -141,7 +140,7 @@ suiteFor(
   test("the addresses of the former API keys answer with the commands that took their place", async () => {
     const space = await addSpace(anna, "Moved");
     const key = await createAccount(anna, space, "Old script", "read");
-    for (const api of [anna.api, key.api])
+    for (const api of [anna.api, key.api, withKey(key.token, { "accept-language": "de" })])
       for (const [method, path] of [
         ["GET", ""],
         ["POST", ""],
@@ -153,6 +152,7 @@ suiteFor(
         );
         expect(code).toBe("API_KEYS_MOVED");
         expect(message).toContain(`cld service-accounts ls spaces.space ${space.shortId}`);
+        expect(message).toStartWith(api === anna.api || api === key.api ? "The API keys of a Space" : "Die API-Schlüssel eines Space");
       }
   });
 
@@ -197,9 +197,13 @@ suiteFor(
   test("a task is free while the account that holds it is disabled, and for good once it is deleted or taken off the task", async () => {
     const space = await addSpace(anna, "Held");
     const path = (task: Task, rest = "") => `/${space.shortId}/items/${task.shortId}${rest}`;
-    const [first, second] = [await addTask(space, "Import the list"), await addTask(space, "Check the list")];
+    const [first, second, third] = [
+      await addTask(space, "Import the list"),
+      await addTask(space, "Check the list"),
+      await addTask(space, "Present the list"),
+    ];
     const robot = await createAccount(anna, space, "Import", "write");
-    for (const task of [first, second]) await json(await robot.api(path(task, "/claim"), "POST", { claimId: crypto.randomUUID() }));
+    for (const task of [first, second, third]) await json(await robot.api(path(task, "/claim"), "POST", { claimId: crypto.randomUUID() }));
     /** Who holds the task in the list and in its work, which tasks count as held, and what the history says of it. */
     const state = async (task: Task) => {
       const item = await json<{ claim: { actor: { id: string } } | null; assignees: { id: string }[] }>(await anna.api(path(task)));
@@ -230,11 +234,13 @@ suiteFor(
     // A note of somebody else does not take the task.
     await json(await anna.api(path(first, "/progress"), "POST", { content: "Half of it is there" }));
     expect(await state(first)).toEqual(free);
-    // Anna takes the account off one task. Only the other one is its task again.
+    // Anna takes the account off one task and plans another one as an event. Only the first one is its task again.
     await json(await anna.api(path(second), "PATCH", { assigneeIds: [] }));
+    await json(await anna.api(path(third), "PATCH", { startsAt: "2027-02-01T09:00:00.000Z", endsAt: "2027-02-01T10:00:00.000Z" }));
     await enable("active");
     expect(await state(first)).toEqual(works);
     expect(await state(second)).toEqual({ holder: null, assigned: [], says: [] });
+    expect(await state(third)).toEqual({ holder: null, assigned: [robot.id], says: [] });
 
     await json(await anna.api(`${accountsAt(space)}/${robot.id}`, "DELETE"));
     expect(await state(first)).toEqual({

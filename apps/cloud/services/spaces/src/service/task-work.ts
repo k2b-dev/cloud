@@ -37,6 +37,20 @@ export const read = async (itemId: string, db: Db = sql): Promise<TaskWork> => {
 
 type WorkClaim = NonNullable<TaskWork["claim"]>;
 
+/**
+ * The stored claim and whether it counts, from one read, for a change that depends on both: `idle` is a claim whose
+ * holder does not work now. Two reads could find neither of them while the account is enabled in between.
+ */
+export const readClaim = async (itemId: string, db: Db): Promise<{ claim: WorkClaim | null; idle: WorkClaim | null }> => {
+  const [row] = await db<{ claim: unknown; counts: boolean }[]>`
+    SELECT tw.claim, ${holderCountsSql()} AS counts FROM spaces.task_work tw CROSS JOIN ${claimHolder()}
+    WHERE tw.item_id = ${itemId}::uuid AND tw.claim IS NOT NULL
+  `;
+  if (!row) return { claim: null, idle: null };
+  const stored = WorkClaimSchema.parse(row.claim);
+  return row.counts ? { claim: stored, idle: null } : { claim: null, idle: stored };
+};
+
 const accountOf = ({ kind, id }: activity.SpaceActivityIdentity): SpaceAccount | null =>
   kind === "system" || id === null ? null : { kind, id };
 
@@ -49,7 +63,7 @@ const heldBy = async (claim: WorkClaim, actor: activity.SpaceActivityIdentity, d
 /** The assignments that stand for whoever holds the claim: whom the account works for, and the account itself. */
 const holderAssignments = async (claim: WorkClaim, db: Db): Promise<SpaceAccount[]> => [await holderOf(claim.actor, db), claim.actor];
 
-/** Whether a change of the assignees removes whoever holds the claim. */
+/** Whether a change of the assignees removes whoever holds the claim. One that does not count ends with it too, or it would come back with its account. */
 export const unassignsHolder = async (claim: WorkClaim, before: readonly SpaceAccount[], after: readonly SpaceAccount[], db: Db) => {
   const holders = await holderAssignments(claim, db);
   const holds = (assignee: SpaceAccount) => holders.some((holder) => holder.kind === assignee.kind && holder.id === assignee.id);
@@ -68,12 +82,6 @@ export const readIdleClaim = async (itemId: string, db: Db = sql): Promise<IdleC
     WHERE tw.item_id = ${itemId}::uuid AND tw.claim IS NOT NULL AND NOT ${holderCountsSql()}
   `;
   return row ? { ...row, claim: WorkClaimSchema.parse(row.claim) } : null;
-};
-
-/** Like {@link unassignsHolder} for a claim that does not count: it must not come back with its account. */
-export const unassignsIdleHolder = async (itemId: string, before: readonly SpaceAccount[], after: readonly SpaceAccount[], db: Db) => {
-  const idle = await readIdleClaim(itemId, db);
-  return idle !== null && (await unassignsHolder(idle.claim, before, after, db));
 };
 
 const claimed = {
