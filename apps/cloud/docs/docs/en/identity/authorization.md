@@ -150,7 +150,7 @@ queries retain disabled members so a group manager can remove them.
 | `service_account_owner` | `organization`, or `me` for the caller's own accounts that have only the access they were given | Every owner |
 | `service_account_status` | `active` or `disabled` | Both statuses |
 | `sign_in_accounts_of_apps` | `true`, only for administrators | Without the accounts with which apps sign in |
-| `shared_agents` | `false` | The caller also finds the accounts of the [shared agents](/en/docs/identity/service-accounts#the-account-of-a-shared-agent) that they manage |
+| `shared_agents` | `true` or `false`: whether the caller also finds the accounts of the [shared agents](/en/docs/identity/service-accounts#the-account-of-a-shared-agent) that they manage | `true`; with `service_account_owner=organization`, `false` |
 
 These filters apply only to service-account rows, before totals and pagination;
 users and groups remain eligible. Unknown kinds or statuses return `400`.
@@ -745,12 +745,13 @@ chat. It holds the chosen principals as chips, each removable by its name, with 
 directory search with the same options (`existing`, `target`, `allowAuthenticated`, `allowPublic`,
 `allowServiceAccounts`, `allowSharedAgents`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
 `takenReason`, `findServiceAccount`). Only this picker also has `serviceAccountOwner="organization"`, for a resource that
-accepts no account of a person or an object. It leaves these accounts out of the search. Code is still found by its exact
-handle. The search waits 200 ms after typing and aborts an older search. Each match shows its
-face (a person's avatar, a group's or a Code account's mark) and its kind. A principal already on the list stays
-dimmed with `takenReason`, or is left out without one. The keyboard moves from the search into the list, and Space
-picks. With `single`, a pick replaces the one before and closes the search; the v2 `PermissionEditor` adds this way:
-one principal, its level, **Add**. The same rule for service accounts applies to both pickers.
+accepts no account of a person or an object. It leaves these accounts out of the search. Code is still found by its
+exact handle. If the resource accepts shared agents too, add `allowSharedAgents`. The search waits 200 ms after typing
+and aborts an older search. Each match shows its face (a person's avatar, a group's or a Code account's mark) and its
+kind. A principal already on the list stays dimmed with `takenReason`, or is left out without one. The keyboard moves
+from the search into the list, and Space picks. With `single`, a pick replaces the one before and closes the search;
+the v2 `PermissionEditor` adds this way: one principal, its level, **Add**. The same rule for service accounts applies
+to both pickers.
 
 ```tsx
 import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";

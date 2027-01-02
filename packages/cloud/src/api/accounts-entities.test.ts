@@ -102,6 +102,22 @@ describe("accounts entity routes", () => {
     expect((await routes.request("/entities?sign_in_accounts_of_apps=yes")).status).toBe(400);
   });
 
+  test("asks for shared agents, but beside the accounts of the organization only when the request names them", async () => {
+    const seen: boolean[] = [];
+    const routes = createAccountsEntitiesRoutes({
+      authenticate: authenticateAs("user"),
+      listEntities: async (input) => {
+        seen.push(input.agentsManagedBy !== undefined);
+        return { items: [], page: 1, perPage: 10, total: 0, hasNext: false };
+      },
+    });
+    const organization = "service_account_owner=organization";
+    for (const query of ["", "shared_agents=true", "shared_agents=false", organization, `${organization}&shared_agents=true`])
+      expect((await routes.request(`/entities?${query}`)).status).toBe(200);
+    expect(seen).toEqual([true, true, false, false, true]);
+    expect((await routes.request("/entities?shared_agents=yes")).status).toBe(400);
+  });
+
   test("does not forward the removed personal-group export switch", async () => {
     const seen: unknown[] = [];
     const routes = createAccountsEntitiesRoutes({

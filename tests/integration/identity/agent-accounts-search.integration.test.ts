@@ -75,6 +75,11 @@ const QUESTIONS: Record<string, { query: string; for: Shown[] }> = {
     for: ["team", "private_chats"],
   },
   "only accounts of the organization": { query: "service_account_owner=organization&per_page=100", for: [] },
+  "accounts of the organization and shared agents": {
+    query: "service_account_owner=organization&shared_agents=true&per_page=100",
+    for: ["team", "private_chats"],
+  },
+  "own accounts and shared agents": { query: "service_account_owner=me&shared_agents=true&per_page=100", for: [] },
   "everything but shared agents": { query: "shared_agents=false&per_page=100", for: [] },
   "disabled accounts": { query: "kinds=service_account&service_account_status=disabled&per_page=100", for: [] },
   "the app and the type of an agent": { query: "search=core.agent&per_page=100", for: [] },

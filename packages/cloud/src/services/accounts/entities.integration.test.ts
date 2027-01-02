@@ -349,6 +349,9 @@ suite("the account with which an app signs in", () => {
       expect(await found(person, { search: suffix, signInAccountsOfApps: true })).toEqual(others);
       expect(await found(admin, { search: suffix, signInAccountsOfApps: true })).toEqual(all);
       expect(await found(admin, { serviceAccountIds: [signIn], signInAccountsOfApps: true })).toEqual([signIn]);
+      // The log names every account, so its search needs no other choice.
+      expect(await found(person, { search: suffix, forAuditLog: true })).toEqual(others);
+      expect(await found(admin, { search: suffix, forAuditLog: true })).toEqual(all);
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;

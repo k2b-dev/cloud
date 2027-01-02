@@ -62,6 +62,7 @@ export type EntityListParams = {
   serviceAccountKinds?: ServiceAccountKind[];
   /**
    * Only service accounts that the organization owns, or with `me` only those of `ownAccountsOf` with rights of their own.
+   * `agentsManagedBy` adds the agents to those of the organization.
    */
   serviceAccountOwner?: "organization" | "me";
   serviceAccountStatus?: ServiceAccountStatus;
@@ -563,13 +564,6 @@ export const list = async (
     : params.managerOfGroupId
       ? sql`TRUE`
       : sql`NULL::boolean`;
-  // The account of another person is left out in every case, so `me` leaves only the caller's own.
-  const ownerCondition =
-    params.serviceAccountOwner === undefined
-      ? sql`TRUE`
-      : params.serviceAccountOwner === "me"
-        ? ownAccountOfPersonSql()
-        : organizationAccountSql();
   const where = sql`
     ${visibilityCondition}
     AND ${kindsCondition}
@@ -624,6 +618,14 @@ export const list = async (
       ? sql`(sa.account_access = 'own' AND sa.id = ANY(ARRAY(
         SELECT agent.account_id FROM ai.agents agent WHERE ${managesAgentSql(params.agentsManagedBy)})))`
       : sql`FALSE`;
+  // The account of another person is left out in every case, so `me` leaves only the caller's own. Which agents a search finds
+  // is decided above, for `organization` too.
+  const ownerCondition =
+    params.serviceAccountOwner === undefined
+      ? sql`TRUE`
+      : params.serviceAccountOwner === "me"
+        ? ownAccountOfPersonSql()
+        : sql`(${organizationAccountSql()} OR ${ofAgent})`;
 
   const rows = await sql<DbRow[]>`
     WITH ${spec.recursive ? sql`RECURSIVE` : sql``}

@@ -11,7 +11,12 @@ const moduleDom = isServer ? undefined : createDomTestHarness();
 afterAll(() => moduleDom?.cleanup());
 const calls: { kind: string; input: unknown; resolve: (response: Response) => void }[] = [];
 let refreshes = 0;
-const pickers: { onChange: (value: PickedPrincipal[]) => void; target?: { id: string }; serviceAccountOwner?: string }[] = [];
+const pickers: {
+  onChange: (value: PickedPrincipal[]) => void;
+  target?: { id: string };
+  serviceAccountOwner?: string;
+  allowSharedAgents?: boolean;
+}[] = [];
 if (!isServer) {
   const request = (kind: string) => (input: unknown) =>
     new Promise<Response>((resolve) => calls.push({ kind, input: structuredClone(input), resolve }));
@@ -118,6 +123,8 @@ describe("machine forms retry the current draft; revocations keep their confirme
     const picker = kind === "grant" ? pickers.find((entry) => entry.target?.id === "A")! : pickers.find((entry) => !entry.target)!;
     // An account of a person never gets a storage, so nobody is offered one.
     expect(picker.serviceAccountOwner).toBe("organization");
+    // Somebody who manages a shared agent can give it access to a storage, but a shared agent never has one of its own.
+    expect(picker.allowSharedAgents).toBe(kind === "grant" ? true : undefined);
     picker.onChange([picked("principal-a")]);
     await settle();
     const dialog = [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;

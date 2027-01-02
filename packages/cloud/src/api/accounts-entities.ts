@@ -58,7 +58,12 @@ const QuerySchema = z
       .optional()
       .describe("Also the accounts with which apps sign in. Only administrators get them; nothing can be shared with them."),
     service_account_status: ServiceAccountStatusSchema.optional(),
-    shared_agents: z.literal("false").optional().describe("Leaves out the accounts of the shared agents that the caller manages."),
+    shared_agents: z
+      .enum(["true", "false"])
+      .optional()
+      .describe(
+        "Whether the caller also finds the accounts of the shared agents that they manage. `true` by default, and `false` with `service_account_owner=organization`.",
+      ),
     exclude_user_ids: z.string().optional(),
     exclude_group_ids: z.string().optional(),
     exclude_service_account_ids: z.string().optional(),
@@ -230,12 +235,13 @@ export const createAccountsEntitiesRoutes = (dependencies: AccountsEntitiesRoute
           if (manages) codeAccountHandle = query.search.trim();
         }
       }
+      const withAgents = query.shared_agents ? query.shared_agents === "true" : query.service_account_owner !== "organization";
       const result = await (dependencies.listEntities ?? accountsService.entity.list)({
         actor: { userId: user.id, uid: user.uid, roles: user.roles, provider: user.provider },
         pagination: { page: params.page, perPage: params.perPage },
         ...filters,
         codeAccountHandle,
-        agentsManagedBy: query.shared_agents === "false" ? undefined : auth.getAuthority(c),
+        agentsManagedBy: withAgents ? auth.getAuthority(c) : undefined,
         locale: getLocale(c),
       });
 

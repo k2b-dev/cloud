@@ -534,9 +534,10 @@ then goes too.
 They find it by its name, or with `service_account_ids` by its exact ID, in
 `GET /api/accounts/entities`. Everyone else gets the answer that they would get without the agent:
 people with "Use", administrators, and every key, program and agent of a manager. The number of
-hits does not tell either. A search with `service_account_owner=organization` and every other list
-of accounts leave it out, such as the one for the members of a group. The administration of service
-accounts shows it, as it shows the account of any object.
+hits does not tell either. A search with `service_account_owner=organization` finds it only with
+`shared_agents=true` beside it. Every other list of accounts leaves it out, such as the one for the
+members of a group. The administration of service accounts shows it, as it shows the account of any
+object.
 
 The audit log has a search of its own. There, administrators find every shared agent by its name,
 without managing it, and the entries keep this name after the agent is deleted.

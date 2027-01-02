@@ -533,12 +533,31 @@ describe("PermissionEditor service accounts", () => {
       owner: "organization",
     },
     {
+      name: "accounts of the organization and shared agents",
+      props: { serviceAccountOwner: "organization", allowSharedAgents: true },
+      kinds: "user,group,service_account",
+      accountKinds: null,
+      status: null,
+      owner: "organization",
+      agents: "true",
+    },
+    {
+      name: "no shared agents",
+      props: { allowSharedAgents: false },
+      kinds: "user,group,service_account",
+      accountKinds: null,
+      status: null,
+      owner: null,
+      agents: "false",
+    },
+    {
       name: "excluded machines omit eligibility",
       props: {
         allowServiceAccounts: false,
         serviceAccountKinds: ["agent"],
         serviceAccountStatus: "active",
         serviceAccountOwner: "organization",
+        allowSharedAgents: true,
       },
       kinds: "user,group",
       accountKinds: null,
@@ -552,11 +571,13 @@ describe("PermissionEditor service accounts", () => {
       serviceAccountKinds?: ServiceAccountKind[];
       serviceAccountStatus?: ServiceAccountStatus;
       serviceAccountOwner?: "organization";
+      allowSharedAgents?: boolean;
     };
     kinds: string;
     accountKinds: string | null;
     status: string | null;
     owner: string | null;
+    agents?: string;
   }[]) {
     test(`PrincipalPicker: ${scenario.name}`, async () => {
       const dom = createDomTestHarness();
@@ -592,6 +613,7 @@ describe("PermissionEditor service accounts", () => {
         expect(requests[0]!.searchParams.get("service_account_kinds")).toBe(scenario.accountKinds);
         expect(requests[0]!.searchParams.get("service_account_status")).toBe(scenario.status);
         expect(requests[0]!.searchParams.get("service_account_owner")).toBe(scenario.owner);
+        expect(requests[0]!.searchParams.get("shared_agents")).toBe(scenario.agents ?? null);
       } finally {
         dispose();
         globalThis.fetch = originalFetch;

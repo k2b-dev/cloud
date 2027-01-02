@@ -147,6 +147,7 @@ export const createMachines = (props: {
             target={{ type: "filesv2.storage", id: storageId }}
             // the API refuses every other account; that of a Code is found by its exact handle
             serviceAccountOwner="organization"
+            allowSharedAgents
             allowPublic={false}
             allowAuthenticated={false}
             allowServiceAccounts={true}
