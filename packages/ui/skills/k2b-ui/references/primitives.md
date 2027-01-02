@@ -2331,6 +2331,13 @@ For mutation outcomes follow [Changes](data.md#changes).
   search is the phone's page while no pane is open beside it; the title,
   the groups and the foot are then in the platform's menu, and any pane
   that opens (a detail or a page of its own) is the page in its place.
+  With `phone: "groups"` the entries themselves are that page, 48 px high
+  with marks and faces of 30 px: for an app whose places are what a person
+  picks from, such as agents or mailboxes. A `Notice` as the `list` (a
+  refresh that failed) always shows whole, and the entries above it scroll.
+  A group without entries shows its `empty` line ("None yet"), or with
+  `loading` (the words a screen reader hears) a bar in the place of each
+  entry; entries that are there stay while the group loads again.
   A group has no description line or worded action. Its `action` is one
   quiet icon button with its label as tooltip, or `{ label, items }`: a "…"
   with the group's deeds ("New mailbox", "Deleted mailboxes").
@@ -2343,7 +2350,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   Other options include
   `nested`, `dot` (`"ok"` for something new, drawn green, `"warn"`/`"bad"` for a
   problem there, `"running"` for work that runs now: a small turning mark
-  in the dot's place that says "Active"), `color` (the place's data colour:
+  in the dot's place that says "Active"), `sign: { icon, label }` (what is
+  special about the place, such as a lock for "Chats stay private": quiet, at
+  the end before the count, its `label` its tip), `color` (the place's data colour:
   its symbol becomes its `Mark`, the same as in its rows and on its card),
   `drop: navDrop({ accepts?, onDrop })` (the place takes a `Row drag`: while
   a row it accepts is over it, it shows the blue of a selection with its
