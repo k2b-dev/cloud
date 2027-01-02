@@ -46,6 +46,17 @@ export const hoverCell = (wrap: HTMLElement, field: HTMLElement, cell: HTMLEleme
   cutFrame(wrap, field);
 };
 
+/** Beside an edge behind which columns go on: 16px of fading content, the outer pixel of the frame, and what an engine rounds. */
+const EDGE = 20;
+/** Scrolls a cell out from below the first column and the strip of "+ column", so that its whole frame shows. */
+export const showColumn = (wrap: HTMLElement, cell: HTMLElement): void => {
+  const [bounds, box, first] = [wrap, cell, wrap.querySelector("tr > :first-child")!].map((element) => element.getBoundingClientRect());
+  const start = first!.right + EDGE;
+  const end = bounds!.right - (wrap.querySelector<HTMLElement>(".k2b-ste-addColumn")?.offsetWidth ?? 0) - EDGE;
+  if (wrap.scrollLeft && box!.left < start) wrap.scrollLeft -= start - box!.left;
+  else if (box!.right > end) wrap.scrollLeft += box!.right - end;
+};
+
 /** The columns find their widths anew. The next drawing of the choice holds them again. */
 export const freeWidths = (table: HTMLTableElement): void => {
   table.querySelector("colgroup")?.remove();

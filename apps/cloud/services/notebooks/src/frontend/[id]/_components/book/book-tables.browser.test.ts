@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { hoverInPlace, launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { hoverInPlace, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
 import type { NoteQueryResult } from "../../../../service/note-query";
 
@@ -62,6 +62,7 @@ const open = async (markdown: string, width: number) => {
   await page.setContent(
     `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><article class="notebook-book-content">${html}</article></body></html>`,
   );
+  await settled(page);
   return page;
 };
 
@@ -134,6 +135,7 @@ test("the table of a query gives lines, row hover and column bands one width", a
     });
     const cell = page.locator(".notebook-book-content .md-table-wrap").first().locator("tbody tr").last().locator("td").last();
     await hoverInPlace(cell);
+    await settled(page);
     const fills = await cell.evaluate((element) => [
       getComputedStyle(element.parentElement!).backgroundColor,
       getComputedStyle(element, "::after").backgroundColor,
@@ -182,11 +184,63 @@ test("a table of the note has the lines and the sizes of the editor's grid, and 
     expect(new Set(idle.cells.slice(0, 3).map(({ ground }) => ground)).size).toBe(1);
     expect(idle.cells[0]!.ground).not.toBe(idle.cells[3]!.ground);
     await hoverInPlace(page.locator(".md-table td").last());
+    await settled(page);
     expect(await look()).toEqual(idle);
   } finally {
     await page.close();
   }
 });
+
+test.each([1440, 390])(
+  "at %i px a table in a notice, a quote or a list looks as one in the note, and one of a query does not",
+  async (width) => {
+    const inside = (mark: string) => table.replaceAll(/^/gm, mark);
+    const wide = [1, 2, 3].map((row) => `|${(row === 2 ? " --- |" : ` Wort${row} |`).repeat(14)}`).join("\n");
+    const places = [
+      `:::info\n${prose}\n\n${table}\n:::`,
+      `> ${prose}\n>\n${inside("> ")}`,
+      `- ${prose}\n\n${inside("  ")}`,
+      `1. ${prose}\n\n   > ${prose}\n   >\n${inside("   > ")}`,
+    ];
+    const page = await open([query, prose, table, ...places, `:::info\n${wide}\n:::`].join("\n\n"), width);
+    try {
+      const looks = await page.evaluate(() =>
+        [...document.querySelectorAll(".md-table-wrap")].map((wrap) => {
+          const grid = wrap.querySelector("table")!.getBoundingClientRect();
+          const place = wrap.parentElement!;
+          const style = getComputedStyle(place);
+          const box = place.getBoundingClientRect();
+          return {
+            // from the edge of the text of its place to the line of the table
+            edges: [
+              grid.left - box.left - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.borderLeftWidth),
+              box.right - Number.parseFloat(style.paddingRight) - wrap.getBoundingClientRect().right,
+            ].map((gap) => Math.round(gap) + 0),
+            scrolls: wrap.scrollWidth > wrap.clientWidth,
+            cells: [...wrap.querySelectorAll("th, td")].slice(0, 9).map((cell) => {
+              const [line, text] = [getComputedStyle(cell), getComputedStyle(cell.firstElementChild ?? cell)];
+              return [
+                `${line.borderTopWidth} ${line.borderRightWidth} ${line.borderBottomWidth} ${line.borderLeftWidth} ${line.borderRightColor}`,
+                line.backgroundColor,
+                `${text.fontSize} ${text.lineHeight} ${text.fontWeight} ${text.padding} ${line.minWidth}`,
+              ].join(" | ");
+            }),
+          };
+        }),
+      );
+      const [ofQuery, own, ...others] = looks;
+      expect(own!.edges).toEqual([0, 0]);
+      expect(others).toHaveLength(5);
+      for (const look of others.slice(0, 4)) expect(look).toEqual({ ...own!, scrolls: look.scrolls });
+      // A wider one scrolls inside its place.
+      expect({ edges: others[4]!.edges, scrolls: others[4]!.scrolls }).toEqual({ edges: [0, 0], scrolls: true });
+      expect(ofQuery!.cells[0]).toStartWith("0px 0px 0px 0px");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    } finally {
+      await page.close();
+    }
+  },
+);
 
 test("a wide Book table scrolls in itself on a phone, and the page does not", async () => {
   const columns = Array.from({ length: 16 }, (_, index) => `Spalte${index + 1}`);

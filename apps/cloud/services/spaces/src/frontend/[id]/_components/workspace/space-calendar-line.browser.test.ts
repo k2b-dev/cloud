@@ -481,19 +481,27 @@ describe("the filter", () => {
           }
         }, 60_000);
 
+  /** From the list to a day, then to the events alone, colored by status: Back leads to the list without either. */
+  const chooseOnADay = async (tab: Page) => {
+    await tab.getByRole("button", { name: /^Thursday, October 22/ }).click();
+    await tab.waitForURL(/cv=day/);
+    await filterButton(tab).click();
+    await field(tab, "Kind").click();
+    await entry(tab, "Events").click();
+    await tab.waitForURL(/ctype=event/);
+    await closeMenus(tab);
+    await colorButton(tab).click();
+    await tab.getByRole("menuitemradio", { name: "Status" }).click();
+    await tab.waitForURL(/ccolor=status/);
+  };
+  /** A task of the fixture: the events alone leave it out. */
+  const task = (tab: Page) => tab.locator('[data-entry="Item13"]');
+  const loading = (tab: Page) => tab.locator("html[data-nav-pending]");
+
   test("a reload and a shared address show the same, and Back and Forward bring filter and colors with them", async () => {
     const { tab, context, errors } = await open(wide, LIST);
     try {
-      await tab.getByRole("button", { name: /^Thursday, October 22/ }).click();
-      await tab.waitForURL(/cv=day/);
-      await filterButton(tab).click();
-      await field(tab, "Kind").click();
-      await entry(tab, "Events").click();
-      await tab.waitForURL(/ctype=event/);
-      await closeMenus(tab);
-      await colorButton(tab).click();
-      await tab.getByRole("menuitemradio", { name: "Status" }).click();
-      await tab.waitForURL(/ccolor=status/);
+      await chooseOnADay(tab);
       const shows = async () => {
         await statement(tab, "Kind is Events").waitFor();
         expect(await filterButton(tab).getAttribute("aria-label")).toBe("Filter entries: 1 filter set");
@@ -509,6 +517,89 @@ describe("the filter", () => {
       await tab.reload();
       await tab.waitForSelector('body[data-ready="true"]');
       await shows();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Back and Forward change the colors in the same step as the filter, before the entries are there", async () => {
+    const server = calendarServer();
+    const { tab, context, errors } = await open(wide, LIST, server);
+    try {
+      await chooseOnADay(tab);
+      await statement(tab, "Kind is Events").waitFor();
+      const back = Promise.withResolvers<void>();
+      server.control.holdReads = back.promise;
+      await tab.goBack();
+      await line(tab).waitFor({ state: "detached" });
+      expect(await colorButton(tab).getAttribute("aria-label")).toBe("Color entries by: Tags");
+      expect(await loading(tab).count()).toBe(1);
+      expect(await task(tab).count()).toBe(0);
+      back.resolve();
+      await task(tab).first().waitFor();
+      const forward = Promise.withResolvers<void>();
+      server.control.holdReads = forward.promise;
+      await tab.goForward();
+      await statement(tab, "Kind is Events").waitFor();
+      expect(await colorButton(tab).getAttribute("aria-label")).toBe("Color entries by: Status");
+      expect(await loading(tab).count()).toBe(1);
+      forward.resolve();
+      await loading(tab).waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("when the entries of Back cannot load, filter and colors go back together, and Retry brings both", async () => {
+    const server = calendarServer();
+    const { tab, context } = await open(wide, LIST, server);
+    try {
+      await chooseOnADay(tab);
+      await statement(tab, "Kind is Events").waitFor();
+      const answer = Promise.withResolvers<void>();
+      server.control.holdReads = answer.promise;
+      await tab.goBack();
+      await line(tab).waitFor({ state: "detached" });
+      server.control.failing = true;
+      answer.resolve();
+      await statement(tab, "Kind is Events").waitFor();
+      expect(await colorButton(tab).getAttribute("aria-label")).toBe("Color entries by: Status");
+      expect([param(tab, "ctype"), param(tab, "ccolor")]).toEqual(["event", "status"]);
+      const retried = Promise.withResolvers<void>();
+      server.control.holdReads = retried.promise;
+      server.control.failing = false;
+      await tab.locator("[data-k2-part=Toast]").getByRole("button", { name: "Try again" }).click();
+      await line(tab).waitFor({ state: "detached" });
+      expect(await colorButton(tab).getAttribute("aria-label")).toBe("Color entries by: Tags");
+      retried.resolve();
+      await task(tab).first().waitFor();
+      await loading(tab).waitFor({ state: "detached" });
+      expect([param(tab, "ctype"), param(tab, "ccolor")]).toEqual([null, null]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a color chosen while another filter loads shows at once", async () => {
+    const server = calendarServer();
+    const { tab, context, errors } = await open(wide, WEEK, server);
+    try {
+      const answer = Promise.withResolvers<void>();
+      server.control.holdReads = answer.promise;
+      await filterButton(tab).click();
+      await field(tab, "Kind").click();
+      await entry(tab, "Events").click();
+      await closeMenus(tab);
+      await colorButton(tab).click();
+      await tab.getByRole("menuitemradio", { name: "Status" }).click();
+      await closeMenus(tab);
+      expect(await loading(tab).count()).toBe(1);
+      expect(await colorButton(tab).getAttribute("aria-label")).toBe("Color entries by: Status");
+      answer.resolve();
+      await loading(tab).waitFor({ state: "detached" });
+      expect([param(tab, "ctype"), param(tab, "ccolor")]).toEqual(["event", "status"]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
