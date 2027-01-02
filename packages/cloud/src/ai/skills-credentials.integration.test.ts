@@ -119,6 +119,19 @@ suite("Skill credential limits and manager eligibility", () => {
     await sql`UPDATE auth.access SET permission = 'admin' WHERE service_account_id = ${serviceAccountId}::uuid`;
     return access;
   };
+  /** An entry for an account with all rights of its person. The route refuses it now, but one from before can still be there. */
+  const delegatedFromBefore = async (headers: Record<string, string>, path: string, serviceAccountId: string) => {
+    const principal = { type: "service_account", serviceAccountId };
+    const refused = await request(headers, `${path}/access`, "POST", { principal, permission: "admin" });
+    expect({ status: refused.status, body: await refused.json() }).toMatchObject({
+      status: 403,
+      body: { code: "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON" },
+    });
+    const other = await account("standalone", "", "");
+    const access = await grant(headers, path, other.id);
+    await sql`UPDATE auth.access SET service_account_id = ${serviceAccountId}::uuid WHERE service_account_id = ${other.id}::uuid`;
+    return access;
+  };
   const ownerEntry = async (headers: Record<string, string>, path: string) => {
     const response = await request(headers, `${path}/access`);
     expect(response.status).toBe(200);
@@ -238,14 +251,30 @@ suite("Skill credential limits and manager eligibility", () => {
     });
   }
 
-  test("resource-bound credentials fail closed even with a plausible binding and an admin grant", async () => {
+  test("the key of an object uses a shared Skill, but never manages or creates one", async () => {
     const person = await owner();
-    const fixture = await create(person.headers);
+    const [fixture, notShared] = [await create(person.headers), await create(person.headers)];
     const machine = await account("resource_bound", person.id, fixture.id);
     const headers = await machine.token(["openid", "admin"]);
-    await grantFromBefore(person.headers, fixture.path, machine.id);
+    // The Skill that the account seems to belong to opens nothing by itself.
     expect((await request(headers, fixture.path)).status).toBe(404);
     expect(await (await request(headers, "/skills")).json()).toMatchObject({ skills: [] });
+    await grantFromBefore(person.headers, fixture.path, machine.id);
+    // The entry with "Manage" counts as "Edit".
+    for (const [scopes, permission] of [
+      [["openid", "admin"], "write"],
+      [["openid", "read"], "read"],
+    ] as const) {
+      const scoped = await machine.token([...scopes]);
+      const response = await request(scoped, fixture.path);
+      expect(response.status).toBe(200);
+      expect((await readSkill(response)).permission).toBe(permission);
+      const { skills } = z.object({ skills: z.array(SkillSchema) }).parse(await (await request(scoped, "/skills")).json());
+      expect(skills.map(({ id, permission }) => ({ id, permission }))).toEqual([{ id: fixture.id, permission }]);
+    }
+    expect((await request(await machine.token(["openid"]), fixture.path)).status).toBe(404);
+    expect((await request(headers, notShared.path)).status).toBe(404);
+    expect((await mutate(fixture, headers, "Machine HTTP write")).status).toBe(403);
     expect((await request(headers, `${fixture.path}/access`)).status).toBe(403);
     expect((await request(headers, "/skills", "POST", fields())).status).toBe(403);
   });
@@ -269,7 +298,7 @@ suite("Skill credential limits and manager eligibility", () => {
       const fixture = await create(person.headers);
       const machine = await account(kind, person.id, fixture.id);
       const headers = await machine.token(["openid", "admin"]);
-      const giveManage = kind === "resource_bound" ? grantFromBefore : grant;
+      const giveManage = kind === "resource_bound" ? grantFromBefore : kind === "user_delegated" ? delegatedFromBefore : grant;
       const machineAccess = await giveManage(person.headers, fixture.path, machine.id);
       const ownerId = await ownerEntry(person.headers, fixture.path);
       const eligible = kind === "standalone" || kind === "agent";
