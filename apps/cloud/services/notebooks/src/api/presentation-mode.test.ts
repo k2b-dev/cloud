@@ -59,6 +59,7 @@ if (process.env.NOTEBOOKS_PRESENTATION_API_TEST !== "1") {
   const token = spyOn(oauthTokens, "verifyAccessToken");
   const getNotebook = spyOn(notebooksService.notebook, "getByShortId");
   const permission = spyOn(notebooksService.notebook.permission, "get");
+  const grants = spyOn(server, "getEffectivePermissions").mockResolvedValue(["write", "write"]);
   const update = spyOn(notebooksService.notebook, "update");
   const patch = (body: unknown) =>
     app.request("/book01", {
@@ -74,7 +75,7 @@ if (process.env.NOTEBOOKS_PRESENTATION_API_TEST !== "1") {
     update.mockReset().mockImplementation(async ({ data }) => ({ ok: true, data: { ...notebook, ...data } }));
   });
   afterAll(() => {
-    for (const spy of [token, getNotebook, permission, update, rateLimit]) spy.mockRestore();
+    for (const spy of [token, getNotebook, permission, grants, update, rateLimit]) spy.mockRestore();
   });
 
   describe("notebook presentation API", () => {

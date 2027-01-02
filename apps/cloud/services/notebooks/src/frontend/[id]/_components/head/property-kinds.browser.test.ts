@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { readProperties } from "@k2b/editor/markdown/lib/property-block";
+import { visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import type { NoteProperty } from "../../../../lib/note-properties";
@@ -153,7 +154,7 @@ test("tags are chosen or written new, links are notes or addresses, and a press 
     await press(tab, "topics");
     await option(tab, "music").click();
     await tab.keyboard.type("Night Market");
-    expect(await list(tab).getByRole("option").count()).toBe(0);
+    expect(await visibleCount(list(tab).getByRole("option"))).toBe(0);
     for (let index = 0; index < "Night Market".length; index++) await tab.keyboard.press("Backspace");
     await tab.keyboard.type("Lanterns");
     await option(tab, "New").waitFor();
@@ -161,6 +162,7 @@ test("tags are chosen or written new, links are notes or addresses, and a press 
     await until(() => stored("topics") === "#harbour, #music, #lanterns");
     await tab.keyboard.press("Escape");
 
+    await settled(tab);
     await press(tab, "related");
     await tab.keyboard.type("stage");
     await tab.keyboard.press("Enter");
@@ -218,6 +220,7 @@ test("two people at once, in the same property and in two: nothing is lost, and 
     await Promise.all([one.keyboard.press("Escape"), two.keyboard.press("Escape")]);
 
     // The same tag from both stands once.
+    await Promise.all([settled(one), settled(two)]);
     await Promise.all([press(one, "topics"), press(two, "topics")]);
     await Promise.all([option(one, "summer").waitFor(), option(two, "summer").waitFor()]);
     await Promise.all([option(one, "summer").click(), option(two, "summer").click()]);

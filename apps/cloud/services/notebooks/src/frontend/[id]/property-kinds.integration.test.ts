@@ -409,7 +409,7 @@ suite("people, tags, links and facts in the properties of a note", () => {
     const counts = async () =>
       Object.fromEntries((await notebooksService.tag.listForNotebook({ notebookId: notebook.id })).map(({ tag, count }) => [tag, count]));
     expect(await counts()).toEqual({ seed: 3, soil: 1, "new-bed": 1 });
-    const listed = JSON.stringify(await notebooksService.tag.listNotesForTag({ notebookId: notebook.id, tag: "seed", limit: 10 }));
+    const listed = JSON.stringify(await notebooksService.tag.listNotesForTag({ notebookId: notebook.id, tag: "seed" }));
     for (const title of ["Both", "Text", "Property"]) expect(listed).toContain(title);
     const page = await writer.page(`${notebook.shortId}/${both.shortId}?mode=write`);
     // The row "Tags" has nothing left to tell.

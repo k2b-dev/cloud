@@ -24,6 +24,7 @@
  *     related: https://example.com/plan
  */
 import { DATA_MAX_STRING_LENGTH, type NamedDataScalar, parseDataScalar } from "./data-scalar";
+import { isTagName, normalizeTag } from "./tags";
 
 export const PROPERTY_BLOCK_NAME = "_properties";
 /** A key as a data block writes it. */
@@ -34,8 +35,9 @@ const FOOT = ":::\n";
 const HEAD_RE = /^@_properties[ \t]*\r?\n:::data[ \t]*\r?\n/;
 const LINE_RE = /^([A-Za-z][A-Za-z0-9_-]*)[ \t]*:[ \t]*(.*)$/;
 const ITEM_RE = /^\s{2}-\s+(.+)$/;
+const ACCOUNT_OR_ADDRESS_RE = /^(?:user:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|note:\/\/[^\s,]+|https?:\/\/\S+)$/i;
 /** An account, a tag, a note or a web address: what a property can hold several of. None of them has a space in it. */
-const MEMBER_RE = /^(?:user:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|#[^\s,]+|note:\/\/[^\s,]+|https?:\/\/\S+)$/i;
+const isMember = (word: string) => (word.startsWith("#") ? isTagName(normalizeTag(word)) : ACCOUNT_OR_ADDRESS_RE.test(word));
 
 export type PropertyValue = { key: string; value: NamedDataScalar };
 /** What to put in place of a part of the text. */
@@ -106,14 +108,14 @@ export const membersOf = (value: string): string[] =>
     .filter(Boolean);
 
 /** A tag and an account have no upper and lower case; an address does. */
-const plainMember = (member: string) => (member.includes("://") ? member : member.replace(/^#/, "").normalize("NFC").toLowerCase());
+const plainMember = (member: string) => (member.includes("://") ? member : normalizeTag(member));
 /** Whether two spellings mean one member, such as `#Garden` and `#garden`. */
 export const sameMember = (a: string, b: string): boolean => plainMember(a) === plainMember(b);
 
 const isMembers = (value: NamedDataScalar): value is string => {
   if (typeof value !== "string") return false;
   const members = membersOf(value);
-  return members.length > 0 && members.every((member) => MEMBER_RE.test(member));
+  return members.length > 0 && members.every(isMember);
 };
 const scalarOf = (raw: string): NamedDataScalar => parseDataScalar(raw) ?? raw;
 

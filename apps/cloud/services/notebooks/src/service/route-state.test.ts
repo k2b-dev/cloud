@@ -15,6 +15,7 @@ const base = {
   notebookShortId: "book01",
   origin: "https://cloud.example.test",
   canWrite: true,
+  namesPeople: true,
   defaultPresentationMode: "write" as const,
   userId: "22222222-2222-4222-8222-222222222222",
   bypassAccess: false,

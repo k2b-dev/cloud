@@ -81,11 +81,17 @@ export function MemberPicker(props: { head: NoteHeadStore; property: HeadPropert
       id === props.head.noteId() ? [] : [{ member: `note://${id}`, label: title || untitled, title: title || untitled }],
     );
   };
-  const found = query.create<string, Row[]>({
+  /** An answer names the words it was asked for, because the one before it stays until the next is here. */
+  const found = query.create<string, { search: string; rows: Row[] }>({
     source: asked,
-    load: (search, { abortSignal }) =>
-      kind === "person" ? people(search, abortSignal) : kind === "tags" ? tags() : notes(search, abortSignal),
+    load: async (search, { abortSignal }) => ({
+      search,
+      rows: await (kind === "person" ? people(search, abortSignal) : kind === "tags" ? tags() : notes(search, abortSignal)),
+    }),
   });
+  /** The answer is for what stands in the field now; the tags are all here with the first one. */
+  const answers = () => found.data() !== undefined && (kind === "tags" || found.data()!.search === typed().trim());
+  const waiting = () => !answers() && !found.error();
 
   const matches = (row: Row, text: string) =>
     [row.label, row.meta ?? ""].some((words) => words.normalize("NFC").toLowerCase().includes(text));
@@ -99,14 +105,15 @@ export function MemberPicker(props: { head: NoteHeadStore; property: HeadPropert
     // An address is a link by itself, whatever the search finds.
     const address = kind === "link" && text ? readMember("link", text) : null;
     if (address) add({ member: address, label: showMember(address, {}), meta: t().newAddress });
-    for (const row of found.data() ?? []) if (!plain || kind !== "tags" || matches(row, plain)) add(row);
+    // Until the answer to these words is here, what was found before shows as far as it fits them.
+    const fits = answers() && kind !== "tags";
+    for (const row of found.data()?.rows ?? []) if (!plain || fits || matches(row, plain)) add(row);
     const all = shown.slice(0, ROWS);
     // A word that is no tag yet can become one; it stands last, so that Enter takes the tag that exists.
     if (kind === "tags" && plain && isTagName(plain) && !shown.some(({ member }) => sameMember(member, plain)))
       all.push({ member: `#${plain}`, label: plain, meta: t().newTag });
     return all;
   });
-  const waiting = () => found.loading() || found.refreshing() || (kind !== "tags" && asked() !== typed().trim());
 
   const [active, setActive] = createSignal(0);
   const at = () => Math.min(active(), rows().length - 1);
@@ -162,9 +169,10 @@ export function MemberPicker(props: { head: NoteHeadStore; property: HeadPropert
           const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
           if (step && rows().length > 0) setActive((at() + step + rows().length) % rows().length);
           else if (event.key === "Enter") {
+            const row = rows()[at()];
             // What was typed last may not be found yet: an answer to other words is not taken for it, but the next one is.
-            if (!waiting() || first.includes(rows()[at()]!) || rows()[at()]?.meta === t().newAddress) take(rows()[at()]);
-            else setEntered(true);
+            if (row && (answers() || first.includes(row) || row.meta === t().newAddress)) take(row);
+            else if (waiting()) setEntered(true);
           } else if (!step) return;
           event.preventDefault();
         }}

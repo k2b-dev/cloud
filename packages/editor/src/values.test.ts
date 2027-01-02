@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readValue, showValue, typedValue, VALUE_KINDS, type Value, type ValueKind } from "./values";
+import { isFactKind, readValue, showValue, typedValue, VALUE_KINDS, type Value, type ValueKind } from "./values";
 
 const de = { locale: "de", today: "2027-01-02" };
 const en = { locale: "en", today: "2027-01-02" };
@@ -79,8 +79,11 @@ describe("values of each kind", () => {
       ["date", "1985-12-31"],
       ["checkbox", false],
       ["text", "a: b"],
+      ["person", "user:11111111-1111-4111-8111-111111111111"],
+      ["tags", "#garden, #harvest"],
+      ["link", "note://abc123, https://example.com/plan"],
     ];
-    expect([...new Set(values.map(([kind]) => kind))].sort()).toEqual([...VALUE_KINDS].sort());
+    expect([...new Set(values.map(([kind]) => kind))].sort()).toEqual(VALUE_KINDS.filter((kind) => !isFactKind(kind)).sort());
     for (const context of [de, en])
       for (const [kind, value] of values) {
         expect(readValue(kind, typedValue(kind, value, context), context)).toBe(value);

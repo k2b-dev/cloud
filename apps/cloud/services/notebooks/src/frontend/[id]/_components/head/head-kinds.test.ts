@@ -84,7 +84,7 @@ test("a person stands by today's name, two with one name by their accounts, and 
 
 test("tags and links open what they name, and a note nobody tells the reader about shows only what the text holds", () => {
   const html = noteHeadHtml(state(), { ...options, addsTags: true });
-  expect(rowOf(html, "topics").match(/class="nb-tag"/g)).toHaveLength(2);
+  expect(rowOf(html, "topics").match(/ nb-tag"/g)).toHaveLength(2);
   const related = rowOf(html, "related");
   expect(related).toContain("Seed &lt;list&gt;");
   expect(related).toContain("🌱");

@@ -335,6 +335,8 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
           boundNotebookId: null,
           bypassAccess: false,
           locale: "de",
+          nameOf: expect.any(Function),
+          facts: new Map(),
         },
         // The route passes the live budget, the attachment limit, and the caller's abort signal.
         { config: gotenbergConfig, maxAttachmentBytes: 10 * 1024 * 1024, signal: expect.any(AbortSignal) },
