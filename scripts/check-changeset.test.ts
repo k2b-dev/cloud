@@ -238,24 +238,22 @@ describe("the release pull request", () => {
     );
   });
 
-  test("every file that a release writes has to be what the entries give", async () => {
-    const text = "Islands keep their focus.";
-    const stale =
-      "is not what the entries on the base branch give. The release pull request is out of date; wait until Main has refreshed it.";
-    const cases: [file: string, edit: (content: string) => string][] = [
-      // Without its section, the release has no notes and its run stops after the first tags.
-      ["packages/ssr/CHANGELOG.md", (content) => content.replace(/## [\s\S]*/, "")],
-      ["packages/ssr/CHANGELOG.md", (content) => content.replace(text, "Something else.")],
-      ["packages/editor/package.json", (content) => content.replace(/("@k2b\/ui": ")[^"]+/, "$10.1.0")],
-      ["packages/ui/package.json", (content) => content.replace(/("@k2b\/ssr": "\^)[^"]+/, "$10.1.0")],
-      ["bun.lock", (content) => content.replace(/("name": "@k2b\/ssr",\s+"version": ")[^"]+/, "$10.1.0")],
-    ];
-    const start = repository.commit("a", { ".changeset/a.md": entry({ "@k2b/ssr": "patch" }, text) });
-    for (const [file, edit] of cases) {
-      const base = edited(file, edit);
-      expect(await findings(base, "merge_group")).toEqual([`${file} ${stale}`]);
-      repository.git("reset", "--quiet", "--hard", start);
-    }
+  const text = "Islands keep their focus.";
+  const staleFiles: [file: string, wrong: string, edit: (content: string) => string][] = [
+    // Without its section, the release has no notes and its run stops after the first tags.
+    ["packages/ssr/CHANGELOG.md", "without its section", (content) => content.replace(/## [\s\S]*/, "")],
+    ["packages/ssr/CHANGELOG.md", "with another text", (content) => content.replace(text, "Something else.")],
+    ["packages/editor/package.json", "with an old @k2b/ui dependency", (content) => content.replace(/("@k2b\/ui": ")[^"]+/, "$10.1.0")],
+    ["packages/ui/package.json", "with an old @k2b/ssr dependency", (content) => content.replace(/("@k2b\/ssr": "\^)[^"]+/, "$10.1.0")],
+    ["bun.lock", "with an old @k2b/ssr version", (content) => content.replace(/("name": "@k2b\/ssr",\s+"version": ")[^"]+/, "$10.1.0")],
+  ];
+
+  test.each(staleFiles)("a release with %s %s is not what the entries give", async (file, _wrong, edit) => {
+    repository.commit("a", { ".changeset/a.md": entry({ "@k2b/ssr": "patch" }, text) });
+    const base = edited(file, edit);
+    expect(await findings(base, "merge_group")).toEqual([
+      `${file} is not what the entries on the base branch give. The release pull request is out of date; wait until Main has refreshed it.`,
+    ]);
   });
 
   test("the commit names in a changelog do not matter", async () => {
