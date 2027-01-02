@@ -50,6 +50,11 @@ export type SearchAboveScene = {
    * filter, and the goals of one person exist only while that person is set.
    */
   drawn?: boolean;
+  /**
+   * The server answers every filter with a new page, as `swapPage` brings it, once the test calls `answer`. The page
+   * shows the filter at once, or only with that answer.
+   */
+  swaps?: "at once" | "with the answer";
 };
 
 declare global {
@@ -61,6 +66,7 @@ declare global {
       set: (key: "year" | "owner" | "status", value?: string) => void;
       reveal: (number: string) => boolean;
       figures: (result: "ready" | "failed") => void;
+      answer: () => void;
     };
   }
 }
@@ -93,21 +99,35 @@ const allOrders = Array.from({ length: 5000 }, (_, index) => ({
 const tile = (index: number) => ({ mark: { icon: "tool" }, label: `Task ${index + 1}`, count: index + 2, detail: "In the workshop" });
 
 export function SearchAbove(props: SearchAboveScene) {
+  const [page, setPage] = createSignal({ address: props.address });
+  return (
+    <Show when={page()} keyed>
+      {(shown) => <Orders {...props} address={shown.address} answer={(address) => setPage({ address })} />}
+    </Show>
+  );
+}
+
+function Orders(props: SearchAboveScene & { answer: (address: string) => void }) {
   const orders = allOrders.slice(0, props.rows);
   const base = props.preset ? (query.set(query.reset(), "year", "2026") ?? query.reset()) : undefined;
   const start = new URL(props.address, "https://search.test").searchParams;
   const [state, setState] = createSignal(base && !start.size ? base : query.parse(start).state);
+  /** The filters whose orders the page holds: of the server's last answer, or those that are set. */
+  const answered = state();
+  const listed = () => (props.swaps ? answered : state());
+  let asked = answered;
   const [tiles, setTiles] = createSignal(props.tiles ?? 0);
   const [problem, setProblem] = createSignal(false);
   const rows = () => {
-    const word = state().search?.toLowerCase() ?? "";
-    const status = state().filters.status;
+    const word = listed().search?.toLowerCase() ?? "";
+    const status = listed().filters.status;
     return orders.filter((order) => order.number.toLowerCase().includes(word) && (!status || order.status === status));
   };
   const [figures, setFigures] = createSignal<"loading" | "ready" | "failed">("ready");
   const change = (next: ReturnType<typeof state>) => {
     if (props.figures) setFigures("loading");
-    setState(next);
+    asked = next;
+    if (props.swaps !== "with the answer") setState(next);
   };
   // as a filter set in the bar: an entry of the history, so Back takes it away again
   const pressTile = () => {
@@ -126,7 +146,11 @@ export function SearchAbove(props: SearchAboveScene) {
       tiles: setTiles,
       problem: setProblem,
       figures: setFigures,
-      set: (key, value) => setState(value === undefined ? query.clear(state(), key) : (query.set(state(), key, value) ?? state())),
+      answer: () => props.answer(`/orders?${query.serialize(asked)}`),
+      set: (key, value) => {
+        asked = value === undefined ? query.clear(state(), key) : (query.set(state(), key, value) ?? state());
+        setState(asked);
+      },
       reveal: (number) => handle?.reveal(number) ?? false,
     };
   });
@@ -202,12 +226,12 @@ export function SearchAbove(props: SearchAboveScene) {
                     {(status) => <div style={{ height: "90px" }}>{status}</div>}
                   </For>
                 </Canvas>
-                <Show when={state().filters.owner === undefined && state().filters.year === undefined}>
+                <Show when={listed().filters.owner === undefined && listed().filters.year === undefined}>
                   <Canvas label="Orders by day" height={160}>
                     <div>Chart</div>
                   </Canvas>
                 </Show>
-                <Show when={state().filters.owner !== undefined}>
+                <Show when={listed().filters.owner !== undefined}>
                   <Canvas label="Goals" height={240}>
                     <div>Goals</div>
                   </Canvas>

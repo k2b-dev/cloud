@@ -603,7 +603,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   let pushed = false;
   let hold: FilterHold | undefined;
   const write = (next: ListQueryState<F, S, G>, entry: boolean) => {
-    hold?.ask();
+    hold?.changed();
     if (!isServer && props.history !== "manual") {
       const params = props.query.serialize(next, location.search);
       const text = params.toString();

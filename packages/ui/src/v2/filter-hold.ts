@@ -37,10 +37,11 @@ const scrollerOf = (column: HTMLElement): HTMLElement => {
 export type FilterHold = {
   /** The query or an editor changed: whether the bar is needed is read again. */
   update: () => void;
-  /** The page's state holds another word or another filter. */
+  /**
+   * The person asked for another result in the bar, or the page's state holds another word or another filter. The page
+   * may answer with a new pane.
+   */
   changed: () => void;
-  /** The person asked for another result in the bar. Its page may answer with a new pane. */
-  ask: () => void;
   stop: () => void;
 };
 
@@ -115,6 +116,7 @@ export const holdFilters = (
     if (travelling) return;
     kept = true;
     due = true;
+    sent = true;
     pin();
   };
   /** What stands above the bar takes its own height again. */
@@ -265,15 +267,11 @@ export const holdFilters = (
     requestAnimationFrame(back);
   };
   const left = () => queueMicrotask(update);
-  const ask = () => {
-    sent = true;
-    changed();
-  };
   // A word typed further down: the first result stands right under the bar, which stays where it is.
   const typed = (event: Event) => {
     setSearchUsed(column, true);
     if (!(event.target instanceof HTMLInputElement) || event.target.type !== "search") return;
-    ask();
+    changed();
     leaving = undefined;
     const top = natural();
     if (scroller.scrollTop > top) scrollTo(top);
@@ -290,7 +288,7 @@ export const holdFilters = (
   if (before) {
     setSearchUsed(column, true);
     options.stay(true);
-    if (before.query !== options.query()) kept = due = true;
+    kept = due = before.kept;
   }
   if (options.set() || past !== undefined) needed = true;
   if (needed) view();
@@ -325,10 +323,9 @@ export const holdFilters = (
   return {
     update,
     changed,
-    ask,
     stop: () => {
       if ((sent || (used && searchUsedAbove(column))) && box.getClientRects().length > 0)
-        handSearch(column, { past: scroller.scrollTop - natural(), query: options.query() });
+        handSearch(column, { past: scroller.scrollTop - natural(), kept });
       cancelAnimationFrame(frame);
       sizes.disconnect();
       menus.disconnect();

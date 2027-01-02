@@ -822,6 +822,51 @@ for (const width of [1440, 390]) {
       });
   }, 60_000);
 
+  for (const swaps of ["at once", "with the answer"] as const)
+    test(`${width}: a new page from the server that lacks what stood above the bar moves neither it nor the first row, and the filter shows ${swaps}`, async () => {
+      for (const noSearch of [false, true])
+        await withPage({ address: "/orders", drawn: true, noSearch, swaps }, width, async (page) => {
+          const seen = async () => {
+            const { bar, rows } = await look(page);
+            return { bar: bar.top, first: rows[0]!.top - (bar.bottom - bar.top) };
+          };
+          const start = await seen();
+          const answer = async () => {
+            await page.evaluate(() => window.__searchAbove.answer());
+            await settled(page);
+          };
+          // in a menu, or in the phone's sheet of all filters
+          await press(page, /Filter/);
+          await page
+            .getByRole("menuitem", { name: "Year of the invoice" })
+            .or(page.locator(".k2-fsheet-row", { hasText: "Year of the invoice" }))
+            .click();
+          await settled(page);
+          await page
+            .getByRole("option", { name: "2026" })
+            .or(page.getByRole("radio", { name: "2026" }))
+            .or(page.getByRole("menuitemradio", { name: "2026" }))
+            .first()
+            .click();
+          await settled(page);
+          await page.keyboard.press("Escape");
+          await settled(page);
+          // the answer comes late: nobody uses the bar any more
+          await leave(page);
+          expect(await seen(), "before the answer").toEqual(start);
+          expect(await page.getByText("Chart").count()).toBe(1);
+          await answer();
+          expect(await page.getByText("Chart").count()).toBe(0);
+          expect(await seen(), "after the answer").toEqual(start);
+          // a filter that the page sets itself, such as a number above the bar that a person presses
+          if (swaps === "at once") {
+            await set(page, "status", "open");
+            await answer();
+            expect(await seen(), "after a filter beside the bar").toEqual(start);
+          }
+        });
+    }, 60_000);
+
   test(`${width}: the empty room above the bar goes once nobody sees it, and no row moves`, async () => {
     await withPage({ address: "/orders", drawn: true }, width, async (page) => {
       const { bar } = await look(page);

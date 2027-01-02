@@ -6,8 +6,11 @@ export const setSearchUsed = (column: Element, on: boolean) => {
   else used.delete(column);
 };
 
-/** How far the column stands past the search's own place, and the word and the filters of that pane. */
-type Place = { past: number; query: string };
+/**
+ * How far the column stands past the search's own place. `kept`: a person changed a word or a filter there, so the room
+ * above the search stays. The word and the filters themselves do not tell: a page may show them before it asks the server.
+ */
+type Place = { past: number; kept: boolean };
 /** A search in use whose pane goes away. */
 let handed: ({ name: string } & Place) | undefined;
 
