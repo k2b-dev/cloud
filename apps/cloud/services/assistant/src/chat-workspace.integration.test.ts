@@ -33,6 +33,7 @@ databaseSuite()("personal chat workspace persistence", () => {
     await database?.drop();
   });
   const chat = () => aiConversations.createConversation({ ownerUserId: owner.user.id, title: "Workspace test" });
+  const caller = { cookie: "session=viewer", transport: async () => Response.json({ recordings: [] }) };
 
   test("load, create, update, conflict, and closing every tab", async () => {
     const conversation = await chat();
@@ -91,7 +92,7 @@ databaseSuite()("personal chat workspace persistence", () => {
 
   test("the chat's context takes a handed chat only for its owner; anyone else gets the owner check", async () => {
     const conversation = await chat();
-    expect(await loadAssistantChatContextSnapshot(other, conversation.shortId, { timeZone: "UTC", conversation })).toBeNull();
+    expect(await loadAssistantChatContextSnapshot(other, conversation.shortId, { timeZone: "UTC", conversation, caller })).toBeNull();
   });
 
   test("context uses delivered resource titles without discovery or readers and excludes retired code_open results", async () => {
@@ -122,6 +123,7 @@ databaseSuite()("personal chat workspace persistence", () => {
         timeZone: "UTC",
         locale: "en",
         conversation,
+        caller,
         // The old snapshot used request authority to discover and call providers.
         // Snapshot loading must not ask for it, even when a caller still supplies it.
         get authority() {
@@ -136,6 +138,36 @@ databaseSuite()("personal chat workspace persistence", () => {
     } finally {
       readers.mockRestore();
     }
+  });
+
+  test("the recordings come from Core in the name of the viewer; without its answer they are unknown, not none", async () => {
+    const conversation = await chat();
+    const recording = {
+      id: "Rec001",
+      name: "Recording.wav",
+      mediaType: "audio/wav",
+      size: 3_200,
+      recordedAt: "2026-11-26T09:20:00.000Z",
+    };
+    const asked: (string | null)[][] = [];
+    const answers = [Response.json({ recordings: [recording] }), new Response(null, { status: 403 }), new Response(null, { status: 500 })];
+    const load = () =>
+      loadAssistantChatContextSnapshot(owner, conversation.shortId, {
+        timeZone: "UTC",
+        conversation,
+        caller: {
+          cookie: "session=viewer",
+          transport: async (request) => {
+            asked.push([new URL(request.url).pathname, request.headers.get("cookie")]);
+            return answers.shift()!;
+          },
+        },
+      });
+    expect((await load())?.recordings).toEqual([recording]);
+    // Whoever acts for the person, such as a program, has no recordings to show.
+    expect((await load())?.recordings).toEqual([]);
+    expect((await load())?.recordings).toBeNull();
+    expect(asked).toEqual(Array(3).fill([`/api/ai/conversations/${conversation.shortId}/recordings`, "session=viewer"]));
   });
 
   test("non-user access subjects are rejected", async () => {

@@ -39,7 +39,11 @@ const attach = (page: Page) =>
     .first()
     .setInputFiles([{ name: "Etikett.png", mimeType: "image/png", buffer: PNG }]);
 const field = (page: Page) => page.locator("textarea[aria-label]:visible");
-type Harness = { requests: string[]; fail: Set<string> };
+type Harness = {
+  requests: string[];
+  fail: Set<string>;
+  recordedElsewhere: (chat: string, recording: { status?: string; disposition?: string }) => void;
+};
 const requests = (page: Page) => page.evaluate(() => (window as unknown as { harness: Harness }).harness.requests);
 
 describe("Chats from a former Project in the Cloud app", () => {
@@ -301,7 +305,7 @@ describe("Attachments in the Cloud app", () => {
           ? page.getByRole("button", { name: "Erneut hochladen" }).waitFor()
           : progress.waitFor({ state: upload === "ok" ? "detached" : "visible" }));
         const reason = page.getByText(
-          "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch nicht gesendete Dateien zählen mit.",
+          "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch Aufnahmen und nicht gesendete Dateien zählen mit.",
         );
         if (upload === "full") await reason.waitFor();
         await settled(page);
@@ -652,6 +656,42 @@ describe("A recording in the Cloud app", () => {
       await page.context().close();
     }
   }, 30_000);
+
+  for (const status of ["succeeded", "failed"])
+    test(`a recording of another device that ${status} leaves the one that runs here alone`, async () => {
+      const page = await open("screen=chat-x&chat=pflege&record=1");
+      const elsewhere = async (recording: { status?: string; disposition?: string }) => {
+        const lists = async () =>
+          (await requests(page)).filter((request) => request === "GET /api/ai/conversations/pflege/dictations").length;
+        const before = await lists();
+        await page.evaluate((news) => (window as unknown as { harness: Harness }).harness.recordedElsewhere("pflege", news), recording);
+        for (let turn = 0; turn < 100 && (await lists()) === before; turn++) await page.waitForTimeout(20);
+        expect(await lists()).toBeGreaterThan(before);
+        // The level of the recording never rests, so this waits for the next frames only.
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      };
+      const problem = page.locator(".assistant-pwa-recording [role=alert]");
+      try {
+        await field(page).fill("Mach daraus eine Karte für A6 und");
+        await page.getByRole("button", { name: "Diktieren" }).click();
+        await page.locator(".assistant-pwa-recording .assistant-recording-footer").waitFor();
+        await elsewhere({ status });
+        expect(await page.locator(".assistant-pwa-recording .assistant-recording-footer").count()).toBe(1);
+        // Core takes no second recording while the first one waits, so the sound stays here.
+        await page.getByRole("button", { name: "Aufnahme stoppen" }).click();
+        await problem.waitFor();
+        expect(await problem.textContent()).toContain("Upload fehlgeschlagen.");
+        await elsewhere({ status, disposition: "discarded" });
+        expect(await problem.textContent()).toContain("Upload fehlgeschlagen.");
+        await page.locator(".assistant-pwa-recording button").first().click();
+        await page.getByRole("menuitem", { name: "Erneut versuchen" }).click();
+        await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value.includes("Verschick"));
+        expect(await field(page).inputValue()).toBe("Mach daraus eine Karte für A6 und\n\nVerschick sie an alle.");
+        await page.locator(".assistant-pwa-recording").waitFor({ state: "detached" });
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
 
   test("while the recording becomes text Send waits; a failed one says so with Try again and Discard", async () => {
     const page = await open("screen=chat-x&chat=pflege&record=1&transcribe=hold");

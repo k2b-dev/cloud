@@ -8,6 +8,7 @@ import { toPgTextArray } from "../services/postgres";
 import { migrateAiCapabilityTargets } from "./capability-targets-migrate";
 import { AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX, AI_CONVERSATION_SIDEBAR_INDEX } from "./conversation-indexes";
 import { migrateAiConversationOwners } from "./conversation-owners-migrate";
+import { migrateRecordings } from "./dictations-migrate";
 import { migrateAiMaps } from "./map-store";
 import { migrateMessageDraftFiles } from "./message-draft-files-migrate";
 import { migrateMessageDrafts } from "./message-drafts-migrate";
@@ -2255,13 +2256,7 @@ export const migrateCloudAi = async (): Promise<void> => {
   )`.simple();
   await sql`CREATE INDEX IF NOT EXISTS ai_dictations_pending ON ai.dictations(conversation_id, created_at, id) WHERE disposition = 'pending'`.simple();
   await sql`CREATE INDEX IF NOT EXISTS ai_dictations_recovery ON ai.dictations(status, next_attempt_at, lease_until) WHERE status IN ('queued', 'running')`.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_dictations_changed ON ai.dictations`.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_dictations_state_changed ON ai.dictations`.simple();
-  await sql`CREATE TRIGGER ai_live_dictations_changed AFTER INSERT OR DELETE ON ai.dictations
-    FOR EACH ROW EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-dictations')`.simple();
-  await sql`CREATE TRIGGER ai_live_dictations_state_changed AFTER UPDATE ON ai.dictations
-    FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status OR OLD.disposition IS DISTINCT FROM NEW.disposition)
-    EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-dictations')`.simple();
+  await migrateRecordings(sql);
 
   // A tool artifact may be reused only by its producing call and while unedited.
   await sql`ALTER TABLE ai.files ADD COLUMN IF NOT EXISTS producer_call_key TEXT`.simple();

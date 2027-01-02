@@ -2,6 +2,7 @@ import { describe, test } from "bun:test";
 import type { Page, Route } from "playwright";
 import { hoverInPlace, settled } from "../../../../../../../packages/ui/test/browser";
 import { type Device, type Fault, type Request, recordingOf, type Seen, walk, walksOf, withFiles } from "../draft-walk.test-fixture";
+import { withoutText } from "../recording.browser-fixture";
 import { FIXTURE_QUEUE, open, type StoredDraft, until, wide } from "./AssistantV2.browser.test-fixture";
 import { FIXTURE_OPEN_ID } from "./assistant-v2.fixture";
 
@@ -109,9 +110,11 @@ const serverOf = async (page: Page, draft: StoredDraft, queue: typeof FIXTURE_QU
     if (path.endsWith("/queue")) return reply(queue);
     if (path.endsWith("/dictations") && request.method() === "POST") {
       recording = recordingOf(/name="operationId"\r\n\r\n([^\r]+)/.exec(request.postDataBuffer()!.toString("latin1"))![1]!);
-      return reply(recording);
+      return reply(withoutText(recording));
     }
-    if (path.endsWith("/dictations")) return reply({ items: recording ? [recording] : [], nextCursor: null });
+    if (path.endsWith("/dictations"))
+      return reply({ items: recording?.disposition === "pending" ? [withoutText(recording)] : [], nextCursor: null });
+    if (path.endsWith("/dictations/d1")) return reply(recording);
     const asked = /\/sends\/([^/]+)$/.exec(path);
     if (asked) return reply({ sent: sent.has(asked[1]!) ? { turn: null, message: null } : null });
     return route.fallback();

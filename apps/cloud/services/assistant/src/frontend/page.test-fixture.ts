@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import * as live from "@k2b/cloud/ai/live";
+import * as aiServer from "@k2b/cloud/ai/server";
 import * as capabilityServer from "@k2b/cloud/capabilities/server";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
@@ -47,7 +48,7 @@ export const addPageReader = async (uid: string): Promise<User> => {
 
 /**
  * The page of the Assistant at both of its addresses, and its start on the phone, over the database that the platform clients are bound to. Core's Code
- * queries, the rail of the shell and the live cursor have empty answers.
+ * queries, its recordings, the rail of the shell and the live cursor have empty answers.
  */
 export const prepareAssistantPage = () => {
   const spies: { mockRestore(): void }[] = [
@@ -70,6 +71,7 @@ export const prepareAssistantPage = () => {
       managedShortcuts: [],
     }),
     spyOn(live.aiLive, "cursor").mockResolvedValue("s6t.cloud-live-core.0"),
+    spyOn(aiServer, "readRecordings").mockResolvedValue([]),
   ];
   return {
     request: (user: User, href: string, credential: "session" | "read" = "session") => {
