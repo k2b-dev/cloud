@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { createSignal } from "solid-js";
-import { render } from "solid-js/web";
+import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import type { AssistantQueueEntry, AssistantQueueProps } from "./AssistantQueue";
 
@@ -166,6 +166,8 @@ test("the box of the page offers only what the server lets this person do", () =
       dom.root,
     ),
   );
+  // Closed, the box has no control of the library, which would tell Solid about the document of this test.
+  delegateEvents(["click"], dom.document);
   dom.root.querySelector<HTMLButtonElement>(".gq-head")!.click();
   const deeds = [...dom.root.querySelectorAll(".gq-item")].map((row) => [...row.querySelectorAll<HTMLButtonElement>(".gq-deed")]);
   expect(deeds.map((row) => row.length)).toEqual([0, 1, 3, 2]);
@@ -281,6 +283,7 @@ for (const [locale, notSent, remove, about] of [
       );
       const head = dom.root.querySelector<HTMLButtonElement>(".gq-head")!;
       expect(head.querySelector(".gq-sign")!.getAttribute("title")).toBe(notSent);
+      delegateEvents(["click"], dom.document);
       head.click();
       expect([...dom.root.querySelectorAll(".gq-reason")].map((reason) => reason.textContent)).toEqual([notSent]);
       expect([...dom.root.querySelectorAll(".gq-deed")].map((deed) => deed.getAttribute("aria-label"))).toEqual(mayRemove ? [remove] : []);

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
@@ -7,7 +7,7 @@ import { useRegisteredTestApp } from "../services/identity/application.test-fixt
 import { createTestAppSession, createTestSession } from "../services/session/session.test-fixture";
 import { defaultAgentId, prepareAgents } from "./agents/agents.test-fixture";
 import { inBrowser } from "./agents/chat-access.test-fixture";
-import { enqueueChatMessage, type QueuedChatSubmission } from "./message-queue";
+import * as messageQueue from "./message-queue";
 import type { QueuedMessageRights } from "./queued-message-rights";
 import { aiRoutes } from "./routes";
 import { aiConversations } from "./store";
@@ -20,23 +20,27 @@ const ACTIONS = {
   remove: { method: "DELETE", path: "" },
 } as const;
 type Action = keyof typeof ACTIONS;
-type Origin = NonNullable<QueuedChatSubmission["runConfig"]["writerOrigin"]>;
+type Origin = NonNullable<messageQueue.QueuedChatSubmission["runConfig"]["writerOrigin"]>;
 
-/** Anna manages the team. Ben writes, and Clara uses the same chat. */
+/** Anna and David manage the team. Ben writes, and Clara uses the same chat. */
 suiteFor(
   "database",
   "nats",
   "valkey",
 )("the waiting messages of others", () => {
   const agents = prepareAgents();
-  const people = {} as Record<"anna" | "ben" | "clara", string>;
+  const people = {} as Record<"anna" | "ben" | "clara" | "david", string>;
   const headers = {} as Record<string, Record<string, string>>;
   let chat: { id: string; shortId: string };
   let agentId = "";
   useRegisteredTestApp("core", { kind: "signedIn" });
+  let restore = () => {};
 
   beforeAll(async () => {
-    for (const name of ["anna", "ben", "clara"] as const) {
+    // "Send now" and "Try again" wake the queue, which would take a message that the test still asks about.
+    const drain = spyOn(messageQueue, "drainQueuedMessages").mockResolvedValue(undefined);
+    restore = () => drain.mockRestore();
+    for (const name of ["anna", "ben", "clara", "david"] as const) {
       const id = await agents.addPerson(`${name} Example`);
       people[name] = id;
       await defaultAgentId(id);
@@ -46,15 +50,19 @@ suiteFor(
       headers[`${name}'s phone`] = { cookie: `session_token=${(await createTestAppSession(id)).token}` };
       headers[`${name}'s API key`] = keys.full;
     }
-    const grants = (["anna", "ben", "clara"] as const).map((name) => ({
+    // An agent always keeps somebody with "Manage", so David stays when Anna loses it.
+    const grants = (["anna", "ben", "clara", "david"] as const).map((name) => ({
       principal: { type: "user" as const, userId: people[name] },
-      level: name === "anna" ? ("admin" as const) : ("read" as const),
+      level: name === "anna" || name === "david" ? ("admin" as const) : ("read" as const),
     }));
     const agent = await agents.addTeam({ grants });
     agentId = agent.id;
     chat = await aiConversations.createConversation({ asker: await inBrowser(people.ben), agentShortId: agent.shortId });
   }, 60_000);
-  afterAll(() => agents.cleanUp());
+  afterAll(async () => {
+    restore();
+    await agents.cleanUp();
+  });
 
   /** A message that works with the rights of Ben and waits. He queued it in the browser or in the app on his phone. */
   const queue = async (origin: Origin, conversationId = chat.id, device: "browser" | "phone" = "browser") => {
@@ -62,7 +70,7 @@ suiteFor(
     const asker = device === "browser" ? browser : { ...browser, actor: { ...browser.actor, sessionKind: "app" as const } };
     const id = crypto.randomUUID();
     const content = [{ type: "text" as const, text: "Quote for linen" }];
-    await enqueueChatMessage(
+    await messageQueue.enqueueChatMessage(
       id,
       {
         conversationId,

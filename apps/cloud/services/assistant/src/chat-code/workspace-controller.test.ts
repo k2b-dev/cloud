@@ -164,10 +164,12 @@ test("nothing remembers the tabs of a chat that its person lost, and they come b
   const saving = controller.saved();
   await Promise.resolve();
   controller.open(page);
-  controller.registerLeaveGuard(file.key, () => false);
+  const closed = controller.registerLeaveGuard(file.key, () => false);
   expect(calls).toEqual(["save gone"]);
 
   controller.bindChat(null, { lost: "gone" });
+  // A tab takes its question away when it closes.
+  closed();
   held!({ conflict: false, revision: 2 });
   await saving;
   await controller.saved();

@@ -83,7 +83,7 @@ databaseSuite()("AI workflow evidence (integration)", () => {
     }
   });
 
-  test("a receipt that comes again changes the title for its own agent, and nothing for another agent", async () => {
+  test("a receipt that comes again changes the title, and its chat keeps its agent when the person chooses another default", async () => {
     const owner = await insertOwner(crypto.randomUUID());
     try {
       const turn = await insertCompletedTurn(owner);
@@ -102,7 +102,7 @@ databaseSuite()("AI workflow evidence (integration)", () => {
       if (!second.ok) throw new Error(second.error.message);
       expect(await makeDefaultAgent({ userId: owner.userId, shortId: second.data.shortId })).toMatchObject({ ok: true });
       await record("Late");
-      expect(await stored()).toEqual([[owner.agentId, "Invoices"]]);
+      expect(await stored()).toEqual([[owner.agentId, "Late"]]);
     } finally {
       await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${owner.userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${owner.userId}::uuid`;

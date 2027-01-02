@@ -1469,6 +1469,10 @@ describe("Code page loader", () => {
           refusalKind: "chat_of_shared_agent",
           result: { ok: false, error: { code: "chat_of_shared_agent" } },
         },
+        manifest,
+        undefined,
+        ["user"],
+        { ui: "v2" },
       );
       if (data.state.kind !== "ready") throw new Error("Expected ready page");
       expect(data.state.run?.refusal).toMatchObject({ kind: "chat_of_shared_agent" });
@@ -1476,16 +1480,12 @@ describe("Code page loader", () => {
         createComponent(LocaleProvider, {
           locale,
           get children() {
-            return createComponent(CodePage, { data });
+            return createComponent(CodeProject, { data });
           },
         }),
       );
-      expect(markup).toContain(
-        locale === "de"
-          ? "Der Code darf nicht in den Chat eines geteilten Agenten schreiben."
-          : "The Code may not write into the chat of a shared agent.",
-      );
-      expect(markup).toContain(
+      const happened = visibleText(/<p class="cp-what">.*?<\/p>/s.exec(markup)?.[0] ?? "");
+      expect(happened).toContain(
         locale === "de"
           ? "Code schreibt nur in Chats von Agenten, die dir allein gehören."
           : "Code writes only into chats of agents that belong to you alone.",
@@ -1493,7 +1493,7 @@ describe("Code page loader", () => {
       for (const wrong of locale === "de"
         ? ["Keine Berechtigung", "Kein Zugriff", "Wer das Ziel verwaltet"]
         : ["No permission", "No access", "manages the target"])
-        expect(markup).not.toContain(wrong);
+        expect(happened).not.toContain(wrong);
     });
   }
 
