@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { aiConversations, aiMemories, createAiApprovalPreferenceRoutes } from "@k2b/cloud/ai";
+import { aiConversations, createAiApprovalPreferenceRoutes } from "@k2b/cloud/ai";
 import { type AuthContext, auth } from "@k2b/cloud/server";
 import { oauthTokens, type ServiceAccount, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -114,7 +114,10 @@ suiteFor(
     });
 
     test("so do memories", async () => {
-      const memory = await aiMemories.create({ userId: anna.id, kind: "fact", content: "Moves in March." });
+      // These addresses live in Core. What Anna writes there first gives her the agent that keeps it.
+      const memory = await json(
+        await asCore(() => anna.browser(aiRoutes, "/memories", "POST", { kind: "fact", content: "Moves in March." })),
+      );
       for (const ask of [anna.browser, programs.owner])
         expect(await json(await ask(aiRoutes, "/memories"))).toMatchObject([{ content: "Moves in March." }]);
       expect(await json(await ben.browser(aiRoutes, "/memories"))).toEqual([]);
