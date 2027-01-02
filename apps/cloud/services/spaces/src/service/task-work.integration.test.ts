@@ -45,6 +45,7 @@ suite("Spaces agent work", () => {
         actor,
         claimedAt: expect.any(String),
         displayName: "Task worker",
+        serviceAccountOwner: "object",
         serviceAccountKind: "resource_bound",
         avatarHash: null,
       });

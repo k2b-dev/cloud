@@ -1,0 +1,246 @@
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sql } from "@k2b/cloud";
+import { type CloudRuntime, PWA_COOKIES, type RuntimeAppMeta } from "@k2b/cloud/contracts";
+import type { AuthContext } from "@k2b/cloud/server";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { prepareIdentitySigner } from "@k2b/cloud/services/identity/key-ring";
+import { createTestAppSession, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
+import { Hono } from "hono";
+import { SignJWT } from "jose";
+import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
+import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
+import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
+import { asCore } from "../../../../../scripts/fixtures/platform";
+import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
+import "../../../../../scripts/fixtures/authorization-preload";
+import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
+
+// What the pages, the administration and the list of access of Spaces answer to each sort of account. The database, the
+// sign-ins and the middleware are real. What the entries of a Space give each of them stands in
+// `service-accounts.integration.test.ts`.
+if (testInfra.database && testInfra.valkey && testInfra.nats) {
+  const database = await useMigratedDatabase("spaces_callers");
+  afterAll(() => database.drop());
+}
+const root = mkdtempSync(join(tmpdir(), "spaces-callers-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+registerSsrTestPlugin({ dev: true, rootDir: root });
+
+type Headers = Record<string, string>;
+const ORIGIN = "http://localhost:3000";
+
+suiteFor(
+  "database",
+  "valkey",
+  "nats",
+)("who calls Spaces", () => {
+  // Every test asks many routes as the same few accounts, and the limit counts them by account.
+  useTestSettings({ "app.url": ORIGIN, "security.rate_limit_per_second": 1000 });
+  const cloud = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
+  const stubs: { mockRestore(): void }[] = [];
+  let anna: string;
+  let ben: string;
+  let space: { id: string; shortId: string };
+
+  const insert = async (query: Promise<{ id: string }[]>) => {
+    const [row] = await query;
+    if (!row) throw new Error("The row is missing");
+    return row.id;
+  };
+  const person = (name: string, admin = false) =>
+    insert(sql`INSERT INTO auth.users (uid, provider, profile, display_name, admin)
+      VALUES (${`callers-${crypto.randomUUID()}`}, 'local', 'user', ${name}, ${admin}) RETURNING id`);
+  const allRightsOf = (userId: string) =>
+    insert(sql`INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
+      VALUES ('Laptop', 'user_delegated', ${userId}::uuid) RETURNING id`);
+  const ownOf = (userId: string) =>
+    insert(sql`INSERT INTO auth.service_accounts (name, owned_by_user_id, account_access)
+      VALUES ('Backup', ${userId}::uuid, 'own') RETURNING id`);
+  const accountAt = (type: string, id: string) =>
+    insert(sql`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+      VALUES (${`At ${type}`}, 'resource_bound', 'spaces', ${type}, ${id}) RETURNING id`);
+  const ofTheOrganization = () =>
+    insert(sql`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Import ${crypto.randomUUID()}`}, 'standalone') RETURNING id`);
+  const share = async (principal: { user?: string; account?: string }, permission: "read" | "admin") => {
+    const entry = await insert(sql`INSERT INTO auth.access (user_id, service_account_id, permission)
+      VALUES (${principal.user ?? null}::uuid, ${principal.account ?? null}::uuid, ${permission}) RETURNING id`);
+    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space.id}::uuid, ${entry}::uuid)`;
+  };
+
+  beforeAll(async () => {
+    await initializeTestPlatform("spaces");
+    const shell: RuntimeAppMeta = { id: "pwa", name: "Mobile app", icon: "ti ti-device-mobile", description: "", routes: ["/pwa"] };
+    const { app } = await import("./config");
+    const calendarView = await import("./service/calendar-view");
+    const mail = await import("./service/mail-integration");
+    stubs.push(
+      stubRailSnapshot(),
+      // Other applications answer these over HTTP.
+      spyOn(calendarView, "loadCalendarSources").mockResolvedValue([]),
+      spyOn(mail, "isMailInvitationIntegrationAvailable").mockResolvedValue(false),
+    );
+    cloud.use("*", async (c, next) => {
+      c.set("runtime", { apps: [shell, app.meta] } as unknown as CloudRuntime);
+      await next();
+    });
+    cloud.route("/api/spaces", (await import("./api")).default);
+    cloud.route("/app/spaces", (await import("./frontend")).default);
+    cloud.route("/pwa/spaces", (await import("./pwa")).pwaRoutes);
+
+    [anna, ben] = [await person("Anna Muster", true), await person("Ben Beispiel")];
+    const shortId = testShortId();
+    space = { id: await insert(sql`INSERT INTO spaces.spaces (short_id, name) VALUES (${shortId}, 'Garden') RETURNING id`), shortId };
+    await sql`INSERT INTO spaces.columns (short_id, space_id, name, rank) VALUES (${testShortId()}, ${space.id}::uuid, 'Open', 1024)`;
+    for (const user of [anna, ben]) await share({ user }, "admin");
+  });
+  afterAll(() => {
+    for (const stub of stubs) stub.mockRestore();
+  });
+
+  const session = async (userId: string): Promise<Headers> => ({ cookie: `session_token=${await createTestSession(userId)}` });
+  const phone = async (userId: string): Promise<Headers> => ({
+    cookie: `${PWA_COOKIES.session}=${(await createTestAppSession(userId)).token}`,
+  });
+  const keyOf = async (accountId: string, scopes: string[] | null = null): Promise<Headers> => {
+    const key = await asCore(() => serviceAccountCredentials.createApiToken({ serviceAccountId: accountId, name: "Key", scopes }));
+    if (!key.ok) throw new Error(key.error.message);
+    return { authorization: `Bearer ${key.data.token}` };
+  };
+  const token = async (claims: Record<string, unknown>, subject: string): Promise<Headers> => {
+    const signer = await prepareIdentitySigner("oauth");
+    const signed = await new SignJWT({ token_use: "access", client_id: "cloud-cli", scope: "read write admin", ...claims })
+      .setProtectedHeader({ alg: "RS256", kid: signer.kid, typ: "JWT" })
+      .setIssuer(ORIGIN)
+      .setAudience("cloud")
+      .setSubject(subject)
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(signer.key);
+    return { authorization: `Bearer ${signed}` };
+  };
+  const programOf = async (userId: string) => {
+    const [row] = await sql<{ epoch: string }[]>`SELECT auth_epoch AS epoch FROM auth.users WHERE id = ${userId}::uuid`;
+    return token({ id: userId, auth_epoch: Number(row!.epoch) }, userId);
+  };
+
+  /**
+   * Everybody who asks. Anna is an administrator, Ben is not, and both manage the Space. Code has no key and signs in
+   * nowhere.
+   */
+  const everybody = async () => {
+    const [ofSpace, ofOrganization] = [await accountAt("space", space.shortId), await ofTheOrganization()];
+    for (const account of [ofSpace, ofOrganization]) await share({ account }, "admin");
+    const itself = await accountAt("cloud.app", "spaces");
+    return {
+      "Anna in the browser": await session(anna),
+      "the phone of Anna": await phone(anna),
+      "a program that Anna connected": await programOf(anna),
+      "a key with all rights of Anna": await keyOf(await allRightsOf(anna)),
+      "a key of Anna that only reads": await keyOf(await allRightsOf(anna), ["read"]),
+      "Ben in the browser": await session(ben),
+      "a key with all rights of Ben": await keyOf(await allRightsOf(ben)),
+      "an account of Anna with rights of its own": await keyOf(await ownOf(anna)),
+      "an account of the Space that manages it": await keyOf(ofSpace),
+      "an account of the organization that manages the Space": await keyOf(ofOrganization),
+      "the account with which an app signs in": await token({ service_account_id: itself }, itself),
+      nobody: {},
+    } satisfies Record<string, Headers>;
+  };
+  type Who = keyof Awaited<ReturnType<typeof everybody>>;
+  type Row<T> = Record<Who, T>;
+
+  const send = (headers: Headers, path: string, json?: unknown) =>
+    cloud.request(`${ORIGIN}${path}`, {
+      method: json === undefined ? "GET" : "POST",
+      headers: {
+        ...headers,
+        origin: ORIGIN,
+        "accept-language": "en",
+        "x-forwarded-for": uniqueCallerAddress(),
+        ...(json === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+    });
+  const answersOf = async <T>(ask: (headers: Headers) => Promise<T>) => {
+    const answers: [string, T][] = [];
+    for (const [who, headers] of Object.entries(await everybody())) answers.push([who, await ask(headers)]);
+    return Object.fromEntries(answers);
+  };
+
+  test("a page opens for a person and a program with all their rights, and for no account with rights of its own", async () => {
+    const web: Row<number> = {
+      "Anna in the browser": 200,
+      "the phone of Anna": 302,
+      "a program that Anna connected": 200,
+      "a key with all rights of Anna": 200,
+      "a key of Anna that only reads": 200,
+      "Ben in the browser": 200,
+      "a key with all rights of Ben": 200,
+      "an account of Anna with rights of its own": 403,
+      "an account of the Space that manages it": 403,
+      "an account of the organization that manages the Space": 403,
+      "the account with which an app signs in": 403,
+      nobody: 302,
+    };
+    for (const page of ["", "/calendar", `/${space.shortId}`, `/${space.shortId}/settings`]) {
+      const answers = await answersOf(async (headers) => (await send(headers, `/app/spaces${page}`)).status);
+      expect({ page, answers }).toEqual({ page, answers: web });
+    }
+    const app: Row<number> = { ...web, "Anna in the browser": 302, "the phone of Anna": 200, "Ben in the browser": 302 };
+    for (const page of ["", "?q=plan", `/${space.shortId}`]) {
+      const answers = await answersOf(async (headers) => (await send(headers, `/pwa/spaces${page}`)).status);
+      expect({ page, answers }).toEqual({ page, answers: app });
+    }
+  }, 120_000);
+
+  test("only the rights of an administrator open the administration, and never on a phone", async () => {
+    const answers = await answersOf(async (headers) => {
+      const principal = { type: "user", userId: await person("New Member") };
+      return (await send(headers, `/api/spaces/admin/${space.shortId}/access`, { principal, permission: "read" })).status;
+    });
+    expect(answers).toEqual({
+      "Anna in the browser": 200,
+      "the phone of Anna": 403,
+      "a program that Anna connected": 200,
+      "a key with all rights of Anna": 200,
+      "a key of Anna that only reads": 403,
+      "Ben in the browser": 403,
+      "a key with all rights of Ben": 403,
+      "an account of Anna with rights of its own": 403,
+      "an account of the Space that manages it": 403,
+      "an account of the organization that manages the Space": 403,
+      "the account with which an app signs in": 403,
+      nobody: 401,
+    } satisfies Row<number>);
+  }, 60_000);
+
+  test("the list of access leads to the Code of an application only with the rights of an administrator", async () => {
+    await share({ account: (await insertCodeAccount("app:greenhouse")).id }, "read");
+    const answers = await answersOf(async (headers) => {
+      const answer = await send(headers, `/api/spaces/${space.shortId}/access`);
+      if (!answer.ok) return answer.status;
+      const entries = (await answer.json()) as { serviceAccountOwner?: string; serviceAccountHref?: string }[];
+      return entries.some((entry) => entry.serviceAccountOwner === "code" && entry.serviceAccountHref) ? "with the link" : "without it";
+    });
+    expect(answers).toEqual({
+      "Anna in the browser": "with the link",
+      // The phone signs in without the role of an administrator.
+      "the phone of Anna": "without it",
+      "a program that Anna connected": "with the link",
+      "a key with all rights of Anna": "with the link",
+      "a key of Anna that only reads": 403,
+      "Ben in the browser": "without it",
+      "a key with all rights of Ben": "without it",
+      "an account of Anna with rights of its own": 403,
+      "an account of the Space that manages it": "without it",
+      "an account of the organization that manages the Space": "without it",
+      "the account with which an app signs in": 403,
+      nobody: 401,
+    } satisfies Row<number | string>);
+  }, 60_000);
+});

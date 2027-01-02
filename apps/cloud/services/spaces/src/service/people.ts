@@ -1,5 +1,12 @@
 import { sql } from "@k2b/cloud";
-import { type AccessSubject, type RequestAuthority, requestCaller, resolveHistoryActors } from "@k2b/cloud/server";
+import type { ServiceAccountKind, ServiceAccountOwnerWord } from "@k2b/cloud/contracts";
+import {
+  type AccessSubject,
+  type RequestAuthority,
+  requestCaller,
+  resolveHistoryActors,
+  serviceAccountOwnerWordSql,
+} from "@k2b/cloud/server";
 import { serviceAccounts, toPgUuidArray } from "@k2b/cloud/services";
 import { historyActorLabel } from "@k2b/cloud/shared";
 import { i18n } from "@k2b/stdlib";
@@ -29,6 +36,22 @@ export const actingAccount = (authority: RequestAuthority): SpaceAccount => {
   const { account } = requestCaller(authority);
   return { kind: account.kind === "person" ? "user" : "service_account", id: account.id };
 };
+
+/** Whose account a service account is, as every answer says it beside the name. Empty for a person. */
+export type AccountOwner = { serviceAccountOwner?: ServiceAccountOwnerWord | null; serviceAccountKind?: ServiceAccountKind | null };
+
+/** The columns of {@link AccountOwner} for the row `account` of `auth.service_accounts`. */
+export const accountOwnerSql = (account: SQLQuery) =>
+  sql`${serviceAccountOwnerWordSql(account)} AS "serviceAccountOwner", ${account}.kind AS "serviceAccountKind"`;
+
+/**
+ * The fields of {@link AccountOwner} for an answer, and the only place that reads the older `serviceAccountKind`. It stays
+ * in the answers until the next major version.
+ */
+export const accountOwner = ({ serviceAccountOwner, serviceAccountKind }: AccountOwner) => ({
+  ...(serviceAccountOwner ? { serviceAccountOwner } : {}),
+  ...(serviceAccountKind ? { serviceAccountKind } : {}),
+});
 
 /** Whom an account works for: the person whose rights it uses, or the account itself. */
 export const holderOf = async (account: SpaceAccount, db: SQL = sql): Promise<SpaceAccount> => {

@@ -18,6 +18,7 @@ import { withShortId } from "../lib/short-id";
 import { defaultTemplateDate, draftFromTemplate, proposeTemplateDates, type TemplateItemDraft } from "../presentation/item-templates";
 import { listAssigneePrincipalsWithAccess, resolveAssigneePrincipals, validateAssigneeIdsInSpace, validateTagIdsInSpace } from "./items";
 import { spaceTransaction } from "./live";
+import { type AccountOwner, accountOwner, accountOwnerSql } from "./people";
 
 // ==========================
 // Item templates: per-Space defaults for new tasks and events. IDs here are internal UUIDs;
@@ -98,16 +99,15 @@ const loadRelations = async (rows: DbTemplate[]): Promise<SpaceItemTemplate[]> =
       ORDER BY t.name
     `,
     sql<
-      {
+      (AccountOwner & {
         template_id: string;
         kind: SpaceItemAssignee["kind"];
-        service_account_kind: SpaceItemAssignee["serviceAccountKind"] | null;
         id: string;
         display_name: string;
         avatar_hash: string | null;
-      }[]
+      })[]
     >`
-      SELECT ta.template_id, COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, sa.kind AS service_account_kind,
+      SELECT ta.template_id, COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, ${accountOwnerSql(sql`sa`)},
         CASE WHEN ta.user_id IS NOT NULL THEN 'user' ELSE 'service_account' END AS kind
       FROM spaces.item_template_assignees ta
       LEFT JOIN auth.users u ON u.id = ta.user_id
@@ -135,7 +135,7 @@ const loadRelations = async (rows: DbTemplate[]): Promise<SpaceItemTemplate[]> =
         .filter((user) => withAccess.get(row.space_id)?.has(`${user.kind}:${user.id}`))
         .map((user) => ({
           kind: user.kind,
-          serviceAccountKind: user.service_account_kind ?? undefined,
+          ...accountOwner(user),
           id: user.id,
           displayName: user.display_name,
           avatarHash: user.avatar_hash,

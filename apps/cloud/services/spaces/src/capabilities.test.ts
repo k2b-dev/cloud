@@ -1117,6 +1117,7 @@ describe("spaces capabilities", () => {
       {
         id: blockerUuid,
         kind: "service_account",
+        serviceAccountOwner: "organization",
         serviceAccountKind: "agent",
         displayName: "Spaces agent",
         avatarHash: null,
@@ -1135,13 +1136,13 @@ describe("spaces capabilities", () => {
           {
             id: userId,
             kind: "user",
-            serviceAccountKind: undefined,
             displayName: user.displayName,
             description: "spaces-user · direct access",
           },
           {
             id: blockerUuid,
             kind: "service_account",
+            serviceAccountOwner: "organization",
             serviceAccountKind: "agent",
             displayName: "Spaces agent",
             description: "agent · direct access",
