@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TAG_REGEX } from "../_lib/inline-syntax";
 import { noteTags, tagsIn } from "./note-tags";
 import { findTags, hashWordAt, isTagName, isTagStart, normalizeTag, TAG_MAX_LENGTH, tagMayStart } from "./tags";
 import { TAG_CASES } from "./tags.fixture";
@@ -46,6 +47,21 @@ describe("the name of a tag", () => {
     expect(findTags(`#${longest}a`)).toEqual([]);
     expect(hashWordAt(`#${longest}a`, 0)).toBeNull();
     expect(isTagName(`${longest}a`)).toBe(false);
+  });
+
+  test("is the same in the pattern that the package exports", () => {
+    const longest = "a".repeat(TAG_MAX_LENGTH);
+    const texts = ["#Garden(#no) (#a/b_1/ ##no #a#no ((#no", `#${longest} #${longest}a #${longest}/ #${longest}/a #b`];
+    for (const text of [...TAG_CASES.map(([, markdown]) => markdown), ...texts])
+      expect(
+        Array.from(text.matchAll(TAG_REGEX), ({ index, 1: before, 2: name }) => [index + before!.length, name]),
+        text,
+      ).toEqual(findTags(text).map(({ from, written }) => [from, written]));
+    expect(Array.from("(#a) #b".matchAll(TAG_REGEX), ([, before, name]) => [before, name])).toEqual([
+      ["(", "a"],
+      [" ", "b"],
+    ]);
+    expect(TAG_REGEX.global).toBe(true);
   });
 
   test("starts only where a word starts", () => {

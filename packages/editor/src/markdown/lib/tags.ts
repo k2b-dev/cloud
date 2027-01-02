@@ -17,6 +17,12 @@ const SPACE = /\s/;
 /** A longer name is no tag: the addresses of the lists of notes and the index take no more. */
 export const TAG_MAX_LENGTH = 200;
 
+/**
+ * The same rule as one pattern: what stands before the "#", and the name as it is written. It stays for users of this
+ * package until the next breaking release; new code calls `findTags`.
+ */
+export const TAG_REGEX = new RegExp(`((?:^|\\s)\\(?)#(?!(?:${PART}|/(?=${PART})){${TAG_MAX_LENGTH + 1}})(${NAME})`, "gu");
+
 /** `name` is what two spellings of one tag share, `written` what stands behind the "#". The range starts at the "#". */
 export type Tag = { name: string; written: string; from: number; to: number };
 
