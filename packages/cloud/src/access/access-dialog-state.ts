@@ -23,6 +23,7 @@ import {
   saveOrder,
   seedAccessDraft,
   setLevel,
+  takesAccess,
 } from "./access-draft";
 import { accessMessages } from "./messages";
 import { type OwnAccount, ownAccountsAmong } from "./own-accounts";
@@ -386,20 +387,31 @@ export function createAccessDialogState(
       const question = review();
       if ((question && !(await ask(question))) || disposed) return;
       const reasons: string[] = [];
+      const stayOpen = (change: DraftChange, reason: string) =>
+        setRefusals((current) => new Map([...current, [change.row.key, { next: change.row.next, reason }]]));
+      let grantRefused = false;
+      let held = false;
       for (const change of pending) {
+        // Nobody loses access while new access is missing: in a handover the old manager stays until the new one is there.
+        if (grantRefused && takesAccess(change)) {
+          held = true;
+          stayOpen(change, t().heldBack);
+          continue;
+        }
         try {
           await store(change);
         } catch (error) {
-          // One refused change does not hold up the others. It stays open, and its row says why.
+          // One refused change does not hold up the others of its kind. It stays open, and its row says why.
           if (disposed) return;
+          if (!takesAccess(change)) grantRefused = true;
           const reason = error instanceof Error ? error.message : t().notSaved;
-          setRefusals((current) => new Map([...current, [change.row.key, { next: change.row.next, reason }]]));
+          stayOpen(change, reason);
           reasons.push(`${nameOf(change.row)} · ${reason}`);
         }
         if (disposed) return;
       }
       if (reasons.length === 0) return close(true);
-      setFailure(reasons.join(" "));
+      setFailure([...(held ? [t().heldBack] : []), ...reasons].join(" "));
       setFailed(true);
     } finally {
       if (!disposed) setSaving(false);
@@ -438,16 +450,18 @@ export function createAccessDialogState(
       }),
     );
   };
+  /** The question before the open changes go, with the dialog or with the page. */
+  const discardQuestion = (): AccessQuestion => ({
+    title: t().discardTitle,
+    body: [t().discardBody({ count: changes().length }), ...createdNotSaved()].join(" "),
+    confirm: t().discard,
+    cancel: t().keepEditing,
+    danger: true,
+  });
   const dismiss = async () => {
     if (saving()) return;
     if (changes().length > 0) {
-      const discard = await ask({
-        title: t().discardTitle,
-        body: [t().discardBody({ count: changes().length }), ...createdNotSaved()].join(" "),
-        confirm: t().discard,
-        cancel: t().keepEditing,
-        danger: true,
-      });
+      const discard = await ask(discardQuestion());
       if (!discard || disposed) return;
     }
     close(changes().length === 0 && draft().base !== baseline);
@@ -649,6 +663,7 @@ export function createAccessDialogState(
     verify,
     save,
     dismiss,
+    discardQuestion,
     kindLine,
     accountLine,
     isViewer,

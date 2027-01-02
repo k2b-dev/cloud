@@ -1,3 +1,4 @@
+import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import {
   Button,
@@ -26,12 +27,24 @@ import {
   useToast,
   VirtualList,
 } from "@k2b/ui/v2";
-import { children, createEffect, createMemo, createRoot, createSignal, For, getOwner, type JSX, onCleanup, Show } from "solid-js";
+import {
+  children,
+  createEffect,
+  createMemo,
+  createRoot,
+  createSignal,
+  createUniqueId,
+  For,
+  getOwner,
+  type JSX,
+  onCleanup,
+  Show,
+} from "solid-js";
 import { isServer } from "solid-js/web";
 import { insideMobileApp } from "../browser/app-session";
 import { type AccessEntry, CODE_ACCOUNT_HANDLE_PATTERN, type Principal } from "../contracts/shared";
 import type { AccessDialogProps, AccessInheritance } from "./AccessDialog";
-import { type AccessDialogState, type AccessMark, createAccessDialogState } from "./access-dialog-state";
+import { type AccessDialogState, type AccessMark, type AccessQuestion, createAccessDialogState } from "./access-dialog-state";
 import type { DraftRow } from "./access-draft";
 import { removeRow, restoreRow } from "./access-draft";
 import { createGroupCoverage } from "./group-coverage";
@@ -81,19 +94,15 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     setOpen(false);
     props.close(saved);
   };
-  const state = createAccessDialogState(
-    props,
-    locale,
-    (question) =>
-      confirm({
-        title: question.title,
-        description: question.body,
-        confirm: question.confirm,
-        cancel: question.cancel,
-        danger: question.danger,
-      }),
-    finish,
-  );
+  const ask = (question: AccessQuestion) =>
+    confirm({
+      title: question.title,
+      description: question.body,
+      confirm: question.confirm,
+      cancel: question.cancel,
+      danger: question.danger,
+    });
+  const state = createAccessDialogState(props, locale, ask, finish);
   const t = state.t;
   let field: HTMLElement | undefined;
 
@@ -120,6 +129,15 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
       (phone() ? button : form()?.firstFocus?.())?.focus();
     });
   };
+  // The bar in the foot protects the open changes. While the form has its place, the dialog does, unless the form already
+  // asks for something of its own: then that one question stands for everything in the window.
+  protectUnsavedInput({
+    dirty: () => {
+      const shown = form();
+      return shown !== undefined && state.changes().length > 0 && !shown.losing();
+    },
+    confirm: () => ask(state.discardQuestion()),
+  });
   // The list is made inside the dialog, which gives its headings their level, and once, so that it waits behind the form.
   const ListOrForm = () => {
     const list = children(() => <AccessContent {...props} state={state} onField={(element) => (field = element)} onForm={showForm} />);
@@ -439,20 +457,20 @@ function AccessContent(
     window.addEventListener("resize", releaseHeight);
     onCleanup(() => window.removeEventListener("resize", releaseHeight));
   }
+  /** The id of the title of each row that stands in the list, by the key of the row. */
+  const rowTitles = new Map<string, string>();
   /** The press that added an account is gone with its row: the focus goes to the level of the new one. */
-  const focusRow = (name: string) =>
+  const focusRow = (account: OwnAccount) =>
     queueMicrotask(() => {
-      const rows = [...(place()?.querySelectorAll<HTMLElement>('[data-k2-part="Row"]') ?? [])];
-      rows
-        .find((row) => row.textContent?.includes(name))
-        ?.querySelector<HTMLElement>("button:not(:disabled)")
-        ?.focus();
+      const added = listedRow({ type: "service_account", serviceAccountId: account.id });
+      const title = document.getElementById((added && rowTitles.get(added.key)) ?? "");
+      title?.closest('[data-k2-part="Row"]')?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
     });
   const pickOwn = (account: OwnAccount) => {
     state.addOwn(account, chosenAddLevel());
     setRevealed(undefined);
     closeChoice();
-    focusRow(account.name);
+    focusRow(account);
   };
 
   // ── New service account ───────────────────────────────────────────────
@@ -486,7 +504,7 @@ function AccessContent(
         },
         close: () => {
           close();
-          if (made) focusRow(made.name);
+          if (made) focusRow(made);
         },
       });
       closeChoice();
@@ -575,6 +593,10 @@ function AccessContent(
   };
   const AccessRow = (rowProps: { row: DraftRow; grouped: boolean }): JSX.Element => {
     const row = () => rowProps.row;
+    const titleId = createUniqueId();
+    const { key } = rowProps.row;
+    rowTitles.set(key, titleId);
+    onCleanup(() => rowTitles.delete(key));
     const [members, setMembers] = createSignal(false);
     const group = () => {
       const p = row().principal;
@@ -623,6 +645,7 @@ function AccessContent(
                   </>,
                 ]
           }
+          titleId={titleId}
           current={revealed() === row().key}
           meta={
             inline() ? (

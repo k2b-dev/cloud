@@ -294,9 +294,9 @@ end.
    [the deletion begins](#when-an-application-takes-over-its-accounts), and only the backup brings
    back what is deleted.
 
-6. Read the logs of step 5 to the end, then open Cloud again with `cld admin maintenance off`. No
-   application deletes an old account while Cloud is closed in this way, but the deletion can
-   begin as soon as you open it.
+6. Read the logs of step 5 to the end, then open Cloud again with `cld admin maintenance off`. An
+   application that `cld admin maintenance status` counts as quiet deletes no old account before
+   that, but the deletion can begin as soon as you open Cloud.
 7. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
    needs no new key, because [metrics tokens with the scope `metrics:read` go on by
    themselves](#metrics-tokens-go-on-by-themselves).
