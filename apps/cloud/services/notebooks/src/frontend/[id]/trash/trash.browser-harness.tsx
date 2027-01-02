@@ -7,7 +7,7 @@ import { trashedSample } from "./trash.fixture";
 
 /**
  * The trash for a browser test, rendered as the server would: `data-sample` is `normal`, `worst` (long and foreign
- * names), `paged` (two rows per page) or `empty`. An address with a note shows that note.
+ * names), `paged` (two rows per page), `long` (three pages of 50) or `empty`. An address with a note shows that note.
  */
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");

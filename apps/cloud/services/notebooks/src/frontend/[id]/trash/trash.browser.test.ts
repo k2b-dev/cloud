@@ -78,7 +78,7 @@ type View = { width: number; height: number; touch: boolean };
 const wide: View = { width: 1440, height: 900, touch: false };
 const phone: View = { width: 390, height: 844, touch: true };
 
-const open = async (view: View, options: { address?: string; sample?: string; rule?: "write" | "admin" } = {}) => {
+const open = async (view: View, options: { address?: string; sample?: string; rule?: "write" | "admin"; refuse?: boolean } = {}) => {
   const sample = options.sample ?? "normal";
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -97,7 +97,7 @@ const open = async (view: View, options: { address?: string; sample?: string; ru
   let tree = all;
   const calls: string[] = [];
   const pages: string[] = [];
-  let refuse = false;
+  let refuse = options.refuse ?? false;
   await tab.route(`${origin}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -203,6 +203,7 @@ describe("the trash of a notebook", () => {
             expect(text).toContain("Gelöscht von Ada Renz, 20. Nov. 2026, 10:30");
             expect(text).toContain("endgültig weg am 20. Dez. 2026");
             expect(text).toContain("2 Unternotizen");
+            expect(await row.locator(".k2-row-l2").evaluate((line) => line.scrollWidth <= line.clientWidth)).toBe(true);
             // a deletion nobody is named for, of a note without a title
             expect(await list(tab).getByRole("listitem").filter({ hasText: "Ohne Titel" }).innerText()).toContain("Gelöscht 2. Nov. 2026");
           }
@@ -282,20 +283,18 @@ describe("the trash of a notebook", () => {
     });
   }
 
-  test("a long trash goes on page by page, and a page that failed loads again", async () => {
-    const { context, tab, errors, refuse } = await open(wide, { sample: "paged" });
+  test("a next page that failed says so below the loaded notes and loads again", async () => {
+    const { context, tab, errors, refuse } = await open(wide, { sample: "paged", refuse: true });
     try {
-      const rows = list(tab).getByRole("listitem");
-      const more = tab.getByRole("button", { name: "Mehr anzeigen" });
+      const rows = list(tab).locator("[data-virtual-key]");
+      const again = list(tab).getByRole("button", { name: "Erneut versuchen" });
+      await again.waitFor();
       expect(await visibleCount(rows)).toBe(2);
-      refuse(true);
-      await more.click();
-      await tab.getByText("Weitere Notizen konnten nicht geladen werden.").waitFor();
-      expect(await visibleCount(rows)).toBe(2);
+      // the end of the list says it, and no second message above it
+      expect(await visibleCount(tab.getByRole("button", { name: "Erneut versuchen" }))).toBe(1);
       refuse(false);
-      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await again.click();
       await rows.nth(2).waitFor();
-      await more.waitFor({ state: "detached" });
       // the loaded pages stay when one of their notes is restored
       await tab.getByRole("button", { name: "Inventur wiederherstellen" }).click();
       await rows.filter({ hasText: "Inventur" }).waitFor({ state: "detached" });
@@ -306,6 +305,35 @@ describe("the trash of a notebook", () => {
       await context.close();
     }
   });
+
+  for (const view of [wide, phone]) {
+    test(`${view.width}: a long trash loads the next pages on the way down and draws only the rows in view`, async () => {
+      const { context, tab, errors } = await open(view, { sample: "long" });
+      try {
+        const rows = list(tab).locator("[data-virtual-key]");
+        const last = rows.filter({ hasText: /Packliste 120\D/ });
+        await rows.first().hover();
+        for (let step = 0; step < 40 && !(await last.count()); step++) {
+          await list(tab).evaluate((element) => {
+            const scroller = element.closest(".k2-scroll")!;
+            scroller.scrollTop = scroller.scrollHeight;
+          });
+          await settled(tab);
+        }
+        await last.waitFor();
+        expect(await last.innerText()).toContain("endgültig weg am 20. Dez. 2026");
+        expect(await rows.count()).toBeLessThan(60);
+        await shoot(tab, `long-${view.width}`);
+        await tab.getByRole("button", { name: "Packliste 120 endgültig löschen" }).click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Endgültig löschen" }).click();
+        await last.waitFor({ state: "detached" });
+        await rows.filter({ hasText: /Packliste 119\D/ }).waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+  }
 
   test("where only admins delete, editors read the trash and change nothing", async () => {
     const { context, tab } = await open(wide, { rule: "admin" });

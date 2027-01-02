@@ -17,6 +17,10 @@ export const trashedSample = (sample: string): TrashEntry[] => {
     entry("T00002", "Messe Leipzig", 0, "Jonas Kern", "2026-11-18", "2026-12-18"),
     entry("T00003", "", 0, null, "2026-11-02", "2026-12-02"),
   ];
+  if (sample === "long")
+    return Array.from({ length: 120 }, (_, at) =>
+      entry(`L${10001 + at}`, `Packliste ${at + 1}`, 0, "Ada Renz", "2026-11-20", "2026-12-20"),
+    );
   return sample === "worst"
     ? [
         entry(

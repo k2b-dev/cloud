@@ -9,12 +9,12 @@ import {
   confirm,
   Empty,
   Illustration,
-  List,
   Notice,
   Pane,
   Row,
   StatusRow,
   useToast,
+  VirtualList,
   VisuallyHidden,
   Workspace,
 } from "@k2b/ui/v2";
@@ -80,7 +80,7 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
   const items = createMemo(() => [...new Map(list.pages().flatMap((page) => page.items.map((item) => [item.id, item]))).values()]);
   const notes = () => list.pages().at(-1)?.notes ?? 0;
   const loading = () => list.loading() || list.refreshing() || list.loadingMore();
-  /** Whether the last failure was that of "Show more". */
+  /** Whether the last failure was that of a next page: the end of the list says so itself, with a way to try again. */
   const moreFailed = createMemo<boolean>((failed) => list.loadingMore() || (!!list.error() && failed), false);
 
   const onWorkspaceEvent = (raw: Event) => {
@@ -157,7 +157,6 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
         {view.kind === "list" ? (
           <Pane
             label={t().trash}
-            scrollKey={`notebooks-trash-${notebookId}`}
             status={
               <Show when={notes() > 0}>
                 <StatusRow loading={loading() || busy()} lead={t().summary({ notes: notes() })} />
@@ -168,12 +167,9 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
                 <Show when={!mayChange()}>
                   <Notice tone="neutral">{t().adminOnly}</Notice>
                 </Show>
-                <Show when={list.error()}>
-                  <Notice
-                    tone="bad"
-                    actions={[{ label: words().retry, onClick: () => void (moreFailed() ? list.loadMore() : list.refresh()) }]}
-                  >
-                    {moreFailed() ? t().moreNotLoaded : t().notLoaded}
+                <Show when={list.error() && !moreFailed()}>
+                  <Notice tone="bad" actions={[{ label: words().retry, onClick: () => void list.refresh() }]}>
+                    {t().notLoaded}
                   </Notice>
                 </Show>
               </>
@@ -181,44 +177,48 @@ export default function TrashWorkspace(props: { ctx: ListingContext; view: Trash
           >
             <VisuallyHidden as="h1">{t().trash}</VisuallyHidden>
             <Show when={items().length > 0} fallback={<Empty illustration={<Illustration name="done" />} text={t().empty} />}>
-              <List label={t().trash}>
-                <For each={items()}>
-                  {(entry) => (
-                    <Row
-                      icon={symbol(entry)}
-                      lines={[[noteEmoji(entry.icon), titleOf(entry)].filter(Boolean).join(" "), facts(entry)]}
-                      meta={entry.subnotes > 0 ? t().subnotes({ count: entry.subnotes }) : undefined}
-                      href={noteHref(entry.id)}
-                      end={
-                        mayChange() ? (
-                          <>
-                            <Button
-                              variant="ghost"
-                              icon="arrow-back-up"
-                              label={t().restoreNote({ title: titleOf(entry) })}
-                              disabled={busy()}
-                              onClick={() => void restore.mutate(entry)}
-                            />
-                            <Button
-                              variant="ghost"
-                              icon="trash"
-                              danger
-                              label={t().deleteNoteForGood({ title: titleOf(entry) })}
-                              disabled={busy()}
-                              onClick={() => void remove.mutate(entry)}
-                            />
-                          </>
-                        ) : undefined
-                      }
-                    />
-                  )}
-                </For>
-              </List>
-              <Show when={list.hasMore()}>
-                <Button variant="ghost" icon="chevron-down" disabled={loading()} onClick={() => void list.loadMore()}>
-                  {t().showMore}
-                </Button>
-              </Show>
+              <VirtualList
+                label={t().trash}
+                lines={2}
+                rowHeight="auto"
+                restoreKey={`notebooks-trash-${notebookId}`}
+                items={items()}
+                rowKey={(entry) => entry.id}
+                paging={list}
+                row={(entry) => (
+                  <Row
+                    icon={symbol(entry())}
+                    lines={[
+                      [noteEmoji(entry().icon), titleOf(entry())].filter(Boolean).join(" "),
+                      // On a phone the day it is gone for good stands on a second line instead of being cut.
+                      <span class="whitespace-normal">{facts(entry())}</span>,
+                    ]}
+                    meta={entry().subnotes > 0 ? t().subnotes({ count: entry().subnotes }) : undefined}
+                    href={noteHref(entry().id)}
+                    end={
+                      mayChange() ? (
+                        <>
+                          <Button
+                            variant="ghost"
+                            icon="arrow-back-up"
+                            label={t().restoreNote({ title: titleOf(entry()) })}
+                            disabled={busy()}
+                            onClick={() => void restore.mutate(entry())}
+                          />
+                          <Button
+                            variant="ghost"
+                            icon="trash"
+                            danger
+                            label={t().deleteNoteForGood({ title: titleOf(entry()) })}
+                            disabled={busy()}
+                            onClick={() => void remove.mutate(entry())}
+                          />
+                        </>
+                      ) : undefined
+                    }
+                  />
+                )}
+              />
             </Show>
           </Pane>
         ) : (
