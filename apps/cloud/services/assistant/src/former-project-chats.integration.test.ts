@@ -233,7 +233,7 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
   const refused = async (chat: Chat, as: typeof identity) => {
     for (const id of [chat.id, chat.shortId]) {
       const plan = { scope: "chat" as const, id, path: "/plan.txt" };
-      await expect(requireToolChat(id, as, "code_run")).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+      await expect(requireToolChat(id, as, "code_run", "read")).rejects.toMatchObject({ code: "ACCESS_DENIED" });
       await expect(chatFiles.list(plan, as)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
       await expect(chatFiles.read(plan, as)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
       await expect(chatFiles.destination(plan, null, as)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
@@ -271,7 +271,7 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
       const projectId = projects[key === "mine" ? "readable" : "closed"];
       expect(await mayOpenProject(projectId, identity)).toBe(key === "mine");
       const plan = { scope: "chat" as const, id: chat.shortId, path: "/plan.txt" };
-      expect((await requireToolChat(chat.shortId, identity, "code_run")).id).toBe(chat.id);
+      expect((await requireToolChat(chat.shortId, identity, "code_run", "use")).id).toBe(chat.id);
       expect((await chatFiles.list(plan, identity)).items.map((file) => file.path)).toEqual(["/plan.txt"]);
       const file = await chatFiles.read(plan, identity);
       expect(new TextDecoder().decode(file!.bytes)).toStartWith(key === "mine" ? "Standplan" : "Regalplan");
@@ -304,14 +304,14 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
     }
     await sql`UPDATE ai.conversations SET allowed_tools = ARRAY['read_file'] WHERE id = ${chat.id}::uuid`;
     try {
-      await expect(requireToolChat(chat.id, identity, "code_run")).rejects.toMatchObject({ code: "ACCESS_DENIED" });
-      expect((await requireToolChat(chat.id, identity, "read_file")).id).toBe(chat.id);
+      await expect(requireToolChat(chat.id, identity, "code_run", "use")).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+      expect((await requireToolChat(chat.id, identity, "read_file", "use")).id).toBe(chat.id);
       await expect(authorizeRuntimeScope({ conversationId: chat.id }, identity)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
       await expect(httpService.list({ conversationId: chat.id }, identity)).rejects.toMatchObject({ code: "HTTP_DENIED" });
     } finally {
       await sql`UPDATE ai.conversations SET allowed_tools = NULL WHERE id = ${chat.id}::uuid`;
     }
-    expect((await requireToolChat(chat.id, identity, "code_run")).id).toBe(chat.id);
+    expect((await requireToolChat(chat.id, identity, "code_run", "use")).id).toBe(chat.id);
   });
 
   for (const [key, title, access] of [

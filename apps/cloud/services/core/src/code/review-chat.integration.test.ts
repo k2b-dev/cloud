@@ -577,7 +577,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
         const statements = await meter.during(async () => {
           await expect(startCodeReviewRevision(f.versionId)).rejects.toBeInstanceOf(PgOutboxDeferred);
         });
-        expect(statements).toHaveLength(30);
+        expect(statements).toHaveLength(28);
         expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
         await expect(startCodeReviewRevision(f.versionId)).rejects.toBeInstanceOf(PgOutboxDeferred);
         expect(prepare).toHaveBeenCalledTimes(1);
@@ -733,6 +733,70 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
       (await sql`SELECT state,reason,decision_suppressed FROM code.review_chat_work WHERE version_id=${f.versionId}::uuid`)[0],
     ).toEqual({ state: "skipped", reason: "conversation_gone", decision_suppressed: true });
   });
+  const whileOwnerIs = async (state: "locked" | "expired", run: () => Promise<unknown>) => {
+    await (state === "locked"
+      ? sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`
+      : sql`UPDATE auth.users SET account_expires='2020-01-01T00:00:00Z' WHERE id=${owner}::uuid`);
+    try {
+      await run();
+    } finally {
+      await sql`UPDATE auth.users SET status='active',account_expires=NULL WHERE id=${owner}::uuid`;
+    }
+  };
+  const workOf = async (versionId: string) =>
+    (await sql`SELECT state,reason,decision_suppressed FROM code.review_chat_work WHERE version_id=${versionId}::uuid`)[0];
+  test.each(["locked", "expired"] as const)("a decision for a person who is %s stays out of the chat with its reason", async (state) => {
+    const f = await fixture("changes_requested");
+    await whileOwnerIs(state, async () => deliverCodeReviewChatFacts(await f.effects()));
+    await startCodeReviewRevision(f.versionId);
+    expect(await workOf(f.versionId)).toEqual({ state: "skipped", reason: "access_lost", decision_suppressed: true });
+    expect(await aiConversations.listMessages({ conversationId: f.chat.id })).toEqual([]);
+  });
+  test.each(["locked", "expired"] as const)(
+    "a decision that arrived stays, and no revision starts while its person is %s",
+    async (state) => {
+      const f = await fixture("changes_requested");
+      await deliverCodeReviewChatFacts(await f.effects());
+      await whileOwnerIs(state, () => startCodeReviewRevision(f.versionId));
+      expect(await workOf(f.versionId)).toEqual({ state: "skipped", reason: "conversation_gone", decision_suppressed: false });
+      expect(await aiConversations.listMessages({ conversationId: f.chat.id })).toHaveLength(1);
+      expect(await sql`SELECT 1 FROM ai.turns WHERE conversation_id=${f.chat.id}::uuid`).toHaveLength(0);
+    },
+  );
+  test.each(["deleted", "taken over", "locked"] as const)(
+    "nothing starts in a chat that is %s while the revision is prepared",
+    async (change) => {
+      const f = await fixture("changes_requested");
+      await deliverCodeReviewChatFacts(await f.effects());
+      const prepare = spyOn(runtime, "prepareAiChatTurn").mockImplementation(async (input) => {
+        if (change === "deleted") await sql`DELETE FROM ai.conversations WHERE id=${f.chat.id}::uuid`;
+        if (change === "taken over") await sql`UPDATE ai.conversations SET created_by_user_id=${admin}::uuid WHERE id=${f.chat.id}::uuid`;
+        if (change === "locked") await sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`;
+        return {
+          conversationId: input.conversationId,
+          modelId: "fixture",
+          runConfig: { kind: "chat", input: input.input, actor: input.actor },
+          userMessage: input.userMessage,
+          truncateFromSeq: undefined,
+          expectedDraftRevision: undefined,
+          resources: undefined,
+          retrySourceTurnId: undefined,
+        };
+      });
+      const enqueue = spyOn(runtime, "enqueueExistingAiTurn").mockResolvedValue(undefined);
+      try {
+        await startCodeReviewRevision(f.versionId);
+        expect(prepare).toHaveBeenCalledTimes(1);
+        expect(enqueue).not.toHaveBeenCalled();
+        expect(await workOf(f.versionId)).toEqual({ state: "skipped", reason: "conversation_gone", decision_suppressed: false });
+        expect(await sql`SELECT 1 FROM ai.turns WHERE conversation_id=${f.chat.id}::uuid`).toHaveLength(0);
+      } finally {
+        prepare.mockRestore();
+        enqueue.mockRestore();
+        await sql`UPDATE auth.users SET status='active' WHERE id=${owner}::uuid`;
+      }
+    },
+  );
   test("quota exhaustion is a durable visible reason, not a retry loop", async () => {
     const f = await fixture("changes_requested");
     await deliverCodeReviewChatFacts(await f.effects());

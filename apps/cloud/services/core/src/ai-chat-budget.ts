@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type AiWakeupBudgetCheck, AiWakeupBudgetError } from "@k2b/cloud/ai";
+import { type AiWakeupBudgetCheck, AiWakeupBudgetError, storedPersonChatAccessSql } from "@k2b/cloud/ai";
 import { type AiChatTurnAdmission, AiTurnFailure, markAiWakeupMissed } from "@k2b/cloud/ai/runtime";
 import { accounts, coreSettings, isAccountAllowed } from "@k2b/cloud/services";
 import { isAccountExpired } from "@k2b/cloud/services/account-model";
@@ -133,7 +133,7 @@ async function admitWakeupChatTurn(input: Parameters<AiChatTurnAdmission>[0]) {
       const [valid] = await db`SELECT 1 FROM ai.chat_send_receipts r JOIN ai.conversations c ON c.id=r.conversation_id
         JOIN ai.wakeups w ON w.id=${wakeup.id}::uuid
         WHERE r.id=${send.id}::uuid AND r.account_id=${actor.user.id}::uuid AND r.conversation_id=${input.conversationId}::uuid
-          AND c.created_by_user_id=r.account_id AND c.archived_at IS NULL
+          AND ${storedPersonChatAccessSql(actor.user.id, { atLeast: "use", alias: "c" })} AND c.archived_at IS NULL
           AND w.conversation_id=c.id AND w.created_by=r.account_id AND w.status<>'deleted'
           AND r.queued_message_id=${send.id}::uuid AND r.key_hash=${send.keyHash} AND r.input_hash=${send.requestHash}
           AND r.origin=(${JSON.stringify(writerOrigin)}::text)::jsonb AND r.turn_trigger=(${JSON.stringify(turnTrigger)}::text)::jsonb`;

@@ -7,9 +7,9 @@ import {
   mayWriteIntoAiTurn,
   parseCodeToolInput,
 } from "@k2b/cloud/ai";
-import { userFromActor } from "@k2b/cloud/server";
 import { z } from "zod";
-import { ArtifactError, type ArtifactIdentity } from "./identity";
+import { chatOfCall } from "./chat-access";
+import { ArtifactError, type ArtifactIdentity, user } from "./identity";
 
 export const ClientCall = z
   .object({
@@ -26,12 +26,8 @@ const Output = z
 export const ClientCallResult = ClientCall.extend({ result: Output });
 
 async function authorize(call: z.infer<typeof ClientCall>, identity: ArtifactIdentity) {
-  const user = userFromActor(identity.actor);
-  if (!user || identity.accessSubject.type !== "user" || identity.accessSubject.userId !== user.id)
-    throw new ArtifactError("ACCESS_DENIED");
-  const conversation = z.uuid().safeParse(call.conversationId).success
-    ? await aiConversations.getConversation({ conversationId: call.conversationId, ownerUserId: user.id })
-    : await aiConversations.getConversationByShortId({ shortId: call.conversationId, ownerUserId: user.id });
+  const person = user(identity);
+  const conversation = await chatOfCall(call.conversationId, identity, "use");
   if (!conversation) throw new ArtifactError("NOT_FOUND");
   const active = await aiConversations.getActiveTurn({ conversationId: conversation.id });
   const block = active?.liveBlocks.find((block) => block.kind === "tool" && block.callId === call.callId);
@@ -54,7 +50,7 @@ async function authorize(call: z.infer<typeof ClientCall>, identity: ArtifactIde
   // The stored result becomes this turn's tool result, also when another window delivers it: same writer rule as the result itself.
   const config = await aiConversations.getTurnRunConfig({ conversationId: conversation.id, turnId: active.turn.id });
   if (!mayWriteIntoAiTurn(identity.actor, config?.actor)) throw new ArtifactError("ACCESS_DENIED");
-  return { user, turnId: active.turn.id, conversationId: conversation.id, toolName: block.name };
+  return { user: person, turnId: active.turn.id, conversationId: conversation.id, toolName: block.name };
 }
 
 export const clientCalls = {

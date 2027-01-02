@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { storedPersonChatAccessSql } from "@k2b/cloud/ai";
 import { listResourceManagers } from "@k2b/cloud/capabilities/server";
 import { getEffectivePermissions, listAccessRecipientUserIds } from "@k2b/cloud/server";
 import { accounts, coreSettings, isAccountAllowed } from "@k2b/cloud/services";
@@ -50,7 +51,8 @@ export async function deliverCodeReviewNotice(row: NoticeRow, sender: Pick<CoreN
       chat_id: string | null;
     }[]
   >`SELECT s.code_id,v.number,v.created_by,s.locale,s.origin,d.outcome,(r.status='pending' AND r.expires_at>now()) AS pending,COALESCE(NULLIF(u.display_name,''),u.uid) AS name,
-      w.state AS revision_state,(SELECT short_id FROM ai.conversations chat WHERE chat.id=(s.origin->>'conversationId')::uuid AND chat.created_by_user_id=v.created_by) AS chat_id
+      w.state AS revision_state,(SELECT short_id FROM ai.conversations chat WHERE chat.id=(s.origin->>'conversationId')::uuid
+        AND ${storedPersonChatAccessSql(sql`v.created_by`, { atLeast: "read", alias: "chat" })}) AS chat_id
     FROM code.version_submissions s JOIN code.versions v ON v.id=s.version_id
     LEFT JOIN approvals.requests r ON r.id=s.approval_id
     LEFT JOIN code.version_decisions d ON d.version_id=v.id LEFT JOIN auth.users u ON u.id=d.decided_by

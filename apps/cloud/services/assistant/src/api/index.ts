@@ -1,4 +1,4 @@
-import { aiConversations, isCloudAiFirecrawlConfigured, isConversationResourceCursor, readWebPageForPerson } from "@k2b/cloud/ai";
+import { isCloudAiFirecrawlConfigured, isConversationResourceCursor, readWebPageForPerson } from "@k2b/cloud/ai";
 import {
   type AuthContext,
   auth,
@@ -19,6 +19,7 @@ import { getLocalizedRuntimeContext } from "@k2b/cloud/ssr/runtime";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
+import { chatToUse } from "../asked-chat";
 import { chatCodeApi } from "../chat-code/api";
 import { loadAssistantChatContextSnapshot, loadAssistantChatSources } from "../chat-context";
 import { SaveChatWorkspaceSchema } from "../chat-workspace";
@@ -86,7 +87,7 @@ const app = new Hono<AuthContext>()
       c,
       ok(
         await loadAssistantSidebarSnapshot(
-          { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
+          auth.getAuthority(c),
           { locale: getLocale(c), timeZone: getTimeZone(c), caller: openQuestionsCaller(c) },
           placeAppsFromCatalog(catalogPerApp(getLocale(c), auth.getAuthority(c))),
         ),
@@ -96,20 +97,17 @@ const app = new Hono<AuthContext>()
   .get("/workspace/conversations/:conversationId/preview", async (c) => {
     const user = actorUser(c);
     if (!user) return respond(c, fail(err.forbidden("Assistant requires a user-backed actor")));
-    const preview = await loadAssistantSidebarPreview(
-      { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
-      c.req.param("conversationId"),
-    );
+    const preview = await loadAssistantSidebarPreview(auth.getAuthority(c), c.req.param("conversationId"));
     return preview ? respond(c, ok(preview)) : respond(c, fail(err.notFound("Conversation")));
   })
   .get("/workspace/conversations/:conversationId/context", async (c) => {
     const user = actorUser(c);
     if (!user) return respond(c, fail(err.forbidden("Assistant requires a user-backed actor")));
-    const snapshot = await loadAssistantChatContextSnapshot(
-      { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
-      c.req.param("conversationId")!,
-      { timeZone: getTimeZone(c), locale: getLocale(c), caller: openQuestionsCaller(c) },
-    );
+    const snapshot = await loadAssistantChatContextSnapshot(auth.getAuthority(c), c.req.param("conversationId")!, {
+      timeZone: getTimeZone(c),
+      locale: getLocale(c),
+      caller: openQuestionsCaller(c),
+    });
     // The page keeps what it shows and asks again, instead of a list without the recordings.
     if (snapshot && !snapshot.recordings)
       return respond(c, fail(err.unavailable("The recordings of this chat could not be loaded. Try again.")));
@@ -120,24 +118,22 @@ const app = new Hono<AuthContext>()
     return workspace ? respond(c, ok(workspace)) : respond(c, fail(err.notFound("Conversation")));
   })
   .put("/workspace/conversations/:conversationId/tabs", v("json", SaveChatWorkspaceSchema), async (c) => {
-    const result = await saveAssistantChatWorkspace(auth.getAuthority(c), c.req.param("conversationId")!, c.req.valid("json"));
-    return result ? respond(c, ok(result)) : respond(c, fail(err.notFound("Conversation")));
+    return respond(
+      c,
+      await saveAssistantChatWorkspace(auth.getAuthority(c), c.req.param("conversationId")!, c.req.valid("json"), getLocale(c)),
+    );
   })
   .get("/workspace/conversations/:conversationId/sources", v("query", ChatSourcesQuery), async (c) => {
     const user = actorUser(c);
     if (!user) return respond(c, fail(err.forbidden("Assistant requires a user-backed actor")));
     const query = c.req.valid("query");
-    const page = await loadAssistantChatSources(
-      { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
-      c.req.param("conversationId")!,
-      {
-        q: query.q,
-        cursor: query.cursor,
-        limit: query.limit,
-        kinds: query.kind,
-        observed: query.observed === "true",
-      },
-    );
+    const page = await loadAssistantChatSources(auth.getAuthority(c), c.req.param("conversationId")!, {
+      q: query.q,
+      cursor: query.cursor,
+      limit: query.limit,
+      kinds: query.kind,
+      observed: query.observed === "true",
+    });
     return page ? respond(c, ok(page)) : respond(c, fail(err.notFound("Conversation")));
   })
   .get("/workspace/web-reader", async (c) => respond(c, ok({ available: await isCloudAiFirecrawlConfigured() })))
@@ -148,16 +144,14 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const user = actorUser(c);
       if (!user) return respond(c, fail(err.forbidden("Assistant requires a user-backed actor")));
-      const conversation = await aiConversations.getConversationByShortId({
-        shortId: c.req.param("conversationId")!,
-        ownerUserId: user.id,
-      });
-      if (!conversation) return respond(c, fail(err.notFound("Conversation")));
+      // The page that it reads becomes a source of this chat.
+      const conversation = await chatToUse(c.req.param("conversationId")!, auth.getAuthority(c), getLocale(c));
+      if (!conversation.ok) return respond(c, conversation);
       setRequestTimeout(c, 120);
       try {
         const result = await readWebPageForPerson({
           actor: c.get("actor"),
-          conversationId: conversation.id,
+          conversationId: conversation.data.id,
           ...c.req.valid("json"),
           recordProvenance: hasCredentialScope(auth.getAuthority(c), "assistant", "write", "admin"),
           signal: c.req.raw.signal,

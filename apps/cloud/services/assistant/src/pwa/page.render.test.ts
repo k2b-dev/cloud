@@ -71,6 +71,12 @@ const chat = (shortId: string, title: string): ai.AiConversation => ({
   updatedAt: "2026-11-04T09:00:00.000Z",
 });
 const own = chat("Chat01", "Velvet care");
+/** The request of this person in the app: the page asks for chats with it, and not only with the ID of the person. */
+const asker = expect.objectContaining({
+  credentialKind: "session",
+  accessSubject: { type: "user", userId: person.id },
+  actor: expect.objectContaining({ kind: "user", sessionKind: "app" }),
+});
 
 const cursorSpy = spyOn(aiLive, "cursor").mockResolvedValue("cursor-1");
 const sidebarSnapshot = (): Awaited<ReturnType<typeof sidebar.loadAssistantSidebarSnapshot>> => ({
@@ -113,8 +119,14 @@ const spies = [
   spyOn(aiServer, "giveAgentOnOpen").mockResolvedValue(),
   spyOn(announcements.active, "forState").mockResolvedValue({ banners: [], announcements: [], latestAnnouncementVersion: 0 }),
 ];
-const readSpy = spyOn(ai.aiConversations, "getConversationByShortId").mockImplementation(async ({ shortId, ownerUserId }) =>
-  shortId === own.shortId && ownerUserId === person.id ? own : null,
+const readSpy = spyOn(ai.aiConversations, "getConversationByShortId").mockImplementation(async ({ shortId, asker }) =>
+  shortId === own.shortId &&
+  asker &&
+  "accessSubject" in asker &&
+  asker.accessSubject.type === "user" &&
+  asker.accessSubject.userId === person.id
+    ? own
+    : null,
 );
 const viewedSpy = spyOn(ai.aiConversations, "markConversationViewed").mockResolvedValue(undefined as never);
 const countSpy = spyOn(ai, "countAiOpenQuestions").mockResolvedValue(2);
@@ -211,8 +223,8 @@ describe("The Assistant in the Cloud app", () => {
     expect(response.status).toBe(200);
     expect(document.title).toContain("Velvet care");
     expect(document.querySelector(".k2b-mobile-shell")?.hasAttribute("data-k2b-screen")).toBe(true);
-    expect(readSpy.mock.calls[0]?.[0]).toEqual({ shortId: "Chat01", ownerUserId: person.id });
-    expect(viewedSpy.mock.calls[0]?.[0]).toEqual({ conversationId: own.id, ownerUserId: person.id });
+    expect(readSpy.mock.calls[0]?.[0]).toEqual({ shortId: "Chat01", asker });
+    expect(viewedSpy.mock.calls[0]?.[0]).toEqual({ conversationId: own.id, asker });
     expect(spies[5]).toHaveBeenLastCalledWith(expect.objectContaining({ id: own.id }), person.id, {
       locale: expect.any(String),
       userId: person.id,
@@ -270,7 +282,7 @@ describe("The Assistant in the Cloud app", () => {
     expect(all.document.title).toContain("All chats");
     expect(all.document.querySelector(".k2b-mobile-shell")?.hasAttribute("data-k2b-screen")).toBe(false);
     expect(pageSpy.mock.calls.map(([input]) => input)).toContainEqual({
-      ownerUserId: person.id,
+      asker,
       search: "velvet",
       archived: false,
       page: 1,
@@ -280,7 +292,7 @@ describe("The Assistant in the Cloud app", () => {
     const archive = await render("/pwa/assistant/archive");
     expect(archive.document.title).toContain("Archive");
     expect(pageSpy.mock.calls.map(([input]) => input)).toContainEqual({
-      ownerUserId: person.id,
+      asker,
       search: undefined,
       archived: true,
       page: 1,
@@ -302,11 +314,10 @@ describe("The Assistant in the Cloud app", () => {
     });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ count: 2 });
-    expect(countSpy).toHaveBeenCalledWith(person.id, {
-      caller: expect.objectContaining({
-        cookie: "session_token=test-session",
-      }),
-    });
+    expect(countSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ credentialKind: "session", accessSubject: { type: "user", userId: person.id } }),
+      { caller: expect.objectContaining({ cookie: "session_token=test-session" }) },
+    );
     expect(countSpy.mock.calls.at(-1)?.[1]).not.toHaveProperty("authority");
   });
 });
