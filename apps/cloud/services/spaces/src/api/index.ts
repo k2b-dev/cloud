@@ -13,7 +13,6 @@ import {
   rateLimit,
   requiresAuth,
   respond,
-  userFromActor,
   v,
 } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
@@ -3118,7 +3117,7 @@ const app = new Hono<AuthContext>()
       const entries = await authorizedSpace.grants(proof!, {
         withoutOwnAccounts: c.req.valid("query").ownAccounts === "false",
         canManageTarget: true,
-        cloudAdmin: userFromActor(c.get("actor"))?.roles.includes("admin"),
+        cloudAdmin: getPerson(c)?.roles.includes("admin"),
         locale: getLocale(c),
       });
       return respond(c, ok(entries.items));

@@ -1,11 +1,12 @@
 import { sql } from "@k2b/cloud";
-import type { ServiceAccountKind } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
   type AccessUser,
+  accountOfObjectSql,
   authorizedId,
   buildAccessServiceAccountCondition,
   listUsersWithAccess,
+  organizationAccountSql,
   type RequestAuthority,
   recursiveServiceAccountGroupIdsSubquery,
 } from "@k2b/cloud/server";
@@ -49,7 +50,18 @@ import { cutCalendarSourcePage } from "./calendar-source-page";
 import { publishDependentsChange } from "./item-dependencies";
 import { insertMany as insertItemResourceReferences } from "./item-resource-references";
 import { publishSpaceChange, spacesLive } from "./live";
-import { accountOf, assignedItemIds, holderCountsSql, nameAccounts, type SpaceAccount, type SpaceReader, subjectOf } from "./people";
+import {
+  type AccountOwner,
+  accountOf,
+  accountOwner,
+  accountOwnerSql,
+  assignedItemIds,
+  holderCountsSql,
+  nameAccounts,
+  type SpaceAccount,
+  type SpaceReader,
+  subjectOf,
+} from "./people";
 import { projectItems } from "./public-resources";
 import { rank } from "./rank";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
@@ -157,8 +169,7 @@ type DbOverlapItem = {
   ends_at: Date;
 };
 
-type DbItemAssignee = {
-  service_account_kind: SpaceItemAssignee["serviceAccountKind"] | null;
+type DbItemAssignee = AccountOwner & {
   kind: SpaceItemAssignee["kind"];
   item_id: string;
   id: string;
@@ -510,42 +521,39 @@ export const listServiceAccountsWithAccess = async (params: {
   const [found] = await db<{ shortId: string }[]>`SELECT short_id AS "shortId" FROM spaces.spaces WHERE id = ${params.spaceId}::uuid`;
   if (!found) return [];
   const space = spaceObject(found.shortId);
-  const rows = await db<{ id: string; name: string; kind: ServiceAccountKind | null; of_space: boolean; source: string }[]>`
-    SELECT account.id, account.name, account.kind, account.owned_by_type IS NOT NULL AS of_space,
-      CASE WHEN bool_or(access.service_account_id = account.id) THEN 'direct access'
+  const rows = await db<(AccountOwner & { id: string; name: string; of_space: boolean; source: string })[]>`
+    SELECT sa.id, sa.name, ${accountOwnerSql(sql`sa`)}, ${accountOfObjectSql()} AS of_space,
+      CASE WHEN bool_or(access.service_account_id = sa.id) THEN 'direct access'
         ELSE 'via ' || min(COALESCE(NULLIF(g.name, ''), g.cn)) END AS source
-    FROM auth.service_accounts account
+    FROM auth.service_accounts sa
     JOIN auth.access access ON ${buildAccessServiceAccountCondition({
-      serviceAccountId: sql`account.id`,
+      serviceAccountId: sql`sa.id`,
       columns: {
         serviceAccountId: sql`access.service_account_id`,
         basisId: sql`access.basis_id`,
         basisInherited: sql`access.basis_inherited`,
       },
     })}
-      OR access.group_id IN (${recursiveServiceAccountGroupIdsSubquery(sql`account.id`)})
+      OR access.group_id IN (${recursiveServiceAccountGroupIdsSubquery(sql`sa.id`)})
     JOIN spaces.space_access space_access ON space_access.access_id = access.id
     LEFT JOIN auth.groups g ON g.id = access.group_id
     WHERE space_access.space_id = ${params.spaceId}::uuid
       AND access.permission IN ('read', 'write', 'admin')
-      AND account.status = 'active'
-      AND (
-        (account.owned_by_user_id IS NULL AND account.owned_by_type IS NULL AND account.managed_by_app IS NULL)
-        OR (account.owned_by_type = ${space.type} AND account.owned_by_id = ${space.id})
-      )
-      -- Only the kind still names the account of a Code that is gone.
-      AND account.kind IS DISTINCT FROM 'code'
-      AND (${params.ids === undefined} OR account.id = ANY(${toPgUuidArray(ids)}::uuid[]))
-      AND account.id <> ALL(${toPgUuidArray(excluded)}::uuid[])
-    GROUP BY account.id
-    HAVING ${pattern}::text IS NULL OR LOWER(account.name) LIKE ${pattern} ESCAPE '\\'
+      AND sa.status = 'active'
+      -- Neither names the account of a Code, also once that Code is gone.
+      AND (${organizationAccountSql()}
+        OR (${accountOfObjectSql()} AND sa.owned_by_type = ${space.type} AND sa.owned_by_id = ${space.id}))
+      AND (${params.ids === undefined} OR sa.id = ANY(${toPgUuidArray(ids)}::uuid[]))
+      AND sa.id <> ALL(${toPgUuidArray(excluded)}::uuid[])
+    GROUP BY sa.id
+    HAVING ${pattern}::text IS NULL OR LOWER(sa.name) LIKE ${pattern} ESCAPE '\\'
       OR bool_or(LOWER(COALESCE(NULLIF(g.name, ''), g.cn)) LIKE ${pattern} ESCAPE '\\')
-    ORDER BY (${query ?? null}::text IS NOT NULL AND LOWER(account.name) = ${query ?? null}) DESC, account.name, account.id
+    ORDER BY (${query ?? null}::text IS NOT NULL AND LOWER(sa.name) = ${query ?? null}) DESC, sa.name, sa.id
     LIMIT ${limit}
   `;
   return rows.map((row) => ({
     kind: "service_account",
-    ...(row.kind ? { serviceAccountKind: row.kind } : {}),
+    ...accountOwner(row),
     id: row.id,
     displayName: row.name,
     avatarHash: null,
@@ -827,7 +835,7 @@ const mapToItem = (row: DbItem): SpaceItem => ({
  */
 const getAssignees = async (itemId: string, db: SqlExecutor = sql): Promise<SpaceItemAssignee[]> => {
   const rows = await db<Omit<DbItemAssignee, "item_id">[]>`
-    SELECT COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, sa.kind AS service_account_kind,
+    SELECT COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, ${accountOwnerSql(sql`sa`)},
       CASE WHEN ia.user_id IS NOT NULL THEN 'user' ELSE 'service_account' END AS kind
     FROM spaces.item_assignees ia
     LEFT JOIN auth.users u ON ia.user_id = u.id
@@ -837,7 +845,7 @@ const getAssignees = async (itemId: string, db: SqlExecutor = sql): Promise<Spac
   `;
   return rows.map((r) => ({
     kind: r.kind,
-    serviceAccountKind: r.service_account_kind ?? undefined,
+    ...accountOwner(r),
     id: r.id,
     displayName: r.display_name,
     avatarHash: r.avatar_hash,
@@ -866,7 +874,7 @@ const getTags = async (itemId: string, db: SqlExecutor = sql): Promise<SpaceTag[
 const getAssigneesByItemIds = async (itemIds: string[]): Promise<Map<string, SpaceItemAssignee[]>> => {
   if (itemIds.length === 0) return new Map();
   const rows = await sql<DbItemAssignee[]>`
-    SELECT ia.item_id, COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, sa.kind AS service_account_kind,
+    SELECT ia.item_id, COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, ${accountOwnerSql(sql`sa`)},
       CASE WHEN ia.user_id IS NOT NULL THEN 'user' ELSE 'service_account' END AS kind
     FROM spaces.item_assignees ia
     LEFT JOIN auth.users u ON ia.user_id = u.id
@@ -880,7 +888,7 @@ const getAssigneesByItemIds = async (itemIds: string[]): Promise<Map<string, Spa
       ...(grouped.get(row.item_id) ?? []),
       {
         kind: row.kind,
-        serviceAccountKind: row.service_account_kind ?? undefined,
+        ...accountOwner(row),
         id: row.id,
         displayName: row.display_name,
         avatarHash: row.avatar_hash,
@@ -942,18 +950,17 @@ const getLastActivityByItemIds = async (itemIds: string[]): Promise<Map<string, 
 const claimedMatch = () =>
   sql`EXISTS (SELECT 1 FROM spaces.task_work tw CROSS JOIN ${taskWork.claimHolder()} WHERE tw.item_id = i.id AND tw.claim IS NOT NULL AND ${holderCountsSql()})`;
 
-type DbClaim = {
+type DbClaim = AccountOwner & {
   item_id: string;
   claim: NonNullable<TaskWork["claim"]>;
   holder: SpaceAccount;
-  service_account_kind: SpaceItemAssignee["serviceAccountKind"] | null;
 };
 
 const readClaims = async (itemIds: string[], db: SqlExecutor = sql): Promise<DbClaim[]> =>
   itemIds.length === 0
     ? []
     : db<DbClaim[]>`
-    SELECT tw.item_id, tw.claim, jsonb_build_object('kind', holder.kind, 'id', holder.id) AS holder, sa.kind AS service_account_kind
+    SELECT tw.item_id, tw.claim, jsonb_build_object('kind', holder.kind, 'id', holder.id) AS holder, ${accountOwnerSql(sql`sa`)}
     FROM spaces.task_work tw CROSS JOIN ${taskWork.claimHolder()}
     LEFT JOIN auth.service_accounts sa ON holder.kind = 'service_account' AND sa.id = holder.id
     WHERE tw.item_id = ANY(${toPgUuidArray(itemIds)}::uuid[]) AND tw.claim IS NOT NULL AND ${holderCountsSql()}
@@ -974,7 +981,7 @@ const nameClaims = async (rows: readonly DbClaim[], locale: string | null): Prom
       {
         ...row.claim,
         actor: row.holder,
-        serviceAccountKind: row.service_account_kind ?? undefined,
+        ...accountOwner(row),
         displayName: names[index]!.label,
         avatarHash: names[index]?.avatarHash ?? null,
       },

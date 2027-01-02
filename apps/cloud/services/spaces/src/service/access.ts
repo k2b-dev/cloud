@@ -23,7 +23,6 @@ import {
   type ResourceAccessAdapter,
   renewAccess,
   requestCaller,
-  serviceAccountOwnerWordSql,
   updateAccess,
 } from "@k2b/cloud/server";
 import { accounts, audit, isCodeAccount } from "@k2b/cloud/services";
@@ -33,12 +32,13 @@ import type { SQL, SQLQuery } from "bun";
 import type { AccessEntry } from "../contracts";
 import { isSpaceResourceId, SPACE_RESOURCE_TYPE, SPACES_APP_ID, spaceObject, spacePermissions, spaceRule } from "../permissions";
 import { publishSpaceChange, spacesLive, spaceTransaction } from "./live";
+import { type AccountOwner, accountOwner, accountOwnerSql } from "./people";
 
 // ==========================
 // Space Access Adapter
 // ==========================
 
-type DbSpaceAccess = {
+type DbSpaceAccess = AccountOwner & {
   access_id: string;
   user_id: string | null;
   group_id: string | null;
@@ -46,7 +46,6 @@ type DbSpaceAccess = {
   authenticated_only: boolean;
   permission: PermissionLevel;
   created_at: Date;
-  service_account_kind: AccessEntry["serviceAccountKind"] | null;
   user_display_name: string | null;
   user_uid: string | null;
   user_avatar_hash: string | null;
@@ -56,7 +55,6 @@ type DbSpaceAccess = {
   service_account_handle: string | null;
   service_account_status: string | null;
   service_account_owner_name: string | null;
-  service_account_owner: AccessEntry["serviceAccountOwner"] | null;
   at_rest: boolean;
 };
 
@@ -80,12 +78,14 @@ export type SpaceAccessCaller = RequestAuthority & {
 const authorizeAccessMutation = async (spaceId: string, caller: SpaceAccessCaller | undefined, db: SQL): Promise<string | null> => {
   if (!caller) return spaceId;
   if (caller.actor.kind === "service_account" && isCodeAccount(caller.actor.serviceAccount)) return null;
-  const user = requestCaller(caller).person;
   if (caller.authority === "administration") {
+    const { person, credential } = requestCaller(caller);
+    // The Cloud app on a phone never acts as an administrator.
     const allowed =
-      user &&
-      hasRole(user, "admin") &&
-      (await accounts.users.hasInstallationAdminInTransaction(caller.actor.kind === "user" ? caller.actor : { kind: "user", user }, db));
+      person &&
+      credential?.kind !== "mobile" &&
+      hasRole(person, "admin") &&
+      (await accounts.users.hasInstallationAdminInTransaction({ kind: "user", user: person }, db));
     return allowed ? spaceId : null;
   }
   const access = await spacePermissions(caller, { db }).require(spaceRule, spaceId, "admin");
@@ -129,7 +129,6 @@ export const listSpaceAccess = async (
       a.authenticated_only,
       a.permission,
       a.created_at,
-      account.kind AS service_account_kind,
       u.display_name AS user_display_name,
       u.uid AS user_uid,
       u.avatar_hash AS user_avatar_hash,
@@ -137,7 +136,7 @@ export const listSpaceAccess = async (
       account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle, account.status AS service_account_status,
       COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name,
-      ${serviceAccountOwnerWordSql(sql`account`)} AS service_account_owner,
+      ${accountOwnerSql(sql`account`)},
       ${accessAtRest()} AS at_rest
     FROM spaces.space_access sa
     JOIN spaces.spaces space ON space.id = sa.space_id
@@ -173,8 +172,7 @@ export const listSpaceAccess = async (
     permission: row.permission,
     ...(row.at_rest ? { atRest: true as const } : {}),
     createdAt: row.created_at.toISOString(),
-    serviceAccountKind: row.service_account_kind ?? undefined,
-    serviceAccountOwner: row.service_account_owner ?? undefined,
+    ...accountOwner(row),
     displayName: row.user_id
       ? row.user_display_name || row.user_uid || undefined
       : row.group_id
@@ -188,7 +186,7 @@ export const listSpaceAccess = async (
   return Promise.all(
     entries.map(async (entry, index) => {
       const row = rows[index]!;
-      return row.service_account_kind === "code"
+      return row.serviceAccountOwner === "code"
         ? {
             ...entry,
             ...(await presentCode({

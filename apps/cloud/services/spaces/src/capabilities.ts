@@ -157,7 +157,7 @@ import { spaceActivityRow } from "./service/activity-timeline";
 import { authorizedSpace } from "./service/authorized-space";
 import { CalendarSourceError, listSourceCalendars, readSourceEvents } from "./service/calendar-source";
 import { localizeSpacesError, type SpacesMessages, spacesMessages } from "./service/messages";
-import { actingAccount, readerOf, type SpaceReader } from "./service/people";
+import { accountOwner, actingAccount, readerOf, type SpaceReader } from "./service/people";
 import { spacesPublicResources } from "./service/public-resources";
 import { CalendarReadLimitError } from "./service/recurrence";
 import { seriesDeleteMessages } from "./service/series-delete-messages";
@@ -527,7 +527,7 @@ const mapRelations = (item: SpaceItem) => ({
   assignees: (item.assignees ?? []).slice(0, 100).map((entry) => ({
     id: entry.id,
     kind: entry.kind,
-    ...(entry.serviceAccountKind ? { serviceAccountKind: entry.serviceAccountKind } : {}),
+    ...accountOwner(entry),
     displayName: truncateText(entry.displayName, 200).text,
   })),
   tags: (item.tags ?? [])
@@ -547,7 +547,7 @@ const mapListRelations = (item: SpaceItem) => ({
   assignees: (item.assignees ?? []).slice(0, 3).map((entry) => ({
     id: entry.id,
     kind: entry.kind,
-    serviceAccountKind: entry.serviceAccountKind,
+    ...accountOwner(entry),
     displayName: truncateText(entry.displayName, 100).text,
   })),
   assigneeCount: item.assignees?.length ?? 0,
@@ -1036,7 +1036,7 @@ const runSpaceAssigneeList = async (input: z.infer<typeof SpaceAssigneeListInput
     data: users.map((user) => ({
       id: user.id,
       kind: user.kind,
-      serviceAccountKind: user.serviceAccountKind,
+      ...accountOwner(user),
       displayName: truncateText(user.displayName, 200).text,
       description: truncateText(user.description ?? "", 300).text,
     })),
@@ -1973,7 +1973,7 @@ const mapTemplate = (template: SpaceItemTemplate, timeZone: string, context: Cap
   assignees: template.assignees.map((assignee) => ({
     id: assignee.id,
     kind: assignee.kind,
-    serviceAccountKind: assignee.serviceAccountKind,
+    ...accountOwner(assignee),
     displayName: assignee.displayName,
   })),
   assignCreator: template.assignCreator,
