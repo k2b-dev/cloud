@@ -3629,10 +3629,60 @@ const persistSmtpFailure = async (params: {
   await finishOutbox({ outbox, command, outboxState: "unknown", commandState: "ambiguous", draftState: "sent", error });
 };
 
-/** A send whose order no longer counts goes back to the drafts, with everything that was written and attached. */
-const returnRefusedSend = async (outbox: DbOutboxExecution, command: DbCommandExecution): Promise<boolean> => {
+type EarlierAttempts = {
+  /** An earlier attempt may have left a copy in Sent, so Mail looks there before it decides. */
+  needsLookup: boolean;
+  /** An earlier attempt went as far as SMTP. Without one, nothing can have been delivered. */
+  reachedSmtp: boolean;
+};
+
+/** Settles a send as sent when an earlier attempt left its copy in Sent. Throws when nobody can look there. */
+const settleEarlierDelivery = async (
+  outbox: DbOutboxExecution,
+  command: DbCommandExecution,
+  signal: AbortSignal,
+  timings: OutboxAttemptTimings,
+): Promise<boolean> => {
+  // A copy that the folder sync placed proves the delivery without the provider.
+  if (!(await hasSyncedSentCopy(sql, outbox.id))) {
+    const binding = await loadPinnedBinding(command);
+    const sender = await loadSenderBinding(command, outbox.sender_identity_id);
+    const sentPath = sender.sent_path;
+    if (!sentPath) throw Object.assign(new Error("There is no Sent folder to look in"), { code: "SENT_FOLDER_UNAVAILABLE" });
+    const runtime = await loadPinnedRuntime(binding);
+    const uids = await timeOutboxStep(timings, "preSendLookupMs", () =>
+      sentMatches({ runtime, sentPath, messageId: outbox.stable_message_id, signal }),
+    );
+    if (uids.length === 0) return false;
+    await recordSentCopy(outbox, sender, uids);
+  }
+  await finishOutbox({ outbox, command, outboxState: "reconciled_accepted", commandState: "reconciled", draftState: "sent" });
+  return true;
+};
+
+/**
+ * A send whose order no longer counts goes back to the drafts, with everything that was written and attached. An earlier
+ * attempt may have delivered it: then it is sent, and while nobody can tell, it stays unclear instead of inviting a second send.
+ */
+const returnRefusedSend = async (
+  outbox: DbOutboxExecution,
+  command: DbCommandExecution,
+  earlier: EarlierAttempts,
+  signal: AbortSignal,
+  timings: OutboxAttemptTimings,
+): Promise<boolean> => {
   const refusal = await commandRefusal(command, "write");
   if (!refusal) return false;
+  if (earlier.needsLookup) {
+    try {
+      if (await settleEarlierDelivery(outbox, command, signal, timings)) return true;
+    } catch (error) {
+      if (earlier.reachedSmtp) {
+        await finishOutbox({ outbox, command, outboxState: "unknown", commandState: "ambiguous", draftState: "sent", error });
+        return true;
+      }
+    }
+  }
   await finishOutbox({
     outbox,
     command,
@@ -3651,16 +3701,17 @@ const executeFreshOutbox = async (
   signal: AbortSignal,
   /** The send waited for its mailbox's login until this claim. */
   waitedForLogin: boolean,
-  needsPreSendLookup: boolean,
+  earlier: EarlierAttempts,
   timings: OutboxAttemptTimings,
 ): Promise<void> => {
-  if (await returnRefusedSend(outbox, command)) return;
+  const returnRefused = () => returnRefusedSend(outbox, command, earlier, signal, timings);
+  if (await returnRefused()) return;
   // The wait stays bounded when the login came only after its end, such as while Mail's workers were stopped.
   if (waitedForLogin && (await loginWaitExpired(outbox.id))) {
     await returnSendAfterLoginWait(outbox, command);
     return;
   }
-  const prepared = await prepareFreshOutboxOrFinish(outbox, command, assertLeaseActive, signal, needsPreSendLookup, timings);
+  const prepared = await prepareFreshOutboxOrFinish(outbox, command, assertLeaseActive, signal, earlier.needsLookup, timings);
   if (!prepared) return;
   if (prepared.alreadySent.length > 0) {
     await recordSentCopy(outbox, prepared.sender, prepared.alreadySent);
@@ -3668,14 +3719,15 @@ const executeFreshOutbox = async (
     return;
   }
   await assertLeaseActive();
-  if (await returnRefusedSend(outbox, command)) return;
+  if (await returnRefused()) return;
 
   await assertLeaseActive();
   try {
     await verifyDraftSendBeforeDispatch(command.id, signal);
     await beginProviderEffect(command, outbox.sender_identity_id, outbox.selected_identity_transport_revision);
   } catch (error) {
-    await settlePreDispatchFailure(outbox, command, error);
+    // The order can also end right here; the same answer holds then.
+    if (!(await returnRefused())) await settlePreDispatchFailure(outbox, command, error);
     return;
   }
 
@@ -3903,8 +3955,9 @@ const runClaimedOutbox = async (
       const waitedForLogin = claim.previousOutboxErrorCode === OUTBOX_MAILBOX_AUTH_REQUIRED;
       // Claims and unstarted-claim resets never erase the durable effect marker. Even a
       // refunded first attempt must look when an earlier attempt could have reached SMTP.
-      const needsPreSendLookup = loaded.outbox.attempt !== 1 || loaded.providerEffectAttempt !== null;
-      await executeFreshOutbox(loaded.outbox, loaded.command, assertLeaseActive, signal, waitedForLogin, needsPreSendLookup, timings);
+      const reachedSmtp = loaded.providerEffectAttempt !== null;
+      const earlier = { needsLookup: loaded.outbox.attempt !== 1 || reachedSmtp, reachedSmtp };
+      await executeFreshOutbox(loaded.outbox, loaded.command, assertLeaseActive, signal, waitedForLogin, earlier, timings);
     }
   } catch (error) {
     if (claim.previousOutboxState === "sent_sync_pending") {
