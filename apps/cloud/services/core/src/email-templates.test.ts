@@ -98,7 +98,7 @@ describe.each(Object.entries(emails))("%s", (_, { key, send }) => {
 
   test.each(["en", "de"])("goes out with the shipped text when the stored one cannot be filled (%s)", async (locale) => {
     const shipped = (await send(locale)).rawHtml;
-    for (const broken of ["<p>{{ MAGIC_LNK }}</p>", `{{ APP_NAME[${names[0]}] }}`, "{% if APP_NAME %}open"]) {
+    for (const broken of ["<p>{{ MAGIC_LNK }}</p>", `{{ ${names[0]}.part }}`, "{% if APP_NAME %}open"]) {
       stored[key] = broken;
       expect((await send(locale)).rawHtml).toBe(shipped);
       expect(stored[key]).toBe(broken);

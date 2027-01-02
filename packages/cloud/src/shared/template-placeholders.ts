@@ -2,6 +2,7 @@ import { i18n } from "@k2b/stdlib";
 import {
   type LiquidTemplateOptions,
   type LiquidTemplatePath,
+  liquidPathSteps,
   liquidTemplatePaths,
   renderLiquidTemplate,
   validateLiquidTemplate,
@@ -60,21 +61,21 @@ const OWN_PARTS = new Set<unknown>(["size", "length", "first", "last", "name", "
 
 type Path = LiquidTemplatePath["path"];
 
+/** `name[other]`: the text of `other` picks the part, so it can be any. */
+const isLookup = (part: Path[number]) => Array.isArray(part);
+
 /**
- * Whether these names exist, decided without any value. Every placeholder stands for a text, so only its length and
- * its characters can follow it. Inside brackets, a name that the template sets itself can stand for any part; the text
- * of a placeholder cannot.
+ * Whether these names exist, decided without any value. A name is refused only when no value can have it. Every
+ * placeholder stands for a text, so only its length and its characters can follow it.
  */
 const knownNames = (allowed: readonly string[]) => {
-  const placeholders = allowed.map((name) => name.split("."));
-  const isPlaceholder = (path: Path) =>
-    placeholders.some((parts) => parts.length === path.length && parts.every((part, index) => part === path[index]));
-  const isLookup = (part: Path[number] | undefined) => Array.isArray(part) && !isPlaceholder(part);
-  const isPartOfText = (parts: Path): boolean => {
-    const [part, ...rest] = parts;
+  const placeholders = allowed.map((name) => liquidPathSteps(name.split(".")));
+  const isPartOfText = ([part, ...rest]: Path): boolean => {
     if (part === undefined || isLookup(part)) return true;
     return typeof part === "number" ? part >= 0 && isPartOfText(rest) : TEXT_PARTS.has(part) && rest.length === 0;
   };
+  const isPartOfGroup = ([part, ...rest]: Path): boolean =>
+    part !== undefined && (isLookup(part) || (part === "size" && rest.length === 0));
   const groupParts = new Set<unknown>(placeholders.flatMap((parts) => parts.slice(1)));
   return {
     expected: (path: Path) =>
@@ -82,7 +83,7 @@ const knownNames = (allowed: readonly string[]) => {
         const end = path.findIndex((part, index) => part !== parts[index]);
         // The placeholder itself, or the group it stands in, such as `user` for `user.uid`.
         if (end === -1) return true;
-        return end === parts.length ? isPartOfText(path.slice(end)) : end > 0 && isLookup(path[end]);
+        return end === parts.length ? isPartOfText(path.slice(end)) : end > 0 && isPartOfGroup(path.slice(end));
       }),
     own: (path: Path) => path.slice(1).every((part) => typeof part !== "string" || OWN_PARTS.has(part) || groupParts.has(part)),
   };
@@ -99,8 +100,9 @@ export const templateProblem = (template: string, allowed: readonly string[] | u
   if (!allowed) return null;
   const known = knownNames(allowed);
   const { expected, own } = liquidTemplatePaths(template);
-  const names = [...expected.filter(({ path }) => !known.expected(path)), ...own.filter(({ path }) => !known.own(path))];
-  if (names.length > 0) return { kind: "placeholders", names: names.map(({ name }) => name), allowed };
+  const unknown = [...expected.filter(({ path }) => !known.expected(path)), ...own.filter(({ path }) => !known.own(path))];
+  const names = new Set(unknown.flatMap(({ written }) => written() ?? []));
+  if (names.size > 0) return { kind: "placeholders", names: [...names], allowed };
   try {
     fillTemplate(template, nestTemplateValues(Object.fromEntries(allowed.map((name) => [name, name]))));
   } catch (error) {

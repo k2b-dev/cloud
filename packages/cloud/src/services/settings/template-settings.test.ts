@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { AccountActionNoticeSchema } from "../../shared/account-action-notice";
+import { AccountActionNoticeSchema, renderAccountActionNotice } from "../../shared/account-action-notice";
 import { nestTemplateValues, templateProblem, templateProblemMessage } from "../../shared/template-placeholders";
 import { renderLiquidTemplate } from "../../shared/template-rendering";
 import { SETTINGS, validateSettingInput, validateSettingValue } from "./defaults";
@@ -84,16 +84,21 @@ describe("templates that cannot be filled", () => {
   });
 
   test("a placeholder stands for a text: its length and its characters are known, every other part is not", () => {
-    for (const part of [".size", ".length", "[0]", "[0].size", "[i]"]) {
+    for (const part of [".size", ".length", "[0]", ".0", '["0"]', ".0.size", "[0].size", "[i]", "[CONTACT_EMAIL]"]) {
       expect(refusal(key, `{% for i in (0..2) %}{{ APP_NAME${part} }}{% endfor %}`)).toBeNull();
     }
-    for (const part of [".name", ".first", ".size.name", "[-1]", "['full name']", "[CONTACT_EMAIL]"]) {
+    for (const part of [".name", ".first", ".size.name", "[-1]", "['full name']", "['01']"]) {
       expect(refusal(key, `{{ APP_NAME${part} }}`)).toStartWith(`This template does not know {{ APP_NAME${part} }}. It knows: `);
     }
     expect(refusal(key, "{{ APP_NAMES }}")).toContain("{{ APP_NAMES }}");
     expect(refusal("ai.global_instructions", "{{ user.displayName }}{% assign part = 'uid' %}{{ user[part] }}")).toBeNull();
     expect(refusal("ai.global_instructions", "{{ user.displayNam }}")).toContain("{{ user.displayNam }}");
-    expect(refusal("ai.global_instructions", "{{ user[appId] }}")).toContain("{{ user[appId] }}");
+    expect(refusal("ai.global_instructions", "{{ user[appId] }}{{ user.size }}")).toBeNull();
+    expect(refusal("ai.global_instructions", "{{ user.0 }}")).toContain("does not know {{ user.0 }}.");
+    // The message shows a name as the person wrote it, also over several lines.
+    expect(refusal(key, "<p>\n  {{ APP_NAME }}\n</p>{{ APP_NAME[ 'full name' ] }}")).toContain(
+      "does not know {{ APP_NAME[ 'full name' ] }}.",
+    );
   });
 
   test("a part that cannot exist is also found on a name that the template sets itself", () => {
@@ -160,10 +165,106 @@ describe("whether a template can be saved does not depend on guessed values", ()
     ],
     ["ai.global_instructions", "{% assign p = today | split: ', ' %}{{ p[2] }}", "2027"],
     ["mail.magic_link_login", "{% if TOKEN != blank %}{% assign code = TOKEN %}{% endif %}{{ code[0] }}", "3"],
+    // Liquid takes a number behind a dot or in quotes for the same number in brackets.
+    ["mail.magic_link_login", '{% assign parts = TOKEN | split: "-" %}<p>{{ parts.0 }}</p>', "<p>3f1c9a52</p>"],
+    ["mail.account_expiry_reminder", "{% assign p = DISPLAY_NAME | split: ' ' %}Hi {{ p.0 }}{{ p[\"1\"] }}", "Hi AdaFixture"],
+    ["mail.magic_link_login", '{{ TOKEN.0 }}{{ TOKEN["1"] }}', "3f"],
+    ["ai.global_instructions", "{% assign m = user.mail | split: '@' %}{{ m.0 }}", "ada"],
+    ["mail.magic_link_login", "{% for i in (1..2) %}{% if i == 2 %}{{ last }}{% endif %}{% assign last = TOKEN[i] %}{% endfor %}", "f"],
   ])("%s: a part of a real value stays allowed", (key, template, filled) => {
     expect(refusal(key, template)).toBeNull();
     expect(templateProblem(template, ofKey(key).templateVars)).toBeNull();
     expect(fill(key, template)).toBe(filled);
+  });
+
+  test.each(templates.map((def) => def.key))("%s: every way to write a name gets the same answer", (key) => {
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    const ways: { root: (name: string) => string; step: (step: string | number) => string }[] = [
+      { root: (name) => name, step: (step) => (typeof step === "number" ? `[${step}]` : `.${step}`) },
+      { root: (name) => name, step: (step) => `.${step}` },
+      { root: (name) => name, step: (step) => `["${step}"]` },
+      { root: (name) => `["${name}"]`, step: (step) => `['${step}']` },
+      { root: (name) => `[ '${name}' ]`, step: (step) => (typeof step === "number" ? `[ ${step} ]` : `[ "${step}" ]`) },
+    ];
+    const ends: (string | number)[][] = [[], [0], [1], [400], ["size"], ["length"], [0, "size"], [0, 0], ["first"], ["url"], [0, "url"]];
+    const data = { ...values, action: "user.create", provider: "local", profile: "user", category: "login" } as Record<string, string>;
+    const filledWith = (template: string) =>
+      key === "user.action_notice"
+        ? renderAccountActionNotice(template, AccountActionNoticeSchema.parse({ action: "user.create", uid: "ada", name: "Ada Fixture" }))
+        : fill(key, template, data);
+    const check = (before: string, path: (string | number)[], after = "") => {
+      const answers = ways.map(({ root, step }) => {
+        const [first, ...steps] = path;
+        const written = `${root(String(first))}${steps.map(step).join("")}`;
+        const template = `${before}[{{ ${written} }}]${after}`;
+        const problem = templateProblem(template, ofKey(key).templateVars);
+        // The message shows the name as it was written.
+        if (problem) expect(problem).toMatchObject({ kind: "placeholders", names: [written] });
+        const saved = validateSettingInput(ofKey(key), template).ok;
+        return { saved, hint: problem !== null, text: saved ? filledWith(template) : null };
+      });
+      for (const answer of answers) expect({ path, before, ...answer }).toEqual({ path, before, ...answers[0]! });
+      return answers[0]!;
+    };
+    try {
+      for (const name of ofKey(key).templateVars!) {
+        const path = name.split(".");
+        for (const end of ends) check("", [...path, ...end]);
+        expect(check("", path)).toMatchObject({ saved: true, hint: false });
+        for (const end of ends) check(`{% assign own = ${name} %}`, ["own", ...end]);
+        for (const end of [...ends, ["last"], [0, 1]]) check(`{% assign own = ${name} | split: " " %}`, ["own", ...end]);
+        for (const end of ends) check(`{% assign words = ${name} | split: " " %}{% for own in words %}`, ["own", ...end], "{% endfor %}");
+        expect(check(`{% assign own = ${name} | split: " " %}`, ["own", 0])).toMatchObject({ saved: true, hint: false });
+      }
+      for (const end of ["index", "first", "length", "url"]) check("{% for i in (1..2) %}", ["forloop", end], "{% endfor %}");
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  test("whatever Liquid fills without a gap can be saved, in every way to write a part", () => {
+    const allowed = ofKey("ai.global_instructions").templateVars!;
+    const data = nestTemplateValues(Object.fromEntries(allowed.map((name) => [name, values[name] ?? `${name} 1`])));
+    const subjects = [
+      ["", "today"],
+      ["", "user"],
+      ["", "user.mail"],
+      ["{% assign own = today %}", "own"],
+      ["{% assign own = user %}", "own"],
+      ["{% assign own = today | split: ' ' %}", "own"],
+      ["{% assign own = today | split: ' ' | group_by: 'size' %}", "own"],
+      ["{% assign own = today | size %}", "own"],
+      ["{% assign own = (1..3) %}", "own"],
+      ["{% capture own %}{{ today }}{% endcapture %}", "own"],
+      ["{% assign words = today | split: ' ' %}{% for own in words %}", "own", "{% endfor %}"],
+      ["{% for own in user %}", "own", "{% endfor %}"],
+      ["{% for i in (1..3) %}", "forloop", "{% endfor %}"],
+      ["", "'fixed text'"],
+    ] as const;
+    const names = ["size", "length", "first", "last", "name", "items", "index", "index0", "rindex", "rindex0", "mail", "uid", "url"];
+    const parts = [
+      ...names.flatMap((name) => [`.${name}`, `["${name}"]`]),
+      ...["0", "1", "01"].flatMap((index) => [`.${index}`, `["${index}"]`, `[${index}]`]),
+      ...["[-1]", "[appId]", "[today.size]"],
+    ];
+    const filled: string[] = [];
+    const refused: string[] = [];
+    for (const [before, name, after = ""] of subjects) {
+      for (const part of parts) {
+        for (const next of ["", ".size", ".first", ".0", "[0]"]) {
+          const template = `${before}{{ ${name}${part}${next} }}${after}`;
+          try {
+            renderLiquidTemplate(template, data);
+          } catch {
+            continue;
+          }
+          filled.push(template);
+          if (templateProblem(template, allowed)) refused.push(template);
+        }
+      }
+    }
+    expect(refused).toEqual([]);
+    expect(filled.length).toBeGreaterThan(100);
   });
 
   test("what does not exist for one email leaves a gap, and the rest of the own text goes out", () => {
@@ -202,17 +303,14 @@ describe("filling a stored template", () => {
 
   test("a valid template is used as it is", () => {
     expect(fillTemplateSetting(key, "<p>{{ TOKEN }}</p>", values)).toBe(`<p>${secret}</p>`);
+    // Strict Liquid fails here with "undefined variable: APP_NAME.<the code>", which no log may hold.
+    expect(fillTemplateSetting(key, "<p>{{ APP_NAME[TOKEN] }}</p>", values)).toBe("<p></p>");
     expect(warned).not.toHaveBeenCalled();
   });
 
   test.each([
     ["an unknown placeholder", "{{ TOKEN }} {{ MAGIC_LNK }}", { reason: "placeholders", unknownPlaceholders: ["MAGIC_LNK"] }],
-    // Liquid's own error for this one reads "undefined variable: APP_NAME.<the code>".
-    [
-      "a name that is looked up with a value",
-      "{{ APP_NAME[TOKEN] }}",
-      { reason: "placeholders", unknownPlaceholders: ["APP_NAME[TOKEN]"] },
-    ],
+    ["a part that no text has", "{{ TOKEN.code }}", { reason: "placeholders", unknownPlaceholders: ["TOKEN.code"] }],
     ["broken syntax", "{% if TOKEN %}open", { reason: "unreadable" }],
   ])("%s gives way to the shipped text, and the log names the setting without a value", (_, template, logged) => {
     const filled = fillTemplateSetting(key, template, values);

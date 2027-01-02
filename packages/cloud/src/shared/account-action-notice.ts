@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { fillTemplate } from "./template-placeholders";
-import { liquidTemplateVariables } from "./template-rendering";
+import { fillTemplate, templateProblem, templateProblemMessage } from "./template-placeholders";
 
 const Text = z.string().max(320).default("");
 export const AccountActionNoticeSchema = z
@@ -56,8 +55,8 @@ export const ACCOUNT_ACTION_NOTICE_SAMPLE = {
 export const renderAccountActionNotice = (template: string, data: AccountActionNoticeInput): string | null => {
   if (!template.trim()) return null;
   const context = AccountActionNoticeSchema.parse(data);
-  const unknown = liquidTemplateVariables(template).filter((name) => !Object.hasOwn(context, name));
-  if (unknown.length) throw new Error(`Unknown notice variables: ${unknown.join(", ")}`);
+  const problem = templateProblem(template, Object.keys(context));
+  if (problem) throw new Error(templateProblemMessage(problem));
   const markdown = fillTemplate(template, context, {
     // Liquid's built-in raw filter suppresses outputEscape. Notices always
     // interpolate account fields as text, even if an operator uses raw.

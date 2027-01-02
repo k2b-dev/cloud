@@ -7,6 +7,8 @@ import {
   Liquid,
   LiquidError,
   type Operators,
+  Tokenizer,
+  TypeGuards,
   toValue,
   toValueSync,
 } from "liquidjs";
@@ -303,19 +305,36 @@ export const liquidTemplateVariables = (template: string, options: LiquidTemplat
 
 type LiquidPath = (string | number | LiquidPath)[];
 
-/** One use of a name, such as `user.uid` as `["user", "uid"]`. A name inside brackets is a path of its own. */
-export type LiquidTemplatePath = { name: string; path: LiquidPath };
+/**
+ * One use of a name. A name inside brackets is a path of its own. `written` is the name as the person wrote it, or
+ * `null` for a part of a fixed text, such as `"abc".size`, which names nothing.
+ */
+export type LiquidTemplatePath = { path: LiquidPath; written: () => string | null };
 
-/** Every name in a template, also in a branch that is not taken: those it expects, and those it sets itself. */
+/** The steps of a path in one form. Liquid takes `name.0` and `name["0"]` for `name[0]`, but hands over a text for them. */
+export const liquidPathSteps = (path: LiquidPath): LiquidPath =>
+  path.map((step) => {
+    if (Array.isArray(step)) return liquidPathSteps(step);
+    return typeof step === "string" && /^(0|[1-9]\d*)$/.test(step) ? Number(step) : step;
+  });
+
+/**
+ * Every name in a template, also in a branch that is not taken: those it expects, and those it sets itself. A loop can
+ * read a name above the line that sets it, so the order does not matter.
+ */
 export const liquidTemplatePaths = (template: string): { expected: LiquidTemplatePath[]; own: LiquidTemplatePath[] } => {
-  const { globals, variables } = defaultEngine.analyzeSync(defaultEngine.parse(template));
-  const list = (found: typeof globals) =>
-    new Map<string, LiquidPath>(
-      Object.values(found)
-        .flat()
-        .map((variable) => [String(variable), variable.toArray()]),
-    );
-  const expected = list(globals);
-  const entries = (found: Map<string, LiquidPath>) => [...found].map(([name, path]) => ({ name, path }));
-  return { expected: entries(expected), own: entries(list(variables)).filter(({ name }) => !expected.has(name)) };
+  const { globals, locals, variables } = defaultEngine.analyzeSync(defaultEngine.parse(template));
+  const entry = (variable: (typeof variables)[string][number]): LiquidTemplatePath => ({
+    path: liquidPathSteps(variable.toArray()),
+    written: () => {
+      const { row, col } = variable.location;
+      const above = template.split("\n").slice(0, row - 1);
+      const begin = above.reduce((length, line) => length + line.length + 1, col - 1);
+      const token = new Tokenizer(template, undefined, undefined, [begin, template.length]).readValue();
+      return token && TypeGuards.isPropertyAccessToken(token) && !token.variable ? token.getText() : null;
+    },
+  });
+  const expected = new Set(Object.entries(globals).flatMap(([root, found]) => (Object.hasOwn(locals, root) ? [] : found)));
+  const own = Object.values(variables).flat();
+  return { expected: [...expected].map(entry), own: own.filter((variable) => !expected.has(variable)).map(entry) };
 };

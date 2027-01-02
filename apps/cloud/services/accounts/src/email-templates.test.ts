@@ -53,7 +53,7 @@ test.each(emails)("%s: every declared placeholder gets a value, and a broken sto
     expect(shipped).toBe(renderLiquidTemplate(String(def.default), values));
     stored[key] = `Own text {{ APP_NAME }}`;
     expect((await send(locale)).rawHtml).toBe("Own text Cloud");
-    for (const broken of ["<p>{{ MAGIC_LNK }}</p>", `{{ APP_NAME[${def.templateVars![0]}] }}`]) {
+    for (const broken of ["<p>{{ MAGIC_LNK }}</p>", `{{ ${def.templateVars![0]}.part }}`]) {
       stored[key] = broken;
       expect((await send(locale)).rawHtml).toBe(shipped);
     }
