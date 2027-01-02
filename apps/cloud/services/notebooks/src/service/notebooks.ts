@@ -694,7 +694,6 @@ export const update = async (params: { id: string; data: UpdateNotebook; dateCon
   const name = data.name ?? existing.name;
   const description = data.description === undefined ? existing.description : data.description;
   const icon = data.icon === undefined ? existing.icon : data.icon;
-  const homepageNoteId = data.homepageNoteId === undefined ? existing.homepageNoteId : data.homepageNoteId;
   const defaultPresentationMode = data.defaultPresentationMode ?? existing.defaultPresentationMode;
   if (!isPresentationMode(defaultPresentationMode)) {
     return { ok: false, error: "Invalid default presentation mode", status: 400 };
@@ -726,11 +725,12 @@ export const update = async (params: { id: string; data: UpdateNotebook; dateCon
     return { ok: false, error: error instanceof Error ? error.message : "Invalid default note title template", status: 400 };
   }
 
-  if (homepageNoteId && !(await noteExistsInNotebook(homepageNoteId, id))) {
+  if (data.homepageNoteId && !(await noteExistsInNotebook(data.homepageNoteId, id))) {
     return { ok: false, error: "Homepage note not found", status: 404 };
   }
 
   // Only an explicit change writes the deletion rule, so an update from a stale snapshot cannot undo an admin's choice.
+  // The same goes for the home page: one in the trash stays stored, and is the home page again after restoring.
   const row = await workspaceTransaction(async (tx) => {
     const [before] = await tx<DbNotebook[]>`SELECT * FROM notebooks.notebooks WHERE id = ${id}::uuid FOR UPDATE`;
     const [row] = await tx<DbNotebook[]>`
@@ -738,7 +738,7 @@ export const update = async (params: { id: string; data: UpdateNotebook; dateCon
     SET name = ${name},
         description = ${description},
         icon = ${icon},
-        homepage_note_id = ${homepageNoteId}::uuid,
+        homepage_note_id = ${data.homepageNoteId === undefined ? tx`homepage_note_id` : tx`${data.homepageNoteId}::uuid`},
         default_presentation_mode = ${defaultPresentationMode},
         default_note_title_template = ${defaultNoteTitleTemplate},
         note_delete_permission = COALESCE(${data.noteDeletePermission ?? null}::text, note_delete_permission),

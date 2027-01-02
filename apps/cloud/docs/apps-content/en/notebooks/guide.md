@@ -417,6 +417,10 @@ working and work again after you restore it. If someone else deletes the note
 you are writing in, the page says so and accepts no more text. What you typed
 before is in the trash with the note.
 
+If the note is the home page of the notebook, the notebook has no home page
+meanwhile. Restoring the note brings the home page back, unless somebody changed
+that setting in between.
+
 Files stay in the notebook under **Attachments**, also after a note is deleted
 for good. Deleting a whole notebook does not use the trash and cannot be undone.
 
