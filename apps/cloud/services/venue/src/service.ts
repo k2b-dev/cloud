@@ -1019,7 +1019,7 @@ const grantAccess = async (
     const existing = await readAccessEntries(current.data, tx);
     const known = existing.find((entry) => JSON.stringify(entry.principal) === JSON.stringify(principal));
     if (known && !known.atRest) return fail(err.conflict("Access entry already exists"));
-    return giveAccess(tx, venue, principal, permission, known);
+    return giveAccess(tx, venue, principal, permission, subject.subject, known);
   });
   if (!created.ok) return created;
   const entries = await readResolvedAccess(venueId, "admin");

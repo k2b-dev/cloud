@@ -71,7 +71,11 @@ describe("admin AI Skill routes", () => {
     };
     spyOn(aiSkills.admin, "getByShortId").mockResolvedValue(skill);
     spyOn(aiSkills.admin, "grantAccess").mockResolvedValue(access);
-    const routes = createAdminAiSkillsRoutes(pass);
+    const caller = { type: "user" as const, userId: "22222222-2222-4222-8222-222222222222" };
+    const routes = createAdminAiSkillsRoutes(async (c, next) => {
+      c.set("accessSubject", caller);
+      await next();
+    });
 
     const response = await routes.request(`/${skillShortId}/access`, {
       method: "POST",
@@ -87,6 +91,7 @@ describe("admin AI Skill routes", () => {
         permission: "admin",
       },
       "de",
+      caller,
     );
   });
 

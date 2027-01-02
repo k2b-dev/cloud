@@ -4,6 +4,7 @@ import type { AccessEntry, EntityListItem, PermissionLevel, Principal } from "..
 import type { CloudResourceRef } from "../contracts/capabilities";
 import { arg, command, confirmFlag, flag, paginationFlags } from "./commands";
 import type { CloudCliContext, CloudCliTableColumn } from "./index";
+import { type CloudCliText, cliText } from "./locale";
 
 type GrantablePermission = Exclude<PermissionLevel, "none">;
 type AccessPermission = GrantablePermission;
@@ -149,6 +150,71 @@ const exactEntityMatches = (items: EntityListItem[], kind: (typeof PRINCIPAL_KIN
     return false;
   });
 
+/** The access API answered no, for a reason that says what to do. Nothing was changed. */
+class AccessRefusedError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const REFUSALS: Record<string, CloudCliText> = {
+  // One sentence for every reason, because the server does not say whether the account of another person exists.
+  ACCOUNT_NOT_AVAILABLE: {
+    en: "This service account cannot be added here. Check its name or ID, and whether it is disabled. Only the person who owns an account can add it, and not every app supports accounts of people yet. `cld account service-accounts list` shows yours.",
+    de: "Dieses Dienstkonto lässt sich hier nicht hinzufügen. Prüfe Name oder ID und ob es deaktiviert ist. Das Konto einer Person kann nur diese Person hinzufügen, und noch nicht jede App unterstützt Konten von Personen. `cld account service-accounts list` zeigt deine.",
+  },
+  ACCOUNT_USES_RIGHTS_OF_ITS_PERSON: {
+    en: "This service account already reaches everything that you reach, so it gets no access of its own. To let a program do less, add an account that has only the access you give it.",
+    de: "Dieses Dienstkonto erreicht schon alles, was du erreichst, und bekommt deshalb keinen eigenen Zugriff. Soll ein Programm weniger dürfen, füge ein Konto hinzu, das nur den Zugriff hat, den du ihm gibst.",
+  },
+  ACCOUNT_OWNER_DOES_NOT_MANAGE: {
+    en: "You can add your service account only where access was shared with you so that you can manage it. Ask someone who manages access here to give you that first. Administering Cloud does not count.",
+    de: "Dein Dienstkonto kannst du nur dort hinzufügen, wo du den Zugriff durch eine Freigabe verwaltest. Bitte jemanden, der den Zugriff hier verwaltet, dir das zuerst zu erlauben. Cloud zu verwalten zählt nicht.",
+  },
+  ACCOUNT_MANAGES_ONLY_ITS_OBJECT: {
+    en: "This service account belongs to another object, so it cannot manage access here. Choose a lower permission.",
+    de: "Dieses Dienstkonto gehört zu einem anderen Objekt und kann den Zugriff hier nicht verwalten. Wähle eine niedrigere Berechtigung.",
+  },
+  ACCOUNT_ONLY_SIGNS_APP_IN: {
+    en: "An app only signs in with this service account, so nothing can be shared with it. Remove an entry that exists with `access revoke`.",
+    de: "Mit diesem Dienstkonto meldet sich nur eine App an, deshalb lässt sich nichts mit ihm teilen. Einen vorhandenen Eintrag entfernst du mit `access revoke`.",
+  },
+};
+const CANNOT_MANAGE: CloudCliText = {
+  en: "This service account cannot manage access. Choose a lower permission.",
+  de: "Dieses Dienstkonto kann den Zugriff nicht verwalten. Wähle eine niedrigere Berechtigung.",
+};
+
+/** With these answers the entry of the account stays paused. */
+const STAYS_PAUSED = new Set(["ACCOUNT_NOT_AVAILABLE", "ACCOUNT_OWNER_DOES_NOT_MANAGE"]);
+
+const refusalCode = (body: string): string | null => {
+  try {
+    const value: unknown = JSON.parse(body);
+    return value && typeof value === "object" && "code" in value && typeof value.code === "string" ? value.code : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The context for one change. A refusal that concerns a service account reads as a sentence in the language of the caller. */
+const changeContext = (ctx: CloudCliContext, change: { principal?: Principal; permission: AccessPermission }): CloudCliContext => ({
+  ...ctx,
+  readJson: async <T>(response: Parameters<CloudCliContext["readJson"]>[0]): Promise<T> => {
+    if (response.ok) return ctx.readJson<T>(response);
+    const body = await response.text();
+    const code = refusalCode(body);
+    const cannotManage = code === "BAD_INPUT" && change.permission === "admin" && change.principal?.type === "service_account";
+    const words = cannotManage ? CANNOT_MANAGE : code ? REFUSALS[code] : undefined;
+    if (code && words) throw new AccessRefusedError(code, cliText(ctx, words));
+    const { ok, status, statusText } = response;
+    return ctx.readJson<T>({ ok, status, statusText, text: async () => body, json: async () => JSON.parse(body) });
+  },
+});
+
 export const listAccessPrincipalEntities = async (
   ctx: CloudCliContext,
   options: {
@@ -218,10 +284,28 @@ const resolveEntityPrincipal = async (
 
   if (codeHandle) throw await unavailable();
 
+  const candidates = seen.slice(0, 5).map(formatEntityCandidate).join(", ");
+  if (kind === "service_account") {
+    const found = exact.map(formatEntityCandidate).join(", ");
+    throw new Error(
+      cliText(
+        ctx,
+        exact.length > 1
+          ? {
+              en: `Several service accounts are called "${ref}". Pass the ID of one of them: ${found}`,
+              de: `Mehrere Dienstkonten heißen „${ref}“. Gib die ID von einem davon an: ${found}`,
+            }
+          : {
+              en: `You find no service account called "${ref}". Pass its exact name or its ID; \`cld account service-accounts list\` shows your own. For an entry that exists, pass --access-id from \`access list\` to \`access set\` or \`access revoke\`.${candidates ? ` Similar names: ${candidates}` : ""}`,
+              de: `Du findest kein Dienstkonto mit dem Namen „${ref}“. Gib den genauen Namen oder die ID an; \`cld account service-accounts list\` zeigt deine eigenen. Für einen vorhandenen Eintrag gib bei \`access set\` oder \`access revoke\` --access-id aus \`access list\` an.${candidates ? ` Ähnliche Namen: ${candidates}` : ""}`,
+            },
+      ),
+    );
+  }
+
   if (exact.length > 1)
     throw new Error(`${kind.replace("_", " ")} "${ref}" is ambiguous. Use one of: ${exact.map(formatEntityCandidate).join(", ")}`);
 
-  const candidates = seen.slice(0, 5).map(formatEntityCandidate).join(", ");
   throw new Error(
     candidates
       ? `${kind.replace("_", " ")} "${ref}" was not found by exact id/name. Similar matches: ${candidates}`
@@ -266,7 +350,10 @@ const entryTypeLabel = (entry: AccessEntry): string => {
   return "service account";
 };
 
-const accessRows = (entries: AccessEntry[], options: { scopes?: readonly string[]; locale?: string } = {}) =>
+/** At rest until the person who owns the account manages access again. No entry of an app's own account wakes up. */
+const waitsForOwner = (entry: AccessEntry): boolean => entry.atRest === true && entry.serviceAccountKind !== "resource_bound";
+
+const accessRows = (entries: AccessEntry[], options: { owners?: boolean; scopes?: readonly string[]; locale?: string } = {}) =>
   entries
     .toSorted((a, b) => {
       const rank = permissionRank(b.permission) - permissionRank(a.permission);
@@ -277,6 +364,7 @@ const accessRows = (entries: AccessEntry[], options: { scopes?: readonly string[
       accessId: entry.id,
       principal: entryDisplayName(entry, options.locale),
       type: entryTypeLabel(entry),
+      ...(options.owners ? { owner: entry.serviceAccountOwnerName ?? "" } : {}),
       permission: entry.atRest ? `${entry.permission} (paused)` : entry.permission,
       ...(options.scopes ? { scope: entry.scope ?? options.scopes[0] } : {}),
       createdAt: entry.createdAt,
@@ -289,15 +377,36 @@ const printStructured = (ctx: CloudCliContext, value: unknown): boolean => {
   return true;
 };
 
+const leftOutText = (ctx: CloudCliContext, count: number): string =>
+  cliText(
+    ctx,
+    count === 1
+      ? {
+          en: "1 entry of a service account that belongs to an object or an app is not shown. It can give access too. `--include-service-accounts` shows it.",
+          de: "1 Eintrag eines Dienstkontos, das zu einem Objekt oder einer App gehört, ist nicht aufgeführt. Auch er kann Zugriff geben. `--include-service-accounts` zeigt ihn.",
+        }
+      : {
+          en: `${count} entries of service accounts that belong to an object or an app are not shown. They can give access too. \`--include-service-accounts\` shows them.`,
+          de: `${count} Einträge von Dienstkonten, die zu einem Objekt oder einer App gehören, sind nicht aufgeführt. Auch sie können Zugriff geben. \`--include-service-accounts\` zeigt sie.`,
+        },
+  );
+
 export const printAccessEntries = (
   ctx: CloudCliContext,
   entries: AccessEntry[],
   options: { includeServiceAccounts?: boolean; jsonValue?: unknown; scopes?: readonly string[] } = {},
 ) => {
   if (printStructured(ctx, options.jsonValue ?? entries)) return;
-  // Resource-bound service accounts back resource API keys, which are managed with those keys.
+  // Most resource-bound service accounts back resource API keys, which are managed with those keys. An entry does not say
+  // whether its account belongs to this resource or to another one, so the list says how many it leaves out.
   const shown = entries.filter((entry) => options.includeServiceAccounts || entry.serviceAccountKind !== "resource_bound");
-  const rows = accessRows(shown, { scopes: options.scopes, locale: ctx.options.locale });
+  const owners = shown.some((entry) => entry.serviceAccountOwnerName);
+  const rows = accessRows(shown, { owners, scopes: options.scopes, locale: ctx.options.locale });
+  const leftOut = entries.length - shown.length;
+  if (leftOut > 0 && rows.length === 0) {
+    ctx.print(leftOutText(ctx, leftOut));
+    return;
+  }
   if (rows.length === 0) {
     ctx.print("No direct grants.");
     return;
@@ -305,11 +414,13 @@ export const printAccessEntries = (
   ctx.table(rows, [
     { key: "principal", label: "PRINCIPAL" },
     { key: "type", label: "TYPE" },
+    ...(owners ? [{ key: "owner" as const, label: "OWNER" }] : []),
     { key: "permission", label: "PERMISSION" },
     ...(options.scopes ? [{ key: "scope" as const, label: "SCOPE" }] : []),
     { key: "accessId", label: "ACCESS ID" },
   ]);
   if (shown.some((entry) => entry.atRest)) ctx.print(restMessages(ctx.options.locale).atRest);
+  if (leftOut > 0) ctx.print(leftOutText(ctx, leftOut));
 };
 
 const printPrincipalEntities = (ctx: CloudCliContext, payload: EntitiesResponse) => {
@@ -360,7 +471,7 @@ const principalFlags = (options: {
     ? {
         serviceAccount: flag.string({
           name: "service-account",
-          description: "Service account ID, exact name, or Code handle in this target",
+          description: "Service account ID, exact name (your own accounts too), or Code handle in this target",
         }),
       }
     : {}),
@@ -409,7 +520,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
     flags: {
       includeServiceAccounts: flag.boolean({
         name: "include-service-accounts",
-        description: "Also show grants of API keys.",
+        description: "Also show grants of service accounts that belong to an object or an app, such as API keys.",
       }),
     },
     examples: adapter.examples?.list,
@@ -427,7 +538,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
   const grant = command("access grant", {
     summary: `Grant direct ${adapter.resourceLabel} access`,
     description:
-      "Creates a new direct grant. If the service account of a person who manages access here has a paused grant, that grant counts again. If the principal already has a direct grant that counts, use `access set` to update it idempotently: an app can refuse a second one with 409.",
+      "Creates a new direct grant. Only you can add your own service account, where you manage access yourself, and it never gets `admin`; if its grant is paused, it counts again. If the principal already has a direct grant that counts, use `access set` to update it idempotently: an app can refuse a second one with 409.",
     args: resourceArgs,
     flags: {
       ...principalFlags(principalFlagOptions),
@@ -441,7 +552,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
       assertAllowedPermission(permission, allowed);
       const scope = scopeOf(flags);
       const principal = await resolveAccessPrincipal(ctx, flags as PrincipalFlags, { ...adapter, target: resource.target });
-      const entry = await adapter.grant(ctx, resource, principal, permission, scope);
+      const entry = await adapter.grant(changeContext(ctx, { principal, permission }), resource, principal, permission, scope);
       if (!printStructured(ctx, { resource, entry }))
         ctx.print(`Granted ${permission}${scopeSuffix(scope)} on ${resource.label} to ${entryDisplayName(entry, ctx.options.locale)}.`);
     },
@@ -450,7 +561,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
   const set = command("access set", {
     summary: `Create or update direct ${adapter.resourceLabel} access`,
     description:
-      "Idempotent agent-friendly command: with --access-id it patches that entry; otherwise it resolves the principal, updates an existing direct grant, or creates one. A paused grant is granted again, as with `access grant`; with --access-id it stays paused.",
+      "Idempotent agent-friendly command: with --access-id it patches that entry; otherwise it resolves the principal, updates an existing direct grant, or creates one. A paused grant of your own service account is granted again, as with `access grant`. With --access-id, everybody else only changes its level, and it stays paused.",
     args: resourceArgs,
     flags: {
       ...principalFlags(principalFlagOptions),
@@ -465,10 +576,29 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
       assertAllowedPermission(permission, allowed);
       const scope = scopeOf(flags);
 
+      /** Adds the account of a paused entry again, which makes the entry count. It keeps the part it covers. */
+      const renew = async (principal: Principal, paused: AccessEntry) => {
+        const grantScope = scope ?? paused.scope;
+        const entry = await adapter.grant(changeContext(ctx, { principal, permission }), resource, principal, permission, grantScope);
+        if (!printStructured(ctx, { resource, entry, action: "renewed" }))
+          ctx.print(
+            `Granted ${permission}${scopeSuffix(grantScope)} on ${resource.label} to ${entryDisplayName(entry, ctx.options.locale)}.`,
+          );
+      };
+
       if (flags.accessId) {
-        // A new level does not make a paused entry count again, so a plain success would be wrong.
-        const paused = (await adapter.list(ctx, resource)).some((entry) => entry.id === flags.accessId && entry.atRest);
-        await adapter.update(ctx, resource, flags.accessId, permission, scope);
+        const entry = (await adapter.list(ctx, resource)).find((candidate) => candidate.id === flags.accessId);
+        const paused = entry?.atRest === true;
+        if (entry && waitsForOwner(entry)) {
+          try {
+            return await renew(entry.principal, entry);
+          } catch (error) {
+            // Somebody else who manages access can still change the level, and so can the owner who does not manage it now.
+            if (!(error instanceof AccessRefusedError && STAYS_PAUSED.has(error.code))) throw error;
+          }
+        }
+        const change = changeContext(ctx, { principal: entry?.principal, permission });
+        await adapter.update(change, resource, flags.accessId, permission, scope);
         const updated = { resource, accessId: flags.accessId, permission, scope, action: "updated", ...(paused ? { atRest: true } : {}) };
         if (!printStructured(ctx, updated)) {
           ctx.print(`Updated ${flags.accessId} to ${permission}${scopeSuffix(scope)} on ${resource.label}.`);
@@ -482,7 +612,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
       const same = entries.filter((entry) => principalKey(entry.principal) === principalKey(principal));
       const existing = same.find((entry) => !entry.atRest);
       if (existing) {
-        await adapter.update(ctx, resource, existing.id, permission, scope);
+        await adapter.update(changeContext(ctx, { principal, permission }), resource, existing.id, permission, scope);
         if (!printStructured(ctx, { resource, accessId: existing.id, permission, scope, action: "updated" })) {
           ctx.print(
             `Updated ${entryDisplayName(existing, ctx.options.locale)} to ${permission}${scopeSuffix(scope)} on ${resource.label}.`,
@@ -490,13 +620,10 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
         }
         return;
       }
-      // An entry that is paused counts as not there: only a new grant makes it count again. It keeps the part it covers.
-      const grantScope = scope ?? same[0]?.scope;
-      const entry = await adapter.grant(ctx, resource, principal, permission, grantScope);
+      if (same[0]) return renew(principal, same[0]);
+      const entry = await adapter.grant(changeContext(ctx, { principal, permission }), resource, principal, permission, scope);
       if (!printStructured(ctx, { resource, entry, action: "created" })) {
-        ctx.print(
-          `Granted ${permission}${scopeSuffix(grantScope)} on ${resource.label} to ${entryDisplayName(entry, ctx.options.locale)}.`,
-        );
+        ctx.print(`Granted ${permission}${scopeSuffix(scope)} on ${resource.label} to ${entryDisplayName(entry, ctx.options.locale)}.`);
       }
     },
   });

@@ -679,21 +679,30 @@ explicitly enables them. Principal search uses the same Accounts endpoint as
 `user-bound` or `service account` and hides grants whose `serviceAccountKind` is
 `resource_bound`, which belong to resource API keys, unless the caller passes
 `--include-service-accounts`; those rows then show the type
-`resource-bound`. JSON output always contains every entry. Return entries
+`resource-bound`. Such an account can also belong to another object and visit this one, so
+the command says how many entries it left out. JSON output always contains every entry. Return entries
 from `resolveDisplayNames()`, or set `serviceAccountKind` yourself, so the
 table can tell these accounts apart. An entry without `serviceAccountKind` is
 shown as `service account`. Human output uses
 [`principalLabel()`](/en/docs/identity/authorization#create-and-change-grants)
 with the CLI locale: missing names show a localized fallback, never a principal
-ID. Structured output keeps the original entries. An entry at rest has `(paused)` behind its
-permission and `atRest: true` in structured output; see
+ID. Structured output keeps the original entries. If the list contains the account of a
+person, a column `OWNER` shows whose it is, from `serviceAccountOwnerName`. An entry at rest
+has `(paused)` behind its permission and `atRest: true` in structured output; see
 [Show what is at rest](/en/docs/identity/service-accounts#show-what-is-at-rest).
 
 For `access set`, an entry at rest counts as not there. The command calls `grant` for its
-account, so your access API has to
+account, also with `--access-id`, so your access API has to
 [renew the entry](/en/docs/identity/service-accounts#show-what-is-at-rest) instead of
-answering that it exists already. With `--access-id` the command only changes the level. It
-then says that the entry is still paused, and structured output has `atRest: true`.
+answering that it exists already. With `--access-id`, somebody who cannot renew it changes only
+the level. The command then says that the entry is still paused, and structured output has
+`atRest: true`.
+
+`--service-account` also finds the caller's own accounts by their exact name. If your access
+API passes on the `code` of a refusal from `createAccess()`, `renewAccess()` or
+`updateAccess()`, the command says in English or German what the person can do. The `grant`
+and `update` of your adapter have to read the response with `ctx.readJson()` of the context
+that they receive.
 
 The CLI package also exports the helpers used by the generated commands:
 
@@ -741,8 +750,8 @@ Principal flags also include `--group`, `--service-account`, and
 `read` or `admin` only at the API boundary. List and mutation output retain
 those stored levels. The signed-in audience may receive only `use`; public
 grants are unsupported. `set` updates an existing direct grant or creates one;
-`grant` refuses a second grant when the first one counts. Both renew a grant at
-rest, except `set --access-id`. Revocation requires `--yes`.
+`grant` refuses a second grant when the first one counts. For the owner of the
+account, both renew a grant at rest, also `set --access-id`. Revocation requires `--yes`.
 
 The helper calls `/_cloud/app-access/:appId`, follows the ordinary management
 redirect to the owning application, and never selects administrator repair.

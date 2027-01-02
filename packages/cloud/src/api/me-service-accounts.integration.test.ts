@@ -90,14 +90,18 @@ const stored = async (id: string) => {
     FROM auth.service_accounts sa WHERE sa.id = ${id}::uuid`;
   return row ?? null;
 };
-/** The person manages an object, and adds the account there. */
+/** The person manages an object, and adds the account there. One with all rights of the person can only have an entry from before. */
 const grant = async (serviceAccountId: string, userId: string) => {
+  const [before] = await sql`INSERT INTO auth.access (service_account_id, permission)
+    SELECT id, 'read' FROM auth.service_accounts WHERE id = ${serviceAccountId}::uuid AND account_access = 'owner' RETURNING id`;
+  if (before) return;
   const manages = await createAccess({ principal: { type: "user", userId }, permission: "admin" });
   if (!manages.ok) throw new Error(manages.error.message);
   const added = await createAccess({
     principal: { type: "service_account", serviceAccountId },
     permission: "read",
     resourceAccess: { own: [manages.data.id], inherited: null },
+    requestedBy: { type: "user", userId },
   });
   if (!added.ok) throw new Error(added.error.message);
 };
