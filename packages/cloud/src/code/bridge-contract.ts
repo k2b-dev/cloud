@@ -105,13 +105,15 @@ export const codeBridgeLocalRefusalKind = (code: string): CodeBridgeRefusalKind 
 };
 /** The provider status is observed before response validation; a bridge/broker 403 is not a target refusal. */
 const frameworkCodes = new Set<string>(Object.values(CAPABILITY_FRAMEWORK_ERROR_CODES).map((code) => code.toLowerCase()));
-export const codeBridgeDispatchRefusalKind = (code: string, targetStatus?: number): CodeBridgeRefusalKind => {
+export const codeBridgeDispatchRefusalKind = (code: string, targetStatus?: number, capability?: string): CodeBridgeRefusalKind => {
   if (code === "app_access_denied") return "app_not_allowed";
   // A provider's review can require confirmation even for a nominally silent Action.
   const localKind = codeBridgeLocalRefusalKind(code);
   if (localKind !== "bridge") return localKind;
   if (code === "mandate_forbidden" || code === "mandate_policy_denied") return "policy";
   if (frameworkCodes.has(code)) return "bridge";
+  // The person may open this chat, so nothing is missing at the target. Only Core says this, and no other application can.
+  if (code === "chat_of_shared_agent" && capability === "core.ai.chat.send") return "chat_of_shared_agent";
   return targetStatus === 403 || targetStatus === 404 ? "target_refused" : "bridge";
 };
 /** Core's admitted version mandate; the target app still resolves current resource rights. */

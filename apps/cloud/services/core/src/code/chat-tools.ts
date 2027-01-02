@@ -17,6 +17,7 @@ import {
   codeAuthoringContracts,
   codeChatAuthoringInputs,
 } from "./authoring-contracts";
+import { getCodeChatBinding } from "./chat-binding";
 import {
   advanceCodeChatDraftBase,
   type CodeChatDraftParts,
@@ -34,6 +35,9 @@ import { codeAuthor } from "./store";
 
 type ServerTool = Extract<AiRuntimeTool, { location: "server" }>;
 type ChatContext = Omit<Parameters<ServerTool["run"]>[1], "reportResult">;
+/** What `code_init` tells Gustav in the chat of a shared agent. See `chatForCode()`. */
+const STARTS_WITHOUT_CHAT =
+  "This Code has no chat. This chat belongs to a shared agent, and Code writes only into chats of agents that belong to its person alone. If the Code writes into a chat, the person chooses one of their own agents' chats on the Code page first. Until then chat.send fails with chat_unbound.";
 const isFixture = (path: string) => path.startsWith("test/") && path.endsWith(".json");
 /** Core supplies the schemas and services; the platform knows no Core application contracts. */
 export function createCodeAuthoringChatTools() {
@@ -177,9 +181,12 @@ export function createCodeAuthoringChatTools() {
     defineAiTool({
       name: "code_init",
       description:
-        "Create lasting personal Code or Code for an owner you administer. Returns code.json metadata and initial code.ts. Binds personal Code to this chat and initializes its server-held draft. Nothing runs.",
+        "Create lasting personal Code or Code for an owner you administer. Returns code.json metadata and initial code.ts, and initializes this chat's server-held draft. Binds personal Code to this chat only if the chat belongs to an agent of the person alone. Otherwise the Code starts without a chat, and startsWithoutChat says so: tell the person. Nothing runs.",
       inputSchema: codeAuthoringContracts.init.input,
-      outputSchema: z.union([codeAuthoringContracts.init.data, CodeAuthoringErrorSchema]),
+      outputSchema: z.union([
+        codeAuthoringContracts.init.data.extend({ startsWithoutChat: z.string().optional() }),
+        CodeAuthoringErrorSchema,
+      ]),
       approval: "never",
       timeoutMs: REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000,
     }).server((input, chat) =>
@@ -189,14 +196,17 @@ export function createCodeAuthoringChatTools() {
             throw new CodeDataError("BAD_INPUT", "Code request exceeds the checker budget.");
           const context = await contextFor(chat);
           const project = await codeAuthoringServices.init(input, context);
-          await requireCodeEdit(project.config.codeId, createCodeResourceContext(context));
+          const resolved = createCodeResourceContext(context);
+          await requireCodeEdit(project.config.codeId, resolved);
           await updateCodeChatDraft(project.config.codeId, conversationId(chat), () => ({
             entry: project.config.entry,
             files: project.files,
             baseVersionId: project.config.baseVersionId,
             tests: {},
           }));
-          return project;
+          if (project.config.owner.kind !== "person") return project;
+          const { chat: bound } = await getCodeChatBinding({ codeId: project.config.codeId }, resolved);
+          return bound ? project : { ...project, startsWithoutChat: STARTS_WITHOUT_CHAT };
         },
         chat,
         "init",

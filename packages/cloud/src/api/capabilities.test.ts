@@ -2913,16 +2913,22 @@ test("target HTTP statuses survive runner dispatch and Code page data without pa
   const token = spyOn(runTokens, "verifyCodeRunToken").mockResolvedValue(claims);
   try {
     // requireSpaceUuid uses err.notFound("Space"); spaceNotFound is its translation key, not its code.
+    const sharedAgent = { code: "chat_of_shared_agent", message: "This chat belongs to a shared agent.", status: 403 };
     for (const failure of [
+      sharedAgent,
       err.notFound("Space"),
       err.forbidden("Access denied"),
       err.internal("Unavailable"),
       { code: "accessRefused", message: "Zugriff fehlt", status: 404 },
       { code: "ACCESS_LOOKUP_FAILED", message: "Lookup failed", status: 500 },
     ]) {
-      for (const capabilityId of failure.status < 500 ? ["get", "rename"] : ["get"]) {
-        const operation = `demo.${capabilityId}`;
-        const input = capabilityId === "get" ? { id: "one" } : { id: "one", name: "New name" };
+      const operations = failure.status < 500 ? ["demo.get", "demo.rename"] : ["demo.get"];
+      for (const operation of failure === sharedAgent ? [...operations, "core.ai.chat.send"] : operations) {
+        const isQuery = operation === "demo.get";
+        const input = isQuery ? { id: "one" } : { id: "one", name: "New name" };
+        const capability = entry(operation.slice(0, operation.indexOf(".")));
+        if (capability.appId === "core") capability.manifest.actions[0]!.localId = "ai.chat.send";
+        let refused: string | undefined;
         let stored: RunnerCallResponse | undefined;
         let originalFailure: unknown;
         let fetched = false;
@@ -2933,6 +2939,9 @@ test("target HTTP statuses survive runner dispatch and Code page data without pa
               const response = await execute({
                 onFailure: (error) => {
                   originalFailure = error;
+                },
+                onRefusal: (kind) => {
+                  refused = kind;
                 },
                 mandateId: claims.mandateId,
                 mandateRevision: 1,
@@ -2960,7 +2969,7 @@ test("target HTTP statuses survive runner dispatch and Code page data without pa
             },
           },
           dispatch: {
-            getCapability: async () => entry(),
+            getCapability: async () => capability,
             withActiveSigner,
             signInvocation: signInvocationToken,
             fetch: async () => {
@@ -2989,7 +2998,10 @@ test("target HTTP statuses survive runner dispatch and Code page data without pa
         // Core can settle AI usage from the original error; runner/page errors remain payload-free.
         expect(originalFailure).toEqual({ code: failure.code, message: failure.message, details: { payload: "private" } });
         let pageResult = stored;
-        let pageKind: string | undefined = failure.status === 403 || failure.status === 404 ? "target_refused" : "bridge";
+        // Only Core can say that a chat belongs to a shared agent; nobody can give a right for that.
+        const targetKind = operation === "core.ai.chat.send" ? "chat_of_shared_agent" : "target_refused";
+        let pageKind: string | undefined = failure.status === 403 || failure.status === 404 ? targetKind : "bridge";
+        expect(refused).toBe(pageKind);
         const invoke: CodePageInvoke = async (_invocation, schema) => ({
           ok: true,
           data: capabilityResultSchema(schema).parse({
@@ -3013,7 +3025,7 @@ test("target HTTP statuses survive runner dispatch and Code page data without pa
                 calls: [
                   {
                     ordinal: 1,
-                    kind: capabilityId === "get" ? "query" : "action",
+                    kind: isQuery ? "query" : "action",
                     capability: operation,
                     call: null,
                     result: pageResult,

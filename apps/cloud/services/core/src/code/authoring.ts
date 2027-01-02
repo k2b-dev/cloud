@@ -214,12 +214,10 @@ export const codeAuthoringServices = {
   async init(input: CodeAuthoringInput<"init">, context: CodeContext): Promise<CodeAuthoringData<"init">> {
     const user = codePerson(context, true);
     const origin = context.submissionOrigin;
+    const owner = input.owner ?? { kind: "person", userId: user.id };
+    const inChat = origin?.kind === "ai_chat" && owner.kind === "person";
     const code = await createCode(
-      {
-        title: input.title,
-        owner: input.owner ?? { kind: "person", userId: user.id },
-        chatConversationId: origin?.kind === "ai_chat" ? await firstChatOfCode(origin.conversationId, user.id) : undefined,
-      },
+      { title: input.title, owner, chatConversationId: inChat ? await firstChatOfCode(origin.conversationId, user.id) : undefined },
       context,
     );
     const { entry, files } = codeInitialFiles(code.owner);

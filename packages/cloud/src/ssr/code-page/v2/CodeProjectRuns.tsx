@@ -511,7 +511,13 @@ function RunDetail(props: {
   const next = () => {
     const refusal = props.detail.refusal;
     if (!failedRun(run()) || !refusal) return null;
-    return refusalNote(refusal, personal(props.data) ? null : props.data.owner.title, props.state.code.serviceAccountHandle ?? null, t());
+    return refusalNote(
+      refusal,
+      personal(props.data) ? null : props.data.owner.title,
+      props.state.code.serviceAccountHandle ?? null,
+      t(),
+      Boolean(props.data.owner.runsAs),
+    );
   };
   const did = () => (failedRun(run()) || liveRun(run()) ? [] : (words()?.untilThen.items ?? []));
   const log = () => {

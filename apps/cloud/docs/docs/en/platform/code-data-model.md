@@ -5,7 +5,7 @@ section: Platform services
 order: 568
 description: Understand Code ownership, immutable versions, Query access and run retention.
 tags: [code, capabilities, data, permissions]
-updated: 2026-12-24
+updated: 2027-01-02
 ---
 
 # Code data model
@@ -138,9 +138,11 @@ The resource Action `core.code.chat_binding.set` targets
 `{ type: "core.code", id: codeId }` and accepts `{ chatId, revision }`, plus the
 usual required idempotency key. `chatId` is the short ID of an own active chat.
 Reuse the response from `read` for `revision`; a stale value returns `CONFLICT`.
-A reader or editor who does not own the Code receives `FORBIDDEN`; an unknown,
-foreign or archived destination returns `NOT_FOUND`. Unreadable Code remains
-`NOT_FOUND`. The Action reviews the named Code and chat and returns the same
+A reader or editor who does not own the Code receives `FORBIDDEN`. So does the
+owner who chooses a chat of a shared agent, with a message that names the rule:
+Code writes only into chats of agents that belong to its person alone. An
+unknown, foreign or archived destination returns `NOT_FOUND`, and unreadable
+Code remains `NOT_FOUND`. The Action reviews the named Code and chat and returns the same
 shape as the Query, with the revision increased by one.
 
 The change creates no version and needs no administrator decision. The target
@@ -149,7 +151,11 @@ messages keep their destination. Core records `core.code.chat_binding.changed`
 with the previous and next internal chat IDs and the new revision.
 
 `code_init` binds newly created personal Code to its authenticated originating
-chat at revision 1. Code created outside a chat starts unbound at revision 0.
+chat at revision 1, if the chat belongs to an agent of the person alone. In a
+chat of a shared agent, also in the person's private chat with it, the Code
+starts unbound at revision 0, like Code created outside a chat. The result then
+has `startsWithoutChat`, a sentence that gives the reason, so that Gustav can
+tell the person. The owner chooses a chat on the Code page.
 The binding is neither source text nor version state. A Code's owner never
 changes, so the binding stays with the person who chose it; a new copy starts
 unbound. Only personal Code can have a binding. AI remains optional, so the stored UUID has no foreign key.
@@ -301,7 +307,7 @@ rest.
 | `core.code.run.failures` | `codeId`, optional `days` (1 to 7, default 7) | `failed` count and `latestFailure` in the window, or `null` when no run failed |
 | `core.code.run.routes` | `codeId`, optional `days` (1 to 7, default 7) | Up to 970 `items` with `entrypoint`, `calls` and `failed` per route of the running version, or the newest version before activation; `truncated` signals omitted routes |
 | `core.code.summary` | Exact `owner` | For each readable Code: `automations` of the running or newest version, and an empty `access` array; Core does not inventory target rights. For settings and delete dialogs |
-| `core.code.attention` | Exact `owner` | Visible Code items with `reasons`: `run_failed`, `access_missing`, `approval_pending`, `chat_missing` |
+| `core.code.attention` | Exact `owner` | Visible Code items with `reasons`: `run_failed`, `access_missing`, `chat_of_shared_agent`, `approval_pending`, `chat_missing` |
 | `core.code.attention.list` | Optional `cursor` | Across owners: resource or application Code the caller may edit that needs them, plus own personal Code with a missing bound chat, with `lastRunAt` and the same `reasons` plus `paused`; checks 50 candidates per page and returns `nextCursor`, also on empty pages |
 
 Use `core.code.run.failures` for a Code page's error count and link to its
@@ -336,6 +342,9 @@ comes from a recorded `target_refused` call in the latest failed run, never
 from target-rights inspection. `missingTargets` and `removedTargets` retain
 that recorded reference for editors, with no fetched title; readers receive no
 refused target IDs. A successful later run clears the indication.
+`chat_of_shared_agent` comes from a call with this recorded kind in the same
+run. It is no missing access, because no grant changes it: the Code has to write
+into another chat. The next successful run clears it.
 `core.code.attention.list` serves a person's own list when no owner is known.
 It finds candidates from stored state, so missing access shows with the failed
 run it causes, and it reuses the same reasons.

@@ -8,7 +8,13 @@ import { type CodeProjectionCandidate, codeProjectionGrants, codeProjectionPermi
 import { type CodeRow, codeRowOwner, listCodes, mapCode } from "./store";
 
 /** Why an owner's Code needs someone: its newest run of an entrypoint failed, a call was refused by its target, or a version waits for approval. */
-export const CodeAttentionReasonSchema = z.enum(["run_failed", "access_missing", "approval_pending", "chat_missing"]);
+export const CodeAttentionReasonSchema = z.enum([
+  "run_failed",
+  "access_missing",
+  "chat_of_shared_agent",
+  "approval_pending",
+  "chat_missing",
+]);
 export type CodeAttentionReason = z.infer<typeof CodeAttentionReasonSchema>;
 
 /** One SSR-friendly query per owner page: which readable Code of this owner needs attention. */
@@ -73,6 +79,10 @@ const CACHE_LIMIT = 1_000;
 const OWNER_LIMIT = 20;
 const cache = new Map<string, { at: number; settled: boolean; reasons: Promise<CodeAttentionReason[]> }>();
 
+/** Whether the run `latest` wrote into the chat of a shared agent. Nobody can give a right for that, so it is no missing access. */
+const refusedSharedChat = () =>
+  sql`EXISTS(SELECT 1 FROM code.calls refused WHERE refused.run_id=latest.id AND refused.refusal_kind='chat_of_shared_agent')`;
+
 const failedRun = async (code: Code) => {
   // The newest finished run of each entrypoint; skipped ticks and cancellations are not failures.
   const [row] = await sql<{ failed: boolean }[]>`SELECT EXISTS(
@@ -96,14 +106,16 @@ const computeReasons = async (code: Code, _context: CodeContext): Promise<CodeAt
   const [failed, pending, refusal] = await Promise.all([
     failedRun(code).catch(() => false),
     pendingApproval(code).catch(() => false),
-    sql<{ refused: boolean }[]>`SELECT EXISTS(
-      SELECT 1 FROM (SELECT DISTINCT ON (entrypoint) state,first_refused_call_ordinal FROM code.runs
+    sql<{ refused: boolean; shared_chat: boolean }[]>`SELECT COALESCE(bool_or(first_refused_call_ordinal IS NOT NULL),false) AS refused,
+        COALESCE(bool_or(${refusedSharedChat()}),false) AS shared_chat
+      FROM (SELECT DISTINCT ON (entrypoint) id,state,first_refused_call_ordinal FROM code.runs
         WHERE code_id=${code.id} AND state IN ('succeeded','failed') ORDER BY entrypoint,created_at DESC) latest
-      WHERE state='failed' AND first_refused_call_ordinal IS NOT NULL) AS refused`.catch(() => []),
+      WHERE state='failed'`.catch(() => []),
   ]);
   return [
     ...(failed ? (["run_failed"] as const) : []),
     ...(refusal[0]?.refused ? (["access_missing"] as const) : []),
+    ...(refusal[0]?.shared_chat ? (["chat_of_shared_agent"] as const) : []),
     ...(pending ? (["approval_pending"] as const) : []),
   ];
 };
@@ -191,12 +203,13 @@ export async function listCodeAttention(input: z.infer<typeof codeAttentionContr
           last_run_at: Date | null;
           run_failed: boolean;
           access_missing: boolean;
+          shared_chat: boolean;
           approval_pending: boolean;
           chat_missing: boolean;
         })[]
       >`SELECT c.*,
       (SELECT max(r.ended_at) FROM code.runs r WHERE r.code_id=c.id) AS last_run_at,
-      runs.run_failed, runs.access_missing,
+      runs.run_failed, runs.access_missing, runs.shared_chat,
       EXISTS(SELECT 1 FROM code.versions v JOIN code.version_submissions s ON s.version_id=v.id
         JOIN approvals.requests r ON r.id=s.approval_id LEFT JOIN code.version_decisions d ON d.version_id=v.id
         WHERE v.code_id=c.id AND d.version_id IS NULL AND r.status='pending' AND r.expires_at>statement_timestamp()
@@ -204,8 +217,9 @@ export async function listCodeAttention(input: z.infer<typeof codeAttentionContr
       (c.owner_kind='person' AND c.owner_user_id=${viewer.id}::uuid AND ${missingChat}) AS chat_missing
     FROM code.codes c CROSS JOIN LATERAL (
       SELECT COALESCE(bool_or(state='failed'),false) AS run_failed,
-        COALESCE(bool_or(state='failed' AND first_refused_call_ordinal IS NOT NULL),false) AS access_missing
-      FROM (SELECT DISTINCT ON (entrypoint) state,first_refused_call_ordinal FROM code.runs
+        COALESCE(bool_or(state='failed' AND first_refused_call_ordinal IS NOT NULL),false) AS access_missing,
+        COALESCE(bool_or(state='failed' AND ${refusedSharedChat()}),false) AS shared_chat
+      FROM (SELECT DISTINCT ON (entrypoint) id,state,first_refused_call_ordinal FROM code.runs
         WHERE code_id=c.id AND state IN ('succeeded','failed') ORDER BY entrypoint,created_at DESC) latest
     ) runs WHERE c.id=ANY(${sql.array(editableIds, "text")}::text[]) ORDER BY c.id`
     : [];
@@ -216,6 +230,7 @@ export async function listCodeAttention(input: z.infer<typeof codeAttentionContr
       ...(row.state === "paused" ? ["paused" as const] : []),
       ...(row.run_failed ? ["run_failed" as const] : []),
       ...(row.access_missing ? ["access_missing" as const] : []),
+      ...(row.shared_chat ? ["chat_of_shared_agent" as const] : []),
       ...(row.approval_pending ? ["approval_pending" as const] : []),
       ...(row.chat_missing ? ["chat_missing" as const] : []),
     ],

@@ -2017,7 +2017,7 @@ export async function dispatchCodeSdkCall({
     if (response.ok && payload.success) return Response.json({ ok: true, data: kind === "query" ? payload.data : payload.data.data });
     const failure = z.object({ code: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,127}$/) }).safeParse(result.ok ? result.data : null);
     const code = failure.success ? failure.data.code.toLowerCase() : "code_call_failed";
-    authority.onRefusal?.(failure.success ? codeBridgeDispatchRefusalKind(code, targetStatus) : "bridge");
+    authority.onRefusal?.(failure.success ? codeBridgeDispatchRefusalKind(code, targetStatus, call.capability) : "bridge");
     if (result.ok) authority.onFailure?.(result.data);
     return codeBridgeError(code, 200, response.status >= 400 && response.status <= 599 ? response.status : undefined);
   };

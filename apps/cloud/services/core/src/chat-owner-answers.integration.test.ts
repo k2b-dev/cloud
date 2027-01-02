@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { aiConversations, createAiShortId } from "@k2b/cloud/ai";
+import { type AiRuntimeTool, aiConversations, createAiShortId } from "@k2b/cloud/ai";
 import * as runtime from "@k2b/cloud/ai/runtime";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
@@ -8,6 +8,7 @@ import { type RequestAuthority, userFromActor } from "@k2b/cloud/server";
 import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
 import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
 import * as deliveryRuntime from "@k2b/cloud/services/notifications/runtime";
+import { z } from "zod";
 import { defaultAgentId, prepareAgents } from "../../../../../scripts/fixtures/agents";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
 import { asAccount, inBrowser, inEveryWay, passedOn, WAYS, type Way } from "../../../../../scripts/fixtures/chat-askers";
@@ -21,6 +22,7 @@ import { codeAuthoringServices } from "./code/authoring";
 import { codeChatMissing, getCodeChatBinding, readCodeChatBinding, setCodeChatBinding } from "./code/chat-binding";
 import { loadCodeChatPages } from "./code/chat-pages";
 import { chatPageManifest } from "./code/chat-pages.test-fixture";
+import { createCodeAuthoringChatTools } from "./code/chat-tools";
 import { createCodeResourceContext } from "./code/permissions";
 import { loadCodeVersionReadModel } from "./code/read-model/load";
 import { deliverCodeReviewChatFacts, type ReviewChatEffect, startCodeReviewRevision } from "./code/review-chat";
@@ -203,6 +205,39 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
       return code?.chat === chat.id;
     };
     expect(await chatsWhere(boundTo)).toEqual(OF_HER_AGENTS);
+  });
+
+  test("Gustav learns from code_init that Code starts without a chat, and why", async () => {
+    const tools: AiRuntimeTool[] = createCodeAuthoringChatTools();
+    const tool = tools.find(({ def }) => def.name === "code_init");
+    if (!tool || !("location" in tool) || tool.location !== "server") throw new Error("Missing server tool");
+    const { actor } = await inBrowser(anna);
+    const unexpected = async () => {
+      throw new Error("Creating Code asks nobody");
+    };
+    const initIn = async (chat: { id: string }) => {
+      const turnId = await addTurn(chat.id, "completed", { input: "Build Code", actor });
+      const result = await tool.run(tool.def.inputSchema.parse({ title: "Weekly report" }), {
+        actor,
+        conversationId: chat.id,
+        turnId,
+        callId: "init",
+        locale: "en",
+        signal: signal(),
+        requestApproval: unexpected,
+        requestClientTool: unexpected,
+      });
+      await sql`DELETE FROM ai.turns WHERE id = ${turnId}::uuid`;
+      return z.object({ config: z.object({ codeId: z.string() }), startsWithoutChat: z.string().optional() }).parse(result);
+    };
+    const withoutChat: Chat[] = [];
+    for (const kind of READS) {
+      const { startsWithoutChat } = await initIn(chats[kind]);
+      if (startsWithoutChat === undefined) continue;
+      expect(startsWithoutChat).toContain("belongs to a shared agent");
+      withoutChat.push(kind);
+    }
+    expect(withoutChat).toEqual(["team", "private"]);
   });
 
   test("the owner of a Code chooses only a chat where it may write", async () => {
