@@ -334,8 +334,13 @@ export const EntityListItemSchema = z.discriminatedUnion("kind", [
       description: z.string().optional(),
       id: z.uuid(),
       name: z.string(),
-      /** Null for an account of the person who asks, with rights of its own. Nobody else finds it. */
+      /**
+       * Only for showing the account. Null for an account of the person who asks, with rights of its own. Nobody else finds
+       * it. The account of an agent is shown as `agent`, and only a person who manages the agent finds it.
+       */
       kind: ServiceAccountKindSchema.nullable(),
+      /** An app looks after the account, such as that of an agent. Nobody can give it "Manage". */
+      managedByApp: z.literal(true).optional(),
       status: ServiceAccountStatusSchema,
       delegatedUserId: z.uuid().nullable(),
       appId: z.string().nullable(),
@@ -637,6 +642,8 @@ export const AccessEntrySchema = z.object({
   serviceAccountHandle: z.string().optional(),
   serviceAccountDescription: z.string().optional(),
   serviceAccountHref: z.string().optional(),
+  /** An app looks after the account, such as that of an agent. Nobody can give it "Manage". */
+  serviceAccountManagedByApp: z.literal(true).optional(),
   /**
    * A narrower part of the resource the grant covers, defined by the application, such as Mail's
    * `assigned` conversations. Absent for a grant on the whole resource.
@@ -656,6 +663,7 @@ export const AccessMemberSchema = AccessEntrySchema.pick({
   groupLabel: true,
   avatarHash: true,
   serviceAccountKind: true,
+  serviceAccountDescription: true,
 });
 export type AccessMember = z.infer<typeof AccessMemberSchema>;
 
@@ -667,6 +675,7 @@ export const toAccessMember = (entry: AccessEntry): AccessMember => ({
   ...(entry.groupLabel === undefined ? {} : { groupLabel: entry.groupLabel }),
   ...(entry.avatarHash === undefined ? {} : { avatarHash: entry.avatarHash }),
   ...(entry.serviceAccountKind === undefined ? {} : { serviceAccountKind: entry.serviceAccountKind }),
+  ...(entry.serviceAccountDescription === undefined ? {} : { serviceAccountDescription: entry.serviceAccountDescription }),
 });
 
 export const NotebookPresenceParticipantSchema = z.object({

@@ -4,11 +4,13 @@ import { buildConcurrentIndexesInBackground } from "../../services/concurrent-in
 import { logger } from "../../services/logging";
 import { createIndexes, replaceTrigger, withTableLock } from "../../services/migration-ddl";
 import { createDeferredTrigger, migrateAgentAccess } from "./agent-access-migrate";
+import { migrateAgentMandates } from "./agent-mandates-migrate";
 import { AGENT_CHAT_INDEXES, migrateChatColumns } from "./chat-columns-migrate";
 import {
   AGENT_ACCESS_LEVELS,
   AGENT_ACCOUNT_ENDED_CONSTRAINT,
   AGENT_ENDED_CONSTRAINT,
+  AGENT_MANDATE_WORKLOAD_TYPE,
   AGENT_PLACE_LEVELS,
   AGENT_RESOURCE_TYPE,
   AGENT_RULE_LEVELS,
@@ -133,7 +135,8 @@ const createFunctions = (db: SQL) => {
           // Writes the row instead of only reading it, for the same reason as at a grant below. A disabled account is the
           // one of a deleted agent, and whoever takes it would take the id of that agent, too.
           `UPDATE auth.service_accounts account SET managed_for_id = managed_for_id
-            WHERE account.id = NEW.account_id AND account.status <> 'disabled' AND ${madeFor("account", "NEW")};
+            WHERE account.id = NEW.account_id AND account.status <> 'disabled' AND ${madeFor("account", "NEW")}
+              AND NOT EXISTS (SELECT 1 FROM auth.mandates WHERE subject_service_account_id = account.id);
           IF NOT FOUND THEN
             ${refuse("The account of an agent must be a new one, made for exactly this agent")}
           END IF;
@@ -150,9 +153,26 @@ const createFunctions = (db: SQL) => {
           "",
           // Disables the account also when it looks disabled already: somebody may be enabling it at this moment, and the
           // update waits for them. When the person is removed, the account may be gone before the agent.
+          //
+          // The mandate ends before the account is disabled, because that would only pause it. The account is locked first, as
+          // by everybody who stops an account. A person who is being removed takes the mandate along.
           `IF OLD.owner_user_id IS NULL THEN
             DELETE FROM auth.service_accounts WHERE id = OLD.account_id;
           ELSE
+            PERFORM 1 FROM auth.service_accounts WHERE id = OLD.account_id FOR NO KEY UPDATE;
+            IF EXISTS (SELECT 1 FROM auth.users WHERE id = OLD.owner_user_id) THEN
+              WITH ended AS (
+                UPDATE auth.mandates SET state = 'revoked', revision = revision + 1, updated_at = now(), revoked_at = now(),
+                  revoke_reason = 'The agent was deleted'
+                WHERE subject_service_account_id = OLD.account_id AND owner_app_id = 'core'
+                  AND workload_type = '${AGENT_MANDATE_WORKLOAD_TYPE}' AND state <> 'revoked'
+                RETURNING id, owner_app_id, workload_type, workload_id, revoke_reason
+              )
+              INSERT INTO audit.events (action, outcome, target_type, target_id, reason, metadata)
+              SELECT 'mandate.revoke', 'allowed', 'mandate', ended.id::text, ended.revoke_reason, jsonb_build_object('automatic', true,
+                'serviceAccountId', OLD.account_id, 'ownerAppId', ended.owner_app_id, 'workloadType', ended.workload_type, 'workloadId', ended.workload_id)
+              FROM ended;
+            END IF;
             UPDATE auth.service_accounts SET status = 'disabled' WHERE id = OLD.account_id;
           END IF;`,
         ),
@@ -280,6 +300,7 @@ const TRIGGERS: [table: string, name: string, definition: string][] = [
  * - The account of a shared agent is deleted with it. That of a personal agent is disabled and stays until the person is
  *   removed, because what the agent did for the person is stored under it. Nobody enables it again, and no other agent gets
  *   its id.
+ * - Every agent has exactly one mandate, see `./agent-mandates-migrate`.
  * - The account of a personal agent acts with all rights of its person. So it gets no grant of its own, and it is in no group
  *   and manages none.
  *
@@ -310,6 +331,7 @@ export const migrateCloudAgents = async (db: SQL = sql): Promise<void> => {
     "EXECUTE FUNCTION ai.refuse_person_without_default_agent()",
   );
   await migrateAgentAccess(db);
+  await migrateAgentMandates(db);
   await migrateChatColumns(db);
   await migrateAgentJobs(db);
   await migrateAgentMemory(db);

@@ -232,6 +232,25 @@ suiteFor("database", "valkey")("account source writes", () => {
     return { open, done };
   };
 
+  test("a purge that waited does not delete a newer account with the same external ID", async () => {
+    await sync({ accounts: [person("e-bob", "bob")] });
+    const locked = latch();
+    const resume = latch();
+    const replacing = asSource(async (tx) => {
+      await tx`DELETE FROM auth.users WHERE external_id = 'e-bob'`;
+      await tx`INSERT INTO auth.users (uid, source, external_id, profile, status) VALUES ('bob-again', 'freeipa', 'e-bob', 'user', 'active')`;
+      locked.open();
+      await resume.done;
+    });
+    await locked.done;
+    const purge = accountSource.remove({ externalId: "e-bob", purge: true });
+    expect(await waitsOn("Lock", "auth.users")).toBe(true);
+    resume.open();
+    await replacing;
+    expect(await purge).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(await account("e-bob")).toMatchObject({ uid: "bob-again", status: "active" });
+  });
+
   test("ownership fence: a Core write that started before the switch commits first; afterwards only the owner writes", async () => {
     await sync({ accounts: [person("e-ada", "ada")], groups: [group("g-staff", "staff")] });
     const [ada] = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = 'ada'`;

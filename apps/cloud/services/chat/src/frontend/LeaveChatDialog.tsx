@@ -39,6 +39,7 @@ export function createLeave(props: LeaveProps & { close: (left?: boolean) => voi
     !member.deactivated &&
     ((member.principal.type === "user" && member.principal.userId !== props.viewerId) ||
       (member.principal.type === "service_account" &&
+        !member.serviceAccountManagedByApp &&
         (member.serviceAccountKind === "standalone" || member.serviceAccountKind === "agent")));
   // With no eligible direct member, there is nobody to hand the chat to.
   const alone = () => {

@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # Service accounts
@@ -55,7 +55,9 @@ account of a program. An account of the organization authenticates as a
   Pulse source, and reaches that resource. The key can also sign in to other
   applications that are open to all signed-in people. There it can read what is
   public, and gets what is shared with this account; see [Which shares count](#which-shares-count).
-  An account that an application keeps for an automation has this kind too, but no key.
+  An account that an application keeps for an automation has this kind too, but no key. So does
+  [the account of a shared agent](#the-account-of-a-shared-agent), which lists and searches show as
+  `agent`.
   Applications [offer these accounts](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
   for their objects. Such an account can have `admin` only at
   [its own object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object),
@@ -90,7 +92,7 @@ manages it (`managedBy`). Every resolver of the platform applies this table:
 | Owned by the organization | Yes | Yes | No | Yes |
 | Owned by an object, such as an API key at a Space | Yes | No | No | Yes, but only for reading |
 | Kept by an app for itself | Yes | No | No | Yes |
-| Managed by Core for Code | Yes, View or Edit | No | No | Yes, but only for reading |
+| Managed by Core for Code or for a shared agent | Yes, View or Edit | No | No | Yes, but only for reading |
 
 An API key of an object and Code read what is public and never change it, also
 when the public share allows Edit or Manage. To let them write, share the target
@@ -250,7 +252,8 @@ It can also be the subject of a
 [mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person). Only
 the person who owns the account creates, widens and resumes this mandate. If the person is
 locked or expires, or the account is disabled, Cloud pauses the mandate, and it stays
-paused until the person resumes it. An API key of the account works again right after the
+paused until the person resumes it. The mandate of a personal agent goes on when its person
+opens the Assistant. An API key of the account works again right after the
 unlock. A mandate does not need a key, so it goes on when the
 [key is replaced or removed](#change-the-key).
 
@@ -443,6 +446,51 @@ name of the agent, so a history shows, for example, "Anna Berger via Gustav".
   because the log names it in its entries.
   An administrator reads it by its ID, for example with `cld admin service-accounts show <id>`.
   The answer says that Core keeps it for an agent, and names the person.
+- **It has one mandate.** The
+  [mandate of the agent](/en/docs/identity/background-mandates#the-mandate-of-an-agent) comes
+  and ends with the agent. Nobody can change it or give the account a second one. The account of a
+  shared agent has one, too.
+
+## The account of a shared agent
+
+A shared agent belongs to nobody, and its account has rights of its own. It reaches what somebody
+shares with this account, and it can read what is public. Core creates the account with the agent,
+gives it the name of the agent, and deletes it with the agent. Everything that was shared with it
+then goes too.
+
+| Fact | Value |
+| --- | --- |
+| `owner` | The object `core.agent` with the ID of the agent |
+| `access` | `own` |
+| `managedBy` | `core`, for the same agent |
+| `kind` | `resource_bound` in the account, `agent` in lists and searches |
+
+**Who finds it.** Only a person who manages the agent now, in the browser or in the mobile app.
+They find it by its name, or with `service_account_ids` by its exact ID, in
+`GET /api/accounts/entities`. Everyone else gets the answer that they would get without the agent:
+people with "Use", administrators, and every key, program and agent of a manager. The number of
+hits does not tell either. A search with `service_account_owner=organization` and every other list
+of accounts leave it out, such as the one for the members of a group. The administration of service
+accounts shows it, as it shows the account of any object.
+
+**How it is shown.** A search result and an access entry say `agent` as the kind of the account,
+and `Agent` in the field `description` or `serviceAccountDescription`. Every access dialog already
+asks for the kind `agent`, so an application needs no change to share with agents. The shown kind is
+only for people. To ask on the server whose account it is, use `isSharedAgentAccount(account)` from
+`@k2b/cloud/services`.
+
+**What it can have.** Every level that the application offers, except "Manage". A search result has
+`managedByApp: true`, and an entry has `serviceAccountManagedByApp: true`. Then the dialogs of
+`@k2b/cloud/access` leave "Manage" out. This also holds for every other account that an application
+manages. If somebody asks for it anyway, `createAccess()` and `updateAccess()` answer `403` with
+`ACCOUNT_MANAGES_ONLY_ITS_OBJECT`.
+
+An application that reads its entries with SQL of its own instead of `resolveDisplayNames()` gets
+these fields from `managedAccountDisplay(row, locale)` in `@k2b/cloud/server`. Select the columns
+`managed_by_app` and `managed_for_type` of `auth.service_accounts` for it. If your service refuses a
+service account because of its `kind`, ask who owns the account instead.
+
+Code is shared only with people and groups, so an agent gets no access there.
 
 ## Keys have no scopes of their own
 

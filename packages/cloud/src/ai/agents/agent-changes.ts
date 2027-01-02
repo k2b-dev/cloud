@@ -8,10 +8,11 @@ import { violatedConstraint } from "../../services/postgres";
 import { busyOnLockConflict } from "../../services/resource-end";
 import { requireCoreForPerson } from "../../services/service-accounts";
 import { agentAccess } from "./agent-access";
+import { agentWords } from "./agent-messages";
 import { agentSql } from "./agent-rows";
 import { AGENT_LAST_MANAGER_CONSTRAINT, AGENT_RECIPIENT_CONSTRAINT, type Agent } from "./contracts";
 
-/** Who asks for a change. `locale` is the language of an answer that names a level. */
+/** Who asks for a change. `locale` is the language of a refusal. */
 export type AgentCaller = { authority: RequestAuthority; locale?: string };
 
 /** Ends the transaction, so that nothing of it stays, and becomes the answer. */
@@ -28,11 +29,12 @@ export const refuse = (reason: ServiceError): never => {
 /** The value of a step, or the end of the whole change. */
 export const orRefuse = <T>(result: Result<T>): T => (result.ok ? result.data : refuse(result.error));
 
-const onlyInPerson = (): ServiceError => ({
+/** The same for an agent of somebody else and for one that does not exist. */
+export const noAgent = (locale: string | undefined): ServiceError => ({ ...err.notFound("Agent"), message: agentWords(locale).notFound });
+const onlyInPerson = (locale: string | undefined): ServiceError => ({
   code: "ONLY_IN_PERSON",
   status: 403,
-  message:
-    "Only a person can manage an agent, and a program or an agent cannot do it for them. Do this in the browser or in the mobile app.",
+  message: agentWords(locale).onlyInPerson,
 });
 
 /** The refusals of the database at the commit as an answer. A change checks nothing of this itself, so there is one rule. */
@@ -44,7 +46,7 @@ const refusalOf = (error: unknown, locale: string | undefined): ServiceError | n
     return { code: "LAST_MANAGER", message: t.lastManager({ level: t.manage }), status: 409 };
   }
   // The functions refuse it before, with a sentence for the case. This is for the recipient that changed in between.
-  if (constraint === AGENT_RECIPIENT_CONSTRAINT) return err.badInput("This recipient cannot get this level at the agent");
+  if (constraint === AGENT_RECIPIENT_CONSTRAINT) return err.badInput(agentWords(locale).recipientRefused);
   return null;
 };
 
@@ -60,21 +62,20 @@ export const changeAgent = async <T>(run: (tx: TransactionSQL) => Promise<Result
   }
 };
 
-const readAgent = async (tx: SQL, shortId: string, lock: SQLQuery): Promise<Agent> => {
+const readAgent = async (tx: SQL, { locale }: AgentCaller, shortId: string, lock: SQLQuery): Promise<Agent> => {
   const [agent] = await tx<Agent[]>`SELECT ${agentSql()} FROM ai.agents agent WHERE agent.short_id = ${shortId} ${lock}`;
-  return agent ? { ...agent } : refuse(err.notFound("Agent"));
+  return agent ? { ...agent } : refuse(noAgent(locale));
 };
 
-const requireManager = async (tx: SQL, { authority }: AgentCaller, agent: Agent): Promise<void> => {
+const requireManager = async (tx: SQL, { authority, locale }: AgentCaller, agent: Agent): Promise<void> => {
   const { level, reason } = await agentAccess(authority, agent.id, { db: tx });
-  if (level === "none") refuse(err.notFound("Agent"));
-  if (level !== "manage")
-    refuse(reason === "only_in_person" ? onlyInPerson() : err.forbidden("Only someone who manages this agent can do this"));
+  if (level === "none") refuse(noAgent(locale));
+  if (level !== "manage") refuse(reason === "only_in_person" ? onlyInPerson(locale) : err.forbidden(agentWords(locale).onlyManagers));
 };
 
 /** Ends the change unless the caller manages the agent now. It locks nothing, so `lockManagedAgent()` has to ask again. */
 export const findManagedAgent = async (tx: SQL, caller: AgentCaller, shortId: string): Promise<Agent> => {
-  const agent = await readAgent(tx, shortId, tx``);
+  const agent = await readAgent(tx, caller, shortId, tx``);
   await requireManager(tx, caller, agent);
   return agent;
 };
@@ -93,9 +94,9 @@ export const lockManagedAgent = async (
   shortId: string,
   touched: { principal?: Principal; accessId?: SQLQuery; endsServiceAccount?: boolean } = {},
 ): Promise<Agent> => {
-  const agent = await readAgent(tx, shortId, tx`FOR NO KEY UPDATE`);
+  const agent = await readAgent(tx, caller, shortId, tx`FOR NO KEY UPDATE`);
   if (!(await lockAccessMutationAuthority({ subject: caller.authority.accessSubject, holdsRows: true, ...touched }, tx)))
-    return refuse(err.notFound("Agent"));
+    return refuse(noAgent(caller.locale));
   await requireManager(tx, caller, agent);
   return agent;
 };

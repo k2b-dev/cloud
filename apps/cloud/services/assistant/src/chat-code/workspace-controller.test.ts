@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { aiRecordingPath } from "@k2b/cloud/ai/solid";
 import { beginNavigation } from "@k2b/ssr/nav";
 import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
+import type { ChatWorkspaceSnapshot } from "../chat-workspace";
 import { createChatWorkspace } from "./workspace-controller";
-import { resourceTab, type WorkspaceTab, webTab } from "./workspace-state";
+import { fileTab, resourceTab, type WorkspaceTab, webTab, workspaceTabId } from "./workspace-state";
 
 let dom: ReturnType<typeof createDomTestHarness>;
 beforeEach(() => {
@@ -95,4 +97,34 @@ test("the controller refuses unsupported web addresses before opening or saving"
   controller.open(webTab("chat", url));
   expect(open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
   expect(controller.state().tabs).toEqual([]);
+});
+
+test("the tab of a recording is not stored with the chat, and the address opens it again", async () => {
+  const empty = { revision: 0, state: { tabs: [], layout: null, front: null } };
+  const saved: ChatWorkspaceSnapshot["state"][] = [];
+  const store = {
+    load: async () => empty,
+    save: async (_chat: string, input: { state: ChatWorkspaceSnapshot["state"]; revision: number }) => {
+      saved.push(input.state);
+      return { conflict: false as const, revision: input.revision + 1 };
+    },
+  };
+  const file = fileTab("chat", "/report.pdf");
+  const recording = fileTab("chat", aiRecordingPath({ id: "Rec001", name: "Recording.wav" }));
+  const controller = createChatWorkspace(undefined, { initial: { chatId: "chat", snapshot: empty }, store });
+  controller.open(file);
+  controller.open(recording);
+  controller.togglePin(recording.key);
+  await controller.saved();
+  expect(controller.state().active).toBe(recording.key);
+  expect(saved.at(-1)!.tabs.map((tab) => tab.key)).toEqual([file.key]);
+  expect(JSON.stringify(saved)).not.toContain("Rec001");
+  expect(JSON.stringify(saved.at(-1)!.layout)).not.toContain(workspaceTabId(recording.key));
+
+  const reloaded = createChatWorkspace(dom.window.location.href, {
+    initial: { chatId: "chat", snapshot: { revision: 1, state: saved.at(-1)! } },
+    store,
+  });
+  expect(reloaded.state().tabs.map((tab) => tab.key)).toEqual([file.key, recording.key]);
+  expect(reloaded.state().active).toBe(recording.key);
 });

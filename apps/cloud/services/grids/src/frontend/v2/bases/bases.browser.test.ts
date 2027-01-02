@@ -970,6 +970,82 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name} px: a manager finds their agent in the access dialog, which offers it every level but Verwalten`, async () => {
+      const { context, tab, errors } = await openV2(view, ACCESS);
+      try {
+        const principal = { type: "service_account" as const, serviceAccountId: "99999999-9999-4999-8999-999999999999" };
+        // As Cloud describes the account of an agent in the search and in a stored entry.
+        await tab.route(`${origin}/api/accounts/entities**`, (route) => {
+          const query = new URL(route.request().url()).searchParams;
+          const found = query.get("search") === "empfang" && query.get("service_account_kinds")?.split(",").includes("agent");
+          const serviceAccount = {
+            id: principal.serviceAccountId,
+            name: "Empfang",
+            kind: "agent",
+            description: "Agent",
+            managedByApp: true,
+            appId: null,
+            resourceType: null,
+            resourceId: null,
+          };
+          return route.fulfill({
+            json: { items: found ? [{ kind: "service_account", serviceAccount }] : [], pagination: { total: found ? 1 : 0 } },
+          });
+        });
+        const entry = (permission: string) => ({
+          id: "88888888-8888-4888-8888-888888888888",
+          principal,
+          permission,
+          createdAt: FIXTURE_NOW,
+          displayName: "Empfang",
+          serviceAccountKind: "agent",
+          serviceAccountDescription: "Agent",
+          serviceAccountManagedByApp: true,
+        });
+        const calls = await api(tab, ({ method }) => ({
+          json: method === "POST" ? entry("write") : method === "GET" ? [...WERKSTATT_ACCESS, entry("write")] : null,
+        }));
+        const dialog = tab.getByRole("dialog").first();
+        const row = dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Empfang" });
+        const level = row.getByRole("button", { name: /^(Bearbeiten|Ansehen|Verwalten)/ });
+        const offered = async () => {
+          await level.click();
+          const levels = tab.getByRole("menuitemradio");
+          await levels.first().waitFor();
+          return (await levels.allInnerTexts()).map((text) => text.split("\n")[0]!.trim());
+        };
+        await tab.getByRole("button", { name: "Zugriff bearbeiten" }).click();
+        await dialog.getByRole("searchbox").fill("empfang");
+        const found = dialog.getByRole("button", { name: /Empfang/ });
+        await found.waitFor();
+        expect(await found.innerText()).toContain("Agent");
+        await settled(tab);
+        await shoot(tab, `bases-agent-search-${view.name}`);
+        await found.click();
+        expect(await offered()).toEqual(["Ansehen", "Bearbeiten"]);
+        await tab.getByRole("menuitemradio", { name: /^Bearbeiten/ }).click();
+        await dialog.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Speichern" }).click();
+        await dialog.waitFor({ state: "detached" });
+        expect(calls[0]).toEqual({
+          method: "POST",
+          path: `/api/grids/bases/${WERKSTATT_BASE.id}/access`,
+          body: { principal, permission: "write" },
+        });
+        // Opened again, the stored entry says the same.
+        await tab.getByRole("main").getByText("Empfang", { exact: true }).first().waitFor();
+        await tab.getByRole("button", { name: "Zugriff bearbeiten" }).click();
+        await row.waitFor();
+        expect(await row.innerText()).toContain("Agent");
+        await settled(tab);
+        await shoot(tab, `bases-agent-entry-${view.name}`);
+        expect(await offered()).toEqual(["Ansehen", "Bearbeiten"]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   test("the first start makes a base and opens it; the switcher makes one from any base", async () => {
     const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {

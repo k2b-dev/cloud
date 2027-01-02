@@ -25,7 +25,7 @@ import type {
 } from "../../contracts/shared";
 import { GroupNameInputSchema } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
-import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
+import type { RequestAuthority, ServiceAccountRequestActor } from "../../server/middleware/auth";
 import { ratelimit } from "../../server/ratelimit";
 import {
   err,
@@ -1474,6 +1474,8 @@ export const accountsAppService = {
       search?: string;
       /** Internal: exact handle admitted by the target search route after Manage and rate-limit checks. */
       codeAccountHandle?: string;
+      /** Only for a list in which people choose who gets access: it then offers them the agents that they manage. */
+      agentsManagedBy?: RequestAuthority;
       locale?: string;
       kinds?: EntityKind[];
       provider?: UserProvider;
@@ -1517,6 +1519,7 @@ export const accountsAppService = {
         ownAccountsOf: config.actor.userId,
         search: config.search,
         codeAccountHandle: config.codeAccountHandle,
+        agentsManagedBy: config.agentsManagedBy,
         locale: config.locale,
         kinds: config.kinds,
         provider: config.provider,

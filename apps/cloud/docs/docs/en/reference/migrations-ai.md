@@ -5,7 +5,7 @@ section: Reference
 order: 1254
 description: Apply the ai and code migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # AI and Code migrations
@@ -120,7 +120,7 @@ each message and never touches the text of the person.
 | `GET /api/ai/conversations/:id/submission/:draftRevision` and `aiConversations.getDraftSubmission` | `GET /api/ai/conversations/:id/sends/:key` with the key of the message |
 | `POST /api/ai/conversations/:id/turns` with `draftRevision` alone or with `queueId` | Always send a `key`. A program sends `content` instead of `draftRevision`, and `queue: true` instead of `queueId`. The answer in the queue is `{ queued: true, id }`; the server chooses `id`. |
 | `PUT /api/ai/conversations/:id/draft` from a program | Remove the call and send `content`. It answers `409` with the code `client_outdated`. |
-| `POST /api/ai/conversations/:id/dictations/:dictationId/apply` from a program | Read the text of the dictation and send it with `content` |
+| `POST /api/ai/conversations/:id/dictations/:dictationId/apply` from a program | Make the text with [`runAiTranscription()`](#a-recording-belongs-to-the-person-who-spoke) and send it with `content` |
 | `draft` in `POST /api/ai/conversations` from a program | Create the chat, then send its first message with `content` |
 | `AiSubmitConversationDraftInputSchema` from `@k2b/cloud/ai` | `AiSendMessageInputSchema` |
 | `aiConversations.saveDraft` | Nothing: a trusted service has no draft. The person's page uses the route. |
@@ -212,6 +212,32 @@ the person. If the Assistant has a database role of its own, this role needs
 [one more right](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
 Drafts that already name files keep them, and these files stay in the chat.
 
+## A recording belongs to the person who spoke
+
+**Breaking:** A recording in a chat, its sound, and its text belong to the chat and to the person
+who spoke. Before, the sound was a file of the chat. Then everybody who read the chat could listen
+to it, the agent found it, and a copy of the chat had it too.
+
+| Removed or changed | Use instead |
+| --- | --- |
+| `sourcePath` of a dictation, in the answers of `/api/ai/conversations/:id/dictations` | `GET /api/ai/conversations/:id/recordings` for the list, `GET /recordings/:recordingId/content` for one sound, and `DELETE /recordings/:recordingId` to delete it |
+| The sound of a new recording among the files of a chat | The same routes, or `readRecordings()` from `@k2b/cloud/ai/server` for a page |
+| `/api/ai/conversations/:id/dictations` from a program | Nothing: these routes answer `403`. The code is `draft_only_in_person`, unless an earlier check refuses a write with a code of its own. Make a text from audio with `runAiTranscription()` in your own service. |
+| `conversation-dictations` in `AI_INVALIDATION_DOMAINS` and `AiInvalidationDomainSchema` | `AiRecordingsChangedSchema` on the channel `draft` of `/api/ai/live`. The channel carries two kinds of data now. Check it with both schemas and look at `type`. |
+
+An open recording blocks only the input of the person who spoke. Somebody else in the same chat can
+record at the same time.
+
+A page that is open during the update goes on working. It does not hear about a recording on the
+live channel it knows, so Core holds back its answer to `GET /dictations` until the text is there,
+for a minute at most. If the page had already read before the update that a recording waits for its
+text, it does not ask again. It shows the text only after a reload, and the text is not lost. This
+page also does not show a new recording in the files of the chat until its reload.
+
+Core adds the column `keeps_sound` to `ai.dictations` when it starts. Nothing is converted:
+recordings from before the update stay files of the chat, and the person still finds them under
+**Voice recordings**. A recording that is open during the update can still be inserted.
+
 ## Tables for agents
 
 Core creates the tables of agents when it starts. Every person gets a personal agent
@@ -243,7 +269,7 @@ What happens to the account of an agent depends on the kind of the agent:
 
 | Event | Personal agent | Shared agent |
 | --- | --- | --- |
-| Somebody deletes the agent | The database disables the account in the same transaction. The account stays, because comments, drafts and histories refer to it | The database deletes the account, and Core removes everything that was shared with it in any app |
+| Somebody deletes the agent | The database disables the account and revokes its mandate in the same transaction. The account stays, because comments, drafts and histories refer to it | The database deletes the account with its mandate, and Core removes everything that was shared with it in any app |
 | The person is removed | Their agents and all accounts of those agents go too, also the disabled ones | The agent continues |
 
 The database also protects the account of a personal agent when somebody writes with
@@ -255,6 +281,16 @@ plain SQL:
   a group.
 - It gets no API key.
 - No other agent gets the ID of a deleted personal agent.
+
+Every agent has one [mandate](/en/docs/identity/background-mandates#the-mandate-of-an-agent). The
+database writes it with the agent and refuses everybody else who writes it. When Core starts, it
+adds the mandate to every agent that has none, in one statement. It changes nothing else, and a
+later start finds nothing to do. The agents of somebody who is locked or has expired get a paused
+one. The statement took half a second for 1,000 agents and two seconds for 5,000.
+
+For this, the first start with this release replaces a constraint and adds two triggers
+on `auth.mandates`. Nobody can read or write the mandates for that moment. Core waits two seconds
+for each lock, then lets everybody else go first and tries again. Later starts take no lock there.
 
 The table of chats, `ai.conversations`, gets two columns. Both are empty in every chat
 until a later release:
@@ -300,7 +336,8 @@ No other application needs rights on these tables.
 
 A shared agent belongs to nobody. It goes on when the person who created it leaves. There are
 two kinds: a **team** agent, and an agent with **private chats**. Core has the functions that
-create, share, rename and delete them. No page uses these functions yet.
+create, share, rename and delete them, and the routes and the dialog that share them. No page uses
+them yet.
 
 These accounts and groups can get access to a shared agent:
 
@@ -316,6 +353,32 @@ Only a person manages an agent, and only in the browser or in the mobile app. An
 program, a background mandate or the personal agent of this person gets "Use" where the person has
 "Manage". The same holds for a service account in a group that has "Manage". At an agent with
 private chats, a service account gets nothing through a group.
+
+Somebody who manages the agent reads and changes its access over these routes of Core:
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/ai/agents/{id}/access` | Lists the entries with names, and a `revision` of the whole list |
+| `POST /api/ai/agents/{id}/access` | Gives `principal` the `permission` `read` ("Use") or `admin` ("Manage") |
+| `PATCH /api/ai/agents/{id}/access/{accessId}` | Changes the `permission` of an entry |
+| `DELETE /api/ai/agents/{id}/access/{accessId}` | Removes an entry |
+
+Each change answers with the new `revision`. Send the last one as `expectedRevision` in the body, or
+in the query of `DELETE`. Then Core answers `409` and changes nothing if somebody else changed the
+access meanwhile. `409` with `retryable: true` means that somebody is changing access at this
+moment, so send the same request again. Somebody with "Use", and a key or a program of a manager,
+get `403`. Everybody else gets `404`, as for an agent that does not exist. So does everybody for a
+personal agent, which has no entries.
+
+On a page built with `@k2b/ui/v2`, `openAgentAccess({ id, name, privateChats }, { locale })` from
+`@k2b/cloud/access/agent` opens the access dialog with these routes. It resolves `true` when a
+change was stored.
+
+Other applications read an agent as the type `core.agent`. The reader `core.agent.read` returns the
+name, a description, the kind (`personal`, `team` or `private_chats`), the picture, and in
+`view.permission` what the caller may do: `read` for "Use" and `admin` for "Manage". It never
+returns the instructions, the model, the rules, the places, the people or the account. Everybody
+who may not use the agent gets `NOT_FOUND`. The type has no action.
 
 At least one person or group keeps "Manage". The database refuses every change that takes the
 last one away, whoever writes, also when two transactions change the access at the same moment.
@@ -342,8 +405,11 @@ the Assistant in the Cloud app on a phone, and to the panel that shows the Assis
 applications. If Core refuses or does not answer
 within two seconds, the page opens without an agent and the next opening tries again. The log
 of the Assistant then has one line: "The Assistant could not find or create the agent of a
-person." The error in this line says why. `permission denied for table agents` means that the
+person, or let it go on." The error in this line says why. `permission denied for table agents` means that the
 database role of the Assistant lacks the right to read `ai.agents`.
+
+After a lock or an expired account, the agents of a person are stopped. They go on in the same way:
+when the person opens the Assistant.
 
 ### The conversion of old data
 

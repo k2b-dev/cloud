@@ -593,10 +593,10 @@ suiteFor(
     };
     const [small, large] = [new Uint8Array(1), new Uint8Array(AI_FILES_MAX_FILE_BYTES_DEFAULT + 1)];
     expect(await refusal("en", small)).toBe(
-      "Not enough space in this chat. Its files can take up 250 MB together. Files that are not sent yet count too.",
+      "Not enough space in this chat. Its files can take up 250 MB together. Recordings and files that are not sent yet count too.",
     );
     expect(await refusal("de", small)).toBe(
-      "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch nicht gesendete Dateien zählen mit.",
+      "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch Aufnahmen und nicht gesendete Dateien zählen mit.",
     );
     expect(await refusal("en", large)).toBe("This file is too large. A file can take up 50 MB.");
     expect(await refusal("de", large)).toBe("Diese Datei ist zu groß. Eine Datei darf 50 MB groß sein.");

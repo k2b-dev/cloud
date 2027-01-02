@@ -1,5 +1,6 @@
 import type { CloudResourceRef } from "../contracts/capabilities";
 import { CODE_ACCOUNT_HANDLE_PATTERN, type Principal, type ServiceAccountKind, type ServiceAccountStatus } from "../contracts/shared";
+import type { DraftDisplay } from "./access-draft";
 import { accessMessages } from "./messages";
 import type { FoundServiceAccount, PrincipalPickerServiceAccount } from "./PrincipalPicker";
 import { principalLabel } from "./principal-label";
@@ -21,8 +22,21 @@ export type PrincipalSearchEntry = {
   description?: string;
   avatarHash?: string | null;
   serviceAccountKind?: ServiceAccountKind;
+  /** What the server says about a service account, such as "Agent". */
+  serviceAccountDescription?: string;
+  serviceAccountManagedByApp?: true;
   badge?: string;
 };
+
+/** What a list keeps of a principal that somebody picked. */
+export const pickedDisplay = (entry: PrincipalSearchEntry): DraftDisplay => ({
+  displayName: entry.label,
+  groupLabel: entry.groupLabel,
+  avatarHash: entry.avatarHash,
+  serviceAccountKind: entry.serviceAccountKind,
+  ...(entry.serviceAccountDescription ? { serviceAccountDescription: entry.serviceAccountDescription } : {}),
+  ...(entry.serviceAccountManagedByApp ? { serviceAccountManagedByApp: true } : {}),
+});
 
 /** What a search offers: the same choices as `PrincipalPicker`. */
 export type PrincipalSearchOptions = {
@@ -147,9 +161,11 @@ export async function searchPrincipals(
           description:
             account.kind === "resource_bound"
               ? [account.appId, account.resourceType, account.resourceId].filter(Boolean).join(" · ")
-              : kind.label,
+              : account.description || kind.label,
           icon: `ti ${kind.icon}`,
           serviceAccountKind: account.kind,
+          ...(account.description ? { serviceAccountDescription: account.description } : {}),
+          ...(account.managedByApp ? { serviceAccountManagedByApp: true as const } : {}),
         });
       }
     }

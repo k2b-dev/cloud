@@ -1,4 +1,5 @@
 import { isServiceError } from "@k2b/stdlib";
+import { actsForPersonId } from "../access/service-account-facts";
 import type {
   CapabilityAppExecutionContext,
   CapabilityDefinitions,
@@ -34,9 +35,8 @@ export function eventPlaceReader(definitions: CapabilityDefinitions, localType: 
       } else {
         const account = await serviceAccounts.get({ id: reader.principal.serviceAccountId });
         if (!account || account.status !== "active") continue;
-        if (account.kind === "user_delegated") {
-          if (!user || account.delegatedUserId !== user.id) continue;
-        } else if (reader.subject.type !== "service_account" || reader.subject.serviceAccountId !== account.id) continue;
+        if (actsForPersonId(account) !== (user?.id ?? null)) continue;
+        if (!user && (reader.subject.type !== "service_account" || reader.subject.serviceAccountId !== account.id)) continue;
         actor = {
           kind: "service_account",
           serviceAccount: account,

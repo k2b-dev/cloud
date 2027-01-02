@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { reservedEmergencyIdentitySql } from "@k2b/cloud/services/accounts/identity";
 import { addColumns, replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import type { SQL } from "bun";
 import { migrate as migrateAccessBasis } from "./access-basis";
 import { migrateAccountAdminSchema } from "./account-admins";
 import { migrateAccountSources } from "./account-sources";
@@ -21,6 +22,31 @@ import { migrate as migrateServiceAccountFacts } from "./service-account-facts";
 import { migrate as migrateServiceAccountGroupManagers } from "./service-account-group-managers";
 import { migrate as migrateServiceAccountGroups } from "./service-account-groups";
 import { migrate as migrateServiceAccountObjects } from "./service-account-objects";
+
+/**
+ * Only a version of Code and an agent have a mandate without a list, because Core checks each of their calls itself.
+ *
+ * The name stays, although it speaks only of Code: an older Core writes its own text as soon as the name is missing, and with
+ * the mandate of an agent in the table it would not start any more.
+ */
+const migrateMandateListRule = async (): Promise<void> => {
+  const installed = async (db: SQL) => {
+    const [rule] = await db<{ current: boolean }[]>`SELECT position('''agent''::text' IN pg_get_constraintdef(oid)) > 0 AS current
+      FROM pg_constraint WHERE conrelid = 'auth.mandates'::regclass AND conname = 'mandates_code_entry_policy_check'`;
+    return rule;
+  };
+  if ((await installed(sql))?.current) return;
+  await withTableLock(sql, "auth.mandates", async (tx) => {
+    const before = await installed(tx);
+    if (before?.current) return;
+    if (before) await tx`ALTER TABLE auth.mandates DROP CONSTRAINT mandates_code_entry_policy_check`.simple();
+    await tx`ALTER TABLE auth.mandates ALTER COLUMN policy DROP NOT NULL,
+      ADD CONSTRAINT mandates_code_entry_policy_check CHECK (
+        (policy IS NULL AND ((owner_app_id = 'runner' AND workload_type = 'code.version') OR (owner_app_id = 'core' AND workload_type = 'agent'))) OR
+        (policy IS NOT NULL AND policy->>'version' IS NOT DISTINCT FROM '1')
+      )`.simple();
+  });
+};
 
 const AVATAR_HASH = "'^[a-f0-9]{64}$'";
 const AVATAR_DATA_URL = "'^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$'";
@@ -908,18 +934,7 @@ export const migrate = async (): Promise<void> => {
     ON auth.mandates(confirmation_deadline)
     WHERE state IN ('active', 'paused') AND confirmed_at IS NULL
   `.simple();
-  await sql.begin(async (tx) => {
-    // Install once, atomically, even when several Core replicas boot together.
-    await tx`SELECT pg_advisory_xact_lock(hashtextextended('auth.mandates.code-entry-policy', 0))`;
-    const [installed] = await tx`SELECT 1 FROM pg_constraint
-      WHERE conrelid='auth.mandates'::regclass AND conname='mandates_code_entry_policy_check'`;
-    if (installed) return;
-    await tx`ALTER TABLE auth.mandates ALTER COLUMN policy DROP NOT NULL`;
-    await tx`ALTER TABLE auth.mandates ADD CONSTRAINT mandates_code_entry_policy_check CHECK (
-      (policy IS NULL AND owner_app_id='runner' AND workload_type='code.version') OR
-      (policy IS NOT NULL AND policy->>'version' IS NOT DISTINCT FROM '1')
-    )`;
-  });
+  await migrateMandateListRule();
   console.log("  ✓ auth.mandates table");
 
   // The newest capability revision this installation has applied to mandates; written by each app at startup.

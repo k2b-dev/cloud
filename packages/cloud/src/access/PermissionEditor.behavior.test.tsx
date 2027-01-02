@@ -375,6 +375,49 @@ describe("PermissionEditor service accounts", () => {
   }
 
   for (const expanded of [false, true])
+    test(`${expanded ? "expanded" : "compact"}: the account of a shared agent is called Agent and is never offered Manage`, async () => {
+      const dom = createDomTestHarness();
+      installPopoverApi(dom);
+      dom.document.documentElement.lang = "en";
+      const { default: PermissionEditor } = await import("./PermissionEditor");
+      const agent: AccessEntry = {
+        ...serviceEntry("agent"),
+        displayName: "Empfang",
+        serviceAccountDescription: "Agent",
+        serviceAccountManagedByApp: true,
+      };
+      const dispose = render(
+        () => (
+          <PermissionEditor
+            expanded={expanded}
+            initialEntries={[serviceEntry("standalone"), agent]}
+            allowAuthenticated={false}
+            grantAccess={async () => {
+              throw new Error("No selection expected");
+            }}
+            updateAccess={async () => {}}
+            revokeAccess={async () => {}}
+          />
+        ),
+        dom.root,
+      );
+      const row = (name: string) =>
+        Array.from(dom.root.querySelectorAll<HTMLElement>(".group\\/access-row")).find((item) => item.textContent?.includes(name))!;
+      const levels = (name: string) =>
+        Array.from(row(name).querySelectorAll('[role="option"], [role="menuitemradio"]')).map((option) => option.textContent ?? "");
+      try {
+        expect(row("Empfang").textContent).toContain(expanded ? "Agent" : "(Agent)");
+        expect(row("Empfang").textContent).not.toContain("Service account");
+        expect(levels("Granted standalone").some((level) => level.includes("Manage"))).toBe(true);
+        expect(levels("Empfang").length).toBeGreaterThan(0);
+        expect(levels("Empfang").some((level) => level.includes("Manage"))).toBe(false);
+      } finally {
+        dispose();
+        dom.cleanup();
+      }
+    });
+
+  for (const expanded of [false, true])
     test(`${expanded ? "expanded" : "compact"}: grant selection defaults to active accounts, forwards kind eligibility, and keeps existing rows`, async () => {
       const dom = createDomTestHarness();
       installPopoverApi(dom);

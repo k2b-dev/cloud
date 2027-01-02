@@ -163,9 +163,10 @@ databaseSuite()("a shared agent", () => {
         created_by: anna,
       });
       expect(await agentAccess(await inBrowser(anna), agent.id)).toEqual({ level: "manage", reason: null });
-      // No key, no grant, no group: the account stands at its agent and nowhere else. Messages about it are on their way.
+      // No key, no grant, no group: the account stands at its agent and its mandate. Messages about it are on their way.
       expect((await tablesWith([agent.accountId])).filter((table) => table !== "events.outbox")).toEqual([
         "ai.agents",
+        "auth.mandates",
         "auth.service_accounts",
       ]);
     }

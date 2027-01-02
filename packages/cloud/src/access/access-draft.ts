@@ -19,6 +19,8 @@ export type DraftDisplay = {
   serviceAccountDescription?: string;
   /** Where the name of a service account leads, when the server offers it to this viewer. */
   serviceAccountHref?: string;
+  /** An app looks after the service account, such as that of an agent. */
+  serviceAccountManagedByApp?: true;
 };
 
 /** A proposed grant, never a stored entry. Only the dialog's Save applies it. */
@@ -117,6 +119,7 @@ export const draftRows = (draft: AccessDraft): DraftRow[] => [
         serviceAccountKind: entry.serviceAccountKind,
         serviceAccountDescription: entry.serviceAccountDescription,
         serviceAccountHref: entry.serviceAccountHref,
+        serviceAccountManagedByApp: entry.serviceAccountManagedByApp,
       },
       previous,
       next: draft.removed.has(entry.id) ? null : (draft.levels.get(entry.id) ?? previous),

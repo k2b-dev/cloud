@@ -67,6 +67,7 @@ export const emptySidebarSnapshot = (overrides: Partial<AssistantChatContextSnap
   resultsTruncated: false,
   files: [],
   fileCount: 0,
+  recordings: [],
   working: { groups: [], groupCount: 0, looseFiles: [], count: 0, bytes: 0 },
   storage: { usedBytes: 0, maxBytes: 250 * 1024 * 1024 },
   sources: [],

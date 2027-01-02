@@ -21,7 +21,10 @@ import {
   accounts,
   actsForPersonId,
   audit,
+  isCodeAccount,
+  isOrganizationAccount,
   isServiceAccountOAuthAuthorityCurrent,
+  isSharedAgentAccount,
   mandates,
   secrets,
   serviceAccountCredentials,
@@ -29,7 +32,12 @@ import {
   toPgTextArray,
   toPgUuidArray,
 } from "@k2b/cloud/services";
-import { invocationAuthorityFromMandate, resolveInvocationAuthority } from "@k2b/cloud/services/identity";
+import {
+  invocationAuthorityFromMandate,
+  resolveInvocationAuthority,
+  SignInLimitSchema,
+  withSignInLimit,
+} from "@k2b/cloud/services/identity";
 import { z } from "zod";
 import type { Binding } from "../data/bases";
 import { machineStorage } from "../data/machine-storage";
@@ -391,6 +399,11 @@ export async function storageGrants(
   );
   return { items, next: rows.length > 50 ? rows[49]!.id : null };
 }
+/** Who takes access to a storage or a template: an active account of the organization, of Code or of a shared agent. */
+export async function takesAccess(serviceAccountId: string) {
+  const account = await serviceAccounts.get({ id: serviceAccountId });
+  return account?.status === "active" && (isOrganizationAccount(account) || isCodeAccount(account) || isSharedAgentAccount(account));
+}
 export async function grantStorage(
   actor: RequestActor,
   baseId: string,
@@ -401,9 +414,7 @@ export async function grantStorage(
   relativePath(path);
   if (!(await machineStorage.owner(baseId))) throw new FilesError("not_found", 404);
   if (principal.type === "service_account") {
-    const account = await serviceAccounts.get({ id: principal.serviceAccountId });
-    if (!account || account.status !== "active" || !["standalone", "agent", "code"].includes(account.kind ?? ""))
-      throw new FilesError("forbidden", 403);
+    if (!(await takesAccess(principal.serviceAccountId))) throw new FilesError("forbidden", 403);
   } else if (principal.type !== "user" && principal.type !== "group") throw new FilesError("forbidden", 403);
   const id = await sql.begin(async (tx) => {
     if (!(await lockAccessMutationAuthority({ subject: filesSubject(actor), principal }, tx))) throw new FilesError("forbidden", 403);
@@ -467,20 +478,25 @@ type Ticket = {
   payload: string;
   expires_at: Date;
 };
-const LinkMandate = z.object({ mandateId: z.uuid(), mandateRevision: z.number().int().positive() });
+/** A link from before the limit was stored has none, and opens what it opened before. */
+const LinkMandate = z.object({
+  mandateId: z.uuid(),
+  mandateRevision: z.number().int().positive(),
+  signInLimit: SignInLimitSchema.optional(),
+});
 /**
  * A mandate for an account with all rights of its person has no key that could say later that it sets no limit. So the
- * link names the mandate itself.
+ * link names the mandate itself, with the limit of the sign-in from which the order came.
  */
 const linkMandate = (actor: RequestActor) =>
   "unscoped" in actor && actor.unscoped && actor.delegation?.credentialKind === "mandate" ? LinkMandate.parse(actor.delegation) : undefined;
 /** The caller of such a link as of now: the account, its person and this revision of the mandate all have to be current. */
-async function currentMandateActor({ mandateId, mandateRevision }: z.infer<typeof LinkMandate>): Promise<RequestActor> {
+async function currentMandateActor({ mandateId, mandateRevision, signInLimit }: z.infer<typeof LinkMandate>): Promise<RequestActor> {
   const mandate = await mandates.get(mandateId);
   const authority =
     mandate &&
     (await resolveInvocationAuthority({
-      ...invocationAuthorityFromMandate({ ...mandate, mandateId, mandateRevision }),
+      ...withSignInLimit(invocationAuthorityFromMandate({ ...mandate, mandateId, mandateRevision }), signInLimit ?? null),
       act: { sub: "app:filesv2" },
       jti: crypto.randomUUID(),
       exp: Math.floor(Date.now() / 1_000) + 60,

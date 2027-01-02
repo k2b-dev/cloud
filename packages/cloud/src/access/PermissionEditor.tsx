@@ -3,6 +3,7 @@ import { For, Show } from "solid-js";
 import { CloudAvatar } from "../account/Avatar";
 import type { CloudResourceRef } from "../contracts/capabilities";
 import type { AccessEntry, PermissionLevel, Principal, ServiceAccountKind, ServiceAccountStatus } from "../contracts/shared";
+import type { DraftDisplay } from "./access-draft";
 import { createGroupCoverage, type GroupCoverage, GroupCoveragePanel, GroupCoverageToggle } from "./GroupCoverage";
 import { accessMessages } from "./messages";
 import PrincipalAvatar from "./PrincipalAvatar";
@@ -10,7 +11,7 @@ import PrincipalPicker, { principalKey } from "./PrincipalPicker";
 import { createPermissionEditorState } from "./permission-editor-state";
 import { type AllowedLevel, defaultLabels, type GrantableLevel, levelKey, type ResolvedLevel } from "./permission-levels";
 import { ServiceAccountLookup } from "./ServiceAccountLookup";
-import { serviceAccountKindDisplay } from "./service-account-kind";
+import { serviceAccountKindDisplay, serviceAccountWord } from "./service-account-kind";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Public API
@@ -45,12 +46,7 @@ export type PermissionEditorProps = {
   /** Grant access. The caller closes over the resource id. The optional
    *  display metadata lets deferred form drafts retain the selected name
    *  and, for service accounts, the kind shown in the row. */
-  grantAccess: (
-    principal: Principal,
-    permission: GrantableLevel,
-    display?: { displayName: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind },
-    scope?: string,
-  ) => Promise<AccessEntry>;
+  grantAccess: (principal: Principal, permission: GrantableLevel, display?: DraftDisplay, scope?: string) => Promise<AccessEntry>;
 
   /** Update an existing entry's permission level and, for a scoped level, its scope. */
   updateAccess: (accessId: string, permission: GrantableLevel, scope?: string) => Promise<void>;
@@ -228,7 +224,7 @@ export default function PermissionEditor(props: PermissionEditorProps) {
                   onSelect={(principal, display) => {
                     if (!canStart()) return;
                     setDraft({ principal, display });
-                    setDraftLevel(allowed(principal, display.serviceAccountKind)[0]?.key ?? "read");
+                    setDraftLevel(allowed(principal, display)[0]?.key ?? "read");
                   }}
                 />
               }
@@ -257,7 +253,7 @@ export default function PermissionEditor(props: PermissionEditorProps) {
             aria-label={t().newPermission}
             value={draftLevel}
             disabled={saving()}
-            options={allowed(draft()?.principal ?? { type: "user", userId: "" }, draft()?.display.serviceAccountKind).map((option) => ({
+            options={allowed(draft()?.principal ?? { type: "user", userId: "" }, draft()?.display).map((option) => ({
               value: option.key,
               label: option.label,
             }))}
@@ -275,7 +271,7 @@ export default function PermissionEditor(props: PermissionEditorProps) {
                 void grant(
                   selection.principal,
                   selection.display,
-                  allowed(selection.principal, selection.display.serviceAccountKind).find((option) => option.key === draftLevel()),
+                  allowed(selection.principal, selection.display).find((option) => option.key === draftLevel()),
                 );
             }}
           >
@@ -489,8 +485,7 @@ function AccessEntryRow(props: {
                     : props.entry.principal.type === "authenticated"
                       ? (props.signedInDescription ?? t().signedInPermission({ level: display().label.toLocaleLowerCase(locale()) }))
                       : props.entry.principal.type === "service_account"
-                        ? (props.entry.serviceAccountKind && serviceAccountKindDisplay(props.entry.serviceAccountKind, t()).label) ||
-                          t().organizationServiceAccount
+                        ? (serviceAccountWord(props.entry, t()) ?? t().organizationServiceAccount)
                         : "")}
               <Show when={props.ownEntry}> · {t().you}</Show>
             </span>
@@ -498,14 +493,7 @@ function AccessEntryRow(props: {
           <Show when={props.entry.principal.type === "public"}>
             <span class="truncate text-xs text-dimmed">({t().anyoneWithLink})</span>
           </Show>
-          <Show
-            when={
-              !props.expanded &&
-              props.entry.principal.type === "service_account" &&
-              props.entry.serviceAccountKind &&
-              serviceAccountKindDisplay(props.entry.serviceAccountKind, t()).label
-            }
-          >
+          <Show when={!props.expanded && props.entry.principal.type === "service_account" && serviceAccountWord(props.entry, t())}>
             {(label) => <span class="truncate text-xs text-dimmed">({label()})</span>}
           </Show>
           <Show when={props.coverage}>

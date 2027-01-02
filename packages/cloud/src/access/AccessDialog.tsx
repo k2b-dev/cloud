@@ -450,14 +450,7 @@ export function AccessDialog(
                   })
                 }
                 onSelect={(principal, display) => {
-                  edit((current) =>
-                    addPrincipal(
-                      current,
-                      principal,
-                      withDescription(principal, display),
-                      firstLevel(principal, display.serviceAccountKind),
-                    ),
-                  );
+                  edit((current) => addPrincipal(current, principal, withDescription(principal, display), firstLevel(principal, display)));
                   // A service account or an API key joins its own section further down; on a phone the sheet brings
                   // the new row into view, as it does for the handle field.
                   if (isCodeAccount(display.serviceAccountKind) || isApiKeyAccount(display.serviceAccountKind))

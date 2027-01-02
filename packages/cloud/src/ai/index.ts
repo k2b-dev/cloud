@@ -1,5 +1,6 @@
 export type { DecisionAnswers, DecisionImage, DecisionQuestions } from "@k2b/nessi/ai";
 export * from "../shared/ai-models";
+export { type AgentProfile, readAgentProfile } from "./agents/agent-profile";
 export { migrateCloudAgents } from "./agents/agents-migrate";
 export { chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
 export {
@@ -114,6 +115,7 @@ export {
   cloudAiNumberFormatSchema,
   parseCloudAiChartInput,
 } from "./default-tool-contracts";
+export type { AiRecording } from "./dictations";
 export {
   type AiChatEnrichment,
   AiChatEnrichmentSchema,
@@ -200,6 +202,8 @@ export {
   type AiInvalidationDomain,
   AiInvalidationDomainSchema,
   AiInvalidationSchema,
+  type AiRecordingsChanged,
+  AiRecordingsChangedSchema,
 } from "./live-events";
 export {
   AI_LOCAL_BATCH_MAX_ITEMS,

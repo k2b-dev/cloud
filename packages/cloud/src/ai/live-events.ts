@@ -5,7 +5,6 @@ export const AI_INVALIDATION_DOMAINS = [
   "conversation-detail",
   "conversation-sources",
   "conversation-files",
-  "conversation-dictations",
   /** A Cloud administrator decided a Code version the user submitted: its card in the chat reads its state again. */
   "code-versions",
 ] as const;
@@ -44,3 +43,14 @@ export const AiDraftChangedSchema = z.strictObject({
 });
 
 export type AiDraftChanged = z.infer<typeof AiDraftChangedSchema>;
+
+/**
+ * The data of the other update on that channel: a recording of the person in this chat is new, is a text now, was inserted,
+ * discarded or deleted. The open page reads the recordings of the chat again.
+ */
+export const AiRecordingsChangedSchema = z.strictObject({
+  type: z.literal("ai.recordings_changed"),
+  conversationId: AiResourceIdSchema,
+});
+
+export type AiRecordingsChanged = z.infer<typeof AiRecordingsChangedSchema>;

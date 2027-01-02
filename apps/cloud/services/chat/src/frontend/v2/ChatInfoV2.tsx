@@ -333,15 +333,16 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
         : member.groupSize > GROUP_COUNT_LIMIT
           ? t().largeGroup
           : t().groupPeople({ count: member.groupSize }),
-      member.serviceAccountKind
-        ? member.serviceAccountKind === "agent" || member.serviceAccountKind === "standalone"
-          ? t().agentAccount
-          : member.serviceAccountKind === "resource_bound"
-            ? t().resourceAccount
-            : member.serviceAccountKind === "code"
-              ? t().codeAccount
-              : t().delegatedAccount
-        : null,
+      member.serviceAccountDescription ??
+        (member.serviceAccountKind
+          ? member.serviceAccountKind === "agent" || member.serviceAccountKind === "standalone"
+            ? t().agentAccount
+            : member.serviceAccountKind === "resource_bound"
+              ? t().resourceAccount
+              : member.serviceAccountKind === "code"
+                ? t().codeAccount
+                : t().delegatedAccount
+          : null),
       // A code account acts with the authority of the code that runs it, as v1 says under its name.
       member.serviceAccountKind === "code" ? t().codeAuthority : null,
       permissionLabel(member.permission),
@@ -363,7 +364,7 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
                 if (level) void members.changePermission(member, level);
               },
               items: levels
-                .filter((level) => member.serviceAccountKind !== "code" || level !== "admin")
+                .filter((level) => level !== "admin" || !(member.serviceAccountKind === "code" || member.serviceAccountManagedByApp))
                 .map((level) => ({
                   label: permissionLabel(level),
                   value: level,

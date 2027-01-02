@@ -1,16 +1,17 @@
 import { Chip, Inline, Lookup, Popover, Text, useLocale } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import type { Principal, ServiceAccountKind } from "../contracts/shared";
+import type { Principal } from "../contracts/shared";
+import type { DraftDisplay } from "./access-draft";
 import { accessMessages } from "./messages";
 import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
-import { type PrincipalSearchEntry, type PrincipalSearchOptions, searchPrincipals } from "./principal-search";
+import { type PrincipalSearchEntry, type PrincipalSearchOptions, pickedDisplay, searchPrincipals } from "./principal-search";
 
 /** One principal the picker holds: who it is and how it shows. */
 export type PickedPrincipal = {
   principal: Principal;
-  display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
+  display: DraftDisplay;
 };
 
 export type PrincipalPickerV2Props = PrincipalSearchOptions & {
@@ -73,15 +74,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
       entry.label.toLowerCase().includes(typed);
     for (const entry of entries.filter(answers)) {
       const key = principalKey(entry.principal);
-      seen.set(key, {
-        principal: entry.principal,
-        display: {
-          displayName: entry.label,
-          groupLabel: entry.groupLabel,
-          avatarHash: entry.avatarHash,
-          serviceAccountKind: entry.serviceAccountKind,
-        },
-      });
+      seen.set(key, { principal: entry.principal, display: pickedDisplay(entry) });
       if (!existing.has(key)) items.push(itemOf(entry));
       else {
         const reason = props.takenReason?.(entry.principal);

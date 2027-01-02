@@ -1,4 +1,5 @@
 import { isOwnAccountOfPerson } from "../../access/service-account-facts";
+import { AGENT_MANDATE_WORKLOAD_TYPE, AGENT_RESOURCE_TYPE } from "../../ai/agents/contracts";
 import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 
@@ -46,6 +47,8 @@ type ServiceAccountRow = Record<string, unknown> &
     resource_id: string | null;
     service_account_created_by: string | null;
     service_account_created_at: Date | string;
+    /** The call runs under the one mandate of the agent whose account this is. */
+    under_agent_mandate: boolean;
   };
 
 export type ResolvedInvocationAuthority = {
@@ -136,12 +139,13 @@ const actingUser = (user: User, claims: InvocationPrincipalClaims): User => {
 
 /**
  * Older readers in applications look at the scopes of an account and know neither a session nor a mandate. They see the
- * full list beside the session of its person, and at most `read` and `write` for Code, never more than the limit of the
- * sign-in the Code came from. The signed claims and `RequestAuthority.scopes` stay empty, and no scope grants anything.
+ * full list beside the session of its person, and at most `read` and `write` for Code and for a shared agent, never more than
+ * the limit of the sign-in the order came from. The signed claims and `RequestAuthority.scopes` stay empty, and no scope
+ * grants anything.
  */
-const projectedScopes = (claims: InvocationPrincipalClaims, code: boolean, scopes: string[]): string[] => {
+const projectedScopes = (claims: InvocationPrincipalClaims, upToWriteOnly: boolean, scopes: string[]): string[] => {
   if (claims.credential_kind === "session") return [...SESSION_ACCOUNT_SCOPES];
-  if (!code) return scopes;
+  if (!upToWriteOnly) return scopes;
   return claims.sign_in_limit ? upToWrite(claims.sign_in_limit) : ["read", "write"];
 };
 const upToWrite = ({ scopes }: SignInLimit): string[] => [
@@ -265,13 +269,18 @@ export const resolveInvocationAuthority = async (
     ? sql`EXISTS (SELECT 1 FROM oauth.clients WHERE client_id = ${claims.oauth_client_id})`
     : sql`true`;
   // A pause ends every call under a mandate of an account that acts with all rights of its person, also one that Core
-  // signed before. Otherwise a call from before a lock would count again after the unlock.
-  const personMandateCurrent = claims.mandate_id
-    ? sql`(sa.account_access <> 'owner' OR EXISTS (
+  // signed before. Otherwise a call from before a lock would count again after the unlock. The same holds for every agent.
+  const mandateCurrent = claims.mandate_id
+    ? sql`((sa.account_access <> 'owner' AND sa.managed_for_type IS DISTINCT FROM ${AGENT_RESOURCE_TYPE}) OR EXISTS (
         SELECT 1 FROM auth.mandates WHERE id = ${claims.mandate_id}::uuid AND revision = ${claims.mandate_revision}
           AND state = 'active' AND confirmed_at IS NOT NULL AND (expires_at IS NULL OR expires_at > now())
           AND subject_service_account_id = sa.id))`
     : sql`true`;
+  const underAgentMandate =
+    claims.mandate_id && claims.workload_type === AGENT_MANDATE_WORKLOAD_TYPE
+      ? sql`EXISTS (SELECT 1 FROM auth.mandates WHERE id = ${claims.mandate_id}::uuid AND owner_app_id = 'core'
+          AND workload_type = ${AGENT_MANDATE_WORKLOAD_TYPE} AND workload_id = sa.managed_for_id AND subject_service_account_id = sa.id)`
+      : sql`false`;
   const rows = await query<ServiceAccountRow[]>`
     SELECT
       sa.id AS service_account_id,
@@ -286,6 +295,7 @@ export const resolveInvocationAuthority = async (
       sa.resource_id,
       sa.created_by AS service_account_created_by,
       sa.created_at AS service_account_created_at,
+      ${underAgentMandate} AS under_agent_mandate,
       ${serviceAccountFactsSql()},
       ${userProjectionSql()},
       ${serviceAccountOwnerSql()}
@@ -294,7 +304,7 @@ export const resolveInvocationAuthority = async (
     ${serviceAccountOwnerJoin()}
     ${userProjectionJoin()}
     WHERE sa.id = ${claims.sub}::uuid
-      AND sa.status = 'active' AND ${codeMandateCurrent} AND ${personMandateCurrent} AND ${oauthClientCurrent}
+      AND sa.status = 'active' AND ${codeMandateCurrent} AND ${mandateCurrent} AND ${oauthClientCurrent}
   `;
   const row = rows[0];
   if (!row) return null;
@@ -331,7 +341,7 @@ export const resolveInvocationAuthority = async (
   const facts = {
     kind: "service_account" as const,
     serviceAccount,
-    scopes: projectedScopes(claims, serviceAccount.kind === "code", scopes),
+    scopes: projectedScopes(claims, serviceAccount.kind === "code" || (row.under_agent_mandate && !delegatedUser), scopes),
     // Under a mandate the policy limits an account with all rights of its person, as it limits the person.
     ...(claims.scopes === null || (delegatedUser && claims.credential_kind === "mandate") ? { unscoped: true as const } : {}),
     credentialId: claims.credential_id ?? null,

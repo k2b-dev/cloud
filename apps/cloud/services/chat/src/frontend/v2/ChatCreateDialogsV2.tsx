@@ -90,7 +90,10 @@ export function GuestMembersV2(props: MemberPickerProps & { hint?: string; error
             {(member) => (
               <Row
                 {...chosenFace(member)}
-                lines={[member.displayName, member.serviceAccountKind ? accountKindLabel(t, member.serviceAccountKind) : ""]}
+                lines={[
+                  member.displayName,
+                  member.serviceAccountKind ? accountKindLabel(t, member.serviceAccountKind, member.serviceAccountDescription) : "",
+                ]}
                 end={
                   <Button
                     danger={false /* takes a name off a list that is only being made */}

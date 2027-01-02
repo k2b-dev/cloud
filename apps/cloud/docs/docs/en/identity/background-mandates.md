@@ -5,7 +5,7 @@ section: Identity and access
 order: 358
 description: Let durable app work call another application without storing a user's session or API key.
 tags: [identity, background, capabilities, mandates]
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # Background authority mandates
@@ -186,7 +186,8 @@ Core has already signed is refused as well.
 person, or an enabled account does not start it again. The person has to resume it.
 There is no page and no route for this yet: `mandates.resume()` does it in Core, with
 the authority of the person. While the cause lasts, it answers with an error. Show in
-your application that the work is paused and that its owner has to resume it.
+your application that the work is paused and that its owner has to resume it. Only
+[agents](#the-mandate-of-an-agent) go on when their person opens the Assistant.
 
 If an administrator turns off a whole
 [category of accounts](/en/docs/operations/account-categories), the mandate has no
@@ -201,6 +202,58 @@ the call where it checks scopes.
 An [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
 cannot be the subject. `mandates.create()` answers with an error, and the database
 refuses such a mandate too.
+
+## The mandate of an agent
+
+Every [agent](/en/docs/reference/migrations-ai#tables-for-agents) has exactly one mandate,
+its permission to act when nobody is signed in. No part of Cloud calls with it yet.
+
+| Field | Value |
+| --- | --- |
+| `ownerAppId`, `workloadType` | `core`, `agent` |
+| `workloadId` | The public ID of the agent |
+| `subject` | The service account of the agent |
+| `policy` | `null` |
+| `expiresAt` | `null` |
+
+**It comes and ends with the agent.** The database writes it together with the agent.
+Nobody can create, confirm, change, pause, resume or revoke it: no person, no
+administrator and no application. The functions and routes for mandates answer `403`, and
+the database refuses such a change as well. The account of an agent gets no other mandate
+either. Reading works as for every mandate.
+
+**What the agent may do.** A personal agent may do what its person may do at that moment.
+For a person who administers Cloud, this includes the administration. A shared agent may
+do what was shared with its account, up to `write`. It never administers anything.
+
+**Core checks every call.** The mandate has no list of operations. Instead, Core asks the
+rules of the agent before it signs a call. So only Core calls with this mandate:
+
+- The [invocation broker](#invoke-a-capability) answers an application with `403`.
+- An application that handles a call of an agent cannot
+  [ask another application](/en/docs/platform/app-to-app-queries) on its behalf.
+
+**An application has to let shared agents in.** The account of a shared agent belongs to an
+object, the agent. Applications refuse such an account unless their
+[grant rule](/en/docs/identity/permission-context) admits it with `binding(scope, id)`. The
+built-in applications do not do this yet. An application with an older `@k2b/cloud`
+refuses a shared agent, too.
+
+| What happens | Personal agent | Shared agent |
+| --- | --- | --- |
+| The person is locked, expires, or is removed from their account source | Paused | Goes on |
+| An administrator disables the account of the agent | Paused | Every call is refused until the account is enabled again |
+| Somebody deletes the agent | Revoked for good | Deleted with the account |
+| The person is removed from Cloud | Deleted with the agent | Goes on, and `createdByUserId` becomes empty |
+
+**Only the person brings a paused one back.** When they open the Assistant after the
+unlock, all of their agents go on. Cloud does not ask. A key, a program with OAuth, an agent,
+a background job and an administrator do not bring it back.
+
+**What was bound to the old revision stays ended.** Each pause and each resume raises the
+revision of the mandate. A subscription to events or a download link that names the old
+revision does not come back by itself. Code that subscribes for an agent has to subscribe
+again after a resume.
 
 ## The limit of the sign-in that gave the order
 
@@ -273,8 +326,8 @@ Signed-in and group grants supply no access.
 Existing `core` Code mandates keep their saved policies and never become
 policy-free through update, resume or same-version reactivation. Explicit
 activation of a new version creates the new entry. Old entries are revoked
-only after their queued and running work drains. Other workloads still require
-a policy; this change does not migrate Mail. Retired routine mandates are revoked.
+only after their queued and running work drains. Apart from Code, only
+[agents](#the-mandate-of-an-agent) have no policy. Retired routine mandates are revoked.
 
 Code Actions need an explicit `silent` policy that permits routines. Version
 approval does not override `ask`, `routines: false`, or `unattended: false`.

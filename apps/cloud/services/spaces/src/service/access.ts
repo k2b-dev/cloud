@@ -16,6 +16,7 @@ import {
   ensureManagerRemains,
   getEffectivePermissions,
   lockAccessMutationAuthority,
+  managedAccountDisplay,
   type PermissionLevel,
   type Principal,
   type RequestActor,
@@ -53,6 +54,8 @@ type DbSpaceAccess = {
   service_account_title: string | null;
   service_account_handle: string | null;
   service_account_status: string | null;
+  managed_by_app: string | null;
+  managed_for_type: string | null;
 };
 
 export { isSpaceResourceId, SPACE_RESOURCE_TYPE, SPACES_APP_ID };
@@ -153,7 +156,8 @@ export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: C
       u.avatar_hash AS user_avatar_hash,
       g.name AS group_name,
       account.name AS service_account_name,
-      account.title AS service_account_title, account.handle AS service_account_handle, account.status AS service_account_status
+      account.title AS service_account_title, account.handle AS service_account_handle, account.status AS service_account_status,
+      account.managed_by_app, account.managed_for_type
     FROM spaces.space_access sa
     JOIN auth.access a ON sa.access_id = a.id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
@@ -191,6 +195,7 @@ export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: C
         ? row.group_name || undefined
         : row.service_account_name || undefined,
     ...(row.user_id ? { avatarHash: row.user_avatar_hash } : {}),
+    ...managedAccountDisplay(row, display.locale),
   }));
 
   const presentCode = codeAccountPresenter(display);

@@ -50,6 +50,7 @@ import { coreUserEvents, coreUserEventTypes } from "@k2b/cloud/services/core-use
 import { principalLabel } from "@k2b/cloud/shared";
 import { err, fail, i18n, ok } from "@k2b/stdlib";
 import { z } from "zod";
+import { agentQueries, agentTypes } from "./agent-capability";
 import { aiChatCreateAction } from "./ai-chat-create";
 import { aiChatSendAction } from "./ai-chat-send";
 import { aiChatSendData, chatSendSnapshot } from "./ai-chat-send-result";
@@ -635,6 +636,7 @@ export const aiCapabilities = defineCapabilities({
   events: { ...coreUserEvents, ...codeReviewEvents },
   types: {
     ...coreUserEventTypes,
+    ...agentTypes,
     code: {
       title: "Code",
       description: "One independently versioned Code resource.",
@@ -662,6 +664,7 @@ export const aiCapabilities = defineCapabilities({
     },
   },
   queries: {
+    ...agentQueries,
     ...generatedFileQueries,
     ...codeReadModelQueries,
     "code.event.catchup.read": {

@@ -9,6 +9,8 @@ export type ChosenMember = {
   principal: MemberPrincipal;
   displayName: string;
   serviceAccountKind?: import("zod").z.infer<typeof MemberSchema>["serviceAccountKind"];
+  /** What the account is, when Cloud has a word for it, such as "Agent". */
+  serviceAccountDescription?: string;
 };
 
 /** A person's avatar, or the quiet round tile the permission editor shows for a group. */
@@ -49,16 +51,21 @@ export type MemberPickerProps = {
   onChange: (chosen: ChosenMember[]) => void;
 };
 
-/** What kind of account a chosen service account is, in words. */
-export const accountKindLabel = (t: ReturnType<typeof useChatMessages>, kind: NonNullable<ChosenMember["serviceAccountKind"]>) => {
+/** What kind of account a chosen service account is, in words: those of Cloud, such as "Agent", or else the chat's own. */
+export const accountKindLabel = (
+  t: ReturnType<typeof useChatMessages>,
+  kind: NonNullable<ChosenMember["serviceAccountKind"]>,
+  description?: string,
+) => {
   const words = t();
-  return kind === "agent" || kind === "standalone"
-    ? words.agentAccount
-    : kind === "resource_bound"
-      ? words.resourceAccount
-      : kind === "code"
-        ? words.codeAccount
-        : words.delegatedAccount;
+  return kind === "code"
+    ? words.codeAccount
+    : (description ??
+        (kind === "agent" || kind === "standalone"
+          ? words.agentAccount
+          : kind === "resource_bound"
+            ? words.resourceAccount
+            : words.delegatedAccount));
 };
 
 /**
@@ -94,9 +101,17 @@ export function MemberSearch(props: MemberPickerProps & { ref?: (element: HTMLDi
   const taken = () => [...props.excluded, ...props.chosen.map((member) => member.principal)];
   // A chat takes at most one page of new entries per request.
   const full = () => props.chosen.length >= MEMBER_PAGE_SIZE;
-  const choose = (principal: MemberPrincipal, displayName: string, serviceAccountKind?: ChosenMember["serviceAccountKind"]) => {
+  const choose = (
+    principal: MemberPrincipal,
+    displayName: string,
+    serviceAccountKind?: ChosenMember["serviceAccountKind"],
+    serviceAccountDescription?: string,
+  ) => {
     if (taken().some((known) => principalKey(known) === principalKey(principal))) return;
-    props.onChange([...props.chosen, { principal, displayName, ...(serviceAccountKind ? { serviceAccountKind } : {}) }]);
+    props.onChange([
+      ...props.chosen,
+      { principal, displayName, ...(serviceAccountKind ? { serviceAccountKind, serviceAccountDescription } : {}) },
+    ]);
   };
   return (
     <div ref={props.ref} role="group" aria-label={t().people}>
@@ -111,7 +126,7 @@ export function MemberSearch(props: MemberPickerProps & { ref?: (element: HTMLDi
             disabled={props.disabled || full()}
             onSelect={(principal, display) => {
               if (principal.type === "user" || principal.type === "group" || principal.type === "service_account")
-                choose(principal, display.displayName, display.serviceAccountKind);
+                choose(principal, display.displayName, display.serviceAccountKind, display.serviceAccountDescription);
             }}
           />
         }
@@ -150,7 +165,9 @@ export default function MemberPicker(props: MemberPickerProps): JSX.Element {
                 <MemberAvatar principal={member.principal} displayName={member.displayName} />
                 <span class="min-w-0 flex-1 truncate text-sm">{member.displayName}</span>
                 <Show when={member.serviceAccountKind}>
-                  {(kind) => <StatusBadge tone="neutral" variant="text" label={accountKindLabel(t, kind())} />}
+                  {(kind) => (
+                    <StatusBadge tone="neutral" variant="text" label={accountKindLabel(t, kind(), member.serviceAccountDescription)} />
+                  )}
                 </Show>
                 <IconButton
                   label={t().removeName({ name: member.displayName })}

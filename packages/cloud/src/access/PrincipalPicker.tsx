@@ -2,9 +2,10 @@ import { Combobox, type ComboboxOption, useLocale } from "@k2b/ui";
 import { createSignal, type JSX } from "solid-js";
 import type { CloudResourceRef } from "../contracts/capabilities";
 import type { Principal, ServiceAccountKind, ServiceAccountStatus } from "../contracts/shared";
+import type { DraftDisplay } from "./access-draft";
 import { accessMessages } from "./messages";
 import { principalKey } from "./principal-key";
-import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search";
+import { type PrincipalSearchEntry, pickedDisplay, searchPrincipals } from "./principal-search";
 
 export { principalKey };
 
@@ -21,12 +22,16 @@ type Entity =
         resourceType: string | null;
         resourceId: string | null;
         status: ServiceAccountStatus;
+        /** What the server says about the account, such as "Agent". */
+        description?: string;
+        /** An app looks after the account, such as that of an agent. */
+        managedByApp?: true;
       };
     };
 /** A service account found by its handle, ready to become a row. */
 export type FoundServiceAccount = {
   principal: Principal;
-  display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
+  display: DraftDisplay;
   /** The server's line under the name, such as "Service account of a mailbox". */
   description?: string;
 };
@@ -67,11 +72,8 @@ export default function PrincipalPicker(props: {
    * accounts; the hit carries the "Service account" badge.
    */
   findServiceAccount?: (handle: string, signal: AbortSignal) => Promise<FoundServiceAccount | null>;
-  /** `serviceAccountKind` is set for service accounts so a new row can show the same kind as the result. */
-  onSelect: (
-    principal: Principal,
-    display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind },
-  ) => void;
+  /** `display` holds all that a new row needs to show the same as the result. */
+  onSelect: (principal: Principal, display: DraftDisplay) => void;
 }) {
   const locale = useLocale(),
     t = () => accessMessages.resolve([locale()]).t;
@@ -116,13 +118,7 @@ export default function PrincipalPicker(props: {
       empty={typeof props.empty === "function" ? props.empty(lastQuery()) : props.empty}
       onSelect={(option) => {
         const entry = selectable.get(option.id);
-        if (entry)
-          props.onSelect(entry.principal, {
-            displayName: entry.label,
-            groupLabel: entry.groupLabel,
-            avatarHash: entry.avatarHash,
-            serviceAccountKind: entry.serviceAccountKind,
-          });
+        if (entry) props.onSelect(entry.principal, pickedDisplay(entry));
       }}
     />
   );

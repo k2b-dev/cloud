@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { createAccess, getEffectivePermission } from "@k2b/cloud/server";
 import { serviceAccounts } from "@k2b/cloud/services";
-import { prepareAgents } from "../../../../../../../scripts/fixtures/agents";
+import { mandateOf, prepareAgents } from "../../../../../../../scripts/fixtures/agents";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { brokenRules } from "../../../test/service-account-rules.test-fixture";
 
@@ -451,6 +451,62 @@ databaseSuite()("an older Core that starts after the migration", () => {
     expect(await sql`SELECT id FROM auth.service_accounts WHERE owned_by_user_id = ${anna}::uuid`).toHaveLength(0);
     await sql`DELETE FROM auth.groups WHERE id = ${group}::uuid`;
     await agents.cleanUp();
+  });
+
+  test("the mandate of an agent stays as it is, still stops with its person, and nobody else writes it", async () => {
+    const agents = prepareAgents();
+    const anna = await agents.addPerson();
+    const [kept, deleted, team] = [await agents.addPersonal(anna), await agents.addPersonal(anna), await agents.addTeam()];
+    const rows = async () =>
+      (
+        await sql`SELECT mandate.*, mandate.xmin::text AS written FROM auth.mandates mandate
+        WHERE workload_type = 'agent' ORDER BY id`
+      ).map((row: object) => ({ ...row }));
+    const before = await rows();
+    // What the releases before run at every start. They look only for the name of the rule, and their own text would fail here.
+    await sql.begin(async (tx) => {
+      const [installed] = await tx`SELECT 1 FROM pg_constraint
+        WHERE conrelid='auth.mandates'::regclass AND conname='mandates_code_entry_policy_check'`;
+      if (installed) return;
+      await tx`ALTER TABLE auth.mandates ALTER COLUMN policy DROP NOT NULL`;
+      await tx`ALTER TABLE auth.mandates ADD CONSTRAINT mandates_code_entry_policy_check CHECK (
+        (policy IS NULL AND owner_app_id='runner' AND workload_type='code.version') OR
+        (policy IS NOT NULL AND policy->>'version' IS NOT DISTINCT FROM '1')
+      )`;
+    });
+    await sql`UPDATE auth.mandates SET confirmed_at = COALESCE(confirmed_at, created_at)
+      WHERE confirmed_at IS NULL AND confirmation_deadline IS NULL`;
+    expect(await rows()).toEqual(before);
+    expect(before).toHaveLength(3);
+
+    // As its functions write, which do not know this type.
+    const nobody = { errno: "23514", message: expect.stringContaining("nobody writes it") };
+    for (const { accountId } of [kept, team]) {
+      const { mandate_id: id } = (await mandateOf(accountId))!;
+      for (const change of [
+        sql`UPDATE auth.mandates SET state = 'paused', revision = revision + 1, updated_at = now() WHERE id = ${id}::uuid`,
+        sql`UPDATE auth.mandates SET state = 'revoked', revision = revision + 1, revoked_at = now(), revoked_by_user_id = ${anna}::uuid,
+          revoke_reason = 'Example' WHERE id = ${id}::uuid`,
+        sql`DELETE FROM auth.mandates WHERE id = ${id}::uuid`,
+      ])
+        await expect(change.execute()).rejects.toMatchObject(nobody);
+    }
+
+    const states = async () =>
+      (
+        await sql<
+          { id: string; state: string }[]
+        >`SELECT subject_service_account_id AS id, state FROM auth.mandates WHERE workload_type = 'agent'`
+      ).reduce<Record<string, string>>((all, { id, state }) => ({ ...all, [id]: state }), {});
+    await sql`DELETE FROM ai.agents WHERE id = ${deleted.id}::uuid`;
+    await sql`UPDATE auth.users SET status = 'locked' WHERE id = ${anna}::uuid`;
+    await sql`UPDATE auth.users SET status = 'active' WHERE id = ${anna}::uuid`;
+    expect(await states()).toEqual({ [kept.accountId]: "paused", [deleted.accountId]: "revoked", [team.accountId]: "active" });
+    // An agent that such a Core creates gets its mandate as well.
+    const late = await agents.addPersonal(anna);
+    expect((await states())[late.accountId]).toBe("active");
+    await agents.cleanUp();
+    expect(await rows()).toEqual([]);
   });
 
   test("the key of an app still belongs only to the account of an app", async () => {

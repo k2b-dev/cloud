@@ -3,6 +3,7 @@ import { z } from "zod";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { capabilityActionReceiptIssues } from "../_internal/capability-reviews";
 import { getCapability } from "../_internal/registry";
+import type { AgentDecision } from "../ai/agents/rules";
 import { capabilityCallDigest } from "../capabilities/calls";
 import { recordCapabilityExecution } from "../capabilities/executions";
 import { CapabilityStreamSizeError, exactStream } from "../capabilities/stream-body";
@@ -35,10 +36,11 @@ import type { InvocationAuthority } from "../services/identity/invocation-token"
 import { issueInvocationToken as signInvocationToken } from "../services/identity/issue-invocation";
 import { withActiveIdentitySigner } from "../services/identity/key-ring";
 import { logger } from "../services/logging";
+import { withMandateIssueAuthority } from "../services/mandates";
 import { decryptSecret, encryptSecret } from "../services/secrets";
 import { capabilityMessages } from "../shared/capability-messages";
 import { LOCALE_HEADER } from "../shared/locale";
-import type { CapabilityDispatchDependencies } from "./capabilities";
+import type { CapabilityDispatchDependencies, MandatedCapabilityAuthority } from "./capabilities";
 
 const log = logger("capability-streams");
 
@@ -94,6 +96,9 @@ const binding = (authority: RequestAuthority) => {
   const { oauth_client_id: _client, credential_expires_at: _end, ...person } = identity;
   return JSON.stringify(person);
 };
+/** An agent transfers only what it was offered itself, and nothing any more after it was stopped. */
+const agentBinding = ({ mandateId, mandateRevision }: Pick<MandatedCapabilityAuthority, "mandateId" | "mandateRevision">) =>
+  `agent:${JSON.stringify([mandateId, mandateRevision])}`;
 export async function sealCapabilityStream(
   stream: CapabilityStream,
   params: {
@@ -106,18 +111,25 @@ export async function sealCapabilityStream(
     refs?: z.infer<typeof NormalizedCapabilityCallSchema>["refs"];
     /** Private Core continuation. No public request can supply this binding or call. */
     code?: { binding: string; call: z.infer<typeof NormalizedCapabilityCallSchema>; expiresAt: number };
+    /** The mandate of the agent that made the call. Only Core knows it. */
+    agent?: MandatedCapabilityAuthority;
     requestId: string;
     origin?: z.infer<typeof CapabilityOriginSchema>;
     continuation?: string;
   },
 ): Promise<CapabilityStream> {
   if (Buffer.byteLength(stream.id) > 2048) throw new Error("Provider stream ID exceeds 2 KiB");
-  if (!params.authority && !params.code) throw new Error("Missing stream authority");
+  const caller = params.code
+    ? `code:${params.code.binding}`
+    : params.agent
+      ? agentBinding(params.agent)
+      : params.authority && binding(params.authority);
+  if (!caller) throw new Error("Missing stream authority");
   const grant = Grant.parse({
     ...params,
     purpose: "capability-stream-v2",
     continuation: params.continuation ?? null,
-    authority: params.code ? `code:${params.code.binding}` : params.authority ? binding(params.authority) : "",
+    authority: caller,
     resources:
       !params.code && (params.target || Object.keys(params.refs ?? {}).length)
         ? { target: params.target ?? null, refs: params.refs ?? {} }
@@ -218,7 +230,9 @@ export async function dispatchCapabilityStream(
     continuation?: string;
     allow?: (operation: { appId: string; capabilityId: string }) => Promise<boolean>;
     /** Verified runner bridge only; reissues through its fenced mandate wrapper. */
-    code?: { binding: string; mandate: NonNullable<import("./capabilities").CapabilityDispatchParams["mandate"]>; runId: string };
+    code?: { binding: string; mandate: MandatedCapabilityAuthority; runId: string };
+    /** Core-only: the agent that made the call, and what its rules say about this operation now. */
+    agent?: { mandate: MandatedCapabilityAuthority; decision: AgentDecision };
   } = {},
 ): Promise<Response> {
   const id = request.headers.get("x-cloud-stream-id");
@@ -234,6 +248,8 @@ export async function dispatchCapabilityStream(
   try {
     if (dependencies.code) {
       if (authority || !grant.codeCall || grant.authority !== `code:${dependencies.code.binding}`) return denied();
+    } else if (dependencies.agent) {
+      if (authority || grant.authority !== agentBinding(dependencies.agent.mandate)) return denied();
     } else if (!authority || grant.codeCall || grant.authority !== binding(authority)) return denied();
   } catch {
     return denied();
@@ -280,6 +296,7 @@ export async function dispatchCapabilityStream(
     return Response.json({ code, message }, { status: 502 });
   };
   let outdated = false;
+  let agentRefused = false;
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(300_000)]);
   try {
     const entry = await (dependencies.getCapability ?? getCapability)(grant.appId);
@@ -290,10 +307,9 @@ export async function dispatchCapabilityStream(
       operation.schemaHash !== grant.schemaHash ||
       operation.stream?.direction !== grant.stream.direction ||
       grant.stream.size > operation.stream.maxBytes ||
-      (dependencies.code &&
-        (("code" in operation && operation.code === false) ||
-          ("unattended" in operation && operation.unattended === false) ||
-          ("appOnly" in operation && operation.appOnly)))
+      (dependencies.code && "code" in operation && operation.code === false) ||
+      ((dependencies.code || dependencies.agent) &&
+        (("unattended" in operation && operation.unattended === false) || ("appOnly" in operation && operation.appOnly)))
     )
       return denied(409, "SCHEMA_MISMATCH");
     destructive = "destructive" in operation && operation.destructive;
@@ -344,6 +360,26 @@ export async function dispatchCapabilityStream(
           );
           if (!issued.ok) throw new Error("Code stream mandate unavailable");
           return issued.data;
+        }
+        const agent = dependencies.agent;
+        if (agent) {
+          const issued = await (dependencies.withMandateIssueAuthority ?? withMandateIssueAuthority)(
+            {
+              mandateId: agent.mandate.mandateId,
+              expectedRevision: agent.mandate.mandateRevision,
+              ownerAppId: agent.mandate.ownerAppId,
+              targetAppId: grant.appId,
+              operation: capabilityInvocationOperation(grant.kind, grant.capabilityId),
+              actionApproval: agent.mandate.actionApproval ?? "none",
+              requestId: grant.requestId,
+              agentDecision: agent.decision,
+            },
+            (current) => sign(withSignInLimit(invocationAuthorityFromMandate(current), agent.mandate.signInLimit ?? null)),
+            { db },
+          );
+          if (issued.ok) return issued.data;
+          agentRefused = issued.error.code !== "INTERNAL";
+          throw new Error("Agent stream mandate unavailable");
         }
         if (!authority) throw new Error("Missing stream authority");
         return sign(invocationAuthorityFromRequest(authority));
@@ -479,6 +515,7 @@ export async function dispatchCapabilityStream(
     return Response.json(receipt.data, { status: response.status, headers: { "cache-control": "no-store" } });
   } catch (error) {
     if (outdated) return updateRequired();
+    if (agentRefused) return denied();
     if (error instanceof AppAccessDeniedError) {
       await record(403, error.code);
       return Response.json(appAccessDeniedBody(error.app), { status: 403 });

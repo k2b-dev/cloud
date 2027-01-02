@@ -5,7 +5,7 @@ section: Identity and access
 order: 305
 description: Five words and three rules explain accounts, permissions, API keys, and applications.
 tags: [identity, accounts, authorization, api-keys]
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # Who may do what
@@ -48,6 +48,7 @@ without a sign-in.
 | A person | This person or an administrator | Also the application that owns the work | Works again |
 | A service account with all rights of its person | Only this person | This person, an administrator, or the application that owns the work | Stays paused until this person resumes it |
 | A service account of a person with rights of its own | Nobody, there is no such mandate | – | – |
+| An [agent](/en/docs/identity/background-mandates#the-mandate-of-an-agent) | Nobody, it comes with the agent | Nobody, it ends with the agent | A personal agent stays paused until its person opens the Assistant |
 | A service account of the organization or of an object | An administrator | Also the application that owns the work | Works again when the account is enabled |
 
 ## Give a program less than you have
@@ -91,6 +92,12 @@ its account reaches only what somebody shares with this account. Only a person m
 in the browser or in the mobile app. A service account, an API key and the personal agent of a
 manager get at most **Use**. At least one person or group keeps **Manage**. See
 [who can get access to a shared agent](/en/docs/reference/migrations-ai#shared-agents).
+
+Whoever manages a shared agent finds it by its name in the access dialog of every application, and
+shares an object with it there as with a person. The dialog calls it **Agent** and offers every
+level except **Manage**. Nobody else finds it, and administrators do not either. Everyone who may
+see who has access to the object sees its name there. See
+[The account of a shared agent](/en/docs/identity/service-accounts#the-account-of-a-shared-agent).
 
 There is no dialog yet to create an account with rights of its own or to add it to an object. For
 the route that creates one and the functions that add it to an object, see

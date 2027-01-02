@@ -8,6 +8,8 @@ import type {
   SourceSyncResult,
 } from "../../contracts/account-source";
 import { coreUserEventPublisher } from "../../events/core-user-created";
+import { sql } from "../../runtime/clients";
+import type { LockPeople } from "../account-lifecycle/lock-people";
 import type { SourceAdminReport } from "../accounts/source-admins";
 import { accountObservationSql } from "../ipa/account-observation";
 import { assessIpaDestructionGuard, formatIpaDestructionGuardFailure, type IpaDestructionGuardLimits } from "../ipa/sync-planning";
@@ -105,7 +107,9 @@ const writeAccount = async (
   let created = false;
   if (row) {
     id = row.id;
-    const [updated] = await tx`UPDATE auth.users SET uid = ${account.handle}, profile = ${account.profile}, emergency_admin = false,
+    // Postgres locks the whole account for an update that names the username, whatever its value.
+    const username = row.uid === account.handle ? sql`` : sql`uid = ${account.handle},`;
+    const [updated] = await tx`UPDATE auth.users SET ${username} profile = ${account.profile}, emergency_admin = false,
         given_name = ${account.givenName}, sn = ${account.familyName}, display_name = ${account.displayName},
         mail = CASE WHEN ${mailFree} THEN ${account.email} ELSE mail END,
         account_expires = CASE WHEN account_expires_observed_at < ${observedAt}::timestamptz
@@ -147,6 +151,7 @@ const writeAccount = async (
  */
 export const applySourceSnapshot = async (
   tx: TransactionSQL,
+  lockPeople: LockPeople,
   snapshot: SourceSnapshot,
 ): Promise<{ result: Omit<SourceSyncResult, "protectedAdmins">; adminReports: SourceAdminReport[] }> => {
   const { source, observedAt, final } = snapshot;
@@ -159,12 +164,17 @@ export const applySourceSnapshot = async (
   };
   const externalIds = snapshot.accounts.map((account) => account.externalId);
   const handles = snapshot.accounts.map((account) => account.handle);
+  const renamed = await tx<{ id: string }[]>`SELECT account.id FROM auth.users account
+    JOIN unnest(${tx.array(externalIds, "text")}::text[], ${tx.array(handles, "text")}::text[]) AS entry(external_id, handle)
+      ON entry.external_id = account.external_id
+    WHERE account.source = ${source} AND account.uid <> entry.handle`;
+  await lockPeople({ leaving: [], renamed: renamed.map((row) => row.id) });
   const accountRows = final
     ? await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile FROM auth.users
-        WHERE source = ${source} ORDER BY id FOR UPDATE`
+        WHERE source = ${source} ORDER BY id FOR NO KEY UPDATE`
     : await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile FROM auth.users
         WHERE source = ${source} AND (external_id = ANY(${tx.array(externalIds, "text")})
-          OR (external_id IS NULL AND uid = ANY(${tx.array(handles, "text")}))) ORDER BY id FOR UPDATE`;
+          OR (external_id IS NULL AND uid = ANY(${tx.array(handles, "text")}))) ORDER BY id FOR NO KEY UPDATE`;
   const accountMatch = matchRows(accountRows, snapshot.accounts, (row) => row.uid);
   const groupRows = await tx<GroupRow[]>`SELECT id, cn, external_id FROM auth.groups WHERE source = ${source} ORDER BY id FOR UPDATE`;
   const groupMatch = matchRows(groupRows, snapshot.groups, (row) => row.cn);
