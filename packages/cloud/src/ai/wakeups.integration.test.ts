@@ -281,6 +281,7 @@ suiteFor(
     await catchUpAiWakeup(own.shortId, alarm.id, 0, subject, "de", now);
     const next = await aiWakeups.create(own.shortId, note, subject, "de", now);
     expect(await aiWakeups.remove(own.shortId, next.id, 0, ben, "de", now)).toMatchObject({ status: "deleted" });
+    expect(await aiWakeups.remove(own.shortId, his.id, 0, subject, "de", now)).toMatchObject({ status: "deleted" });
   });
 
   test("downtime coalesces recurrence, pending source stays unique, archive pauses", async () => {
