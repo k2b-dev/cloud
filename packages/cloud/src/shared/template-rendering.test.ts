@@ -212,6 +212,33 @@ describe("Liquid template rendering", () => {
     );
   });
 
+  test("a lenient template leaves gaps and passes on what a filter refuses, but keeps the limits", () => {
+    const lenient = { lenient: true };
+    expect(renderLiquidTemplate("[{{ missing }}][{{ missing.part }}][{{ NAME | append }}]", { NAME: "a&b" }, lenient)).toBe(
+      "[][][a&amp;b]",
+    );
+    expect(renderLiquidTemplate("[{{ missing }}]", {}, { lenient: true, escapeOutput: (value) => `<${value}>` })).toBe("[]");
+    expect(() => renderLiquidTemplate("{{ NAME | append }}", { NAME: "a" })).toThrow("append expect 2 arguments");
+    expect(() => renderLiquidTemplate("{% assign r = (1..1000000000) %}{{ r | join }}", {}, lenient)).toThrow(
+      expect.objectContaining({ reason: "render_memory_limit" }),
+    );
+    expect(() => renderLiquidTemplate("{{ r | where_exp: 'i', 'i' }}", { r: [1] }, { lenient: true, renderTimeoutMs: -1 })).toThrow(
+      expect.objectContaining({ reason: "render_timeout" }),
+    );
+  });
+
+  test("a lenient template escapes a value that a failing filter passes on", () => {
+    const values = { NAME: '<img src="x" onerror="alert(1)">' };
+    const escaped = "&lt;img src&#x3D;&quot;x&quot; onerror&#x3D;&quot;alert(1)&quot;&gt;";
+    for (const filter of ["append", "base64_decode", "where_exp: 'i', '(('", "append | append"]) {
+      expect(renderLiquidTemplate(`{{ NAME | ${filter} }}`, values, { lenient: true })).toBe(escaped);
+    }
+    expect(renderLiquidTemplate("{% assign own = NAME | append %}{{ own }}", values, { lenient: true })).toBe(escaped);
+    expect(() => renderLiquidTemplate("{{ NAME | append }}", values, { lenient: true, renderMaxBytes: 10 })).toThrow(
+      expect.objectContaining({ reason: "render_too_large" }),
+    );
+  });
+
   test("preserves ordinary render errors", () => {
     try {
       renderLiquidTemplate("{{ missing }}", {});

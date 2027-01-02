@@ -14,7 +14,7 @@ import { type AuditRecordParams, audit } from "../audit";
 import { ImageMetadataError } from "../image-metadata";
 import type { SettingEntry } from ".";
 import * as settingsPrimitives from ".";
-import { SETTINGS_MAP, validateSettingValue } from "./defaults";
+import { SETTINGS_MAP, validateSettingInput } from "./defaults";
 import { invalidateSettingsCache, SettingUnreadableError } from "./store";
 
 /**
@@ -57,12 +57,19 @@ export const settingsService = {
 
       return paginateItems(filtered, config?.pagination);
     },
-    update: async (config: { key: string; value: unknown; replaceUnreadable?: boolean; audit?: AuditRecordParams }) => {
+    update: async (config: {
+      key: string;
+      value: unknown;
+      replaceUnreadable?: boolean;
+      audit?: AuditRecordParams;
+      /** The language of a refusal. */
+      locale?: string;
+    }) => {
       if (!SETTINGS_MAP.has(config.key)) {
         return fail(err.badInput(`Unknown setting: ${config.key}`));
       }
       const def = SETTINGS_MAP.get(config.key)!;
-      const validated = validateSettingValue(def, config.value);
+      const validated = validateSettingInput(def, config.value, config.locale);
       if (!validated.ok) {
         return fail(err.badInput(validated.error));
       }

@@ -15,6 +15,7 @@ import { DEFAULT_STORAGE_BUCKET_ID, parseStorageBucketId, type StorageBucketId }
 import { ACCOUNT_ACTION_NOTICE_SAMPLE, renderAccountActionNotice } from "../../shared/account-action-notice";
 import { normalizeCronSchedule } from "../../shared/cron-schedule";
 import { canonicalLocale, localeFallbackChain, normalizeLocale } from "../../shared/locale";
+import { templateProblem, templateProblemMessage } from "../../shared/template-placeholders";
 import { migrateLegacyMustacheTemplate, validateLiquidTemplate } from "../../shared/template-rendering";
 import { CORE_SETTINGS } from "./core-settings";
 
@@ -373,6 +374,19 @@ export const validateSettingValue = (def: SettingDef, raw: unknown): SettingVali
       }
       return typeof value === "string" ? { ok: true, value } : { ok: false, error: `${getSettingLabel(def)} must be text` };
   }
+};
+
+/**
+ * What may be stored as a new value: everything `validateSettingValue` accepts, and of templates only those that can
+ * be filled. Reading stays with `validateSettingValue`, so a template stored earlier remains readable.
+ */
+export const validateSettingInput = (def: SettingDef, raw: unknown, locale?: string): SettingValidationResult => {
+  const value = normalizeSettingValue(def, raw);
+  if (def.kind === "template" && typeof value === "string") {
+    const problem = templateProblem(migrateLegacyMustacheTemplate(value), def.templateVars);
+    if (problem) return { ok: false, error: templateProblemMessage(problem, locale) };
+  }
+  return validateSettingValue(def, raw);
 };
 
 /** Lookup map for quick access by key */

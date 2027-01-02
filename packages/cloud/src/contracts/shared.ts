@@ -640,6 +640,8 @@ export type SettingEntry = {
   isCustom: boolean;
   /** A stored row exists but this application cannot decrypt or validate it; `value` is the fallback in use. */
   unreadable: boolean;
+  /** Why the stored template cannot be filled, in the language of the request; Cloud then uses `default`. */
+  templateProblem?: string;
   templateVars?: string[];
   options?: SettingOption[];
   storageBuckets?: StorageBucketSummary[];

@@ -435,6 +435,45 @@ describe("cloud CLI OAuth session handling", () => {
     }
   });
 
+  test("a refused setting names what is wrong with its value", async () => {
+    const refused = "This template does not know {{ MAGIC_LNK }}. It knows: {{ TOKEN }}, {{ MAGIC_LINK }}, {{ APP_NAME }}.";
+    const server = Bun.serve({
+      port: 0,
+      fetch(request) {
+        const path = new URL(request.url).pathname;
+        if (path === "/api/admin/core/settings/env/catalog") {
+          const setting = { key: "mail.magic_link_login", kind: "template", group: "mail", stored: "none" };
+          return Response.json({ settings: [{ ...setting, storedValuePresent: false, envBacked: false }] });
+        }
+        return path === "/api/admin/core/settings" && request.method === "PUT"
+          ? Response.json({ message: "Invalid values.", errors: { "mail.magic_link_login": refused } }, { status: 400 })
+          : Response.json({ message: "Unexpected request" }, { status: 404 });
+      },
+    });
+    const dir = await createTempDir();
+    const configPath = join(dir, "config.json");
+    try {
+      await writeConfig(configPath, {
+        currentProfile: "default",
+        profiles: { default: { server: `http://127.0.0.1:${server.port}`, token: "cld_test" } },
+      });
+      const result = await runCli(configPath, [
+        "admin",
+        "settings",
+        "set",
+        "mail.magic_link_login",
+        "--value",
+        JSON.stringify("{{ MAGIC_LNK }}"),
+        "--yes",
+      ]);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("400 Invalid values.");
+      expect(result.stderr).toContain(`mail.magic_link_login: ${refused}`);
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test("passes OAuth client pagination and search to the bounded admin API", async () => {
     let receivedQuery: URLSearchParams | null = null;
     const client = {
