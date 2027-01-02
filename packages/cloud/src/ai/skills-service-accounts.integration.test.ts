@@ -406,7 +406,7 @@ databaseSuite()("Skills and service accounts", () => {
     const grant = (account: ServiceAccount) =>
       aiProjects.admin.grantAccess(project.id, { principal: toAccount(account), permission: "write" });
     await grant(ofObject);
-    expect(await refusedWith(grant(ofAnna))).toMatchObject({ status: 400 });
+    expect(await refusedWith(grant(ofAnna))).toEqual({ status: 403, code: "ACCOUNT_NOT_AVAILABLE" });
     for (const account of [ofObject, ofAnna]) {
       const caller = signIn(account, anna.authority, null);
       expect(await aiProjects.get(project.id, caller)).toBeNull();
@@ -442,7 +442,16 @@ databaseSuite()("Skills and service accounts", () => {
     expect(await level(skill.id, caller)).toBe("none");
     expect(await change(skill, caller)).toBeNull();
     expect(await entryOf(skill.id, account.id)).toMatchObject({ id: shared.id, permission: "write", atRest: true });
-    expect(await refusedWith(share(skill.id, ben.authority, account))).toEqual({ status: 403, code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" });
+    // Also as an administrator of Cloud, who can change every list.
+    const byAdministrator = aiSkills.admin.grantAccess(
+      skill.id,
+      { principal: toAccount(account), permission: "write" },
+      undefined,
+      anna.authority.accessSubject,
+    );
+    expect(await refusedWith(byAdministrator)).toEqual({ status: 403, code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" });
+    // For Ben it does not exist, also while he manages the Skill.
+    expect(await refusedWith(share(skill.id, ben.authority, account))).toEqual({ status: 403, code: "ACCOUNT_NOT_AVAILABLE" });
 
     // The same way back: it works again by itself.
     expect(await setAnna("admin")).toBe(true);
@@ -481,8 +490,11 @@ databaseSuite()("Skills and service accounts", () => {
     const account = await own(anna.id);
     const refusal = { status: 403, code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" } as const;
     const input = { principal: toAccount(account), permission: "read" as const };
-    expect(await refusedWith(aiSkills.admin.grantAccess(skill.id, input))).toEqual(refusal);
-    expect(await refusedWith(share(skill.id, ben.authority, account, "read"))).toMatchObject(refusal);
+    expect(await refusedWith(aiSkills.admin.grantAccess(skill.id, input, "en", anna.authority.accessSubject))).toEqual(refusal);
+    const hidden = { status: 403, code: "ACCOUNT_NOT_AVAILABLE" } as const;
+    expect(await refusedWith(aiSkills.admin.grantAccess(skill.id, input, "en", ben.authority.accessSubject))).toEqual(hidden);
+    expect(await refusedWith(aiSkills.admin.grantAccess(skill.id, input))).toEqual(hidden);
+    expect(await refusedWith(share(skill.id, ben.authority, account, "read"))).toEqual(hidden);
     expect(await level(skill.id, signIn(account, anna.authority, null))).toBe("none");
     expect(await entryOf(skill.id, account.id)).toBeUndefined();
   });

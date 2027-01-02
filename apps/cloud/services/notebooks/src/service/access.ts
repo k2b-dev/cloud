@@ -428,13 +428,19 @@ export const getNotebookMemberPermission = async (params: {
  * entry at rest, because the person did not manage the notebook for a while. Sharing with it again renews that entry.
  */
 const writeGrant = async (
-  params: { notebook: { id: string; shortId: string }; principal: Principal; permission: PermissionLevel; known?: AccessEntry },
+  params: {
+    notebook: { id: string; shortId: string };
+    principal: Principal;
+    permission: PermissionLevel;
+    known?: AccessEntry;
+    requestedBy: AccessSubject | null;
+  },
   tx: TransactionSQL,
 ): Promise<Result<{ id: string }>> => {
   const { notebook, principal, permission, known } = params;
-  const resourceAccess = resourceAccessOf(notebook.id);
+  const ownAccount = { resourceAccess: resourceAccessOf(notebook.id), requestedBy: params.requestedBy };
   if (known?.atRest) {
-    const renewed = await renewAccess({ id: known.id, permission, resourceAccess }, tx);
+    const renewed = await renewAccess({ id: known.id, permission, ...ownAccount }, tx);
     return renewed.ok ? ok({ id: known.id }) : renewed;
   }
   if (known)
@@ -444,7 +450,7 @@ const writeGrant = async (
       status: 409,
     });
   const created = await createAccess(
-    { principal, permission, resourceAccess, object: await notebookObjectFor(notebook, principal, tx) },
+    { principal, permission, ...ownAccount, object: await notebookObjectFor(notebook, principal, tx) },
     tx,
   );
   if (!created.ok) return created;
@@ -481,7 +487,10 @@ export const grantNotebookAccess = async (params: {
           return existing.type === principal.type;
       }
     });
-    const written = await writeGrant({ notebook: resource, principal, permission, known }, tx);
+    const written = await writeGrant(
+      { notebook: resource, principal, permission, known, requestedBy: params.caller?.accessSubject ?? null },
+      tx,
+    );
     if (!written.ok) return written;
     await invalidated({ notebookId, reason: "permissions", scopes: ["permissions"] }, tx);
     return ok(written.data.id);

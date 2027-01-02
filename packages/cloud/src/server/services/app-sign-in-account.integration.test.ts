@@ -319,9 +319,10 @@ suiteFor(
         expect(created, permission).toMatchObject(REFUSED);
         if (!created.ok) expect(created.error.message).toContain("ensureManagedServiceAccount()");
         expect(await updateAccess({ id: own, permission }), permission).toMatchObject(REFUSED);
-        expect(await renewAccess({ id: own, permission, resourceAccess: { own: [own], inherited: null } }), permission).toMatchObject(
-          REFUSED,
-        );
+        expect(
+          await renewAccess({ id: own, permission, resourceAccess: { own: [own], inherited: null }, requestedBy: null }),
+          permission,
+        ).toMatchObject(REFUSED);
       }
       // The object at which the account stands changes nothing.
       expect(await createAccess({ principal, permission: "admin", object: { type: "cloud.app", id: APP } })).toMatchObject(REFUSED);
@@ -337,7 +338,7 @@ suiteFor(
       expect(await updateAccess({ id: first, permission: "none" })).toMatchObject({ ok: true });
       expect((await getAccess({ id: first }))?.permission).toBe("none");
       const resourceAccess = { own: [second], inherited: null };
-      expect(await renewAccess({ id: second, permission: "none", resourceAccess })).toMatchObject({ ok: true });
+      expect(await renewAccess({ id: second, permission: "none", resourceAccess, requestedBy: null })).toMatchObject({ ok: true });
       expect((await getAccess({ id: second }))?.permission).toBe("none");
       for (const id of [first, second]) {
         expect(await deleteAccess({ id })).toMatchObject({ ok: true });

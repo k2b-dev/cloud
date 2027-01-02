@@ -451,10 +451,12 @@ suite("access by the owner and the access of an account", () => {
         error: { status: 403, code: "ACCOUNT_MANAGES_ONLY_ITS_OBJECT" },
       });
     if (sort !== "disabled") {
+      // An account with all rights of its person needs no entry, so nobody adds one. An entry that exists stays.
+      const allRights = sort === "user_delegated";
       const granted = await createAccess({ principal, permission: "admin", object });
       if (granted.ok) created.access.push(granted.data.id);
-      expect(granted.ok).toBe(!managed);
-      if (!granted.ok) expect(granted.error.status).toBe(sort === "app" ? 403 : 400);
+      expect(granted.ok).toBe(!managed && !allRights);
+      if (!granted.ok) expect(granted.error.status).toBe(allRights || sort === "app" ? 403 : 400);
     }
     const share = await addAccess({ serviceAccountId: accounts[sort] }, "write");
     const raised = await updateAccess({ id: share, permission: "admin", object });

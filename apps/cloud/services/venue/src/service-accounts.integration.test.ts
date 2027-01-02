@@ -263,7 +263,13 @@ suiteFor(
     return response.ok ? ((await response.json()) as { venue: { permission: string } }).venue.permission : response.status;
   };
   const codeOf = async (response: Response) => ((await response.json()) as { code?: string }).code;
-  type Entry = { id: string; principal: { type: string; serviceAccountId?: string }; permission: string; atRest?: true };
+  type Entry = {
+    id: string;
+    principal: { type: string; serviceAccountId?: string };
+    permission: string;
+    atRest?: true;
+    serviceAccountOwnerName?: string;
+  };
   const accessOf = async (caller: Caller, at: Venue) => {
     const response = await api(caller.headers, "GET", `/venues/${at.shortId}/access`);
     expect(response.status).toBe(200);
@@ -388,6 +394,39 @@ suiteFor(
       expect(await shown(neighbour, other)).toBe("admin");
     });
 
+    test("only the person who owns an account adds it; for another manager of the venue it does not exist", async () => {
+      const ben = await person("Ben Beispiel");
+      const at = await venue("Corner shop", { manager: anna });
+      await share(at, { type: "user", userId: ben.user.id }, "admin");
+      const own = await account(await ofPerson(anna, "own"), "Wall screen");
+      const allRights = await account(await ofPerson(anna, "owner"), "Anna's laptop");
+      const add = async (caller: Caller, serviceAccountId: string, permission = "read") => {
+        const body = { principal: { type: "service_account", serviceAccountId }, permission };
+        const response = await api(caller.headers, "POST", `/venues/${at.shortId}/access`, body);
+        return { status: response.status, body: await response.json() };
+      };
+      const entry = async () => (await accessOf(ben, at)).find(({ principal }) => principal.serviceAccountId === own.id);
+
+      const unknown = await add(ben, crypto.randomUUID());
+      expect(unknown).toMatchObject({ status: 403, body: { code: "ACCOUNT_NOT_AVAILABLE" } });
+      for (const { id } of [own, allRights])
+        for (const permission of ["read", "write", "admin"]) expect(await add(ben, id, permission)).toEqual(unknown);
+      expect(await entry()).toBeUndefined();
+
+      expect(await add(anna, own.id)).toMatchObject({ status: 201, body: { serviceAccountOwnerName: "Anna Muster" } });
+      expect(await entry()).toMatchObject({ permission: "read", serviceAccountOwnerName: "Anna Muster" });
+
+      // While Anna does not manage the venue, the entry is paused, and Ben cannot make it count again.
+      const annas = (await accessOf(ben, at)).find(({ principal }) => "userId" in principal && principal.userId === anna.user.id);
+      const lowered = await api(ben.headers, "PATCH", `/venues/${at.shortId}/access/${annas?.id}`, { permission: "write" });
+      expect(lowered.status).toBe(200);
+      expect(await add(ben, own.id)).toEqual(unknown);
+      const paused = await entry();
+      expect(paused).toMatchObject({ permission: "read", atRest: true });
+      expect((await api(ben.headers, "DELETE", `/venues/${at.shortId}/access/${paused?.id}`)).status).toBe(200);
+      expect(await entry()).toBeUndefined();
+    });
+
     test("the entry of a person's account counts while the entry of the person on which it rests allows Manage", async () => {
       const { at, manager, editor } = await staff("Library café");
       const second = await person("Tom Test");
@@ -406,13 +445,13 @@ suiteFor(
       const screens = () => entry(({ serviceAccountId }) => serviceAccountId === screen.id);
       const managers = () => entry(({ userId }) => userId === manager.user.id);
 
-      // Who only edits the venue cannot give their own account anything there, and nobody can do it for them.
+      // Nobody else adds the account of somebody who only edits the venue.
       const theirs = await account(await ofPerson(editor, "own"), "Tablet");
       const refused = await api(second.headers, "POST", `/venues/${at.shortId}/access`, {
         principal: { type: "service_account", serviceAccountId: theirs.id },
         permission: "read",
       });
-      expect(await codeOf(refused)).toBe("ACCOUNT_OWNER_DOES_NOT_MANAGE");
+      expect(await codeOf(refused)).toBe("ACCOUNT_NOT_AVAILABLE");
       expect(await shown(theirs, at)).toBe(403);
 
       expect((await add(manager)).status).toBe(201);
