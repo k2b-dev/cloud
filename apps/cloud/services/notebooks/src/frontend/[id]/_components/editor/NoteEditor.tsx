@@ -17,7 +17,6 @@ import {
   pressMissedEditor,
 } from "@k2b/editor/markdown";
 import { renderedHeadingLine } from "@k2b/editor/markdown/lib/heading-anchors";
-import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import {
   linkClick,
   listenPopState,
@@ -28,6 +27,7 @@ import {
   swapPage,
   trackNavigation,
 } from "@k2b/ssr/nav";
+import type { DateContext } from "@k2b/stdlib";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { announce, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
@@ -87,17 +87,14 @@ import {
   type EditorPdfEventDetail,
   JUMP_TO_PARTICIPANT_EVENT,
   type JumpToParticipantEventDetail,
-  NAMED_BLOCK_SCROLL_EVENT,
-  NAMED_BLOCKS_UPDATE_EVENT,
   NOTE_SOFT_NAVIGATED_EVENT,
   NOTE_TITLE_CHANGED_EVENT,
   PRESENCE_LOCATIONS_EVENT,
-  RECONNECT_EVENT,
   RICH_MODE_CHANGED_EVENT,
   SIDEBAR_FILTER_CHANGED_EVENT,
   SYNC_STATE_EVENT,
   SYNC_STATE_REQUEST_EVENT,
-  TAGS_UPDATE_EVENT,
+  type SyncStateEventDetail,
   TOC_SCROLL_EVENT,
   TOGGLE_RICH_MODE_EVENT,
 } from "../detail/events";
@@ -187,6 +184,7 @@ type EditorInstanceProps = {
   appUrl: string;
   userId: string;
   displayName: string;
+  dateConfig: DateContext;
   /** The saved Markdown the note opens with; editing text or focusing an editable table cell starts collaboration. */
   initialContent: string | null;
   initialRichMode: "rich" | "source";
@@ -233,8 +231,6 @@ type SoftNavigatedDetail = {
   lockedAt: string | null;
   historyIncomplete: boolean;
   isLocked: boolean;
-  tags: string[];
-  namedBlocks: ReturnType<typeof extractNamedBlockSummaries>;
   /** What stands under the title and in its panels. */
   head: NoteHeadData;
   /** The note's symbol and cover. */
@@ -1098,9 +1094,11 @@ function EditorInstance(
       : [],
   );
 
+  const [syncDetail, setSyncDetail] = createSignal<SyncStateEventDetail>({ connected: true, lastSavedAt: null });
   const syncState = createSyncStateBridge({
     hasUnsentChanges: () => hasUnsentChanges(),
     emit: (detail) => {
+      setSyncDetail(detail);
       if (!props.readOnly) window.dispatchEvent(new CustomEvent(SYNC_STATE_EVENT, { detail }));
     },
   });
@@ -1346,7 +1344,7 @@ function EditorInstance(
       if (update.geometryChanged || update.viewportChanged) schedulePanelLocations();
     }),
   );
-  // A panel that mounts after the editor asks once for everything it mirrors, the text mode included.
+  // A bar that mounts after the editor asks once for everything it mirrors, the text mode included.
   const onSyncStateRequest = () => {
     if (provider) syncState.request();
     window.dispatchEvent(new CustomEvent(RICH_MODE_CHANGED_EVENT, { detail: { isRich: richMode() } }));
@@ -1354,7 +1352,6 @@ function EditorInstance(
     forcePresence = true;
     schedulePresenceLocations();
   };
-  const onReconnect = () => provider?.reconnectNow();
   const onJumpToParticipant = (event: Event) => {
     const detail = (event as CustomEvent<JumpToParticipantEventDetail>).detail;
     const view = editorView();
@@ -1390,7 +1387,7 @@ function EditorInstance(
       });
       window.dispatchEvent(new CustomEvent(NOTE_TITLE_CHANGED_EVENT, { detail: { noteId: props.noteId, title } }));
     }
-    // The headings parsed above are the outline too, with each section's tasks and digest for the details; a second parse
+    // The headings parsed above are the outline too, with each section's tasks and digest for the contents; a second parse
     // would double the cost on long notes.
     const drawn = drawnInEditor(md);
     const { files, links, tasks } = partsOf(drawn);
@@ -1402,15 +1399,15 @@ function EditorInstance(
           outline: outlineSections(md, headingLines(), tasks),
           ownContents: hasOwnContents(md),
           tasks,
+          tags: extractTags(md),
           words: countWords(md),
+          textBytes: new TextEncoder().encode(md).length,
           files,
           links,
           writable: writable() || (props.readOnly || syncEnded.ended() ? false : null),
         },
       }),
     );
-    window.dispatchEvent(new CustomEvent(TAGS_UPDATE_EVENT, { detail: extractTags(md) }));
-    window.dispatchEvent(new CustomEvent(NAMED_BLOCKS_UPDATE_EVENT, { detail: extractNamedBlockSummaries(md) }));
   };
 
   const writable = () => !!editorView() && deviceReady() && !props.readOnly && !syncEnded.ended();
@@ -1483,9 +1480,7 @@ function EditorInstance(
   };
   const onToggleRich = () => changeRichMode(!richMode());
 
-  // Broadcast richMode whenever it changes so the detail panel's "Markdown
-  // source" / "Rich text mode" label can flip accordingly. Fires once on
-  // hydration with the initial value, then on every toggle.
+  // Tells the bar's "⋯" which view the text stands in: once on mount, then on every toggle.
   createEffect(() => {
     window.dispatchEvent(new CustomEvent(RICH_MODE_CHANGED_EVENT, { detail: { isRich: richMode() } }));
   });
@@ -1501,7 +1496,7 @@ function EditorInstance(
     printCopy?.changed();
   });
 
-  // each takes the request, so the details do not answer it with the saved text
+  // each takes the request, so the page does not answer it with the saved text
   const onCopy = (event: Event) => {
     event.preventDefault();
     void clipboard.copy(exportContent()).then(
@@ -1538,17 +1533,6 @@ function EditorInstance(
     schedulePanelLocations();
     // The caret stands at the heading, so writing goes on there; a finger's press opens no keyboard.
     if (!props.readOnly && !window.matchMedia("(pointer: coarse)").matches) view.focus();
-  };
-
-  const onScrollToNamedBlock = (event: Event) => {
-    const detail = (event as CustomEvent<NamedBlockSummary>).detail;
-    const view = editorView();
-    if (!view || typeof detail?.line !== "number") return;
-
-    const lineNumber = Math.min(Math.max(1, detail.line + 1), view.state.doc.lines);
-    const lineFrom = view.state.doc.line(lineNumber).from;
-    view.dispatch({ selection: { anchor: lineFrom }, scrollIntoView: true });
-    view.focus();
   };
 
   const focusEditor = (attempts = 0, target: "start" | "end" = "start", scroll = true): boolean => {
@@ -1641,9 +1625,11 @@ function EditorInstance(
     if (!view || !detail || !deviceReady() || props.readOnly || syncEnded.ended()) return;
     insertAttachment(view, detail);
   };
-  const onAddTag = () => {
+  const onAddTag = (event: Event) => {
     const view = editorView();
-    if (view && deviceReady() && !props.readOnly && !syncEnded.ended()) startTagAtEnd(view);
+    if (!view || !writable()) return;
+    event.preventDefault();
+    startTagAtEnd(view);
   };
 
   const onPaste = (event: ClipboardEvent) => {
@@ -1759,7 +1745,6 @@ function EditorInstance(
       onCleanup(() => grown.disconnect());
     });
     window.addEventListener(SYNC_STATE_REQUEST_EVENT, onSyncStateRequest);
-    window.addEventListener(RECONNECT_EVENT, onReconnect);
     window.addEventListener(JUMP_TO_PARTICIPANT_EVENT, onJumpToParticipant);
 
     // Showing or hiding the navigation rewraps the note; the same text stays at the top.
@@ -1833,7 +1818,6 @@ function EditorInstance(
       confirm: confirmLeave,
     });
     window.addEventListener(TOC_SCROLL_EVENT, onScrollToHeading);
-    window.addEventListener(NAMED_BLOCK_SCROLL_EVENT, onScrollToNamedBlock);
     window.addEventListener(TOGGLE_RICH_MODE_EVENT, onToggleRich);
     window.addEventListener(EDITOR_COPY_EVENT, onCopy);
     window.addEventListener(EDITOR_DOWNLOAD_EVENT, onDownload);
@@ -1861,7 +1845,6 @@ function EditorInstance(
     awareness.off("change", schedulePresenceLocations);
     scrollPort?.removeEventListener("scroll", schedulePanelLocations);
     window.removeEventListener(SYNC_STATE_REQUEST_EVENT, onSyncStateRequest);
-    window.removeEventListener(RECONNECT_EVENT, onReconnect);
     window.removeEventListener(JUMP_TO_PARTICIPANT_EVENT, onJumpToParticipant);
     for (const frame of pendingFocusFrames) cancelAnimationFrame(frame);
     pendingFocusFrames.clear();
@@ -1872,7 +1855,6 @@ function EditorInstance(
       clearTimeout(tocDebounceTimer);
     }
     window.removeEventListener(TOC_SCROLL_EVENT, onScrollToHeading);
-    window.removeEventListener(NAMED_BLOCK_SCROLL_EVENT, onScrollToNamedBlock);
     window.removeEventListener(TOGGLE_RICH_MODE_EVENT, onToggleRich);
     window.removeEventListener(EDITOR_COPY_EVENT, onCopy);
     window.removeEventListener(EDITOR_DOWNLOAD_EVENT, onDownload);
@@ -2082,6 +2064,7 @@ function EditorInstance(
               <EditorToolbar
                 connected={!collabStarted() || connected()}
                 unsent={unsent()}
+                sync={{ state: syncDetail(), dateConfig: props.dateConfig, onReconnect: () => provider?.reconnectNow() }}
                 editor={editorState}
                 notebookId={props.notebookId}
                 noteId={props.noteId}

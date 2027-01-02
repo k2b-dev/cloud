@@ -37,7 +37,14 @@ export default function BookReader(props: BookReaderProps) {
   const noteText = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const timeZone = () => props.dateConfig.timeZone ?? "UTC";
   const head = () =>
-    props.initial.head && noteHeadHtml(headState(props.initial.head), { now: props.now, timeZone: timeZone(), locale: locale() });
+    props.initial.head &&
+    noteHeadHtml(headState(props.initial.head), {
+      now: props.now,
+      timeZone: timeZone(),
+      locale: locale(),
+      notebookId: props.notebookId,
+      presentationMode: "book",
+    });
   return (
     // .nb-book: the reading surface as ported from cloud-dev/notebooks-v2-mockup v1 (book.port.css)
     <div class="notebook-document-surface notebook-book-document nb-book">

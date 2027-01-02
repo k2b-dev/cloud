@@ -105,7 +105,7 @@
   border-radius: var(--k2-r-round);
 }
 /* The bar's own controls: a word or a symbol on the bar, 32 px, 8 px inside. */
-:is(.nb-note, .nb-book) .nb-pill :is(.nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments) {
+:is(.nb-note, .nb-book) .nb-pill :is(.nb-edit, .nb-book-link, .nb-people, .nb-back, .nb-comments) {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -124,7 +124,7 @@
   text-decoration: none;
   cursor: pointer;
 }
-:is(.nb-note, .nb-book) .nb-pill :is(.nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments) i {
+:is(.nb-note, .nb-book) .nb-pill :is(.nb-edit, .nb-book-link, .nb-people, .nb-back, .nb-comments) i {
   font-size: 16px;
 }
 /* Book's sign alone (a writer's bar) is a square */
@@ -133,30 +133,30 @@
 }
 /* The bar's own controls and the editor's tools in the mockup's colours: words in the second ink, symbols in the muted
    one, a hover on the bar's hover ground, and a pressed control on the light blue of a pressed button (mockup:
-   Details, Bearbeiten; the writing tools' pressed formats read the same). The bar's v2 buttons ("⋯", the comments)
+   Bearbeiten; the writing tools' pressed formats read the same). The bar's v2 buttons ("⋯", the comments)
    keep the floating bar's own colours. A donut scope: a menu, popover or dialog that opens from the bar keeps its own
    colours, and a bar inside it starts its own scope. `.nb-pill` stands three times to keep the weight these rules had
    before the scope. */
 @scope (:is(.nb-note, .nb-book) .nb-pill) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
-  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments, .nb-done),
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-edit, .nb-book-link, .nb-people, .nb-back, .nb-comments, .nb-done),
   :scope.nb-pill.nb-pill.nb-pill .nb-pill-tools-room {
     color: var(--k2-text-2);
   }
-  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments) i {
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-edit, .nb-book-link, .nb-people, .nb-back, .nb-comments) i {
     color: var(--k2-muted);
   }
   :scope.nb-pill.nb-pill.nb-pill
-    :is(.k2b-button, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments):not(:disabled, [aria-pressed="true"], [aria-expanded="true"]):hover {
+    :is(.k2b-button, .nb-edit, .nb-book-link, .nb-people, .nb-back, .nb-comments):not(:disabled, [aria-pressed="true"], [aria-expanded="true"]):hover {
     background: color-mix(in srgb, var(--k2-text) 8%, var(--k2-surface));
   }
-  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-det):is([aria-pressed="true"], [aria-expanded="true"]) {
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-people):is([aria-pressed="true"], [aria-expanded="true"]) {
     background: var(--k2-blue-tint);
     color: var(--k2-blue-ink);
   }
-  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-det):is([aria-pressed="true"], [aria-expanded="true"]) i {
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-people):is([aria-pressed="true"], [aria-expanded="true"]) i {
     color: var(--k2-blue-ink);
   }
-  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments, .nb-done):focus-visible {
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-book-link, .nb-people, .nb-back, .nb-comments, .nb-done):focus-visible {
     outline: 2px solid var(--k2-blue);
     outline-offset: 2px;
     box-shadow: none;
@@ -201,7 +201,17 @@
   padding: 0 10px;
   font-weight: 500;
 }
+/* The text style stands on its own width, whatever it says now, so the caret moves none of the tools. */
+.nb-note :is(.nb-room-style, .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve])) {
+  box-sizing: border-box;
+  flex: none;
+  width: 138px;
+}
+.nb-note .nb-pill-group .k2-btn-label[data-reserve] {
+  flex: 1;
+}
 .nb-note .nb-room-style i {
+  margin-left: auto;
   font-size: 14px;
   color: var(--k2-muted);
 }
@@ -216,16 +226,22 @@
   font-size: 16px;
 }
 
-/* ── the page half: Bearbeiten, Buch, the people here, Details, ⋯ ── */
+/* ── the page half: Bearbeiten (or why not), Buch, the people here, ⋯ ── */
 .nb-note .nb-pill-page {
   display: flex;
   align-items: center;
   gap: 2px;
 }
-:is(.nb-note, .nb-book) .nb-faces {
+.nb-note .nb-state {
   display: inline-flex;
   align-items: center;
-  padding: 0 4px;
+  gap: 6px;
+  padding: 0 8px;
+  font: var(--k2-t-row);
+  color: var(--k2-subtle);
+}
+.nb-note .nb-state i {
+  font-size: 16px;
 }
 /* The size picker also opens from slash commands. Anchor its popup at the plus menu. */
 .nb-note .nb-pill button.nb-picker-anchor {
@@ -234,24 +250,15 @@
   visibility: hidden;
   pointer-events: none;
 }
-/* A narrower note gives its room to the text, and nothing wraps: the people here and the word of Details go first
-   (Details keeps its sign and its name), then the tools the text style menu and "+" offer too, then the word of
-   Bearbeiten, which keeps its sign and its name. */
+/* A narrower note gives its room to the text, and nothing wraps: the tools the text style menu and "+" offer too go
+   first, then the word of Bearbeiten, which keeps its sign and its name, and last the sign for code. */
 @container notebook-surface (max-width: 54rem) {
-  .nb-note .nb-with-tools :is(.nb-faces, .nb-det-word) {
-    display: none;
-  }
-  .nb-note .nb-pill.nb-with-tools .nb-det {
-    padding: 0;
-  }
-}
-@container notebook-surface (max-width: 46rem) {
   .nb-note .nb-room-tool[data-wide-only],
   .nb-note .nb-pill-group button:has(.ti-list, .ti-highlight, .ti-quote, .ti-strikethrough) {
     display: none;
   }
 }
-@container notebook-surface (max-width: 38rem) {
+@container notebook-surface (max-width: 46rem) {
   .nb-note .nb-pill.nb-with-tools .nb-edit > span {
     display: none;
   }
@@ -259,15 +266,19 @@
     padding: 0;
   }
 }
+@container notebook-surface (max-width: 38rem) {
+  .nb-note .nb-room-tool:has(.ti-code),
+  .nb-note .nb-pill-group button:has(.ti-code) {
+    display: none;
+  }
+}
 @container notebook-surface (max-width: 420px) {
-  .nb-note .nb-pill-group.nb-in-cell button:has(.ti-link) {
+  .nb-note .nb-pill.nb-with-dictation .nb-pill-group button:has(.ti-list-check) {
     display: none;
   }
 }
 @container notebook-surface (max-width: 365px) {
-  .nb-note .nb-pill-group.nb-in-cell button:has(.ti-list-check),
-  .nb-note .nb-pill-group button:has(.ti-code),
-  .nb-note .nb-pill.nb-with-dictation button:has(.ti-list-check) {
+  .nb-note .nb-pill-group button:has(.ti-list-check) {
     display: none;
   }
 }
@@ -289,6 +300,34 @@
   white-space: nowrap;
   transform: translateX(-50%);
 }
+.nb-note .nb-pill-status button {
+  position: relative;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.nb-note .nb-pill-status button::after {
+  position: absolute;
+  inset: -10px;
+  content: "";
+}
+.nb-note .nb-pill-status button[aria-disabled="true"] {
+  text-decoration: none;
+  cursor: default;
+  opacity: 0.6;
+}
+.nb-note .nb-pill-status button:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
 /* "Saving …" after edits stayed on their way for 2 s: the same place, quiet, no sign */
 .nb-note .nb-pill-status[data-tone="quiet"] {
   background: var(--k2-n100);
@@ -301,19 +340,14 @@
   display: none;
 }
 
-/* ── phone: the same bar with the page half alone, its people left out and Details as its sign ── */
+/* ── phone: the same bar with the page half alone ── */
 @container k2b-app-area (max-width: 600px) {
   :is(.nb-note, .nb-book) .nb-pill.k2b-pill {
     top: -28px;
   }
-  :is(.nb-note, .nb-book) .nb-faces,
-  .nb-note .nb-det-word,
   .nb-note .nb-pill-tools-room,
   .nb-note .nb-pill-tools-room + .nb-sep {
     display: none;
-  }
-  .nb-note .nb-pill .nb-det {
-    padding: 0;
   }
   .nb-note .nb-pill.nb-pill .nb-edit {
     padding: 0 8px;
@@ -348,7 +382,8 @@
       :has(.nb-pill [aria-expanded="true"]:not(.nb-pill-page *))
     ):not(:has(:is(.nb-pill-page, .nb-head):focus-within, .nb-pill-page [aria-expanded="true"]))
     .nb-pill.nb-with-tools.k2b-pill {
-    max-width: calc(100% - 12px);
+    width: calc(100% - 12px);
+    max-width: none;
     top: -12px;
     margin: -44px 6px 0;
   }
@@ -364,6 +399,10 @@
   }
   .nb-note .nb-pill .nb-pill-group {
     gap: 0;
+  }
+  .nb-note .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve]) {
+    width: 122px;
+    padding-inline: 8px;
   }
   .nb-note
     .notebook-editor-frame:is(
@@ -400,21 +439,21 @@
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-/* A blank line under the title is the note's own gap to its text: it takes the place of the room below the line, or below the contents. */
-.nb-title-meta-block[data-blank-after] :is(.nb-head:not(:has(.nb-contents)) .nb-title-meta, .nb-contents) {
+/* A blank line under the title is the note's own gap to its text: it takes the place of the room below the line, or below the tags and contents. */
+.nb-title-meta-block[data-blank-after] :is(.nb-head:not(:has(.nb-props, .nb-contents)) .nb-title-meta, .nb-props, .nb-contents) {
   margin-bottom: 0;
 }
 .nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-gap {
   line-height: 18px;
 }
-.nb-note .nb-title-meta-block:has(.nb-contents) + .nb-title-gap {
+.nb-note .nb-title-meta-block:has(.nb-props, .nb-contents) + .nb-title-gap {
   line-height: 22px;
 }
 @container k2b-app-area (max-width: 880px) {
-  .nb-title-meta-block[data-blank-after] .nb-head .nb-title-meta {
+  .nb-title-meta-block[data-blank-after] .nb-head:not(:has(.nb-props)) .nb-title-meta {
     margin-bottom: 0;
   }
-  .nb-note .nb-title-meta-block:has(.nb-contents) + .nb-title-gap {
+  .nb-note .nb-title-meta-block:not(:has(.nb-props)) + .nb-title-gap {
     line-height: 18px;
   }
 }
@@ -428,7 +467,7 @@
 }
 
 /* ── the bar of a stopped sync (sync-ended.tsx), which takes the writing tools' place ── */
-/* The note is still left, read as Book and shown its details, so the page half stands beside it: two bars as high as
+/* The note is still left and read as Book, so the page half stands beside it: two bars as high as
    the note's own at its distance from the bottom edge. A note too narrow for both has the statement above the page half,
    which then keeps its place in the middle. The row takes no room, as in app.css. */
 .k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] {
@@ -580,4 +619,14 @@
   border-radius: var(--k2-r-control);
   background: var(--k2-surface);
   box-shadow: var(--k2-float);
+}
+/* The free margin alongside the document, before the first comment is written. */
+.nb-bare-margin {
+  position: sticky;
+  top: 4rem;
+  padding: 1rem 0.75rem;
+}
+.nb-bare-margin .notebook-comments__head {
+  position: static;
+  padding: 0;
 }

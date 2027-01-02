@@ -5,16 +5,18 @@ section: Frontend
 order: 825
 description: Build an object's detail panel from the shared sections, in one order of use, with every state and one text edge.
 tags: [detail panel, presence, access, links, properties, tags, progressive disclosure]
-updated: 2026-11-08
+updated: 2027-01-02
 ---
 
 # Detail panels
 
 The detail panel answers "what is this, who is here, and what belongs to it"
 for the object open in an application. Every Cloud application builds it the
-same way, so people find the same things in the same places in Notebooks,
-Spaces, Files, and third-party apps. Mail is the exception: its reader shows
-state in the head, notes in the timeline, and attachments in the messages.
+same way, so people find the same things in the same places in Contacts,
+Spaces, Files, and third-party apps. Two readers are the exception. Mail shows
+state in the head, notes in the timeline, and attachments in the messages. A
+note in Notebooks takes the whole width: its facts, tags and contents stand
+under its title, and its actions and the people here in the bar below it.
 
 Build it from [`DetailPanel`](/en/ui/layout/detail-panel) inside
 `AppWorkspace.Detail` and its shared sections. The application passes data;
@@ -46,9 +48,6 @@ Show what people work with first and let context wait:
 | 6 | Links | Other objects link to it or it links to them | `DetailLinks` |
 | 7 | Attachments | Files belong to it | `Section` with `FileGrid layout="list" limit={5}` |
 | 8 | More about … | Access, facts, and history | `DetailPanel.Group` with `DetailAccess`, `DetailProperties`, and activity |
-
-One approved exception: a note in Notebooks puts its outline first, before
-comments, because a note's outline is how people move through it.
 
 Leave out what the object does not have. A section with nothing in it yet,
 such as tags or links of a new object, shows its title and "None yet" in one
@@ -136,8 +135,4 @@ changes a grant itself.
 - Change the data the panel follows, such as people coming and going, and
   compare the positions and sizes of the sections before and after.
 - Call the access list as a member, as a public-link reader, and without
-  access.
-
-Notebooks' note panel is the reference: its browser test
-`detail-panel.browser.test.ts` measures the edge and the presence changes,
-and `access-members.integration.test.ts` checks who may read the access list.
+  access, as `access-members.integration.test.ts` of Spaces does.

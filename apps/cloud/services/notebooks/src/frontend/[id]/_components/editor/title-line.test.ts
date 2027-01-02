@@ -5,7 +5,12 @@ import { headState, noteHeadHtml } from "../head/note-head";
 import { noteHeadOf } from "../head/note-head.fixture";
 import { titleLineExtension } from "./title-line";
 
-const head = noteHeadHtml(headState(noteHeadOf("")), { now: "2026-10-01T00:00:00.000Z", timeZone: "UTC", locale: "en" });
+const head = noteHeadHtml(headState(noteHeadOf("")), {
+  now: "2026-10-01T00:00:00.000Z",
+  timeZone: "UTC",
+  locale: "en",
+  notebookId: "book01",
+});
 const note = (doc: string) => EditorState.create({ doc, extensions: titleLineExtension(head, { rich: true }) });
 
 /** The line that the head stands above or below, or nothing while there is none. */

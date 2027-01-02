@@ -501,8 +501,6 @@ const renderNotebookWithNotes = async (
         note: { ...note("note01", "Private folder"), id: "note01" },
         head: noteHeadOf("# Private folder", { noteAuthors }),
         readonlyMode: mode === "readonly",
-        tags: [],
-        namedBlocks: [],
       }),
     );
     spies.push(
@@ -614,8 +612,6 @@ const renderEditorPage = async (
       note: { ...note, id: note.shortId },
       head: noteHeadOf(note.contentMd ?? "", { noteAuthors, updatedAt: note.updatedAt }),
       readonlyMode: !!options.locked,
-      tags: [],
-      namedBlocks: [],
     }),
   );
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
@@ -805,7 +801,6 @@ const noteOf = async (html: string) =>
     note: {
       text: string;
       editor: Record<string, unknown> & { initialDetail: Record<string, unknown> };
-      details: Record<string, unknown> | null;
       head: Record<string, unknown>;
     };
   };
@@ -1045,10 +1040,8 @@ test.each(["write", "readonly"] as const)("%s: what stands under the title trave
   const html = await renderEditorPage({ mode });
   const { note } = await noteOf(html);
   expect(note.head.noteAuthors).toEqual(noteAuthors);
-  for (const part of [note.editor.initialDetail, note.details]) {
-    expect(part).not.toHaveProperty("head");
-    expect(part).not.toHaveProperty("noteAuthors");
-  }
+  expect(note.editor.initialDetail).not.toHaveProperty("head");
+  expect(note.editor.initialDetail).not.toHaveProperty("noteAuthors");
 });
 
 test.each(["note02", "other1"])(
@@ -1080,10 +1073,9 @@ for (const mode of ["write", "book", "graph", "graph&from=readonly"] as const)
     expect(shell.panel.context.scope.id).not.toBe(notebook.id);
   });
 
-// Write and Read-only have no head row: the note's bar holds Bearbeiten as a toggle, the way into Book, the Details
-// toggle and "⋯" from the server's first frame, on the phone as well; there is no round button (cloud-dev/notebooks-lesen
+// Write and Read-only have no head row: the note's bar holds Bearbeiten as a toggle, the way into Book and "⋯" from the server's first frame, on the phone as well; there is no round button (cloud-dev/notebooks-lesen
 // v3, variant C).
-test.each(["write", "readonly"] as const)("%s: the note's bar holds Bearbeiten, Book and the Details toggle", async (mode) => {
+test.each(["write", "readonly"] as const)("%s: the note's bar holds Bearbeiten, Book and the menu", async (mode) => {
   const html = await renderNotebookWithNotes({}, mode);
   const [edit] = await select(html, ".nb-pill button.nb-edit");
   expect(edit?.text.trim()).toBe("Bearbeiten");
@@ -1095,7 +1087,8 @@ test.each(["write", "readonly"] as const)("%s: the note's bar holds Bearbeiten, 
   expect(book?.text.trim()).toBe("");
   // one bar for everything: no segment, no tab, no word "Lesen"
   expect(await select(html, ".nb-pill .nb-seg")).toEqual([]);
-  expect(await select(html, ".nb-pill button.nb-det[aria-pressed]")).toHaveLength(1);
+  // no column beside the note, and nothing that opens one
+  expect(await select(html, '[data-k2-part="Pane"]')).toHaveLength(1);
   expect(await select(html, '.nb-pill button[aria-label="Weitere Aktionen"]')).toHaveLength(1);
   expect(await select(html, ".nb-fab")).toEqual([]);
   expect(await select(html, '[data-k2-part="Tabs"]')).toEqual([]);
@@ -1103,13 +1096,14 @@ test.each(["write", "readonly"] as const)("%s: the note's bar holds Bearbeiten, 
   // the writing half is drawn by the server too, never an empty stretch before the editor loads; Read has none
   const room = await select(html, ".nb-pill .nb-pill-tools-room .nb-room-tool");
   expect(room).toHaveLength(mode === "write" ? 10 : 0);
-  if (mode === "write") expect((await select(html, ".nb-pill .nb-room-style"))[0]?.text.trim()).toBe("Text");
+  if (mode === "write") expect((await select(html, ".nb-pill .nb-room-style"))[0]?.text.trim()).toBe("Normaler Text");
 });
 
 test("a reader's bar has no Bearbeiten and no writing tools; the way into Book says Buch", async () => {
   const html = await renderNotebookWithNotes({}, "readonly", "", "read");
   expect(await select(html, ".nb-pill .nb-edit")).toEqual([]);
   expect(await select(html, ".nb-pill .nb-pill-tools-room")).toEqual([]);
+  expect((await select(html, ".nb-pill .nb-state"))[0]?.text.trim()).toBe("Nur lesen");
   const [book] = await select(html, ".nb-pill a.nb-book-link");
   expect(book?.text.trim()).toBe("Buch");
   expect(book?.attributes.href).toEndWith("?mode=book");

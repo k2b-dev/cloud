@@ -128,6 +128,23 @@ const headingNodeAt = (state: EditorState, tree: Tree) => {
 };
 const headingAt = (state: EditorState, tree: Tree) => Number(headingNodeAt(state, tree)?.name.at(-1) ?? 0);
 
+/** Whether the caret stands in a block of code, its fences included. */
+const inCodeBlock = (state: EditorState, tree: Tree) => {
+  for (const side of [-1, 1] as const)
+    for (let node: SyntaxNode | null = tree.resolveInner(state.selection.main.head, side); node; node = node.parent)
+      if (node.name === "FencedCode" || node.name === "CodeBlock") return true;
+  return false;
+};
+
+/** The lines a quote is set on or taken from: a selection that ends at the start of a line leaves that line out. */
+const quotedLines = (state: EditorState) => {
+  const { from, to } = state.selection.main;
+  const first = state.doc.lineAt(from);
+  const last = state.doc.lineAt(to);
+  const end = to > from && last.from === to ? last.number - 1 : last.number;
+  return Array.from({ length: end - first.number + 1 }, (_, i) => state.doc.line(first.number + i));
+};
+
 export type CaretFormat = ReturnType<typeof caretFormat>;
 
 /** Lets a signal skip updates while the caret moves within the same formats. */
@@ -136,6 +153,9 @@ export const sameCaretFormat = (a: CaretFormat, b: CaretFormat) =>
   a.italic === b.italic &&
   a.strikethrough === b.strikethrough &&
   a.highlight === b.highlight &&
+  a.code === b.code &&
+  a.quote === b.quote &&
+  a.codeBlock === b.codeBlock &&
   a.list === b.list &&
   a.heading === b.heading &&
   a.indent === b.indent &&
@@ -151,6 +171,9 @@ export const caretFormat = (state: EditorState) => {
     italic: false,
     strikethrough: false,
     highlight: false,
+    code: false,
+    quote: false,
+    codeBlock: false,
     list: null,
     heading: 0,
     indent: false,
@@ -165,6 +188,9 @@ export const caretFormat = (state: EditorState) => {
     italic: pressed("italic"),
     strikethrough: pressed("strikethrough"),
     highlight: pressed("highlight"),
+    code: pressed("code"),
+    quote: quotedLines(state).every((line) => line.text.startsWith(">")),
+    codeBlock: inCodeBlock(state, tree),
     list: listKindAt(state),
     heading: headingAt(state, tree),
     ...listIndentAvailability(state),
@@ -558,11 +584,7 @@ export const insertNoteLink = async (view: EditorView, notebookId: string, local
 export function toggleQuote(view: EditorView) {
   const { state } = view;
   if (state.readOnly) return;
-  const { from, to } = state.selection.main;
-  const first = state.doc.lineAt(from);
-  const last = state.doc.lineAt(to);
-  const end = to > from && last.from === to ? last.number - 1 : last.number;
-  const lines = Array.from({ length: end - first.number + 1 }, (_, i) => state.doc.line(first.number + i));
+  const lines = quotedLines(state);
   const remove = lines.every((line) => line.text.startsWith(">"));
   const changes = state.changes(
     lines.map((line) =>

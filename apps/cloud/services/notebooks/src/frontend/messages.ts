@@ -5,7 +5,7 @@ export const notebooksPageMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      printHint: "Open a note to print it, or download it as a PDF from the note's details.",
+      printHint: "Open a note to print it, or download it as a PDF under “⋯” in the note.",
       start: "Start",
       notebooks: "Notebooks",
       createFailed: "Failed to create notebook",
@@ -32,7 +32,7 @@ export const notebooksPageMessages = i18n.define({
       templatesLoadFailed: "The templates could not be loaded.",
     },
     de: {
-      printHint: "Öffne eine Notiz, um sie zu drucken, oder lade sie in den Details der Notiz als PDF herunter.",
+      printHint: "Öffne eine Notiz, um sie zu drucken, oder lade sie in der Notiz unter „⋯“ als PDF herunter.",
       start: "Start",
       notebooks: "Notizbücher",
       createFailed: "Das Notizbuch konnte nicht erstellt werden",

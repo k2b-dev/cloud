@@ -1,6 +1,6 @@
 import { useLocale, watchAppHostWidth } from "@k2b/ui";
 import { Menu, type MenuEntry, type MenuItem, menuKeys } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onMount } from "solid-js";
 import { type NoteLook, noteEmoji } from "../../../lib/note-appearance";
 import { notebookWorkspaceMessages } from "../messages";
 import { commentMessages } from "./comments/messages";
@@ -8,6 +8,7 @@ import { RICH_MODE_CHANGED_EVENT, TOGGLE_RICH_MODE_EVENT } from "./detail/events
 import { noteLookMessages } from "./look/messages";
 import { type LookPicker, NOTE_LOOK_OPEN_EVENT } from "./look/note-look";
 import type { NoteComments } from "./NotePageControls";
+import type { NoteActions } from "./note-actions";
 
 /** "Drucken" for the "⋯" of the note and of Book, with the browser's own keys. The menu closes first, so it is not printed. */
 export const printEntry = (label: string): MenuItem => ({
@@ -18,18 +19,14 @@ export const printEntry = (label: string): MenuItem => ({
 });
 
 /**
- * The note's view options under one heading, "Ansicht": how the editor shows its text (Bearbeiten only) and the
- * version history. In the note's bar and in Book they are its "⋯" (cloud-dev/notebooks-lesen
- * v3); elsewhere a button with the words. The menu stands from the server's first frame, so nothing moves when the
- * browser takes over.
+ * The "⋯" of the note's bar: what the person can do with the note (`note-actions.ts`), how the editor shows its text
+ * (Bearbeiten only), what only a phone needs here, and deleting it last. The menu stands from the server's first frame,
+ * so nothing moves when the browser takes over.
  */
 export default function NoteViewMenu(props: {
   mode: "edit" | "read";
   initialRich: boolean;
-  /** The bar's "⋯": a symbol alone, named "More actions". */
-  compact?: boolean;
-  /** The version history; absent for a reader, for whom the server does not open it. */
-  versionsHref?: string;
+  actions: NoteActions;
   /**
    * The note's symbol and cover, for a writer in Bearbeiten: a phone has no pointer over the title, so there its "⋯"
    * offers to change them (look/NoteLook.tsx).
@@ -37,8 +34,6 @@ export default function NoteViewMenu(props: {
   look?: () => NoteLook;
   /** The open comments, for the phone's "⋯": a wide window has them beside the text. */
   comments?: NoteComments;
-  /** What else the note's "⋯" offers under the view options. */
-  actions?: () => MenuItem[];
   /** An element inside the app host, whose width decides whether the phone's entries show. */
   host: () => Element | null | undefined;
 }) {
@@ -62,7 +57,6 @@ export default function NoteViewMenu(props: {
   // the menu closes first; the picker then opens over the note
   const openLook = (picker: LookPicker) =>
     requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(NOTE_LOOK_OPEN_EVENT, { detail: { picker } })));
-  const options = (): MenuItem[] => (props.versionsHref ? [{ label: t().versionHistory, icon: "history", href: props.versionsHref }] : []);
   const phoneEntries = (): MenuItem[] =>
     phone()
       ? [
@@ -95,14 +89,9 @@ export default function NoteViewMenu(props: {
         ]
       : [];
   const items = (): MenuEntry[] => {
-    const actions = props.actions?.() ?? [];
-    const main = actions.filter((item) => !item.danger);
-    const phone = phoneEntries();
-    const view = options();
-    const long = actions.length + phone.length + view.length > 7;
+    const here = phoneEntries();
     return [
-      ...main,
-      // In Bearbeiten the heading stands over the text's choice, the version history follows it; in Read over that.
+      ...props.actions.menu(),
       ...(props.mode === "edit"
         ? [
             {
@@ -116,20 +105,11 @@ export default function NoteViewMenu(props: {
                 { label: t().markdownText, icon: "markdown", value: "source" },
               ],
             },
-            ...view,
           ]
-        : long
-          ? [{ title: t().view, items: view }]
-          : view),
-      ...(long && phone.length ? [{ title: t().note, items: phone }] : phone),
-      ...actions.filter((item) => item.danger),
+        : []),
+      ...(here.length ? [{ title: t().note, items: here }] : []),
+      ...props.actions.removal(),
     ];
   };
-  return (
-    <Show when={!props.compact} fallback={<Menu label={t().moreActions} items={items()} />}>
-      <Menu label={t().view} icon="adjustments-horizontal" items={items()}>
-        {t().view}
-      </Menu>
-    </Show>
-  );
+  return <Menu label={t().moreActions} items={items()} />;
 }

@@ -9,7 +9,7 @@ import type { apiClient } from "@/api/client";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { chooseCell } from "../../../../../../../../../packages/ui/test/table-field";
 import { EDITOR_ADD_TAG_EVENT, EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
-import { TASK_TOGGLE_EVENT } from "../head/head-events";
+import { NOTE_HEAD_EVENT, type NoteHeadEventDetail, TASK_TOGGLE_EVENT } from "../head/head-events";
 import type { NoteEditorProps } from "./NoteEditor";
 import { NOTE_EDITOR_MAX_LENGTH } from "./table-structure";
 
@@ -35,7 +35,7 @@ type PageTemplates = InferResponseType<Api[":id"]["page-templates"]["$get"], 200
 type Annotations = InferResponseType<Api["notes"][":noteId"]["annotations"]["$get"], 200>;
 type VersionBefore = InferResponseType<Api[":id"]["notes"][":noteId"]["version-before"]["$get"], 200>;
 type Preview = InferResponseType<Api[":id"]["notes"][":noteId"]["block-preview"]["$post"], 200>;
-/** The notebook API as the editor and its details read it for an empty notebook; each body has its route's response type. */
+/** The notebook API as the editor reads it for an empty notebook; each body has its route's response type. */
 type Answer = [RegExp, () => Response | Promise<Response>];
 const routes = (markdown: string): Answer[] => [
   [/\/api\/notebooks\/Book01\/tags$/, () => Response.json([] satisfies Tags)],
@@ -152,6 +152,7 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
           appUrl="http://localhost"
           userId="User01"
           displayName="Reader"
+          dateConfig={{ locale: "en", timeZone: "UTC" }}
           canWrite
           initialContent={markdown}
           initialRichMode="rich"
@@ -165,9 +166,7 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
             lockedAt: null,
             historyIncomplete: false,
             isLocked: false,
-            tags: [],
             head: noteHeadOf(markdown, { noteId: "Note01" }),
-            namedBlocks: [],
           }}
           {...props}
         />
@@ -265,7 +264,7 @@ describe("Notebook attachment and recovery surface integration", () => {
     ["a heading is no line of tags", "# Ware", "# Ware\n\n#"],
     ["an empty note", "", "#"],
     ["a bare # is taken up again", "Intro\n\n#", "Intro\n\n#"],
-  ])("a tag from the details starts at the note's end with its list open: %s", async (_, markdown, expected) => {
+  ])("a tag from the row of tags starts at the note's end with its list open: %s", async (_, markdown, expected) => {
     await using app = await mount(markdown);
     app.view.dispatch({ selection: { anchor: 0 } });
     window.dispatchEvent(new CustomEvent(EDITOR_ADD_TAG_EVENT));
@@ -276,51 +275,24 @@ describe("Notebook attachment and recovery surface integration", () => {
     expect(completionStatus(app.view.state)).not.toBeNull();
   });
 
-  test("the details' tags follow the note's text: a tag typed after \"+ Tag\", and its undo", async () => {
+  test('the editor tells the tags and the size of the note\'s text: a tag typed after "+ Tag", and its undo', async () => {
     await using app = await mount("Intro\n\n#ware");
-    const { default: NoteDetails } = await import("../detail/NoteDetails");
-    const { LocaleProvider } = loaded!;
-    const panel = document.body.appendChild(document.createElement("div"));
-    const dispose = render(
-      () => (
-        <LocaleProvider locale="de">
-          <NoteDetails
-            mode="edit"
-            initiallyOpen
-            attachments={[]}
-            tags={["ware"]}
-            namedBlocks={[]}
-            notebookId="Book01"
-            noteId="Note01"
-            noteTitle="Note"
-            contentMd={"Intro\n\n#ware"}
-            lockedAt={null}
-            historyIncomplete={false}
-            isLocked={false}
-            canWrite
-            currentUserId="User01"
-            dateConfig={{ locale: "de", timeZone: "UTC" }}
-          />
-        </LocaleProvider>
-      ),
-      panel,
-    );
-    const chips = () => [...panel.querySelectorAll(".nb-chip")].map((chip) => chip.textContent?.trim());
+    let told: { tags: string[]; textBytes: number } | undefined;
+    const onHead = (event: Event) => (told = (event as CustomEvent<NoteHeadEventDetail>).detail);
+    window.addEventListener(NOTE_HEAD_EVENT, onHead);
     const until = async (expected: string[]) => {
-      while (chips().join() !== expected.join()) await Bun.sleep(10);
+      while (told?.tags.join() !== expected.join()) await Bun.sleep(10);
     };
     try {
-      expect(chips()).toEqual(["ware", "+ Tag"]);
-      [...panel.querySelectorAll<HTMLButtonElement>(".nb-chip")].at(-1)!.click();
-      const end = app.view.state.selection.main.head;
-      app.view.dispatch({ changes: { from: end, insert: "rampe" }, userEvent: "input.type" });
+      window.dispatchEvent(new CustomEvent(EDITOR_ADD_TAG_EVENT, { cancelable: true }));
+      app.view.dispatch({ changes: { from: app.view.state.selection.main.head, insert: "rampe" }, userEvent: "input.type" });
       expect(app.view.state.doc.toString()).toBe("Intro\n\n#ware #rampe");
-      await until(["ware", "rampe", "+ Tag"]);
+      await until(["ware", "rampe"]);
+      expect(told?.textBytes).toBe("Intro\n\n#ware #rampe".length);
       app.provider().undoManager!.undo();
-      await until(["ware", "+ Tag"]);
+      await until(["ware"]);
     } finally {
-      dispose();
-      panel.remove();
+      window.removeEventListener(NOTE_HEAD_EVENT, onHead);
     }
   });
 
@@ -335,7 +307,7 @@ describe("Notebook attachment and recovery surface integration", () => {
             updatedAt: at,
           }),
         ),
-        { now: "2026-01-01T10:00:00Z", timeZone: "UTC", locale: "en" },
+        { now: "2026-01-01T10:00:00Z", timeZone: "UTC", locale: "en", notebookId: "Book01" },
       );
     const [head, setHead] = createSignal(html("Ada Renz", "2026-01-01T09:00:00Z"));
     await using app = await mount("# Plan\n\nText", undefined, [], { noteHead: (noteId) => (noteId === "Note01" ? head() : null) });

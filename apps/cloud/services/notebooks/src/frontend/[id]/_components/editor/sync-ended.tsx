@@ -92,7 +92,7 @@ export function SyncEndedBar(props: {
   markdown: () => string;
   noteHref: () => string;
   recovery?: DeviceRecovery;
-  /** The page half of the bar (NotePageControls); the note is still left, read as Book and shown its details. */
+  /** The page half of the bar (NotePageControls); the note is still left and read as Book, and its menu works. */
   page?: JSX.Element;
 }) {
   const locale = useLocale();

@@ -1,6 +1,6 @@
 import type { SyncStateEventDetail } from "../detail/events";
 
-/** How long one connect attempt gets before the panel calls it failed. */
+/** How long one connect attempt gets before the bar calls it failed. */
 export const CONNECT_SETTLE_MS = 5_000;
 
 /** After connecting, shares the toolbar's disconnect grace; save times require replay confirmation. */

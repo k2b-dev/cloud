@@ -678,12 +678,6 @@ const TocItemSchema = z.object({
   anchor: z.string().optional(),
 });
 
-const NamedBlockSummarySchema = z.object({
-  name: z.string(),
-  type: z.enum(["table", "list", "data", "section", "unknown"]),
-  line: z.number().int(),
-});
-
 const NoteHeadActorSchema = NotebookActivitySchema.shape.actor.nullable();
 const NoteHeadSchema = z.object({
   noteId: ResourceShortIdSchema,
@@ -702,7 +696,9 @@ const NoteHeadSchema = z.object({
   titled: z.boolean().describe("The note begins with its title"),
   ownContents: z.boolean().describe("The text draws its own contents"),
   tasks: z.array(z.object({ line: z.number().int().positive(), text: z.string(), done: z.boolean() })),
+  tags: z.array(z.string()).describe("The tags of the text, lowercased"),
   words: z.number().int().nonnegative(),
+  textBytes: z.number().int().nonnegative().describe("The size of the text in bytes"),
   fileIds: z.array(ResourceShortIdSchema).describe("The files the text names, also those that do not exist in this notebook"),
   attachments: z.array(AttachmentSchema),
   backlinks: z.array(BacklinkSchema),
@@ -744,9 +740,7 @@ const EditableNoteRouteStateSchema = z.object({
     lockedAt: z.string().nullable(),
     historyIncomplete: z.boolean(),
     isLocked: z.boolean(),
-    tags: z.array(z.string()),
-    namedBlocks: z.array(NamedBlockSummarySchema),
-    head: NoteHeadSchema.describe("What stands under the title: last change, links, files, tasks and contents"),
+    head: NoteHeadSchema.describe("What stands under the title: last change, links, files, tasks, tags and contents"),
   }),
 });
 
