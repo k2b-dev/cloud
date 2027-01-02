@@ -2104,13 +2104,25 @@ For mutation outcomes follow [Changes](data.md#changes).
   change and unmount the field when the visit ends, including on loss of
   visibility in a protected session. A signature alone proves no identity.
 - `IconInput` in a `Field` or `Setting` selects one Tabler icon by name.
-  The built-in catalogue sends its full class, such as `"ti ti-book"`, to
-  `onChange`. Clearing sends `null`. Set `clearable={false}` to keep a choice.
+  It sends its full class, such as `"ti ti-book"`, to `onChange`. Clearing
+  sends `null`. Set `clearable={false}` to keep a choice. It suggests 338
+  icons with German and English words; the search also finds every other
+  icon of the font, and "All icons" opens the whole list in the same
+  window. `recent` takes the classes chosen last, the newest first, for one
+  line above the suggestions; the application stores them.
   Pass `options={[{ value: "book", label: "Book", icon: "ti ti-book" }]}`
   for a smaller set that keeps the application's exact values. A phone
   opens a sheet. Search, arrow keys and Enter work in either layout.
   In a `Popover` the picker takes the place of the content, with an arrow
   back, and no second window opens. Set nothing for it.
+- `IconPicker`: the same picker without a field, for a panel of your own,
+  such as a tab beside an `EmojiPicker`: `value`, `onPick(value)` with the
+  full class, `recent`. It fills its container (at least 320 px) and
+  closes nothing: close the panel in `onPick`, and move the focus to its
+  search when the panel opens. Escape leads back from "All icons", then
+  clears the search; only the next one reaches your panel.
+- A server checks a chosen icon with `isIconName("book")` from
+  `@k2b/ui/icon-names`. It takes the bare name, without `ti ti-`.
 - `ColorInput`: a colour as `#rrggbb`: `value`, `onChange`, `onCommit`,
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.

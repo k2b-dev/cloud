@@ -5716,7 +5716,6 @@
 }
 /* Fixed row geometry is shared by the table and list virtualizer; spacers never inherit a table cell's padding. */
 .k2-ui .k2-virtual {
-  overflow-anchor: none;
   --k2-virtual-row: var(--k2-h-row);
 }
 .k2-ui .k2-virtual[data-lines="2"] {
@@ -6659,8 +6658,10 @@
   flex: none;
   overflow: var(--k2-table-clip, visible);
 }
-/* The windowed rows keep their own place as rows come and go (behavior/virtual.ts). */
-.k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
+/* The windowed rows keep their own place as rows come and go (behavior/virtual.ts), whatever scrolls them. Only the
+   rows are left out, never the box around them: the browser holds on to that box, so the rows also stay when something
+   above the list grows, shrinks or appears. */
+.k2-ui :is(.k2-virtual > *, .k2-table-scroll[data-virtual] > .k2-table, .k2-table-phone[data-virtual] > .k2-list > *, [data-k2-part="VirtualTableBody"]) {
   overflow-anchor: none;
 }
 .k2-ui .k2-table[data-grid] th {
@@ -12423,7 +12424,8 @@
 /* a control in the flow of a column without a field, such as a reply box in a band or a colour in a popover, stands
    on the text edge */
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-input,
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-color {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-color,
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-icons-picker {
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-field-label {
@@ -13595,7 +13597,8 @@
   grid-auto-columns: max-content;
   width: 100%;
   height: auto;
-  overflow-x: auto;
+  /* it always runs over; with `auto`, Chromium forgets the room of the scroll bar when the strip shows again */
+  overflow: scroll hidden;
   overscroll-behavior-x: contain;
   padding-inline-end: 20px;
   scroll-padding-inline: var(--k2-seg-gap) 20px;
@@ -13616,9 +13619,59 @@
   min-height: 64px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  outline: none;
 }
 .k2-ui .k2-icons-row {
   display: grid;
+}
+/* what names a part of the grid, such as the last ones used, and what is said below the icons */
+.k2-ui .k2-icons-title,
+.k2-ui .k2-icons-note {
+  margin: 0;
+  padding: 4px;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-icons-grid [role="rowgroup"]:not(:first-child) > .k2-icons-title {
+  padding-top: 12px;
+}
+.k2-ui .k2-icons-note {
+  padding-block: 12px;
+  text-align: center;
+}
+/* the way to all icons: its words and its sign stand on the edges of the grid, its ground 8 px out of them */
+.k2-ui .k2-mi.k2-icons-more {
+  width: auto;
+  align-self: stretch;
+  margin-inline: -8px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-mi.k2-icons-more:hover {
+    background: var(--k2-n100);
+  }
+}
+.k2-ui .k2-mi.k2-icons-more:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+/* the picker in a panel of an application's own, which gives the width and may give less height than it wants */
+.k2-ui .k2-icons-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.k2-ui .k2-icons-picker[data-step] > div:not(.k2-pop-step),
+.k2-ui .k2-icons-picker[data-step] > button {
+  display: none;
+}
+/* its step reaches a little over the edges, so it does not cut what stands out of a control, such as its focus */
+.k2-ui .k2-icons-picker > .k2-pop-step.k2-icons {
+  --k2-edge: 8px;
+  margin-inline: -8px;
+  padding: 0;
 }
 .k2-ui .k2-icons-cell {
   position: relative;
@@ -13637,6 +13690,8 @@
 }
 .k2-ui .k2-icons-cell .k2-icon {
   font-size: 20px;
+  /* an icon the font does not have leaves its room, so its name stands in line with the others */
+  min-height: 1em;
 }
 .k2-ui .k2-icons-cell span {
   display: -webkit-box;
@@ -13673,6 +13728,16 @@
   min-height: 44px;
   min-width: 44px;
 }
+.k2-ui [data-presentation="sheet"] .k2-mi.k2-icons-more,
+.k2-ui [data-presentation="sheet"] .k2-icons-all > .k2-panel-back {
+  height: 44px;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-icons-picker > .k2-mi.k2-icons-more,
+  .k2-ui .k2-icons-picker > .k2-icons-all > .k2-panel-back {
+    height: 44px;
+  }
+}
 /* in a panel the parts stand on its edge, as in the picker's own; only the grid gives room in a low window */
 .k2-ui .k2-pop-step.k2-icons {
   gap: 8px;
@@ -13688,6 +13753,17 @@
   flex: 0 1 auto;
 }
 .k2-ui .k2-pop-step.k2-icons > .k2-icons-choice {
+  margin-inline: 0;
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-mi.k2-icons-more {
+  margin-inline: calc(var(--k2-edge) - 8px);
+}
+/* all icons stand in the room of the suggestions: the grid takes what the other parts leave of it */
+.k2-ui .k2-pop-step.k2-icons-all > .k2-icons-grid {
+  flex: 1 1 0;
+  height: auto;
+}
+.k2-ui .k2-icons-picker > .k2-icons-all > .k2-panel-back {
   margin-inline: 0;
 }
 /* a colour: its swatch and code in one line, the surface and the hue under it, the presets last */
@@ -20658,10 +20734,24 @@
 .k2-ui .k2-pop-step > * {
   flex: none;
 }
+/* a step of a step, such as all icons of an IconInput in a panel: one way back at a time */
+.k2-ui .k2-pop .k2-pop-step[data-step] {
+  padding: 0;
+  overflow: hidden;
+}
+.k2-ui .k2-pop-step[data-step] > div:not(.k2-pop-step),
+.k2-ui .k2-pop-step[data-step] > button {
+  display: none;
+}
+.k2-ui .k2-pop-step > .k2-pop-step,
+.k2-ui .k2-icons-picker > .k2-pop-step {
+  flex: 0 1 auto;
+}
 .k2-ui .k2-pop-step > .k2-panel-back {
   margin: 0 8px -4px;
 }
-.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step {
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step:not([data-step]),
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step > .k2-pop-step {
   padding: 16px 0 calc(24px + env(safe-area-inset-bottom));
 }
 .k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step > .k2-panel-back {

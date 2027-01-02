@@ -18,6 +18,7 @@ import {
 import { drawnBlockKeys } from "./_lib/drawn-blocks";
 import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
 import { connectReferences, drawnReferences, inlinePieces, pieceHtml, type ReferenceUrls } from "./_lib/inline-references";
+import { drawItalics } from "./_lib/inline-syntax";
 import { type LinkDefinitions, linkDefinitions } from "./_lib/link-target";
 import { literalMarkdownLines, NOTEBOOK_DIRECTIVE_START, noticeQuotes, withoutQuoteSigns } from "./lib/markdown-context";
 import { applyLigatures } from "./ligatures";
@@ -70,9 +71,7 @@ const renderContent = (content: string, urls: ReferenceUrls | null): string => {
     text += content.slice(at, piece.from) + stash(html);
     at = piece.to;
   }
-  return escapeHtml(text + content.slice(at))
-    .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-    .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>")
+  return drawItalics(escapeHtml(text + content.slice(at)).replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>"))
     .replace(/\n/g, "<br>")
     .replace(/\u0000PIECE(\d+)\u0000/g, (_match, index: string) => finished[Number(index)] ?? "");
 };
