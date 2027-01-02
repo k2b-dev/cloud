@@ -1729,8 +1729,12 @@ function EditorInstance(
           if (!ready || initialFocusHandled) return;
           initialFocusHandled = true;
           queueMicrotask(() => {
-            if (disposed || document.activeElement !== document.body) return;
+            if (disposed) return;
             const newNote = consumeInitialTitleSelection(props.noteId);
+            const focused = document.activeElement;
+            // After a page swap a heading of the new page has the focus, for screen readers. A new note takes it from there.
+            const atHeading = newNote && !!focused?.matches("h1, h2, h3, h4, h5, h6");
+            if (focused !== document.body && !atHeading) return;
             // Where the reader went before stays: a heading they opened, or what they selected.
             if (caretPlaced) editorView()?.focus();
             else if (newNote) selectInitialTitle();
