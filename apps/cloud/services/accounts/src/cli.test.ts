@@ -603,7 +603,10 @@ describe("local group machine recipients", () => {
     }
   }
   test("ambiguous names across pages cannot mutate group membership", async () => {
-    const machine = (id: string) => ({ kind: "service_account", serviceAccount: { id, name: "Worker", kind: "agent", status: "active" } });
+    const machine = (id: string) => ({
+      kind: "service_account",
+      serviceAccount: { id, name: "Worker", serviceAccountOwner: "organization", status: "active" },
+    });
     const { ctx, calls } = createContext(["groups", "members", "add", "team"], { "service-account": "Worker", yes: true }, [
       jsonResponse({ groups: [group({})], pagination }),
       jsonResponse({ items: [machine("one")], pagination: { ...pagination, has_next: true } }),
@@ -617,7 +620,9 @@ describe("local group machine recipients", () => {
     const { ctx, calls } = createContext(["groups", "members", "remove", "team"], { "service-account": id, yes: true }, [
       jsonResponse({ groups: [group({})], pagination }),
       jsonResponse({
-        items: [{ kind: "service_account", serviceAccount: { id, name: "Worker", kind: "agent", status: "disabled" } }],
+        items: [
+          { kind: "service_account", serviceAccount: { id, name: "Worker", serviceAccountOwner: "organization", status: "disabled" } },
+        ],
         pagination,
       }),
       jsonResponse({ message: "Removed" }),

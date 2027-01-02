@@ -126,9 +126,9 @@ test("a found service account opens where it lives now: its record, or the perso
     serviceAccount: {
       id,
       name: id,
-      kind: null,
+      serviceAccountOwner: id === own ? "person" : id === ofObject ? "object" : "organization",
+      serviceAccountAccess: "own",
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,
