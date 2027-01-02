@@ -185,23 +185,32 @@ suiteFor(
   /** The live updates of a page, and the answer in the chat that it shows. */
   const openWindow = async (who: Person, chat?: Chat) => {
     const abort = new AbortController();
-    const socket = new BunWebSocket(`${server.url.href.replace("http", "ws")}api/ai/live`, { headers: who.headers });
     const frames: { t: string; at: number; data: unknown; news: { changeId: string; conversationId: string } | null }[] = [];
     const seen = { answer: "", answerEnded: 0, socketEnded: 0 };
+    const ready = () => frames.some(({ t }) => t === "ready");
     /** When each piece of the answer came. */
     const arrived: number[] = [];
     const pieces = () => [...seen.answer.matchAll(/piece (\d+)\./g)].map((found) => Number(found[1]));
-    socket.onmessage = (message) => {
-      const at = performance.now();
-      const { t, data } = JSON.parse(String(message.data)) as { t: string; data?: unknown };
-      const parsed = t === "event" ? AiInvalidationSchema.safeParse(data) : null;
-      const { changeId, conversationId } = parsed?.data ?? { changeId: "", conversationId: undefined };
-      frames.push({ t, at, data, news: conversationId ? { changeId, conversationId } : null });
+    let socket: WebSocket;
+    let ended = "";
+    const connect = () => {
+      socket = new BunWebSocket(`${server.url.href.replace("http", "ws")}api/ai/live`, { headers: who.headers });
+      socket.onmessage = (message) => {
+        const at = performance.now();
+        const { t, data } = JSON.parse(String(message.data)) as { t: string; data?: unknown };
+        const parsed = t === "event" ? AiInvalidationSchema.safeParse(data) : null;
+        const { changeId, conversationId } = parsed?.data ?? { changeId: "", conversationId: undefined };
+        frames.push({ t, at, data, news: conversationId ? { changeId, conversationId } : null });
+      };
+      socket.onclose = ({ code, reason }) => {
+        // While access keeps changing, the server tells a page to come again, and the page does.
+        if (reason === "access_changing" && !ready() && !abort.signal.aborted) return void setTimeout(connect, 50);
+        ended = `${code} ${reason}`;
+        seen.socketEnded = performance.now();
+      };
+      socket.onopen = () => socket.send(JSON.stringify({ t: "sub", id: "s", channel: "user", scope: {} }));
     };
-    socket.onclose = () => {
-      seen.socketEnded = performance.now();
-    };
-    socket.onopen = () => socket.send(JSON.stringify({ t: "sub", id: "s", channel: "user", scope: {} }));
+    connect();
     const close = () => {
       abort.abort();
       socket.close();
@@ -225,7 +234,10 @@ suiteFor(
       })();
       await until("the answer so far", () => seen.answer.includes("event: state"));
     }
-    await until("the live updates", () => frames.some(({ t }) => t === "ready"));
+    await until("the live updates", () => {
+      if (ended && !ready()) throw new Error(`The live updates ended with ${ended}`);
+      return ready();
+    });
     const news = () => frames.flatMap(({ news }) => (news ? [news.conversationId] : []));
     return {
       seen,
