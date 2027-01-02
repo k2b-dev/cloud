@@ -2,10 +2,9 @@
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
 apps/cloud/services/assistant/src/api/index.ts | 2
-apps/cloud/services/assistant/src/chat-code/agent-host.ts | 4
+apps/cloud/services/assistant/src/chat-code/agent-host.ts | 3
 apps/cloud/services/assistant/src/chat-code/api.ts | 1
 apps/cloud/services/assistant/src/chat-code/chat-access.ts | 1
-apps/cloud/services/assistant/src/chat-code/client-calls.ts | 1
 apps/cloud/services/assistant/src/chat-code/host-fetch.ts | 1
 apps/cloud/services/assistant/src/chat-code/identity.ts | 1
 apps/cloud/services/assistant/src/chat-code/runner-code-host.ts | 2
