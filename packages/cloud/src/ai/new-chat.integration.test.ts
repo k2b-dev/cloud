@@ -175,6 +175,58 @@ databaseSuite()("where a chat comes from", () => {
     expect(await create(await inBrowser(ben), request)).not.toBe(chats[0]!);
   });
 
+  test("the same request twice at the same moment gets one chat, also when its person chooses another default agent in between", async () => {
+    const [first, second] = [await agents.addPersonal(anna, { name: "First" }), await agents.addPersonal(anna, { name: "Second" })];
+    const asker = await inBrowser(anna);
+    const request = { requestId: requestId() };
+    // The lock lets both look for the request and stops both where they write it down: one with each agent.
+    const [one, two] = await inLockOrder(
+      (holder) => holder`LOCK TABLE ai.conversation_creations IN SHARE MODE`.simple(),
+      [
+        () => create(asker, request),
+        async () => {
+          await makeDefaultAgent({ userId: anna, shortId: second.shortId });
+          return create(asker, request);
+        },
+      ],
+    );
+    expect(two).toBe(one!);
+    // Both go on at the same moment, so either agent may have the chat. Every agent has its main chat as well.
+    expect([await chatsOf(first.id), await chatsOf(second.id)].map((found) => found.length).sort()).toEqual([1, 2]);
+  });
+
+  test("a request that arrives again after its agent was deleted creates nothing and says so, whether it names the agent or not", async () => {
+    for (const named of [false, true]) {
+      const [former, next] = [await agents.addPersonal(anna, { name: "Former" }), await agents.addPersonal(anna, { name: "Next" })];
+      const asker = await inBrowser(anna);
+      await makeDefaultAgent({ userId: anna, shortId: former.shortId });
+      const request = { requestId: requestId(), ...(named && { agentShortId: former.shortId }) };
+      expect(await agentOf(await create(asker, request))).toBe(former.id);
+      await makeDefaultAgent({ userId: anna, shortId: next.shortId });
+      expect(await deletePersonalAgent({ userId: anna, shortId: former.shortId })).toMatchObject({ ok: true });
+      expect(await create(asker, request)).toBe("unavailable");
+      expect(await chatsOf(next.id)).toHaveLength(1);
+    }
+  });
+
+  test("the same request for another agent is refused, also when it names an agent only once", async () => {
+    const own = await agents.addPersonal(anna);
+    const team = await agents.addTeam({ grants: use(anna) });
+    const asker = await inBrowser(anna);
+    const choices = [undefined, own.shortId, team.shortId];
+    for (const before of choices) {
+      const request = { requestId: requestId(), title: "One chat" };
+      const chat = await create(asker, { ...request, agentShortId: before });
+      for (const again of choices)
+        expect({ before, again, answer: await create(asker, { ...request, agentShortId: again }) }).toEqual({
+          before,
+          again,
+          answer: again === before ? chat : "conflict",
+        });
+    }
+    expect([await chatsOf(own.id), await chatsOf(team.id)].map((found) => found.length)).toEqual([3, 2]);
+  });
+
   test("a request that arrives again after its chat was deleted creates nothing and says so", async () => {
     const own = await agents.addPersonal(anna);
     const team = await agents.addTeam({ grants: use(anna) });

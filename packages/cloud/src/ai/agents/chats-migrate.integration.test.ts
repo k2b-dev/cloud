@@ -78,13 +78,11 @@ databaseSuite()("the tables of the chats", () => {
         "CREATE UNIQUE INDEX uniq_ai_conversations_main ON ai.conversations USING btree (agent_id, private_to) NULLS NOT DISTINCT WHERE is_main",
       uniq_ai_conversations_place:
         "CREATE UNIQUE INDEX uniq_ai_conversations_place ON ai.conversations USING btree (agent_id, private_to, place_type, place_id) NULLS NOT DISTINCT WHERE ((archived_at IS NULL) AND (place_type IS NOT NULL))",
-      "conversation_creations.agent_id": "uuid not null",
       "conversation_creations.owner_user_id": "uuid not null",
-      conversation_creations_agent_id_fkey: "FOREIGN KEY (agent_id) REFERENCES ai.agents(id) ON DELETE CASCADE",
     });
     expect(stored["conversation_creations.owner_service_account_id"]).toBeUndefined();
     expect((await objects()).filter(({ definition }) => definition.startsWith("PRIMARY KEY")).map(({ definition }) => definition)).toEqual([
-      "PRIMARY KEY (owner_user_id, request_id, agent_id)",
+      "PRIMARY KEY (owner_user_id, request_id)",
       "PRIMARY KEY (id)",
     ]);
     expect((await objects()).filter(({ definition }) => /invalid|not valid/.test(definition))).toEqual([]);
@@ -162,12 +160,6 @@ databaseSuite()("the tables of the chats", () => {
           });
         },
       ],
-      [
-        "a request without its agent",
-        "23502",
-        () => sql`INSERT INTO ai.conversation_creations (owner_user_id, request_id, input_hash)
-          VALUES (${anna}::uuid, ${crypto.randomUUID()}::uuid, 'example')`,
-      ],
     ];
     test.each(refused)("%s", async (_, errno, attempt) => {
       await expect((async () => void (await attempt()))()).rejects.toMatchObject({ errno });
@@ -188,28 +180,30 @@ databaseSuite()("the tables of the chats", () => {
       await expect(insert({ agent_id: team, ...place })).rejects.toMatchObject({ errno: "23505" });
     });
 
-    test("a request counts once for its person and its agent", async () => {
+    test("a request counts once for its person", async () => {
       const requestId = crypto.randomUUID();
-      const add = (agentId: string) => sql`INSERT INTO ai.conversation_creations (owner_user_id, request_id, agent_id, input_hash)
-        VALUES (${anna}::uuid, ${requestId}::uuid, ${agentId}::uuid, 'example') ON CONFLICT DO NOTHING RETURNING request_id`;
-      await Promise.all([add(team), add(team), add(personal)]);
+      const add = (person: string) => sql`INSERT INTO ai.conversation_creations (owner_user_id, request_id, input_hash)
+        VALUES (${person}::uuid, ${requestId}::uuid, 'example') ON CONFLICT DO NOTHING RETURNING request_id`;
+      await Promise.all([add(anna), add(anna), add(ben)]);
       expect(await sql`SELECT 1 FROM ai.conversation_creations WHERE request_id = ${requestId}::uuid`).toHaveLength(2);
     });
   });
 
-  test("a chat and the requests for it end with their agent, and a private chat with its person", async () => {
+  test("a chat ends with its agent, the request for it stays, and a private chat ends with its person", async () => {
     const own = prepareAgents();
     const [anna, ben] = [await own.addPerson("Anna"), await own.addPerson("Ben")];
     const [team, support] = [await own.addTeam(), await own.addPrivateChats()];
     const thread = await insert({ agent_id: team.id });
-    await sql`INSERT INTO ai.conversation_creations (owner_user_id, request_id, agent_id, input_hash, conversation_id)
-      VALUES (${anna}::uuid, ${crypto.randomUUID()}::uuid, ${team.id}::uuid, 'example', ${thread}::uuid)`;
+    await sql`INSERT INTO ai.conversation_creations (owner_user_id, request_id, input_hash, conversation_id)
+      VALUES (${anna}::uuid, ${crypto.randomUUID()}::uuid, 'example', ${thread}::uuid)`;
     await insert({ agent_id: support.id, private_to: anna, is_main: true });
     const bens = await insert({ agent_id: support.id, private_to: ben, is_main: true });
     await sql`DELETE FROM ai.agents WHERE id = ${team.id}::uuid`;
     expect(await sql`SELECT 1 FROM ai.conversations WHERE agent_id = ${team.id}::uuid`).toHaveLength(0);
-    expect(await sql`SELECT 1 FROM ai.conversation_creations WHERE owner_user_id = ${anna}::uuid`).toHaveLength(0);
+    const requests = () => sql`SELECT conversation_id FROM ai.conversation_creations WHERE owner_user_id = ${anna}::uuid`.values();
+    expect(await requests()).toEqual([[null]]);
     await sql`DELETE FROM auth.users WHERE id = ${anna}::uuid`;
+    expect(await requests()).toEqual([]);
     expect((await sql<{ id: string }[]>`SELECT id FROM ai.conversations WHERE agent_id = ${support.id}::uuid`).map(({ id }) => id)).toEqual(
       [bens],
     );
@@ -257,7 +251,6 @@ databaseSuite()("the tables of the chats", () => {
     // cloud-v0.102.0 has nothing of agents at a chat. Dropping a column takes its index and its reference along.
     await sql`DROP TRIGGER chat_agent_kept ON ai.conversations; DROP TRIGGER chat_fits_agent ON ai.conversations;
       DROP TRIGGER ai_live_conversations_changed ON ai.conversations;
-      ALTER TABLE ai.conversation_creations DROP COLUMN agent_id;
       ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to, DROP COLUMN is_main`.simple();
     const chats = [await insert({ created_by_user_id: anna }), await insert({ created_by_user_id: ben })];
     const requestId = crypto.randomUUID();
@@ -279,7 +272,6 @@ databaseSuite()("the tables of the chats", () => {
       sql.begin(async (tx) => {
         for (const person of people) {
           await tx`UPDATE ai.conversations SET agent_id = ${personal[person]!}::uuid WHERE created_by_user_id = ${person}::uuid`;
-          await tx`UPDATE ai.conversation_creations SET agent_id = ${personal[person]!}::uuid WHERE owner_user_id = ${person}::uuid`;
         }
         await tx`SET CONSTRAINTS ALL IMMEDIATE`.simple();
         await switchOnChatRules(tx);
@@ -295,9 +287,9 @@ databaseSuite()("the tables of the chats", () => {
     expect(converted).toEqual(fresh);
     await migrate();
     expect(await definitions()).toEqual(fresh);
-    expect([...(await sql`SELECT request_id FROM ai.conversation_creations WHERE agent_id = ${personal[anna]!}::uuid`)]).toEqual([
-      { request_id: requestId },
-    ]);
+    expect(
+      await sql`SELECT request_id, conversation_id FROM ai.conversation_creations WHERE owner_user_id = ${anna}::uuid`.values(),
+    ).toEqual([[requestId, chats[0]!]]);
     for (const id of chats) expect(await sql`SELECT 1 FROM ai.conversations WHERE id = ${id}::uuid AND NOT is_main`).toHaveLength(1);
     await agents.cleanUp();
   }, 60_000);

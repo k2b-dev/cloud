@@ -30,8 +30,7 @@ export const toChatsFromBefore = async (): Promise<void> => {
     CREATE INDEX idx_ai_conversations_account_sidebar
       ON ai.conversations(created_by_service_account_id, archived_at, pinned_at DESC NULLS LAST, last_used_at DESC, id)
       WHERE created_by_service_account_id IS NOT NULL;
-    ALTER TABLE ai.conversation_creations DROP CONSTRAINT ai_conversation_creations_key, ALTER COLUMN agent_id DROP NOT NULL,
-      ALTER COLUMN owner_user_id DROP NOT NULL,
+    ALTER TABLE ai.conversation_creations DROP CONSTRAINT conversation_creations_pkey, ALTER COLUMN owner_user_id DROP NOT NULL,
       ADD COLUMN owner_service_account_id UUID REFERENCES auth.service_accounts(id) ON DELETE CASCADE,
       ADD CONSTRAINT ai_conversation_creations_typed_owner CHECK (num_nonnulls(owner_user_id, owner_service_account_id) = 1);
     CREATE UNIQUE INDEX idx_ai_conversation_creations_user ON ai.conversation_creations(owner_user_id, request_id);

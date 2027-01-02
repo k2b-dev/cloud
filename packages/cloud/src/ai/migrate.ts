@@ -102,8 +102,7 @@ export const migrateCloudAi = async (): Promise<void> => {
     END IF;
   END $$`.simple();
 
-  // Keep the request identity after deletion: retrying a lost response must not resurrect a chat. `./agents/chats-migrate`
-  // adds the agent to the key.
+  // Keep the request identity after deletion: retrying a lost response must not resurrect a chat.
   await sql`
     CREATE TABLE IF NOT EXISTS ai.conversation_creations (
       owner_user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
