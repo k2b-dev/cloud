@@ -193,6 +193,21 @@ contents and **⋯**, which also holds the note's symbol, cover and comments. Ta
 the text to get the writing tools above the keyboard, and **Done** to close
 them.
 
+### Give a note a symbol and a cover
+
+Hover over the title to see the buttons behind it: one adds a symbol, one adds a
+cover. With the keyboard, **Tab** reaches them. A cover is a color or an image
+of the note. To change or remove the symbol, choose it. To change or remove the
+cover, point at it and choose **Change cover**; on a touchscreen the button is
+always there. A note without a title, and the Markdown view, have both in **⋯**.
+
+Above the title stands the name of the note one level up. Choose it to go there.
+A note at the top level has none.
+
+Read-only notes, Book, a saved version, print and the PDF show the same symbol
+and cover without the buttons. Print and the PDF leave out the note above. A
+locked note keeps its symbol and cover until someone unlocks it.
+
 ### See what belongs to the note
 
 The line under the title shows who changed the note last and when, how many
