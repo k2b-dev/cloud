@@ -14,7 +14,7 @@ import { migrate as migrateEvents } from "../../../apps/cloud/services/core/src/
 import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
 import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
 import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
-import { prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test-fixture";
+import { mandateOf, prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test-fixture";
 import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents-migrate";
 import { addChat } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
 import { chatMemoryOwner, giveAgentForMemory } from "../../../packages/cloud/src/ai/agents/chat-memory-owner";
@@ -42,6 +42,8 @@ import { setRequestAccount, withRequestSql } from "../../../packages/cloud/src/r
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
 import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
 import { deletePerson } from "../../../packages/cloud/src/services/account-lifecycle/delete-person";
+import { type InvocationPrincipalClaims, resolveInvocationAuthority } from "../../../packages/cloud/src/services/identity/invocation-actor";
+import { resolveResourceReaders } from "../../../packages/cloud/src/services/identity/resource-readers";
 import { takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { historyActorLabel } from "../../../packages/cloud/src/shared";
@@ -179,6 +181,8 @@ databaseSuite()("an application with a database role of its own", () => {
           GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "${name}" TO ${role}`,
         )
         .simple();
+    // A table from before that an application reads at more places now. So the role gets only what the update notes grant.
+    await sql.unsafe(`REVOKE ALL ON auth.mandates FROM ${role}`).simple();
 
     const before = new Set(await tables());
     await migrateAuth();
@@ -429,6 +433,59 @@ databaseSuite()("an application with a database role of its own", () => {
       const [named] = await resolveHistoryActors([{ account: { kind: "service_account", id } }], { locale: "en" });
       expect(historyActorLabel(named!, "en")).toBe("Ada via Backup");
     });
+  });
+
+  test("it checks who may see an object and takes the call of an agent with exactly the columns of a mandate that the notes name", async () => {
+    const agents = prepareAgents();
+    const [needed, ...more] = grants.filter((grant) => grant.includes("auth.mandates"));
+    expect(more).toEqual([]);
+    const columns = /^GRANT SELECT \((.+)\) ON auth\.mandates TO /.exec(needed!)![1]!.split(", ");
+    try {
+      const userId = await agents.addPerson();
+      const [personal, shared] = [await agents.addPersonal(userId), await agents.addTeam()];
+      const person = { type: "user", userId } as const;
+      const [ofPerson, ofTeam] = [personal, shared].map(({ accountId }) => ({
+        type: "service_account" as const,
+        serviceAccountId: accountId,
+      }));
+      const mandate = (await mandateOf(shared.accountId))!;
+      const call = {
+        ...mandate,
+        sub: shared.accountId,
+        principal_type: "service_account",
+        access_subject_type: "service_account",
+        access_subject_id: shared.accountId,
+        act: { sub: "app:core" },
+        credential_kind: "mandate",
+        scopes: [],
+        jti: crypto.randomUUID(),
+        exp: 4_102_444_800,
+      } satisfies InvocationPrincipalClaims;
+      const sees = async () => (await resolveResourceReaders([person, ofPerson!, ofTeam!])).map(({ principal }) => principal);
+      const takesCall = async () => (await resolveInvocationAuthority(call))?.accessSubject;
+      const both = async () => [await sees(), await takesCall()];
+
+      await sql.unsafe(`REVOKE ALL ON auth.mandates FROM ${role}`).simple();
+      expect(await refused(() => resolveResourceReaders([person]))).toBe("42501");
+      expect(await refused(takesCall)).toBe("42501");
+      await sql.unsafe(needed!).simple();
+      expect(await asApplication(both)).toEqual([[person, ofPerson, ofTeam], ofTeam]);
+
+      // No column is there for nothing, and no other one is open.
+      for (const column of columns) {
+        await sql.unsafe(`REVOKE SELECT (${column}) ON auth.mandates FROM ${role}`).simple();
+        expect(await refused(both), column).toBe("42501");
+        await sql.unsafe(needed!).simple();
+      }
+      for (const statement of [
+        "SELECT policy FROM auth.mandates",
+        "UPDATE auth.mandates SET state = 'paused'",
+        "DELETE FROM auth.mandates",
+      ])
+        expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
+    } finally {
+      await agents.cleanUp();
+    }
   });
 
   test("it can neither read nor write agents, and the rules at a grant of an agent hold for it, too", async () => {

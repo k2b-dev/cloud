@@ -287,7 +287,8 @@ database writes it with the agent and refuses everybody else who writes it. When
 first revokes every other mandate with the owner `core` and the type `agent`, and every other
 mandate that the account of an agent has. Each one gets a `mandate.revoke` entry in the audit log.
 Then Core adds the mandate to every agent that has none, in one statement. The agents of somebody
-who is locked or has expired get a paused one. A later start finds nothing to do. To add the
+who is locked or has expired get a paused one. A later start finds nothing to do. If an agent still
+has no mandate, Core starts anyway and writes the number of such agents to its log. To add the
 mandates took half a second for 1,000 agents and two seconds for 5,000.
 
 For this, the first start with this release replaces a constraint and adds two triggers
