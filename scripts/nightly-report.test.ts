@@ -10,7 +10,7 @@ const { jobs } = z
     jobs: z.record(
       z.string(),
       z.object({
-        needs: z.array(z.string()).optional(),
+        needs: z.union([z.string().transform((id) => [id]), z.array(z.string())]).optional(),
         if: z.string().optional(),
         permissions: z.record(z.string(), z.string()).optional(),
         steps: z.array(z.object({ run: z.string().optional(), uses: z.string().optional() })).default([]),
