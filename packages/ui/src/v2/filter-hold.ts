@@ -284,7 +284,8 @@ export const holdFilters = (
   scroller.style.overflowAnchor = "none";
   // the pane before this one had the search in use: the bar stays in view, as if it were still that one
   const before = takeSearch(column);
-  const past = before?.past;
+  // on the same place of the screen, also where this column begins higher or lower than that one
+  const past = before && before.past + viewTop() - before.view;
   if (before) {
     setSearchUsed(column, true);
     options.stay(true);
@@ -325,7 +326,7 @@ export const holdFilters = (
     changed,
     stop: () => {
       if ((sent || (used && searchUsedAbove(column))) && box.getClientRects().length > 0)
-        handSearch(column, { past: scroller.scrollTop - natural(), kept });
+        handSearch(column, { past: scroller.scrollTop - natural(), view: viewTop(), kept });
       cancelAnimationFrame(frame);
       sizes.disconnect();
       menus.disconnect();

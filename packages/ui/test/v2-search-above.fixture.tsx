@@ -13,6 +13,7 @@ import {
   Pending,
   Row,
   Section,
+  StatusRow,
   Table,
   Tabs,
   VirtualList,
@@ -55,6 +56,8 @@ export type SearchAboveScene = {
    * shows the filter at once, or only with that answer.
    */
   swaps?: "at once" | "with the answer";
+  /** A line with the count stands between the head and the column. A failed answer comes without it, as on some pages. */
+  counted?: boolean;
 };
 
 declare global {
@@ -66,7 +69,7 @@ declare global {
       set: (key: "year" | "owner" | "status", value?: string) => void;
       reveal: (number: string) => boolean;
       figures: (result: "ready" | "failed") => void;
-      answer: () => void;
+      answer: (failed?: boolean) => void;
     };
   }
 }
@@ -99,15 +102,17 @@ const allOrders = Array.from({ length: 5000 }, (_, index) => ({
 const tile = (index: number) => ({ mark: { icon: "tool" }, label: `Task ${index + 1}`, count: index + 2, detail: "In the workshop" });
 
 export function SearchAbove(props: SearchAboveScene) {
-  const [page, setPage] = createSignal({ address: props.address });
+  const [page, setPage] = createSignal({ address: props.address, failed: false });
   return (
     <Show when={page()} keyed>
-      {(shown) => <Orders {...props} address={shown.address} answer={(address) => setPage({ address })} />}
+      {(shown) => (
+        <Orders {...props} address={shown.address} failed={shown.failed} answer={(address, failed) => setPage({ address, failed })} />
+      )}
     </Show>
   );
 }
 
-function Orders(props: SearchAboveScene & { answer: (address: string) => void }) {
+function Orders(props: SearchAboveScene & { failed: boolean; answer: (address: string, failed: boolean) => void }) {
   const orders = allOrders.slice(0, props.rows);
   const base = props.preset ? (query.set(query.reset(), "year", "2026") ?? query.reset()) : undefined;
   const start = new URL(props.address, "https://search.test").searchParams;
@@ -146,7 +151,7 @@ function Orders(props: SearchAboveScene & { answer: (address: string) => void })
       tiles: setTiles,
       problem: setProblem,
       figures: setFigures,
-      answer: () => props.answer(`/orders?${query.serialize(asked)}`),
+      answer: (failed = false) => props.answer(`/orders?${query.serialize(asked)}`, failed),
       set: (key, value) => {
         asked = value === undefined ? query.clear(state(), key) : (query.set(state(), key, value) ?? state());
         setState(asked);
@@ -196,6 +201,9 @@ function Orders(props: SearchAboveScene & { answer: (address: string) => void })
     },
   };
   const own = {
+    get status() {
+      return props.counted && !props.failed ? <StatusRow lead={`${rows().length} orders`} /> : undefined;
+    },
     get controls() {
       return bar();
     },
@@ -252,7 +260,10 @@ function Orders(props: SearchAboveScene & { answer: (address: string) => void })
           }
           {...(props.place === "status" ? old : own)}
         >
-          <Show when={rows().length > 0} fallback={<Empty fill text="No orders match." />}>
+          <Show
+            when={rows().length > 0 && !props.failed}
+            fallback={<Empty fill text={props.failed ? "The orders did not load." : "No orders match."} />}
+          >
             <Show when={props.list === "drawing"}>
               <Canvas label="Orders">
                 <table id="drawing" style={{ "border-spacing": 0 }}>

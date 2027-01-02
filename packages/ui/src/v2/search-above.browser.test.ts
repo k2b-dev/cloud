@@ -825,7 +825,7 @@ for (const width of [1440, 390]) {
   for (const swaps of ["at once", "with the answer"] as const)
     test(`${width}: a new page from the server that lacks what stood above the bar moves neither it nor the first row, and the filter shows ${swaps}`, async () => {
       for (const noSearch of [false, true])
-        await withPage({ address: "/orders", drawn: true, noSearch, swaps }, width, async (page) => {
+        await withPage({ address: "/orders", drawn: true, counted: true, noSearch, swaps }, width, async (page) => {
           const seen = async () => {
             const { bar, rows } = await look(page);
             return { bar: bar.top, first: rows[0]!.top - (bar.bottom - bar.top) };
@@ -863,6 +863,15 @@ for (const width of [1440, 390]) {
             await set(page, "status", "open");
             await answer();
             expect(await seen(), "after a filter beside the bar").toEqual(start);
+            // a failed answer, without the line between the head and the column: that is measured on the screen
+            const onScreen = () =>
+              page.evaluate(() => Math.round(document.querySelector(".k2-pane .k2-filters")!.getBoundingClientRect().top));
+            const top = await onScreen();
+            await set(page, "status", "done");
+            await page.evaluate(() => window.__searchAbove.answer(true));
+            await settled(page);
+            expect(await page.getByText("The orders did not load.").count()).toBe(1);
+            expect(await onScreen(), "after a failed answer").toBe(top);
           }
         });
     }, 60_000);
