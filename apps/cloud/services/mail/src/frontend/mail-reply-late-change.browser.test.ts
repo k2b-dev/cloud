@@ -56,6 +56,9 @@ const fieldHasFocus = (page: Page) =>
   waitInPage(page, "the caret in the field for recipients", () =>
     Boolean(document.activeElement?.matches(".reply .mail-reply-frame-to input")),
   );
+/** Somebody in an open field for recipients. Their tooltip holds the same text, so the text alone can find two. */
+const recipient = (page: Page, { name, address }: { name?: string; address: string }) =>
+  page.locator(".reply").getByRole("button", { name: `${name ? `${name} <${address}>` : address} bearbeiten`, exact: true });
 /** Discard stands in the bar of a wide reply, and in its menu on a phone. */
 const discard = async (page: Page, width: number) => {
   const box = page.locator(".reply");
@@ -333,7 +336,7 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
         await copy.click();
         await page.keyboard.type(ADDED.slice(0, 8), { delay: 15 });
         await replyAll(page);
-        await page.locator(".reply").getByText(COPY.address).first().waitFor();
+        await recipient(page, COPY).waitFor();
         await changeIsOver(page);
         await waitInPage(page, "the caret in the field for copies", () =>
           Boolean(document.activeElement?.matches('.reply [aria-label="Cc-Empfänger"]')),
@@ -341,7 +344,7 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
         expect(await copy.inputValue()).toBe(ADDED.slice(0, 8));
         await page.keyboard.type(ADDED.slice(8), { delay: 15 });
         await page.keyboard.press("Enter");
-        await page.locator(".reply").getByText(ADDED).first().waitFor();
+        await recipient(page, { address: ADDED }).waitFor();
         if (kind !== "empty") await untilAddressed(page, room, { to: [CUSTOMER.address], cc: [COPY.address, ADDED] });
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
@@ -416,7 +419,7 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
       await page.keyboard.type(ADDED.slice(0, 8), { delay: 15 });
       await choose("Antworten");
       // The fields stay open for the half address, so the person stands in the field.
-      await page.locator(".reply .mail-reply-frame-to").getByText(CUSTOMER.name).waitFor();
+      await recipient(page, CUSTOMER).waitFor();
       await changeIsOver(page);
       expect({ text: await written(page), field: await field(page).inputValue() }).toEqual({ text: "", field: ADDED.slice(0, 8) });
     } finally {
@@ -439,7 +442,7 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
       await page.locator(EDITOR).first().click();
       await page.keyboard.press("ControlOrMeta+End");
       await replyAll(page);
-      await page.locator(".reply").getByText(COPY.address).first().waitFor();
+      await recipient(page, COPY).waitFor();
       await changeIsOver(page);
       await editorHasFocus(page);
       await page.keyboard.type("!");
@@ -726,14 +729,14 @@ describe("a change whose answer did not come within ten seconds", () => {
         await fieldHasFocus(page);
         expect(await field(page).inputValue()).toBe(ADDED);
         await page.keyboard.press("Enter");
-        await page.locator(".reply .mail-reply-frame-to").getByText(ADDED).first().waitFor();
+        await recipient(page, { address: ADDED }).waitFor();
         await fieldHasFocus(page);
         expect(await written(page)).toBe("Nur an dich");
         // The next save hears that the draft is another one by now. The notice says so, and nothing here goes away.
         await storeNow(page);
         await notice(page).first().waitFor();
         await fieldHasFocus(page);
-        await page.locator(".reply .mail-reply-frame-to").getByText(ADDED).first().waitFor();
+        await recipient(page, { address: ADDED }).waitFor();
         // That notice is the only one, also after a choice that the changed draft does not allow.
         const notices = async () => ({ draft: await notice(page).count(), change: await switchFailed(page).count() });
         expect(await notices()).toEqual({ draft: 1, change: 0 });
@@ -783,7 +786,7 @@ describe("a change whose answer did not come within ten seconds", () => {
         expect(await written(page)).toBe("Nur an dich");
         // The changed reply takes over with the half address, and the person finishes it there.
         await switchFailed(page).getByRole("button", { name: "Erneut versuchen" }).click();
-        await page.locator(".reply").getByText(COPY.address).first().waitFor();
+        await recipient(page, COPY).waitFor();
         await changeIsOver(page);
         await fieldHasFocus(page);
         expect(await field(page).inputValue()).toBe(ADDED.slice(0, 8));
@@ -804,14 +807,14 @@ describe("a change whose answer did not come within ten seconds", () => {
       try {
         const change = await replyAllGotLost(mail);
         await page.locator(".reply .mail-target").click();
-        await page.locator(".reply .mail-reply-frame-to").getByRole("button", { name: CUSTOMER.address }).first().click();
+        await recipient(page, CUSTOMER).click();
         await fieldHasFocus(page);
         // A whole address, not confirmed yet: leaving the field must not change a reply that takes nothing now.
         await page.keyboard.press("ControlOrMeta+a");
         await page.keyboard.type(ADDED, { delay: 15 });
         await comesThrough(mail, change, "shared");
         await switchFailed(page).getByRole("button", { name: "Erneut versuchen" }).click();
-        await page.locator(".reply").getByText(COPY.address).first().waitFor();
+        await recipient(page, COPY).waitFor();
         await changeIsOver(page);
         await fieldHasFocus(page);
         expect(await field(page).inputValue()).toBe(ADDED);
