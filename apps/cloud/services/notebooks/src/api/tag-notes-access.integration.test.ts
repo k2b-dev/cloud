@@ -6,7 +6,7 @@ import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { migrate } from "../migrate";
-import { reindexTags } from "../service/tags";
+import { listNotesForTag, reindexTags } from "../service/tags";
 import notebooksApi from ".";
 
 setDefaultTimeout(30_000);
@@ -91,5 +91,22 @@ databaseSuite()("the notes with a tag", () => {
       expect(response.status).toBe(401);
       expect(await response.text()).not.toContain(" note");
     }
+  });
+
+  test("the names that tag.notes took before the rule for tags still find their notes", async () => {
+    const names = ["Delivery", "house/Garden_2", "a-b/9", "Z", "x_-", "n".repeat(128)];
+    for (const name of names) {
+      const contentMd = `Before #${name} behind`;
+      const [note] = await sql<{ id: string }[]>`
+        INSERT INTO notebooks.notes (short_id, notebook_id, title, content_md)
+        VALUES (${testShortId()}, ${closed.id}::uuid, ${`About ${name}`}, ${contentMd}) RETURNING id
+      `;
+      await reindexTags({ noteId: note!.id, notebookId: closed.id, contentMd });
+    }
+    for (const name of names)
+      for (const asked of [name, name.toLowerCase(), name.toUpperCase()]) {
+        const { total, items } = await listNotesForTag({ notebookId: closed.id, tag: asked, pagination: { limit: 10, offset: 0 } });
+        expect([total, items.map(({ title }) => title)], asked).toEqual([1, [`About ${name}`]]);
+      }
   });
 });
