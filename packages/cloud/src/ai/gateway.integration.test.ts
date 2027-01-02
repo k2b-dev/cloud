@@ -119,7 +119,9 @@ const add = async (token: string, serviceAccountId: string) => {
   if (response.status !== 201) throw new Error(`Not added: ${response.status} ${await response.text()}`);
   return ((await response.json()) as { access: { id: string } }).access.id;
 };
-const added = async (token: string): Promise<{ id: string; principal: Principal; displayName?: string; atRest?: true }[]> =>
+const added = async (
+  token: string,
+): Promise<{ id: string; principal: Principal; displayName?: string; atRest?: true; lastUsedAt: string | null }[]> =>
   ((await (await send(token, "GET", GATEWAY)).json()) as { access: [] }).access;
 /** The entry of the person, through which they manage their gateway. No list shows it. */
 const ownEntryOf = async ({ user }: Person) => {
@@ -462,6 +464,25 @@ suiteFor(
       await add(token, own.id);
       expect(await chat(own.token)).toBe(ANSWERED);
     }
+  });
+
+  test("the list says when each account was last used", async () => {
+    const [own, silent] = [await programOf(anna, "own"), await programOf(anna, "own", "Weather station")];
+    for (const { id } of [own, silent]) await add(anna.token, id);
+    const lastUses = async () => new Map((await added(anna.token)).map(({ displayName, lastUsedAt }) => [displayName, lastUsedAt]));
+    expect(await lastUses()).toEqual(
+      new Map([
+        ["Dictation", null],
+        ["Weather station", null],
+      ]),
+    );
+    await sql`UPDATE auth.service_account_credentials SET last_used_at = '2026-11-26T07:12:00Z' WHERE service_account_id = ${own.id}::uuid`;
+    expect(await lastUses()).toEqual(
+      new Map([
+        ["Dictation", "2026-11-26T07:12:00.000Z"],
+        ["Weather station", null],
+      ]),
+    );
   });
 
   test("every refusal is in the language of the request, with the same code and status", async () => {

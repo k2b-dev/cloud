@@ -62,31 +62,40 @@ const addEntry = async (userId: string, created: Result<{ id: string }>, db: SQL
   return created.data.id;
 };
 
-type AccountEntry = AccessEntry & { principal: { type: "service_account"; serviceAccountId: string } };
+/** An account in the gateway, and when a program last signed in with it, here or anywhere else in Cloud. */
+export type AiGatewayEntry = AccessEntry & { lastUsedAt: string | null };
+type AccountEntry = AiGatewayEntry & { principal: { type: "service_account"; serviceAccountId: string } };
 
 /** The entries of accounts. The one of the person is no choice, so no list shows it. */
 const accountEntries = async (userId: string, db: SQL): Promise<AccountEntry[]> => {
-  const rows = await db<{ id: string; service_account_id: string; created_at: Date; at_rest: boolean }[]>`
-    SELECT a.id, a.service_account_id, a.created_at, ${accessAtRest()} AS at_rest FROM auth.access a
+  const rows = await db<{ id: string; service_account_id: string; created_at: Date; at_rest: boolean; last_used_at: Date | null }[]>`
+    SELECT a.id, a.service_account_id, a.created_at, ${accessAtRest()} AS at_rest,
+      (SELECT MAX(c.last_used_at) FROM auth.service_account_credentials c WHERE c.service_account_id = a.service_account_id) AS last_used_at
+    FROM auth.access a
     WHERE a.id IN (${accessOf(userId)}) AND a.service_account_id IS NOT NULL ORDER BY a.created_at, a.id`;
   return rows.map((row) => ({
     id: row.id,
     principal: { type: "service_account", serviceAccountId: row.service_account_id },
     permission: "read",
     createdAt: row.created_at.toISOString(),
+    lastUsedAt: row.last_used_at?.toISOString() ?? null,
     ...(row.at_rest ? { atRest: true } : {}),
   }));
 };
 
 export const aiGateway = {
   /** The service accounts that the person who asks added. One with `atRest` may not use the models at the moment. */
-  async list(caller: AiResourceContext, locale?: string): Promise<Result<AccessEntry[]>> {
+  async list(caller: AiResourceContext, locale?: string): Promise<Result<AiGatewayEntry[]>> {
     const userId = managingPerson(caller);
     return userId ? ok(await resolveDisplayNames(await accountEntries(userId, sql), { locale })) : fail(notTheirGateway);
   },
 
   /** `added` is false for an account that has access already: the answer is then its entry as it is. */
-  async add(caller: AiResourceContext, serviceAccountId: string, locale?: string): Promise<Result<{ entry: AccessEntry; added: boolean }>> {
+  async add(
+    caller: AiResourceContext,
+    serviceAccountId: string,
+    locale?: string,
+  ): Promise<Result<{ entry: AiGatewayEntry; added: boolean }>> {
     const userId = managingPerson(caller);
     if (!userId) return fail(notTheirGateway);
     try {
