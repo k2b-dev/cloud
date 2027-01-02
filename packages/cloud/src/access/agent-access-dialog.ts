@@ -69,7 +69,7 @@ export const openAgentAccess = async (agent: AgentAccessTarget, { locale, signal
   };
   const manage: AllowedLevel = { level: "admin", description: t.manageDescription };
   const levelsOf = ({ type }: Principal) => (type === "user" || type === "group" ? [use, manage] : [use]);
-  const levelOf = (permission: "read" | "write" | "admin") => (permission === "admin" ? "admin" : "read");
+  const levelOf = (permission: "read" | "write" | "admin"): "read" | "admin" => (permission === "admin" ? "admin" : "read");
 
   await openAccessDialog({
     resourceName: agent.name,
