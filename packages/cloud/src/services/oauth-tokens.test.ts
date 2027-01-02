@@ -203,10 +203,11 @@ suite("OAuth access-token verifier", () => {
   test("signs in every account that may have a client, whatever kind an older token names, and never Code or an account that a person gave rights of its own", async () => {
     const made: string[] = [];
     const insert = async (row: { kind: string | null; person?: string; resource?: string }) => {
+      // With a kind the database fills in the facts itself. Without one it knows only what the row says.
       const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts
           (name, kind, owned_by_user_id, account_access, app_id, resource_type, resource_id)
-        VALUES (${`OAuth ${crypto.randomUUID()}`}, ${row.kind}, ${row.person ?? null}::uuid, 'own', ${row.resource ? "demo" : null},
-          ${row.resource ? "item" : null}, ${row.resource ?? null}) RETURNING id`;
+        VALUES (${`OAuth ${crypto.randomUUID()}`}, ${row.kind}, ${row.person ?? null}::uuid, ${row.person ? "own" : null},
+          ${row.resource ? "demo" : null}, ${row.resource ? "item" : null}, ${row.resource ?? null}) RETURNING id`;
       made.push(account!.id);
       return account!.id;
     };

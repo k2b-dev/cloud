@@ -95,7 +95,6 @@ suite("service accounts in Chat", () => {
   ): Promise<ChatRequestContext> => {
     const [row] = await sql<
       {
-        kind: ServiceAccount["kind"];
         app_id: string | null;
         resource_type: string | null;
         resource_id: string | null;

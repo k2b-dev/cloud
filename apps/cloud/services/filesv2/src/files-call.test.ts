@@ -88,7 +88,7 @@ test("the key of an object of another app gets no Files call", async () => {
   expect(await response.text()).toBe("forbidden");
 });
 const thing = { type: "contacts.book", id: "book" };
-const facts: [name: string, facts: Partial<ServiceAccount>, refused: boolean][] = [
+const facts: [name: string, facts: Pick<ServiceAccount, "owner" | "access" | "managedBy">, refused: boolean][] = [
   ["an agent", { owner: { kind: "organization" }, access: "own", managedBy: null }, false],
   ["a personal key", { owner: { kind: "person", userId: "person" }, access: "owner", managedBy: null }, false],
   [
@@ -103,16 +103,11 @@ const facts: [name: string, facts: Partial<ServiceAccount>, refused: boolean][] 
     { owner: { kind: "resource", ref: { type: "cloud.app", id: "contacts" } }, access: "own", managedBy: { appId: "contacts", for: null } },
     true,
   ],
-  ["an account without an owner", {}, true],
 ];
 test.each(facts)("the owner decides whether %s has something in Files", (_name, accountFacts, refused) => {
   const serviceAccount: ServiceAccount = {
     id: "account",
     name: "test",
-    // The same kind each time: it must not matter.
-    owner: { kind: "organization" },
-    access: "own",
-    managedBy: null,
     status: "active",
     appId: null,
     resourceType: null,

@@ -141,6 +141,8 @@ suiteFor(
       ),
       code: (await insertCodeAccount("inventory.item:item-1", { title: "Stock report" })).id,
     };
+    // Older accounts of the organization are still stored as `standalone`.
+    await sql`UPDATE auth.service_accounts SET kind = 'standalone' WHERE id = ${accounts.organization}::uuid`;
   });
 
   for (const name of ["anna", "guest", "admin"] as const)

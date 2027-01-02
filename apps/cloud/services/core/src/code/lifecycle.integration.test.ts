@@ -470,8 +470,8 @@ suiteFor(
         serviceAccount: {
           id: f.principal!,
           name: "Code",
-          owner: { kind: "organization" },
-          access: "own",
+          owner: { kind: "organization" as const },
+          access: "own" as const,
           managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
           status: "active" as const,
           appId: null,

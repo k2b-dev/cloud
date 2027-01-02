@@ -616,7 +616,7 @@ test("the context applies the credential ceiling for each actor and forwarded in
   const delegated = {
     ...account.actor,
     delegatedUser: person,
-    serviceAccount: { ...account.actor.serviceAccount, owner: { kind: "person", userId: person.id }, access: "owner", managedBy: null },
+    serviceAccount: { ...account.actor.serviceAccount, ...factsOfSort("user_delegated", { userId: person.id }) },
   };
   const inherited = { ...account, accessSubject: authority().accessSubject, actor: delegated };
   for (const credentialKind of ["api_key", "oauth"] as const) {

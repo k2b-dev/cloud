@@ -613,7 +613,7 @@ suiteFor(
     for (const { id } of strangers) expect(together.map((entry) => entry.id)).not.toContain(id);
     // The page of the administrator reads the same keys by the person.
     const overview = await serviceAccountCredentials.listOverview({
-      filter: { userId: user.id, serviceAccountKind: "user_delegated", credentialStatus: "active" },
+      filter: { userId: user.id, owner: "person", credentialStatus: "active" },
     });
     expect(overview.total).toBe(5);
     for (const key of [old, laptop, server, models])

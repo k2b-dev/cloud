@@ -43,9 +43,7 @@ type Overview = Awaited<ReturnType<typeof services.serviceAccountCredentials.lis
 const account = (resourceType: string, status: Account["status"] = "active"): Account => ({
   id: ACCOUNT_ID,
   name: resourceType === "cloud.app" ? "mail" : "Postfach Einkauf",
-  kind: "resource_bound",
   status,
-  delegatedUserId: null,
   appId: "mail",
   resourceType,
   resourceId: resourceType === "cloud.app" ? "mail" : "einkauf",
@@ -66,12 +64,12 @@ const forAdmin = (stored: Account): AdminServiceAccount => ({
   status: stored.status,
   waitsForApp: stored.status === "waiting",
   owner: ownerOf(stored),
-  managedBy: stored.managedBy ?? null,
+  managedBy: stored.managedBy,
   createdBy: stored.createdBy,
   createdAt: stored.createdAt,
 });
 const ownerOf = ({ owner }: Account): AdminServiceAccount["owner"] => {
-  if (owner?.kind !== "resource") throw new Error("Every account of this test belongs to an object");
+  if (owner.kind !== "resource") throw new Error("Every account of this test belongs to an object");
   return owner;
 };
 

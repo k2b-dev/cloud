@@ -27,7 +27,10 @@ suite("standalone service accounts (integration)", () => {
 
       const integration = await serviceAccounts.createStandalone({ name: `Integration ${suffix}` });
       expect(integration.ok).toBe(true);
-      if (integration.ok) created.push(integration.data.id);
+      if (!integration.ok) return;
+      created.push(integration.data.id);
+      // Cloud stored some of them as `standalone` before.
+      await sql`UPDATE auth.service_accounts SET kind = 'standalone' WHERE id = ${integration.data.id}::uuid`;
 
       const duplicate = await serviceAccounts.createStandalone({ name: `release AGENT ${suffix}` });
       expect(duplicate.ok).toBe(false);

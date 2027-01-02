@@ -59,7 +59,7 @@ for (const kind of ["standalone", "agent", "code"] as const) {
 for (const [name, kind, facts] of [
   ["the account of an object", "resource_bound", {}],
   ["the account of an object with its facts", "resource_bound", ofObject],
-  ["an account of a person with rights of its own", null, own],
+  ["an account of a person with rights of its own", "user_delegated", own],
 ] as const) {
   test(`${name} uses a Skill up to its sign-in, never manages or creates one, and reaches no Project`, () => {
     for (const [scope, cap] of [
@@ -83,11 +83,12 @@ test("the Code of an app uses shared Skills and Projects, although it belongs to
   expect(aiProjectPermissionCap(code)).toBe("write");
 });
 
-test("bare machine subjects and accounts without a known owner fail closed", () => {
+test("bare machine subjects and a key without its person fail closed", () => {
   const bare = { type: "service_account" as const, serviceAccountId: "machine" };
   expect(Reflect.apply(aiResourcePermissionCap, undefined, [bare])).toBe("none");
   expect(() => Reflect.apply(requireAiResourceCreation, undefined, [bare])).toThrow(AiResourceCredentialError);
-  for (const subject of [machine(null, ["admin"]), machine("user_delegated", ["admin"]), null]) {
+  // The account of a person without this person, as no sign-in gives it.
+  for (const subject of [machine("user_delegated", ["admin"]), null]) {
     expect(aiResourcePermissionCap(subject)).toBe("none");
     expect(aiProjectPermissionCap(subject)).toBe("none");
     expect(capAiResourcePermission("admin", subject)).toBe("none");

@@ -6,7 +6,6 @@ import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { serviceAccounts } from "@k2b/cloud/services";
 import { SQL } from "bun";
-import { factsOfSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { connectTestNats, requireDatabaseUrl, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { withAuthority } from "../permissions.test-fixture";
@@ -75,7 +74,6 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
   const writer = identity("Review agent");
   const reader = identity("Reader agent");
   const other = identity("Other writer");
-  if (other.actor.kind === "service_account") Object.assign(other.actor.serviceAccount, factsOfSort("standalone"));
   const user = {
     id: crypto.randomUUID(),
     uid: `review-${crypto.randomUUID().slice(0, 8)}`,
@@ -128,7 +126,8 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
         await sql`INSERT INTO notebooks.notebook_access(notebook_id, access_id) VALUES (${notebookId}::uuid, ${grant!.id}::uuid)`;
         continue;
       }
-      await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${who.serviceAccount.id}::uuid, ${who.serviceAccount.name}, ${who.serviceAccount.kind})`;
+      // Older accounts of the organization are still stored as `standalone`.
+      await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${who.serviceAccount.id}::uuid, ${who.serviceAccount.name}, ${name === "other" ? "standalone" : "agent"})`;
       const [grant] = await sql<
         { id: string }[]
       >`INSERT INTO auth.access(service_account_id, permission) VALUES (${who.serviceAccount.id}::uuid, ${name === "reader" ? "read" : "write"}) RETURNING id`;

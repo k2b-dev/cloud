@@ -29,9 +29,10 @@ suite("automatic rows in administrator lists", () => {
       accounts.push(account.id);
       const resource = await serviceAccounts.createResourceBound({ name: marker, appId, resourceType: "fixture", resourceId: marker });
       const agent = await serviceAccounts.createStandalone({ name: `Agent ${marker}` });
-      // An agent created before agents existed carries the standalone kind.
       const older = await serviceAccounts.createStandalone({ name: `Older agent ${marker}` });
       if (!resource.ok || !agent.ok || !older.ok) throw new Error("Account fixture creation failed");
+      // An agent created before agents existed is still stored as `standalone`.
+      await sql`UPDATE auth.service_accounts SET kind = 'standalone' WHERE id = ${older.data.id}::uuid`;
       accounts.push(resource.data.id, agent.data.id, older.data.id);
       const visibleIds: string[] = [];
       for (const serviceAccountId of accounts) {

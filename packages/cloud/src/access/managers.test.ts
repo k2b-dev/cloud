@@ -83,7 +83,7 @@ describe("the facts of an account and what a list says about it give the same an
     expect(isManagerEntry(entry({ type: "service_account", serviceAccountId: "program" }))).toBe(false);
   });
 
-  test("an account whose Code is gone long ago never manages, although its facts look like those of the organization", () => {
+  test("an account whose Code is gone long ago counts as one of the organization by its facts alone, and never manages once the entry says it was Code", () => {
     const gone = {
       ...entry({ type: "service_account", serviceAccountId: "gone" }),
       serviceAccountFacts: { owner: organization, managedBy: null },

@@ -435,10 +435,14 @@ databaseSuite()("messages and answers across the changeover to one account for e
         name: "code:app:inventory",
         owner: { kind: "organization" as const },
         access: "own" as const,
+        // Only the stored kind says that it is the account of a Code.
+        kind: "code",
       };
+      const { kind: _kind, ...facts } = before;
       const now = {
-        ...before,
+        ...facts,
         owner: { kind: "resource" as const, ref: { type: "cloud.app", id: "inventory" } },
+        managedBy: { appId: "core", for: { type: "core.code", id: "c_inventory" } },
       };
       const origin = { kind: "automation" as const, id: "c_inventory" };
       for (const serviceAccount of [before, now]) {

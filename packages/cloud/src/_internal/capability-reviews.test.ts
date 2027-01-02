@@ -39,8 +39,8 @@ const context = {
     serviceAccount: {
       id: "11111111-1111-4111-8111-111111111111",
       name: "Test",
-      owner: { kind: "organization" },
-      access: "own",
+      owner: { kind: "organization" as const },
+      access: "own" as const,
       managedBy: null,
       status: "active" as const,
       appId: null,
