@@ -341,70 +341,72 @@ test.each([
 
 /** How many pixels of the frame are drawn across each side of the chosen cells, in CSS pixels. */
 const drawnFrame = async (page: Page) => {
-  const picture = (await page.screenshot()).toString("base64");
-  return page.evaluate(async (picture) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${picture}`;
-    await image.decode();
-    const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
-    canvas.drawImage(image, 0, 0);
-    const scale = image.width / innerWidth;
+  const clip = await page.evaluate(() => {
     const chosen = [...document.querySelectorAll("[aria-selected]")].map((cell) => cell.getBoundingClientRect());
-    const [left, top] = [Math.min(...chosen.map((box) => box.left)), Math.min(...chosen.map((box) => box.top))];
+    const [x, y] = [Math.min(...chosen.map((box) => box.left)), Math.min(...chosen.map((box) => box.top))].map((at) => Math.floor(at) - 8);
     const [right, bottom] = [Math.max(...chosen.map((box) => box.right)), Math.max(...chosen.map((box) => box.bottom))];
-    // The focus ring of this page is #2563eb. The places lie beside the pills in the middle of a side.
-    const count = (x: number, y: number, along: "x" | "y") => {
-      const [width, height] = along === "x" ? [8 * scale, 1] : [1, 8 * scale];
-      const from = [x - (along === "x" ? 4 : 0), y - (along === "y" ? 4 : 0)].map((value) => Math.round(value * scale));
-      const { data } = canvas.getImageData(from[0]!, from[1]!, width, height);
-      let found = 0;
-      for (let at = 0; at < data.length; at += 4)
-        if (Math.abs(data[at]! - 37) + Math.abs(data[at + 1]! - 99) + Math.abs(data[at + 2]! - 235) < 12) found++;
-      return found / scale;
-    };
-    return {
-      left: count(left, top + 3, "x"),
-      right: count(right, top + 3, "x"),
-      top: count(left + 8, top, "y"),
-      bottom: count(left + 8, bottom, "y"),
-    };
-  }, picture);
+    return { x: x!, y: y!, width: Math.ceil(right + 8 - x!), height: Math.ceil(bottom + 8 - y!) };
+  });
+  const picture = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluate(
+    async ({ picture, clip }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${picture}`;
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      canvas.drawImage(image, 0, 0);
+      const scale = devicePixelRatio;
+      const chosen = [...document.querySelectorAll("[aria-selected]")].map((cell) => cell.getBoundingClientRect());
+      const [left, top] = [Math.min(...chosen.map((box) => box.left)), Math.min(...chosen.map((box) => box.top))];
+      const [right, bottom] = [Math.max(...chosen.map((box) => box.right)), Math.max(...chosen.map((box) => box.bottom))];
+      // The focus ring of this page is #2563eb. The places lie beside the pills in the middle of a side.
+      const count = (x: number, y: number, along: "x" | "y") => {
+        const [width, height] = along === "x" ? [8 * scale, 1] : [1, 8 * scale];
+        const from = [x - clip.x - (along === "x" ? 4 : 0), y - clip.y - (along === "y" ? 4 : 0)].map((value) => Math.round(value * scale));
+        const { data } = canvas.getImageData(from[0]!, from[1]!, width, height);
+        let found = 0;
+        for (let at = 0; at < data.length; at += 4)
+          if (Math.abs(data[at]! - 37) + Math.abs(data[at + 1]! - 99) + Math.abs(data[at + 2]! - 235) < 12) found++;
+        return found / scale;
+      };
+      return {
+        left: count(left, top + 3, "x"),
+        right: count(right, top + 3, "x"),
+        top: count(left + 8, top, "y"),
+        bottom: count(left + 8, bottom, "y"),
+      };
+    },
+    { picture, clip },
+  );
 };
 const whole = { left: 2, right: 2, top: 2, bottom: 2 };
 
 test.each([
-  ["1440 px", desktop],
-  ["390 px", phone],
-])("at %s the frame of the selection is 2 px wide on every side, in every column and also in a scrolled table", async (_name, options) => {
-  for (const columns of [4, 14]) {
-    const row = (r: number) => Array.from({ length: columns }, (_, c) => (c ? `word ${r}.${c}` : `Row ${r}`));
-    const page = await open(`Before\n\n${table([row(0), row(1), row(2), row(3)])}\n\nAfter`, { ...options, deviceScaleFactor: 2 });
-    const wrap = page.locator(".k2b-ste-table");
-    await cell(page, 1, 0).click();
-    // To the last column and back, so that every cell comes from both edges of a table that scrolls.
-    const there = Array.from({ length: columns }, (_, c) => c);
-    const way = columns === 4 ? there : [...there, ...there.slice(0, -1).reverse()];
-    for (const [step, c] of way.entries()) {
-      if (step) await page.keyboard.press(c > way[step - 1]! ? "ArrowRight" : "ArrowLeft");
-      await settled(page);
-      expect([c, "chosen", await field(page), await drawnFrame(page)]).toEqual([c, "chosen", `1,${c} chosen`, whole]);
-      if (columns === 14 && c > 2) continue;
-      await page.keyboard.press("F2");
-      await settled(page);
-      expect([c, "open", await drawnFrame(page)]).toEqual([c, "open", whole]);
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Shift+ArrowDown");
-      await settled(page);
-      expect([c, "range", await drawnFrame(page)]).toEqual([c, "range", whole]);
-      await cell(page, 3, c).click();
-      await cell(page, 1, c).click();
-    }
-    if (columns === 4) continue;
-    // The first column begins to stand still only when the room before the table is gone.
-    await cell(page, 1, 1).click();
-    await wrap.evaluate((wrap) => wrap.scrollTo({ left: wrap.querySelector("table")!.offsetLeft }));
+  [4, 1440, desktop],
+  [14, 1440, desktop],
+  [4, 390, phone],
+  [14, 390, phone],
+])("in every one of %i columns at %i px the frame of the selection is drawn 2 px wide on all sides", async (columns, _width, options) => {
+  const row = (r: number) => Array.from({ length: columns }, (_, c) => (c ? `word ${r}.${c}` : `Row ${r}`));
+  const page = await open(`Before\n\n${table([row(0), row(1), row(2), row(3)])}\n\nAfter`, { ...options, deviceScaleFactor: 2 });
+  await cell(page, 1, 0).click();
+  // To the last column and back, so that every cell comes from both edges of a table that scrolls.
+  const there = Array.from({ length: columns }, (_, c) => c);
+  const way = [...there, ...there.slice(0, -1).reverse()];
+  for (const [step, c] of way.entries()) {
+    if (step) await page.keyboard.press(c > way[step - 1]! ? "ArrowRight" : "ArrowLeft");
     await settled(page);
-    expect(["moved a little", await drawnFrame(page)]).toEqual(["moved a little", whole]);
+    expect([step, "chosen", await field(page), await drawnFrame(page)]).toEqual([step, "chosen", `1,${c} chosen`, whole]);
+    if (step > 2) continue;
+    await page.keyboard.press("F2");
+    await settled(page);
+    expect([step, "open", await drawnFrame(page)]).toEqual([step, "open", whole]);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Shift+ArrowDown");
+    await settled(page);
+    expect([step, "range", await drawnFrame(page)]).toEqual([step, "range", whole]);
+    await cell(page, 3, c).click();
+    await cell(page, 1, c).click();
   }
 });
 

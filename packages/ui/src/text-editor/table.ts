@@ -283,14 +283,10 @@ const bleed = ({ contentDOM: content }: EditorView): number => {
   // `--k2b-ste-gutter`
   return Math.max(0, Math.min(20, Math.floor(start - limit)));
 };
-/** Whether columns go on behind an edge of the grid. The first one stands still once the room before the grid is gone. */
-const edgesOf = (wrap: HTMLElement) => ({
-  scrolled: wrap.scrollLeft > wrap.querySelector("table")!.offsetLeft,
-  more: wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 1,
-});
-const showEdges = (wrap: HTMLElement, { scrolled, more }: ReturnType<typeof edgesOf>) => {
-  wrap.toggleAttribute("data-scrolled", scrolled);
-  wrap.toggleAttribute("data-more", more);
+/** Says that columns go on behind an edge of the grid. */
+const showEdges = (wrap: HTMLElement, left: number, width: number, total: number) => {
+  wrap.toggleAttribute("data-scrolled", left > 0);
+  wrap.toggleAttribute("data-more", left + width < total - 1);
 };
 /** The size at which a grid last got rid of an old scrollbar. */
 const settled = new WeakMap<HTMLElement, string>();
@@ -298,13 +294,13 @@ const measureScroll = (view: EditorView, wrap: HTMLElement): void =>
   view.requestMeasure({
     key: wrap,
     read: () => ({
-      edges: edgesOf(wrap),
+      left: wrap.scrollLeft,
       width: wrap.clientWidth,
       total: wrap.scrollWidth,
       bleed: bleed(view),
       height: wrap.getBoundingClientRect().height / view.scaleY,
     }),
-    write: ({ edges, width, total, bleed, height }) => {
+    write: ({ left, width, total, bleed, height }) => {
       if (!wrap.isConnected) return;
       const size = `${[width, total, height]}`;
       if (total <= width && settled.get(wrap) !== size) {
@@ -319,7 +315,7 @@ const measureScroll = (view: EditorView, wrap: HTMLElement): void =>
       const drawn = drawnHeights.get(wrap);
       // A hidden editor has no height to remember.
       if (drawn && height > 0) drawn.height = height;
-      showEdges(wrap, edges);
+      showEdges(wrap, left, width, total);
       deferredParts()?.fitTable(view, tableTools, wrap, width);
       if (wrap.style.getPropertyValue("--k2b-ste-bleed") === `${bleed}px`) return;
       wrap.style.setProperty("--k2b-ste-bleed", `${bleed}px`);
@@ -1419,7 +1415,7 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
   for (const name of ["pointerover", "pointerleave"] as const)
     wrap.addEventListener(name, ({ target }) => deferredParts()?.hoverCell(wrap, field, cellIn(target)));
   wrap.addEventListener("scroll", () => {
-    showEdges(wrap, edgesOf(wrap));
+    showEdges(wrap, wrap.scrollLeft, wrap.clientWidth, wrap.scrollWidth);
     place(view, wrap);
   });
   wrap.addEventListener("keydown", (event) => pressKey(view, wrap, event));
