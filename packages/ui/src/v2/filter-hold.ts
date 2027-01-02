@@ -13,9 +13,11 @@ import { followList, handSearch, searchUsedAbove, setSearchUsed, takeSearch } fr
  * - keeps the search on its place while what stands above it (`Pane above`) comes, goes or changes, and the rows on
  *   theirs while the bar over them grows or shrinks;
  * - keeps the room above the search once a person changes a word or a filter. What stands there is drawn from the
- *   filtered data, so it may get shorter or go: then the room stays empty, and more of it moves the column, not the
- *   search. That holds also when nobody uses the bar any more and the answer comes late. The empty room goes when
- *   nobody sees it: once the person has scrolled past it, with Back and Forward, and with another width;
+ *   filtered data, so it may get longer, shorter or go. More of it moves the column, not the search. Less of it first
+ *   takes back what the column is scrolled by, and only the rest of the room stays empty: so when a filter goes again, the
+ *   page looks as it did before it. That holds also when nobody uses the bar any more and the
+ *   answer comes late. The empty room goes when nobody sees it: once the person has scrolled past it, with Back and
+ *   Forward, and with another width;
  * - brings the list back to its first row when somebody types a word further down;
  * - keeps the search on its place when the server's answer brings a new pane, whatever scrolls around it;
  * - tells the list below that a person changes its search or filters (`setSearchUsed`), so it stays where it is and does
@@ -24,6 +26,8 @@ import { followList, handSearch, searchUsedAbove, setSearchUsed, takeSearch } fr
 
 /** The keys that scroll a list, on the page or through its rows. */
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+/** What changes the height of what stands above the bar without a change in the page's elements. */
+const SETTLED = ["transitionend", "animationend", "load"];
 /** A press on one of these goes on to something else than the answer to the filter. */
 const DEEDS = 'a[href], button, [role="button"], [data-virtual-index]';
 
@@ -72,6 +76,8 @@ export const holdFilters = (
   let pressed = false;
   let height = box.getBoundingClientRect().height;
   let room = above.getBoundingClientRect().height;
+  /** How much of that room was filled when it was read last; the rest of it is kept (`pin`). */
+  let filled = room;
   /** The place the browser leaves as it brings the focus into the bar; it goes back there until the person moves on. */
   let leaving: number | undefined;
   /** A word or a filter changed here: the room above the bar gets no smaller (`drop` ends that). */
@@ -88,6 +94,8 @@ export const holdFilters = (
   let width = above.getBoundingClientRect().width;
   /** The offset at the last scroll, or as this module left it. */
   let last = scroller.scrollTop;
+  /** Where the person left the column. Nothing that this module moves for the room above the bar changes it. */
+  let chosen = last;
   const scrollTo = (top: number) => {
     scroller.scrollTop = top;
     last = scroller.scrollTop;
@@ -110,6 +118,7 @@ export const holdFilters = (
     return options.editing() || bar.querySelector('[aria-expanded="true"]') !== null || belongs(document.activeElement);
   };
   const pin = () => {
+    if (above.style.minHeight === "") filled = room;
     above.style.minHeight = `${room}px`;
   };
   const changed = () => {
@@ -118,6 +127,21 @@ export const holdFilters = (
     due = true;
     sent = true;
     pin();
+  };
+  /** What stands above the bar may be shorter: of the room it left, the column gives back as much as it is scrolled by. */
+  const giveBack = () => {
+    if (above.style.minHeight === "" || box.getBoundingClientRect().height === 0) return;
+    const offset = scroller.scrollTop;
+    above.style.minHeight = "";
+    const now = above.getBoundingClientRect().height;
+    const back = Math.max(0, Math.min(offset, filled - now));
+    room -= back;
+    pin();
+    filled = now;
+    const top = offset - back;
+    // without the room the browser may have moved a short column itself
+    if (scroller.scrollTop !== top) scrollTo(top);
+    pushed = Math.max(0, pushed - back);
   };
   /** What stands above the bar takes its own height again. */
   const drop = () => {
@@ -175,6 +199,7 @@ export const holdFilters = (
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => sizes.observe(scroller));
       last = scroller.scrollTop;
+      chosen = last;
     }
     if (needed) view();
     const before = { height, room };
@@ -195,7 +220,7 @@ export const holdFilters = (
     if (height !== before.height && offset > natural() - moved) moved += height - before.height;
     // another scroller has an offset of its own
     if (!moved || turned) return;
-    const top = offset === 0 || (pushed > 0 && Math.abs(offset - pushed) < 1);
+    const top = (offset === 0 && chosen < 1) || (pushed > 0 && Math.abs(offset - pushed) < 1);
     scrollTo(Math.max(0, offset + moved));
     if (top) pushed = scroller.scrollTop;
   });
@@ -207,6 +232,7 @@ export const holdFilters = (
     leaving = undefined;
   });
   const scrolled = () => {
+    if (Math.abs(scroller.scrollTop - last) >= 1) chosen = scroller.scrollTop;
     last = scroller.scrollTop;
     if (needed) return;
     if (own || last <= natural()) options.stay(false);
@@ -274,9 +300,23 @@ export const holdFilters = (
     changed();
     leaving = undefined;
     const top = natural();
-    if (scroller.scrollTop > top) scrollTo(top);
+    if (scroller.scrollTop <= top) return;
+    scrollTo(top);
+    chosen = last;
   };
   const menus = new MutationObserver(update);
+  // The kept room hides a smaller height from `sizes`. So what changes above the bar is read in the next frame, before its
+  // picture: once the list below has put its rows back, which it does with its new rows.
+  let reading = 0;
+  const read = () => {
+    reading ||= requestAnimationFrame(() => {
+      reading = 0;
+      giveBack();
+      // its own change of the height
+      content.takeRecords();
+    });
+  };
+  const content = new MutationObserver(read);
 
   write();
   // Some browsers hold the rows on their place themselves while something above them changes (scroll anchoring), at a
@@ -290,12 +330,15 @@ export const holdFilters = (
     setSearchUsed(column, true);
     options.stay(true);
     kept = due = before.kept;
+    chosen = before.chosen;
   }
   if (options.set() || past !== undefined) needed = true;
   if (needed) view();
   sizes.observe(box);
   sizes.observe(above);
   sizes.observe(scroller);
+  content.observe(above, { attributes: true, characterData: true, childList: true, subtree: true });
+  for (const type of SETTLED) above.addEventListener(type, read, true);
   menus.observe(bar, { attributes: true, attributeFilter: ["aria-expanded"], subtree: true });
   scroller.addEventListener("scroll", scrolled, { passive: true });
   scroller.addEventListener("scrollend", ended, { passive: true });
@@ -326,9 +369,12 @@ export const holdFilters = (
     changed,
     stop: () => {
       if ((sent || (used && searchUsedAbove(column))) && box.getClientRects().length > 0)
-        handSearch(column, { past: scroller.scrollTop - natural(), view: viewTop(), kept });
+        handSearch(column, { past: scroller.scrollTop - natural(), view: viewTop(), chosen, kept });
       cancelAnimationFrame(frame);
       sizes.disconnect();
+      cancelAnimationFrame(reading);
+      content.disconnect();
+      for (const type of SETTLED) above.removeEventListener(type, read, true);
       menus.disconnect();
       scroller.removeEventListener("scroll", scrolled);
       scroller.removeEventListener("scrollend", ended);

@@ -87,7 +87,7 @@ const document = (locale: string, state: string) =>
 const answerList = (url: URL, state = "normal") => ({
   status: 200,
   json: (() => {
-    const data = state === "worst" || state === "huge" ? state : "normal";
+    const data = state === "worst" || state === "huge" || state === "lanes" ? state : "normal";
     const page = Number(url.searchParams.get("page") ?? 1);
     return url.pathname.replace(/\/$/, "").endsWith("/minutes")
       ? { minutes: fixtureMinutes(page, data) }
@@ -481,6 +481,71 @@ describe("the runs list on v2", () => {
       }
     }
   }, 60_000);
+
+  for (const view of [desktop, { width: 390, height: 844, touch: true }])
+    test(`${view.width} px: Kind set to Jobs, which draws more lanes, and taken away again leaves the page as it was`, async () => {
+      const { context, tab, errors } = await open(view, "/admin/observability/runs", { state: "lanes" });
+      try {
+        const stand = async () => {
+          await settled(tab);
+          return tab.evaluate(() => {
+            const bar = window.document.querySelector<HTMLElement>(".k2-filters")!;
+            // the column scrolls, or the page around it
+            let offset = 0;
+            for (let element = bar.parentElement; element; element = element.parentElement) offset += element.scrollTop;
+            const count = window.document.querySelector(".gw-rn-listhead")!;
+            return {
+              offset: Math.round(offset),
+              bar: Math.round(bar.getBoundingClientRect().top),
+              gap: Math.round(bar.getBoundingClientRect().top - count.getBoundingClientRect().bottom),
+              lanes: window.document.querySelectorAll(".gw-rn-ln").length,
+            };
+          });
+        };
+        const answered = () => tab.waitForFunction(() => !window.document.querySelector('.gw-rn-listhead[aria-busy="true"]'));
+        // a phone shows the bar at its lower edge: no press has to scroll to it
+        const start = await stand();
+        expect(start).toMatchObject({ offset: 0, lanes: 4 });
+        const pick = async () => {
+          const requested = tab.waitForRequest(listRequest);
+          await tab
+            .getByRole("option", { name: "Jobs" })
+            .or(tab.getByRole("checkbox", { name: "Jobs" }))
+            .first()
+            .click();
+          await requested;
+          await answered();
+          await tab.keyboard.press("Escape");
+          await settled(tab);
+        };
+        await tab.getByRole("button", { name: "Filter", exact: true }).filter({ visible: true }).click();
+        await tab
+          .getByRole("menuitem", { name: "Kind" })
+          .or(tab.locator(".k2-fsheet-row", { hasText: "Kind" }))
+          .click();
+        await pick();
+        await tab.keyboard.press("Escape");
+        const jobs = await stand();
+        expect(jobs).toMatchObject({ bar: start.bar, gap: start.gap, lanes: 8 });
+        expect(jobs.offset).toBeGreaterThan(0);
+        await shoot(tab, `lanes-${view.width}-jobs`);
+        const requested = tab.waitForRequest(listRequest);
+        await tab
+          .getByRole("button", { name: /Remove.*Kind/ })
+          .filter({ visible: true })
+          .first()
+          .click();
+        await requested;
+        await answered();
+        expect(await stand()).toEqual(start);
+        await shoot(tab, `lanes-${view.width}-without`);
+        await tab.evaluate(() => (window.document.activeElement as HTMLElement | null)?.blur());
+        expect(await stand()).toEqual(start);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   test("a kind filter writes the address, loads the list in place, and a reload shows the same runs", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/runs");

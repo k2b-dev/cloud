@@ -5,6 +5,6 @@ import { RunsScreenFixture } from "./RunsScreen.browser-fixture";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const state = document.documentElement.dataset.state;
-const data = state === "worst" || state === "huge" || state === "storefailed" ? state : "normal";
+const data = state === "worst" || state === "huge" || state === "lanes" || state === "storefailed" ? state : "normal";
 render(() => <RunsScreenFixture search={location.search} locale={document.documentElement.lang} data={data} />, host);
 document.body.dataset.ready = "true";

@@ -8,10 +8,10 @@ export const setSearchUsed = (column: Element, on: boolean) => {
 
 /**
  * How far the column stands past the search's own place. `view`: where the column begins on the screen, because a line
- * above it, such as the count, may go or come with the answer. `kept`: a person changed a word or a filter there, so the room
+ * above it, such as the count, may go or come with the answer. `chosen`: the offset a person scrolled the column to. `kept`: a person changed a word or a filter there, so the room
  * above the search stays. The word and the filters themselves do not tell: a page may show them before it asks the server.
  */
-type Place = { past: number; view: number; kept: boolean };
+type Place = { past: number; view: number; chosen: number; kept: boolean };
 /** A search in use whose pane goes away. */
 let handed: ({ name: string } & Place) | undefined;
 
