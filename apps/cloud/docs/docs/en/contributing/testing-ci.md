@@ -1161,8 +1161,9 @@ NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
 them again in WebKit with `bun run test --browser`, against
 the Playwright image as in [Run WebKit locally](/en/docs/contributing/testing#run-webkit-locally). It runs
 when the selection contains browser tests, and with every full selection, such as
-a change to `scripts/`. At its end, it lists every process that crashed on the
-runner; see
+a change to `scripts/`. The merge queue of `main` is the exception: its selection
+is full, but it starts no WebKit job. At its end, the job lists every process that
+crashed on the runner; see
 [When WebKit reports an internal error](/en/docs/contributing/testing#when-webkit-reports-an-internal-error).
 
 CI and nightly start the Playwright server through `.github/start-playwright.sh`.
