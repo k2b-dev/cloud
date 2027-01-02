@@ -358,6 +358,28 @@ if (process.env.NOTEBOOKS_VERSION_RESTORE_CHILD !== "1") {
         concurrentDoc.destroy();
       }
 
+      // A version never writes into a note in the trash, and makes no copy of it. Back from the trash, it restores as before.
+      const trashedNote = await createNote("# Before the trash\n");
+      const trashedVersion = await addVersion(trashedNote.id, "# From the version\n");
+      const notePath = `/${notebookShortId}/notes/${trashedNote.shortId}`;
+      expect((await app.request(notePath, { method: "DELETE", headers })).status).toBe(200);
+      const inTrash = () => sql`SELECT * FROM notebooks.notes WHERE id = ${trashedNote.id}::uuid`;
+      const notesNow = () => sql`SELECT id FROM notebooks.notes WHERE notebook_id = ${notebookId}::uuid ORDER BY id`;
+      const [storedInTrash, notesBefore] = [await inTrash(), await notesNow()];
+      for (const action of ["restore", "copy"])
+        expect([action, (await post(`${versionPath(trashedNote.shortId, trashedVersion)}/${action}`)).status]).toEqual([action, 404]);
+      const target = { noteId: trashedNote.id, createdBy: writer.id };
+      for (const refused of [
+        await notebooksService.note.versions.restoreInPlace({ ...target, versionId: trashedVersion }),
+        await notebooksService.note.versions.restore({ ...target, yjsSnapshot: encode("# From a backup\n").toString("base64") }),
+      ])
+        expect(refused).toMatchObject({ ok: false, error: "Note not found", status: 404 });
+      expect(await inTrash()).toEqual(storedInTrash);
+      expect(await notesNow()).toEqual(notesBefore);
+      expect((await post(`/${notebookShortId}/trash/${trashedNote.shortId}/restore`)).status).toBe(200);
+      expect((await post(`${versionPath(trashedNote.shortId, trashedVersion)}/restore`)).status).toBe(200);
+      expect((await notebooksService.note.get({ id: trashedNote.id }))?.contentMd).toBe("# From the version\n");
+
       // A worker saves the published restore before the restore's own save.
       // The recent version suppresses the worker's ordinary version insert.
       for (const cursorCoveredBy of ["same", "newer"]) {

@@ -413,7 +413,8 @@ const tableCell = (editor: Awaited<ReturnType<typeof mountNoteEditor>>, row = 1,
 const reasons = [
   ["SESSION_EXPIRED", "Session expired"],
   ["LOGIN_REQUIRED", "Session expired"],
-  ["NOTE_NOT_FOUND", "This note is in the trash or was deleted"],
+  // the notice above the text gives this reason, not the bar
+  ["NOTE_NOT_FOUND", null],
   ["ACCESS_REVOKED", "Access changed"],
   ["ACCESS_DENIED", "Access changed"],
   ["NOTE_LOCKED", "Note locked"],
@@ -501,15 +502,20 @@ describe("sync ended editor recovery", () => {
     expect(editor.confirmed).toHaveBeenCalledTimes(1);
   });
 
-  test("a note that went to the trash says so, also while this device holds a copy", async () => {
-    using editor = await mountNoteEditor({ deviceCopy: true });
-    editor.providers[0]!.opts.onFatal?.({ code: "NOTE_NOT_FOUND", message: "gone" });
+  test.each([
+    ["NOTE_NOT_FOUND", false, "This note is in the trash or was deleted", ["Copy text", "Reload"]],
+    ["NOTE_NOT_FOUND", true, "This note is in the trash or was deleted", ["Copy text", "Keep on this device", "Discard device changes"]],
+    ["ACCESS_REVOKED", false, "Access changed", ["Copy text", "Reload"]],
+    ["BACKPRESSURE", false, "Connection closed", ["Copy text", "Reload"]],
+  ] as const)("%s with a device copy %p says why exactly once, and how to go on", async (code, deviceCopy, reason, ways) => {
+    using editor = await mountNoteEditor({ deviceCopy, pending: false });
+    editor.providers[0]!.opts.onFatal?.({ code, message: "ended" });
     await flush();
-    const pill = editor.dom.root.querySelector('[data-sync-ended="NOTE_NOT_FOUND"]')!;
-    expect(pill.textContent).toContain("This note is in the trash or was deleted");
-    expect(pill.textContent).toContain("Keep on this device");
-    // The pill hides its reason where it has little room, so the note says it above the text as well.
-    expect(editor.dom.root.textContent).toContain("Nobody can write in it any more.");
+    expect(editor.dom.root.textContent!.split(reason)).toHaveLength(2);
+    expect(editor.dom.root.querySelectorAll("[data-sync-ended]")).toHaveLength(1);
+    const pill = editor.dom.root.querySelector("[data-sync-ended]")!;
+    const actions = Array.from(pill.querySelectorAll(".k2b-toolbar__action"), (button) => button.getAttribute("aria-label"));
+    expect(actions).toEqual([...ways]);
   });
 
   test("the red pill announces its message to screen readers at once", async () => {
@@ -1415,7 +1421,7 @@ describe("sync ended editor recovery", () => {
     expect(editor.mirror.editorView()!.state.readOnly).toBe(true);
     expect(editor.dom.root.querySelector(".cm-content")?.getAttribute("contenteditable")).toBe("false");
     expect(editor.mirror.editorView()!.state.doc.toString()).toBe(markdown);
-    expect(editor.bar().textContent).toContain(`Changes not saved. ${title}`);
+    expect(editor.bar().textContent).toContain(title ? `Changes not saved. ${title}` : "Changes not saved");
     expect(editor.bar().querySelector(".k2b-toolbar")?.getAttribute("data-tone")).toBe("danger");
     const originalBar = editor.bar();
     const originalEnd = editor.sync.ended();
@@ -1459,7 +1465,7 @@ describe("sync ended editor recovery", () => {
   test.each(reasons)("%s uses the same model with all changes saved", async (code, title) => {
     using editor = mount({ pending: false });
     editor.end(code);
-    expect(editor.bar().textContent).toContain(`All changes saved. ${title}`);
+    expect(editor.bar().textContent).toContain(title ? `All changes saved. ${title}` : "All changes saved");
     expect(editor.mirror.editorView()!.state.readOnly).toBe(true);
     expect(refreshCurrentPath).not.toHaveBeenCalled();
     expect(editor.bar().querySelector(".k2b-toolbar")?.getAttribute("data-tone")).toBe("danger");

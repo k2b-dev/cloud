@@ -1911,7 +1911,8 @@ function EditorInstance(
           {t().storageExhaustedDetail}
         </EditorNotice>
       </Show>
-      {/* The bar below drops its reason where it has little room, and this reason must reach whoever was writing. */}
+      {/* The bar below drops its reason where it has little room. This one must reach whoever was writing, so only the notice
+          says it, and the bar keeps the way on. */}
       <Show when={syncEnded.ended()?.code === "NOTE_NOT_FOUND"}>
         <EditorNotice tone="warn" announce title={t().noteNotFound}>
           {t().noteNotFoundDetail}
