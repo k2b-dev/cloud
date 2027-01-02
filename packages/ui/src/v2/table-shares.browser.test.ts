@@ -434,10 +434,20 @@ test("a head that goes for a while, as a page that loads again shows it, leaves 
     for (const table of ["virtual", "sticky"] as const)
       await withPage({ ...size, table, rows: 300, group: true, quiet: true }, async (page) => {
         await scrollTo(page, 3000);
-        const before = await seen(page);
+        const { rows: before, ...around } = await seen(page);
         await turnHead(page, "bar", 300);
         await turnHead(page, "record", 300);
-        expect({ size, kind: table, ...(await seen(page)) }).toEqual({ size, kind: table, ...before });
+        const { rows: after, ...now } = await seen(page);
+        expect({ size, kind: table, ...now }).toEqual({ size, kind: table, ...around });
+        // a windowed table measures more rows meanwhile, whose heights have parts of a pixel, and the browser scrolls by whole ones
+        const most = table === "virtual" ? 1 : 0;
+        const ways = Object.entries(before).flatMap(([name, at]) => (name in after ? [Math.abs(after[name]! - at)] : []));
+        expect({ size, kind: table, ways, still: ways.length >= 3 && Math.max(...ways) <= most }).toEqual({
+          size,
+          kind: table,
+          ways,
+          still: true,
+        });
       });
 }, 30_000);
 
