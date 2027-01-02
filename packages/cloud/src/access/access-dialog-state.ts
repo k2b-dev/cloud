@@ -478,7 +478,7 @@ export function createAccessDialogState(
         groupLabel: saved.groupLabel ?? display.groupLabel,
         avatarHash: saved.avatarHash !== undefined ? saved.avatarHash : display.avatarHash,
         serviceAccountOwner: saved.serviceAccountOwner ?? display.serviceAccountOwner,
-        serviceAccountKind: saved.serviceAccountKind ?? display.serviceAccountKind,
+        serviceAccountAccess: saved.serviceAccountAccess ?? display.serviceAccountAccess,
         serviceAccountDescription: saved.serviceAccountDescription ?? display.serviceAccountDescription,
         serviceAccountHref: saved.serviceAccountHref ?? display.serviceAccountHref,
         serviceAccountOwnerName: saved.serviceAccountOwnerName ?? display.serviceAccountOwnerName,
@@ -657,6 +657,7 @@ export function createAccessDialogState(
   const ownDisplay = (account: OwnAccount): DraftDisplay => ({
     displayName: account.name,
     serviceAccountOwner: "person",
+    serviceAccountAccess: "own",
     serviceAccountOwnerName: viewer?.name ?? "",
   });
   /** The owner can add a service account again whose entry gives no access now. The server refuses one that does not work. */

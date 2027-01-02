@@ -24,8 +24,13 @@ const longName = "Nightly release and dependency update agent";
 const entries = (
   [
     { principal: { type: "user", userId: "user" }, displayName: longName },
-    { principal: { type: "service_account", serviceAccountId: "agent" }, displayName: longName, serviceAccountKind: "agent" },
-    { principal: { type: "service_account", serviceAccountId: "personal" }, displayName: longName, serviceAccountKind: "user_delegated" },
+    { principal: { type: "service_account", serviceAccountId: "agent" }, displayName: longName, serviceAccountOwner: "organization" },
+    {
+      principal: { type: "service_account", serviceAccountId: "personal" },
+      displayName: longName,
+      serviceAccountOwner: "person",
+      serviceAccountAccess: "owner",
+    },
     { principal: { type: "public" } },
   ] satisfies Omit<AccessEntry, "id" | "permission" | "createdAt">[]
 ).map((entry, index): AccessEntry => ({ id: `access-${index}`, permission: "read", createdAt: "2026-09-30T00:00:00.000Z", ...entry }));

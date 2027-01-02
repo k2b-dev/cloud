@@ -1,10 +1,5 @@
 import type { MutationResult as CloudMutationResult } from "@k2b/cloud/contracts";
-import {
-  AccessEntrySchema as CloudAccessEntrySchema,
-  CloudResourceRefSchema,
-  ServiceAccountKindSchema,
-  ServiceAccountOwnerWordSchema,
-} from "@k2b/cloud/contracts";
+import { AccessEntrySchema as CloudAccessEntrySchema, CloudResourceRefSchema, ServiceAccountOwnerWordSchema } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { CompletionInputSchema, WorkActorSchema } from "./work-contracts";
 
@@ -116,7 +111,6 @@ export const SpaceItemAssigneeSchema = z.object({
   id: UuidSchema.describe("User or service account UUID"),
   kind: z.enum(["user", "service_account"]).describe("Assignee principal kind"),
   serviceAccountOwner: ServiceAccountOwnerWordSchema.optional().describe("Whose account it is, when the assignee is a service account"),
-  serviceAccountKind: ServiceAccountKindSchema.optional().describe("Older field; read serviceAccountOwner"),
   displayName: z.string().describe("Person display name or service account name"),
   avatarHash: z.string().nullable().describe("User avatar hash; null for service accounts"),
 });
@@ -132,7 +126,6 @@ export const SpaceItemClaimSchema = z.object({
   id: UuidSchema.describe("Claim ID; reuse it to release this exact claim"),
   actor: WorkActorSchema.describe("Whom the claim belongs to: a person, also for a program with all their rights, or a service account"),
   serviceAccountOwner: ServiceAccountOwnerWordSchema.optional(),
-  serviceAccountKind: ServiceAccountKindSchema.optional().describe("Older field; read serviceAccountOwner"),
   displayName: z.string().describe("Name of the account that took the task, with its person for a program with all their rights"),
   avatarHash: z.string().nullable().describe("Avatar hash of the person, null for a service account with rights of its own"),
   claimedAt: z.string().describe("Claim timestamp (ISO)"),

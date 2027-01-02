@@ -119,9 +119,12 @@ class Mailbox {
     entry({ type: "user", userId: uuid(51) }, "Mia Hoffmann", "admin"),
     this.of(1, FORM, "write"),
     this.of(2, REPORT, "read", { scope: "assigned" }),
-    this.of(3, CODE, "write", { serviceAccountKind: "code" }),
+    this.of(3, CODE, "write", { serviceAccountOwner: "code" }),
     // An account of a person who may no longer manage the access here.
-    entry({ type: "service_account", serviceAccountId: uuid(61) }, "Night import", "write", { serviceAccountKind: "agent", atRest: true }),
+    entry({ type: "service_account", serviceAccountId: uuid(61) }, "Night import", "write", {
+      serviceAccountOwner: "organization",
+      atRest: true,
+    }),
   ];
   /** Answers the next readings of the access with a failure. */
   accessFails = false;
@@ -133,7 +136,7 @@ class Mailbox {
   constructor(readonly permission: Level = "admin") {}
 
   private of(id: number, name: string, level: Level, more: object = {}) {
-    return entry({ type: "service_account", serviceAccountId: uuid(id) }, name, level, { serviceAccountKind: "resource_bound", ...more });
+    return entry({ type: "service_account", serviceAccountId: uuid(id) }, name, level, { serviceAccountOwner: "object", ...more });
   }
   private entryOf(id: string) {
     return this.entries.find(({ principal }) => principal.type === "service_account" && principal.serviceAccountId === id);

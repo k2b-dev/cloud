@@ -492,7 +492,7 @@ suiteFor(
     await activate(personalId, personalVersion.submission.version.id, proof(author));
     expect(await spaces.accessList(internalSpaceId)).toContainEqual(
       expect.objectContaining({
-        serviceAccountKind: "code",
+        serviceAccountOwner: "code",
         principal: { type: "service_account", serviceAccountId: account },
         permission: "write",
       }),

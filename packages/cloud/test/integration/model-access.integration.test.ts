@@ -100,7 +100,6 @@ suite("Assistant model grants using normal Cloud access", () => {
     expect((await aiModelAccess.listForAdmin()).limited?.entries.find((entry) => entry.principal.type === "service_account")).toMatchObject(
       {
         serviceAccountOwner: "object",
-        serviceAccountKind: "resource_bound",
       },
     );
     // Only an account of a person has an owner to name.

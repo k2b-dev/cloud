@@ -64,7 +64,6 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
     const entry = entries.find((entry) => principalKey(entry.principal) === principalKey(principal));
     const account = {
       serviceAccountOwner: chosen?.serviceAccountOwner ?? entry?.serviceAccountOwner,
-      serviceAccountKind: chosen?.serviceAccountKind ?? entry?.serviceAccountKind,
       permission: entry?.permission,
       ...(entry?.serviceAccountOwnerName === undefined ? {} : { serviceAccountOwnerName: entry.serviceAccountOwnerName }),
     };
@@ -125,7 +124,7 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
         groupLabel: entry.groupLabel ?? display.groupLabel,
         avatarHash: entry.avatarHash !== undefined ? entry.avatarHash : display.avatarHash,
         serviceAccountOwner: entry.serviceAccountOwner ?? display.serviceAccountOwner,
-        serviceAccountKind: entry.serviceAccountKind ?? display.serviceAccountKind,
+        serviceAccountAccess: entry.serviceAccountAccess ?? display.serviceAccountAccess,
       };
       if (index !== -1) setEntries(index, reconcile(saved));
       announce(t().accessGranted({ name: labelOf(saved) }));

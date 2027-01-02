@@ -64,9 +64,8 @@ account of a program. An account of the organization authenticates as a
   an account uses, or null for an account with rights of its own.
 
 A third-party app shows `agent` and `standalone` the same way, as "Service account"
-with the robot icon: use `isAgentServiceAccountKind(kind)` from
-`@k2b/cloud/contracts` in the browser, or `isOrganizationAccount(account)` from
-`@k2b/cloud/services` on the server.
+with the robot icon: ask for `serviceAccountOwner === "organization"` of the entry in the
+browser, or use `isOrganizationAccount(account)` from `@k2b/cloud/services` on the server.
 
 `isOwnAccountOfPerson(account)` from `@k2b/cloud/services` says whether a person gave
 the account rights of its own.
@@ -1055,8 +1054,7 @@ cld spaces access search-principals "Release bot" --kind service_account
 The REST API takes the same principal:
 `{"principal":{"type":"service_account","serviceAccountId":"<id>"},"permission":"write"}`.
 The account's access entries carry `serviceAccountOwner: "organization"`, which the
-permission editor shows next to the name. They also carry the older `serviceAccountKind`
-until the next major version. `cld spaces access list "Roadmap"` shows its
+permission editor shows next to the name. `cld spaces access list "Roadmap"` shows its
 grant with type `service account`; see
 [Application CLI modules](/en/docs/platform/cli-modules#add-access-commands).
 

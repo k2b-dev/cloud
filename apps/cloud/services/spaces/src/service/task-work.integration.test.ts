@@ -46,7 +46,6 @@ suite("Spaces agent work", () => {
         claimedAt: expect.any(String),
         displayName: "Task worker",
         serviceAccountOwner: "object",
-        serviceAccountKind: "resource_bound",
         avatarHash: null,
       });
       const claimedOnly = await listFiltered({ spaceId, filter: ItemFilterSchema.parse({ type: "task", activity: "claimed" }) });

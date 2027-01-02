@@ -162,6 +162,7 @@ suiteFor(
       displayName: "Night script",
       permission: "read",
       serviceAccountOwner: "person",
+      serviceAccountAccess: "own",
       atRest: true,
     });
 

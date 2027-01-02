@@ -2,4 +2,3 @@
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
 apps/cloud/services/spaces/src/service/access.ts | 1
-apps/cloud/services/spaces/src/service/people.ts | 1

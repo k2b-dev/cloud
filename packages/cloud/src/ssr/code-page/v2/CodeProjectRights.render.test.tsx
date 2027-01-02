@@ -44,7 +44,7 @@ const account: NonNullable<CodePageReady["account"]> = {
   status: "active",
   display: {
     displayName: "Code von info@",
-    serviceAccountKind: "code",
+    serviceAccountOwner: "code",
     serviceAccountDescription: "Dienstkonto eines Postfachs",
     serviceAccountHandle: "code-7k2q9m4xwt",
   },

@@ -258,7 +258,7 @@ export function AccessDialog(
           principal: row().principal,
           avatarHash: row().display.avatarHash,
           serviceAccountOwner: row().display.serviceAccountOwner,
-          serviceAccountKind: row().display.serviceAccountKind,
+          serviceAccountAccess: row().display.serviceAccountAccess,
         }}
         name={nameOf(row())}
         href={row().display.serviceAccountHref}

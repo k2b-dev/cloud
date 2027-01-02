@@ -128,7 +128,7 @@ describe("Contact book settings: Access", () => {
   });
   const person = manager("access-person", { type: "user", userId: "user-1" }, "Ada Lovelace");
   const agent = manager("access-agent", { type: "service_account", serviceAccountId: "agent-1" }, "CRM sync agent", {
-    serviceAccountKind: "agent",
+    serviceAccountOwner: "organization",
   });
   const renderAccess = (accessEntries: AccessEntry[]) =>
     renderToString(() => (

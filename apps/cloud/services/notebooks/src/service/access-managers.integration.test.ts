@@ -66,7 +66,7 @@ suite("Notebook manager mutation invariants", () => {
         caller: f.caller,
       });
       if (!granted.ok) throw new Error(granted.error.message);
-      expect(granted.data.serviceAccountKind).toBe("code");
+      expect(granted.data.serviceAccountOwner).toBe("code");
       for (const permission of ["write", "read"] as const) {
         expect((await updateNotebookAccess({ notebookId: f.notebookId, accessId: granted.data.id, permission, caller: f.caller })).ok).toBe(
           true,
