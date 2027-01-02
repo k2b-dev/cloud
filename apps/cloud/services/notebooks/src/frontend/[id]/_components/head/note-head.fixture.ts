@@ -1,3 +1,4 @@
+import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
 import { drawnInEditor, partsOf } from "../../../../lib/drawn-parts";
 import { countWords, extractHeadingLines, hasOwnContents, isTitled, outlineSections } from "../../../../lib/note-insights";
 import type { NoteHeadData } from "../../../../service/note-head";
@@ -15,7 +16,9 @@ export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): Note
     titled: isTitled(text),
     ownContents: hasOwnContents(text),
     tasks,
+    tags: noteTags(text),
     words: countWords(text),
+    textBytes: new TextEncoder().encode(text).length,
     fileIds: files,
     attachments: [],
     backlinks: [],

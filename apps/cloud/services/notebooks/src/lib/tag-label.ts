@@ -10,7 +10,7 @@ export const tagLook = (tag: string) => ({ class: "k2-ui nb-tag", "data-tone": t
 export const tagRowClass = (tag: string) => `k2-ui nb-tag-row nb-tag-tone-${tagTone(normalizeTag(tag))}`;
 
 /**
- * A tag as it looks everywhere: in the text, a notice and a table, in Book, the PDF, the lists and the details. `TagLabel`
+ * A tag as it looks everywhere: in the text, a notice and a table, in Book, the PDF, the lists and under the title. `TagLabel`
  * is the same for Solid. `attributes` are finished HTML.
  */
 export const tagLabelHtml = (tag: string, element: "a" | "button" | "span" = "span", attributes = "", classes = ""): string => {

@@ -17,7 +17,8 @@ import { pickTag } from "./tag-picker";
 
 /** A pointer that moved further than this between press and click selected text. */
 const CLICK_SLOP_PX = 4;
-const PRESSED = ".cm-tag, .cm-tag-add, a.nb-tag";
+/** The tags under the title are links to their notes, no part of the text. */
+const PRESSED = ".cm-tag, .cm-tag-add, a.nb-tag:not(.nb-head *)";
 
 /** The part of the source that a tag may take a space from: its line, or the text of its cell or notice. */
 type Bounds = { from: number; to: number };

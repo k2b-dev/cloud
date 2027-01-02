@@ -179,7 +179,13 @@ export default function BookController(props: Props) {
         withNoteHead(
           html,
           metadata.head &&
-            noteHeadHtml(headState(metadata.head), { now: new Date().toISOString(), timeZone: props.timeZone, locale: locale() }),
+            noteHeadHtml(headState(metadata.head), {
+              now: new Date().toISOString(),
+              timeZone: props.timeZone,
+              locale: locale(),
+              notebookId: props.notebookId,
+              presentationMode: "book",
+            }),
           metadata.head?.titled ?? false,
         ),
         !navigating,
@@ -341,7 +347,7 @@ export default function BookController(props: Props) {
         saveScroll();
         return;
       }
-      if (article?.contains(anchor) && anchor.matches(".nb-tag")) {
+      if (article?.contains(anchor) && anchor.matches(".nb-tag:not(.nb-head *)")) {
         event.preventDefault();
         event.stopPropagation();
         openTagMenu({

@@ -1,5 +1,3 @@
-import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
-import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
 import type { EarlyBlocks } from "../frontend/[id]/_components/editor/NoteEditor";
 import type { AnnotationProjection } from "../lib/annotation-contracts";
 import type { NoteCover, NoteLook } from "../lib/note-appearance";
@@ -34,8 +32,6 @@ export type SelectedNoteRouteState = {
     cover?: NoteCover | null;
   };
   readonlyMode: boolean;
-  namedBlocks: NamedBlockSummary[];
-  tags: string[];
   head: NoteHeadData;
 };
 
@@ -60,10 +56,8 @@ export type EditableNoteRouteData = {
     lockedAt: string | null;
     historyIncomplete: boolean;
     isLocked: boolean;
-    tags: string[];
-    namedBlocks: NamedBlockSummary[];
     head: NoteHeadData;
-    /** The note's symbol and cover, for the look above its title and the details head. */
+    /** The note's symbol and cover, for the look above its title. */
     look: NoteLook;
   };
   firstView: NoteFirstView;
@@ -109,8 +103,6 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
   return {
     note: await toSelectedNote(note),
     readonlyMode: !params.canWrite || !!note.lockedAt,
-    namedBlocks: extractNamedBlockSummaries(note.contentMd),
-    tags: noteTags(note.contentMd),
     head: await loadNoteHead({ ...params, note }),
   };
 };
@@ -200,8 +192,6 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
         lockedAt: state.note.lockedAt,
         historyIncomplete: state.note.historyIncomplete,
         isLocked: false,
-        tags: state.tags,
-        namedBlocks: state.namedBlocks,
         head: state.head,
         look: { icon: state.note.icon ?? null, cover: state.note.cover ?? null },
       },

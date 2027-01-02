@@ -1,4 +1,5 @@
 import { logger } from "@k2b/cloud/services";
+import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
 import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
 import { drawnInEditor, partsOf } from "../lib/drawn-parts";
 import {
@@ -44,7 +45,7 @@ const CHANGED_SINCE_MS = 24 * 60 * 60 * 1000;
 
 export type PublicAttachment = Omit<Attachment, "shortId">;
 
-/** What stands under a note's title: its last change, links, files and tasks, and its contents, each with its panel's list. */
+/** What stands under a note's title: its last change, links, files and tasks, each with its panel's list, its tags and its contents. */
 export type NoteHeadData = {
   noteId: string;
   createdAt: string;
@@ -59,7 +60,11 @@ export type NoteHeadData = {
   /** The text has contents of its own (`:::toc`). */
   ownContents: boolean;
   tasks: NoteTask[];
+  /** The tags of the text, lowercased, in its order. */
+  tags: string[];
   words: number;
+  /** How much room the text takes, in bytes. */
+  textBytes: number;
   /** The files the text names, by their short ids, also those that do not exist here. */
   fileIds: string[];
   /** The ones of them that this notebook has. */
@@ -147,7 +152,9 @@ export const loadNoteHead = async (params: {
     titled: isTitled(note.contentMd),
     ownContents: hasOwnContents(note.contentMd),
     tasks,
+    tags: noteTags(note.contentMd),
     words: countWords(note.contentMd),
+    textBytes: Buffer.byteLength(note.contentMd ?? ""),
     fileIds,
     attachments: files.map((file) => ({
       id: file.shortId,

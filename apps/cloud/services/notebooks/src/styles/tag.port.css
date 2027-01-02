@@ -74,8 +74,9 @@
   outline: 2px solid var(--k2-blue);
   outline-offset: 1px;
 }
-/* In running text, in the editor, its early view and Book. A table, and a row with other words, keep the small one. */
-:is(.cm-editor, .notebook-note-preview, .notebook-book-content) .nb-tag:not(table *, .cm-tooltip *) {
+/* In running text, in the editor, its early view and Book. A table, the row under the title and a row with other words
+   keep the small one. */
+:is(.cm-editor, .notebook-note-preview, .notebook-book-content) .nb-tag:not(table *, .cm-tooltip *, .nb-head *) {
   --nb-tag-drop: -6.5px;
   height: 23px;
   margin-inline: 1px;
@@ -114,10 +115,10 @@
 }
 /* A finger needs more room than the label shows. */
 @media (any-pointer: coarse) {
-  :is(.cm-editor, .notebook-note-preview, .notebook-book-content) :is(a, button):is(.nb-tag, .cm-tag-add) {
+  :is(.cm-editor, .notebook-note-preview, .notebook-book-content) :is(a, button):is(.nb-tag, .cm-tag-add):not(.nb-head *) {
     margin-block: 4px;
   }
-  :is(.cm-editor, .notebook-note-preview, .notebook-book-content) a.nb-tag {
+  :is(.cm-editor, .notebook-note-preview, .notebook-book-content) a.nb-tag:not(.nb-head *) {
     vertical-align: calc(var(--nb-tag-drop) - 4px);
   }
 }

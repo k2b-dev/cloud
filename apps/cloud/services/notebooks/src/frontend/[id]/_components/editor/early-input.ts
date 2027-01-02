@@ -149,8 +149,8 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     if (readOnly && changes) return { element, now: () => {} };
     const link = element.getAttribute("href");
     // The browser follows a link itself, and the page is not drawn anew while one is pressed. A heading of this note
-    // opens in the editor, and so does the menu of a tag in the list of a query, unless a key asks for a new tab.
-    const tag = element.matches("a.nb-tag") && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+    // opens in the editor, and so does the menu of a tag in the list of a query, but not of one under the title, unless a key asks for a new tab.
+    const tag = element.matches("a.nb-tag:not(.nb-head *)") && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
     if (link !== null && !link.startsWith("#") && !tag) return null;
     const note = element.getAttribute("data-note-href");
     if (note) return { element, now: () => follow(note) };

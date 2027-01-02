@@ -1,6 +1,6 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import type { MenuItem } from "@k2b/ui/v2";
+import type { MenuEntry } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import { buildVersionsUrl } from "../../../params";
@@ -10,7 +10,7 @@ import { TOC_SCROLL_EVENT } from "../detail/events";
 import { ContentsButton } from "../head/ContentsButton";
 import { headHeadings } from "../head/note-head";
 import { steadyHeadings } from "../head/steady-headings";
-import NoteViewMenu, { printEntry } from "../NoteViewMenu";
+import { MoreMenu, printEntry } from "../NoteViewMenu";
 import { useCopyNoteLink } from "../note-link";
 import { BookHead } from "./BookHead";
 import { commentsHref } from "./book-comments";
@@ -29,8 +29,8 @@ export type BookBarProps = {
 
 /**
  * Book's bar over the bottom of the page (cloud-dev/notebooks-lesen v3, variant C): "Zur Notiz" back to where the note
- * is written, the note's open comments with their number, and "⋯" with the view options, the version history and the
- * note's link. Book is where a note is read, so a person who may not write it has no way back and no version history,
+ * is written, the note's open comments with their number, and "⋯" with the note's link, printing and the version
+ * history. Book is where a note is read, so a person who may not write it has no way back and no version history,
  * which the server opens only for writers: they are already where they read. Book has no head row; who changed the note
  * last stands under its title. The reader moves between notes without a new page, so the bar follows each note's
  * snapshot.
@@ -57,11 +57,15 @@ export default function BookBar(props: BookBarProps) {
     );
   const openComments = () => (shown().selectedNoteId ? (shown().openComments ?? 0) : 0);
   const entry = () => comments().bookEntry({ count: openComments() });
-  const actions = (): MenuItem[] => {
+  const actions = (): MenuEntry[] => {
     const noteId = shown().selectedNoteId;
     return [
       ...(noteId ? [{ label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(props.notebookId, noteId) }] : []),
       printEntry(t().print),
+      // the server opens versions only for those who may write
+      ...(noteId && shown().canWrite
+        ? [{ label: t().versionHistory, icon: "history", href: buildVersionsUrl(props.notebookId, noteId) }]
+        : []),
     ];
   };
   const headings = steadyHeadings(
@@ -96,7 +100,7 @@ export default function BookBar(props: BookBarProps) {
           </Show>
           {/* the note's open comments: their sign and number, named in words; the note opens at the first of them */}
           <Show when={openComments() > 0}>
-            <a class="nb-comments" href={commentsHref(shown().href)} aria-label={entry()} title={entry()}>
+            <a class="nb-comments" href={commentsHref(shown().href)} aria-label={entry()} data-k2-tip="">
               <i class="ti ti-message-circle" aria-hidden="true" />
               <span>{String(openComments())}</span>
             </a>
@@ -109,16 +113,7 @@ export default function BookBar(props: BookBarProps) {
               />
             </span>
           </Show>
-          <NoteViewMenu
-            mode="read"
-            initialRich
-            compact
-            versionsHref={
-              shown().canWrite && shown().selectedNoteId ? buildVersionsUrl(props.notebookId, shown().selectedNoteId!) : undefined
-            }
-            actions={actions}
-            host={() => document.querySelector(".notebook-book-document")}
-          />
+          <MoreMenu items={actions()} />
         </div>
       </div>
     </>

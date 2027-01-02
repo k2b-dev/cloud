@@ -15,6 +15,7 @@ const dom = createDomTestHarness();
 const { toast } = await import("@k2b/ui");
 const { drawnInEditor, partsOf } = await import("../../../../lib/drawn-parts");
 const { extractHeadingLines, outlineSections } = await import("../../../../lib/note-insights");
+const { noteTags } = await import("@k2b/editor/markdown/lib/note-tags");
 const { createNoteHead } = await import("./head-store");
 const { noteHeadOf } = await import("./note-head.fixture");
 afterAll(() => dom.cleanup());
@@ -29,6 +30,8 @@ const detailOf = (text: string, writable: boolean | null): NoteHeadEventDetail =
     outline: outlineSections(text, extractHeadingLines(text), parts.tasks),
     ownContents: false,
     words: 1,
+    textBytes: new TextEncoder().encode(text).length,
+    tags: noteTags(text),
     ...parts,
     writable,
   };
