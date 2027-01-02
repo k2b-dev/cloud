@@ -324,6 +324,50 @@ suite("Skill credential limits and manager eligibility", () => {
     });
   }
 
+  test("a person shares a Skill with their own account through the API, and its key uses that Skill and nothing else", async () => {
+    const [anna, ben] = [await owner(), await owner()];
+    const [shared, other] = [await create(ben.headers), await create(anna.headers)];
+    const created = await serviceAccounts.createOwnOfPerson({ name: "Night work", userId: anna.id, createdBy: anna.id });
+    if (!created.ok) throw new Error(created.error.message);
+    accounts.push(created.data.id);
+    const issued = await serviceAccountCredentials.createApiToken({ serviceAccountId: created.data.id, name: "Key", scopes: null });
+    if (!issued.ok) throw new Error(issued.error.message);
+    const key = { authorization: `Bearer ${issued.data.token}` };
+    const share = (by: Record<string, string>, path: string, principal: unknown, permission: string) =>
+      request(by, `${path}/access`, "POST", { principal, permission });
+    const account = { type: "service_account", serviceAccountId: created.data.id };
+
+    // Ben manages the Skill, but for him the account of Anna does not exist.
+    const refused = await share(ben.headers, shared.path, account, "write");
+    expect({ status: refused.status, body: await refused.json() }).toMatchObject({
+      status: 403,
+      body: { code: "ACCOUNT_NOT_AVAILABLE" },
+    });
+    const manage = await share(ben.headers, shared.path, { type: "user", userId: anna.id }, "admin");
+    expect(manage.status).toBe(201);
+    const EntrySchema = z.object({ access: z.object({ id: z.string() }) });
+    const annas = EntrySchema.parse(await manage.json()).access.id;
+    expect((await share(anna.headers, shared.path, account, "write")).status).toBe(201);
+
+    expect(await (await request(key, "/skills")).json()).toEqual({
+      skills: [expect.objectContaining({ id: shared.id, permission: "write" })],
+    });
+    expect((await readSkill(await request(key, shared.path))).permission).toBe("write");
+    expect((await request(key, other.path)).status).toBe(404);
+    expect((await request(key, "/skills", "POST", fields())).status).toBe(403);
+    // Management over HTTP stays with people, as for every other account.
+    expect((await mutate(shared, key, "Machine HTTP write")).status).toBe(403);
+    expect((await request(key, `${shared.path}/access`)).status).toBe(403);
+    expect((await request(key, shared.path, "DELETE")).status).toBe(403);
+
+    expect((await request(ben.headers, `${shared.path}/access/${annas}`, "PATCH", { permission: "write" })).status).toBe(200);
+    expect((await request(key, shared.path)).status).toBe(404);
+    expect(await (await request(key, "/skills")).json()).toEqual({ skills: [] });
+    expect(await (await request(ben.headers, `${shared.path}/access`)).json()).toMatchObject({
+      access: expect.arrayContaining([expect.objectContaining({ principal: account, permission: "write", atRest: true })]),
+    });
+  });
+
   test("direct service paths require credential context for machine subjects and cap it", async () => {
     const person = await owner();
     const skill = await create(person.headers);
