@@ -17,8 +17,9 @@ const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
  * What stands under the title adds the links in both directions (a page that names no note is not asked for the notes it links to), the activity and the version from before yesterday (4). The
  * depth of the page and the size of the notebook add none. Back / Next come from the levels Book's navigation already holds in the browser:
  * reading the navigation here cost 7 more for a page two levels down, one more for every level deeper.
+ * The names and kinds of the notebook's properties are one statement, however many there are.
  */
-const BOOK_SWITCH_STATEMENTS = 12;
+const BOOK_SWITCH_STATEMENTS = 13;
 
 suite("Book's switch route", () => {
   test("a page opened in place costs a fixed number of statements, whatever its depth", async () => {

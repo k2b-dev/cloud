@@ -1,6 +1,7 @@
 import type { ValueKind } from "@k2b/editor/values";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { prompts, toast, useLocale } from "@k2b/ui";
 import { Canvas, DatePicker, Field, Input, Popover } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
@@ -365,23 +366,32 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
     const [fresh, setFresh] = createSignal(rest().length === 0);
     const [name, setName] = createSignal("");
     const [error, setError] = createSignal<string>();
-    const [busy, setBusy] = createSignal(false);
-    const create = async (kind: ValueKind) => {
-      const given = name().trim() || freeName(kindNames()[kind]);
-      const wrong = nameError(given);
-      if (wrong) return setError(wrong);
-      setBusy(true);
-      try {
-        const response = await apiClient[":id"].properties.$post({ param: { id: props.head.notebookId }, json: { name: given, kind } });
-        if (!response.ok) return setError(await readErrorMessage(response, t().createFailed));
-        const created: NoteProperty = await response.json();
+    let left = false;
+    onCleanup(() => {
+      left = true;
+    });
+    const creating = mutation.create<NoteProperty, { name: string; kind: ValueKind }>({
+      mutation: async (json, { abortSignal }) => {
+        const response = await apiClient[":id"].properties
+          .$post({ param: { id: props.head.notebookId }, json }, { init: { signal: abortSignal } })
+          .catch(() => {
+            throw new Error(`${t().createFailed} ${t().tryAgain}`);
+          });
+        if (!response.ok) throw new Error(await readErrorMessage(response, t().createFailed));
+        return response.json();
+      },
+      onSuccess: (created) => {
         properties.define((all) => [...all.filter(({ key }) => key !== created.key), created]);
         addToNote(created.key);
-      } catch {
-        setError(`${t().createFailed} ${t().tryAgain}`);
-      } finally {
-        setBusy(false);
-      }
+      },
+      // A press beside the panel can close it before the answer comes.
+      onError: (error) => (left ? failed(t().createFailed, error) : setError(error.message)),
+    });
+    const create = (kind: ValueKind) => {
+      const given = name().trim() || freeName(kindNames()[kind]);
+      const wrong = nameError(given);
+      if (wrong) setError(wrong);
+      else void creating.mutate({ name: given, kind });
     };
     return (
       <div class="nb-prop-panel">
@@ -415,11 +425,11 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || isComposingKey(event)) return;
                 event.preventDefault();
-                void create("text");
+                create("text");
               }}
             />
           </Field>
-          <Kinds busy={busy()} onPick={(kind) => void create(kind)} />
+          <Kinds busy={creating.loading()} onPick={create} />
           <p>{t().everyNote}</p>
         </Show>
       </div>

@@ -586,10 +586,10 @@ export const migrate = async (): Promise<void> => {
         PRIMARY KEY (notebook_id, key)
       )
     `.simple();
-    await tx`
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_note_properties_name ON notebooks.note_properties(notebook_id, lower(name))
-    `.simple();
   });
+  await createIndexes(sql, "notebooks.note_properties", [
+    { name: "idx_note_properties_name", definition: "(notebook_id, lower(name))", unique: true },
+  ]);
   console.log("  ✓ notebooks.note_properties table");
 
   // Short-id backfill — fills `short_id` for any rows created before

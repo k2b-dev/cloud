@@ -21,6 +21,7 @@ import {
 } from "@k2b/cloud/cli";
 import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
 import { findNamedBlocks, type NamedBlockType, namedBlockBody } from "@k2b/editor/markdown/lib/named-blocks";
+import { readProperties } from "@k2b/editor/markdown/lib/property-block";
 import {
   ANNOTATION_AGENT_HELP,
   ANNOTATION_COMMAND_GROUP,
@@ -587,10 +588,12 @@ function notebooksCommands(locale?: string) {
   };
   const kindName = (kind: NoteProperty["kind"]) => propertyMessages.resolve([locale ?? "en"]).t[kind];
   /** The values of a note under the names people see. */
-  const readNoteProperties = async (ctx: CloudCliContext, note: Note) =>
-    noteProperties(note.contentMd, await listProperties(ctx, note.notebookId), locale ?? "en").map(
+  const readNoteProperties = async (ctx: CloudCliContext, note: Note) => {
+    if (readProperties(note.contentMd ?? "").length === 0) return [];
+    return noteProperties(note.contentMd, await listProperties(ctx, note.notebookId), locale ?? "en").map(
       ({ key, name, kind, value, text, unfit }) => ({ key, name, kind, value, text, fits: !unfit }),
     );
+  };
   /** What the server does with a name and a value, for a result that is only computed. */
   const resolvePropertyEdit = async (
     ctx: CloudCliContext,

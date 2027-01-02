@@ -36,15 +36,15 @@ export const daysLater = (day: string, count: number): string | null => {
     : dayOf(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
 };
 
-const DAY_WORDS: Record<string, number> = {
-  heute: 0,
-  today: 0,
-  morgen: 1,
-  tomorrow: 1,
-  übermorgen: 2,
-  gestern: -1,
-  yesterday: -1,
-};
+const DAY_WORDS = new Map([
+  ["heute", 0],
+  ["today", 0],
+  ["morgen", 1],
+  ["tomorrow", 1],
+  ["übermorgen", 2],
+  ["gestern", -1],
+  ["yesterday", -1],
+]);
 
 const yearOf = (written: string | undefined, today: string | undefined): number | null => {
   if (!written) return today ? Number(today.slice(0, 4)) : null;
@@ -69,7 +69,8 @@ const readDate = (text: string, { locale, today }: ValueContext): string | null 
   const away = /^([+-])(\d{1,5})$/.exec(text);
   if (away) return daysLater(today, Number(`${away[1]}${away[2]}`));
   const word = text.toLowerCase();
-  return Object.hasOwn(DAY_WORDS, word) ? daysLater(today, DAY_WORDS[word]!) : null;
+  const days = DAY_WORDS.get(word);
+  return days === undefined ? null : daysLater(today, days);
 };
 
 const EURO = /^(?:€|EUR\b|Euro\b) ?|(?:[.,][-–—]+)? ?(?:€|\bEUR|\bEuro)$/giu;

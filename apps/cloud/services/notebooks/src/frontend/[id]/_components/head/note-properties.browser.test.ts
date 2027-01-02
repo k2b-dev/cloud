@@ -137,7 +137,9 @@ for (const width of [1440, 390])
         });
       const before = await boxes();
       // The bar names the line of the caret, which starts in the title; a phone shows it only while someone writes.
-      const style = tab.locator(".nb-pill .k2-btn-label[data-reserve] > span:not([aria-hidden], .k2-hidden-text)").first();
+      const style = tab
+        .locator(".nb-room-words > :first-child, .nb-pill .k2-btn-label[data-reserve] > span:not([aria-hidden], .k2-hidden-text)")
+        .first();
       if (width === 1440) expect(await style.innerText()).toBe("Heading 1");
       release();
       await ready();

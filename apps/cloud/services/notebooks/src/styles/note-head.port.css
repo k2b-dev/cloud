@@ -257,7 +257,7 @@
   border-radius: 5px;
   outline: none;
   background: var(--k2-surface);
-  box-shadow: 0 4px 14px -4px #0f172a38;
+  box-shadow: var(--k2-float);
   color: var(--k2-text);
   font: inherit;
   overflow-wrap: anywhere;

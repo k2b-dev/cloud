@@ -25,10 +25,11 @@ const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
  * configuration account for seven. The notebook is read before and after the event cursor. Margin annotations
  * reuse the notebook grant and read the selected note's Yjs state again. What stands under the title reads the number of
  * versions, the newest ones and the one from before yesterday (3); in Book it reads the links in both directions and the
- * activity as well (6). The looks of the boxes are one statement in both, however many there are.
+ * activity as well (6). The looks of the boxes are one statement in both, however many there are, and so are
+ * the notebook's properties.
  */
-const NOTE_PAGE_STATEMENTS = 30;
-const BOOK_PAGE_STATEMENTS = 22;
+const NOTE_PAGE_STATEMENTS = 31;
+const BOOK_PAGE_STATEMENTS = 23;
 
 suite("the notebook page's SSR load", () => {
   test("Write reads the note once and Book skips the workspace sidebar", async () => {

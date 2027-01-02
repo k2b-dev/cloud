@@ -93,6 +93,7 @@ const renderEmptyNotebook = async (mode: "write" | "book" | "graph" | "graph&fro
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.property, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   spies.push(spyOn(notebooksService.notebook, "graphView").mockResolvedValue({ nodes: [], edges: [] }));
@@ -247,6 +248,7 @@ const renderBookPage = async (
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([{ tag: "garden", count: 2 }]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.property, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
@@ -371,6 +373,7 @@ test.each([
   );
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.property, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.pages, "list").mockResolvedValue({ items: [], total: 0 }));
   const quietDays = Array.from({ length: 30 }, () => 0);
   spies.push(spyOn(notebooksService.figures, "attachments").mockResolvedValue({ days: quietDays, count: 0, bytes: 0, added: 0 }));
@@ -473,6 +476,7 @@ const renderNotebookWithNotes = async (
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.property, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
@@ -591,6 +595,7 @@ const renderEditorPage = async (
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.property, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   spies.push(spyOn(notebooksService.notebook, "graphView").mockResolvedValue({ nodes: [], edges: [] }));
@@ -657,11 +662,12 @@ test("a note's symbol and cover stand in the first HTML above its text, outside 
   expect((await select(html, "#notebook-note-preview .notebook-note-preview__line"))[0]?.text).toBe("Wochenplan");
 });
 
-test("a note without a look offers a symbol and a cover to writers; readers keep only the row's empty room", async () => {
+test("a note without a look offers a symbol, a cover and a property to writers; readers keep only the row's empty room", async () => {
   const html = await renderEditorPage();
   expect((await select(html, "#notebook-note-preview .nb-offers .nb-offer")).map((offer) => offer.text)).toEqual([
     "Symbol hinzufügen",
     "Titelbild hinzufügen",
+    "Eigenschaft hinzufügen",
   ]);
   // the title stands where Bearbeiten and Book have it (cloud-dev/notebooks-lesen v3): the reader's row is empty room
   const reader = await renderEditorPage({ mode: "readonly" });
@@ -885,6 +891,7 @@ const renderLinkedNotebook = async (
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.property, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   spies.push(

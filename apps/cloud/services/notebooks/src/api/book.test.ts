@@ -98,6 +98,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
   const loadPreview = spyOn(book, "loadBookBlockPreview");
   const getNote = spyOn(notebooksService.note, "getByShortId");
   const renderPdf = spyOn(notePdf, "renderNotePdf");
+  const listProperties = spyOn(notebooksService.property, "list");
   const gotenbergConfig = { url: "http://gotenberg.invalid", timeoutMs: 10_000, maxHtmlBytes: 1_048_576, maxPdfBytes: 10_485_760 };
   const getGotenbergConfig = spyOn(pdfService, "getGotenbergConfig");
   const getSetting = spyOn(settings, "get");
@@ -133,6 +134,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       lockedAt: null,
     });
     renderPdf.mockReset().mockResolvedValue({ pdf: new TextEncoder().encode("%PDF-test"), contentType: "application/pdf", omissions: [] });
+    listProperties.mockReset().mockResolvedValue({ ok: true, data: [{ key: "due", name: "Due", kind: "date" }] });
     getGotenbergConfig.mockReset().mockResolvedValue(gotenbergConfig);
     getSetting
       .mockReset()
@@ -148,6 +150,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       loadPreview,
       getNote,
       renderPdf,
+      listProperties,
       getGotenbergConfig,
       getSetting,
       rateLimit,

@@ -26,14 +26,22 @@ export const propertyName = (given: string): string | null => {
 /** Upper and lower case make no difference between two names. */
 export const samePropertyName = (a: string, b: string): boolean => a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
 
-const LETTERS: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue", ß: "ss", æ: "ae", ø: "o", ł: "l" };
+const LETTERS = new Map([
+  ["ä", "ae"],
+  ["ö", "oe"],
+  ["ü", "ue"],
+  ["ß", "ss"],
+  ["æ", "ae"],
+  ["ø", "o"],
+  ["ł", "l"],
+]);
 
 /** The key for a new name: `Due date` is `due-date`, and `due-date-2` where that one exists. */
 export const propertyKey = (name: string, taken: ReadonlySet<string>): string => {
   const plain = name
     .normalize("NFC")
     .toLowerCase()
-    .replace(/[äöüßæøł]/g, (letter) => LETTERS[letter]!)
+    .replace(/[äöüßæøł]/g, (letter) => LETTERS.get(letter)!)
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")

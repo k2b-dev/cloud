@@ -260,6 +260,7 @@ export async function createNotebookMapFixtureServer(port = 0) {
           data: [{ note: { id: "Note01", title: "Picknick Samstag" }, snippet: null }],
           pagination: { page: 1, per_page: 20, total: 1, total_pages: 1, has_next: false },
         });
+      if (url.pathname.endsWith("/properties")) return Response.json([]);
       if (url.pathname.endsWith("/block-preview"))
         return Response.json({ markdown: "# Picknick", blocks: [], diagnostics: [], headings: [{ id: "heading-picknick", line: 1 }] });
       if (url.pathname.endsWith("/route.calculate")) return capability({ route: fictionalRouteMap().route });

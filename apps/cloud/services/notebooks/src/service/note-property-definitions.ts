@@ -97,8 +97,7 @@ type Change = { notebookId: string; actor: NotebookActivityIdentity; permissions
  * create the same name at once get one property and one clear answer.
  */
 const write = async <T extends NoteProperty>(
-  params: Change,
-  action: NotebookActivityAction,
+  params: Change & { action: NotebookActivityAction },
   run: (tx: TransactionSQL, notebookId: string, properties: NoteProperty[]) => Promise<Result<{ property: T; changed: boolean }>>,
 ): Promise<Result<T>> => {
   const { context, rule } = params.permissions;
@@ -117,7 +116,7 @@ const write = async <T extends NoteProperty>(
     if (!written.ok) return written;
     const { property, changed } = written.data;
     if (changed) {
-      await record({ notebookId, actor: params.actor, action, metadata: { key: property.key, name: property.name } }, tx);
+      await record({ notebookId, actor: params.actor, action: params.action, metadata: { key: property.key, name: property.name } }, tx);
       await invalidated({ notebookId, reason: "bulk", scopes: ["properties"] }, tx);
     }
     return ok(property);
@@ -148,7 +147,7 @@ const insert = async (
 
 /** Adds a property behind the others. Notes that still hold a value under its key show it again. */
 export const create = (params: Change & { name: string; kind: ValueKind }): Promise<Result<NoteProperty>> =>
-  write(params, "property.created", async (tx, notebookId, properties) => {
+  write({ ...params, action: "property.created" }, async (tx, notebookId, properties) => {
     const name = freeName(params.name, properties, params.locale);
     if (!name.ok) return name;
     if (properties.length >= PROPERTY_LIMIT) return fail(err.conflict(messages(params.locale).propertyLimit({ count: PROPERTY_LIMIT })));
@@ -157,7 +156,7 @@ export const create = (params: Change & { name: string; kind: ValueKind }): Prom
 
 /** Gives a property another name or kind. Its key, and every value in a note, stays. */
 export const change = (params: Change & { key: string; name?: string; kind?: ValueKind }): Promise<Result<NoteProperty>> =>
-  write(params, "property.changed", async (tx, notebookId, properties) => {
+  write({ ...params, action: "property.changed" }, async (tx, notebookId, properties) => {
     const t = messages(params.locale);
     const current = properties.find(({ key }) => key === params.key);
     if (!current) return fail(err.notFound(t.propertyNotFound));
@@ -176,7 +175,7 @@ export const change = (params: Change & { key: string; name?: string; kind?: Val
 
 /** Takes a property away. The values stay in the notes. */
 export const remove = (params: Change & { key: string }): Promise<Result<NoteProperty>> =>
-  write(params, "property.deleted", async (tx, notebookId, properties) => {
+  write({ ...params, action: "property.deleted" }, async (tx, notebookId, properties) => {
     const property = properties.find(({ key }) => key === params.key);
     if (!property) return fail(err.notFound(messages(params.locale).propertyNotFound));
     await tx`DELETE FROM notebooks.note_properties WHERE notebook_id = ${notebookId}::uuid AND key = ${property.key}`;
