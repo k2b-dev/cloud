@@ -33,8 +33,9 @@ const currentMenu = Facet.define<Menu | null, Menu | null>({ combine: (menus) =>
 let popups = 0;
 const withPopup = (menu: Omit<Menu, "id" | "tooltip">): Menu => {
   const id = `cm-slash-${++popups}`;
-  if (menu.closed || !menu.rows.length) return { ...menu, id, tooltip: null };
   const { rows, step, place } = menu;
+  // A step stays open while its search finds nothing, because its head is the way back.
+  if (menu.closed || (!rows.length && !step)) return { ...menu, id, tooltip: null };
   const grouped = !step && !menu.typed;
   return {
     ...menu,
@@ -50,6 +51,13 @@ const withPopup = (menu: Omit<Menu, "id" | "tooltip">): Menu => {
 const menuField = (entries: readonly SlashEntry[]) => {
   const find = (state: EditorState, step: OpenStep | null, typed: string, to: number) =>
     step ? matchSlash(step.step.items, state.sliceDoc(step.at, to), state) : matchSlash(entries, typed, state);
+
+  /** Back from a step, the row that opened it is the chosen one again. */
+  const opener = (rows: readonly SlashRow[], left: OpenStep | null) =>
+    Math.max(
+      0,
+      rows.findIndex((row) => row.entry === left?.step),
+    );
 
   /** The menu after the text changed. */
   const follow = (menu: Menu | null, tr: Transaction): Menu | null => {
@@ -73,7 +81,8 @@ const menuField = (entries: readonly SlashEntry[]) => {
     const step = menu.step && at !== null && state.sliceDoc(from, at) === menu.step.name ? { ...menu.step, at } : null;
     // Somebody else wrote: the same rows, maybe at another place.
     if (typed === menu.typed) return { ...menu, from, to, step, tooltip: menu.tooltip && { ...menu.tooltip, pos: from } };
-    return withPopup({ ...menu, from, to, typed, step, rows: find(state, step, typed, to), selected: 0 });
+    const rows = find(state, step, typed, to);
+    return withPopup({ ...menu, from, to, typed, step, rows, selected: step ? 0 : opener(rows, menu.step) });
   };
 
   /** The menu after a key or a press in it. */
@@ -81,9 +90,7 @@ const menuField = (entries: readonly SlashEntry[]) => {
     const { closed = menu.closed, step = menu.step, selected = menu.selected } = next;
     if (closed === menu.closed && step === menu.step) return { ...menu, selected };
     const rows = find(state, step, menu.typed, menu.to);
-    // Back from a step, the row that opened it is the chosen one again.
-    const left = menu.step && !step ? rows.findIndex((row) => row.entry === menu.step?.step) : 0;
-    return withPopup({ ...menu, closed, step, rows, selected: Math.max(0, left) });
+    return withPopup({ ...menu, closed, step, rows, selected: step ? 0 : opener(rows, menu.step) });
   };
 
   return StateField.define<Menu | null>({
@@ -106,7 +113,7 @@ const menuField = (entries: readonly SlashEntry[]) => {
                 "aria-haspopup": "listbox",
                 "aria-controls": menu.id,
                 "aria-expanded": "true",
-                "aria-activedescendant": `${menu.id}-${menu.selected}`,
+                ...(menu.rows.length ? { "aria-activedescendant": `${menu.id}-${menu.selected}` } : {}),
               }
             : {},
       ),
@@ -114,7 +121,24 @@ const menuField = (entries: readonly SlashEntry[]) => {
   });
 };
 
-const back = (view: EditorView) => view.dispatch({ effects: setMenu.of({ step: null }) });
+/** Takes typed letters of the menu out of the text; no undo brings them back. */
+const withdraw = (view: EditorView, from: number, to: number, menu: Partial<Pick<Menu, "step">> | null) => {
+  const withoutUndo = view.state.facet(tableHost)?.withoutUndo ?? ((change: () => void) => change());
+  withoutUndo(() =>
+    view.dispatch({
+      changes: { from, to },
+      effects: setMenu.of(menu),
+      annotations: Transaction.addToHistory.of(false),
+      userEvent: "input.complete",
+    }),
+  );
+};
+
+/**
+ * From a step back to all entries. What was typed only searched: the letters that found the step and those typed in it
+ * leave the text, so the first step does not search for both together, and the `/` stands there as at the start.
+ */
+const back = (view: EditorView, { from, to }: Menu) => withdraw(view, from + 1, to, { step: null });
 
 const pick = (view: EditorView, menu: Menu, index: number) => {
   const row = menu.rows[index];
@@ -130,15 +154,7 @@ const pick = (view: EditorView, menu: Menu, index: number) => {
   const freshLine = !entry.inline && line.text.slice(0, from - line.from).trim().length > 0;
   // The typed `/name` leaves apart from what the action does, and no undo brings it back: one step takes back the
   // action, and the line is as it was before the `/`.
-  const withoutUndo = view.state.facet(tableHost)?.withoutUndo ?? ((change: () => void) => change());
-  withoutUndo(() =>
-    view.dispatch({
-      changes: { from, to },
-      effects: setMenu.of(null),
-      annotations: Transaction.addToHistory.of(false),
-      userEvent: "input.complete",
-    }),
-  );
+  withdraw(view, from, to, null);
   void asUndoStep(view, () => {
     if (freshLine) view.dispatch({ changes: { from, insert: "\n" }, selection: { anchor: from + 1 } });
     return entry.run(view, params);
@@ -152,7 +168,9 @@ export const slashKey = (view: EditorView, event: KeyboardEvent): boolean => {
   const menu = view.state.facet(currentMenu);
   if (!menu?.tooltip || isComposingKey(event) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
   const { rows, selected, step } = menu;
-  const select = (index: number) => view.dispatch({ effects: setMenu.of({ selected: index }) });
+  const select = (index: number) => {
+    if (rows[index]) view.dispatch({ effects: setMenu.of({ selected: index }) });
+  };
   switch (event.key) {
     case "ArrowDown":
       select((selected + 1) % rows.length);
@@ -168,14 +186,14 @@ export const slashKey = (view: EditorView, event: KeyboardEvent): boolean => {
       break;
     case "ArrowLeft":
       if (!step) return false;
-      back(view);
+      back(view, menu);
       break;
     case "ArrowRight":
       if (step || !rows[selected] || !isStep(rows[selected].entry)) return false;
       pick(view, menu, selected);
       break;
     case "Escape":
-      if (step) back(view);
+      if (step) back(view, menu);
       else view.dispatch({ effects: setMenu.of({ closed: true }) });
       break;
     case "Tab":
@@ -266,7 +284,7 @@ const popup = (view: EditorView, { id, rows, grouped, step, place }: Popup): Too
     pressed = false;
     const menu = view.state.facet(currentMenu);
     if (!menu) return;
-    if (event.target.closest(".cm-slash-back")) return back(view);
+    if (event.target.closest(".cm-slash-back")) return back(view, menu);
     const option = event.target.closest("li");
     const index = options.findIndex((one) => one === option);
     if (index >= 0) queueMicrotask(() => pick(view, menu, index));

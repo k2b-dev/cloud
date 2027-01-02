@@ -363,4 +363,53 @@ describe("slash menu matching", () => {
     expect(menu.rows()).toEqual([]);
     expect(view.state.doc.toString()).toBe("/python");
   });
+
+  test("letters typed in a second step, or to find it, never keep anybody from going back to all entries", async () => {
+    const { undo } = await import("@codemirror/commands");
+    const language = (name: string, label: string) => ({ id: name, name, label, icon: "ti-code", run: () => {} });
+    using page = mount("", [
+      actions[1]!,
+      {
+        id: "code",
+        name: "code",
+        label: "Code block",
+        icon: "ti-code",
+        backLabel: "Back",
+        items: [language("python", "Python"), language("rust", "Rust")],
+      },
+      { ...actions[1]!, id: "lorem", name: "lorem", label: "Lorem ipsum", aliases: ["coderu"] },
+    ]);
+    await Promise.resolve();
+    const view = page.view();
+    const menu = menuOf(page);
+    const press = () => {
+      const head = view.dom.querySelector(".cm-slash-back")!;
+      for (const type of ["mousedown", "mouseup"]) head.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+    };
+    for (const back of [() => menu.key("Escape"), () => menu.key("ArrowLeft"), press])
+      // Found by nothing, by the first step together with the name, and by no language either.
+      for (const name of ["", "code", "co"])
+        for (const letters of ["", "py", "ru", "xyz"]) {
+          menu.type(`/${name}`);
+          if (!name) menu.key("ArrowDown");
+          menu.key("Enter");
+          menu.type(letters);
+          expect(menu.rows()[0]).toBe("Code block");
+          // Enter and the arrows stay in a step without a match.
+          if (letters === "xyz") for (const key of ["ArrowDown", "ArrowUp", "Enter"]) menu.key(key);
+          back();
+          expect({ name, letters, rows: menu.rows(), chosen: menu.chosen() }).toEqual({
+            name,
+            letters,
+            rows: ["Table", "Code block", "Lorem ipsum"],
+            chosen: "Code block",
+          });
+          expect(view.state.doc.toString()).toBe("/");
+          // The menu searches from here as at the start, and one undo leaves the line empty.
+          menu.type("ta");
+          expect(menu.chosen()).toBe("Table");
+          while (view.state.doc.length) if (!undo(view)) throw new Error("Nothing left to undo");
+          expect(menu.rows()).toEqual([]);
+        }
+  });
 });

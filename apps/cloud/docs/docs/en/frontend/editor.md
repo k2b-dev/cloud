@@ -124,8 +124,9 @@ more than once should use one transaction.
 
 An entry with `items` instead of `run` is a step, such as the languages of a
 code block. It needs a `backLabel` for the button that leads back. Enter or the
-right arrow opens it, Escape or the left arrow leads back. Typing finds its
-items from the first step too.
+right arrow opens it, Escape or the left arrow leads back. Going back removes
+what the person typed after the `/`, so all entries show again with the step
+chosen. Typing finds its items from the first step too.
 
 Completions for what is typed without a `/`, such as links or tags, go into
 `sources`, because CodeMirror shows one completion popup per editor. A source
