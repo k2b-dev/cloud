@@ -291,6 +291,11 @@ write. Composing presence needs `write` on the mailbox and a sign-in that may
 write. A service account with rights of its own can use neither, whatever its
 access.
 
+Drafts and scheduled sends belong to everybody who may edit the mailbox. A draft
+lease and Undo belong to a person, also in every program with all rights of this
+person. A service account with rights of its own has its own, and it cannot save a
+draft that a person has taken over (`409`, `DRAFT_ADOPTED`).
+
 A service account that a person owns and that has rights of its own can get `read`
 or `write` while this person manages the whole mailbox through a grant. Otherwise
 its entry has `atRest: true` in the JSON list and gives nothing. Only this person
@@ -299,7 +304,8 @@ grant.
 
 Assigned access cannot change assignees, create new conversations or edit-as-new
 or resend drafts, manage mailbox resources, or browse recipient suggestions.
-Queued commands and scheduled sends recheck current access before acting.
+Queued commands and scheduled sends recheck current access before acting. For a
+program they also recheck its API key or OAuth token and its account.
 Removing an assignment or grant stops work that has not executed yet. Command
 reads and cancellation expose only the principal's own commands with visible targets.
 Hidden conversations, messages and drafts return `404`.

@@ -219,9 +219,11 @@ person or a group. See [Links outside a machine storage](/en/docs/identity/files
 that acts with an `owner` account does not use the key, so replacing or removing the key does
 not stop it. To stop it, delete the account or revoke the mandate.
 
-**Scheduled emails are not sent.** Mail checks the key again before it sends an email that a
-program scheduled with it. If this key was replaced or removed or has expired, Mail does not
-send the email. When the email is due, it goes back to the drafts, and nobody gets a message.
+**Scheduled emails are not sent.** Before a stored command of a program runs, Mail checks its
+key, its account and the access to the mailbox. If this key was replaced or removed or has
+expired, Mail does not send an email that the program scheduled with it. When the email is due,
+it goes back to the drafts with its attachments, and nobody gets a message. The mailbox shows
+the reason at the email.
 A new key does not change this. Before you end a key, look in Mail for scheduled emails of
 the program, and schedule them again afterwards.
 
@@ -531,15 +533,22 @@ covers:
   the same idempotency key. The stream reference of the first sign-in does not work in another one
 - favorites and recent files in Files, and uploads that are sent again in the same way with the same
   idempotency key, see [What each account can use](/en/docs/identity/files-machine-storage#what-each-account-can-use)
-- drafts and comments in Mail, the lock on a draft, sent messages that count as
-  their own, and the events that concern them
+- comments in Mail, the lock on a draft, sent messages that count as their own, and the
+  events that concern them. Drafts and scheduled emails belong to everybody who may edit
+  the mailbox, but an account with rights of its own cannot save a draft that a person has
+  taken over (`409`, `DRAFT_ADOPTED`)
+- attachments that an Action in Mail has not uploaded completely yet. To go on, send the request
+  again with the same idempotency key. Over the HTTP API of a draft, everybody who may edit the
+  draft can go on with an upload by its ID
+- Undo of a move in Mail. The sign-in that asks for Undo decides whether it is allowed, and the
+  history names it beside the one that moved the message
 - comments on notes
 - in Spaces: "My tasks", tasks that one of them took over, comments, and reactions. A task
   that a personal key takes over is assigned to its person
 - a running SQL query in Pulse, which any of them can cancel
 
 The history still names who acted: the person or the key. An account with rights
-of its own, such as one of the organization, keeps its things to itself, also when it belongs to
+of its own, such as one of the organization, stands for itself here, also when it belongs to
 a person.
 
 "Own" gives nobody a right. An application first checks whether the caller may read
@@ -547,8 +556,6 @@ or change the object, and only then asks whose entry it is.
 
 Some things do not follow this rule yet:
 
-- Undo of a move in Mail works across the keys of a person. The browser and the
-  keys cannot undo each other's moves.
 - A repeated request that saves an alert rule in Pulse is found across the keys,
   but not between the browser and a key.
 

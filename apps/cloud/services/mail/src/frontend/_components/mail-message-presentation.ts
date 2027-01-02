@@ -360,6 +360,9 @@ export const mailSendFailureReason = (code: string | null | undefined, locale = 
   if (["SMTP_NO_RECIPIENTS_ACCEPTED", "EENVELOPE"].includes(value)) return t.recipientsRejected;
   if (value.includes("AUTH") || value.includes("CREDENTIAL")) return t.authenticationFailed;
   if (value.includes("SIZE") || value === "SMTP_DSN_UNSUPPORTED") return t.unsupportedDelivery;
+  if (value === "SIGN_IN_ENDED") return t.sendingSignInEnded;
+  if (value === "ACCOUNT_BLOCKED") return t.sendingAccountBlocked;
+  if (value === "ACCESS_REVOKED") return t.sendingAccessRevoked;
   if (value.includes("ACCESS") || value.includes("IDENTITY")) return t.sendingAccessChanged;
   return t.notDelivered;
 };

@@ -55,6 +55,15 @@ export const personalPrincipal = ({ accessSubject }: Pick<MailRequestContext, "a
     ? { kind: "user", id: accessSubject.userId }
     : { kind: "service_account", id: accessSubject.serviceAccountId };
 
+/** Who acts, as a history stores and shows it: the person in the browser, or the account of the program. It says nothing about rights. */
+export const actingAccount = (context: MailRequestContext): PersonalPrincipal & { displayName: string; avatarHash: string | null } => {
+  const { actor } = context;
+  const avatarHash = userBackedActor(context)?.avatarHash ?? null;
+  return actor.kind === "user"
+    ? { kind: "user", id: actor.user.id, displayName: actor.user.displayName, avatarHash }
+    : { kind: "service_account", id: actor.serviceAccount.id, displayName: actor.serviceAccount.name, avatarHash };
+};
+
 export const isPlatformAdmin = (context: MailRequestContext): boolean => userBackedActor(context)?.roles.includes("admin") ?? false;
 
 export const capByCredentialScopes = (context: MailRequestContext, permission: PermissionLevel): PermissionLevel => {
@@ -76,13 +85,15 @@ export const durableCredentialSnapshot = (context: MailRequestContext): DurableC
 };
 
 export const actorRefFromRequest = (context: MailRequestContext): ActorRef => {
-  if (context.actor.kind === "user") return { kind: "user", userId: context.actor.user.id };
-  return {
-    kind: "service_account",
-    serviceAccountId: context.actor.serviceAccount.id,
-    delegatedUserId: context.actor.delegatedUser?.id ?? null,
-  };
+  const { kind, id } = actingAccount(context);
+  if (kind === "user") return { kind, userId: id };
+  const rights = personalPrincipal(context);
+  return { kind, serviceAccountId: id, delegatedUserId: rights.kind === "user" ? rights.id : null };
 };
+
+/** The person whose rights and name stand behind a stored actor: nobody for an account with rights of its own. */
+export const personOfActor = (actor: ActorRef): string | null =>
+  actor.kind === "user" ? actor.userId : actor.kind === "service_account" ? actor.delegatedUserId : null;
 
 export const auditActorFromRequest = (context: MailRequestContext) => {
   const user = userBackedActor(context);
