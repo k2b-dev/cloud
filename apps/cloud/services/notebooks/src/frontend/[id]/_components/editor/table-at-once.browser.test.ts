@@ -314,6 +314,54 @@ test("others see nothing of it before the server confirms it, and their letters 
   );
 }, 60_000);
 
+for (const { axis, insert, remove, at, own, beside, theirs, size, rows } of [
+  {
+    axis: "column",
+    insert: "colRight",
+    remove: "deleteCol",
+    at: [1, 2],
+    own: [1, 4],
+    beside: 0,
+    theirs: [1, 1],
+    size: [4, 5],
+    rows: start.map(([a, b, c], r) => [a!, r === 1 ? "there" : "", b!, c!]),
+  },
+  {
+    axis: "row",
+    // A row at the end would not wait for the server.
+    insert: "rowAbove",
+    remove: "deleteRow",
+    at: [3, 1],
+    own: [4, 1],
+    beside: 1,
+    theirs: [2, 1],
+    size: [6, 3],
+    rows: start.toSpliced(2, 0, ["", "there", ""]),
+  },
+] as const)
+  test(`a ${axis} that somebody else inserts is not taken for an own one that still waits: each keeps its words, and only the own one goes`, async () => {
+    await using note = await open(start, 300);
+    const { page } = note;
+    await cell(page, at[0], at[1]).click();
+    await act(page, insert);
+    await page.keyboard.type("mine");
+    // Not beside the own one, because the server would refuse that.
+    await page.evaluate(([action, beside]) => window.noteHarness.peerTable(action, beside, beside), [
+      axis === "column" ? "colRight" : "rowBelow",
+      beside,
+    ] as const);
+    // Theirs comes before the answer to the own one.
+    await page.waitForFunction((cells) => document.querySelectorAll(".k2b-ste-table .k2b-ste-cell").length === cells, size[0] * size[1]);
+    expect((await shown(page))[own[0]]![own[1]]).toBe("mine");
+    await cell(page, theirs[0], theirs[1]).click();
+    await page.keyboard.type("there");
+    await cell(page, own[0], own[1]).click();
+    await act(page, remove);
+    expect(await shown(page)).toEqual(rows);
+    expect(await page.evaluate(() => window.noteHarness.sent())).toBe(false);
+    await ends(page, rows);
+  }, 60_000);
+
 /** Two people at once, with answers that come late, in another order or as a refusal. */
 const walk = async (seed: number) => {
   let value = seed * 7919 + 17;

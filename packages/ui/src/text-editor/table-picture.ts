@@ -305,7 +305,7 @@ const redraw = (view: EditorView, tools: TableTools, queue: Queue) => {
   });
 };
 
-/** New numbers for the rows or columns of a change. `wanted`: how they stand if nobody else changed them. */
+/** New numbers for the rows or columns of a change. `wanted`: how they stand after an own step, without what others did. */
 const adopt = (found: (Id | undefined)[], wanted: Id[]) => {
   const free = wanted.filter((id) => !found.includes(id));
   return found.map((id, at) => {
@@ -375,17 +375,19 @@ export const followPicture = (update: ViewUpdate, tools: TableTools) => {
           if (!places.cols.has(place.c)) places.cols.set(place.c, id);
         }
         const next = now[found];
+        // Only the answer to the own step brings its row or column. Everything else that is new here is somebody else's.
+        const known = landed ? expected : undefined;
         grid.index = found;
         grid.rows = next
           ? adopt(
               Array.from({ length: rowCount(next) }, (_, r) => places.rows.get(r)),
-              expected?.rows ?? [],
+              known?.rows ?? [],
             )
           : [];
         grid.cols = next
           ? adopt(
               Array.from({ length: width(next) }, (_, c) => places.cols.get(c)),
-              expected?.cols ?? [],
+              known?.cols ?? [],
             )
           : [];
       }
