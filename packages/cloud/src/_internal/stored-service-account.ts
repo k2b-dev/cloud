@@ -1,4 +1,4 @@
-import type { ServiceAccount } from "../contracts/shared";
+import type { ServiceAccount } from "../services/service-accounts";
 
 /**
  * The older description of a service account, as `auth.service_accounts` still stores it. Null for an account of a person

@@ -1357,7 +1357,8 @@ export const authenticateApiToken = async (token: string): Promise<Authenticated
   row = current;
 
   const stored = mapServiceAccount(row);
-  if (!mayHoldApiKey(stored)) return null;
+  // Code never holds a credential of any kind.
+  if (isCodeAccount(stored)) return null;
   const ownerPerson = isOwnAccountOfPerson(stored) ? await currentOwnerPerson(row) : undefined;
   if (ownerPerson === null) {
     return recordDeniedAuthentication({

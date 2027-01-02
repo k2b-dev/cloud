@@ -157,8 +157,8 @@ export const ownActorsSql = ({ kind, id }: StoredActor) => {
           WHERE acting.id = ${id}::uuid AND acting.account_access = 'owner'
           UNION ALL SELECT 'user', gone.person_id FROM auth.deleted_service_accounts gone
           WHERE gone.id = ${id}::uuid AND gone.access = 'owner' AND gone.person_id IS NOT NULL`;
-  return sql`(${self} UNION ${person} UNION SELECT 'service_account', own.id FROM (${person}) person
-    JOIN auth.service_accounts own ON own.account_access = 'owner' AND own.owned_by_user_id = person.id
+  return sql`(${self} UNION ${person} UNION SELECT 'service_account', acting.id FROM (${person}) person
+    JOIN auth.service_accounts acting ON acting.account_access = 'owner' AND acting.owned_by_user_id = person.id
     UNION SELECT 'service_account', gone.id FROM (${person}) person
     JOIN auth.deleted_service_accounts gone ON gone.access = 'owner' AND gone.person_id = person.id)`;
 };
