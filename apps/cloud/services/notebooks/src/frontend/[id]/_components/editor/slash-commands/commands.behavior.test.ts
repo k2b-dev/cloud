@@ -84,9 +84,9 @@ describe("the words that find an entry", () => {
         expect({ word, first: find(entries, word)[0] }).toEqual({ word, first: label });
       }
       const shown = labels[locale === "de" ? 1 : 0];
-      for (const word of [...shown.split(/[ -]+/), shown.replace(/[ -]/g, "")]) {
-        if (/^\+$/.test(word)) continue;
-        expect({ word, found: find(entries, word.toLowerCase().replace("+", "")).includes(label) }).toEqual({ word, found: true });
+      for (const shownWord of [...shown.split(/[ -]+/), shown]) {
+        const word = shownWord.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+        if (word) expect({ word, found: find(entries, word).includes(label) }).toEqual({ word, found: true });
       }
     });
 
