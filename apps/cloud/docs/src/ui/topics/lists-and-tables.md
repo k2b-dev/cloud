@@ -205,7 +205,7 @@ Use a `List` for things people read and open: messages, tasks, files. Put one [`
 
 - To compare values down a column, use a [`Table`](/en/ui/v2/lists-and-tables/table).
 - When the number of entries has no limit, use a [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list).
-- To split one list into parts, such as days, put a `ListGroup` with a `label` and a `count` between the rows. Parts with their own title and actions are [`Section`](/en/ui/v2/record-and-detail/section)s.
+- To split one list into parts, such as open and done, put a `ListGroup` with a `label` and a `count` between the rows. Its head looks like the one of a group in a [`Table`](/en/ui/v2/lists-and-tables/table): 36 px high on light grey, with a line under it. Parts with their own title and actions are [`Section`](/en/ui/v2/record-and-detail/section)s, and the days of a history come from [`Digest`](/en/ui/v2/identity#digest-activity).
 
 The list draws the lines between its rows. Never add your own. The open row and a chosen row stand on their tint alone, without a line above or below.
 
@@ -297,7 +297,7 @@ const next = (current: string) => list?.reveal(nextKey(current));
 
 `reveal` scrolls to the row and focuses it. It returns `false` for a row that is not loaded. A `Table` with a `rowKey` has the same `ref`.
 
-**Groups.** `group(row)` returns `{ key, label, count? }`. The rows of a group must follow each other. The heading stays in view while its rows scroll.
+**Groups.** `group(row)` returns `{ key, label, count? }`. The rows of a group must follow each other. The heading looks like a `ListGroup` and stays in view while its rows scroll. In a history with `loadingShape={{ lead: "timeline" }}` the groups are days and keep their quieter look.
 
 **Your own column names.** If your rows draw their own columns, pass the line with the names as `head`. It stays in view above the rows, and the headings of groups stand below it. It may have any height, and you can hide it on the phone. For columns of data, use a [`Table`](/en/ui/v2/lists-and-tables/table), which brings its own headings.
 
@@ -428,6 +428,32 @@ To use a tile as a shortcut for a filter, pass `current` while the filter is set
 />
 ```
 
+When the figure of a tile depends on a small selection, pass it as `choice`. The chosen option stands directly after the label. A press on it opens only the list, a press beside it opens the tile:
+
+```tsx
+<Pending
+  label="Money"
+  items={[
+    {
+      mark: { icon: "building-bank" },
+      label: "Income",
+      detail: "December",
+      amount: income(),
+      href: "/income",
+      choice: {
+        label: "Account",
+        options: [
+          { value: "daily", label: "Daily account" },
+          { value: "savings", label: "Savings" },
+        ],
+        value: account(),
+        onChange: setAccount,
+      },
+    },
+  ]}
+/>
+```
+
 #### Details
 
 - The width of the section decides the columns: one below 880 px, two from 880 px, three from 1560 px and four from 2340 px. Four tiles stay in two columns until there is room for four.
@@ -435,8 +461,10 @@ To use a tile as a shortcut for a filter, pass `current` while the filter is set
 - Keep an item's `label` the same when its filter is set or its number changes. The label tells which tile keeps the focus. Put the number into `count`.
 - The color of a `mark` has no effect here. The symbol turns red when `due.tone` is `"bad"`.
 - Long labels and details are cut, and a tooltip shows the full text. `amount` and `due` are never cut, so keep them short.
+- A long option of a `choice` is cut too and never moves the `amount`. Its `label` is not visible. Screen readers read it before the chosen option.
+- While the figure for a new choice loads, leave out `amount` and keep a `detail`, such as "Loading…". The tile and its choice then stay where they are. Do the same when there is no figure or it could not be loaded.
 
-<Props of="Pending PendingItem" />
+<Props of="Pending PendingItem PendingChoice" />
 
 ### Table
 

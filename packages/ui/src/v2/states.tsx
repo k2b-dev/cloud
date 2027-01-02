@@ -192,7 +192,7 @@ export const LoadingRows = (props: LoadingProps & { selection?: boolean }) => {
       />
     );
   return (
-    <div class="k2-list k2-loading" data-k2-part="Loading">
+    <div class="k2-list k2-loading" data-k2-part="Loading" data-history={props.lead === "timeline" ? "" : undefined}>
       <LoadingStatus />
       <For each={props.groups ?? [props.rows ?? 3]}>
         {(group) =>

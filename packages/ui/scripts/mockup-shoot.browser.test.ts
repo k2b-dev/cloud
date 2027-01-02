@@ -179,6 +179,13 @@ test("shoot warns on a row title that breaks inside a word, not on its number of
   expect(await shoot("title-whole", title("Kurzer Titel", ""))).not.toContain("row title:");
 }, 120_000);
 
+test("shoot asks for air around a group head without a ground of its own, and for none around one on its ground", async () => {
+  // the starter's own list: its heads stand on the group ground over the clear line
+  expect(await shoot("heads-on-ground")).not.toContain("rhythm:");
+  const bare = await shoot("heads-without-ground", "<style>.ghead { background: none !important; }</style>");
+  expect(bare).toMatch(/rhythm: .*(gap|air|text)/);
+}, 120_000);
+
 test("shoot warns when a record name is clipped", async () => {
   const name =
     '<h1 data-v2="RecordHead.Name" style="font:var(--k2-t-lead);width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Ein vollständiger Name</h1>';

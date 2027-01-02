@@ -1866,6 +1866,78 @@ test("group heads stay at the top while their rows recycle", async () => {
   });
 });
 
+// The list counts with the heads' height and the styles draw it. Where the two differ, every row below a head stands
+// elsewhere than it was counted, and rows jump while they come into the window.
+for (const width of [1440, 390])
+  test(`${width} px: 3000 rows in groups stand where the list counted them, from the first picture on, scrolled and after a reload`, async () => {
+    const height = 3000 * heights.row + 300 * heights.columns;
+    await withPage(
+      { mode: "group", initial: 3000, total: 3000 },
+      async (page) => {
+        const list = page.getByRole("list", { name: "Entries" });
+        const size = () => list.evaluate((element) => element.getBoundingClientRect().height);
+        expect(await size()).toBe(height);
+        // the server's page, before it came alive, was as high
+        expect(await page.evaluate(() => window.__virtualSSRScroll)).toBe(await scroller(page).evaluate((element) => element.scrollHeight));
+        /** Scrolls in steps, two frames each, and says every row that does not stand at its counted place, and every wrong head. */
+        const walk = (from: number, step: number) =>
+          page.evaluate(
+            async ({ from, step, row, head }) => {
+              const view = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!;
+              const list = document.querySelector<HTMLElement>(".k2-virtual")!;
+              const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+              const wrong: string[] = [];
+              view.scrollTop = from;
+              await frames();
+              for (let turn = 0; turn < 40; turn++) {
+                const start = list.getBoundingClientRect().top;
+                const top = view.getBoundingClientRect().top;
+                let drawn = 0;
+                for (const item of list.querySelectorAll<HTMLElement>(":scope > .k2-virtual-item[data-virtual-key]")) {
+                  const index = Number(item.dataset.virtualKey!.slice("row-".length));
+                  const counted = index * row + (Math.floor(index / 10) + 1) * head;
+                  const box = item.getBoundingClientRect();
+                  if (Math.abs(box.top - start - counted) > 0.5) wrong.push(`row ${index}: ${box.top - start} instead of ${counted}`);
+                  drawn++;
+                }
+                if (drawn * row < view.clientHeight) wrong.push(`only ${drawn} rows at ${view.scrollTop}`);
+                // the group that holds the row under the view's upper edge keeps its head there, unless the next one pushes in
+                const at = Math.floor(Math.max(0, view.scrollTop) / (10 * row + head));
+                const held = [...list.querySelectorAll<HTMLElement>(":scope > .k2-virtual-item[data-group]")].find(
+                  (item) => item.textContent === `Group ${at}`,
+                );
+                const box = held?.getBoundingClientRect();
+                if (box?.top !== top || box.height !== head) wrong.push(`head ${at} at ${box?.top}, ${box?.height} px high`);
+                view.scrollTop += step;
+                await frames();
+              }
+              return wrong;
+            },
+            { from, step, row: heights.row, head: heights.columns },
+          );
+        expect(await walk(0, 130)).toEqual([]);
+        expect(await walk(70_000, -130)).toEqual([]);
+        await scroll(page, 50_123);
+        const first = () =>
+          page.evaluate(() => {
+            const row = [...document.querySelectorAll<HTMLElement>(".k2-virtual-item[data-virtual-key]")].find(
+              (item) => item.getBoundingClientRect().top > 100,
+            )!;
+            return [row.dataset.virtualKey, row.getBoundingClientRect().top];
+          });
+        const before = await first();
+        await page.reload();
+        await page.waitForFunction(() => window.__virtualHydrated);
+        await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll")!.scrollTop === 50_123);
+        await settled(page);
+        expect(await first()).toEqual(before);
+        expect(await size()).toBe(height);
+      },
+      width,
+      true,
+    );
+  }, 30_000);
+
 test("a group's head carries its one action", async () => {
   await withPage({ mode: "group", groupAction: true, initial: 200, total: 200 }, async (page) => {
     const action = page.getByRole("link", { name: "Show group 0" });

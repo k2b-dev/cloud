@@ -32,16 +32,6 @@ with its brief and [design rules](rules.md#before-building-a-screen).
 - Record unresolved differences. Follow [Before handoff](seeing.md#before-handoff)
   for the comparison procedure.
 
-## Rhythm: before and after
-
-The same list, flat and with rhythm. Left: every line the same quiet grey
-and group heads with no more air than a row, in small quiet type, so groups
-and rows run together. Right: the group head carries the clear line, the text-edge ratios of look rule 6
-and its own weight; the rows part with the quiet line. Check [current dividers](look.md#6-two-line-weights).
-
-![A flat list: groups and rows part alike](../gold/rhythm-before.png)
-![A list with rhythm: clear lines and air before each group](../gold/rhythm-after.png)
-
 ## Gold references
 
 Use these pictures for the details named below. The [rules](rules.md#before-building-a-screen)

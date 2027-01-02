@@ -41,20 +41,28 @@ const orders: { id: string; title: string; customer: string; waits: string }[] =
   { id: "A-1079", title: "Book wall", customer: "Falk & Sons", waits: "labels" },
 ];
 
+const accounts = [
+  { value: "daily", label: "Daily account", income: "€12,480.00" },
+  { value: "savings", label: "Savings", income: "€310.75" },
+  { value: "project", label: "Shared account for the new workshop", income: "€4,200.00" },
+];
+
 export default showcase(Pending, {
   lead: "Names the work that is waiting, above the list it belongs to. A tile can also set a filter.",
-  start: { items: 5, due: true, amounts: false, end: false, loading: false },
+  start: { items: 5, due: true, amounts: false, end: false, choice: false, loading: false },
   options: [
     { name: "items", label: "Tiles", min: 0, max: 8 },
     { name: "due", label: "Deadlines" },
     { name: "amounts", label: "Amounts" },
     { name: "end", label: "Button at the end" },
+    { name: "choice", label: "Choice in a tile" },
     "loading",
   ],
   variants: {
     Standard: {},
     "With amounts": { items: 3, amounts: true },
     "Without deadlines": { items: 4, due: false },
+    "With a choice": { items: 1, choice: true },
     "One tile": { items: 1 },
     "Eight tiles": { items: 8, amounts: true, end: true },
     Loading: { items: 0, loading: true },
@@ -64,6 +72,15 @@ export default showcase(Pending, {
   height: 420,
   example: (p) => {
     const [filter, setFilter] = createSignal<string>();
+    const [account, setAccount] = createSignal("daily");
+    const income = (): PendingItem => ({
+      mark: { icon: "building-bank" },
+      label: "Income",
+      detail: "December",
+      amount: accounts.find((each) => each.value === account())?.income,
+      href: "#income",
+      choice: { label: "Account", options: accounts, value: account(), onChange: setAccount },
+    });
     const waiting = (id: string) => orders.filter((order) => order.waits === id);
     const endOf = (id: string) => (id === "materials" ? <Button icon="dots" label="More" variant="ghost" href="#more" /> : undefined);
     const tile = (kind: Work): PendingItem => ({
@@ -79,7 +96,7 @@ export default showcase(Pending, {
       href: filter() === kind.id ? "#all" : `#${kind.id}`,
       onNavigate: () => void setFilter(filter() === kind.id ? undefined : kind.id),
     });
-    const tiles = (count: number) => kinds.slice(0, count).map(tile);
+    const tiles = (count: number) => [...(p.choice ? [income()] : []), ...kinds.slice(0, count).map(tile)];
     return (
       <>
         <Pending label="Waiting work" items={tiles(p.items)} loading={p.loading} />

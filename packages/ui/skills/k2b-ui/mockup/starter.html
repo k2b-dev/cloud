@@ -17,7 +17,7 @@
   - Numbers follow references/look.md. Values without a v2 token stay numbers and are listed here: detail facts
     label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 6 px.
     Button mixes its ink into the surface at 8% for the fill and 23% for the edge. The solid hover colour is #074fce.
-    ListGroup uses 43 px and 38 px for the first head.
+    ListGroup uses 36 px on the light group ground, with the clear line under it.
     Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
     Navigation sheet: the v2 overlay's 48 px top clearance and 44 px touch entries; native dialog keeps it flat
     and owns focus/escape in this mockup. In the port the standalone Workspace supplies the menu and its sheet.
@@ -106,9 +106,8 @@
     .row .l > :first-child { flex: 1; min-width: 0; }
     .row:first-child { border-top: 0; }
     .row .l + .l { font: var(--k2-t-meta); }
-    /* The first group head has no leading divider. */
-    .ghead { display: flex; align-items: baseline; gap: 8px; height: 43px; flex: none; padding: 22px var(--k2-edge) 0; border-top: 1px solid var(--k2-line); font: var(--k2-t-row); font-weight: 600; white-space: nowrap; }
-    .ghead:first-child { height: 38px; border-top: 0; padding-top: 17px; }
+    /* A group head as in a table: 36 px on its light ground, the clear line under it. */
+    .ghead { display: flex; align-items: center; gap: 8px; height: var(--k2-h-columns, 36px); flex: none; padding: 0 var(--k2-edge); border-bottom: 1px solid var(--k2-line); background: var(--k2-group-ground, var(--k2-n50)); font: var(--k2-t-row); white-space: nowrap; }
     .ghead a { margin-left: auto; font: var(--k2-t-meta); color: var(--k2-text-2); }
     .ghead a:hover { text-decoration: underline; }
     .ghead a:focus-visible { outline: 2px solid var(--k2-blue); outline-offset: 2px; }
