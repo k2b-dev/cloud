@@ -284,12 +284,16 @@ const show = (control: HTMLElement, surface: HTMLElement) => {
 const putBack = (places: Places) => {
   for (const [part, place] of places) part.scrollTop = place;
 };
-/** How far down in the content a control stands, wherever that is scrolled to. */
-const depth = (control: HTMLElement, surface: HTMLElement) =>
-  placesAround(control, surface).reduce(
-    (sum, [, place]) => sum + place,
-    control.getBoundingClientRect().top - surface.getBoundingClientRect().top,
-  );
+/**
+ * How far down in the content a control stands, wherever that is scrolled to. It is read from the layout, which a glide
+ * does not move: WebKit moves a gliding sheet on between two calls of `getBoundingClientRect`, so their difference said
+ * that the content had changed (#6799).
+ */
+const depth = (control: HTMLElement, surface: HTMLElement) => {
+  let sum = 0;
+  for (let part: Element | null = control; part instanceof HTMLElement && part !== surface; part = part.offsetParent) sum += part.offsetTop;
+  return sum;
+};
 
 /** Whether an on-screen keyboard covers a part of the sheet, as core says it. */
 const typing = (surface: HTMLElement) => !!surface.closest("[data-keyboard]");
