@@ -209,7 +209,8 @@
 .nb-db[data-writable] td[data-k] {
   cursor: text;
 }
-.nb-db td[data-num] {
+.nb-db td[data-num],
+.nb-db .nb-db-field[data-num] {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }

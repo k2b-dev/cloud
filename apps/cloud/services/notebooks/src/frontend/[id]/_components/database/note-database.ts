@@ -604,6 +604,7 @@ export class NoteDatabase implements LiveBlock {
     field.toggleAttribute("data-open", !!this.edit);
     field.toggleAttribute("data-title", this.spot?.key === TITLE_COLUMN);
     if (!cell) return;
+    field.toggleAttribute("data-num", cell.hasAttribute("data-num"));
     const grid = field.parentElement!.getBoundingClientRect();
     const box = cell.getBoundingClientRect();
     field.style.left = `${box.left - grid.left - 1}px`;
