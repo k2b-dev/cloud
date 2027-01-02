@@ -937,8 +937,8 @@ export const startChatHarness = async (
               serviceAccount: {
                 id: account.id,
                 name: account.name,
-                kind: account.owner === "object" ? "resource_bound" : account.owner ? null : "standalone",
                 serviceAccountOwner: ownerOf(account).serviceAccountOwner,
+                serviceAccountAccess: "own",
                 status: account.status ?? "active",
                 appId: null,
                 resourceType: null,

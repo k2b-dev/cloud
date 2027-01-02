@@ -79,7 +79,12 @@ test("`cld` 0.103 accepts the limits that the server sends now", async () => {
   const config = spyOn(aiQuotas, "config").mockResolvedValue(saved);
   const limits = spyOn(quotaLimits, "aiPeopleAtLimit").mockResolvedValue([]);
   const names = spyOn(accessDisplay, "resolveDisplayNames").mockImplementation(async (entries) =>
-    entries.map((entry) => ({ ...entry, displayName: "Backup", serviceAccountOwner: "organization", serviceAccountAccess: "own" })),
+    entries.map((entry) => ({
+      ...entry,
+      displayName: "Backup",
+      serviceAccountOwner: "organization" as const,
+      serviceAccountAccess: "own" as const,
+    })),
   );
   try {
     const report = await quotaAdminConfig();

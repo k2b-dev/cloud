@@ -1039,36 +1039,44 @@ describe("PermissionEditor group coverage", () => {
     }
   });
 
-  for (const kind of ["standalone", "agent"] as const) {
-    test(`group coverage names a ${kind} member and its kind`, async () => {
-      const dom = createDomTestHarness();
-      installPopoverApi(dom);
-      dom.document.documentElement.lang = "en";
-      const view = await renderGroup(dom, (url) =>
-        url.searchParams.has("group_ids")
-          ? Response.json({
-              ...directoryGroup,
-              items: [{ kind: "group", group: { ...directoryGroup.items[0]!.group, provider: "local" } }],
-            })
-          : Response.json({
-              items: [{ kind: "service_account", serviceAccount: { id: "machine-member", name: "Research helper", kind } }],
-              pagination: { page: 1, per_page: 20, total: 1, total_pages: 1, has_next: false },
-            }),
-      );
-      try {
-        await waitFor(() => view.panel().querySelectorAll("li").length === 1, "machine member");
-        view.toggle().click();
-        expect(view.panel().textContent).toContain("Research helper");
-        expect(view.panel().textContent).toContain("Service account");
-        expect(view.panel().textContent).toContain("1 account receives access");
-        expect(view.panel().textContent).not.toContain("machine-member");
-        expect(view.panel().querySelector(".ti-robot")).not.toBeNull();
-      } finally {
-        view.done();
-        dom.cleanup();
-      }
-    });
-  }
+  test("group coverage names a service account of the organization and says what it is", async () => {
+    const dom = createDomTestHarness();
+    installPopoverApi(dom);
+    dom.document.documentElement.lang = "en";
+    const view = await renderGroup(dom, (url) =>
+      url.searchParams.has("group_ids")
+        ? Response.json({
+            ...directoryGroup,
+            items: [{ kind: "group", group: { ...directoryGroup.items[0]!.group, provider: "local" } }],
+          })
+        : Response.json({
+            items: [
+              {
+                kind: "service_account",
+                serviceAccount: {
+                  id: "machine-member",
+                  name: "Research helper",
+                  serviceAccountOwner: "organization",
+                  serviceAccountAccess: "own",
+                },
+              },
+            ],
+            pagination: { page: 1, per_page: 20, total: 1, total_pages: 1, has_next: false },
+          }),
+    );
+    try {
+      await waitFor(() => view.panel().querySelectorAll("li").length === 1, "machine member");
+      view.toggle().click();
+      expect(view.panel().textContent).toContain("Research helper");
+      expect(view.panel().textContent).toContain("Service account");
+      expect(view.panel().textContent).toContain("1 account receives access");
+      expect(view.panel().textContent).not.toContain("machine-member");
+      expect(view.panel().querySelector(".ti-robot")).not.toBeNull();
+    } finally {
+      view.done();
+      dom.cleanup();
+    }
+  });
 
   test("shows no member data when the directory withholds it", async () => {
     const dom = createDomTestHarness();

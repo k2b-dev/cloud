@@ -401,7 +401,7 @@ describe("access CLI helper", () => {
   });
 
   test("the list says how many entries it leaves out, also when it shows none", async () => {
-    const ofObject = (id: string) => serviceAccountEntry(id, "Key of another object", "write", "resource_bound");
+    const ofObject = (id: string) => serviceAccountEntry(id, "Key of another object", "write", "object");
     const [first, second] = [ofObject("55555555-5555-4555-8555-555555555555"), ofObject("66666666-6666-4666-8666-666666666666")];
     const listed = async (entries: AccessEntry[], locale: string, flags: CloudCliFlags = {}, output: CloudCliOutputMode = "text") => {
       const { ctx, lines, tables } = createContext(["access", "list", "resource-a"], flags, () => Response.json({}), output);

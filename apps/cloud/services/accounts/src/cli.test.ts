@@ -585,22 +585,25 @@ describe("accounts CLI", () => {
 });
 
 describe("local group machine recipients", () => {
-  for (const kind of ["standalone", "agent"] as const) {
-    for (const action of ["add", "remove"] as const) {
-      test(`${action} resolves a named ${kind} and sends its identity to the member API`, async () => {
-        const recipient = { id: "11111111-1111-4111-8111-111111111111", name: "Named worker", kind, status: "active" };
-        const { ctx, calls } = createContext(["groups", "members", action, "team"], { "service-account": recipient.name, yes: true }, [
-          jsonResponse({ groups: [group({})], pagination }),
-          jsonResponse({ items: [{ kind: "service_account", serviceAccount: recipient }], pagination }),
-          jsonResponse({ message: "Changed" }),
-        ]);
-        await accountsCli.run(ctx);
-        expect(calls[1]?.path).toContain("search=Named+worker&kinds=service_account");
-        expect(calls[2]?.path).toBe("/api/accounts/groups/g1/members");
-        expect(calls[2]?.init?.method).toBe(action === "add" ? "POST" : "DELETE");
-        expect(JSON.parse(String(calls[2]?.init?.body))).toEqual({ type: "service_account", id: recipient.id });
-      });
-    }
+  for (const action of ["add", "remove"] as const) {
+    test(`${action} resolves a service account of the organization by its name and sends its identity to the member API`, async () => {
+      const recipient = {
+        id: "11111111-1111-4111-8111-111111111111",
+        name: "Named worker",
+        serviceAccountOwner: "organization",
+        status: "active",
+      };
+      const { ctx, calls } = createContext(["groups", "members", action, "team"], { "service-account": recipient.name, yes: true }, [
+        jsonResponse({ groups: [group({})], pagination }),
+        jsonResponse({ items: [{ kind: "service_account", serviceAccount: recipient }], pagination }),
+        jsonResponse({ message: "Changed" }),
+      ]);
+      await accountsCli.run(ctx);
+      expect(calls[1]?.path).toContain("search=Named+worker&kinds=service_account");
+      expect(calls[2]?.path).toBe("/api/accounts/groups/g1/members");
+      expect(calls[2]?.init?.method).toBe(action === "add" ? "POST" : "DELETE");
+      expect(JSON.parse(String(calls[2]?.init?.body))).toEqual({ type: "service_account", id: recipient.id });
+    });
   }
   test("ambiguous names across pages cannot mutate group membership", async () => {
     const machine = (id: string) => ({
@@ -632,25 +635,23 @@ describe("local group machine recipients", () => {
   });
 });
 
-test("group member tables call every account of the organization a service account and keep directness", async () => {
-  for (const kind of ["standalone", "agent"] as const) {
-    const { ctx, calls, tables } = createContext(["groups", "members", "list", "team"], { type: "service_account", recursive: true }, [
-      jsonResponse({ groups: [group({})], pagination }),
-      jsonResponse({
-        items: [
-          {
-            kind: "service_account",
-            serviceAccount: { id: "machine", name: "Named worker", kind, status: "active" },
-            relation: { direct: false },
-          },
-        ],
-        pagination,
-      }),
-    ]);
-    await accountsCli.run(ctx);
-    expect(calls[1]?.path).toContain("kinds=service_account&member_of_group_id=g1&recursive=true");
-    expect(tables[0]).toEqual([
-      { kind: "service_account", name: "Named worker", provider: "", profile: "active", direct: "no", id: "machine" },
-    ]);
-  }
+test("group member tables call an account of the organization a service account and keep directness", async () => {
+  const { ctx, calls, tables } = createContext(["groups", "members", "list", "team"], { type: "service_account", recursive: true }, [
+    jsonResponse({ groups: [group({})], pagination }),
+    jsonResponse({
+      items: [
+        {
+          kind: "service_account",
+          serviceAccount: { id: "machine", name: "Named worker", serviceAccountOwner: "organization", status: "active" },
+          relation: { direct: false },
+        },
+      ],
+      pagination,
+    }),
+  ]);
+  await accountsCli.run(ctx);
+  expect(calls[1]?.path).toContain("kinds=service_account&member_of_group_id=g1&recursive=true");
+  expect(tables[0]).toEqual([
+    { kind: "service_account", name: "Named worker", provider: "", profile: "active", direct: "no", id: "machine" },
+  ]);
 });
