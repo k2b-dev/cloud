@@ -565,6 +565,10 @@ Stop it and start the new Core again. The older Core creates the index
 key. Creating a second one then fails with a database error until the new Core has
 started, because only its start removes the index.
 
+The older Core does not finish its start: the conversion of the chats removed a column that it needs, so
+its log says `column "created_by_user_id" does not exist`. All chats stay as they are, and the next start
+of the new Core works as before.
+
 ### Go back
 
 Stop all applications, restore the backup and start the previous release. Everything
@@ -636,9 +640,10 @@ as before. Stop Core, delete these chats, and start it again.
 
 ### Plan the time for the chats
 
-How long the conversion takes depends on the number of chats and on what is stored with them. Cloud is
-not available while it runs. To know the time for your data, restore the backup on a second machine and
-start the new Core there first. Its log says how many chats became threads.
+How long the conversion takes depends on the number of people and chats and on what is stored with them.
+Cloud is not available while it runs. On a test machine, 20,000 chats of 1,000 people took 20 seconds. We
+have not measured more than that. To know the time for your data, restore the backup on a second machine
+and start the new Core there first. Its log says how many chats became threads.
 
 ## Move to the new deployment folder
 
