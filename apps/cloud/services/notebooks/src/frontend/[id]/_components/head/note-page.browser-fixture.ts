@@ -16,6 +16,7 @@ import type { NoteHeadData } from "../../../../service/note-head";
 import { addCurrent, type HistoryView, rowFor, savedRows, versionHtml } from "../../../../service/note-history";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import { earlyViewOf } from "../editor/early-view.fixture";
+import type { HistoryOnArrival } from "../history/NoteHistory";
 import type { NoteView } from "../NoteWorkspace";
 import "../detail/ssr-test-plugin";
 import { headState, noteHeadHtml } from "./note-head";
@@ -101,8 +102,12 @@ export const startNotePage = async () => {
   let held: Promise<void> | null = null;
   /** When the note got the words that no version holds yet. */
   let changedAt = NOW;
-  /** How the history answers: after `wait`, or with the status `failing`. */
-  const answers: { wait: ((url: URL) => Promise<unknown> | undefined) | null; failing: number | null } = { wait: null, failing: null };
+  /** How the history answers: after `wait`, with the status `failing`, or as the real `service` does for a path below the note. */
+  const answers: {
+    wait: ((url: URL) => Promise<unknown> | undefined) | null;
+    failing: number | null;
+    service: ((path: string) => Promise<Response>) | null;
+  } = { wait: null, failing: null, service: null };
   /** The notes' connection: while it is down, every try to connect is refused. */
   let connected = true;
   /** The server answers what a page writes with this error, as after the end of a session. */
@@ -198,15 +203,22 @@ export const startNotePage = async () => {
         html: versionHtml(state, renderNotebookBook({ markdown: state.text, notebookId: "book01", noteId, locale }), {
           look: { icon: null, cover: null },
           notebookShortId: "book01",
+          mode: "write",
           now: NOW,
           timeZone: notesContext(sampleNotes(), "read").dateConfig.timeZone ?? "UTC",
           locale,
         }),
       }));
   };
-  const markup = (noteId: string, url: URL) => {
+  /** The history that the page arrives with, where the address `at` asks for one. */
+  const arrivalOf = async (noteId: string, at: string | null): Promise<HistoryOnArrival | null> => {
+    if (at === null) return null;
+    if (answers.failing) return { at, view: null };
+    if (!answers.service) return { at, view: historyOf(noteId, { at, drawn: true }) };
+    return { at, view: await (await answers.service(`history?${new URLSearchParams({ at, mode: "write" })}`)).json() };
+  };
+  const markup = (noteId: string, history: HistoryOnArrival | null) => {
     const { as, lockedAt, locale = "en", mode = "rich", dictation } = notes[noteId]!;
-    const at = url.searchParams.get("history");
     const content = text(noteId);
     const readOnly = as !== undefined || lockedAt !== undefined;
     const canWrite = as !== "reader";
@@ -264,7 +276,7 @@ export const startNotePage = async () => {
                 canEdit: canWrite && !lockedAt,
                 emptyText: "",
                 note,
-                history: at === null ? null : { at, view: answers.failing ? null : historyOf(noteId, { at, drawn: true }) },
+                history,
               });
             },
           });
@@ -339,6 +351,7 @@ export const startNotePage = async () => {
         server.timeout(request, 0);
         await answers.wait?.(url);
         if (answers.failing) return Response.json({ message: "Not now" }, { status: answers.failing });
+        if (answers.service) return answers.service(`${url.pathname.slice(url.pathname.indexOf("/history") + 1)}${url.search}`);
         const query = url.searchParams;
         return Response.json(
           url.pathname.endsWith("/drawn")
@@ -376,7 +389,8 @@ export const startNotePage = async () => {
         );
       if (url.pathname.startsWith("/api/")) return Response.json({ message: "Not found" }, { status: 404 });
       if (url.pathname !== `/app/notebooks/book01/notes/${noteId}` || !notes[noteId]) return new Response("Not found", { status: 404 });
-      return new Response(markup(noteId, url), { headers: { "content-type": "text/html; charset=utf-8" } });
+      const history = await arrivalOf(noteId, url.searchParams.get("history"));
+      return new Response(markup(noteId, history), { headers: { "content-type": "text/html; charset=utf-8" } });
     },
     websocket: {
       open: (socket) => void open.add(socket),
@@ -416,6 +430,7 @@ export const startNotePage = async () => {
       held = null;
       answers.wait = null;
       answers.failing = null;
+      answers.service = null;
       changedAt = page.versions?.[0]?.text === page.text ? page.versions[0].at : NOW;
       connected = true;
       refusal = null;

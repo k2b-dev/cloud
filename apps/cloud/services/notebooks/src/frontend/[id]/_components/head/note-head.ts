@@ -258,11 +258,12 @@ export const noteHeadHtml = (state: NoteHeadState, options: HeadOptions): string
 };
 
 /**
- * What stands under the title of a version in the note's history: who wrote it and when, and its contents. Nothing in it
- * opens a panel, and the contents have the room that those of the note have, so the text below stays where it was.
+ * What stands under the title of a version in the note's history: who wrote it and when, its tags and its contents.
+ * Nothing in it opens a panel or writes, and the row has the room that the note's has, so the text below stays where it
+ * was.
  */
 export const versionHeadHtml = (
-  version: { change: LastChange; current: boolean; headings: HeadHeading[]; ownContents: boolean },
+  version: { change: LastChange; current: boolean; tags: string[]; headings: HeadHeading[]; ownContents: boolean },
   options: HeadOptions,
 ): string => {
   const t = notebookWorkspaceMessages.resolve([options.locale]).t;
@@ -272,10 +273,12 @@ export const versionHeadHtml = (
   const contents =
     version.ownContents || headings.length < CONTENTS_FROM
       ? ""
-      : `<nav class="nb-contents" aria-label="${highlight.escape(t.contents)}"><p class="nb-contents-head">${highlight.escape(t.contents)} <em>${headings.length}</em></p><ul>${shown
+      : `<nav class="nb-contents" aria-label="${highlight.escape(t.contents)}"><div class="nb-contents-head">${highlight.escape(t.contents)} <em>${headings.length}</em></div><ul>${shown
           .map((heading) => headingHtml(heading, options.locale))
-          .join("")}</ul>${more > 0 ? `<p class="nb-contents-more">${highlight.escape(t.moreHeadings({ count: more }))}</p>` : ""}</nav>`;
-  return `<div class="nb-head"><div class="nb-title-meta">${changeHtml(version.change, options, version)}</div><div class="nb-head-row">${contents}</div></div>`;
+          .join(
+            "",
+          )}</ul>${more > 0 ? `<div class="nb-contents-more">${highlight.escape(t.moreHeadings({ count: more }))}</div>` : ""}</nav>`;
+  return `<div class="nb-head"><div class="nb-title-meta">${changeHtml(version.change, options, version)}</div><div class="nb-head-row">${tagsHtml(version.tags, options)}${contents}</div></div>`;
 };
 
 /** Where the page's own text starts: after the note's symbol and cover (`bookLookHtml`, service/book.ts), nested divs. */

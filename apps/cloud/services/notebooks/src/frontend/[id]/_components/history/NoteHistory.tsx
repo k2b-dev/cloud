@@ -2,7 +2,7 @@ import { linkClick, listenPopState, navigate, refreshCurrentPath, replaceUrl, sw
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
-import { HISTORY_NOW, historyOf, withHistory, withoutHistory } from "../../../../lib/history-address";
+import { HISTORY_NOW, historyAddressOf, historyOf, withHistory, withoutHistory } from "../../../../lib/history-address";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
 import { inheritPresentationMode } from "../../../../lib/presentation-url";
 import type { HistoryView as HistoryViewData } from "../../../../service/note-history";
@@ -237,7 +237,7 @@ export default function NoteHistory(props: NoteHistoryProps) {
             onSelect={(row, gone) => {
               clearTimeout(writing?.timer);
               // The address keeps the time that was asked for until the person turns a page.
-              writing = gone ? undefined : { at: row.at, timer: setTimeout(write, WRITE_MS) };
+              writing = gone ? undefined : { at: historyAddressOf(row), timer: setTimeout(write, WRITE_MS) };
             }}
             onClose={() => void close()}
             onRestored={(undo) => void restored(shown.noteId, undo)}

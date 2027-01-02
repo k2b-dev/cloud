@@ -37,10 +37,16 @@
 .nb-history-note .notebook-query-pager button {
   visibility: hidden;
 }
-/* Who wrote the version and when: words here, a button under the note's title. */
-.nb-history-note .nb-title-meta span.nb-part:hover {
+/* Words here, a button in the note: who wrote the version and when, and the head of its contents. */
+.nb-history-note :is(.nb-title-meta span.nb-part, .nb-contents-head, .nb-contents-more):hover {
   background: none;
   color: inherit;
+}
+
+/* The note has a button here. */
+.nb-history-note .nb-contents-more {
+  display: flex;
+  align-items: center;
 }
 
 /* The note below a drawn version: not styled, laid out or painted, or every turn would cost the note's work too. It

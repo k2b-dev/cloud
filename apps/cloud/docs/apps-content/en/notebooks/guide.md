@@ -465,7 +465,11 @@ your undo steps. The address names the note and the time of the version, so you
 can share it, reload it or go back to it. If that version does not exist any more,
 the page says so and shows the nearest one.
 
-A version shows the text of its time. Lists of notes and other queries in it show
+Words that no version holds yet have no time of their own in the address. A link
+to them opens the newest state of the note. Once Cloud has saved them as a
+version, the address of the open history names its time.
+
+A version shows the text and the tags of its time. Lists of notes and other queries in it show
 what they find today, and links to notes you cannot open stay closed to you. The
 note's symbol, cover and properties are today's.
 

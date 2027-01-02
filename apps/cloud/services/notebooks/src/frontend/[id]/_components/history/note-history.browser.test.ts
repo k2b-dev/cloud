@@ -255,6 +255,36 @@ test("the list has one group for each day, and each row names the time, the pers
   }
 }, 60_000);
 
+test("a version has the tags of its own text, and the row with them leaves the text below where it was", async () => {
+  const all = versions();
+  const newest = { ...all[0]!, text: all[0]!.text.replace("on the list.", "on the list. #tide #crane") };
+  const before = { ...all[1]!, text: all[1]!.text.replace("on the list.", "on the list. #tide") };
+  const { tab, errors, close } = await open(1440, { text: newest.text, versions: [newest, before, ...all.slice(2)] });
+  const top = (scope: string) =>
+    tab
+      .locator(`${scope} :is(p, .cm-line)`)
+      .filter({ hasText: "Everyone who helps" })
+      .evaluate((line) => Math.round(line.getBoundingClientRect().top));
+  const tags = () => article(tab).locator(".nb-head .nb-tag").allInnerTexts();
+  try {
+    const inTheNote = await top(NOTE);
+    await openHistory(tab);
+    expect(await tags()).toEqual(["#tide", "#crane"]);
+    expect(Math.abs((await top(".nb-history article")) - inTheNote)).toBeLessThanOrEqual(1);
+    await rows(tab).nth(1).click();
+    await waitInPage(
+      tab,
+      "the version before stands",
+      () => document.querySelectorAll(".nb-history article .nb-head .nb-tag").length === 1,
+    );
+    expect(await tags()).toEqual(["#tide"]);
+    expect(await article(tab).locator(".nb-head .nb-tag").getAttribute("href")).toContain("/app/notebooks/book01/tags/tide");
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 test("a click, the arrow keys, Home, End and two buttons turn the page, and the first visible line stays", async () => {
   const { tab, errors, close } = await open(1440, harbour(), { history: "now" });
   try {
@@ -491,13 +521,18 @@ test("someone else's new version joins the list, and the person stays where they
     expect(await selected(tab)).toBe("v4");
     expect(await paperLine(tab)).toEqual(line);
 
-    // who looks at the unsaved words stays with them when they are saved, and when somebody writes on
+    // who looks at the unsaved words stays with them when they are saved, and when somebody writes on; the address has a
+    // time once the words are a version
     await rows(tab).nth(0).click();
     await reads(tab, "One more word.");
-    site.saveVersion("v7", "Jonas Falk");
+    await addressSays(tab, "now");
+    const entries = await tab.evaluate(() => history.length);
+    site.saveVersion("v7", "Jonas Falk", "2026-11-20T12:05:00.000Z");
     await announce(tab);
     await list(tab).locator('[data-key="v7"][aria-current]').waitFor();
     expect(await rows(tab).count()).toBe(7);
+    await addressSays(tab, "2026-11-20T12:05:00.000Z");
+    expect(await tab.evaluate(() => history.length)).toBe(entries);
     site.write((text) => text.insert(text.length, "\nAnd another.\n"));
     await announce(tab);
     await rows(tab).nth(7).waitFor();
@@ -508,6 +543,85 @@ test("someone else's new version joins the list, and the person stays where they
     await close();
   }
 }, 60_000);
+
+test("words that are typed over before they are drawn lead to the newest ones, without a notice", async () => {
+  const { tab, errors, close } = await open(1440, harbour(), { history: CHANGES[3]![0] });
+  try {
+    site.write((text) => text.insert(text.length, "\nFirst words.\n"));
+    site.answers.wait = async (url) => {
+      // the list names the first words, and somebody types on before they are asked for
+      if (!url.pathname.endsWith("/drawn") || !url.searchParams.get("keys")!.includes("now-")) return;
+      site.answers.wait = null;
+      site.write((text) => text.insert(text.length, "\nSecond words.\n"));
+    };
+    await announce(tab);
+    await rows(tab).nth(6).waitFor();
+    await rows(tab).nth(0).click();
+    await reads(tab, "Second words.");
+    expect(await selected(tab)).toStartWith("now-");
+    expect(await view(tab).getByRole("status").innerText()).toBe("");
+    expect(await rows(tab).count()).toBe(7);
+    await addressSays(tab, "now");
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+/** Everything with words in the view of the note or of a version, and where it stands. */
+const places = (tab: Page, scroller: string, parts: string) =>
+  tab.evaluate(
+    ({ scroller, parts }) => {
+      const box = document.querySelector(scroller)!.getBoundingClientRect();
+      return [...document.querySelectorAll(`${scroller} :is(${parts})`)].flatMap((part) => {
+        const words = part.textContent!.replaceAll(/[^\p{L}\p{N} ]/gu, "").trim();
+        const { top } = part.getBoundingClientRect();
+        return words && part.checkVisibility() ? [{ words, top: top - box.top }] : [];
+      });
+    },
+    { scroller, parts },
+  );
+for (const width of [1440, 1024])
+  for (const [contents, stations] of [
+    ["a short", 4],
+    ["a long", 16],
+  ] as const)
+    for (const tags of ["", " #tide"])
+      test(`${width}: every block of a note with ${contents} list of contents${tags && " and a tag"} stands where it stood when the history opens`, async () => {
+        const text = [
+          "# Harbour days",
+          "",
+          `Everyone helps.${tags}`,
+          "",
+          ...Array.from({ length: stations }, (_, index) => `## Station ${index + 1}\n\nA line for pier ${index + 1}.\n`),
+        ].join("\n");
+        const { tab, errors, close } = await open(width, {
+          text,
+          versions: [{ id: "v1", at: CHANGES[5]![0], by: "Ada Renz", text }],
+        });
+        const head = ".nb-tag:not(.nb-tag-add), .nb-prop-name, .nb-contents-head, .nb-contents li, .nb-contents-more";
+        try {
+          const note = await places(tab, NOTE, `${head}, .cm-line`);
+          await openHistory(tab);
+          await settled(tab);
+          const paper = await places(tab, PAPER, `${head}, h1, h2, p`);
+          // the editor draws only what is near the view
+          const both = Math.min(note.length, paper.length);
+          expect(both).toBeGreaterThan(stations * 2);
+          const shared = paper.slice(0, both);
+          expect(shared.map(({ words }) => words)).toEqual(note.slice(0, both).map(({ words }) => words));
+          const moved = shared.flatMap(({ words, top }, index) => {
+            const by = Math.round(top - note[index]!.top);
+            return Math.abs(by) > 1 ? [`${words}: ${by} px`] : [];
+          });
+          expect(moved).toEqual([]);
+          // what stands in the article as a paragraph is one of the text
+          expect(await article(tab).locator(".nb-head p").count()).toBe(0);
+          expect(errors).toEqual([]);
+        } finally {
+          await close();
+        }
+      }, 60_000);
 
 test("only the cells of a long table that differ are touched, and the row being read stays", async () => {
   const table = (round: number) =>

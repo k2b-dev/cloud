@@ -1,7 +1,8 @@
 /**
  * The address of a note's history: the note's own address with the time of the version that is shown, such as
  * `…/notes/Ab12Cd?history=2026-12-18T09:40:12.123Z`. The mode and the sidebar's filter stay beside it. A time outlives
- * its version: once the version is gone, the address still says which one is the nearest.
+ * its version: once the version is gone, the address still says which one is the nearest. Words that no version holds yet
+ * have no such time, so their address asks for the newest state.
  */
 export const HISTORY_PARAM = "history";
 /** The newest state of the note, for a link that opens the history itself. */
@@ -17,6 +18,9 @@ export const historyTarget = (value: string | null | undefined): HistoryTarget |
   if (value === HISTORY_NOW || value === "") return { kind: "now" };
   return TIME.test(value) && Number.isFinite(Date.parse(value)) ? { kind: "at", at: new Date(value).toISOString() } : { kind: "unknown" };
 };
+
+/** What the address says for a row of the history. */
+export const historyAddressOf = (row: { versionId: string | null; at: string }): string => (row.versionId ? row.at : HISTORY_NOW);
 
 const changed = (href: string, change: (params: URLSearchParams) => void): string => {
   const absolute = /^[a-z][a-z\d+.-]*:/i.test(href);

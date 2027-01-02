@@ -145,9 +145,11 @@ export default function HistoryView(props: HistoryViewProps) {
       }),
     onDrawn: () => show(),
     onGone: (row) => {
+      // Somebody typed on before these words were drawn: the list tells the newest ones.
+      if (!row.versionId) return void list.refresh();
       // Another one took its place, or nothing holds it any more: the nearest one that is there.
       const nearest = nearestRow(
-        rows().filter(({ key }) => key !== row.key),
+        rows().filter(({ key, versionId }) => versionId && key !== row.key),
         row.at,
       );
       setHeld(null);
@@ -221,11 +223,17 @@ export default function HistoryView(props: HistoryViewProps) {
       } else if (!selected() && last) {
         // The unsaved words the person looks at are a version now, or somebody typed over them.
         const saved = rows().find((row) => row.state === last!.key);
+        const seen = shownId() === drawnId(last);
+        if (!saved && !seen && !last.versionId) return choose(rows()[0]!.key);
         const now = saved ?? { ...last, current: false };
         drawn.rename(drawnId(last), drawnId(now));
-        if (shownId() === drawnId(last)) setShownId(drawnId(now));
-        if (saved) setSelectedKey(saved.key);
-        else setHeld(now);
+        if (seen) setShownId(drawnId(now));
+        if (!saved) setHeld(now);
+        else {
+          setSelectedKey(saved.key);
+          // The words have a time of their own now, so the address names it.
+          props.onSelect(saved, gone());
+        }
       }
       show();
     });

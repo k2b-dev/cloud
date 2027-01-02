@@ -10,6 +10,8 @@ import type { NotebookPermissions } from "../permissions";
 import * as activity from "./activity";
 import { bookLookHtml, drawBookVersions } from "./book";
 import * as notes from "./notes";
+import { extractTags } from "./tags";
+import { lastTyped } from "./yjs-sync";
 
 /** Versions in one page of the list. */
 const PAGE = 20;
@@ -28,6 +30,7 @@ export type HistoryRow = {
   versionId: string | null;
   /** The key the same words have while no version holds them. */
   state: string;
+  /** When the version was saved; for the unsaved state, when its last word was typed. */
   at: string;
   /** The note reads like this now. */
   current: boolean;
@@ -56,9 +59,13 @@ const liveKey = (text: string) => `${LIVE}-${Bun.hash(text).toString(36)}`;
 /** The first version is saved with the note's first words, or a little later by who typed them. */
 const FIRST_WITHIN_MS = 10 * 60 * 1000;
 
+/** The note as it reads now, with who typed last and when. The note's own times tell only when it was saved or moved. */
 const readCurrent = async (note: notes.Note) => {
   const current = await notes.getCurrentWithContent({ id: note.id });
-  return current && { text: current.contentMd ?? "", at: current.updatedAt };
+  if (!current) return null;
+  const typed = await lastTyped(note.id);
+  const { lastEditedBy: by } = await activity.noteAuthors({ noteId: note.id, typedBy: typed?.by });
+  return { text: current.contentMd ?? "", at: typed?.at ?? current.yjsSnapshotAt ?? current.updatedAt, by };
 };
 
 type VersionText = Pick<notes.NoteVersionText, "id" | "createdAt" | "contributors" | "contentMd">;
@@ -127,9 +134,9 @@ export const readHistoryPage = async (params: {
   const rows = savedRows(shown, versions[end], note.createdAt);
   if (!after) {
     // Read after the versions: the note may only be newer than they are.
-    const [current, authors] = await Promise.all([readCurrent(note), activity.noteAuthors({ noteId: note.id })]);
+    const current = await readCurrent(note);
     if (!current) return null;
-    addCurrent(rows, shown[0]?.contentMd, { ...current, by: authors.lastEditedBy });
+    addCurrent(rows, shown[0]?.contentMd, current);
   }
   return {
     rows,
@@ -140,24 +147,32 @@ export const readHistoryPage = async (params: {
   };
 };
 
-/** The row an address means, or the nearest one in time. */
+/** The row an address means, or the nearest version in time: a time never leads to words that no version holds. */
 export const rowFor = (rows: readonly HistoryRow[], target: HistoryTarget): { key: string; gone: boolean } => {
   if (target.kind !== "at") return { key: rows[0]!.key, gone: target.kind === "unknown" };
   const asked = Date.parse(target.at);
   const distance = (row: HistoryRow) => Math.abs(Date.parse(row.at) - asked);
-  const nearest = rows.reduce((best, row) => (distance(row) < distance(best) ? row : best));
+  const saved = rows.filter(({ versionId }) => versionId !== null);
+  const nearest = (saved.length > 0 ? saved : rows).reduce((best, row) => (distance(row) < distance(best) ? row : best));
   return { key: nearest.key, gone: distance(nearest) > 0 };
 };
 
 type VersionState = { text: string; at: string; by: LastChange["by"]; current: boolean };
 
-/** Book's page of one version: the note's symbol and cover of today, the version's text, and the line under its title. */
+/** Book's page of one version: the note's symbol and cover of today, the version's text, and what stands under its title. */
 export const versionHtml = (
   state: VersionState,
   document: ReturnType<typeof renderNotebookBook>,
-  options: { look: Pick<notes.Note, "icon" | "cover">; notebookShortId: string; now: string; timeZone: string; locale: string },
+  options: {
+    look: Pick<notes.Note, "icon" | "cover">;
+    notebookShortId: string;
+    mode: PresentationMode;
+    now: string;
+    timeZone: string;
+    locale: string;
+  },
 ): string => {
-  const { look, notebookShortId, now, timeZone, locale } = options;
+  const { look, notebookShortId, mode, now, timeZone, locale } = options;
   const lines = extractHeadingLines(state.text);
   const places = new Map(document.headings.map(({ id, line }) => [line, id]));
   const items = outlineSections(state.text, lines, document.parts.tasks).flatMap((item, at) => {
@@ -168,10 +183,11 @@ export const versionHtml = (
     {
       change: { by: state.by, at: state.at },
       current: state.current,
+      tags: extractTags(state.text),
       headings: headHeadings(items, null),
       ownContents: hasOwnContents(state.text),
     },
-    { now, timeZone, locale },
+    { now, timeZone, locale, notebookId: notebookShortId, presentationMode: mode },
   );
   // The note lies below its history with the same headings; an id belongs to one place of a page.
   const html = document.html.replace(/<(h[1-6]|div class="md-block-handle") id="/g, '<$1 data-place="');
@@ -202,11 +218,10 @@ export const drawHistory = async (
 ): Promise<DrawnVersion[]> => {
   if (note.notebookId !== authorizedId(proof, rule, "read")) return [];
   const keys = params.keys.slice(0, HISTORY_DRAWN_MAX);
-  const [saved, newest, current, authors] = await Promise.all([
+  const [saved, newest, current] = await Promise.all([
     notes.listVersionTexts({ noteId: note.id, versionIds: keys, limit: HISTORY_DRAWN_MAX }),
     notes.listVersionTexts({ noteId: note.id, limit: 1 }),
     readCurrent(note),
-    activity.noteAuthors({ noteId: note.id }),
   ]);
   if (!current) return [];
   const states: (VersionState & { key: string })[] = saved.map((version) => ({
@@ -216,8 +231,7 @@ export const drawHistory = async (
     by: version.contributors[0] ?? null,
     current: version.id === newest[0]?.id && version.contentMd === current.text,
   }));
-  if (keys.some((key) => key.startsWith(LIVE)))
-    states.push({ key: liveKey(current.text), text: current.text, at: current.at, by: authors.lastEditedBy, current: true });
+  if (keys.some((key) => key.startsWith(LIVE))) states.push({ key: liveKey(current.text), ...current, current: true });
   const documents = await drawBookVersions(proof, rule, {
     ...params,
     noteId: note.id,
@@ -230,6 +244,7 @@ export const drawHistory = async (
     html: versionHtml(state, documents[index]!, {
       look: note,
       notebookShortId: params.notebookShortId,
+      mode,
       now,
       timeZone,
       locale: params.locale,
