@@ -36,7 +36,6 @@ apps/cloud/services/mail/src/frontend/_components/email-design-preview-document.
 apps/cloud/services/notebooks/src/frontend/[id]/_components/book/book-links.browser.test.ts | 4
 apps/cloud/services/notebooks/src/frontend/[id]/_components/book/book-lists.browser.test.ts | 1
 apps/cloud/services/notebooks/src/frontend/[id]/_components/book/book-notices.browser.test.ts | 1
-apps/cloud/services/notebooks/src/frontend/[id]/_components/book/book-tables.browser.test.ts | 5
 apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/EditorToolbar.browser.test.ts | 8
 apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/note-preview.browser.test.ts | 3
 apps/cloud/services/notebooks/src/frontend/[id]/_components/graph/notebook-graph.browser.test.ts | 9

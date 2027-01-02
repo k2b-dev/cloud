@@ -33,17 +33,30 @@ const SYMBOL_LIGATURE_CSS = `:where(${LIGATURES.filter(({ symbol }) => /[←-⋿
   .map(({ source }) => `.${LIGATURE_CLASS}[title="${source}"]`)
   .join(", ")}) { font-family: "DejaVu Sans", sans-serif; }`;
 
+/** The text, the line and the room in a cell that each preset gives its own tables (`TEMPLATE_CSS` in @k2b/cloud). */
+const PRESET_TABLES: Record<MarkdownPdfTemplateId, { text: string; line: number; pad: string; side: string }> = {
+  document: { text: ".94em", line: 1.55, pad: ".5em", side: ".65em" },
+  // This preset draws no lines between its columns, so a line takes its place from the room beside the text.
+  report: { text: ".9em", line: 1.58, pad: ".55em", side: ".7em - 1px" },
+  compact: { text: ".88em", line: 1.38, pad: ".3em", side: ".42em" },
+};
+/**
+ * A table has the lines and the sizes of the editor's grid (text-editor.css in @k2b/ui), in proportion to the preset's text:
+ * the grid stands in text of 16px. Where the preset is smaller, its size counts, so that no table takes more of the page than
+ * the preset gives it. Tests hold both. Custom CSS for "table", "th" and "td" still wins.
+ */
+const tablePrintCss = ({ text, line, pad, side }: (typeof PRESET_TABLES)[MarkdownPdfTemplateId]) => `
+table:where(.md-table) { width: 100%; font-size: min(15em / 16, ${text}); line-height: min(22 / 15, ${line}); }
+:is(th, td):where(.md-table *) { border: 1px solid #e4e4e7; padding: min(7em / 15, ${pad}) min(10em / 15, ${side}); }
+th:where(.md-table *) { background: #fcfcfc; font-weight: 600; }
+`;
+
 /**
  * Print styles for the Book renderer's note blocks. They use `em` and plain
  * colours so they sit on top of every preset without Cloud's theme tokens.
  * Notices are Markdown info blocks; the shared PDF presets style them.
  */
 const NOTE_PRINT_CSS = `
-/* A table has the lines and the sizes of the editor's grid (text-editor.css in @k2b/ui), in proportion to the preset's text:
-   the grid stands in text of 16px. A test holds the two together. Custom CSS for "table", "th" and "td" still wins. */
-table:where(.md-table) { width: 100%; font-size: calc(15em / 16); line-height: calc(22 / 15); }
-:is(th, td):where(.md-table *) { border: 1px solid #e4e4e7; padding: calc(7em / 15) calc(10em / 15); }
-th:where(.md-table *) { background: #fcfcfc; font-weight: 600; }
 .notebook-map__image { display: block; width: 100%; height: auto; }
 .notebook-map { margin: 0 0 1em; break-inside: avoid; }
 .notebook-map__header { display: flex; align-items: baseline; flex-wrap: wrap; gap: .75em; font-weight: 600; }
@@ -139,7 +152,8 @@ export const buildNotePdfHtml = (
     mapImages: input.mapImages,
     publicOrigin: input.publicOrigin,
   });
-  const css = html.includes("notebook-book-math") ? `${NOTE_PRINT_CSS}\n${KATEX_PRINT_CSS}` : NOTE_PRINT_CSS;
+  const noteCss = tablePrintCss(PRESET_TABLES[preset]) + NOTE_PRINT_CSS;
+  const css = html.includes("notebook-book-math") ? `${noteCss}\n${KATEX_PRINT_CSS}` : noteCss;
   const imageCss = `.notebook-book-image { max-width: 100%; height: auto; max-height: ${NOTE_PDF_PAGE_BOX_MM[preset].height}mm; object-fit: contain; }
 .notebook-book-image-missing { display: inline-block; box-sizing: border-box; max-width: 100%; padding: .5em .75em; border: 1px dashed #94a3b8; border-radius: 4px; color: #475569; font-style: italic; font-size: .9em; line-height: 1.4; vertical-align: middle; }`;
   // Table wrapping inserts <wbr> into long runs in cells. Each image slot is
