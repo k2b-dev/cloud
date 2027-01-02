@@ -32,7 +32,7 @@ import type { AiQueuedMessage, AiSendQueuedMessageResult } from "./queue-contrac
 import { AI_MESSAGE_QUEUE_LIMIT, AI_QUEUE_PROJECT_FILE_GONE, type AiStoredMessageOrigin } from "./queue-contracts";
 import { aiQueueInterruptionContext, type InterruptedStep } from "./queue-interruption-context";
 import { AI_QUEUE_RETRYABLE_ERRORS, AI_QUEUE_SWEEP_INTERVAL_MS, AI_QUEUED_START_TIMEOUT_MS, isAiQueueRetryableError } from "./queue-waits";
-import { queuedMessageRightsSql } from "./queued-message-rights";
+import { queuedMessageRights, queuedMessageRightsSql } from "./queued-message-rights";
 import { AiQuotaError, aiQuotas } from "./quotas";
 import { aiNeutralizeQuoteMarkers } from "./quote-markers";
 import { readAiSettingsState } from "./settings";
@@ -369,10 +369,11 @@ export const takeBackQueuedMessage = async (input: {
     await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
     // Before anything about the message: a chat that a person may not open answers like one that does not exist.
     const author = await lockDraftPerson(input.authority, input.conversationId, tx);
+    const rights = await queuedMessageRights({ asker: input.authority, conversationId: input.conversationId, id: input.id }, tx);
+    if (!rights?.mayEdit) return null;
     const [row] = await tx<{ content: StoredAiDraftContentPart[]; origin: AiStoredMessageOrigin }[]>`
-      SELECT queued.content, queued.origin FROM ai.queued_messages queued JOIN ai.conversations chat ON chat.id = queued.conversation_id
-      WHERE queued.id = ${input.id}::uuid AND chat.id = ${input.conversationId}::uuid AND queued.status IN ('pending', 'failed')
-        AND ${queuedMessageRightsSql(input.authority).mayEdit} FOR UPDATE OF queued`;
+      SELECT content, origin FROM ai.queued_messages
+      WHERE id = ${input.id}::uuid AND conversation_id = ${input.conversationId}::uuid AND status IN ('pending', 'failed') FOR UPDATE`;
     if (!row) return null;
     const stored = readAiDraftContent(row.content);
     const content: AiDraftContentPart[] =
