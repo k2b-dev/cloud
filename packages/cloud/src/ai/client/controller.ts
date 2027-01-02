@@ -875,6 +875,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       setHasMore(conversation.id, false);
       if (generation !== conversationOpenGeneration || options.activate === false) return conversation;
       batch(() => {
+        // The chat before it may have been refused again meanwhile. Its reason does not belong to this one.
+        setGlobalError(null);
         options.beforeOpen?.(conversation);
         setState(reconcile(projection, { key: "id", merge: true }));
         setActiveConversationIdSignal(conversation.id);

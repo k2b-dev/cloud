@@ -1886,6 +1886,7 @@ describe("AI controller stream sessions", () => {
         if (path.endsWith("/turns"))
           return Response.json({ turn: { id: "turn-2", modelId: "model", completedAt: null }, message: text("m8", 8) });
         if (path.endsWith("/retry")) return Response.json({ turn: { id: "turn-2" }, message: text("m8", 8) });
+        if (path === "/api/ai/conversations" && method === "POST") return Response.json(conversation("Chat02"));
         if (path === "/api/ai/conversations/Chat01")
           return Response.json({ conversation: conversation("Chat01"), messages, activeTurn: null, timeline: [entry("m6", 6)] });
         if (path === "/api/ai/conversations/Chat02")
@@ -2054,6 +2055,25 @@ describe("AI controller stream sessions", () => {
       page.subscriptions[0]!.onError?.(new AiStreamError("not_found", "Not found"));
       await page.controller.openConversation("Chat02");
       expect(page.controller.ended()).toBeNull();
+      expect(["Chat01", "Chat02"].map(page.controller.hasEnded)).toEqual([true, false]);
+      await page.close();
+    });
+
+    test("a new chat does not say why the chat before it ended", async () => {
+      const page = open();
+      page.subscriptions[0]!.onError?.(new AiStreamError("not_found", "Not found"));
+
+      const creating = page.controller.createConversation();
+      // The next action asks for the lost chat once more, and the server refuses it before the new one is there.
+      expect(page.subscriptions.map((one) => one.conversationId)).toEqual(["Chat01", "Chat01"]);
+      page.subscriptions[1]!.onError?.(new AiStreamError("not_found", "Not found"));
+      expect(page.controller.error()).toBe("You no longer have access to this chat.");
+      await creating;
+
+      // The stream of the new chat has not answered yet.
+      expect(page.subscriptions.at(-1)!.conversationId).toBe("Chat02");
+      expect(page.controller.activeConversationId()).toBe("Chat02");
+      expect(page.controller.error()).toBeNull();
       expect(["Chat01", "Chat02"].map(page.controller.hasEnded)).toEqual([true, false]);
       await page.close();
     });
