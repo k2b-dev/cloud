@@ -21,7 +21,7 @@ import {
 import * as accessService from "@k2b/cloud/server";
 import { accessRevision, type RequestAuthority } from "@k2b/cloud/server";
 import { accountsAppService, audit } from "@k2b/cloud/services";
-import { err, fail } from "@k2b/stdlib";
+import { err } from "@k2b/stdlib";
 import { aiCapabilities } from "./capabilities";
 
 const user: User = {
@@ -205,7 +205,7 @@ describe("Core AI capabilities", () => {
     // A new grant that the share itself would refuse is refused before anybody is asked. A change of a grant has no new recipient.
     expect(refusal).toHaveBeenCalledTimes(3);
     expect(refusal).toHaveBeenLastCalledWith(skill.id, { ...context, locale: "de" }, { principal: account, permission: "write" });
-    refusal.mockResolvedValueOnce(fail(err.forbidden("This account cannot get access.")));
+    refusal.mockResolvedValueOnce({ ok: false, error: err.forbidden("This account cannot get access.") });
     expect(await operation.review({ ...newGrant, principal: account }, context)).toMatchObject({
       ok: false,
       error: { message: "This account cannot get access." },
