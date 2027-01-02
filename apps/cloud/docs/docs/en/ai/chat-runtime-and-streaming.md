@@ -96,8 +96,11 @@ one person, also in a shared chat:
   [the person who writes](#the-draft-belongs-to-the-person-who-writes-it).
 - **A running answer** takes more text only from the person who started it. Others send a message of
   their own, and it waits until the answer is there. Everybody can stop the answer.
-- **A waiting message** is changed, sent now, or tried again only by its author. Everybody can remove
-  it.
+- **A waiting message** is changed, taken back, sent now, or tried again only by the person who wrote
+  it. What a program wrote for a person, such as an alarm, counts as theirs. They can remove the
+  message, and so can whoever manages the agent. A message of Code belongs to nobody in the chat of a
+  team agent, so only whoever manages the agent can remove it. Everybody else gets `403` with the code
+  `queued_message_of_others`.
 - **An approval** is given only by the person whom it asks. They get the notice, unless they have the
   chat open themselves. In the chat of a team agent, [every Action asks](/en/docs/ai/tools-and-approvals#approve-capability-actions).
 - **A question for a secret** waits only for the person who wrote the message.
@@ -254,9 +257,10 @@ its attachments. A draft that the person writes later is independent of it. The 
 queued message come into the chat when the message starts. Until then, no list of files shows
 them, and an agent that is still working does not find them. Removing the message deletes them.
 
-`POST /api/ai/conversations/:id/queue/:messageId/take-back` takes the person's own waiting
-message back into their draft. In one transaction, the message leaves the queue and its text
-goes behind what the person has written meanwhile. Its uploads belong to the draft again. The answer is
+`POST /api/ai/conversations/:id/queue/:messageId/take-back` takes a waiting message back into the
+draft of the person whose message it is, also when a program wrote it for them. In one transaction,
+the message leaves the queue and its text goes behind what the person has written meanwhile. Its
+uploads belong to the draft again. The answer is
 `{ draft, content, missingFiles }`. `missingFiles` names files that changed or are gone, with the
 folder when another file in the text has the same name. If the
 joined text is too long for one message, the answer is `400` and the message keeps waiting.
@@ -352,7 +356,9 @@ The owner-authorized queue API provides:
   `id`, `text`, `content`, `origin`, `state`, `createdAt`, and `authorIsViewer`,
   plus `error` (a stable code such as `dispatch_failed`, or `null`) and
   `retrying` (`true` while Cloud starts the entry again by itself; `state` then
-  reads `failed`). `AiQueuedMessageSchema` parses all of these fields.
+  reads `failed`). `maySend` says whether the caller can change this entry, take it
+  back, or send it now, and `mayRemove` whether they can remove it. Offer only what
+  these two allow. `AiQueuedMessageSchema` parses all of these fields.
   Send the header `x-cloud-ai-draft: separate` to get a file that comes with the
   message as the part `upload`. Without it, the part is `file` with a path that is
   not in the chat yet, for pages from before this part existed.
@@ -360,7 +366,8 @@ The owner-authorized queue API provides:
   existing `pending`, `failed`, `submitted`, and `cancelled` statuses.
 - `PATCH /conversations/:id/queue/:messageId` with `{ text }`: edit the person's
   own queued text while retaining attachments and resource references. Automation
-  and other-chat entries cannot be edited.
+  and other-chat entries cannot be edited in place, because they name who wrote
+  them. Take them back instead.
 - `DELETE /conversations/:id/queue/:messageId`: remove an entry that has not started.
 - `POST /conversations/:id/queue/:messageId/retry`: retry a failed dispatch.
 

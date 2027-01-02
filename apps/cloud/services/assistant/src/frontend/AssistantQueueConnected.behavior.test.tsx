@@ -22,6 +22,8 @@ const own: AssistantQueueEntry = {
   origin: { kind: "person", id: "u1", name: "Lena Vogt" },
   state: "pending",
   authorIsViewer: true,
+  maySend: true,
+  mayRemove: true,
 };
 const automation: AssistantQueueEntry = {
   id: "q2",
@@ -29,6 +31,8 @@ const automation: AssistantQueueEntry = {
   origin: { kind: "automation", id: "a1", name: "Morgen-Briefing" },
   state: "pending",
   authorIsViewer: false,
+  maySend: true,
+  mayRemove: true,
 };
 const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
 /** What Cloud says about the entry when the removal itself got no clear answer. */

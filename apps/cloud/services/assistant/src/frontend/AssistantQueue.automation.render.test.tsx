@@ -20,6 +20,8 @@ const entries = (state: Case): AssistantQueueEntry[] => [
     text: "Mein Morgenbriefing: Termine, Angebote älter als eine Woche, unbeantwortete Kundenmails.",
     origin: { kind: "automation", id: "a1", name: "Morgenbriefing", href: "/app/assistant/code/a1" },
     authorIsViewer: false,
+    maySend: true,
+    mayRemove: true,
     ...STATES[state],
   },
 ];
@@ -45,12 +47,11 @@ const text = (markup: string) => markup.replace(/<span[^>]*role="tooltip"[^>]*>[
 const rowButtons = (markup: string) =>
   [...(markup.split('class="assistant-queue__row ')[1] ?? "").matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map((match) => match[1]);
 
-test("an automation's entry names its source, can be sent now or removed, and is never edited", () => {
+test("an automation's entry names its source, and the person whose message it is can edit, send or remove it", () => {
   const markup = html("pending");
   expect(text(markup)).toContain("Code „Morgenbriefing“");
   expect(markup).toContain('data-kind="automation"');
-  expect(rowButtons(markup)).toEqual(["Entfernen", "Jetzt senden"]);
-  expect(markup).toContain('class="assistant-queue__slot"');
+  expect(rowButtons(markup)).toEqual(["Bearbeiten", "Entfernen", "Jetzt senden"]);
 });
 
 test("an entry Cloud could not start yet says that it tries again, apart from one that was not sent", () => {
@@ -66,7 +67,7 @@ test("an entry Cloud could not start yet says that it tries again, apart from on
     expect(text(markup)).not.toContain(locale === "de" ? "Nicht gesendet" : "Not sent");
   }
   // The person may still send it now themselves; Cloud names that as sending again.
-  expect(rowButtons(html("retrying"))).toEqual(["Entfernen", "Erneut senden"]);
+  expect(rowButtons(html("retrying"))).toEqual(["Bearbeiten", "Entfernen", "Erneut senden"]);
   expect(text(html("failed"))).toContain("Nicht gesendet");
 });
 

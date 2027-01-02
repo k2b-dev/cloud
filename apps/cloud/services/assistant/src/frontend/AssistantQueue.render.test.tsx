@@ -24,6 +24,8 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "person", id: "u1", name: "Lena Vogt" },
     state: "pending",
     authorIsViewer: true,
+    maySend: true,
+    mayRemove: true,
   },
   {
     id: "q2",
@@ -31,6 +33,8 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "automation", id: "a1", name: "Morgen-Briefing" },
     state: "pending",
     authorIsViewer: false,
+    maySend: true,
+    mayRemove: true,
   },
   {
     id: "q3",
@@ -38,6 +42,8 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "chat", id: "c1", name: "Messe Köln" },
     state: "pending",
     authorIsViewer: false,
+    maySend: true,
+    mayRemove: true,
   },
 ];
 
@@ -88,6 +94,8 @@ describe("queued messages", () => {
             origin: { kind: "wakeup", id: "alarm1", name, scheduledAt: "2026-11-18T15:00:00.000Z" },
             state: "pending",
             authorIsViewer: false,
+            maySend: true,
+            mayRemove: true,
           },
         ],
       },
@@ -96,7 +104,7 @@ describe("queued messages", () => {
     expect(visibleText(markup)).toContain(`${name} 16:00`);
     expect(markup).toContain("assistant-queue__sign ti ti-alarm");
     expect(markup).toContain('data-kind="wakeup"');
-    expect(places(markup)[0]).toEqual(["slot", locale === "de" ? "Entfernen" : "Remove", locale === "de" ? "Jetzt senden" : "Send now"]);
+    expect(places(markup)[0]).toEqual(locale === "de" ? ["Bearbeiten", "Entfernen", "Jetzt senden"] : ["Edit", "Remove", "Send now"]);
   });
 
   // QU replaces AssistantQueuedMessages; keep feat/code's distinct infrastructure failure states in its successor.
@@ -128,11 +136,7 @@ describe("queued messages", () => {
   test("rows keep the order of arrival with three sign buttons in fixed places", () => {
     const markup = html();
     expect([...markup.matchAll(/data-entry="([^"]+)"/g)].map((match) => match[1])).toEqual(["q1", "q2", "q3"]);
-    expect(places(markup)).toEqual([
-      ["Bearbeiten", "Entfernen", "Jetzt senden"],
-      ["slot", "Entfernen", "Jetzt senden"],
-      ["slot", "Entfernen", "Jetzt senden"],
-    ]);
+    expect(places(markup)).toEqual(ENTRIES.map(() => ["Bearbeiten", "Entfernen", "Jetzt senden"]));
   });
 
   test("buttons are named by aria-label only; no visible Send now in either language", () => {
@@ -158,7 +162,7 @@ describe("queued messages", () => {
 
   test("sending shows a ring for status and disables all other buttons; a failed entry reads Not sent and Send again", () => {
     const sending = html({ sendingId: "q2" });
-    expect(places(sending)[1]).toEqual(["slot", "Entfernen", "ring"]);
+    expect(places(sending)[1]).toEqual(["Bearbeiten", "Entfernen", "ring"]);
     expect(
       [...sending.matchAll(/<button[^>]*class="[^"]*k2b-icon-button[^"]*"[^>]*>/g)].every((match) => match[0].includes("disabled")),
     ).toBe(true);

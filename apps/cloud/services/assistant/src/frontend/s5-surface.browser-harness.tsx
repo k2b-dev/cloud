@@ -55,6 +55,8 @@ const entries = (): AssistantQueueEntry[] =>
             ? { state: "failed" as const, error: "dispatch_failed", retrying: true }
             : { state: "pending" as const, error: null, retrying: false }),
           authorIsViewer: false,
+          maySend: true,
+          mayRemove: true,
         },
       ];
 Object.assign(window, { setQueueState });

@@ -32,6 +32,7 @@ import type { AiQueuedMessage, AiSendQueuedMessageResult } from "./queue-contrac
 import { AI_MESSAGE_QUEUE_LIMIT, AI_QUEUE_PROJECT_FILE_GONE, type AiStoredMessageOrigin } from "./queue-contracts";
 import { aiQueueInterruptionContext, type InterruptedStep } from "./queue-interruption-context";
 import { AI_QUEUE_RETRYABLE_ERRORS, AI_QUEUE_SWEEP_INTERVAL_MS, AI_QUEUED_START_TIMEOUT_MS, isAiQueueRetryableError } from "./queue-waits";
+import { queuedMessageRightsSql } from "./queued-message-rights";
 import { AiQuotaError, aiQuotas } from "./quotas";
 import { aiNeutralizeQuoteMarkers } from "./quote-markers";
 import { readAiSettingsState } from "./settings";
@@ -102,10 +103,12 @@ const originForQueueActor = (
   return { kind: "person", id: person };
 };
 
+/** The waiting messages of a chat, as `viewer` sees them. Without an `asker` nobody may do anything with them. */
 export const listQueuedMessages = async (
   conversationId: string,
-  viewer: AiOriginViewer = {},
+  { asker, ...viewer }: AiOriginViewer & { asker?: AiChatAsker } = {},
 ): Promise<Array<AiQueuedMessage & { failed: boolean }>> => {
+  const rights = asker && queuedMessageRightsSql(asker);
   const rows = await sql<
     {
       id: string;
@@ -116,10 +119,15 @@ export const listQueuedMessages = async (
       author_user_id: string | null;
       created_at: Date;
       send_requested_at: Date | null;
+      may_send: boolean;
+      may_remove: boolean;
     }[]
   >`
-    SELECT id, content, error, status, origin, author_user_id, created_at, send_requested_at FROM ai.queued_messages
-    WHERE conversation_id = ${conversationId}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL)) ORDER BY position`;
+    SELECT queued.id, queued.content, queued.error, queued.status, queued.origin, queued.author_user_id, queued.created_at,
+      queued.send_requested_at, ${rights?.maySend ?? sql`FALSE`} AS may_send, ${rights?.mayRemove ?? sql`FALSE`} AS may_remove
+    FROM ai.queued_messages queued JOIN ai.conversations chat ON chat.id = queued.conversation_id
+    WHERE chat.id = ${conversationId}::uuid
+      AND (queued.status = 'pending' OR (queued.status = 'failed' AND queued.automation_source IS NULL)) ORDER BY queued.position`;
   const origins = await projectAiMessageOrigins(
     rows.map((row) => row.origin),
     viewer,
@@ -136,6 +144,8 @@ export const listQueuedMessages = async (
       state: row.send_requested_at ? "sending" : error ? "failed" : "pending",
       createdAt: new Date(row.created_at).toISOString(),
       authorIsViewer: Boolean(viewer.userId && row.author_user_id === viewer.userId),
+      maySend: row.may_send,
+      mayRemove: row.may_remove,
       failed: Boolean(error),
       error,
       retrying: row.status === "pending" && error === "dispatch_failed",
@@ -314,7 +324,8 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
 /**
  * Whether `writer` may retry or send now the queued entry `id`. The entry runs as the actor that queued it, so only this
  * person may, and a session of the Cloud app only for entries queued in the app. A missing entry passes, so the change itself
- * answers that it is gone. Removing an entry adds no text and needs no such check.
+ * answers that it is gone. Removing an entry adds no text and needs no such check. Whose message it is, and who may remove it,
+ * decides `./queued-message-rights` before.
  */
 export const mayChangeQueuedMessage = async (conversationId: string, id: string, writer: RequestActor): Promise<boolean> => {
   const [row] = await sql<{ actor: RequestActor | null }[]>`SELECT submission#>'{runConfig,actor}' AS actor FROM ai.queued_messages
@@ -353,9 +364,10 @@ export const updateQueuedMessage = async (conversationId: string, id: string, ac
 };
 
 /**
- * Takes a waiting message back: it leaves the queue and stands behind the author's draft in the same transaction, so its
- * text is in one of the two places at any moment. Null when the entry does not wait any more or somebody else wrote it.
- * Throws `AiMessageDraftError` for everybody who may not write in the chat.
+ * Takes a waiting message back: it leaves the queue and stands behind the draft of the person whose message it is, in the
+ * same transaction, so its text is in one of the two places at any moment. What a program wrote for them comes as the words
+ * that the queue shows. Null when the entry does not wait any more or is somebody else's. Throws `AiMessageDraftError` for
+ * everybody who may not write in the chat.
  */
 export const takeBackQueuedMessage = async (input: {
   authority: RequestAuthority;
@@ -366,11 +378,16 @@ export const takeBackQueuedMessage = async (input: {
     await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
     // Before anything about the message: a chat that a person may not open answers like one that does not exist.
     const author = await lockDraftPerson(input.authority, input.conversationId, tx);
-    const [row] = await tx<{ content: StoredAiDraftContentPart[] }[]>`SELECT content FROM ai.queued_messages
-      WHERE id = ${input.id}::uuid AND conversation_id = ${input.conversationId}::uuid AND automation_source IS NULL
-        AND author_user_id = ${author}::uuid AND status IN ('pending','failed') FOR UPDATE`;
+    const [row] = await tx<{ content: StoredAiDraftContentPart[]; origin: AiStoredMessageOrigin }[]>`
+      SELECT queued.content, queued.origin FROM ai.queued_messages queued JOIN ai.conversations chat ON chat.id = queued.conversation_id
+      WHERE queued.id = ${input.id}::uuid AND chat.id = ${input.conversationId}::uuid AND queued.status IN ('pending', 'failed')
+        AND ${queuedMessageRightsSql(input.authority).maySend} FOR UPDATE OF queued`;
     if (!row) return null;
-    const content = readAiDraftContent(row.content);
+    const stored = readAiDraftContent(row.content);
+    const content: AiDraftContentPart[] =
+      row.origin.kind === "person"
+        ? stored
+        : [{ type: "text", text: queuedText({ content: stored, origin: row.origin }) }, ...stored.filter((part) => part.type !== "text")];
     const owner = { conversationId: input.conversationId, userId: author };
     const rescue = () => unqueueUploads(tx, owner, input.id, aiDraftUploads(content));
     if (!(await cancelQueuedMessage(tx, input.conversationId, input.id, rescue))) return null;

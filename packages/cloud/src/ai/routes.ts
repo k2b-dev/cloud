@@ -93,6 +93,7 @@ import {
   messageDraftRefusal,
   readsDraftSeparately,
   refuseProgram,
+  refuseQueuedMessage,
 } from "./message-draft-routes";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import type { AiOriginViewer } from "./message-origin";
@@ -132,6 +133,7 @@ import {
 import type { AiResourceContext } from "./projects-authorization";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
 import { publicAiToolInput } from "./public-tool-input";
+import { isQueuedMessageOfOthers, queuedMessageRights } from "./queued-message-rights";
 import { aiQuoteModelText } from "./quote-markers";
 import { AiQuoteError, type AiQuoteErrorReason, resolveAiQuotes } from "./quote-sources";
 import { AiRecentResourceSchema, listAiRecentResources } from "./recent-resources";
@@ -1202,6 +1204,7 @@ export const aiRoutes = (() => {
           userId: ctx.userId,
           authority: appAccessAuthority(c),
           locale: getLocale(c),
+          asker: ctx.authority,
         });
         if (!readsDraftSeparately(c)) for (const message of queue) message.content = formerQueueContent(message.content);
         return respond(c, ok(queue));
@@ -1215,6 +1218,8 @@ export const aiRoutes = (() => {
           const conversation = await loadUsableConversation(c, ctx);
           if (conversation instanceof Response) return conversation;
           if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
+          if (await isQueuedMessageOfOthers({ asker: ctx.authority, conversationId: conversation.id, id: c.req.param("messageId") ?? "" }))
+            return refuseQueuedMessage(c);
           if (ctx.actor.kind !== "user") return respond(c, fail(err.forbidden("Only the author may edit a queued message.")));
           try {
             const author = ctx.actor;
@@ -1241,9 +1246,12 @@ export const aiRoutes = (() => {
         const conversation = await loadUsableConversation(c, ctx);
         if (conversation instanceof Response) return conversation;
         if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
-        const removed = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
-          updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "cancel", tx),
-        );
+        const id = c.req.param("messageId") ?? "";
+        const removed = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, async (tx) => {
+          const rights = await queuedMessageRights({ conversationId: conversation.id, asker: ctx.authority, id }, tx);
+          return rights && !rights.mayRemove ? "refused" : updateQueuedMessage(conversation.id, id, "cancel", tx);
+        });
+        if (removed === "refused") return refuseQueuedMessage(c);
         if (!removed) return notFound(c);
         wakeAiMessageQueue(conversation.id);
         return respond(c, ok({ ok: true }));
@@ -1254,6 +1262,8 @@ export const aiRoutes = (() => {
         const conversation = await loadUsableConversation(c, ctx);
         if (conversation instanceof Response) return conversation;
         if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
+        if (await isQueuedMessageOfOthers({ asker: ctx.authority, conversationId: conversation.id, id: c.req.param("messageId") ?? "" }))
+          return refuseQueuedMessage(c);
         if (!(await mayChangeQueuedMessage(conversation.id, c.req.param("messageId") ?? "", ctx.actor)))
           return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
         const retried = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
@@ -1270,6 +1280,7 @@ export const aiRoutes = (() => {
         const id = c.req.param("messageId") ?? "";
         if (conversation instanceof Response) return conversation;
         if (!z.uuid().safeParse(id).success) return notFound(c);
+        if (await isQueuedMessageOfOthers({ asker: ctx.authority, conversationId: conversation.id, id })) return refuseQueuedMessage(c);
         if (!(await mayChangeQueuedMessage(conversation.id, id, ctx.actor)))
           return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
         try {
