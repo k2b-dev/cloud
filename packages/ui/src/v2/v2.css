@@ -5240,6 +5240,8 @@
   --k2-table-around: var(--k2-table-cover);
   --k2-table-head: initial;
   --k2-table-group: 0px;
+  /* the room that the table around it keeps at the end of its section is not its own */
+  --k2-table-tail: 0px;
 }
 /* the same in the table's phone form, which has the headings of its groups alone */
 .k2-ui .k2-table-phone[data-grouped] > .k2-list {
