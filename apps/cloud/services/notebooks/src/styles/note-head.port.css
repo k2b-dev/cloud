@@ -292,6 +292,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   min-height: 32px;
   padding: 0 8px;
   border-radius: 5px;
@@ -301,6 +302,19 @@
 }
 .nb-panel .nb-event b {
   font-weight: 500;
+}
+/* A long name gets shorter first. What happened takes up to 60%, and the time always stays. */
+.nb-panel .nb-event .nb-nm:has(> b) {
+  display: flex;
+}
+.nb-panel .nb-event .nb-nm > :is(b, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.nb-panel .nb-event .nb-nm > span {
+  flex: none;
+  max-width: 60%;
 }
 .nb-panel .nb-event time {
   flex: none;

@@ -89,6 +89,10 @@ suiteFor(
       idOf(sql`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
         VALUES ('Old keys', 'resource_bound', ${app}, ${type}, ${object}) RETURNING id`);
     const expected: Pick<Row, "application" | "type" | "object" | "account_id">[] = [];
+    // Notebooks also knows the public ID, and a UUID in capitals is the same ID. In other letters a public ID is another one.
+    await sql`INSERT INTO notebooks.notebooks (short_id, name) VALUES ('hArb28', 'Archive')`;
+    for (const object of ["hArb28", objects.notebooks!.living.toUpperCase()]) await account("notebooks", "notebook", object);
+    objects.notebooks!.missing.push("HARB28", crypto.randomUUID().toUpperCase());
     for (const [application, { type, living, missing }] of Object.entries(objects)) {
       await account(application, type, living);
       for (const object of missing) expected.push({ application, type, object, account_id: await account(application, type, object) });

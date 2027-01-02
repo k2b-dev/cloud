@@ -1,6 +1,7 @@
+import { ServiceAccounts } from "@k2b/cloud/access/v2";
 import { createSettings, openDialog, SettingsDialog, useLocale } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
-import { ApiKeysSection, NoteDeleteAndLockSection, PermissionsSection } from "./AccessSection";
+import { NoteDeleteAndLockSection, PermissionsSection } from "./AccessSection";
 import { DangerZone } from "./DangerZone";
 import { ExportSection } from "./ExportSection";
 import { FeaturesSection } from "./FeaturesSection";
@@ -71,11 +72,11 @@ export function NotebookSettingsBody(props: NotebookSettingsProps & { close: () 
                 ),
               },
               {
-                id: "api-keys",
-                icon: "key",
+                id: "service-accounts",
+                icon: "robot",
                 group: t().sharing,
-                label: t().apiKeys,
-                content: () => <ApiKeysSection settings={settings} notebook={notebook()} />,
+                label: t().serviceAccounts,
+                content: () => <ServiceAccounts type="notebooks.notebook" id={notebook().id} />,
               },
               {
                 id: "export",

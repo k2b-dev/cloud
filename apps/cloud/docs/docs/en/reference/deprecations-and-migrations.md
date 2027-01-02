@@ -169,6 +169,80 @@ With `--json`, `list` answers `items` and `pagination`. Each item is an account 
 
 See [Service accounts of a person](/en/docs/identity/service-accounts#service-accounts-of-a-person).
 
+## Service accounts of a notebook
+
+**Breaking:** The API keys of a notebook are replaced by service accounts. The settings of a notebook show them
+under **Sharing → Service accounts**. `cld notebooks api-keys` and the routes under
+`/api/notebooks/<id>/api-keys` are gone. An older `cld` gets `410` with the code
+`API_KEYS_MOVED` and reads which commands to use. If its sign-in may only read, `create` and
+`revoke` can get `403` instead.
+
+| Before | Now |
+| --- | --- |
+| `cld notebooks api-keys list <notebook>` | `cld service-accounts ls notebooks.notebook <notebook-id>` |
+| `cld notebooks api-keys create <notebook> <name> --permission <level>` | `cld service-accounts add notebooks.notebook <notebook-id> --name <name> --level <level> --expires never` |
+| `cld notebooks api-keys revoke <notebook> <key-id> --yes` | `cld service-accounts rm notebooks.notebook <notebook-id> <account-id> --yes`. This deletes the whole account. To end only the key, use the route in the last row |
+| `GET` and `POST` at `/api/notebooks/<id>/api-keys` | The [routes for the service accounts of an object](/en/docs/identity/resource-api-keys#the-routes) at `/api/notebooks/_cloud/service-accounts/notebook/<id>` |
+| `DELETE /api/notebooks/<id>/api-keys/<key-id>` | `DELETE /api/notebooks/_cloud/service-accounts/notebook/<id>/<account-id>/key/<key-id>` |
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version. If you choose a
+profile with `--profile`, add it to both commands.
+
+The new commands need the ID of the notebook from `cld notebooks ls`, not its name.
+
+Only a person who manages the notebook can use them. Sign in as this person with the `admin`
+scope, which a plain `cld login` does not ask for:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+A service account gets `403`, also with **Manage**. A
+[personal API key](/en/docs/identity/resource-api-keys#the-routes) of the person can list the
+accounts, change their name and level, and create one with `--no-key`. It cannot create,
+replace or delete a key, and it cannot delete an account.
+
+If a script reads the output, change two things:
+
+- **A new key stands in `key.token`.** The JSON of `cld notebooks api-keys create` and of the old
+  route had it in `token`. In a script, `add … --out <file>` is better: it writes the key
+  to a new file that only you can read, and shows it nowhere else.
+- **The list comes in pages.** The old list returned all keys at once. Now the command
+  returns 50 accounts and the route 20. `--per-page` and `per_page` raise this to at most 100.
+  As long as `pagination.has_next` is `true`, the script has to ask for the next page, with
+  `--page` or `page`.
+
+What else changes:
+
+- **The key of `cld service-accounts add` ends after 90 days** if you leave out `--expires`.
+  Before, a key without `--expires-at` never ended. With `--expires never` this stays so, and a
+  date such as `--expires 2027-06-30` sets another end. `replace-key` without `--expires` keeps
+  the end of the old key, also if it never ends. After a key that has ended, and for the first
+  key of an account, it is 90 days too.
+- **`cld service-accounts rm --yes` deletes the whole account,** with its key and all its
+  access. To end only the key and keep the account, use the route in the last row of the
+  table. `cld service-accounts ls notebooks.notebook <notebook-id> --json` shows both IDs: in each
+  entry of `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
+- **The valid keys from before work on.** Notebooks
+  [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
+  when it starts. A key keeps the lower of its two levels, the one of its access and the one of
+  its scopes.
+- **Each of these keys has an account of its own,** with the name of the key. All keys of a
+  notebook shared one account before. OAuth clients that sign in with the old account keep it with
+  its ID. Without a client, the key that was used last usually keeps it. A script that stored the
+  ID of the account finds the right one by the ID of the key, in the same list. See
+  [What happens to each account](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
+- **An old account keeps its grant at its own notebook** and its entry to Notebooks. The update
+  removes every other stored grant. If its program needs another notebook, share that one with the
+  account again.
+- **What is public:** A converted key never allows more than its application allowed before. One
+  thing is new: an old key that still works can also read what is public. A key that could write
+  only through a public share can only read afterwards. It needs a grant of its own.
+- **`GET /api/notebooks/<id>/access?ownAccounts=false`** leaves out the service accounts of the
+  notebook itself. Without this filter the list is as before.
+- **Deleting a notebook** also deletes its service accounts, everywhere they have access.
+
 ## One kind of service account in the administration
 
 **Breaking:** The accounts of the kinds `agent` and `standalone` are one sort now: service
@@ -1117,7 +1191,7 @@ service-account entry, as the API-key guide used to recommend, hide only the
 resource-bound ones; otherwise a person who manages next to an account of the organization is locked.
 The access settings of contact books, Spaces, notebooks, and Venues now show
 every grant except the resource's own API keys, which stay in the API key list. In a
-venue they are in the section **Service accounts**.
+notebook and in a venue they are in the section **Service accounts**.
 
 Grids access lists now name people by their display name and show their photo.
 The `displayName` of a person's entry in the Grids API and CLI is their

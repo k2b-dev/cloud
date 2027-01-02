@@ -129,8 +129,12 @@ const ChangePanel = (props: Props) => {
                 <div class="nb-event">
                   <Face actor={item().actor} name={item().actor.displayName} />
                   <span class="nb-nm">
-                    <b>{name(item().actor)}</b> · {describeNoteActivityEntry(item().action, locale())}
-                    {item().occurrenceCount > 1 ? ` ${t().times({ count: item().occurrenceCount })}` : ""}
+                    <b>{name(item().actor)}</b>
+                    <span>
+                      {" · "}
+                      {describeNoteActivityEntry(item().action, locale())}
+                      {item().occurrenceCount > 1 ? ` ${t().times({ count: item().occurrenceCount })}` : ""}
+                    </span>
                   </span>
                   <time dateTime={item().lastOccurredAt}>{shortWhen(item().lastOccurredAt, props.dateConfig)}</time>
                 </div>

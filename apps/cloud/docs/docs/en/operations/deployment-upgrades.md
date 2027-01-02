@@ -119,6 +119,7 @@ LEFT JOIN (
   UNION ALL SELECT 'grids', base.id::text FROM grids.bases base WHERE base.deleted_at IS NULL
   UNION ALL SELECT 'mail', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
   UNION ALL SELECT 'notebooks', notebook.id::text FROM notebooks.notebooks notebook
+  UNION ALL SELECT 'notebooks', notebook.short_id FROM notebooks.notebooks notebook
   UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND base.deletion_started_at IS NULL
   UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
   UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue

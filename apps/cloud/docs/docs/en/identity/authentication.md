@@ -527,9 +527,11 @@ is removed:
   `{ "code": "FORBIDDEN", "message": "Use Cloud on the web for this." }` for
   password changes, account deletion, SSH public keys, background mandates,
   and browser push endpoints;
-- resource API keys of Spaces, Notebooks, Contacts, and Pulse, service accounts
-  of a venue, and scheduled Assistant tasks (create, change, resume) answer the
-  same `403`;
+- resource API keys of Spaces, Contacts, and Pulse, service accounts of a venue,
+  and scheduled Assistant tasks (create, change, resume) answer the same `403`;
+- creating a service account of a notebook, with or without a key, deleting one,
+  and creating, replacing, or deleting its key answer the same `403`. A manager
+  can list these accounts in the app and change their name and level;
 - OAuth treats an app session as no session: `/oauth/authorize` leads to
   sign-in, and the consent and device pages ask the person to use the web;
 - Cloud Login pairing management and pairing another device answer

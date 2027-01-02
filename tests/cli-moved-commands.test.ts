@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { bundleFirstPartyModule } from "../apps/cloud/cli/test/fixtures/first-party";
 import { type PluginCloudState, servedEchoPlugin, servedPlugin, startPluginCloud } from "../apps/cloud/cli/test/fixtures/plugin-cloud";
 import { gatewayOpsMessages } from "../apps/cloud/services/gateway-ops/src/messages";
+import { notebookServiceMessages } from "../apps/cloud/services/notebooks/src/service/messages";
 import { lastingAccessApiMessages } from "../packages/cloud/src/api/lasting-access-messages";
 
 /**
@@ -24,6 +25,8 @@ const answers: Record<string, unknown> = {
   "/api/me/service-accounts": noAccounts,
   "/api/resources/types/gateway-ops.metrics/service-accounts": { path: "/api/metrics-accounts", levels: ["read"] },
   "/api/metrics-accounts/cloud": noAccounts,
+  "/api/resources/types/notebooks.notebook/service-accounts": { path: "/api/notebook-accounts", levels: ["read", "write", "admin"] },
+  "/api/notebook-accounts/hArb27": noAccounts,
 };
 
 /** One person with two profiles, whose Clouds were updated after the person installed these plugins. */
@@ -61,11 +64,14 @@ const updatedCloud = async (installed: readonly string[]) => {
 
 const keys = (locale: string) => lastingAccessApiMessages.resolve([locale]).t.apiKeysMoved({ page: "https://cloud.example.test/me" });
 const metrics = (locale: string) => gatewayOpsMessages.resolve([locale]).t.metricsTokensReplaced;
+const notebook = (locale: string) => notebookServiceMessages.resolve([locale]).t.apiKeysMoved({ notebook: "hArb27" });
 
 test.each([
   ["personal keys, with an older account plugin", keys, ["account"], "/api/me/service-accounts"],
   ["metrics tokens, without the plugin", metrics, [], "/api/metrics-accounts/cloud"],
   ["metrics tokens, with an older plugin", metrics, ["service-accounts"], "/api/metrics-accounts/cloud"],
+  ["keys of a notebook, without the plugin", notebook, [], "/api/notebook-accounts/hArb27"],
+  ["keys of a notebook, with an older plugin", notebook, ["service-accounts"], "/api/notebook-accounts/hArb27"],
 ] as const)(
   "the commands that took the place of %s work as the message writes them",
   async (_, message, installed, list) => {

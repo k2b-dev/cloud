@@ -44,10 +44,11 @@ import type { NotebookPermissions } from "../permissions";
 import { buildNotebookVisibleAccessCondition } from "./access";
 import * as activity from "./activity";
 import { historyNames } from "./history-names";
+import { NOTE_VERSION_NOT_STORED, notebookServiceMessages } from "./messages";
 import { dataPropertiesForContent } from "./note-properties";
 import { reindexNoteRefsSafe } from "./note-refs";
 import { buildTextQuery } from "./search";
-import { invalidated, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
+import { invalidated, notebookTransaction, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
 import {
   applyYjsTopicEvent,
   compareStreamCursor,
@@ -1361,7 +1362,7 @@ export const save = async (params: SaveNoteParams): Promise<MutationResult<{ ver
   const requestedAtSeconds = (requestedAt ?? Date.now()) / 1000;
 
   // The note and its version commit together.
-  const { result, versionId } = await workspaceTransaction(async (tx) => {
+  const { result, versionId } = await notebookTransaction(async (tx) => {
     // Take the parent before the note so projection FKs cannot deadlock with
     // notebook deletion cascading down to this note.
     await tx`SELECT id FROM notebooks.notebooks WHERE id = ${existing.notebookId}::uuid FOR KEY SHARE`;
@@ -1509,9 +1510,11 @@ const noteTextFailure = (
 ): MutationResult<never> => {
   if (result.status === "notFound") return { ok: false, error: "Note not found", status: 404 };
   const message = result.error instanceof Error ? result.error.message : String(result.error);
-  return result.status === "syncFailed"
-    ? { ok: false, error: `Failed to synchronize note stream before editing: ${message}`, status: 409 }
-    : { ok: false, error: `Failed to persist note edit: ${message}`, status: 500 };
+  if (result.status === "syncFailed")
+    return { ok: false, error: `Failed to synchronize note stream before editing: ${message}`, status: 409 };
+  // The cause can say "Try again", which would write the accepted text twice. So only the log gets it.
+  log.error("Could not store the version of an accepted note edit", { cursor: result.cursor, error: message });
+  return { ok: false, error: notebookServiceMessages.resolve([]).t.persistEditFailed, status: 500, code: NOTE_VERSION_NOT_STORED };
 };
 
 class NoteTextAbort extends Error {
@@ -2234,7 +2237,7 @@ export const restoreFromSnapshot = async (params: {
   const legacyTopic = await legacyYjsTopicInfo(noteId);
 
   let pendingRestoreMarker: { cursor: string; revision: string } | undefined;
-  const restored = await workspaceTransaction(async (tx): Promise<MutationResult<{ versionId: string }>> => {
+  const restored = await notebookTransaction(async (tx): Promise<MutationResult<{ versionId: string }>> => {
     await tx`SELECT id FROM notebooks.notebooks WHERE id = ${existing.notebookId}::uuid FOR KEY SHARE`;
     const [current] = await tx<(DbYjsState & { locked_at: Date | null })[]>`
       SELECT yjs_snapshot, yjs_stream_cursor, content_md, yjs_restore_revision::text,

@@ -26,7 +26,8 @@ export const notebooksAdminMessages = i18n.define({
       grantFailed: "Failed to grant access.",
       updateAccessFailed: "Failed to update access.",
       revokeAccessFailed: "Failed to revoke access.",
-      deleteNotebookQuestion: ({ name }: { name: string }) => `Delete “${name}” and all its notes? This cannot be undone.`,
+      deleteNotebookQuestion: ({ name }: { name: string }) =>
+        `Delete “${name}” and all its notes? Its service accounts end too, so programs with their API keys stop working. This cannot be undone.`,
       deleteNotebook: "Delete Notebook",
       delete: "Delete",
       deleteFailed: "Notebook not deleted",
@@ -112,7 +113,7 @@ export const notebooksAdminMessages = i18n.define({
       updateAccessFailed: "Der Zugriff konnte nicht aktualisiert werden.",
       revokeAccessFailed: "Der Zugriff konnte nicht entzogen werden.",
       deleteNotebookQuestion: ({ name }) =>
-        `„${name}“ und alle enthaltenen Notizen löschen? Diese Aktion kann nicht rückgängig gemacht werden.`,
+        `„${name}“ und alle enthaltenen Notizen löschen? Auch die Dienstkonten des Notizbuchs enden, und Programme mit ihren API-Schlüsseln funktionieren nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.`,
       deleteNotebook: "Notizbuch löschen",
       delete: "Löschen",
       deleteFailed: "Notizbuch nicht gelöscht",
