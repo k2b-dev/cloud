@@ -219,6 +219,10 @@ suiteFor(
     expect(response.status).toBe(200);
     return z.object({ data: z.object({ url: z.string() }) }).parse(await response.json()).data.url;
   };
+  const openArchive = (mandate: MandatedCapabilityAuthority, storage: Storage) =>
+    during(mandate, storage.file, (context) => service.bundle(capabilityCall(context), { baseId: storage.baseId, paths: ["report.txt"] }));
+  const unpack = ({ url, manifest }: Awaited<ReturnType<typeof openArchive>>) =>
+    part(url, { method: "POST", body: new URLSearchParams({ manifest }) });
 
   const LinkSchema = z.looseObject({ mandate: z.looseObject({ signInLimit: z.unknown().optional() }) });
   const digestOf = (url: string) => new Bun.CryptoHasher("sha256").update(new URL(url).pathname.split("/").at(-1)!).digest("hex");
@@ -310,7 +314,18 @@ suiteFor(
 
   const person = (agent: Agent, status: "active" | "locked") =>
     sql`UPDATE auth.users SET status = ${status} WHERE id = ${agent.ownerUserId}::uuid`.execute();
-  const ends: Record<string, (agent: Agent, storage: Storage) => Promise<unknown>> = {
+  /** Changes the mandate and nothing else. The database refuses it from everybody who does not say that they know it. */
+  const mandateAlone = (agent: Agent, state: "active" | "paused") =>
+    sql.begin(async (tx) => {
+      await tx`SELECT set_config('cloud.agent_mandates', 'written', true)`;
+      const changed = await tx`UPDATE auth.mandates SET state = ${state}, revision = revision + 1, updated_at = now()
+        WHERE subject_service_account_id = ${agent.accountId}::uuid AND state <> ${state} RETURNING id`;
+      const [left] = await tx<{ status: string }[]>`SELECT account.status FROM ai.agents agent
+        JOIN auth.service_accounts account ON account.id = agent.account_id WHERE agent.id = ${agent.id}::uuid`;
+      expect({ changed: changed.length, account: left?.status }).toEqual({ changed: 1, account: "active" });
+    });
+  type Ends = Record<string, (agent: Agent, storage: Storage) => Promise<unknown>>;
+  const endsOfPerson: Ends = {
     "its mandate has stopped": (agent) => person(agent, "locked"),
     "its mandate stopped and went on, so it has a new revision": async (agent, storage) => {
       await person(agent, "locked");
@@ -318,21 +333,31 @@ suiteFor(
       await resumeAgentMandates(agent.ownerUserId!);
       expect((await call(await underMandate(agent), "entry.read", storage.file)).status).toBe(200);
     },
+  };
+  // Nobody owns a shared agent, so nothing about a person stops its mandate. The mandate itself can still end.
+  const endsOfMandate: Ends = {
+    "its mandate has stopped, and the agent stays": async (agent, storage) => {
+      await mandateAlone(agent, "paused");
+      expect((await call(await underMandate(agent), "entry.read", storage.file)).status).toBe(403);
+    },
+    "its mandate stopped and went on, and the agent stays": async (agent, storage) => {
+      await mandateAlone(agent, "paused");
+      await mandateAlone(agent, "active");
+      expect((await call(await underMandate(agent), "entry.read", storage.file)).status).toBe(200);
+    },
+  };
+  const endsOfEvery: Ends = {
     "it was deleted": (agent) => sql`DELETE FROM ai.agents WHERE id = ${agent.id}::uuid`.execute(),
     "its account was disabled": (agent) =>
       sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${agent.accountId}::uuid`.execute(),
     "its access to the storage was taken away": (_agent, storage) => service.revokeStorage(testCall(admin), storage.id, storage.grantId),
   };
 
-  // Nobody owns a shared agent, so nothing about a person stops its mandate.
-  const endsShared = new Set(["it was deleted", "its account was disabled", "its access to the storage was taken away"]);
-  const ended = Object.entries(ends).flatMap(([what, end]) => [
-    { sort: "personal", what, end, add: addAgent },
-    ...(endsShared.has(what) ? [{ sort: "shared", what, end, add: () => agents.addTeam() }] : []),
-  ]);
-  test("three of these ends are checked for a shared agent too", () => {
-    expect(ended.filter(({ sort }) => sort === "shared")).toHaveLength(endsShared.size);
-  });
+  const addShared = () => agents.addTeam();
+  const ended = [
+    ...Object.entries({ ...endsOfPerson, ...endsOfEvery }).map(([what, end]) => ({ sort: "personal", what, end, add: addAgent })),
+    ...Object.entries({ ...endsOfMandate, ...endsOfEvery }).map(([what, end]) => ({ sort: "shared", what, end, add: addShared })),
+  ];
   for (const { sort, what, end, add } of ended)
     test(`the next part of a transfer is refused after the ${sort} agent ended: ${what}`, async () => {
       const agent = await add();
@@ -343,14 +368,21 @@ suiteFor(
       const url = await openDownload(mandate, storage);
       expect((await put(session.url, 0, content.slice(0, session.chunkSize))).status).toBe(200);
       expect((await bytes(url, "0-3")).status).toBe(206);
+      const archive = await openArchive(mandate, storage);
+      expect((await unpack(archive)).status).toBe(200);
       await end(agent, storage);
       expect((await put(session.url, 1, content.slice(session.chunkSize))).status).toBe(403);
       expect((await bytes(url, "4-")).status).toBe(403);
+      expect((await unpack(archive)).status).toBe(403);
     }, 60_000);
 
-  for (const kind of ["oauth", "api_key"] as const)
-    test(`${kind}: the limit of the sign-in from which the order came counts for every part of a transfer`, async () => {
-      const agent = await addAgent();
+  const signIns = (["oauth", "api_key"] as const).flatMap((kind) => [
+    { kind, sort: "personal", add: addAgent },
+    { kind, sort: "shared", add: addShared },
+  ]);
+  for (const { kind, sort, add } of signIns)
+    test(`${kind}, ${sort} agent: the limit of the sign-in from which the order came counts for every part of a transfer`, async () => {
+      const agent = await add();
       const storage = await share(agent);
       const mandate = await underMandate(agent);
       const limited = (...scopes: string[]): MandatedCapabilityAuthority => ({ ...mandate, signInLimit: { kind, scopes } });
@@ -371,6 +403,9 @@ suiteFor(
         ).rejects.toMatchObject({ status: 403 });
       });
       expect((await call(limited("openid"), "content.download", storage.file)).status).toBe(403);
+      const archive = await openArchive(limited("read"), storage);
+      expect((await readLink(archive.url)).mandate.signInLimit).toEqual({ kind, scopes: ["read"] });
+      expect((await unpack(archive)).status).toBe(200);
 
       // Files reads the stored limit for every part: with a smaller one the same links stop, with the first one they go on.
       const session = await openUpload(limited("read", "write"), storage, 3);
@@ -379,6 +414,8 @@ suiteFor(
       expect((await put(session.url, 0, "abc")).status).toBe(403);
       await storeLimit(url, { kind, scopes: ["openid"] });
       expect((await bytes(url, "4-")).status).toBe(403);
+      await storeLimit(archive.url, { kind, scopes: ["openid"] });
+      expect((await unpack(archive)).status).toBe(403);
       await storeLimit(session.url, { kind, scopes: ["read", "write"] });
       expect((await put(session.url, 0, "abc")).status).toBe(200);
     }, 60_000);
@@ -499,6 +536,22 @@ suiteFor(
       await service.revokeStorage(testCall(admin), storage.id, storage.grantId);
       expect(await reaches(agent, storage.file)).toEqual(every(false));
     }, 60_000);
+
+  test("a shared agent packs an archive only from a storage that was shared with it", async () => {
+    const agent = await agents.addTeam();
+    const storage = await share(agent, "read");
+    const ofAnother = await share(await agents.addTeam());
+    const mandate = await underMandate(agent);
+    const response = await unpack(await openArchive(mandate, storage));
+    expect(response.status).toBe(200);
+    // A ZIP file holds the names of its files as plain text.
+    expect(Buffer.from(await response.arrayBuffer()).includes("report.txt")).toBe(true);
+    await during(mandate, storage.file, async (context) => {
+      await expect(service.bundle(capabilityCall(context), { baseId: ofAnother.baseId, paths: ["report.txt"] })).rejects.toMatchObject({
+        status: 404,
+      });
+    });
+  }, 60_000);
 
   test("a shared agent that may only read downloads through a link and uploads nothing until somebody lets it edit", async () => {
     const agent = await agents.addTeam();
