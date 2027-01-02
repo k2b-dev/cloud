@@ -497,9 +497,11 @@ for (const screen of [mouse, tablet, phone, { width: 320, height: 700, touch: tr
             window.__k2Line!.count(12);
           }, reason);
           await settled(page);
-          // (the focus is back in the field: it stays in sight, and a centred dialog grows down for that)
-          const came = await inSight(page);
-          if (screen.width >= 1024) expect(still(came)).toEqual({ ...still(before), dialog: came.dialog });
+          // a centred dialog gave its field the focus: it stays in sight, and the dialog grows down for that; a phone's
+          // keyboard waits for a press, so there the line grows over the content
+          const came = await (screen.width >= 1024 ? inSight : look)(page);
+          expect(came.cut).toEqual([]);
+          expect(still(came)).toEqual({ ...still(before), dialog: screen.width >= 1024 ? came.dialog : before.dialog });
           expect(came.buttons[0]!.right).toBe(before.buttons[0]!.right);
         });
   }, 60_000);
