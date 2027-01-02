@@ -8,6 +8,7 @@ import { createComponent, render } from "solid-js/web";
 import { notebookTableOptions } from "../../../lib/table-options";
 import { titleLineExtension } from "../../[id]/_components/editor/title-line";
 import { editor } from "./index";
+import { drawsHeadingSign, noteSigns } from "./note-signs";
 import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "./notebook-options";
 import { createQueryBlockPreviews } from "./query-blocks";
 
@@ -75,7 +76,8 @@ if (mode !== "book")
                 editor.dataBlocksExtension(),
                 editor.namedBlocksExtension(),
                 editor.linksExtension(notebookUrlOptions("book01")),
-                editor.markupExtension(),
+                editor.markupExtension({ headingDrawn: drawsHeadingSign }),
+                noteSigns(),
                 editor.markExtension(),
                 editor.subSupExtension(),
                 editor.ligaturesExtension(notebookListOptions),

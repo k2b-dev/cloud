@@ -83,7 +83,8 @@ const sectionTheme = EditorView.baseTheme({
   ".note-section-arrow": {
     position: "absolute",
     insetInlineStart: "-16px",
-    top: "50%",
+    // Beside the words, also where the heading has room above and below (note-type.css).
+    top: "calc(var(--nb-heading-pad, 0px) + var(--nb-heading-line, 1lh) / 2)",
     transform: "translateY(-50%)",
     display: "grid",
     placeItems: "center",

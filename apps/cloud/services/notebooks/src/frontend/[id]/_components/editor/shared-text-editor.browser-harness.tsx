@@ -35,6 +35,8 @@ import { notebookChartOptions } from "../../../../lib/chart-options";
 import type { NoteTableActionRequest } from "../../../../lib/table-actions";
 import { notebookTableOptions } from "../../../../lib/table-options";
 import { editor } from "../../../lib/editor";
+import { noteSignKeys } from "../../../lib/editor/note-sign-keys";
+import { drawsHeadingSign, noteSigns } from "../../../lib/editor/note-signs";
 import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "../../../lib/editor/notebook-options";
 import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { cellFormattingKeys, outsideTable, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
@@ -312,6 +314,7 @@ function Harness() {
       ? []
       : [
           listCommandsExtension(notebookListOptions),
+          noteSignKeys,
           EditorView.updateListener.of((update) => {
             if (update.docChanged || update.selectionSet) setFormat(caretFormat(update.state));
           }),
@@ -331,14 +334,15 @@ function Harness() {
           caretIntoTableCell,
           tableCellCompletions,
           editor.imageExtension(notebookUrlOptions("Book01")),
-          editor.listsExtension(notebookListOptions),
+          editor.listsExtension({ ...notebookListOptions, taskLabel: t.task }),
           editor.infoBlocksExtension(locale, decorateNotice),
           editor.dataBlocksExtension(locale),
           blockPreviews.extension,
           editor.namedBlocksExtension(),
           editor.linksExtension(notebookUrlOptions("Book01")),
           noteLinkPreview("Book01", locale),
-          editor.markupExtension(),
+          editor.markupExtension({ headingDrawn: drawsHeadingSign }),
+          noteSigns(),
           sectionFolding(t),
           editor.markExtension(),
           editor.subSupExtension(),

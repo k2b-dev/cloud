@@ -389,17 +389,7 @@
 
 /* ── the title and the quiet line under it: the editor's first line (title-line.ts), its preview and Book's first
    heading (book.port.css) in one type ── */
-/* The editor's heading style sets 1.875em with a line height of 1.25 on the heading's text; the line's size makes that
-   the mockup's 32/40. The line itself stays low, so the text alone gives the height; the empty span of the hidden
-   heading mark beside it stays as low as the line. */
-.nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line {
-  font-size: calc(32px / 1.875);
-  line-height: 1;
-}
-.nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line .nb-heading-1 {
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
+/* Its type is in note-text.css. */
 /* A blank line under the title is the note's own gap to its text: it takes the place of the room below the line, or below the contents. */
 .nb-title-meta-block[data-blank-after] :is(.nb-head:not(:has(.nb-contents)) .nb-title-meta, .nb-contents) {
   margin-bottom: 0;
@@ -417,14 +407,11 @@
   .nb-note .nb-title-meta-block:has(.nb-contents) + .nb-title-gap {
     line-height: 18px;
   }
+  .nb-after-contents {
+    --nb-before: 18px;
+  }
 }
 @container k2b-app-area (max-width: 600px) {
-  .nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line {
-    font-size: calc(26px / 1.875);
-  }
-  .nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line .nb-heading-1 {
-    line-height: 32px;
-  }
 }
 
 /* ── the bar of a stopped sync (sync-ended.tsx), which takes the writing tools' place ── */

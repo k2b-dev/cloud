@@ -236,7 +236,7 @@ for (const width of [1440, 820, 390]) {
         article.querySelectorAll("figure.notebook-map").forEach((map) => map.remove());
         return ["h1", "h2", "p"].map((selector) => getComputedStyle(article.querySelector(selector)!).fontSize);
       });
-      expect(ordinary).toEqual(["30px", "18px", "16px"]);
+      expect(ordinary).toEqual(["32px", "19px", "16px"]);
     } finally {
       await context.close();
     }

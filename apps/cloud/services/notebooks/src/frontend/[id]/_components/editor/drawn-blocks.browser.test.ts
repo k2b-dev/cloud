@@ -33,7 +33,7 @@ const SAMPLES: Record<string, string> = {
   formula: DRAWN_BLOCKS.formula,
 };
 /** Kinds that hold still. */
-const STILL: readonly NoteBlockKind[] = ["preview", "data", "mermaid"];
+const STILL: readonly NoteBlockKind[] = ["preview", "data", "mermaid", "signs"];
 /** Kinds that still follow the caret, and by how many pixels a click moves them today, at 1440 and at 390 px. */
 const MOVES: Partial<Record<NoteBlockKind | "noticeQuote", readonly [wide: number, narrow: number]>> = {
   markup: [12, 12],
@@ -80,6 +80,14 @@ const measure = async (page: Page, kind: string) => {
         height: box(end).top - box(start).top,
         width: Math.max(...children.slice(start, end).map((child) => child.scrollWidth)),
         scroll: document.querySelector(".k2b-scroll-area")!.scrollTop,
+        // Where the words of each line begin: a sign that came in would move them to the side.
+        words: children.slice(start, end).map((child) => {
+          const text = document.createTreeWalker(child, NodeFilter.SHOW_TEXT).nextNode();
+          if (!text) return 0;
+          const range = new Range();
+          range.selectNodeContents(text);
+          return range.getBoundingClientRect().left;
+        }),
         blocks: end - start - 1,
         dialogs: document.querySelectorAll("dialog[open]").length,
       };
@@ -142,7 +150,10 @@ for (const [index, width] of [1440, 390].entries())
             await page.mouse.click(spot.x, spot.y);
             const after = await measure(page, kind);
             expect(after.dialogs, `a click into ${kind}, block ${block}, ${place}, opens a dialog`).toBe(0);
-            const most = Math.max(...(["height", "width", "scroll"] as const).map((side) => Math.abs(after[side] - before[side])));
+            const most = Math.max(
+              ...(["height", "width", "scroll"] as const).map((side) => Math.abs(after[side] - before[side])),
+              ...(kind === "signs" ? before.words.map((left, index) => Math.abs(left - after.words[index]!)) : []),
+            );
             moved[kind] = Math.max(moved[kind]!, Math.round(most * 10) / 10);
           }
       }

@@ -1,3 +1,4 @@
+export * from "./_lib/changed-blocks";
 export * from "./_lib/cursor-zone-field";
 export * from "./_lib/html-widget";
 export * from "./_lib/inline-syntax";

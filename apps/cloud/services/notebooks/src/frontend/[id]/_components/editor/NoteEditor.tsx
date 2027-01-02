@@ -51,6 +51,7 @@ import { editor } from "../../../lib/editor";
 import { cloudLinkPasteExtension } from "../../../lib/editor/cloud-link-paste";
 import { editorNoteBlocks } from "../../../lib/editor/note-blocks";
 import { noteLinkPreview } from "../../../lib/editor/note-link-autocomplete";
+import { noteSignKeys } from "../../../lib/editor/note-sign-keys";
 import { notebookListOptions, notebookUrlOptions } from "../../../lib/editor/notebook-options";
 import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { type BlockPreviewResult, createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
@@ -1045,6 +1046,7 @@ function EditorInstance(
       ? []
       : [
           listCommandsExtension(notebookListOptions),
+          noteSignKeys,
           EditorView.updateListener.of((update) => {
             if (update.docChanged || update.selectionSet) setFormat(caretFormat(update.state));
           }),

@@ -1,5 +1,5 @@
 import type { EditorState, Extension, Range, Transaction } from "@codemirror/state";
-import { StateField } from "@codemirror/state";
+import { Facet, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type WidgetType } from "@codemirror/view";
 import { changedMarkdownBlocks, intersectsMarkdownSpans } from "./_lib/changed-blocks";
 import { markdownEditorFocused, revealedSelection, treeOrDocChanged } from "./_lib/cursor-zone-field";
@@ -24,6 +24,7 @@ class ListGutterWidget extends HtmlWidget {
     private readonly kind: ListItemKind,
     private readonly label: string,
     private readonly checked: boolean,
+    private readonly name: string,
   ) {
     super();
   }
@@ -31,6 +32,7 @@ class ListGutterWidget extends HtmlWidget {
   override eq(other: WidgetType) {
     return (
       other instanceof ListGutterWidget &&
+      this.name === other.name &&
       this.depth === other.depth &&
       this.kind === other.kind &&
       this.label === other.label &&
@@ -43,6 +45,7 @@ class ListGutterWidget extends HtmlWidget {
   }
 
   override html() {
+    const named = this.kind === "task" && this.name !== "";
     const guides = Array.from(
       { length: this.depth },
       (_, level) => `<span class="custom-list-guide" style="--list-level: ${level}"></span>`,
@@ -54,12 +57,12 @@ class ListGutterWidget extends HtmlWidget {
       this.kind === "task"
         ? marker(
             "task",
-            `<input type="checkbox" class="custom-list-task-marker" tabindex="-1" aria-hidden="true"${this.checked ? " checked" : ""}>`,
+            `<input type="checkbox" class="custom-list-task-marker" tabindex="-1" ${named ? `aria-label="${escapeHtml(this.name)}"` : 'aria-hidden="true"'}${this.checked ? " checked" : ""}>`,
           )
         : this.label
           ? ""
           : marker("bullet", `<span class="custom-list-dot custom-list-dot-${this.depth % 3}"></span>`);
-    return `<span class="custom-list-gutter" aria-hidden="true">${guides}${number}${point}</span>`;
+    return `<span class="custom-list-gutter"${named ? "" : ' aria-hidden="true"'}>${guides}${number}${point}</span>`;
   }
 
   override ignoreEvent(event: Event) {
@@ -97,6 +100,9 @@ type ListState = {
   active: DecorationSet;
   parent: number;
 };
+
+/** What a screen reader calls the box of a task. Without a name the box stays out of its way. */
+const taskLabel = Facet.define<string, string>({ combine: (labels) => labels[0] ?? "" });
 
 const build = (state: EditorState, cached?: readonly ExcludedSpan[], incremental?: { value: ListState; tr: Transaction }): ListState => {
   let excluded = cached;
@@ -146,10 +152,9 @@ const build = (state: EditorState, cached?: readonly ExcludedSpan[], incremental
       }).range(item.from),
     );
     const label = item.ordinal === null ? "" : orderedLabel(item.ordinal, item.orderedDepth);
-    const gutter = Decoration.replace({ widget: new ListGutterWidget(item.depth, item.kind, label, item.checked) }).range(
-      item.from,
-      item.contentFrom,
-    );
+    const gutter = Decoration.replace({
+      widget: new ListGutterWidget(item.depth, item.kind, label, item.checked, state.facet(taskLabel)),
+    }).range(item.from, item.contentFrom);
     ranges.push(gutter);
     atomic.push(gutter);
   }
@@ -178,7 +183,8 @@ const linePrefix = (line: string) => line.match(/^\s*(?:(?:[-+*]|\d+[.)]|#{1,6})
 
 const exclusionSyntax = (line: string) => /:::|`{3}|~{3}|[@#<>|\r]/.test(line) || /^\s*(?:[-*_]\s*){3,}$/.test(line);
 
-const exclusionsChanged = (tr: Transaction): boolean => {
+/** Whether an edit may begin, end or move a block whose source stays literal. */
+export const exclusionsChanged = (tr: Transaction): boolean => {
   let changed = false;
   tr.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
     if (changed) return;
@@ -355,7 +361,13 @@ const listTheme = EditorView.theme({
   },
 });
 
-export const listsExtension = (options: MarkdownRangeOptions = {}): Extension => [
+export type ListsOptions = MarkdownRangeOptions & {
+  /** Names the box of a task for screen readers, which then also say whether the task is done. */
+  taskLabel?: string;
+};
+
+export const listsExtension = (options: ListsOptions = {}): Extension => [
+  options.taskLabel ? taskLabel.of(options.taskLabel) : [],
   options.excludedRanges ? listExcludedRanges.of(options.excludedRanges) : [],
   listStateField,
   taskPress,

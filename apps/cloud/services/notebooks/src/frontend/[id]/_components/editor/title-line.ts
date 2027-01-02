@@ -64,13 +64,19 @@ const decorate = (state: EditorState, html: string | null, place: Place, rich: b
   const last = state.doc.line(title || 1);
   const next = state.doc.lines > last.number ? state.doc.line(last.number + 1) : null;
   const blankAfter = rich && title > 0 && next?.text.trim() === "";
-  if (html && place === "above")
+  // The room below the head is part of the room above a heading that comes next (note-type.css).
+  const afterHead = Decoration.line({ class: html?.includes("nb-contents") ? "nb-after-contents" : "nb-after-head" });
+  if (html && place === "above") {
     builder.add(0, 0, Decoration.widget({ widget: new NoteHeadWidget(html, false, true), block: true, side: -1 }));
+    if (rich) builder.add(0, 0, afterHead);
+  }
   // With "===" under it, too: that line stays the note's own Markdown.
   if (rich && title > 0) builder.add(first.from, first.from, Decoration.line({ class: "nb-title-line" }));
   if (!html || place !== "title") return builder.finish();
   builder.add(last.to, last.to, Decoration.widget({ widget: new NoteHeadWidget(html, blankAfter, false), block: true, side: 1 }));
   if (next && blankAfter) builder.add(next.from, next.from, Decoration.line({ class: "nb-title-gap" }));
+  const words = blankAfter ? next!.number + 1 : last.number + 1;
+  if (rich && words <= state.doc.lines) builder.add(state.doc.line(words).from, state.doc.line(words).from, afterHead);
   return builder.finish();
 };
 

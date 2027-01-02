@@ -1,0 +1,39 @@
+/* The sizes of a note's text, from the approved mockup. This is their one place: the editor, its first view, Book, a
+   public page, a version, the print copy (app.css, book.port.css, note.port.css) and the PDF (service/note-pdf.ts) all
+   read them from here. Sizes follow the text around them (`em`, 16 px on a screen); room is in `rem`. */
+:root {
+  /* headings in the text: 25/32, 19/26 and 16.5/25 px; the levels below the third look like the third */
+  --nb-h1-size: 1.5625em;
+  --nb-h1-line: calc(32em / 25);
+  --nb-h1-track: -0.018em;
+  --nb-h1-above: 2.25rem;
+  --nb-h1-below: 0.75rem;
+  --nb-h2-size: 1.1875em;
+  --nb-h2-line: calc(26em / 19);
+  --nb-h2-track: -0.016em;
+  --nb-h2-above: 1.875rem;
+  --nb-h2-below: 0.75rem;
+  --nb-h3-size: 1.03125em;
+  --nb-h3-line: calc(25em / 16.5);
+  --nb-h3-track: -0.006em;
+  --nb-h3-above: 1.5rem;
+  --nb-h3-below: 0.5rem;
+  /* the note's title: 32/40 px, on the phone 26/32 */
+  --nb-title-size: 2em;
+  --nb-title-line: 1.25em;
+  --nb-title-size-phone: 1.625em;
+  --nb-title-line-phone: calc(32em / 26);
+  --nb-title-track: -0.01em;
+  /* a quote: its line, the room between the line and the words, and 2 px above and below them */
+  --nb-quote-bar: 3px;
+  --nb-quote-inset: 1rem;
+  --nb-quote-pad: 2px;
+  --nb-quote-line: #d3d5da;
+  --nb-quote-ink: #3f434b;
+  /* the box of a task: 18 px */
+  --nb-task-box: 1.125rem;
+}
+.dark {
+  --nb-quote-line: #4a4d55;
+  --nb-quote-ink: #c3c6cc;
+}

@@ -1,0 +1,189 @@
+/* Headings, quotes and tasks in a note's text, with the sizes of note-type.css: the same in the editor and its first view,
+   which draw lines, and in Book, a public page, a version and the print copy, which draw elements. */
+
+/* ── headings ── */
+.notebook-book-content :is(h1, h2, h3, h4, h5, h6),
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-line {
+  font-weight: 600;
+}
+.notebook-book-content h1,
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-line-1 {
+  --nb-heading-line: 32px;
+  --nb-above: var(--nb-h1-above);
+  --nb-below: var(--nb-h1-below);
+  font-size: var(--nb-h1-size);
+  line-height: var(--nb-h1-line);
+  letter-spacing: var(--nb-h1-track);
+}
+.notebook-book-content h2,
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-line-2 {
+  --nb-heading-line: 26px;
+  --nb-above: var(--nb-h2-above);
+  --nb-below: var(--nb-h2-below);
+  font-size: var(--nb-h2-size);
+  line-height: var(--nb-h2-line);
+  letter-spacing: var(--nb-h2-track);
+}
+.notebook-book-content :is(h3, h4, h5, h6),
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-line-3 {
+  --nb-heading-line: 25px;
+  --nb-above: var(--nb-h3-above);
+  --nb-below: var(--nb-h3-below);
+  font-size: var(--nb-h3-size);
+  line-height: var(--nb-h3-line);
+  letter-spacing: var(--nb-h3-track);
+}
+/* the line has the size, its words take it over */
+:is(.cm-line, .notebook-note-preview__line) :is(.nb-heading-1, .nb-heading-2, .nb-heading-3, .nb-heading-4, .nb-heading-5, .nb-heading-6) {
+  font-size: inherit;
+  font-weight: 600;
+  line-height: inherit;
+}
+.notebook-book-content :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: var(--nb-above) var(--nb-below);
+  scroll-margin-top: 1.5rem;
+}
+.notebook-book-content :is(li, blockquote) > :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 0;
+}
+/* The editor draws lines, and an empty line between two blocks is one of them. So a heading has only the room that this
+   line does not give yet (`room` in note-signs.ts), and the one empty line below it is as low as the room there. */
+.nb-note :is(.cm-line, .notebook-note-preview__line):is(.nb-heading-above, .nb-heading-first:is(.nb-after-head, .nb-after-contents)) {
+  --nb-heading-pad: max(0px, var(--nb-above) - var(--nb-before, 0px));
+  padding-top: var(--nb-heading-pad);
+}
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-below {
+  padding-bottom: var(--nb-below);
+}
+.nb-below-blank {
+  --nb-before: 1.6rem;
+}
+.nb-below-1 {
+  --nb-before: var(--nb-h1-below);
+}
+.nb-below-2 {
+  --nb-before: var(--nb-h2-below);
+}
+.nb-below-3 {
+  --nb-before: var(--nb-h3-below);
+}
+.nb-after-head {
+  --nb-before: 18px;
+}
+.nb-after-contents {
+  --nb-before: 22px;
+}
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-gap-1 {
+  line-height: var(--nb-h1-below);
+}
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-gap-2 {
+  line-height: var(--nb-h2-below);
+}
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-gap-3 {
+  line-height: var(--nb-h3-below);
+}
+
+/* ── the note's title, the first heading of the highest level ── */
+.notebook-book-content > h1:is(:first-child, .nb-look + h1) {
+  margin-block: 0 1.6rem;
+  font-size: var(--nb-title-size);
+  line-height: var(--nb-title-line);
+  letter-spacing: var(--nb-title-track);
+}
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line {
+  --nb-heading-line: 40px;
+  font-size: var(--nb-title-size);
+  line-height: var(--nb-title-line);
+  letter-spacing: var(--nb-title-track);
+}
+@container k2b-app-area (max-width: 600px) {
+  .notebook-book-content > h1:is(:first-child, .nb-look + h1),
+  .nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line {
+    --nb-heading-line: 32px;
+    font-size: var(--nb-title-size-phone);
+    line-height: var(--nb-title-line-phone);
+  }
+}
+
+/* ── quotes: a line for each quote a text stands in ── */
+.notebook-book-content blockquote {
+  margin-block: 1rem;
+  padding-block: var(--nb-quote-pad);
+  padding-inline: var(--nb-quote-inset) 0;
+  border-inline-start: var(--nb-quote-bar) solid var(--nb-quote-line);
+  color: var(--nb-quote-ink);
+}
+.notebook-book-content blockquote blockquote {
+  padding-block: 0;
+}
+.notebook-book-content blockquote > :first-child {
+  margin-top: 0;
+}
+.notebook-book-content blockquote > :last-child {
+  margin-bottom: 0;
+}
+.nb-note :is(.nb-quote-line, .nb-quote-sign) {
+  --nb-quote-step: calc(var(--nb-quote-bar) + var(--nb-quote-inset));
+  --nb-quote-bars: repeating-linear-gradient(to right, var(--nb-quote-line) 0 var(--nb-quote-bar), transparent var(--nb-quote-bar) var(--nb-quote-step));
+}
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-quote-line {
+  --nb-quote-start: calc(var(--nb-list-step) * var(--nb-quote-steps, 0));
+  padding-left: calc(var(--nb-quote-start) + var(--nb-quote-step) * var(--nb-quotes));
+  background: var(--nb-quote-bars) var(--nb-quote-start) 0 / calc(var(--nb-quote-step) * var(--nb-quotes)) 100% no-repeat;
+  color: var(--nb-quote-ink);
+}
+/* behind the sign of a list entry, which the line sets in by its first row */
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-quote-line.custom-list {
+  padding-left: calc(var(--nb-quote-start) + var(--nb-quote-step) * var(--nb-quotes)) !important;
+  text-indent: calc(-1 * (var(--nb-quote-start) + var(--nb-quote-step) * var(--nb-quotes)));
+}
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-quote-first {
+  padding-top: var(--nb-quote-pad);
+}
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-quote-last {
+  padding-bottom: var(--nb-quote-pad);
+}
+.nb-note .nb-quote-sign {
+  display: inline-block;
+  width: calc(var(--nb-quote-step) * var(--nb-quotes));
+  height: 1lh;
+  vertical-align: top;
+  background: var(--nb-quote-bars);
+}
+/* the source of a box is open in the editor (`> [!note]`): the editor's own colour */
+.nb-quote {
+  color: #22863a;
+}
+.dark .nb-quote {
+  color: #7ee787;
+}
+.nb-quote-line .nb-quote {
+  color: inherit;
+}
+
+/* ── tasks: the box stands at the start of its step; a finished task is quiet, without a line through it ── */
+.nb-note .custom-list-marker.custom-list-marker-task {
+  justify-content: flex-start;
+}
+.nb-note .custom-list .custom-list-task-marker,
+.notebook-book-content .notebook-book-task input[type="checkbox"] {
+  width: var(--nb-task-box);
+  height: var(--nb-task-box);
+}
+.nb-note :is(.cm-line, .notebook-note-preview__line).custom-list-task-checked {
+  text-decoration: none;
+}
+.notebook-book-content .notebook-book-task-done {
+  color: var(--k2b-placeholder-color);
+}
+/* a step of the editor's lists (`listTheme` in @k2b/editor) */
+.nb-note,
+.notebook-book-content {
+  --nb-list-step: 1.625rem;
+}
+@media (max-width: 640px) {
+  .nb-note,
+  .notebook-book-content {
+    --nb-list-step: 1.375rem;
+  }
+}

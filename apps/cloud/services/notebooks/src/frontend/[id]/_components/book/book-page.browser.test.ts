@@ -861,12 +861,10 @@ for (const width of [1440, 390])
           sign: getComputedStyle(titled.querySelector(".k2b-callout__icon")!).color,
           headings: ["h1", "h2", "h3", "h4", "h5", "h6"].map(size),
           task: [boxAt(0).querySelector("input")!.getBoundingClientRect().left - edge, getComputedStyle(boxAt(0)).listStyleType],
-          // each entry's own words: struck and quiet by its own state, never by the entry above it
+          // each entry's own words: quiet by its own state, without a line through them, never by the entry above it
           states: [...article.querySelectorAll<HTMLElement>(":scope > :not(.nb-head) li")]
             .filter((entry) => entry.querySelector(":scope > input, :scope > p:first-child > input"))
             .map((entry) => {
-              const list = entry.parentElement!;
-              const inherits = list.parentElement!.matches("li") && getComputedStyle(list).display !== "inline-block";
               return [
                 ownWords(entry).textContent!.trim(),
                 getComputedStyle(entry).textDecorationLine,
@@ -875,7 +873,6 @@ for (const width of [1440, 390])
                   1 && getComputedStyle(entry).color === quiet
                   ? "quiet"
                   : "text",
-                inherits,
               ];
             }),
           // the words of a bullet and of a task share one column, also in a box
@@ -919,11 +916,11 @@ for (const width of [1440, 390])
       expect(measured.tones).toBe(5);
       expect(measured.title).toBe(measured.sign);
       // the first heading is the title, in the type the editor gives the note's first line
-      expect(measured.headings).toEqual([width === 390 ? 26 : 32, 18, 14, 14, 14, 14]);
-      // the 16 px box in the middle of the list step, 26 px on the desktop and 22 px on the phone
-      expect(measured.task).toEqual([width === 390 ? 3 : 5, '""']);
-      const opened = ["none", "text", false];
-      const done = ["line-through", "quiet", false];
+      expect(measured.headings).toEqual([width === 390 ? 26 : 32, 19, 16.5, 16.5, 16.5, 16.5]);
+      // the 18 px box at the start of the list step
+      expect(measured.task).toEqual([0, '""']);
+      const opened = ["none", "text"];
+      const done = ["none", "quiet"];
       expect(measured.states).toEqual([
         ["Offen", ...opened],
         ["Erledigt", ...done],
@@ -943,45 +940,6 @@ for (const width of [1440, 390])
       // three entries of the box, one column
       expect(measured.columns).toHaveLength(3);
       expect(new Set(measured.columns).size).toBe(1);
-      // A strike is painted, not computed, by the entries around it: what is open paints the same without any strike.
-      // The pictures are compared by their colours: between two of them the browser may round a corner of the checkbox
-      // by one step, while a strike is a line in the ink of the words.
-      const ink = 32;
-      const paint = async (words: string) => {
-        const entry = page.locator("#notebook-book-content li", { hasText: new RegExp(`^\\s*${words}\\s*$`) });
-        const struck = await entry.screenshot();
-        const off = await page.addStyleTag({ content: "#notebook-book-content * { text-decoration-line: none !important; }" });
-        const plain = await entry.screenshot();
-        await off.evaluate((tag) => (tag as Element).remove());
-        const difference = await page.evaluate(
-          async (shots) => {
-            const [first, second] = await Promise.all(
-              shots.map(async (shot) => {
-                const image = new Image();
-                image.src = `data:image/png;base64,${shot}`;
-                await image.decode();
-                const canvas = document.createElement("canvas");
-                canvas.width = image.width;
-                canvas.height = image.height;
-                const context = canvas.getContext("2d")!;
-                context.drawImage(image, 0, 0);
-                return context.getImageData(0, 0, image.width, image.height).data;
-              }),
-            );
-            let most = first!.length === second!.length ? 0 : 255;
-            first!.forEach((value, index) => {
-              most = Math.max(most, Math.abs(value - (second![index] ?? value)));
-            });
-            return most;
-          },
-          [struck.toString("base64"), plain.toString("base64")],
-        );
-        return difference > ink ? "struck" : "plain";
-      };
-      for (const words of ["Darin offen", "Locker darin offen", "Im Zitat offen", "Im lockeren Zitat offen", "Im Kasten offen"])
-        expect([words, await paint(words)]).toEqual([words, "plain"]);
-      for (const words of ["Erledigt", "Darin erledigt", "Im Kasten erledigt"])
-        expect([words, await paint(words)]).toEqual([words, "struck"]);
       expect(measured.references).toEqual(Array(3).fill({ pieces: 1, beside: true, inLine: true }));
       expect(measured.code).toBe(true);
     } finally {

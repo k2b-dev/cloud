@@ -424,27 +424,44 @@ for (const [width, theme] of [
           ];
         }),
       ).toEqual([]);
-      // Every line of the quote has its mark, also the one without words, and no line stands beside it.
-      const marks = await write.evaluate(() =>
-        [...document.querySelectorAll(".cm-line")]
-          .filter((line) => line.textContent!.startsWith(">"))
-          .map((line) => getComputedStyle(document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode()!.parentElement!).color),
-      );
-      expect(marks).toHaveLength(4);
-      const quote = await book.evaluate(() => {
-        const mark = (element: Element, place: string) => {
-          const style = getComputedStyle(element, place);
-          return style.content.startsWith('">') ? [style.color] : [];
-        };
-        return {
-          marks: [...document.querySelectorAll("blockquote > p, blockquote .notebook-book-quote-line")].flatMap((line) => [
-            ...mark(line, "::before"),
-            ...mark(line, "::after"),
-          ]),
-          beside: getComputedStyle(document.querySelector("blockquote")!).borderLeftWidth,
-        };
-      });
-      expect(quote).toEqual({ marks, beside: "0px" });
+      expect(edit["finished task's line"]!.look).toBe("none");
+      // Each quote has its line, from its first row to its last one, and no sign.
+      const lines = (page: Page) =>
+        page.evaluate(() => {
+          const rows = [...document.querySelectorAll<HTMLElement>(".cm-line.nb-quote-line")];
+          const first = document.querySelector(".nb-title-line, #notebook-book-content h1")!.getBoundingClientRect().top;
+          const color = (value: string) => /rgba?\([^)]*\)/.exec(value)![0];
+          const found: [left: number, top: number, bottom: number, width: number, color: string][] = [];
+          for (const quote of document.querySelectorAll("#notebook-book-content blockquote")) {
+            const box = quote.getBoundingClientRect();
+            const style = getComputedStyle(quote);
+            found.push([box.left, box.top, box.bottom, Number.parseFloat(style.borderLeftWidth), color(style.borderLeftColor)]);
+          }
+          // Rows right below each other continue a line that stands at the same place.
+          for (const row of rows) {
+            const box = row.getBoundingClientRect();
+            const style = getComputedStyle(row);
+            const start = Number.parseFloat(style.backgroundPositionX);
+            for (let quote = 0; quote < Number(style.getPropertyValue("--nb-quotes")); quote++) {
+              const left = box.left + start + quote * 19;
+              const open = found.find((line) => Math.abs(line[0] - left) < 1 && Math.abs(line[2] - box.top) < 1);
+              if (open) open[2] = box.bottom;
+              else found.push([left, box.top, box.bottom, 3, color(style.backgroundImage)]);
+            }
+          }
+          return found
+            .map(([left, top, bottom, width, color]) => [left, top - first, bottom - first, width, color] as const)
+            .sort((one, other) => one[1] - other[1] || one[0] - other[0]);
+        });
+      const [drawnLines, bookLines] = [await lines(write), await lines(book)];
+      expect(drawnLines).toHaveLength(3);
+      expect(bookLines.map(([, , , width, color]) => [width, color])).toEqual(drawnLines.map(([, , , width, color]) => [width, color]));
+      for (const [index, line] of drawnLines.entries())
+        for (const side of [0, 1, 2] as const)
+          expect(Math.abs(line[side] - bookLines[index]![side]), `line ${index + 1}, side ${side}`).toBeLessThanOrEqual(1);
+      expect(
+        await write.evaluate(() => [...document.querySelectorAll(".cm-line")].filter((line) => line.textContent!.startsWith(">")).length),
+      ).toBe(0);
     } finally {
       await write.close();
       await book.close();

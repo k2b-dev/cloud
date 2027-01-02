@@ -257,6 +257,17 @@ Any word works, and the text behind it is the title. `note`, `info`,
 own icon and color; every other word is gray with a bookmark. A callout that
 starts with `:::note` looks the same as before.
 
+A quote has a line at its left side, and a quote in a quote has two. To write
+one, start a line with `>` and a space. **Enter** goes on with the quote, and
+**Enter** in an empty last line ends it. **Backspace** in front of the first
+letter takes the line out of the quote. In a quote in a quote, both lead out by
+one level.
+
+The text hides the `>` of a quote and the `#` of a heading below the title, also
+while you write in that line. Choose **Markdown** to see them. The text, Book, a
+shared page, a saved version and the PDF show headings, quotes and tasks in the
+same sizes. A finished task turns gray, and a screen reader says that it is done.
+
 Type `/` on a blank line, filter the choices with text and press **Enter**
 to insert the highlighted item. **Esc** closes the menu.
 

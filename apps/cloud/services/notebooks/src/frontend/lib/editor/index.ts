@@ -60,6 +60,9 @@ const headings = [tags.heading1, tags.heading2, tags.heading3, tags.heading4, ta
   tag,
   class: "nb-heading-" + (i + 1),
 }));
+// A quote takes the colour of its line; the open source of a box (`> [!note]`) keeps the theme's.
+const quote = { tag: tags.quote, class: "nb-quote" };
+const styles = [...headings, quote];
 
 export const editor = {
   initialMarkdownDecorationRefreshExtension,
@@ -82,8 +85,8 @@ export const editor = {
   subSupExtension,
   tablesExtension,
   tagPillExtension,
-  customDarkInit: () => customDarkInit({ styles: headings }),
-  customLightInit: () => customLightInit({ styles: headings }),
+  customDarkInit: () => customDarkInit({ styles }),
+  customLightInit: () => customLightInit({ styles }),
   noteScroller,
   rawDarkInit,
   rawLightInit,

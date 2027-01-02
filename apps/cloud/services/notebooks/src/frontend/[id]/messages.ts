@@ -468,6 +468,7 @@ export const notebookWorkspaceMessages = i18n.define({
       offlineTitle: "No connection to the server",
       offlineDetail: "Your changes stay in this tab and are sent as soon as the connection is back. Keep the tab open until then.",
       reconnect: "Reconnect",
+      task: "Task",
       tasks: "Tasks",
       times: ({ count }: { count: number }) => `${count}×`,
       referenceType: ({ type }: { type: string }) => ({ table: "Table", list: "List", data: "Data", section: "Section" })[type] ?? "Block",
@@ -1068,6 +1069,7 @@ export const notebookWorkspaceMessages = i18n.define({
       offlineDetail:
         "Deine Änderungen bleiben in diesem Tab und werden gesendet, sobald die Verbindung zurück ist. Schließe den Tab bis dahin nicht.",
       reconnect: "Erneut verbinden",
+      task: "Aufgabe",
       tasks: "Aufgaben",
       times: ({ count }) => `${count}×`,
       referenceType: ({ type }) => ({ table: "Tabelle", list: "Liste", data: "Daten", section: "Abschnitt" })[type] ?? "Block",

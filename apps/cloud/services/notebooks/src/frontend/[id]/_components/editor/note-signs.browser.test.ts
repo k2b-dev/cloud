@@ -1,0 +1,378 @@
+/**
+ * Quotes, headings and tasks as a person uses them in the formatted text (#7804): the caret never stands in a sign that is
+ * not shown, the same steps give the same text as in the Markdown view, and a second person does not move the caret away
+ * from its letter.
+ */
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { openNote } from "./long-note.browser";
+import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
+
+let browser: Browser;
+let server: Awaited<ReturnType<typeof startNotebookEditorFixture>>;
+beforeAll(async () => {
+  server = await startNotebookEditorFixture();
+  browser = await launchBrowser();
+}, 60_000);
+afterAll(async () => {
+  await browser?.close();
+  server?.stop();
+});
+
+const open = (note: string, width = 1000) => openNote(browser, server.url, note, note.split("\n")[0]!, { width, height: 900 });
+/** The line with the caret, which stands as `|` in it, or as two around what is selected. */
+const caret = (page: Page) =>
+  page.evaluate(async () => {
+    await window.noteHarness.settle();
+    const text = window.noteHarness.editorText();
+    const { anchor, head } = window.noteHarness.blocks();
+    const [from, to] = [Math.min(anchor, head), Math.max(anchor, head)];
+    const marked =
+      from === to ? `${text.slice(0, to)}|${text.slice(to)}` : `${text.slice(0, from)}|${text.slice(from, to)}|${text.slice(to)}`;
+    const end = marked.indexOf("\n", marked.lastIndexOf("|"));
+    return marked.slice(marked.lastIndexOf("\n", marked.indexOf("|")) + 1, end < 0 ? undefined : end);
+  });
+const place = (page: Page, anchor: number, head = anchor) =>
+  page.evaluate(
+    ([anchor, head]) => {
+      window.noteHarness.caret(anchor, head);
+      const { anchor: from, head: to } = window.noteHarness.blocks();
+      return [from, to] as const;
+    },
+    [anchor, head] as const,
+  );
+const text = (page: Page) => page.evaluate(() => window.noteHarness.editorText());
+
+/** Every shape that a quote has beside other blocks. The first line of each is the title. */
+const SHAPES = {
+  "a quote": "# Title\n\nAbove\n\n> One line\n> and two\n\nBelow",
+  "a quote in a quote": "# Title\n\nAbove\n\n> One\n> > inside\n> > again\n>\n> and out\n\nBelow",
+  "a list in a quote": "# Title\n\nAbove\n\n> - One\n> - Two\n>\n> End\n\nBelow",
+  "a quote in a list": "# Title\n\nAbove\n\n- > One\n  > and two\n- Next\n\nBelow",
+  "a quote right beside text": "# Title\n\nAbove\n> One\n> and two\nstill in it\n\nBelow",
+  headings: "# Title\n\nAbove\n\n## Part\n\n### Smaller\nBelow\n\n> #### In a quote\n> words",
+};
+/** Where the words of each line begin and end, without the signs of its quotes and its heading. */
+const places = (note: string) => {
+  let from = 0;
+  return note.split("\n").map((line, index) => {
+    const entry = /^- (?=>)/.exec(line)?.[0].length ?? 0;
+    const signs = index === 0 ? 0 : (/^(?: *> ?)*(?:#{1,6} )?/.exec(line.slice(entry))?.[0].length ?? 0);
+    const place = { start: from + (signs ? entry + signs : 0), end: from + line.length };
+    from += line.length + 1;
+    return place;
+  });
+};
+
+test("the arrow keys, Home and End lead through the words and never into a sign", async () => {
+  for (const [name, note] of Object.entries(SHAPES)) {
+    const page = await open(note);
+    const errors = pageErrors(page);
+    const lines = places(note);
+    // From the line below the title on, letter by letter.
+    const all = lines.slice(1).flatMap(({ start, end }) => Array.from({ length: end - start + 1 }, (_, index) => start + index));
+    const head = () => page.evaluate(() => window.noteHarness.blocks().head);
+    try {
+      await place(page, all[0]!);
+      const right = [await head()];
+      for (let step = 1; step < all.length; step++) {
+        await page.keyboard.press("ArrowRight");
+        right.push(await head());
+      }
+      // The caret stops in front of the sign of a list entry, as on every entry.
+      const inWords = (stops: number[]) => stops.filter((stop) => all.includes(stop));
+      expect(inWords(right), `${name}, to the right`).toEqual(all.slice(0, inWords(right).length));
+      await place(page, all.at(-1)!);
+      const left = [await head()];
+      for (let step = 1; step < all.length; step++) {
+        await page.keyboard.press("ArrowLeft");
+        left.push(await head());
+      }
+      expect(inWords(left), `${name}, to the left`).toEqual(all.toReversed().slice(0, inWords(left).length));
+
+      for (const [key, order] of [
+        ["ArrowDown", lines.slice(1)],
+        ["ArrowUp", lines.slice(1).toReversed()],
+      ] as const) {
+        await place(page, order[0]!.start);
+        for (const line of order.slice(1)) {
+          await page.keyboard.press(key);
+          const at = await head();
+          expect(at >= line.start && at <= line.end, `${name}, ${key} into ${JSON.stringify(note.slice(line.start, line.end))}`).toBe(true);
+        }
+      }
+      for (const { start, end } of lines.slice(1)) {
+        await place(page, end);
+        await page.keyboard.press("Home");
+        const home = await head();
+        if (!/^- >/.test(note.slice(note.lastIndexOf("\n", start - 1) + 1))) expect(home, `${name}, Home`).toBe(start);
+        await page.keyboard.press("End");
+        expect(await head(), `${name}, End`).toBe(end);
+      }
+      expect(await text(page)).toBe(note);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+}, 120_000);
+
+test("a click at the very left of a line goes to its first letter, and typing at once writes there", async () => {
+  for (const width of [1000, 390])
+    for (const [name, note] of Object.entries(SHAPES)) {
+      const page = await open(note, width);
+      try {
+        for (const [index, { start, end }] of places(note).entries()) {
+          if (index < 2 || start === end) continue;
+          const words = note.slice(start, end);
+          const row = page.locator(".cm-content > .cm-line").nth(index);
+          const box = (await row.boundingBox())!;
+          for (const x of [box.x + 1, box.x - 6]) {
+            await page.mouse.click(x, box.y + box.height / 2);
+            await page.keyboard.type("X");
+            // In front of a list sign that is shown stands a place of its own.
+            const typed = await text(page);
+            expect(typed.split("\n")[index]!.replace(/^X(?=- )/, ""), `${name}, ${words} at ${width} px`).toMatch(/X|^- >/);
+            if (!/^- /.test(note.split("\n")[index]!)) expect(typed).toBe(`${note.slice(0, start)}X${note.slice(start)}`);
+            await page.evaluate(() => window.noteHarness.undo());
+            expect(await text(page)).toBe(note);
+          }
+        }
+      } finally {
+        await page.close();
+      }
+    }
+}, 120_000);
+
+test("a selection with the keys and the mouse over the edge of a quote", async () => {
+  const note = SHAPES["a quote"];
+  const page = await open(note);
+  try {
+    const [above, one, two] = ["Above", "One line", "and two"].map((words) => note.indexOf(words)) as [number, number, number];
+    await place(page, above + 2);
+    for (let step = 0; step < 2; step++) await page.keyboard.press("Shift+ArrowDown");
+    expect(await caret(page)).toBe("Ab|ove");
+    await page.keyboard.type("x");
+    expect(await text(page)).toMatch(/^# Title\n\nAbx.*ine\n> and two\n\nBelow$/);
+    await page.evaluate(() => window.noteHarness.undo());
+
+    await place(page, two);
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Backspace");
+    expect(await text(page)).toBe(note.replace("line\n> and", "lineand"));
+    await page.evaluate(() => window.noteHarness.undo());
+
+    const point = async (at: number) => {
+      await settled(page);
+      return page.evaluate((at) => {
+        const words = window.noteHarness.editorText().slice(at, at + 3);
+        const walker = document.createTreeWalker(document.querySelector(".cm-content")!, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent!.startsWith(words)) continue;
+          const range = new Range();
+          range.setStart(node, 0);
+          range.setEnd(node, 1);
+          const box = range.getBoundingClientRect();
+          return { x: box.left, y: box.top + box.height / 2 };
+        }
+        throw new Error(`Missing ${words}`);
+      }, at);
+    };
+    const from = await point(above);
+    const to = await point(two);
+    await page.mouse.move(from.x + 1, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x - 12, to.y, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.press("Delete");
+    expect(await text(page)).toBe(note.slice(0, above) + note.slice(two));
+    await page.evaluate(() => window.noteHarness.undo());
+    expect(await text(page)).toBe(note);
+
+    const first = await point(one);
+    await page.mouse.click(first.x + 20, first.y, { clickCount: 3 });
+    await page.keyboard.type("New");
+    expect(await text(page)).toBe(note.replace("One line", "New"));
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+/** A small generator with a fixed seed, so every run does the same. */
+const random = (seed: number) => () => {
+  seed = (seed * 1664525 + 1013904223) >>> 0;
+  return seed / 2 ** 32;
+};
+const paste = (page: Page, text: string, html = "") =>
+  page.evaluate(
+    ([text, html]) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", text);
+      if (html) clipboardData.setData("text/html", html);
+      document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    },
+    [text, html] as const,
+  );
+const STEPS: Record<string, (page: Page) => Promise<unknown>> = {
+  letters: (page) => page.keyboard.type("ab c"),
+  Enter: (page) => page.keyboard.press("Enter"),
+  "Enter twice": async (page) => {
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+  },
+  Backspace: (page) => page.keyboard.press("Backspace"),
+  Delete: (page) => page.keyboard.press("Delete"),
+  "a sign": (page) => page.keyboard.type("> "),
+  "a word": (page) => paste(page, "word"),
+  lines: (page) => paste(page, "one\ntwo\n\nthree"),
+  "a quote": (page) => paste(page, "> one\n> two"),
+  "a quote of a page": (page) => paste(page, "one two", "<blockquote><p>one</p><p>two</p></blockquote>"),
+  cut: (page) => page.evaluate(() => void document.execCommand("cut")),
+  undo: (page) => page.evaluate(() => window.noteHarness.undo()),
+  redo: (page) => page.evaluate(() => window.noteHarness.redo()),
+};
+
+test.each([1, 2, 3, 4])(
+  "random steps give the same text as in the Markdown view, and undone the one they began with, seed %d",
+  async (seed) => {
+    const next = random(seed);
+    const pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)]!;
+    const note = [
+      "# Title",
+      Object.values(SHAPES)
+        .map((shape) => shape.split("\n").slice(2).join("\n"))
+        .join("\n\n"),
+      "> [!note]\n> A box\n\n> Beside it\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n> Below a table\n\nThe end.",
+    ].join("\n\n");
+    const [formatted, markdown] = await Promise.all([open(note), open(note)]);
+    await markdown.evaluate(() => window.noteHarness.setRich(false));
+    const pages = [formatted, markdown];
+    const errors = pages.map(pageErrors);
+    const done: string[] = [];
+    try {
+      for (let step = 0; step < 60; step++) {
+        const now = await text(formatted);
+        // A table has cells of its own, which the Markdown view does not.
+        const table = [now.indexOf("| a"), now.indexOf("| 1 | 2 |") + 9] as const;
+        const outside = () => {
+          for (;;) {
+            const at = Math.floor(next() * (now.length + 1));
+            if (at < table[0] - 1 || at > table[1] + 1) return at;
+          }
+        };
+        const name = pick(Object.keys(STEPS));
+        const from = outside();
+        const to = next() < 0.3 ? Math.min(now.length, from + Math.floor(next() * 12)) : from;
+        const range = to > table[0] - 2 && from < table[1] + 2 ? [from, from] : [from, to];
+        const [anchor, head] = await place(formatted, range[0]!, range[1]!);
+        await place(markdown, anchor, head);
+        for (const page of pages) await STEPS[name]!(page);
+        done.push(`${name} at ${anchor}${head === anchor ? "" : `–${head}`}`);
+        const [here, there] = [await text(formatted), await text(markdown)];
+        expect(here, `${done.slice(-3).join(", ")} in ${JSON.stringify(now)}`).toBe(there);
+      }
+      const last = await text(formatted);
+      for (const page of pages) {
+        let steps = 0;
+        for (let before = ""; before !== (await text(page)) && steps < 200; steps++) {
+          before = await text(page);
+          await page.evaluate(() => window.noteHarness.undo());
+        }
+        expect(await text(page), done.join(", ")).toBe(note);
+        for (let step = 0; step < steps; step++) await page.evaluate(() => window.noteHarness.redo());
+        expect(await text(page)).toBe(last);
+      }
+      expect(errors).toEqual([[], []]);
+    } finally {
+      await Promise.all(pages.map((page) => page.close()));
+    }
+  },
+  120_000,
+);
+
+test("a second person writes in the quote, takes its sign away and adds one, and the caret stays at its letter", async () => {
+  const note = "# Title\n\n> One line\n> and two\n\nBelow";
+  const page = await open(note);
+  const errors = pageErrors(page);
+  const peer = (from: number, to: number, insert: string) =>
+    page.evaluate(([from, to, insert]) => window.noteHarness.edit(from, to, insert, "peer"), [from, to, insert] as const);
+  try {
+    const two = note.indexOf("and two");
+    for (const [offset, written] of [
+      [0, "|and two"],
+      [4, "and |two"],
+    ] as const) {
+      await place(page, two + offset);
+      await peer(note.indexOf("line"), note.indexOf("line"), "long ");
+      expect(await caret(page)).toBe(`> ${written}`);
+      await peer(two + 3, two + 5, "");
+      expect(await caret(page)).toBe(written);
+      await peer(two + 3, two + 3, "> > ");
+      expect(await caret(page)).toBe(`> > ${written}`);
+      await page.keyboard.type("X");
+      expect(await caret(page)).toBe(`> > ${written.replace("|", "X|")}`);
+      await page.evaluate((note) => window.noteHarness.reset(note), note);
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+for (const width of [1440, 390])
+  test(`headings, quotes and tasks have the sizes of the note at ${width} px`, async () => {
+    const page = await open(
+      "# Title\n\nText\n\n# Large\n\nText\n\n## Middle\n\nText\n\n### Small\n\nText\n\n> A quote\n> > inside\n\n- [ ] Open\n- [x] Done",
+      width,
+    );
+    try {
+      const look = await page.evaluate(() => {
+        const row = (words: string) => [...document.querySelectorAll(".cm-content > .cm-line")].find((line) => line.textContent === words)!;
+        const top = (words: string) => {
+          const range = new Range();
+          range.selectNodeContents(row(words));
+          return range.getBoundingClientRect();
+        };
+        const heading = (words: string) => {
+          const { fontSize, lineHeight, fontWeight } = getComputedStyle(row(words));
+          const box = row(words).getBoundingClientRect();
+          const { paddingTop, paddingBottom } = getComputedStyle(row(words));
+          const [start, end] = [box.top + Number.parseFloat(paddingTop), box.bottom - Number.parseFloat(paddingBottom)];
+          const above = (row(words).previousElementSibling!.previousElementSibling as HTMLElement).getBoundingClientRect().bottom;
+          const below = (row(words).nextElementSibling!.nextElementSibling as HTMLElement).getBoundingClientRect().top;
+          return [fontSize, lineHeight, fontWeight, Math.round(start - above), Math.round(end - start), Math.round(below - end)].join(" ");
+        };
+        const quote = (words: string) => Math.round(top(words).left - row("Text").getBoundingClientRect().left);
+        const boxes = [...document.querySelectorAll<HTMLElement>(".custom-list-task-marker")].map((box) => box.getBoundingClientRect());
+        return {
+          large: heading("Large"),
+          middle: heading("Middle"),
+          small: heading("Small"),
+          quote: [quote("A quote"), quote("inside")],
+          boxes: boxes.map((box) => [box.width, box.height]),
+          done: getComputedStyle(row("Done")).textDecorationLine,
+          quiet: getComputedStyle(row("Done")).color !== getComputedStyle(row("Open")).color,
+        };
+      });
+      expect(look).toEqual({
+        large: "25px 32px 600 36 32 12",
+        middle: "19px 26px 600 30 26 12",
+        small: "16.5px 25px 600 24 25 8",
+        quote: [19, 38],
+        boxes: [
+          [18, 18],
+          [18, 18],
+        ],
+        done: "none",
+        quiet: true,
+      });
+      // A screen reader says what the colour shows.
+      expect(await page.getByRole("checkbox", { name: "Task", checked: true }).count()).toBe(1);
+      expect(await page.getByRole("checkbox", { name: "Task", checked: false }).count()).toBe(1);
+      expect(await page.getByRole("heading", { name: "Middle", level: 2 }).count()).toBe(1);
+      expect(await page.getByRole("blockquote").count()).toBe(2);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
