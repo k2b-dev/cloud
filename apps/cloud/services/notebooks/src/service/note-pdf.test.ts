@@ -158,6 +158,19 @@ test("note PDF includes the chart, data fallback and Cloud light palette", () =>
   expect(html).toContain("aspect-ratio: 480 / 280");
 });
 
+test("a table in a PDF has the lines and the sizes of the editor's grid, in proportion to the text", async () => {
+  const styles = await Bun.file(new URL("../../../../../../packages/ui/src/styles/text-editor.css", import.meta.url)).text();
+  const value = (name: string) => styles.match(new RegExp(`--k2b-ste-${name}: ([^;]+);`))![1]!;
+  const px = (name: string) => Number.parseFloat(value(name));
+  const html = build("| A | B |\n| --- | --: |\n| 1 | 2 |");
+  expect(html).toContain(`font-size: calc(${px("font-size")}em / 16); line-height: calc(${px("line-height")} / ${px("font-size")});`);
+  expect(html).toContain(`padding: calc(${px("pad")}em / ${px("font-size")}) calc(${px("pad-side")}em / ${px("font-size")});`);
+  expect(html).toContain(`font-weight: ${value("head-weight")};`);
+  expect(value("line")).toBe("1px solid var(--k2b-border)");
+  const tokens = await Bun.file(new URL("../../../../../../packages/ui/src/styles/index.css", import.meta.url)).text();
+  expect(html).toContain(`border: 1px solid ${tokens.match(/--k2b-neutral-200: ([^;]+);/)![1]};`);
+});
+
 test("PDF builder returns the renderer's omissions alongside unchanged print HTML", () => {
   const built = buildNotePdfHtml({
     markdown: "![Map](attach://ABC123)\n\n```mermaid\ngraph TD\nA-->B\n```",

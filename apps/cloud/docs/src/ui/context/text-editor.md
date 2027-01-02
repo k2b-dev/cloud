@@ -127,10 +127,13 @@ the context-menu key in a cell, and the toolbar's table button open the whole
 menu; it names the row and column, groups row, column, alignment and table
 actions, and keeps its cell outlined. A row grip opens only the row and table
 actions and marks the row; a column grip opens column, alignment and table
-actions and marks the column. Grips sit in gutters outside the grid, left of
-each row and above each column, out of the Tab order; showing them never moves
-or covers content. Pointer users see them on hover, phones for the focused
-cell, with 30 × 44 pixel targets. A press beside an open menu only closes it:
+actions and marks the column. Grips are small pills on the left line of a row
+and on the upper line of a column, out of the Tab order, and lie above the frame
+of the selection. The arrow in the head of a column opens the same menu as its
+grip. It stands beside the title, on the left of a title that ends on the right,
+and its room is always kept free. Showing these controls never moves or covers
+content. They show for the cell under the pointer and for the selected cell, on
+phones only for the selected cell, with larger targets there. A press beside an open menu only closes it:
 no cell takes focus and nothing is selected or marked. Escape and that press
 return focus to the cell the menu came from.
 Arrow keys enter a table from the adjacent text line; Tab from prose leaves
@@ -141,14 +144,33 @@ inside that space. The sheet stays open after moving a row or column. Read-only 
 by right-click and keys, and on phones by a **Copy table** control below the table;
 formula previews keep their rendered values when selected.
 
-All cells of a row are as tall as the row, so focus, hover and marks fill the
-whole cell. A wide table scrolls sideways under its fixed first column; while
-it is scrolled, content fades flat beneath that column and at the right edge
-while more follows, never with a shadow. **+ Row** below the grid and the **+**
-strip beside it are quieter than the cell text; the strip shows while the table
-is hovered, in space that is always reserved. The grid reaches into the host's
-margin, never past an ancestor that clips, so cell text lines up with the
-paragraphs when the host leaves room for the grip gutter.
+Every cell has lines of one pixel, and the head has a light ground. All cells of
+a row are as tall as the row, so the frame of the selection and its tint fill
+the whole cell. Text in a cell wraps at 420 pixels, on phones at 208.
+
+Every table is as wide as its place, and its columns share that width by their
+content. The widths are held while a person writes. A key that ends the writing,
+such as Enter, lets the columns adapt; a press with the pointer does not, so the
+cell below the pointer stays there. In a table with more than 300 cells no key
+does either, so that every key stays quick; its columns adapt when the table is
+drawn anew. A wider table scrolls sideways under its
+fixed first column; while it is scrolled, content fades flat beneath that column
+and at the right edge while more follows, never with a shadow. **Row** below the
+grid and the **+** strip beside it show while the pointer is over the table or a
+cell is selected, in space that is always reserved.
+
+The left line stands on the edge of the paragraphs when the host leaves 20
+pixels of room for the grips beside them; the grid never reaches past an
+ancestor that clips. Two custom properties on a parent give a table room on the
+right: `--k2b-ste-room`, a length by which every table goes on past the text, and
+`--k2b-ste-end`, the part of the margin, at most 24 pixels, in which the **+**
+strip stands. Without the second one the strip takes 24 pixels of the table's
+width.
+
+The values of this look are custom properties of `.k2b-ui` in the stylesheet,
+named `--k2b-ste-*`. Read them when your application draws the same table
+elsewhere, for example `--k2b-ste-line`, `--k2b-ste-head-ground` and
+`--k2b-ste-pad`.
 
 **Edit as Markdown** opens only that table's source in its existing space.
 **Show as table** returns to the cell at the source caret after confirmation.

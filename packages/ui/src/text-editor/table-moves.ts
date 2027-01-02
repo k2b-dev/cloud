@@ -6,6 +6,7 @@ import type { ChangeDesc, ChangeSet, ChangeSpec, EditorState, Text } from "@code
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import type { Choice, Edit, Place, Spot, TableTools } from "./table";
 import { type Change, escapeCell, gridLine, rowCount, type Table, width } from "./table-lines";
+import { freeWidths } from "./table-look";
 
 /**
  * The one gate for text that was held back and is written later: letters on their way while a cell moved, letters that
@@ -621,7 +622,16 @@ const join = (left: Edit, edit: Edit) => {
   typedOf.set(edit, new Map([...(typedOf.get(left) ?? []), ...(typedOf.get(edit) ?? [])]));
   setTyped(edit, joined([...(typedAt.get(left)?.now ?? []), ...(typedAt.get(edit)?.now ?? [])]));
 };
-export const leaveCell = (view: EditorView, edit: Edit, at: Place) => leaveAll(view, [{ edit, at }]);
+export const leaveCell = (view: EditorView, edit: Edit, at: Place) => {
+  leaveAll(view, [{ edit, at }]);
+  // The widths are held while a person writes. A key that ends it lets the columns share the room by their new content. A
+  // press does not, because the cell below the pointer has to stay there.
+  const { event } = window;
+  if (event?.type !== "keydown" || !(event.target instanceof Element)) return;
+  const table = event.target.closest(".k2b-ste-table")?.querySelector("table");
+  // That measures every cell. A key has to be quick in a long table as well, so its columns wait until it is drawn anew.
+  if (table && table.rows.length * table.rows[0]!.cells.length <= 300) freeWidths(table);
+};
 /** Writes text that comes into cells in one piece, such as a paste. It is on its way as well. */
 export const sendCells = (view: EditorView, tools: TableTools, table: Table, changes: Change[]): boolean => {
   const { cellOf, ChangeSet, tablesIn, writeCells } = tools;

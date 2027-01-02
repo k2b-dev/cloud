@@ -208,6 +208,23 @@ const orphanSet = () => {
   return items;
 };
 
+const tableText = [
+  "# Regatta im Mai",
+  "",
+  "Wir planen den Tag und halten fest, wer was übernimmt.",
+  "",
+  "| Aufgabe | Zuständig | Stunden |",
+  "| --- | --- | ---: |",
+  "| Boote putzen | Jugendgruppe | 12 |",
+  "| Strecke abstecken | Vorstand | 6 |",
+  "",
+  "Die Strecke steht am Abend vorher.",
+].join("\n");
+const tableSet = () => [
+  make("cl", "wer was übernimmt", "Die Liste ist noch nicht vollständig.", 90, {}, tableText),
+  make("jb", "am Abend vorher", "Reicht das, wenn es regnet?", 30, {}, tableText),
+];
+
 /** The comments and text of each scenario; `error` answers every comment read with a failure. */
 export const SCENARIOS: Record<string, { text?: string; items: () => Annotation[]; error?: boolean; delay?: number }> = {
   empty: { items: () => [] },
@@ -215,6 +232,8 @@ export const SCENARIOS: Record<string, { text?: string; items: () => Annotation[
   many: { items: many },
   resolved: { items: resolvedSet },
   orphan: { text: orphanText, items: orphanSet },
+  table: { text: tableText, items: tableSet },
+  tableAlone: { text: tableText, items: () => [] },
   // Mara asked an agent to go through her comments; it answered her thread with a replacement for the passage.
   review: {
     items: () =>

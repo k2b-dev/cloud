@@ -119,11 +119,10 @@ const table = [
 ].join("\n");
 const query = ":::query\nsource: notes\ncolumns:\n  - $title\n  - $tags\n:::";
 
-test("Book tables give lines, row hover and column bands one width", async () => {
+test("the table of a query gives lines, row hover and column bands one width", async () => {
   const page = await open(`${query}\n\n${prose}\n\n${table}`, 720);
   try {
-    // The query table first, then the Markdown table.
-    for (const index of [0, 1]) {
+    for (const index of [0]) {
       const idle = await measure(page, index);
       expect({ ...idle, layout: undefined }).toEqual({
         rows: idle.rows.map(() => [0, 0]),
@@ -149,7 +148,49 @@ test("Book tables give lines, row hover and column bands one width", async () =>
   }
 });
 
-test("a wide Book table scrolls in itself on a phone, bleed included, and the page does not", async () => {
+test("a table of the note has the lines and the sizes of the editor's grid, and nothing changes below the pointer", async () => {
+  const page = await open(`${prose}\n\n${table}`, 720);
+  try {
+    const look = () =>
+      page.evaluate(() => {
+        const wrap = document.querySelector(".md-table-wrap")!;
+        const prose = document.querySelector("article > p")!.getBoundingClientRect();
+        const grid = wrap.querySelector("table")!.getBoundingClientRect();
+        const values = getComputedStyle(document.body);
+        const value = (name: string) => values.getPropertyValue(`--k2b-ste-${name}`);
+        return {
+          edges: [grid.left - prose.left, grid.right - prose.right].map(Math.round),
+          values: [value("font-size"), value("line-height"), value("head-weight"), `${value("pad")} ${value("pad-side")}`],
+          cells: [...wrap.querySelectorAll("th, td")].map((cell) => {
+            const [style, text] = [getComputedStyle(cell), getComputedStyle(cell.firstElementChild!)];
+            return {
+              lines: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].join(" "),
+              look: [text.fontSize, text.lineHeight, text.fontWeight, `${text.paddingTop} ${text.paddingLeft}`],
+              ground: style.backgroundColor,
+              row: getComputedStyle(cell.parentElement!).backgroundColor,
+              band: getComputedStyle(cell, "::after").content,
+              box: JSON.stringify(cell.getBoundingClientRect()),
+            };
+          }),
+        };
+      });
+    const idle = await look();
+    expect(idle.edges).toEqual([0, 0]);
+    expect(idle.cells.map(({ lines }) => lines)).toEqual(idle.cells.map((_, at) => `${at < 3 ? 1 : 0}px 1px 1px ${at % 3 ? 0 : 1}px`));
+    expect(idle.cells[0]!.look).toEqual(idle.values);
+    // The title of a column that ends on the right keeps the room of the arrow before it.
+    expect(idle.cells[2]!.look.at(-1)).toBe("7px 30px");
+    for (const { look } of idle.cells.slice(3)) expect(look).toEqual([...idle.values.slice(0, 2), "400", idle.values[3]!]);
+    expect(new Set(idle.cells.slice(0, 3).map(({ ground }) => ground)).size).toBe(1);
+    expect(idle.cells[0]!.ground).not.toBe(idle.cells[3]!.ground);
+    await hoverInPlace(page.locator(".md-table td").last());
+    expect(await look()).toEqual(idle);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a wide Book table scrolls in itself on a phone, and the page does not", async () => {
   const columns = Array.from({ length: 16 }, (_, index) => `Spalte${index + 1}`);
   const wide = [`| ${columns.join(" | ")} |`, `|${" --- |".repeat(16)}`, `|${" 12.400 |".repeat(16)}`].join("\n");
   const page = await open(`${prose}\n\n${wide}`, 360);
@@ -163,12 +204,11 @@ test("a wide Book table scrolls in itself on a phone, bleed included, and the pa
       return {
         scrolls: wrap.scrollWidth > wrap.clientWidth,
         bleed: [Math.round(prose.left - box.left), Math.round(box.right - prose.right)],
-        // Scrolled to the end, the last column keeps its band past the text.
         end: Math.abs(Math.round(box.right - last.right)),
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       };
     });
-    expect(scroll).toEqual({ scrolls: true, bleed: [8, 8], end: 0, page: 0 });
+    expect(scroll).toEqual({ scrolls: true, bleed: [0, 0], end: 0, page: 0 });
   } finally {
     await page.close();
   }
