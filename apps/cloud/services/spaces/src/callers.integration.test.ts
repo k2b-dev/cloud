@@ -15,10 +15,12 @@ import { SignJWT } from "jose";
 import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
+import { islandProps } from "../../../../../scripts/fixtures/island-props";
 import { asCore } from "../../../../../scripts/fixtures/platform";
 import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
+import type { Space } from "./contracts";
 
 // What the pages, the administration and the list of access of Spaces answer to each sort of account. The database, the
 // sign-ins and the middleware are real. What the entries of a Space give each of them stands in
@@ -72,6 +74,7 @@ suiteFor(
     const entry = await insert(sql`INSERT INTO auth.access (user_id, service_account_id, permission)
       VALUES (${principal.user ?? null}::uuid, ${principal.account ?? null}::uuid, ${permission}) RETURNING id`);
     await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space.id}::uuid, ${entry}::uuid)`;
+    return entry;
   };
 
   beforeAll(async () => {
@@ -159,9 +162,9 @@ suiteFor(
   type Who = keyof Awaited<ReturnType<typeof everybody>>;
   type Row<T> = Record<Who, T>;
 
-  const send = (headers: Headers, path: string, json?: unknown) =>
+  const send = (headers: Headers, path: string, json?: unknown, method = json === undefined ? "GET" : "POST") =>
     cloud.request(`${ORIGIN}${path}`, {
-      method: json === undefined ? "GET" : "POST",
+      method,
       headers: {
         ...headers,
         origin: ORIGIN,
@@ -260,4 +263,84 @@ suiteFor(
       nobody: 401,
     } satisfies Row<number | string>);
   }, 60_000);
+
+  test("the address of the calendar goes to people and to programs with all rights of their person", async () => {
+    const at = `/api/spaces/${space.shortId}`;
+    /** What the answer holds: an address, and whether it opens the calendar, or the status of a refusal. */
+    const address = async (headers: Headers, path: string, json?: unknown, method?: string) => {
+      const answer = await send(headers, path, json, method);
+      if (!answer.ok) return answer.status;
+      const text = await answer.text();
+      const html = answer.headers.get("content-type")?.startsWith("text/html");
+      const token = (html ? JSON.stringify(islandProps(text).islands) : text).match(/"icalToken":"([^"]+)"/)?.[1];
+      if (!token) return "none";
+      return (await send(headers, `/api/spaces/calendar/ical/${token}.ics`)).ok ? "opens" : "does not open";
+    };
+    /** A new Space is answered like its details, which the table asks for too. */
+    const created = async (headers: Headers) => {
+      const answer = await send(headers, "/api/spaces", { name: "Yard", color: "#22c55e" });
+      if (!answer.ok) return answer.status;
+      const { id, icalToken } = (await answer.json()) as Space;
+      const details = (await (await send(headers, `/api/spaces/${id}`)).json()) as Space;
+      return icalToken === details.icalToken ? "like its details" : "another address";
+    };
+    const answers = async (headers: Headers) => {
+      const page = { ...headers, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+      return {
+        renewed: await address(headers, `${at}/regenerate-ical-token`, {}),
+        list: await address(headers, "/api/spaces"),
+        resolved: await address(headers, `/api/spaces/resolve?space=${space.shortId}`),
+        details: await address(headers, at),
+        changed: await address(headers, at, { description: "Beds and paths" }, "PATCH"),
+        settings: await address(headers, `${at}/settings-context`),
+        page: await address(page, `/app/spaces/${space.shortId}`),
+        settingsPage: await address(page, `/app/spaces/${space.shortId}/settings`),
+        created: await created(headers),
+      };
+    };
+    type Answers = Awaited<ReturnType<typeof answers>>;
+    const person: Answers = {
+      renewed: "opens",
+      list: "opens",
+      resolved: "opens",
+      details: "opens",
+      changed: "opens",
+      settings: "opens",
+      page: "opens",
+      settingsPage: "opens",
+      created: "like its details",
+    };
+    const manages: Answers = {
+      renewed: 403,
+      list: "none",
+      resolved: "none",
+      details: "none",
+      changed: "none",
+      settings: 403,
+      page: 403,
+      settingsPage: 403,
+      created: 403,
+    };
+    const reads: Answers = { ...manages, changed: 403 };
+
+    const other = testShortId();
+    await sql`INSERT INTO spaces.spaces (short_id, name) VALUES (${other}, 'Orchard')`;
+    const callers = { ...(await everybody()), "an account of another Space": await keyOf(await accountAt("space", other)) };
+    // Every account may read a public Space.
+    const open = await share({}, "read");
+    try {
+      for (const [who, expected] of [
+        ["Ben in the browser", person],
+        ["a key with all rights of Ben", person],
+        ["an account of the Space that manages it", manages],
+        ["an account of the organization that manages the Space", manages],
+        ["an account of another Space", reads],
+        ["an account of Anna with rights of its own", reads],
+        ["the account with which an app signs in", reads],
+      ] as const)
+        expect({ who, answers: await answers(callers[who]) }).toEqual({ who, answers: expected });
+    } finally {
+      await sql`DELETE FROM auth.access WHERE id = ${open}::uuid`;
+    }
+  }, 120_000);
 });

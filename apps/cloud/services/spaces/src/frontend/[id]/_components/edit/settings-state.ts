@@ -23,7 +23,7 @@ export const loadSpaceSettingsContext = async (params: {
   const { permission } = access;
   const detail = await authorizedSpace.detail(access.proof);
   if (!detail) return fail(err.notFound("Space"));
-  const publicDetail = await spacesPublicResources.projectSpaceDetail(detail);
+  const publicDetail = await spacesPublicResources.projectSpaceDetail(detail, params.request.authority);
 
   const admin = await params.request.permissions.require(spaceRule, access.spaceId, "admin");
   if (!admin.ok) {
