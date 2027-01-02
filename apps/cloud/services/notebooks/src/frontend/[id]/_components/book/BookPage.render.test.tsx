@@ -48,6 +48,7 @@ const render = (
               html,
               noteTitle: "Welcome",
               cursor: null,
+              history: null,
               now: "2026-10-16T17:30:00.000Z",
               dateConfig: { locale, timeZone: "Europe/Berlin" },
               userId: "reader",
@@ -158,6 +159,7 @@ describe("Book on v2", () => {
       "BookMermaid.island.tsx",
       "BookCharts.island.tsx",
       "BookBar.island.tsx",
+      "BookHistory.island.tsx",
     ]);
     // the pane keeps one name while the reader moves from note to note
     expect((await selectHtml(html, '[data-k2-part="Pane"]'))[0]?.attributes["aria-label"]).toBe("Company handbook");

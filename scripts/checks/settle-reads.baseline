@@ -41,7 +41,6 @@ apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/EditorToolbar
 apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/note-preview.browser.test.ts | 3
 apps/cloud/services/notebooks/src/frontend/[id]/_components/graph/notebook-graph.browser.test.ts | 9
 apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/notebook-sidebar.browser.test.ts | 13
-apps/cloud/services/notebooks/src/frontend/[id]/_components/versions/version-history.browser.test.ts | 1
 apps/cloud/services/notebooks/src/frontend/lib/editor/lists.browser.test.ts | 1
 apps/cloud/services/notebooks/src/frontend/lib/notebook-charts.browser.test.ts | 5
 apps/cloud/services/spaces/src/frontend/[id]/_components/kanban/kanban-board.browser-suite.ts | 19

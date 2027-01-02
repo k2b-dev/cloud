@@ -159,8 +159,8 @@ type HeadOptions = {
   addsTags?: boolean;
 };
 
-/** Who changed the note last and when, in the words of the line. */
-const changeHtml = (change: LastChange, options: HeadOptions): string => {
+/** Who changed the note last and when, in the words of the line: a button for its panel, or the words alone. */
+const changeHtml = (change: LastChange, options: HeadOptions, still?: { current: boolean }): string => {
   if (!change.at) return "";
   const t = notebookWorkspaceMessages.resolve([options.locale]).t;
   // `now` only decides whether the year is told.
@@ -170,11 +170,15 @@ const changeHtml = (change: LastChange, options: HeadOptions): string => {
     by?.kind === "user" && by.id && by.avatarHash
       ? `/api/accounts/users/${encodeURIComponent(by.id)}/avatar?rev=${encodeURIComponent(by.avatarHash)}`
       : undefined;
-  return partHtml(
-    "change",
-    by ? faceHtml({ name: by.displayName, src }) : icon("ti ti-history"),
-    by ? t.titleMeta({ name: by.displayName, when }) : t.titleMetaAt({ when }),
-  );
+  const lead = by ? faceHtml({ name: by.displayName, src }) : icon("ti ti-history");
+  // A version of the past is no last change.
+  const words =
+    still && !still.current
+      ? [by?.displayName, when].filter(Boolean).join(" · ")
+      : by
+        ? t.titleMeta({ name: by.displayName, when })
+        : t.titleMetaAt({ when });
+  return still ? `<span class="nb-part">${lead}<span>${highlight.escape(words)}</span></span>` : partHtml("change", lead, words);
 };
 
 const headingHtml = (heading: HeadHeading, locale: string) => {
@@ -251,6 +255,30 @@ export const noteHeadHtml = (state: NoteHeadState, options: HeadOptions): string
     state.tasks.total > 0 ? partHtml("tasks", icon("ti ti-checklist"), t.tasksDone(state.tasks)) : "",
   ].join("");
   return `<div class="nb-head"><div class="nb-title-meta" role="group" aria-label="${highlight.escape(t.aboutNote)}">${parts}</div><div class="nb-head-row">${tagsHtml(state.tags, options)}${contentsHtml(state, options.locale)}</div></div>`;
+};
+
+/**
+ * What stands under the title of a version in the note's history: who wrote it and when, its tags and its contents.
+ * Nothing in it opens a panel or writes, and the row has the room that the note's has, so the text below stays where it
+ * was.
+ */
+export const versionHeadHtml = (
+  version: { change: LastChange; current: boolean; tags: string[]; headings: HeadHeading[]; ownContents: boolean },
+  options: HeadOptions,
+): string => {
+  const t = notebookWorkspaceMessages.resolve([options.locale]).t;
+  const { headings } = version;
+  const shown = headings.length <= CONTENTS_OPEN + 1 ? headings : headings.slice(0, CONTENTS_OPEN);
+  const more = headings.length - shown.length;
+  const contents =
+    version.ownContents || headings.length < CONTENTS_FROM
+      ? ""
+      : `<nav class="nb-contents" aria-label="${highlight.escape(t.contents)}"><div class="nb-contents-head">${highlight.escape(t.contents)} <em>${headings.length}</em></div><ul>${shown
+          .map((heading) => headingHtml(heading, options.locale))
+          .join(
+            "",
+          )}</ul>${more > 0 ? `<div class="nb-contents-more">${highlight.escape(t.moreHeadings({ count: more }))}</div>` : ""}</nav>`;
+  return `<div class="nb-head"><div class="nb-title-meta">${changeHtml(version.change, options, version)}</div><div class="nb-head-row">${tagsHtml(version.tags, options)}${contents}</div></div>`;
 };
 
 /** Where the page's own text starts: after the note's symbol and cover (`bookLookHtml`, service/book.ts), nested divs. */

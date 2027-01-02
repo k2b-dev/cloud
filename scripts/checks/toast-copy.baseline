@@ -169,8 +169,6 @@ apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx
 apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
 apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/WorkspaceEventBridge.island.tsx | untitled | t().liveUpdatesStopped
 apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/useFavoriteNotes.ts | untitled | t().favoriteUpdateFailed
-apps/cloud/services/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | error instanceof Error ? error.message : t.restoreFailed
-apps/cloud/services/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | t.restoreUndone
 apps/cloud/services/notebooks/src/frontend/lib/attachment-preview.tsx | untitled | t.previewAttachmentFailed
 apps/cloud/services/pwa/src/frontend/_components/PairingNotice.island.tsx | tone-icon | "ti ti-info-circle"
 apps/cloud/services/pwa/src/frontend/_components/PairingNotice.island.tsx | untitled | text

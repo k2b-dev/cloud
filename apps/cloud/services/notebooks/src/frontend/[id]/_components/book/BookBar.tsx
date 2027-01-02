@@ -30,10 +30,9 @@ export type BookBarProps = {
 /**
  * Book's bar over the bottom of the page (cloud-dev/notebooks-lesen v3, variant C): "Zur Notiz" back to where the note
  * is written, the note's open comments with their number, and "⋯" with the note's link, printing and the version
- * history. Book is where a note is read, so a person who may not write it has no way back and no version history,
- * which the server opens only for writers: they are already where they read. Book has no head row; who changed the note
- * last stands under its title. The reader moves between notes without a new page, so the bar follows each note's
- * snapshot.
+ * history. Book is where a note is read, so a person who may not write it has no way back: they are already where they
+ * read. Book has no head row; who changed the note last stands under its title. The reader moves between notes without
+ * a new page, so the bar follows each note's snapshot.
  */
 export default function BookBar(props: BookBarProps) {
   const locale = useLocale();
@@ -62,10 +61,7 @@ export default function BookBar(props: BookBarProps) {
     return [
       ...(noteId ? [{ label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(props.notebookId, noteId) }] : []),
       printEntry(t().print),
-      // the server opens versions only for those who may write
-      ...(noteId && shown().canWrite
-        ? [{ label: t().versionHistory, icon: "history", href: buildVersionsUrl(props.notebookId, noteId) }]
-        : []),
+      ...(noteId ? [{ label: t().versionHistory, icon: "history", href: buildVersionsUrl(props.notebookId, noteId) }] : []),
     ];
   };
   const headings = steadyHeadings(
@@ -85,7 +81,6 @@ export default function BookBar(props: BookBarProps) {
             now={props.now}
             dateConfig={props.dateConfig}
             currentUserId={props.userId}
-            canWrite={shown().canWrite}
           />
         )}
       </Show>

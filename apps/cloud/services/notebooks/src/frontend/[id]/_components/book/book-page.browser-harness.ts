@@ -5,6 +5,7 @@ import { mount } from "../../../../../../../../../packages/ssr/src/mount";
 import BookBar from "./BookBar";
 import BookCharts from "./BookCharts";
 import BookController from "./BookController";
+import BookHistory from "./BookHistory";
 import BookMermaid from "./BookMermaid";
 import BookPager from "./BookPager";
 import BookSidebar from "./BookSidebar";
@@ -29,6 +30,7 @@ mount(BookController, island("BookController"));
 mount(BookMermaid, island("BookMermaid"));
 mount(BookCharts, island("BookCharts"));
 mount(BookPager, island("BookPager"));
+mount(BookHistory, island("BookHistory"));
 attachWorkspaces();
 // the phone's shell menu, as its title row opens it: it shows the navigation the page's sidebar provides
 window.openShellMenu = () => void openCloudMobileMenu({ apps: [], legalLinks: [] });

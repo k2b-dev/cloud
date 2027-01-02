@@ -90,7 +90,6 @@ describe("authorized Book refresh routes", () => {
     expect(calls.head.mock.calls[0]?.[0]).toMatchObject({
       note: { id: note.id },
       notebookShortId: "book01",
-      canWrite: false,
       userId: params.userId,
       bypassAccess: false,
       book: { headings: [{ id: "heading-welcome", line: 1 }], parts: { links: [], files: [], tasks: [] } },

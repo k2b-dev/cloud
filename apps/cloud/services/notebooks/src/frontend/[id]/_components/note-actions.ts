@@ -160,8 +160,7 @@ export const createNoteActions = (options: {
             },
           ]
         : []),
-      // the server opens versions only for those who may write
-      ...(canWrite ? [{ label: t().versionHistory, icon: "history", href: buildVersionsUrl(notebookId, noteId) }] : []),
+      { label: t().versionHistory, icon: "history", href: buildVersionsUrl(notebookId, noteId) },
       { label: t().showInGraph, icon: "affiliate", href: buildGraphUrl(notebookId, noteId, options.presentationMode) },
       "separator",
       { label: t().copyAsText, icon: "copy", onClick: copyText },

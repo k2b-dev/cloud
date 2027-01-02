@@ -2120,6 +2120,32 @@ export const listSnapshotCursors = async (params: {
   return rows.map((row) => ({ noteId: row.id, streamCursor: row.yjs_stream_cursor }));
 };
 
+/** The people of a version, as JSON, for a query that names the version `version`. */
+const versionContributors = () => sql`
+  COALESCE(
+    (
+      SELECT jsonb_agg(
+        jsonb_build_object(
+          'kind', contributor.actor_kind,
+          'id', contributor.actor_id,
+          'displayName', COALESCE(
+            NULLIF(actor_user.display_name, ''),
+            actor_user.uid,
+            actor_service.name,
+            CASE contributor.actor_kind WHEN 'user' THEN 'Former user' ELSE 'Former service account' END
+          ),
+          'avatarHash', actor_user.avatar_hash
+        ) ORDER BY contributor.actor_kind, contributor.actor_id
+      )
+      FROM notebooks.note_version_contributors contributor
+      LEFT JOIN auth.users actor_user ON contributor.actor_kind = 'user' AND actor_user.id = contributor.actor_id
+      LEFT JOIN auth.service_accounts actor_service
+        ON contributor.actor_kind = 'service_account' AND actor_service.id = contributor.actor_id
+      WHERE contributor.version_id = version.id
+    ),
+    '[]'::jsonb
+  )`;
+
 /**
  * List versions of a note with pagination.
  */
@@ -2137,34 +2163,9 @@ export const listVersions = async (params: {
   `;
 
   const rows = await sql<DbNoteVersion[]>`
-    SELECT
-      version.id,
-      version.note_id,
-      version.created_by,
-      version.created_at,
-      COALESCE(
-        jsonb_agg(
-          jsonb_build_object(
-            'kind', contributor.actor_kind,
-            'id', contributor.actor_id,
-            'displayName', COALESCE(
-              NULLIF(actor_user.display_name, ''),
-              actor_user.uid,
-              actor_service.name,
-              CASE contributor.actor_kind WHEN 'user' THEN 'Former user' ELSE 'Former service account' END
-            ),
-            'avatarHash', actor_user.avatar_hash
-          ) ORDER BY contributor.actor_kind, contributor.actor_id
-        ) FILTER (WHERE contributor.actor_id IS NOT NULL),
-        '[]'::jsonb
-      ) AS contributors
+    SELECT version.id, version.note_id, version.created_by, version.created_at, ${versionContributors()} AS contributors
     FROM notebooks.note_versions version
-    LEFT JOIN notebooks.note_version_contributors contributor ON contributor.version_id = version.id
-    LEFT JOIN auth.users actor_user ON contributor.actor_kind = 'user' AND actor_user.id = contributor.actor_id
-    LEFT JOIN auth.service_accounts actor_service
-      ON contributor.actor_kind = 'service_account' AND actor_service.id = contributor.actor_id
     WHERE version.note_id = ${noteId}::uuid
-    GROUP BY version.id
     ORDER BY version.created_at DESC, version.id DESC
     LIMIT ${perPage} OFFSET ${offset}
   `;
@@ -2429,6 +2430,54 @@ export const getLatestVersionBefore = async (params: {
     createdAt: row.created_at.toISOString(),
     contentMd: versionMarkdown({ contentMd: row.content_md, yjsSnapshot: new Uint8Array(row.yjs_snapshot ?? []) }),
   };
+};
+
+export type NoteVersionText = NoteVersion & { contentMd: string; cursor: string };
+
+/** A place in a note's versions: the time as the database keeps it, finer than an address, and the id beside it. */
+const VERSION_CURSOR = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z)_([0-9a-f-]{36})$/;
+export const isVersionCursor = (cursor: string): boolean => {
+  const [, , id] = VERSION_CURSOR.exec(cursor) ?? [];
+  return id !== undefined && VERSION_ID_REGEX.test(id);
+};
+
+/**
+ * Versions of a note with their text, newest first: those after `after`, or the ones `versionIds` names, without those
+ * that are gone. A version that is saved meanwhile moves no later page.
+ */
+export const listVersionTexts = async (params: {
+  noteId: string;
+  after?: string;
+  versionIds?: readonly string[];
+  limit: number;
+}): Promise<NoteVersionText[]> => {
+  const [, time = null, id = null] = (params.after && VERSION_CURSOR.exec(params.after)) || [];
+  const ids = params.versionIds ? toPgUuidArray(params.versionIds.filter((id) => VERSION_ID_REGEX.test(id))) : null;
+  const rows = await sql<(DbNoteVersion & { content_md: string | null; yjs_snapshot: Buffer | null; cursor: string })[]>`
+    SELECT version.id, version.note_id, version.created_by, version.created_at, ${versionContributors()} AS contributors,
+      version.content_md, CASE WHEN version.content_md IS NULL THEN version.yjs_snapshot END AS yjs_snapshot,
+      to_char(version.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '_' || version.id AS cursor
+    FROM notebooks.note_versions version
+    WHERE version.note_id = ${params.noteId}::uuid
+      AND (${ids}::uuid[] IS NULL OR version.id = ANY(${ids}::uuid[]))
+      AND (${time}::timestamptz IS NULL OR (version.created_at, version.id) < (${time}::timestamptz, ${id}::uuid))
+    ORDER BY version.created_at DESC, version.id DESC
+    LIMIT ${params.limit}
+  `;
+  return rows.map((row) => ({
+    ...mapToNoteVersion(row),
+    contentMd: versionMarkdown({ contentMd: row.content_md, yjsSnapshot: new Uint8Array(row.yjs_snapshot ?? []) }),
+    cursor: row.cursor,
+  }));
+};
+
+/** When a version of this note was saved; null for one that is gone or belongs to another note. */
+export const versionTime = async (params: { noteId: string; versionId: string }): Promise<string | null> => {
+  if (!VERSION_ID_REGEX.test(params.versionId)) return null;
+  const [row] = await sql<{ created_at: Date }[]>`
+    SELECT created_at FROM notebooks.note_versions WHERE id = ${params.versionId}::uuid AND note_id = ${params.noteId}::uuid
+  `;
+  return row?.created_at.toISOString() ?? null;
 };
 
 const restoreInPlaceLocked = async (params: {

@@ -314,8 +314,17 @@ export const list = async (params: {
   };
 };
 
-/** Call only after the caller has authorized access to this note. */
-export const noteAuthors = async ({ noteId }: { noteId: string }): Promise<NoteAuthors> => {
+/**
+ * Call only after the caller has authorized access to this note. `typedBy` is who typed last where the log of the text
+ * knows it already: the activity learns of an edit once it is saved.
+ */
+export const noteAuthors = async ({
+  noteId,
+  typedBy = null,
+}: {
+  noteId: string;
+  typedBy?: NotebookActivityIdentity | null;
+}): Promise<NoteAuthors> => {
   const rows = await sql<
     {
       role: "creator" | "editor";
@@ -336,9 +345,11 @@ export const noteAuthors = async ({ noteId }: { noteId: string }): Promise<NoteA
       ) creation ON true
       WHERE note.id = ${noteId}::uuid AND (creation.actor_kind IS NOT NULL OR note.created_by IS NOT NULL)
       UNION ALL
+      SELECT 'editor', ${typedBy?.kind ?? null}::text, ${typedBy?.id ?? null}::uuid WHERE ${typedBy !== null}
+      UNION ALL
       SELECT 'editor', actor_kind, actor_id FROM (
         SELECT actor_kind, actor_id FROM notebooks.activity_events
-        WHERE note_id = ${noteId}::uuid AND action IN ('note.edited', 'note.restored', 'note.created')
+        WHERE ${typedBy === null} AND note_id = ${noteId}::uuid AND action IN ('note.edited', 'note.restored', 'note.created')
         ORDER BY last_occurred_at DESC, id DESC LIMIT 1
       ) latest
     )

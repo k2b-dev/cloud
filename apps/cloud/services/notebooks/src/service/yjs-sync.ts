@@ -1,5 +1,11 @@
 import { getProcessSync, lazySync } from "@k2b/cloud";
-import { type SharedTextContributor, type SharedTextEvent, type SharedTextSyncEvent, sharedText } from "@k2b/cloud/shared-text";
+import {
+  type SharedTextActor,
+  type SharedTextContributor,
+  type SharedTextEvent,
+  type SharedTextSyncEvent,
+  sharedText,
+} from "@k2b/cloud/shared-text";
 import type { TopicInventoryEntry } from "@k2b/sync";
 import type * as Y from "yjs";
 
@@ -69,6 +75,17 @@ export const replayYjsTopicToCursor = (config: {
     restoreRevision: config.restoreRevision,
     signal: config.signal,
   });
+
+/** When a note was last typed in and by whom, whether that is saved yet or not; null once the log does not hold it any more. */
+export const lastTyped = async (noteId: string): Promise<{ at: string; by: SharedTextActor | null } | null> => {
+  const topic = createYjsTopic();
+  const latest = await topic.latestCursor({ tenantId: noteId });
+  if (!latest) return null;
+  const before = topic.cursorAt(topic.cursorSequence(latest) - 1);
+  for await (const event of topic.replay({ tenantId: noteId, after: before, until: latest }))
+    if (event.data.kind === "sync") return { at: event.publishedAt.toISOString(), by: event.data.actor ?? null };
+  return null;
+};
 
 /**
  * The exact declaration of a pre-0.11 per-note topic. Only the legacy

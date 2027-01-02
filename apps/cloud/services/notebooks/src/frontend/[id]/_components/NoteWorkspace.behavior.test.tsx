@@ -116,6 +116,7 @@ for (const [mode, works] of [
               mode,
               canEdit: true,
               emptyText: "",
+              history: null,
               note: noteView(heads, ctx, text, { mode }),
             }),
           dom.root,
@@ -227,6 +228,7 @@ domTest("the last change, the people here and the text's mode are current when t
         mode: "edit",
         canEdit: true,
         emptyText: "",
+        history: null,
         note: noteView(heads, ctx, text, {
           mode: "edit",
           head: heads.noteHeadOf(text, { noteId, noteAuthors: { createdBy: null, lastEditedBy }, updatedAt: NOTES_NOW }),
@@ -284,7 +286,7 @@ domTest("the last change, the people here and the text's mode are current when t
 });
 
 for (const canWrite of [true, false])
-  domTest(`"⋯" of a note that is only shown ${canWrite ? "leads a writer" : "never leads a reader"} to the version history`, async () => {
+  domTest(`"⋯" of a note that is only shown leads a ${canWrite ? "writer" : "reader"} to the version history`, async () => {
     const dom = createDomTestHarness();
     const restoreStorage = bindSessionStorage(dom);
     delegateEvents(["click"], dom.document);
@@ -300,6 +302,7 @@ for (const canWrite of [true, false])
           mode: "read",
           canEdit: false,
           emptyText: "",
+          history: null,
           note: noteView(heads, ctx, "Text", { mode: "read", canWrite }),
         }),
       dom.root,
@@ -308,7 +311,7 @@ for (const canWrite of [true, false])
       const menu = await openMenu(dom.root);
       const entries = [...menu.querySelectorAll('[role^="menuitem"]')].map((entry) => entry.textContent?.trim() ?? "");
       expect(entries.some((entry) => entry.startsWith("Print"))).toBe(true);
-      expect(entries.includes("Version history")).toBe(canWrite);
+      expect(entries).toContain("Version history");
     } finally {
       dispose();
       await dom.settlePopupTimers();

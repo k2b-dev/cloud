@@ -51,7 +51,7 @@ describe("Note editor surface", () => {
     const source = await Bun.file(resolve(import.meta.dir, "NoteEditor.tsx")).text();
     const handler = source.match(/const onPopState = \(\) => \{([\s\S]*?)\n {4}\};/)?.[1] ?? "";
     expect(handler).toMatch(
-      /if \(window\.location\.href === shownHref\) \{\s*navigation\.cancel\(\);[\s\S]*?return;\s*\}[\s\S]*navigateSoft/,
+      /if \(withoutHistory\(window\.location\.href\) === shownHref\) \{\s*navigation\.cancel\(\);[\s\S]*?return;\s*\}[\s\S]*navigateSoft/,
     );
   });
 });

@@ -9,11 +9,14 @@ import * as Y from "yjs";
 import { fontPreloadLinks } from "../../../../../../../../../scripts/fixtures/cloud-font-head";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
+import { historyTarget } from "../../../../lib/history-address";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type { Backlink } from "../../../../service/links";
 import type { NoteHeadData } from "../../../../service/note-head";
+import { addCurrent, type HistoryView, rowFor, savedRows, versionHtml } from "../../../../service/note-history";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import { earlyViewOf } from "../editor/early-view.fixture";
+import type { HistoryOnArrival } from "../history/NoteHistory";
 import type { NoteView } from "../NoteWorkspace";
 import "../detail/ssr-test-plugin";
 import { headState, noteHeadHtml } from "./note-head";
@@ -39,7 +42,12 @@ export type NotePage = {
   notes?: Backlink[];
   /** The files of the notebook; without them, those of `head`. */
   files?: NoteHeadData["attachments"];
+  /** The saved versions, newest first. */
+  versions?: SavedVersion[];
 };
+export type SavedVersion = { id: string; at: string; by: string; text: string };
+/** Rows in one page of the history. */
+const HISTORY_PAGE = 20;
 
 /**
  * The page of one note as Cloud serves it, with everybody who has it open: the server renders the page, its island
@@ -92,6 +100,14 @@ export const startNotePage = async () => {
   let docs = new Map<string, Y.Doc>();
   /** The answer with the next note waits for this. */
   let held: Promise<void> | null = null;
+  /** When the note got the words that no version holds yet. */
+  let changedAt = NOW;
+  /** How the history answers: after `wait`, with the status `failing`, or as the real `service` does for a path below the note. */
+  const answers: {
+    wait: ((url: URL) => Promise<unknown> | undefined) | null;
+    failing: number | null;
+    service: ((path: string) => Promise<Response>) | null;
+  } = { wait: null, failing: null, service: null };
   /** The notes' connection: while it is down, every try to connect is refused. */
   let connected = true;
   /** The server answers what a page writes with this error, as after the end of a session. */
@@ -120,6 +136,16 @@ export const startNotePage = async () => {
     for (const socket of open) socket.send(push("note01", update, null));
   };
 
+  /** The note as it is now becomes a version; nothing is saved twice. */
+  const saveVersion = (id: string, by: string, at = new Date(Date.parse(changedAt) + 1000).toISOString()): string => {
+    const versions = notes.note01!.versions ?? [];
+    notes.note01!.versions = versions;
+    if (versions[0]?.text === text()) return versions[0].id;
+    changedAt = at;
+    versions.unshift({ id, at, by, text: text() });
+    return id;
+  };
+
   const detailOf = (noteId: string) => {
     const { createdAt, updatedAt } = noteHeadOf(text(noteId), notes[noteId]!.head);
     return {
@@ -141,7 +167,57 @@ export const startNotePage = async () => {
   });
   const headOf = (noteId: string) => noteHeadOf(text(noteId), { ...notes[noteId]!.head, noteId });
 
-  const markup = (noteId: string) => {
+  /** The history as the server reads it, with the versions of this page's memory. */
+  const person = (name: string) => ({ kind: "user" as const, id: `u-${name}`, displayName: name, avatarHash: null });
+  const historyOf = (noteId: string, asked: { at?: string | null; after?: string | null; drawn?: boolean }): HistoryView => {
+    const page = notes[noteId]!;
+    const all = (page.versions ?? []).map(({ id, at, by, text }) => ({ id, createdAt: at, contributors: [person(by)], contentMd: text }));
+    const target = historyTarget(asked.at ?? undefined) ?? undefined;
+    const from = asked.after ? all.findIndex(({ id }) => id === asked.after) + 1 : 0;
+    const until = target?.kind === "at" ? Date.parse(target.at) : Number.POSITIVE_INFINITY;
+    let end = from + HISTORY_PAGE;
+    while (all[end] && Date.parse(all[end - 1]!.createdAt) > until) end += HISTORY_PAGE;
+    const rows = savedRows(all.slice(from, end), all[end], all.at(-1)?.createdAt ?? NOW);
+    if (!asked.after) addCurrent(rows, all[0]?.contentMd, { text: text(noteId), at: changedAt, by: person("Mira Solberg") });
+    const shown = target ? rowFor(rows, target) : null;
+    return {
+      rows,
+      write: page.as !== "reader",
+      locked: page.lockedAt !== undefined,
+      next: all[end] ? all[end - 1]!.id : null,
+      shown,
+      drawn: shown && asked.drawn ? (drawnOf(noteId, [shown.key])[0] ?? null) : null,
+    };
+  };
+  const drawnOf = (noteId: string, keys: string[]) => {
+    const { locale = "en" } = notes[noteId]!;
+    const now = historyOf(noteId, {}).rows[0]!;
+    const states = [
+      ...(now.versionId ? [] : [{ key: now.key, text: text(noteId), at: now.at, by: now.people[0]!, current: true }]),
+      ...(notes[noteId]!.versions ?? []).map(({ id, at, by, text }) => ({ key: id, text, at, by: person(by), current: id === now.key })),
+    ];
+    return states
+      .filter(({ key }) => keys.includes(key))
+      .map((state) => ({
+        key: state.key,
+        html: versionHtml(state, renderNotebookBook({ markdown: state.text, notebookId: "book01", noteId, locale }), {
+          look: { icon: null, cover: null },
+          notebookShortId: "book01",
+          mode: "write",
+          now: NOW,
+          timeZone: notesContext(sampleNotes(), "read").dateConfig.timeZone ?? "UTC",
+          locale,
+        }),
+      }));
+  };
+  /** The history that the page arrives with, where the address `at` asks for one. */
+  const arrivalOf = async (noteId: string, at: string | null): Promise<HistoryOnArrival | null> => {
+    if (at === null) return null;
+    if (answers.failing) return { at, view: null };
+    if (!answers.service) return { at, view: historyOf(noteId, { at, drawn: true }) };
+    return { at, view: await (await answers.service(`history?${new URLSearchParams({ at, mode: "write" })}`)).json() };
+  };
+  const markup = (noteId: string, history: HistoryOnArrival | null) => {
     const { as, lockedAt, locale = "en", mode = "rich", dictation } = notes[noteId]!;
     const content = text(noteId);
     const readOnly = as !== undefined || lockedAt !== undefined;
@@ -200,6 +276,7 @@ export const startNotePage = async () => {
                 canEdit: canWrite && !lockedAt,
                 emptyText: "",
                 note,
+                history,
               });
             },
           });
@@ -270,6 +347,35 @@ export const startNotePage = async () => {
       }
       if (url.pathname === "/api/notebooks/book01/attachments")
         return Response.json(notes[noteId]!.files ?? notes[noteId]!.head?.attachments ?? []);
+      if (url.pathname.includes("/history")) {
+        server.timeout(request, 0);
+        await answers.wait?.(url);
+        if (answers.failing) return Response.json({ message: "Not now" }, { status: answers.failing });
+        if (answers.service) return answers.service(`${url.pathname.slice(url.pathname.indexOf("/history") + 1)}${url.search}`);
+        const query = url.searchParams;
+        return Response.json(
+          url.pathname.endsWith("/drawn")
+            ? drawnOf(noteId, query.get("keys")!.split(","))
+            : historyOf(noteId, { at: query.get("at"), after: query.get("after"), drawn: query.has("mode") }),
+        );
+      }
+      const version = /\/versions\/([\w-]+)\/(restore|copy)$/.exec(url.pathname);
+      if (version) {
+        const saved = notes[noteId]!.versions!.find(({ id }) => id === version[1])!;
+        if (version[2] === "copy") {
+          notes.copy01 = { text: saved.text };
+          docs.set("copy01", new Y.Doc());
+          docs.get("copy01")!.getText("codemirror").insert(0, saved.text);
+          return Response.json({ id: "copy01" });
+        }
+        const before = saveVersion(`before-${notes[noteId]!.versions!.length}`, "Mira Solberg");
+        write((content) => {
+          content.delete(0, content.length);
+          content.insert(0, saved.text);
+        });
+        saveVersion(`restored-${notes[noteId]!.versions!.length}`, "Mira Solberg");
+        return Response.json({ previousVersionId: before });
+      }
       if (url.pathname.endsWith("/versions")) {
         const versions = notes[noteId]!.head?.versions ?? { items: [], total: 0 };
         return Response.json({ data: versions.items, pagination: { page: 1, per_page: 3, total: versions.total, has_next: false } });
@@ -283,7 +389,8 @@ export const startNotePage = async () => {
         );
       if (url.pathname.startsWith("/api/")) return Response.json({ message: "Not found" }, { status: 404 });
       if (url.pathname !== `/app/notebooks/book01/notes/${noteId}` || !notes[noteId]) return new Response("Not found", { status: 404 });
-      return new Response(markup(noteId), { headers: { "content-type": "text/html; charset=utf-8" } });
+      const history = await arrivalOf(noteId, url.searchParams.get("history"));
+      return new Response(markup(noteId, history), { headers: { "content-type": "text/html; charset=utf-8" } });
     },
     websocket: {
       open: (socket) => void open.add(socket),
@@ -321,6 +428,10 @@ export const startNotePage = async () => {
         }),
       );
       held = null;
+      answers.wait = null;
+      answers.failing = null;
+      answers.service = null;
+      changedAt = page.versions?.[0]?.text === page.text ? page.versions[0].at : NOW;
       connected = true;
       refusal = null;
       calls.length = 0;
@@ -349,6 +460,15 @@ export const startNotePage = async () => {
     /** The note's text as the server has it. */
     text,
     write,
+    saveVersion,
+    /** The history's answers, for as long as a test needs them otherwise. */
+    answers,
+    /** A version that the server does not keep any longer. */
+    dropVersion: (id: string) => {
+      notes.note01!.versions = notes.note01!.versions!.filter((version) => version.id !== id);
+    },
+    /** The person may only read from now on, or the note is gone for them. */
+    become: (change: Partial<NotePage>) => Object.assign(notes.note01!, change),
     calls,
     stop: () => server.stop(true),
   };

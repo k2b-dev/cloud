@@ -261,7 +261,6 @@ for (const [width, locale, dictation] of [
     }
   }, 60_000);
 
-const READS = ["Add favorite", "Copy link", "Show in the network of notes", "Copy as text", "Copy Cloud ID", "Export", "Print"];
 const KEEPS = [
   "Add favorite",
   "Copy link",
@@ -281,7 +280,7 @@ for (const [who, page, state, expected] of [
   ],
   ["a writer of a note that is only shown", { ...note, as: "viewer" }, null, [...KEEPS, "Duplicate", "Save as template…", "Delete"]],
   ["a writer of a locked note", { ...note, lockedAt: NOW }, "Locked", [...KEEPS, "Duplicate", "Save as template…", "Delete"]],
-  ["a reader", { ...note, as: "reader" }, "Read only", READS],
+  ["a reader", { ...note, as: "reader" }, "Read only", KEEPS],
 ] satisfies [string, NotePage, string | null, string[]][])
   test(`"⋯" for ${who} holds what this person can do with the note`, async () => {
     const { tab, errors, close } = await open(1440, page);

@@ -4,6 +4,8 @@ import { Canvas, Pane, Workspace } from "@k2b/ui/v2";
 import { bookPager } from "../../../../lib/book-pager";
 import type { CalloutLook } from "../../../../lib/callout-looks";
 import type { NoteHeadData } from "../../../../service/note-head";
+import type { HistoryOnArrival } from "../history/NoteHistory";
+import BookHistory from "./BookHistory.island";
 import type { BookNavigatorProps } from "./BookNavigatorBody";
 import BookReader from "./BookReader";
 import BookSidebar from "./BookSidebar.island";
@@ -25,6 +27,8 @@ export type BookPageProps = BookNavigatorProps & {
   /** The server's time and the reader's time zone, for the line under the title. */
   now: string;
   dateConfig: DateContext;
+  /** The note's history, where the address opens it. */
+  history: HistoryOnArrival | null;
 };
 
 /**
@@ -85,6 +89,13 @@ export default function BookPage(props: BookPageProps) {
           />
         </Canvas>
       </Pane>
+      <BookHistory
+        notebookId={props.notebookId}
+        noteId={props.selectedNoteId}
+        dateConfig={props.dateConfig}
+        now={props.now}
+        history={props.history}
+      />
     </Workspace>
   );
 }

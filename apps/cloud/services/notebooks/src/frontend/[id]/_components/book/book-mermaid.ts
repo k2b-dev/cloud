@@ -17,6 +17,8 @@ export async function enhanceBookMermaid(
   const title = root.getAttribute("aria-label");
   for (const figure of Array.from(root.querySelectorAll<HTMLElement>(".notebook-book-mermaid"))) {
     if (!active()) return;
+    // Drawn before, such as one that stays from a note's version to the next.
+    if (figure.querySelector(":scope > * > .notebook-book-diagram-view, :scope > .notebook-book-diagnostic")) continue;
     const pre = figure.querySelector("pre");
     const caption = figure.querySelector("figcaption");
     const code = pre?.querySelector("code.language-mermaid");

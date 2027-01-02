@@ -28,6 +28,7 @@ describe("Book navigation targets", () => {
       "/app/notebooks/book01/notes?tag=hr",
       "/app/notebooks/book01/notes/note01?mode=write",
       "/app/notebooks/book01/notes/note01?mode=readonly",
+      // an old link to a version: the server leads on to the history
       "/app/notebooks/book01/notes/note01?mode=versions",
       "javascript:alert(1)",
     ])
