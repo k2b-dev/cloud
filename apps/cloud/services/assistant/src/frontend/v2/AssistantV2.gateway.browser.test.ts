@@ -116,7 +116,7 @@ const answer = async (gateway: Gateway, url: URL, method: string, body: () => un
 
 /** The tab in a browser whose server is `gateway`. */
 const openGateway = async (view: typeof wide, gateway: Gateway, locale: "de" | "en" = "en") => {
-  const opened = await open(view, "/app/assistant?prefs=api-access", { open: false, locale });
+  const opened = await open(view, "/app/assistant?prefs=api-access", { open: false, locale, shell: true });
   const { page } = opened;
   for (const path of ["**/api/ai/status", "**/api/ai/gateway/access**", "**/api/accounts/entities**", "**/api/me/service-accounts**"])
     await page.route(path, async (route) => {
