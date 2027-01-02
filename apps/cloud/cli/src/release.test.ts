@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { arch, platform, tmpdir } from "node:os";
 import { join } from "node:path";
+import { watchInstaller } from "../test/fixtures/installer-watch";
 import { COSIGN_CERTIFICATE_IDENTITY_REGEXP, cosignVerifyBlobArgs, resolveCliRelease, updateCli } from "./release";
 
 const temporaryDirectories: string[] = [];
@@ -248,57 +249,90 @@ describe("Cloud CLI releases", () => {
     const binary = new TextEncoder().encode(fakeCld("2.0.0"));
     await mkdir(prefix, { mode: 0o700 });
     await chmod(prefix, 0o700);
-    const server = Bun.serve({
-      port: 0,
-      fetch(request) {
-        const url = new URL(request.url);
-        if (url.pathname === "/releases") {
-          if (url.searchParams.get("page") !== "1") return Response.json([]);
-          return new Response(
-            JSON.stringify(
-              [
-                { tag_name: "npm-cloud-v9.9.9" },
-                { tag_name: "cloud-core-v9.9.9" },
-                { tag_name: "cloud-v3.0.0", draft: true, prerelease: false },
-                { tag_name: "cloud-v2.1.0", draft: false, prerelease: true },
-                { tag_name: "cloud-v1.9.4", draft: false, prerelease: false },
-                { tag_name: "cloud-v2.0.0", draft: false, prerelease: false },
-              ],
-              null,
-              2,
-            ),
-          );
-        }
-        if (url.pathname === "/release/download/cloud-v2.0.0/checksums.txt") return new Response(`${sha256(binary)}  ${assetName}\n`);
-        if (url.pathname === `/release/download/cloud-v2.0.0/${assetName}`) return new Response(binary);
-        return new Response("not found", { status: 404 });
-      },
+    // This test once ran into its limit with an installer that had printed nothing; the watch says what it waits for.
+    const installation = await watchInstaller(directory);
+    const server = installation.serve((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/releases") {
+        if (url.searchParams.get("page") !== "1") return Response.json([]);
+        return new Response(
+          JSON.stringify(
+            [
+              { tag_name: "npm-cloud-v9.9.9" },
+              { tag_name: "cloud-core-v9.9.9" },
+              { tag_name: "cloud-v3.0.0", draft: true, prerelease: false },
+              { tag_name: "cloud-v2.1.0", draft: false, prerelease: true },
+              { tag_name: "cloud-v1.9.4", draft: false, prerelease: false },
+              { tag_name: "cloud-v2.0.0", draft: false, prerelease: false },
+            ],
+            null,
+            2,
+          ),
+        );
+      }
+      if (url.pathname === "/release/download/cloud-v2.0.0/checksums.txt") return new Response(`${sha256(binary)}  ${assetName}\n`);
+      if (url.pathname === `/release/download/cloud-v2.0.0/${assetName}`) return new Response(binary);
+      return new Response("not found", { status: 404 });
     });
 
     try {
       const installer = join(import.meta.dir, "..", "scripts", "install.sh");
-      const child = Bun.spawn(["sh", installer, `--prefix=${prefix}`, `--skills-dir=${skillsDir}`, "--yes", "--no-verify"], {
-        env: {
+      await installation.run(
+        ["sh", installer, `--prefix=${prefix}`, `--skills-dir=${skillsDir}`, "--yes", "--no-verify"],
+        {
           ...process.env,
           CLD_RELEASE_API_BASE: `http://127.0.0.1:${server.port}`,
           CLD_RELEASE_BASE: `http://127.0.0.1:${server.port}/release`,
         },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ]);
-
-      expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
-      expect(stderr).toBe("");
-      expect(stdout).toContain("installed");
-      expect(await readFile(join(prefix, "cld"), "utf8")).toBe(fakeCld("2.0.0"));
-      expect(await readFile(join(skillsDir, "cloud-cli", "SKILL.md"), "utf8")).toContain("Cloud CLI");
-      expect((await stat(prefix)).mode & 0o777).toBe(0o700);
+        // Before the test's limit of 5 s, which ends the installer.
+        Bun.sleep(4_000),
+        async ({ exitCode, stdout, stderr }) => {
+          expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
+          expect(stderr).toBe("");
+          expect(stdout).toContain("installed");
+          expect(await readFile(join(prefix, "cld"), "utf8")).toBe(fakeCld("2.0.0"));
+          expect(await readFile(join(skillsDir, "cloud-cli", "SKILL.md"), "utf8")).toContain("Cloud CLI");
+          expect((await stat(prefix)).mode & 0o777).toBe(0o700);
+        },
+      );
     } finally {
+      server.stop(true);
+    }
+  });
+
+  test("the installer watch names what an installer waits for when the server does not answer", async () => {
+    const directory = await createTemporaryDirectory();
+    const installation = await watchInstaller(directory);
+    const asked = Promise.withResolvers<void>();
+    const server = installation.serve(() => {
+      asked.resolve();
+      return new Promise<Response>(() => undefined);
+    });
+    const printed = Promise.withResolvers<string>();
+    const logged = spyOn(console, "error").mockImplementation((message: unknown) => printed.resolve(String(message)));
+    try {
+      const running = installation.run(
+        ["sh", join(import.meta.dir, "..", "scripts", "install.sh"), `--prefix=${join(directory, "bin")}`, "--yes", "--no-verify"],
+        { ...process.env, CLD_RELEASE_API_BASE: `http://127.0.0.1:${server.port}` },
+        asked.promise,
+        async ({ exitCode, stderr }) => {
+          expect(exitCode).toBe(1);
+          expect(stderr).toContain("could not find a Cloud CLI release");
+        },
+      );
+      const report = await printed.promise;
+      expect(report).toContain("install.sh: start");
+      expect(report).toContain("exited=no");
+      expect(report).toContain("/releases?per_page=100&page=1: not answered");
+      expect(report).toMatch(/\d+ start -fsSL --retry 3 /);
+      expect(report).toContain("=> Send header");
+      // `ps` pads its columns with as many spaces as the longest number needs.
+      expect(report).toMatch(/\n {4}\d+ +\d+ +\S+ .*curl -fsSL/);
+      // Closing the connection lets curl, and with it the installer, end.
+      server.stop(true);
+      await running;
+    } finally {
+      logged.mockRestore();
       server.stop(true);
     }
   });
