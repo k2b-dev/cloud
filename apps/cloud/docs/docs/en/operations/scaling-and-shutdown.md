@@ -5,7 +5,7 @@ section: Operations
 order: 1150
 description: Run multiple application instances and shut them down without losing work.
 tags: [scaling, lifecycle, shutdown]
-updated: 2026-12-29
+updated: 2027-01-02
 ---
 
 # Scaling and shutdown
@@ -27,9 +27,39 @@ disconnects. The system resolver may finish its shared work afterward.
 After a refused connect, the gateway makes one fresh lookup and tries every other
 address at most once. This covers every method and uploads, because a refused
 connect delivered nothing. When a host is unreachable, only a request without a
-body and with an idempotent method tries another address. Peer resets, timeouts
-and HTTP error responses are not retried, because the replica may already have
-handled the request. Existing request deadlines cover all attempts.
+body and with an idempotent method tries another address. Timeouts and HTTP
+error responses are not retried, because the replica may already have handled
+the request. Existing request deadlines cover all attempts.
+
+A replica that stops closes its listener at once. A connection that the app has
+not taken yet, or on which it has read nothing, then gets a reset. The gateway
+sends such a request to another replica once, and only if all of this is true:
+
+- It is a `GET` or `HEAD` without a body, and the gateway got no response.
+- The connection ended within one second after the gateway sent the request.
+- A new connection to the same address is refused right after that. The gateway
+  sends no byte on it and waits 250 ms for the answer.
+
+The refusal shows that nothing listens there any more. A replica that stops in
+order finishes the requests that it has taken, so it has not started on this
+one. In every other case the client gets `503` with
+`upstream_connection_closed`: the address accepts the connection or does not
+answer it, the request is older than one second, DNS knows no other address, or
+the second replica resets the connection too. An app that closes single
+connections, for example at its idle limit, gets each request once. Other
+methods, such as `POST` or `DELETE`, and requests with a body are never sent
+again after a reset.
+
+A reading request can run twice, at most once more, when an app crashes, or ends
+without finishing its work, within one second after the gateway sent it. This
+holds also when the app had written only a part of the response head, which the
+gateway cannot see.
+
+Some `GET` requests change something. A page of a Code project runs the code of
+the project, a download link of Code works once, and so does the way back after
+a sign-in through Proxy Auth. After such a crash, each of these can run a second
+time. If you write a Code project that stores, books, or sends something while a
+page loads, make sure that a second run does no harm.
 
 An address can also stay silent: it neither accepts nor refuses the connection,
 as the address of a stopped container does while Docker removes its network. A

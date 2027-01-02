@@ -11,6 +11,7 @@ export const bind = (hostname: string, port: number, { reuse = false } = {}) => 
     setsockopt: { args: ["i32", "i32", "i32", "ptr", "u32"], returns: "i32" },
     bind: { args: ["i32", "ptr", "u32"], returns: "i32" },
     listen: { args: ["i32", "i32"], returns: "i32" },
+    accept: { args: ["i32", "ptr", "ptr"], returns: "i32" },
     getsockname: { args: ["i32", "ptr", "ptr"], returns: "i32" },
     close: { args: ["i32"], returns: "i32" },
     __errno_location: { args: [], returns: "ptr" },
@@ -38,6 +39,12 @@ export const bind = (hostname: string, port: number, { reuse = false } = {}) => 
   return {
     port: view.getUint16(2),
     listen: (backlog: number) => check("listen", libc.symbols.listen(fd, backlog)),
+    /** Takes the oldest waiting connection. Call it only when one waits: it blocks. Returns what closes it. */
+    accept: () => {
+      const connection = libc.symbols.accept(fd, null, null);
+      check("accept", connection);
+      return () => void libc.symbols.close(connection);
+    },
     close: () => void libc.symbols.close(fd),
   };
 };
