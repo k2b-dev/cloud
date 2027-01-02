@@ -13,10 +13,9 @@ import { actingPrincipal, subjectPrincipal } from "./access";
  */
 export const requestClientIds = async (
   context: CapabilityExecutionContext,
+  idempotencyKey: string,
   parts: (sender: { type: string; id: string }, idempotencyKey: string) => readonly unknown[],
 ) => {
-  const { idempotencyKey } = context;
-  if (!idempotencyKey) return null;
   const clientId = (sender: { type: string; id: string }) =>
     new Bun.CryptoHasher("sha256").update(JSON.stringify(parts(sender, idempotencyKey))).digest("hex");
   const self = subjectPrincipal(context.accessSubject);

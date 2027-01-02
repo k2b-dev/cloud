@@ -258,8 +258,8 @@ export const chatCapabilities = defineCapabilities({
         });
       },
       run: async (input, context) => {
-        const keys = await requestClientIds(context, (sender, idempotencyKey) => [sender.id, "message.post", idempotencyKey]);
-        if (!keys) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
+        const { idempotencyKey } = context;
+        if (!idempotencyKey) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
         const scope = checkDiscussionCredentialScope(context, true);
         if (!scope.ok) return scope;
         const admission = await resolveConversation({ ...contextFor(context), conversationId: input.conversation });
@@ -268,6 +268,7 @@ export const chatCapabilities = defineCapabilities({
         const allowed = await loadConversation({ ...bound, required: "write" });
         if (!allowed.ok) return allowed;
         if (allowed.data.kind !== "chat") return fail(err.forbidden(catalog(context).forbidden));
+        const keys = await requestClientIds(context, idempotencyKey, (sender, key) => [sender.id, "message.post", key]);
         const result = await messages.send({
           ...bound,
           replayHash: new Bun.CryptoHasher("sha256").update(input.body).digest("hex"),
