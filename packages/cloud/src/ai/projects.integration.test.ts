@@ -256,7 +256,7 @@ databaseSuite()("aiProjects (integration)", () => {
     }
   });
 
-  test("returns an agent grant with its kind so the permission editor can name it", async () => {
+  test("a grant to an account of the organization says whose account it is, so that the permission editor can name it", async () => {
     const userId = await insertUser("agent-kind");
     const owner = { type: "user" as const, userId };
     const [agent] = await sql<{ id: string }[]>`

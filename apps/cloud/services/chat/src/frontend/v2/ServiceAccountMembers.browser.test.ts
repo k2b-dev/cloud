@@ -189,7 +189,7 @@ for (const width of sizes) {
         await other.getByText(`Belongs to ${nora.name} · ${paused}`).waitFor();
         expect(await other.getByRole("button", { name: /Add again/ }).count()).toBe(0);
         const mine = rowOf(info, "Report");
-        await mine.getByText(`Your service account · ${paused} It counts again once`).waitFor();
+        await mine.getByText(`Your service account · ${paused} Access resumes when`).waitFor();
         await look(page, '[data-k2-part="Pane"][aria-label="Chat info"]', "paused-manager", width);
 
         await mine

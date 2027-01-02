@@ -350,16 +350,18 @@ cld service-accounts add spaces.space <space-id> --name "Nightly import" --level
 
 The key ends after 90 days unless you pass `--expires never` or a date. Only a person who
 manages the Space can manage these accounts. A service account cannot, also with **Manage**.
+A personal API key can list these accounts, change their name and level, and create one with
+`--no-key`. It cannot create, replace, or delete a key, or delete an account.
 
 ## Share a Space with a service account
 
 Share a Space with an account that exists already if one program works in several Spaces.
 
 A manager can grant View/Edit to a person, group, or service account under
-**Space settings → Access → Edit access**. Manage access and an `admin`
-credential scope are both required to change sharing. A read/write scope cannot
-manage it. Grant another manager before removing the last one (`LAST_MANAGER`,
-409).
+**Space settings → Access → Edit access**. Changing the sharing needs **Manage**.
+A sign-in with scopes also needs the `admin` scope. A read/write scope is not
+enough. An API key without scopes needs only **Manage**. Grant another manager
+before removing the last one (`LAST_MANAGER`, 409).
 
 The access of a Space decides for every service account, also for one of another
 Space. A sign-in with scopes never gets more than they allow. With Edit,
@@ -376,8 +378,9 @@ Only you can add your own service account to a Space, and you need Manage there.
 While the account has no entry that counts, everybody else who manages the Space gets
 the same answer as for an account that does not exist: `403` with the code
 `ACCOUNT_NOT_AVAILABLE`. If it has one, adding it again answers `409` for everybody.
-Others who manage the Space see the account in the access list with your name, and can
-lower or remove its entry. An account that acts with all your rights needs no share.
+Others who manage the Space see the account in the access list with your name. They can
+change its level to View or Edit, and can remove its entry. An account that acts with all
+your rights needs no share.
 
 A share with a service account of a person with rights of its own rests on the entry
 through which this person manages the Space. While that entry does not give Manage,

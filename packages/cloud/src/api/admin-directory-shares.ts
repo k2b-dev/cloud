@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { expectUserBackedActor } from "../_internal/acting-user";
 import { PaginationQuerySchema, parsePagination } from "../contracts";
-import { type AuthContext, auth, expectUserBackedActor, requiresAdmin, respond, v } from "../server";
+import { type AuthContext, auth, requiresAdmin, respond, v } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
 import { DirectorySharePrincipalSchema, directoryShares } from "../services/accounts/directory-shares";
 

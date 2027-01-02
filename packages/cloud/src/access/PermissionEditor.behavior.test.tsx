@@ -1,8 +1,9 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { createSignal, Show } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
+import type { StoredSort } from "../../../../scripts/fixtures/service-account-facts";
 import { createDomTestHarness, type DomTestHarness } from "../../../ui/test/dom";
-import type { AccessEntry, Principal, ServiceAccountKind, ServiceAccountStatus } from "../contracts/shared";
+import type { AccessEntry, Principal, ServiceAccountStatus } from "../contracts/shared";
 import type { GrantableLevel } from "./PermissionEditor";
 
 const waitFor = async (condition: () => boolean, label: string) => {
@@ -46,13 +47,13 @@ const labels = {
     user_delegated: "Persönlich",
   },
 } as const;
-const icons: Record<Exclude<ServiceAccountKind, "code">, string> = {
+const icons: Record<Exclude<StoredSort, "code">, string> = {
   agent: "ti-robot",
   standalone: "ti-robot",
   resource_bound: "ti-robot",
   user_delegated: "ti-user-key",
 };
-const kinds = Object.keys(icons) as Exclude<ServiceAccountKind, "code">[];
+const kinds = Object.keys(icons) as Exclude<StoredSort, "code">[];
 
 const whose = {
   agent: { serviceAccountOwner: "organization", serviceAccountAccess: "own" },
@@ -60,9 +61,9 @@ const whose = {
   resource_bound: { serviceAccountOwner: "object", serviceAccountAccess: "own" },
   user_delegated: { serviceAccountOwner: "person", serviceAccountAccess: "owner" },
   code: { serviceAccountOwner: "code", serviceAccountAccess: "own" },
-} as const satisfies Record<ServiceAccountKind, Pick<AccessEntry, "serviceAccountOwner" | "serviceAccountAccess">>;
+} as const satisfies Record<StoredSort, Pick<AccessEntry, "serviceAccountOwner" | "serviceAccountAccess">>;
 
-const serviceEntry = (kind?: ServiceAccountKind): AccessEntry => ({
+const serviceEntry = (kind?: StoredSort): AccessEntry => ({
   id: `access-${kind ?? "unknown"}`,
   principal: { type: "service_account", serviceAccountId: `granted-${kind ?? "unknown"}` },
   permission: "read",
@@ -70,7 +71,7 @@ const serviceEntry = (kind?: ServiceAccountKind): AccessEntry => ({
   displayName: `Granted ${kind ?? "unknown"}`,
   ...(kind ? whose[kind] : {}),
 });
-const binding = (kind: ServiceAccountKind) =>
+const binding = (kind: StoredSort) =>
   kind === "resource_bound"
     ? { appId: "contacts", resourceType: "book", resourceId: "book-1" }
     : { appId: null, resourceType: null, resourceId: null };
@@ -389,7 +390,7 @@ describe("PermissionEditor service accounts", () => {
   }
 
   for (const expanded of [false, true])
-    test(`${expanded ? "expanded" : "compact"}: grant selection defaults to active accounts, forwards kind eligibility, and keeps existing rows`, async () => {
+    test(`${expanded ? "expanded" : "compact"}: the search asks for people, groups and active service accounts, and existing rows stay`, async () => {
       const dom = createDomTestHarness();
       installPopoverApi(dom);
       const originalFetch = globalThis.fetch;

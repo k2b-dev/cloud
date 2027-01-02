@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { giveOldCodeAccountName, insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
@@ -85,11 +85,5 @@ databaseSuite()("whose account it is", () => {
     expect(isOrganizationAccount(account)).toBe(word === "organization");
     expect(row?.organization).toBe(word === "organization");
     expect(isManagerEntry({ ...entry, principal, permission: "admin" })).toBe(word === "organization");
-  });
-});
-
-describe("without the facts", () => {
-  test("neither an owner nor a kind says nothing", () => {
-    expect(serviceAccountOwnerWord({})).toBeUndefined();
   });
 });

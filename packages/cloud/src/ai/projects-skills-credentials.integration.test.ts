@@ -3,13 +3,14 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../scripts/fixtures/code-account";
+import type { StoredSort } from "../../../../scripts/fixtures/service-account-facts";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import "../../../../scripts/fixtures/authorization-preload";
 import type { AuthContext } from "../server";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
 import { serviceAccountCredentials } from "../services/service-account-credentials";
-import { type ServiceAccountKind, serviceAccounts } from "../services/service-accounts";
+import { serviceAccounts } from "../services/service-accounts";
 import { createTestSession } from "../services/session/session.test-fixture";
 import { migrateCloudAi } from "./migrate";
 import { AiProjectLastAdminError, aiProjects } from "./projects";
@@ -66,7 +67,7 @@ suite("Project and Skill credential limits and manager eligibility", () => {
     users.push(row.id);
     return { id: row.id, headers: { cookie: `session_token=${await createTestSession(row.id)}` } };
   };
-  const account = async (kind: ServiceAccountKind, userId: string, resource: Resource, resourceId: string) => {
+  const account = async (kind: StoredSort, userId: string, resource: Resource, resourceId: string) => {
     const owner = `demo.item:${crypto.randomUUID()}`;
     const name = kind === "code" ? `code:${owner}` : `AI credential ${kind} ${crypto.randomUUID()}`;
     const bound = kind === "resource_bound";

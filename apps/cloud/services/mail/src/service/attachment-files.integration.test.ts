@@ -6,6 +6,7 @@ import { FileProviderListInputSchema } from "@k2b/cloud/contracts";
 import { backgroundWork } from "@k2b/cloud/services";
 import { deleteWorkflowScope } from "@k2b/cloud/workflows/store";
 import { unwrap } from "@k2b/stdlib";
+import { factsOfSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../capabilities";
@@ -422,9 +423,8 @@ suite("Mail attachments as a file-provider source", () => {
           serviceAccount: {
             id: row.id,
             name,
-            kind,
+            ...factsOfSort(kind),
             status: "active",
-            delegatedUserId: null,
             appId: kind === "resource_bound" ? "mail" : null,
             resourceType: kind === "resource_bound" ? "mailbox" : null,
             resourceId: kind === "resource_bound" ? mailbox.id : null,

@@ -79,6 +79,6 @@ test("an in-flight AI budget reservation is distinguishable from an exhausted po
 });
 
 test("the signed bridge Skill read fixture compiles without integration infrastructure", () => {
-  const compiled = compileCapabilities("core", { protocolVersion: 2, queries: { "ai.skill.read": bridgeSkillReadQuery } });
+  const compiled = compileCapabilities("core", { protocolVersion: 3, queries: { "ai.skill.read": bridgeSkillReadQuery } });
   expect(compiled.queries.has("ai.skill.read")).toBe(true);
 });

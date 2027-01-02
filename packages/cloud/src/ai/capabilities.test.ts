@@ -136,7 +136,7 @@ const capabilityApp = (
   const compiled = compileCapabilities(
     appId,
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "One item." } },
       queries: {
         list: {
@@ -207,7 +207,7 @@ const mailWithReader = (): CapabilityRegistryEntry => {
   const compiled = compileCapabilities(
     "mail",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { conversation: { title: "Conversation", description: "A conversation.", reader: "conversation.read" } },
       queries: {
         "conversation.read": {
@@ -445,7 +445,7 @@ describe("AI capability catalog", () => {
     const compiled = compileCapabilities(
       "contacts",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { contact: { title: "Contact", description: "One contact.", reader: "contact.read" } },
         queries: {
           "contact.read": {
@@ -1706,7 +1706,7 @@ describe("AI capability catalog", () => {
     const compiled = compileCapabilities(
       "mail",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         presentation: {
           baseLocale: "en",
           sentences: { "draft.create": { approval: "Create the draft “{input.subject}”" } },

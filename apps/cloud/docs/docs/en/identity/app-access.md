@@ -298,8 +298,8 @@ same rules as at an object apply:
 - When the entry of the person is removed, the entry of the account goes with it.
 - Only the person who owns the account adds it, or makes its entry count again. Everybody
   else gets `400` with the code `ACCOUNT_NOT_AVAILABLE`, as for an account that does not
-  exist. Whoever manages the list can lower or remove the entry, and sees whose account it
-  is.
+  exist. Whoever manages the list sees whose account it is, and can remove
+  the entry.
 - An administrator of Cloud who repairs the list and does not manage it through an entry
   gets `400` with the code `ACCOUNT_OWNER_DOES_NOT_MANAGE` for their own account. They
   first add themselves with Manage access.

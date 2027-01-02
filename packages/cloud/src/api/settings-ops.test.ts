@@ -30,9 +30,10 @@ const user = buildProjectedUser({ id: "11111111-1111-4111-8111-111111111111", pr
 const serviceAccount: ServiceAccount = {
   id: "44444444-4444-4444-8444-444444444444",
   name: "Test personal access",
-  kind: "user_delegated",
+  owner: { kind: "person", userId: user.id },
+  access: "owner",
+  managedBy: null,
   status: "active",
-  delegatedUserId: user.id,
   appId: null,
   resourceType: null,
   resourceId: null,
@@ -63,7 +64,7 @@ const claims = (method: string, route: string, credentialKind: "oauth" | "api_ke
   scopes: ["admin"],
   op: settingsInvocationOperation(method, route),
   schema_hash: null,
-  ver: 1,
+  ver: 2,
   jti: "22222222-2222-4222-8222-222222222222",
   iat: 100,
   nbf: 100,
@@ -141,6 +142,7 @@ test("migration repair rejects settings with custom write paths and carries repl
     key,
     value: "repaired",
     replaceUnreadable: true,
+    locale: "en",
     audit: { action: "settings.update", outcome: "allowed", actor: { userId: user.id }, target: { type: "setting", id: key } },
   });
 });

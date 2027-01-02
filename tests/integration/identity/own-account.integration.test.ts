@@ -31,7 +31,6 @@ import {
   grantRule,
   type RequestAuthority,
   type RequestCaller,
-  userFromActor,
 } from "../../../packages/cloud/src/server";
 import { accountsAppService } from "../../../packages/cloud/src/services";
 import { canUseApp } from "../../../packages/cloud/src/services/app-access";
@@ -168,8 +167,7 @@ const withKey = async (account: Awaited<ReturnType<typeof serviceAccounts.create
 };
 const addAccount = async (userId: string, name = `Backup ${++count}`) =>
   withKey(await serviceAccounts.createOwnOfPerson({ name, userId, createdBy: userId }), null);
-const addAgent = async (scopes: string[] | null) =>
-  withKey(await serviceAccounts.createStandalone({ name: `Agent ${++count}`, kind: "agent" }), scopes);
+const addAgent = async (scopes: string[] | null) => withKey(await serviceAccounts.createStandalone({ name: `Agent ${++count}` }), scopes);
 const addPersonalKey = async (userId: string, scopes: string[] | null = ["read", "write"]) => {
   const account = await serviceAccounts.createUserDelegated({ name: `Personal ${++count}`, delegatedUserId: userId, createdBy: userId });
   if (!account.ok) throw new Error(account.error.message);
@@ -250,7 +248,6 @@ suiteFor(
     const { actor, accessSubject } = await authorityOf(account.headers);
     if (actor.kind !== "service_account") throw new Error("fixture");
     // Every way in which an application loads "my things" finds no person here.
-    expect(userFromActor(actor)).toBeNull();
     expect(actor.delegatedUser).toBeNull();
     expect(actor.serviceAccount).toMatchObject({ kind: null, delegatedUserId: null, createdBy: person });
     expect(accessSubject).toEqual({ type: "service_account", serviceAccountId: account.id });

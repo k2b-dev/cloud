@@ -15,6 +15,7 @@ import { compileCapabilityManifest } from "../packages/cloud/src/capabilities/te
 import { defineCapabilities } from "../packages/cloud/src/contracts/index.ts";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../packages/cloud/src/contracts/registry";
 import type { AuthContext, RequestAuthority } from "../packages/cloud/src/server/index.ts";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../packages/cloud/src/services/identity/constants";
 
 const identity = testIdentity("11111111-1111-4111-8111-111111111111");
 const conversationId = "22222222-2222-4222-8222-222222222222";
@@ -48,7 +49,7 @@ function setup() {
   const manifest = compileCapabilityManifest(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         read: {
           title: "Read item",
@@ -82,6 +83,7 @@ function setup() {
     icon: "",
     routes: [],
     baseUrl: "http://demo.invalid",
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     access: { kind: "signedIn" },
   };
   const capability: CapabilityRegistryEntry = {

@@ -1,6 +1,7 @@
 import { getApp, sql } from "@k2b/cloud";
 import { getCapabilityCatalogApp, invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import {
+  CAPABILITY_FRAMEWORK_ERROR_CODES,
   type CapabilityExecutionContext,
   CloudResourceReaderViewSchema,
   type CloudResourceRef,
@@ -53,7 +54,15 @@ export class CodeDataError extends Error {
   }
 }
 /** An owner provider could not answer; existing reader grants remain usable. */
-export class CodeOwnerUnavailableError extends Error {}
+export class CodeOwnerUnavailableError extends Error {
+  /** The answer for the caller when the application of the owner has to be updated first. */
+  readonly updateRequired: { code: string; message: string } | null;
+  constructor(message: string, reason?: { code: string; message: string }) {
+    super(message);
+    this.updateRequired =
+      reason?.code === CAPABILITY_FRAMEWORK_ERROR_CODES.appUpdateRequired ? { code: reason.code, message: reason.message } : null;
+  }
+}
 
 /** Code editor operations use Write; editor-only source reads retain Read credentials. */
 export const codeCredentialCeiling = ({ authority }: CodeContext): PermissionLevel => {
@@ -82,7 +91,7 @@ export async function readCodeOwners(refs: CloudResourceRef[], context: CodeCont
   const answers = new Map<string, { title: string; admin: boolean }>();
   if (!catalog.ok) {
     if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(catalog.error.code)) return answers;
-    throw new CodeOwnerUnavailableError("Code owner provider unavailable");
+    throw new CodeOwnerUnavailableError("Code owner provider unavailable", catalog.error);
   }
   const manifest = catalog.data?.manifest;
   const reader = manifest?.code?.ownerRead;
@@ -101,7 +110,7 @@ export async function readCodeOwners(refs: CloudResourceRef[], context: CodeCont
   );
   if (!result.ok) {
     if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(result.error.code)) return answers;
-    throw new CodeOwnerUnavailableError(`Code owner reader unavailable: ${result.error.code}`);
+    throw new CodeOwnerUnavailableError(`Code owner reader unavailable: ${result.error.code}`, result.error);
   }
   const requested = new Set(declared.map((ref) => JSON.stringify(ref)));
   for (const item of result.data.data.items) {
@@ -173,7 +182,7 @@ const askCodeOwner = async (owner: CodeOwner, context: CodeContext): Promise<Cod
   const catalog = await catalogRead;
   if (!catalog.ok) {
     if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(catalog.error.code)) return null;
-    throw new CodeOwnerUnavailableError("Code owner provider unavailable");
+    throw new CodeOwnerUnavailableError("Code owner provider unavailable", catalog.error);
   }
   if (catalog.absent) return "absent";
   const reader = catalog.data && resolveCapabilityResourceReader(catalog.data.manifest, owner.ref);
@@ -190,7 +199,7 @@ const askCodeOwner = async (owner: CodeOwner, context: CodeContext): Promise<Cod
         });
   if (!result.ok) {
     if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(result.error.code)) return null;
-    throw new CodeOwnerUnavailableError("Code owner reader unavailable");
+    throw new CodeOwnerUnavailableError("Code owner reader unavailable", result.error);
   }
   const href = result.data.links?.find((link) => link.rel === "open")?.href;
   if (context.ownerReaderAnswer !== undefined)

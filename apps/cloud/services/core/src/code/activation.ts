@@ -544,7 +544,9 @@ const stops = (error: unknown): error is ActivationRefused | CodeDataError | Cod
   error instanceof z.ZodError;
 /**
  * Asks once more inside the switch, which may have waited for a lock. The row of the person stays locked until the switch
- * commits, so locking or deleting them, or signing them out, comes either before it and stops it, or after it.
+ * commits, so locking or deleting them, or signing them out everywhere, comes either before it and stops it, or after it.
+ * Signing out only the session that started the activation does not change that row, so it stops the switch only if it
+ * comes before this check.
  */
 async function requireActivatorInTransaction(row: ActivationRow, before: CodeResourceContext, deps: CodeActivationDependencies, tx: SQL) {
   const restored = await deps.restoreAuthority(row, tx);

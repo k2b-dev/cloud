@@ -406,7 +406,7 @@ describe("Cloud invocation JWT", () => {
   test("rejects token confusion and malformed key ids", async () => {
     expect(await verify(await token({ ...baseClaims(), token_use: "session" }))).toBeNull();
     expect(await verify(await token({ ...baseClaims(), iss: "https://other.example" }))).toBeNull();
-    expect(await verify(await token({ ...baseClaims(), ver: 2 }))).toBeNull();
+    expect(await verify(await token({ ...baseClaims(), ver: CLOUD_INVOCATION_PROTOCOL_VERSION - 1 }))).toBeNull();
     expect(await verify(await token({ ...baseClaims(), scopes: ["read"] }))).toBeNull();
     expect(await verify(await token(baseClaims(), { typ: "cloud-session+jwt" }))).toBeNull();
     expect(await verify(await token(baseClaims(), { kid: "not-a-uuid" }))).toBeNull();

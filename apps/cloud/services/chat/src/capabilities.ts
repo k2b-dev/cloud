@@ -133,7 +133,7 @@ const MessagePostData = z.strictObject({
 });
 
 export const chatCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     conversation: {
       title: "Chat conversation",

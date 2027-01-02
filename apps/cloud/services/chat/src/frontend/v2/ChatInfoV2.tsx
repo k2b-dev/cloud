@@ -487,7 +487,7 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
                           </Button>
                         </Show>
                         <Show when={memberMenu(member).length > 0}>
-                          <Menu label={t().permissionFor({ name: member.displayName })} items={memberMenu(member)} />
+                          <Menu label={t().memberActions({ name: member.displayName })} items={memberMenu(member)} />
                         </Show>
                       </>
                     }

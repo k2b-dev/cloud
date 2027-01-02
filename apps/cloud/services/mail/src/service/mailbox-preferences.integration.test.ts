@@ -7,6 +7,7 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { factsOfSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { MAX_MAILBOX_PREFERENCES } from "../contracts";
 import { loadMailSidebarData } from "../frontend/mail-sidebar-data";
@@ -378,7 +379,7 @@ suite("mailbox preferences per person", () => {
 
   test("a service account sees no notice and cannot store one", async () => {
     const context = {
-      actor: { kind: "service_account", serviceAccount: { id: crypto.randomUUID(), kind: "standalone" } },
+      actor: { kind: "service_account", serviceAccount: { id: crypto.randomUUID(), ...factsOfSort("standalone") } },
       accessSubject: { type: "service_account" },
     } as never as MailRequestContext;
     expect(await focusNoticeDismissed(context)).toBe(true);

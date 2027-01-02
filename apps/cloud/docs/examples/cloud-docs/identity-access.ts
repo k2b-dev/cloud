@@ -149,7 +149,7 @@ export const replaceItemKey = (input: ItemKeyRequest & { credentialId: string })
   serviceAccountCredentials.replaceApiKey({ credentialId: input.credentialId, owner: itemKeyOwner(input) });
 
 const isAccountOfItem = ({ owner }: Pick<ServiceAccount, "owner">, itemId: string) =>
-  owner?.kind === "resource" && owner.ref.type === "inventory.item" && owner.ref.id === itemId;
+  owner.kind === "resource" && owner.ref.type === "inventory.item" && owner.ref.id === itemId;
 
 export const createItemApiKey = async (input: {
   itemId: string;

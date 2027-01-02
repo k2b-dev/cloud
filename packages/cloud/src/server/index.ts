@@ -4,7 +4,7 @@ export { loadPendingApprovals } from "../api/approvals-loader";
 export { geoClient } from "../capabilities/geo-client";
 export { appCaller } from "../capabilities/server-invoke";
 export type { CodeOwnerAccount } from "../contracts/code-owner-account";
-export { actorWorkload, expectUserBackedActor, getUserBackedActor, isAppSessionActor, userFromActor } from "./actor";
+export { actorWorkload, isAppSessionActor } from "./actor";
 export type { ApiErrorBody, ApiErrorResponse, ApiErrorStatus } from "./api";
 export { api, respond, respondMessage } from "./api";
 export type { CreateApiClientConfig } from "./api-client";

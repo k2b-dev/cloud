@@ -458,6 +458,7 @@ suite("Assistant quota PostgreSQL boundaries", () => {
 
     expect((await aiQuotas.snapshot({ type: "service_account", serviceAccountId: service }, "a")).balances[0]).toMatchObject({ limit: 7 });
     const config = await aiQuotas.config();
+    expect(config.rules[0]?.grants).toEqual([{ principal, limit: 7 }]);
     expect((await quotaAdminConfig()).rules[0]?.grants).toEqual([{ principal, limit: 7, displayName: "Service" }]);
     await aiQuotas.save(config, user);
     expect(await stored()).toEqual([{ principal, limit: 7 }]);

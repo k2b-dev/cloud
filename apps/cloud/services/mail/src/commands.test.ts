@@ -4,7 +4,7 @@ import { MailComposeCommandInputSchema, MailDraftCalendarInputSchema } from "./c
 
 test("Mail Command is discoverable empty and carries only a contact reference", () => {
   const manifest = compileCapabilityManifest("mail", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     commands: {
       compose: { title: "Compose", description: "Open Mail.", input: MailComposeCommandInputSchema, path: "/app/mail/compose" },
     },

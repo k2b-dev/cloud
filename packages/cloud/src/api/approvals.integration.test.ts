@@ -180,10 +180,10 @@ suiteFor(
       for (const kind of ["standalone", "agent"] as const) {
         const account = await serviceAccounts.createStandalone({
           name: `Approval ${kind} ${crypto.randomUUID()}`,
-          kind,
           createdBy: owner.userId,
         });
         if (!account.ok) throw new Error(account.error.message);
+        await sql`UPDATE auth.service_accounts SET kind = ${kind} WHERE id = ${account.data.id}::uuid`;
         serviceAccountIds.push(account.data.id);
         const credential = await serviceAccountCredentials.createStandaloneApiToken({
           serviceAccountId: account.data.id,

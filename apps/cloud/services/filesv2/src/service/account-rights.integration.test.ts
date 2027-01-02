@@ -129,13 +129,15 @@ suite("what each sort of account gets from Files", () => {
   };
   /** An account of the organization, as Core stored it before, or without a kind, as after the last step of the change. */
   const organization = async (kind: "agent" | "standalone" | null) => {
-    const { id } = must(await serviceAccounts.createStandalone({ name: `Program ${crypto.randomUUID()}`, kind: kind ?? "agent" }));
+    const { id } = must(await serviceAccounts.createStandalone({ name: `Program ${crypto.randomUUID()}` }));
     const account = async () => (await serviceAccounts.get({ id }))!;
     const [all, reading] = [await withKey(await account()), await withKey(await account(), ["read"])];
     // The check that still wants a kind is gone in this database only.
-    if (kind === null) await sql`UPDATE auth.service_accounts SET kind=NULL WHERE id=${id}::uuid`;
+    if (kind !== "agent") await sql`UPDATE auth.service_accounts SET kind=${kind} WHERE id=${id}::uuid`;
     return { ...all, account: await account(), reading };
   };
+  const storedKind = async (id: string) =>
+    (await sql<{ kind: string | null }[]>`SELECT kind FROM auth.service_accounts WHERE id=${id}::uuid`)[0]!.kind;
   const ofObject = (appId: string, type: string, id: string) =>
     serviceAccounts.createResourceBound({ name: `${type} account`, appId, resourceType: type, resourceId: id });
   const newStorage = async (ownerId: string): Promise<Storage> => service.createMachineStorage(call(), { ownerId, area: "cloud" });
@@ -339,7 +341,7 @@ suite("what each sort of account gets from Files", () => {
     test(`an account of the organization with the old kind ${kind} keeps every level, and its key without a limit too`, async () => {
       const program = await organization(kind);
       const principal = programPrincipal(program.account.id);
-      expect(program.account.kind).toBe(kind);
+      expect(await storedKind(program.account.id)).toBe(kind);
       const all = () =>
         kind ? reachOf(program.headers) : reachInside(program.account, { scopes: [], unscoped: true, credentialId: program.keyId });
       const reading = () =>
@@ -394,7 +396,7 @@ suite("what each sort of account gets from Files", () => {
     const everyones = await template({ type: "authenticated" });
     for (const by of [anna, ada]) {
       const own = await madeBy(by, "own");
-      expect(own.account.kind).toBeNull();
+      expect(await storedKind(own.account.id)).toBeNull();
       const principal = programPrincipal(own.account.id);
       const refused = { code: "account_owner_does_not_manage", status: 403 };
       await expect(share(storage, principal, "read")).rejects.toMatchObject(refused);

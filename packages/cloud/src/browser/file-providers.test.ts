@@ -69,7 +69,7 @@ const providerApp = (appId: string, appName: string, maxBytes = 1024) =>
     appId,
     appName,
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { "folder.list": list, "file.read": read(maxBytes) },
       fileProvider: { list: "folder.list", read: "file.read" },
     }),
@@ -105,7 +105,7 @@ const descriptor = (size: number, mediaType = "text/plain") => ({
 
 describe("file provider discovery", () => {
   test("keeps catalog apps with a usable list and read, sorted by name, with the read limit", () => {
-    const plain = app("notes", "Notes", defineCapabilities({ protocolVersion: 2, queries: { "folder.list": list } }));
+    const plain = app("notes", "Notes", defineCapabilities({ protocolVersion: 3, queries: { "folder.list": list } }));
     const broken = providerApp("broken", "Broken");
     broken.manifest = { ...broken.manifest, queries: broken.manifest.queries.filter((query) => query.localId !== "file.read") };
     const sources = fileProviderSources([providerApp("zeta", "Zeta", 2048), plain, broken, providerApp("alpha", "Alpha")], "en");
@@ -136,8 +136,8 @@ describe("file provider discovery", () => {
   test("reads every catalog page and sends the page locale", async () => {
     const requests: string[] = [];
     const pages = [
-      { protocolVersion: 2, apps: [providerApp("alpha", "Alpha")], page: { hasMore: true, nextCursor: "a" } },
-      { protocolVersion: 2, apps: [providerApp("beta", "Beta")], page: { hasMore: false } },
+      { protocolVersion: 3, apps: [providerApp("alpha", "Alpha")], page: { hasMore: true, nextCursor: "a" } },
+      { protocolVersion: 3, apps: [providerApp("beta", "Beta")], page: { hasMore: false } },
     ];
     const sources = await loadFileProviders({
       locale: "de",
@@ -192,7 +192,7 @@ describe("discovering where files can be saved", () => {
       appId,
       appId,
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: { "folder.list": list, "file.read": read(1024) },
         actions: { "file.save": saveAction },
         fileProvider: { list: "folder.list", read: "file.read", save: "file.save" },
@@ -817,7 +817,7 @@ test("provider discovery detects explicit context support", () => {
     "invoices",
     "Invoices",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { "folder.list": { ...list, input: FileProviderContextListInputSchema }, "file.read": read(1024) },
       fileProvider: { list: "folder.list", read: "file.read" },
     }),
@@ -834,7 +834,7 @@ test("a provider's own source name and icon replace the app's; an icon that is n
       "warehouse",
       "Warehouse",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: { "folder.list": list, "file.read": read(1024) },
         fileProvider: { list: "folder.list", read: "file.read", title: "Scanner", icon },
       }),
@@ -855,7 +855,7 @@ test("provider discovery detects explicit tree search support", () => {
     "drive",
     "Drive",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { "folder.list": { ...list, input: FileProviderTreeListInputSchema }, "file.read": read(1024) },
       fileProvider: { list: "folder.list", read: "file.read" },
     }),
@@ -865,7 +865,7 @@ test("provider discovery detects explicit tree search support", () => {
     "vault",
     "Vault",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         "folder.list": {
           ...list,

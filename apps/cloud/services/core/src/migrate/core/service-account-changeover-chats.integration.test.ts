@@ -50,13 +50,14 @@ const person = (name: Person, roles: User["roles"] = ["user"]): User => ({
   manages: [],
   managesGroupIds: [],
 });
-/** The account as the release stored it: a kind, and nothing about its owner or whose rights it uses. */
+/** The account of a program. `asTheReleaseStoredIt` takes the facts away, which the release did not know. */
 const accountBefore = (name: Person): ServiceAccount => ({
   id: uuid(ACCOUNT, people[name]),
   name: "Personal API keys",
-  kind: "user_delegated",
+  owner: { kind: "person", userId: uuid("1", people[name]) },
+  access: "owner",
+  managedBy: null,
   status: "active",
-  delegatedUserId: uuid("1", people[name]),
   appId: null,
   resourceType: null,
   resourceId: null,
@@ -72,6 +73,17 @@ const program = (name: Person, key = LAPTOP, scopes: string[] = []): RequestActo
   credentialId: uuid(key, people[name]),
   credentialExpiresAt: null,
 });
+
+/** The release stored a kind and the person with the account, and nothing about its owner or whose rights it uses. */
+const asTheReleaseStoredIt = async (chat: { id: string }, owner: Person) => {
+  const columns = JSON.stringify({ kind: "user_delegated", delegatedUserId: person(owner).id });
+  await sql`UPDATE ai.queued_messages SET submission = jsonb_set(submission, '{runConfig,actor,serviceAccount}',
+      ((submission #> '{runConfig,actor,serviceAccount}') - ARRAY['owner', 'access', 'managedBy']) || ${columns}::text::jsonb)
+    WHERE conversation_id = ${chat.id}::uuid AND submission #> '{runConfig,actor,serviceAccount}' IS NOT NULL`;
+  await sql`UPDATE ai.turns SET run_config = jsonb_set(run_config, '{actor,serviceAccount}',
+      ((run_config #> '{actor,serviceAccount}') - ARRAY['owner', 'access', 'managedBy']) || ${columns}::text::jsonb)
+    WHERE conversation_id = ${chat.id}::uuid AND run_config #> '{actor,serviceAccount}' IS NOT NULL`;
+};
 
 type Submission = Parameters<typeof enqueueChatMessage>[1];
 const queue = async (
@@ -122,6 +134,7 @@ const queue = async (
   // The release counted every message that no browser sent as automation.
   await sql`UPDATE ai.queued_messages SET automation_source = (origin->>'kind') || ':' || (origin->>'id')
     WHERE conversation_id = ${chat.id}::uuid AND origin->>'kind' <> 'person'`;
+  await asTheReleaseStoredIt(chat, owner);
   return { id: chat.id, shortId: chat.shortId, ids };
 };
 const rows = async (chat: { id: string }) =>
@@ -187,6 +200,7 @@ databaseSuite()("messages and answers across the changeover to one account for e
       runConfig: { kind: "chat", input: "Go", actor: program("anna"), toolSource: { kind: "none" } },
       userMessage: { role: "user", content: [{ type: "text", text: "Go" }] },
     });
+    await asTheReleaseStoredIt(chat, "anna");
     return { ...chat, turnId: turn.id };
   };
   const start = async (chat: Chat) => {
@@ -418,15 +432,17 @@ databaseSuite()("messages and answers across the changeover to one account for e
       const before = {
         ...accountBefore("anna"),
         id: uuid("e", 1),
-        kind: "code" as const,
-        delegatedUserId: null,
         name: "code:app:inventory",
-      };
-      const now = {
-        ...before,
-        owner: { kind: "resource" as const, ref: { type: "cloud.app", id: "inventory" } },
+        owner: { kind: "organization" as const },
         access: "own" as const,
-        managedBy: null,
+        // Only the stored kind says that it is the account of a Code.
+        kind: "code",
+      };
+      const { kind: _kind, ...facts } = before;
+      const now = {
+        ...facts,
+        owner: { kind: "resource" as const, ref: { type: "cloud.app", id: "inventory" } },
+        managedBy: { appId: "core", for: { type: "core.code", id: "c_inventory" } },
       };
       const origin = { kind: "automation" as const, id: "c_inventory" };
       for (const serviceAccount of [before, now]) {

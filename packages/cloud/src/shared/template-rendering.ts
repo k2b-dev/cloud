@@ -7,6 +7,8 @@ import {
   Liquid,
   LiquidError,
   type Operators,
+  Tokenizer,
+  TypeGuards,
   toValue,
   toValueSync,
 } from "liquidjs";
@@ -38,6 +40,11 @@ export type LiquidTemplateOptions = {
   renderMaxBytes?: number;
   renderTimeoutMs?: number;
   memoryLimit?: number;
+  /**
+   * Leave a gap where a value does not exist, and pass a value on unchanged when a filter fails on it. Only a limit
+   * stops such a template. Without it, both are errors. Check the names of the template first.
+   */
+  lenient?: boolean;
 };
 
 const ALLOWED_TAGS = new Set([
@@ -128,9 +135,27 @@ const expandedTextLength = (input: unknown): number => {
   return 0;
 };
 
+/** The limit behind an error. LiquidJS wraps emitter and limiter failures in RenderError.originalError. */
+const limitError = (error: unknown): LiquidTemplateError | null => {
+  let original = error;
+  while (original instanceof LiquidError && original.originalError) original = original.originalError;
+  if (original instanceof LiquidTemplateError) return original;
+  if (original instanceof AssertionError) {
+    if (original.message === "template render limit exceeded") {
+      return new LiquidTemplateError("render_timeout", "Template rendering exceeded its time budget");
+    }
+    if (original.message === "memory alloc limit exceeded") {
+      return new LiquidTemplateError("render_memory_limit", "Template rendering exceeded its memory limit");
+    }
+  }
+  return null;
+};
+
 const createEngine = (options: LiquidTemplateOptions = {}) => {
-  const outputEscape =
+  const escape =
     typeof options.escapeOutput === "function" ? options.escapeOutput : options.escapeOutput === false ? undefined : escapeTemplateOutput;
+  const outputEscape =
+    escape && options.lenient ? (value: unknown) => (value === undefined || value === null ? "" : escape(value)) : escape;
   const operators: Operators = {};
   for (const [name, handler] of Object.entries(defaultOperators)) {
     operators[name] = (...args: [unknown, Context] | [unknown, unknown, Context]): boolean => {
@@ -142,7 +167,7 @@ const createEngine = (options: LiquidTemplateOptions = {}) => {
   }
   const engine = new Liquid({
     operators,
-    strictVariables: true,
+    strictVariables: !options.lenient,
     strictFilters: true,
     ownPropertyOnly: true,
     ...(outputEscape ? { outputEscape } : {}),
@@ -186,7 +211,13 @@ const createEngine = (options: LiquidTemplateOptions = {}) => {
   for (const [name, filter] of Object.entries(engine.filters)) {
     const handler = typeof filter === "function" ? filter : filter.handler;
     const timed: FilterImplOptions = function* (...args: [unknown, ...unknown[]]): Generator<unknown, unknown, unknown> {
-      const result: unknown = yield handler.apply(this, args);
+      let result: unknown;
+      try {
+        result = yield handler.apply(this, args);
+      } catch (error) {
+        if (!options.lenient || limitError(error)) throw error;
+        result = args[0];
+      }
       this.context.renderLimit.check(performance.now());
       return result;
     };
@@ -262,19 +293,7 @@ export const renderLiquidTemplate = (template: string, data: Record<string, unkn
     toValueSync(engine.renderer.renderTemplates(engine.parse(template), context, emitter));
     return emitter.buffer;
   } catch (error) {
-    // LiquidJS wraps emitter and limiter failures in RenderError.originalError.
-    let original = error;
-    while (original instanceof LiquidError && original.originalError) original = original.originalError;
-    if (original instanceof LiquidTemplateError) throw original;
-    if (original instanceof AssertionError) {
-      if (original.message === "template render limit exceeded") {
-        throw new LiquidTemplateError("render_timeout", "Template rendering exceeded its time budget");
-      }
-      if (original.message === "memory alloc limit exceeded") {
-        throw new LiquidTemplateError("render_memory_limit", "Template rendering exceeded its memory limit");
-      }
-    }
-    throw error;
+    throw limitError(error) ?? error;
   }
 };
 
@@ -282,4 +301,40 @@ export const liquidTemplateVariables = (template: string, options: LiquidTemplat
   const valid = validateLiquidTemplate(template, options);
   if (!valid.ok) throw new Error(valid.error);
   return engineFor(options).globalFullVariablesSync(template);
+};
+
+type LiquidPath = (string | number | LiquidPath)[];
+
+/**
+ * One use of a name. A name inside brackets is a path of its own. `written` is the name as the person wrote it, or
+ * `null` for a part of a fixed text, such as `"abc".size`, which names nothing.
+ */
+export type LiquidTemplatePath = { path: LiquidPath; written: () => string | null };
+
+/** The steps of a path in one form. Liquid takes `name.0` and `name["0"]` for `name[0]`, but hands over a text for them. */
+export const liquidPathSteps = (path: LiquidPath): LiquidPath =>
+  path.map((step) => {
+    if (Array.isArray(step)) return liquidPathSteps(step);
+    return typeof step === "string" && /^(0|[1-9]\d*)$/.test(step) ? Number(step) : step;
+  });
+
+/**
+ * Every name in a template, also in a branch that is not taken: those it expects, and those it sets itself. A loop can
+ * read a name above the line that sets it, so the order does not matter.
+ */
+export const liquidTemplatePaths = (template: string): { expected: LiquidTemplatePath[]; own: LiquidTemplatePath[] } => {
+  const { globals, locals, variables } = defaultEngine.analyzeSync(defaultEngine.parse(template));
+  const entry = (variable: (typeof variables)[string][number]): LiquidTemplatePath => ({
+    path: liquidPathSteps(variable.toArray()),
+    written: () => {
+      const { row, col } = variable.location;
+      const above = template.split("\n").slice(0, row - 1);
+      const begin = above.reduce((length, line) => length + line.length + 1, col - 1);
+      const token = new Tokenizer(template, undefined, undefined, [begin, template.length]).readValue();
+      return token && TypeGuards.isPropertyAccessToken(token) && !token.variable ? token.getText() : null;
+    },
+  });
+  const expected = new Set(Object.entries(globals).flatMap(([root, found]) => (Object.hasOwn(locals, root) ? [] : found)));
+  const own = Object.values(variables).flat();
+  return { expected: [...expected].map(entry), own: own.filter((variable) => !expected.has(variable)).map(entry) };
 };

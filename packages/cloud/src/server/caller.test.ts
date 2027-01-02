@@ -1,23 +1,20 @@
 import { expect, test } from "bun:test";
+import { factsOfSort, type StoredSort } from "../../../../scripts/fixtures/service-account-facts";
 import { person } from "../_internal/define-app.test-fixture";
-import type { ServiceAccountKind } from "../services/service-accounts";
 import { objectOfAccount, requestCaller } from "./caller";
 import type { RequestAuthority, ServiceAccountRequestActor } from "./middleware/auth";
 
 const accountId = "33333333-3333-4333-8333-333333333333";
 const keyId = "44444444-4444-4444-8444-444444444444";
 
-/** `owned` hands the account to the person, also for kinds that have no owner today. */
-const key = (kind: ServiceAccountKind, options: { owned?: boolean; scopes?: string[] | null } = {}): RequestAuthority => {
+/** `owned` hands over the person behind the account, also for sorts that have none today. */
+const key = (kind: StoredSort, options: { owned?: boolean; scopes?: string[] | null } = {}): RequestAuthority => {
   const scopes = options.scopes ?? [];
   const account = {
     id: accountId,
     name: "code:mail.mailbox:1",
-    kind,
-    // As the database stores it for today's kinds.
-    access: kind === "user_delegated" ? ("owner" as const) : ("own" as const),
+    ...factsOfSort(kind, { userId: person.id }),
     status: "active" as const,
-    delegatedUserId: null,
     appId: null,
     resourceType: null,
     resourceId: null,
@@ -50,15 +47,14 @@ test("only an account with its owner's access has a person", () => {
   }
 });
 
-test("the stored access decides, not the kind, and without it nobody gets the rights of a person", () => {
-  const withAccess = (access: "own" | "owner" | undefined) => {
+test("only an account with all rights of its owner brings them, also when the request names the person", () => {
+  const withAccess = (access: "own" | "owner") => {
     const authority = key("user_delegated", { owned: true });
     if (authority.actor.kind === "service_account") authority.actor.serviceAccount.access = access;
     return requestCaller(authority);
   };
   expect(withAccess("owner").person).toBe(person);
-  for (const access of ["own", undefined] as const)
-    expect(withAccess(access)).toMatchObject({ person: null, credential: { kind: "api_key", scopes: [] } });
+  expect(withAccess("own")).toMatchObject({ person: null, credential: { kind: "api_key", scopes: [] } });
 });
 
 test("the type makes an application handle a missing person and offers no id of the owner", () => {
@@ -126,7 +122,7 @@ test("the end of the sign-in and the short life of an invocation stay apart", ()
 
 test("only the account of an object names the object at which it stays", () => {
   const ref = { type: "mail.mailbox", id: "1" };
-  const owned = (kind: ServiceAccountKind, account: Partial<ServiceAccountRequestActor["serviceAccount"]>) => {
+  const owned = (kind: StoredSort, account: Partial<ServiceAccountRequestActor["serviceAccount"]>) => {
     const authority = key(kind);
     if (authority.actor.kind === "service_account") Object.assign(authority.actor.serviceAccount, account);
     return authority;
@@ -143,6 +139,4 @@ test("only the account of an object names the object at which it stays", () => {
     scopes: [],
   };
   expect(objectOfAccount(session)).toBeNull();
-  // Without the object the answer must not say that the account may go everywhere.
-  expect(() => objectOfAccount(key("resource_bound"))).toThrow("does not name its object");
 });

@@ -69,7 +69,8 @@ credential's write scope.
 The preview waits at most one second for the owner's application. Shared Code
 editors can still read an unnamed preview when that application is slow. A
 viewer whose access depends on managing the owner receives HTTP 503 with
-`code_owner_unavailable` and can try again when the application responds.
+`code_owner_unavailable` and can try again when the application responds. If the application has
+other [protocol numbers](/en/docs/platform/capability-contracts#protocol-numbers) than Core, the code is `APP_UPDATE_REQUIRED` instead.
 
 `/api/code/review` returns the `review` contract of
 [Code versions](/en/docs/platform/code-versions) for the person who edits the

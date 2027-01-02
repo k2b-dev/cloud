@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Build and deploy
@@ -448,7 +448,7 @@ The Cloud platform's production Compose requires one `CLOUD_IMAGE_TAG` for its
 runtime image set. A separately released application uses its own immutable
 image tag while remaining on the same private network.
 
-The merge queue runs Grids certification when a change touches Grids or a shared
+The merge queue of `main` runs Grids certification when a change touches Grids or a shared
 path, such as `packages/cloud/`: the full Grids and shared workflow
 tests with PostgreSQL, NATS JetStream, Valkey and real PDF rendering. A change only
 to `packages/ui`, which Grids also uses, does not start it there. The nightly run
@@ -804,8 +804,9 @@ strings out of proxy logs and error reports. See the
 ## Roll out a release
 
 Update Core first, then the applications. An application uses `@k2b/cloud` and
-`@k2b/ui` of the release that Core runs, or of an earlier one, never of a later
-one. With a later one, tables and dialogs can lose their shape, and buttons
+`@k2b/ui` of the release that Core runs, or of an earlier one with the same
+[protocol numbers](/en/docs/platform/capability-contracts#protocol-numbers),
+never of a later one. With a later one, tables and dialogs can lose their shape, and buttons
 cannot be pressed. The file `release.json` of each
 [Cloud release](https://github.com/k2b-dev/cloud/releases) names the package
 versions of that release under `npm`.

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { expectUserBackedActor } from "../_internal/acting-user";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { isPersonVisibleCapabilityAction, isPersonVisibleCapabilityQuery } from "../_internal/capabilities";
 import { withCapabilityRequestTimeout } from "../_internal/capability-timeout";
@@ -19,7 +20,6 @@ import {
 } from "../contracts/capabilities";
 import { pageViewLevel } from "../contracts/capability-view-level";
 import type { ViewFormReply } from "../contracts/view-forms";
-import { expectUserBackedActor } from "../server/actor";
 import { preferredLocale } from "../server/locale";
 import { type AuthContext, auth, type RequestAuthority, requiresAuth } from "../server/middleware";
 import { formAsk } from "./action-ask";

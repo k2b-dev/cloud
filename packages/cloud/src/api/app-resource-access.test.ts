@@ -57,7 +57,10 @@ test("resource probe accepts only Core's signed target/operation-bound invocatio
     expect((await probe(await token({ appId: "other" }))).status).toBe(401);
     expect(resolve).not.toHaveBeenCalled();
     const signed = await token();
+    // The version of calls between applications can rise without a change here, so pages stay reachable.
+    expect(decodeJwt(signed).ver).toBe(1);
     for (const change of [
+      { ver: 2 },
       { act: { sub: "app:other" } },
       { op: "search.query" },
       { unexpected: "claim" },
@@ -244,11 +247,12 @@ test("probe authority preserves credential ceilings, including subject-only and 
   const serviceAccount = {
     id: "22222222-2222-4222-8222-222222222222",
     name: "Fixture",
-    kind: "standalone" as const,
+    owner: { kind: "organization" as const },
+    access: "own" as const,
+    managedBy: null,
     appId: null,
     resourceType: null,
     resourceId: null,
-    delegatedUserId: null,
     createdAt: "2026-01-01T00:00:00Z",
     status: "active" as const,
     createdBy: null,
@@ -282,7 +286,7 @@ test("probe authority preserves credential ceilings, including subject-only and 
       ...base,
       actor: {
         kind: "service_account",
-        serviceAccount: { ...serviceAccount, kind: "user_delegated", delegatedUserId: person.id },
+        serviceAccount: { ...serviceAccount, owner: { kind: "person", userId: person.id }, access: "owner", managedBy: null },
         credentialId: "key",
         delegatedUser: person,
         scopes: [],
@@ -294,7 +298,15 @@ test("probe authority preserves credential ceilings, including subject-only and 
       ...base,
       actor: {
         kind: "service_account",
-        serviceAccount: { ...serviceAccount, kind: "resource_bound", appId: "resources", resourceType: "workspace", resourceId: "one" },
+        serviceAccount: {
+          ...serviceAccount,
+          owner: { kind: "resource", ref: { type: "resources.workspace", id: "one" } },
+          access: "own",
+          managedBy: null,
+          appId: "resources",
+          resourceType: "workspace",
+          resourceId: "one",
+        },
         credentialId: "key",
         delegatedUser: null,
         scopes: ["read"],

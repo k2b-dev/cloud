@@ -97,7 +97,7 @@ const providerApp = (appId: string, appName: string, save: boolean) => ({
   manifest: compileCapabilityManifest(
     appId,
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { "folder.list": listQuery, "file.read": readQuery },
       ...(save ? { actions: { "file.save": saveAction } } : {}),
       fileProvider: { list: "folder.list", read: "file.read", ...(save ? { save: "file.save" } : {}) },
@@ -135,7 +135,7 @@ const answer = async (request: Request): Promise<Response> => {
     catalogRequests++;
     await catalogGate;
     if (catalogStatus !== 200) return json({ code: "APP_UNAVAILABLE", message: "Unavailable" }, catalogStatus);
-    return json({ protocolVersion: 2, apps: catalogApps, page: { hasMore: false } });
+    return json({ protocolVersion: 3, apps: catalogApps, page: { hasMore: false } });
   }
   if (url.pathname === "/api/capabilities/v1/queries/drive/folder.list") {
     const { input } = (await request.json()) as { input: { parent?: string; query?: string } };

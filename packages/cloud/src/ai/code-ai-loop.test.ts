@@ -108,18 +108,11 @@ test("viewer call IDs satisfy the same normalized-call contract as direct SDK ca
   }
 });
 
-test.each([
-  [403, 403],
-  [404, 404],
-  [200, 403],
-  [418, 403],
-  [409, 403],
-  [503, 403],
-] as const)("file refusal status %s becomes %s through generation and decision capabilities", async (status, expected) => {
+/** What generation and decision answer when the file of their call is refused. */
+const answersToRefusedFile = async (failure: Error) => {
   const { geoTestContext } = await import("../services/geo/geo.test-fixture");
   const { aiGenerationQuery } = await import("../../../../apps/cloud/services/core/src/ai-generation-capability");
   const { aiDecisionQuery } = await import("../../../../apps/cloud/services/core/src/ai-decision-capability");
-  const failure = Object.assign(new Error(`The owning app refused the file (${status}).`), { code: "code_file_source_refused", status });
   const prepare = spyOn(codeAiLoop, "prepareCodeAiLoop").mockRejectedValue(failure);
   const context = {
     ...geoTestContext,
@@ -132,19 +125,38 @@ test.each([
     signal: new AbortController().signal,
   };
   try {
-    const generate = await aiGenerationQuery.run(aiGenerationInput.parse({ ...request, files: [file] }), context);
-    const decide = await aiDecisionQuery.run(
-      aiDecisionInput.parse({
-        task: "classify",
-        state: {},
-        questions: { valid: { type: "noul", instructions: "Invoice?" } },
-        files: [file],
-      }),
-      context,
-    );
-    for (const result of [generate, decide])
-      expect(result).toMatchObject({ ok: false, error: { code: failure.code, status: expected, message: failure.message } });
+    return [
+      await aiGenerationQuery.run(aiGenerationInput.parse({ ...request, files: [file] }), context),
+      await aiDecisionQuery.run(
+        aiDecisionInput.parse({
+          task: "classify",
+          state: {},
+          questions: { valid: { type: "noul", instructions: "Invoice?" } },
+          files: [file],
+        }),
+        context,
+      ),
+    ];
   } finally {
     prepare.mockRestore();
   }
+};
+
+test.each([
+  [403, 403],
+  [404, 404],
+  [200, 403],
+  [418, 403],
+  [409, 403],
+  [503, 403],
+] as const)("file refusal status %s becomes %s through generation and decision capabilities", async (status, expected) => {
+  const failure = Object.assign(new Error(`The owning app refused the file (${status}).`), { code: "code_file_source_refused", status });
+  for (const result of await answersToRefusedFile(failure))
+    expect(result).toMatchObject({ ok: false, error: { code: failure.code, status: expected, message: failure.message } });
+});
+
+test("a file from an application with another protocol version is unavailable for generation and decision, not forbidden", async () => {
+  const { CodeBridgeRefusal } = await import("../code/bridge-contract");
+  for (const result of await answersToRefusedFile(new CodeBridgeRefusal("app_update_required", 503)))
+    expect(result).toMatchObject({ ok: false, error: { code: "app_update_required", status: 503 } });
 });

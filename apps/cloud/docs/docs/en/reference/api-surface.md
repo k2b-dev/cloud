@@ -299,25 +299,19 @@ For automatic home provisioning, the trusted server-only `provisioningUsers`
 projection and `provisioningIdentity` live check are documented under
 [application event operations](/en/docs/operations/app-events#check-files-home-provisioning).
 
-`serviceAccountUsesOwnGrants` and `serviceAccountMayHoldCredentials` separate
-resource-grant resolution from credential eligibility. Code accounts have only
-the first property; see [Service accounts](/en/docs/identity/service-accounts#code-accounts).
 `isOrganizationAccount`, `isOwnAccountOfPerson`, `isAccountOfObject`, and `isCodeAccount`
-say whose account it is, so your code need not look at the older `kind`; see [Service
-accounts](/en/docs/identity/service-accounts).
+say whose account it is; see [Service
+accounts](/en/docs/identity/service-accounts#technical-names).
 
-`ServiceAccount` names three facts beside the older `kind`. `owner` is a person, a
+`ServiceAccount` names three facts about every account. `owner` is a person, a
 resource (`{ kind: "resource", ref: { type, id } }`), or the organization. An
 application is the resource `cloud.app/<appId>`. `access` is `own` when the account
 reaches only what was shared with it, and `owner` when it uses all current rights
 of the person who owns it. `managedBy` names the application that looks after the
 account and what the account is for, or is `null` for an account created by hand.
-The database fills the facts for every account. The type leaves them optional, so
-code that builds a `ServiceAccount` itself still compiles. For a resource of an
+The database fills the facts for every account. For a resource of an
 application, `ref` is the older `<appId>.<resourceType>` and `resourceId`, which can
-differ from the reference that the application publishes. Until applications have
-moved, keep `kind` for the checks that this documentation describes.
-`kind` is `null` for an account that a person owns and that has rights of its own. See
+differ from the reference that the application publishes. See
 [An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 `@k2b/cloud/contracts` exports `ServiceAccountOwnerSchema`,
 `ServiceAccountAccessSchema` and `ServiceAccountManagerSchema` with their types.

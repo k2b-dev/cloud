@@ -1,5 +1,5 @@
 import { getApp } from "@k2b/cloud";
-import { signCodeOwnerRead } from "@k2b/cloud/capabilities/server";
+import { hasOtherProtocolVersion, signCodeOwnerRead } from "@k2b/cloud/capabilities/server";
 import { CAPABILITY_MAX_RESULT_BYTES, cloudResourceRefAppId } from "@k2b/cloud/contracts";
 import { z } from "zod";
 
@@ -50,7 +50,7 @@ export async function readCodeResourceOwnerTitle(
 ): Promise<string | null> {
   const appId = cloudResourceRefAppId(ref);
   const app = await getApp(appId);
-  if (!app) throw new CodeOwnerTransportError("Owner unavailable");
+  if (!app || hasOtherProtocolVersion(app)) throw new CodeOwnerTransportError("Owner unavailable");
   const token = await signCodeOwnerRead(appId, principal);
   return (
     await decode(

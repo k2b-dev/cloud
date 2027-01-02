@@ -40,9 +40,10 @@ const authority: RequestAuthority = {
     serviceAccount: {
       id: "11111111-1111-4111-8111-111111111111",
       name: "Test",
-      kind: "resource_bound",
+      owner: { kind: "resource", ref: { type: "cloud.app", id: "core" } },
+      access: "own",
+      managedBy: { appId: "core", for: null },
       status: "active",
-      delegatedUserId: null,
       appId: "core",
       resourceType: "cloud.app",
       resourceId: "core",
@@ -72,7 +73,7 @@ const saved = new Map<string, Uint8Array>();
 let aborted = false;
 let writeExtra: Record<string, unknown> = {};
 const definition = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     "invoice.pdf": {
       title: "Read invoice",
@@ -596,7 +597,7 @@ test("stream continuations preserve and validate the original target and named r
   const scoped = compileCapabilities(
     "independent-provider",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { archive: { title: "Archive", description: "One archive." } },
       actions: {
         "archive.import": {
@@ -744,7 +745,7 @@ test.each(["write", "status", "abort"])("legacy target-bound stream %s works wit
   const scoped = compileCapabilities(
     "independent-provider",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { archive: { title: "Archive", description: "One archive." } },
       actions: {
         "archive.import": {

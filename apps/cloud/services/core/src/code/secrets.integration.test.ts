@@ -6,6 +6,7 @@ import { CodeHttpRequestSchema, type CodeSecretVersionBinding, type User } from 
 import { createAppEventTestHarness, installLiveOutbox } from "@k2b/cloud/events/testing";
 import { mandates, requestPublicHttps as publicHttps, purposeSecretCipher, type requestPublicHttps } from "@k2b/cloud/services";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { resolvePublicNetworkAddresses } from "@k2b/cloud/services/network-security";
 import { createSync, type Sync } from "@k2b/sync";
 import { acceptanceProvider } from "../../../../../../scripts/fixtures/code-acceptance-provider";
@@ -124,6 +125,7 @@ suiteFor(
       icon: "ti ti-code",
       description: "Fixture",
       baseUrl: "https://cloud.example",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       routes: [],
       access: { kind: "signedIn" },
     }));

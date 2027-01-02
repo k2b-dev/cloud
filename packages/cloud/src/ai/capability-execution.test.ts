@@ -76,7 +76,7 @@ const app = () => {
   const compiled = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "One item." } },
       queries: {},
       actions: {
@@ -185,9 +185,10 @@ describe("AI capability authority", () => {
       serviceAccount: {
         id: "cli",
         name: "Terminal",
-        kind: "agent",
+        owner: { kind: "organization" },
+        access: "own",
+        managedBy: null,
         status: "active",
-        delegatedUserId: person.id,
         appId: null,
         resourceType: null,
         resourceId: null,

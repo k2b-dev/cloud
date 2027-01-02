@@ -28,10 +28,11 @@ suite("automatic rows in administrator lists", () => {
       if (!account) throw new Error("Runtime fixture account missing");
       accounts.push(account.id);
       const resource = await serviceAccounts.createResourceBound({ name: marker, appId, resourceType: "fixture", resourceId: marker });
-      const agent = await serviceAccounts.createStandalone({ name: `Agent ${marker}`, kind: "agent" });
-      // An agent created before agents existed carries the standalone kind.
-      const older = await serviceAccounts.createStandalone({ name: `Older agent ${marker}`, kind: "standalone" });
+      const agent = await serviceAccounts.createStandalone({ name: `Agent ${marker}` });
+      const older = await serviceAccounts.createStandalone({ name: `Older agent ${marker}` });
       if (!resource.ok || !agent.ok || !older.ok) throw new Error("Account fixture creation failed");
+      // An agent created before agents existed is still stored as `standalone`.
+      await sql`UPDATE auth.service_accounts SET kind = 'standalone' WHERE id = ${older.data.id}::uuid`;
       accounts.push(resource.data.id, agent.data.id, older.data.id);
       const visibleIds: string[] = [];
       for (const serviceAccountId of accounts) {
@@ -62,13 +63,13 @@ suite("automatic rows in administrator lists", () => {
       expect(included).not.toHaveProperty("hiddenAutomaticCount");
       // Other callers keep today's list: hiding is opt-in.
       expect(await serviceAccountCredentials.listOverview({ filter: { search: marker } })).toEqual(included);
-      const agents = await serviceAccountCredentials.listOverview({
+      const ofOrganization = await serviceAccountCredentials.listOverview({
         filter: { automatic: "hide", search: marker, owner: "organization" },
       });
-      expect(agents).toMatchObject({ total: 2, hiddenAutomaticCount: 0 });
+      expect(ofOrganization).toMatchObject({ total: 2, hiddenAutomaticCount: 0 });
+      // The app's own account belongs to an object: its manual key and the fixture key.
       expect(
         await serviceAccountCredentials.listOverview({ filter: { automatic: "hide", search: marker, owner: "object" } }),
-        // The app owns its account too: its manual key and the fixture key.
       ).toMatchObject({ total: 2 });
       const unrelated = await serviceAccountCredentials.listOverview({ filter: { automatic: "hide", search: `missing-${marker}` } });
       expect(unrelated).toMatchObject({ total: 0, hiddenAutomaticCount: 0 });

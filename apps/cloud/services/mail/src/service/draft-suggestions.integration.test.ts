@@ -8,6 +8,7 @@ import { captureTableAction, SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
 import { type Result, unwrap } from "@k2b/stdlib";
 import { findTables, gridLine } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
+import { factsOfSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { signedInLimit } from "../../../../../../scripts/fixtures/personal-api-keys";
@@ -167,9 +168,10 @@ suite("Mail service-account suggestions", () => {
         serviceAccount: {
           id: accountId,
           name: "Gustav",
-          kind: "agent",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,
@@ -211,7 +213,7 @@ suite("Mail service-account suggestions", () => {
     invoices = {
       actor: {
         ...gustav.actor,
-        serviceAccount: { ...gustav.actor.serviceAccount, id: invoicesAccountId, name: "Rechnungseingang", kind: "standalone" },
+        serviceAccount: { ...gustav.actor.serviceAccount, id: invoicesAccountId, name: "Rechnungseingang", ...factsOfSort("standalone") },
       },
       accessSubject: { type: "service_account", serviceAccountId: invoicesAccountId },
     };

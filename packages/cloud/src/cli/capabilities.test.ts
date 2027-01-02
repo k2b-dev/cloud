@@ -58,7 +58,7 @@ describe("capabilities CLI", () => {
       const manifest = compileCapabilities(
         "contacts",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           types: { contact: { title: "Contact", description: "One contact.", reader: "contact.read" } },
           queries: {
             "contact.read": {
@@ -77,7 +77,7 @@ describe("capabilities CLI", () => {
         requests.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
         if (path.includes("cursor=")) {
           return Response.json({
-            protocolVersion: 2,
+            protocolVersion: 3,
             apps: [
               {
                 appId: "contacts",
@@ -91,7 +91,7 @@ describe("capabilities CLI", () => {
           });
         }
         if (path.startsWith("/api/capabilities/v1/catalog")) {
-          return Response.json({ protocolVersion: 2, apps: [], page: { hasMore: true, nextCursor: "before-contacts" } });
+          return Response.json({ protocolVersion: 3, apps: [], page: { hasMore: true, nextCursor: "before-contacts" } });
         }
         return Response.json({
           data: { id: "contact-1" },
@@ -123,20 +123,20 @@ describe("capabilities CLI", () => {
 
   test("fails closed for missing apps, Types without readers, and repeated catalog cursors", async () => {
     const missing = createContext(["read", "missing.item", "one"], {}, async () =>
-      Response.json({ protocolVersion: 2, apps: [], page: { hasMore: false } }),
+      Response.json({ protocolVersion: 3, apps: [], page: { hasMore: false } }),
     );
     await expect(capabilitiesCliModule.run(missing.ctx)).rejects.toThrow("Capability app missing is unavailable");
 
     const noReaderManifest = compileCapabilities(
       "contacts",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { contact: { title: "Contact", description: "One contact." } },
       }),
     ).manifest;
     const noReader = createContext(["read", "contacts.contact", "one"], {}, async () =>
       Response.json({
-        protocolVersion: 2,
+        protocolVersion: 3,
         apps: [
           {
             appId: "contacts",
@@ -152,7 +152,7 @@ describe("capabilities CLI", () => {
     await expect(capabilitiesCliModule.run(noReader.ctx)).rejects.toThrow("unknown or has no reader");
 
     const repeated = createContext(["read", "missing.item", "one"], {}, async () =>
-      Response.json({ protocolVersion: 2, apps: [], page: { hasMore: true, nextCursor: "same" } }),
+      Response.json({ protocolVersion: 3, apps: [], page: { hasMore: true, nextCursor: "same" } }),
     );
     await expect(capabilitiesCliModule.run(repeated.ctx)).rejects.toThrow("repeated cursor");
   });
@@ -180,7 +180,7 @@ describe("capabilities CLI", () => {
     const ref = { type: "contacts.contact", id: "one", context: "Contact in Team", status: "Active" };
     const { ctx, lines } = createContext(["query", "contacts", "read"], { input: '{"id":"one"}' }, async (path) =>
       path.includes("catalog")
-        ? Response.json({ protocolVersion: 2, apps: [], page: { hasMore: false } })
+        ? Response.json({ protocolVersion: 3, apps: [], page: { hasMore: false } })
         : Response.json({ data: {}, refs: [{ ...ref, futurePresentation: "ignored" }] }),
     );
     await capabilitiesCliModule.run(ctx);
@@ -240,7 +240,7 @@ describe("capabilities CLI", () => {
   });
 
   test("accepts catalog pages above the invocation result limit", async () => {
-    const payload = JSON.stringify({ protocolVersion: 2, apps: [], page: { hasMore: false } });
+    const payload = JSON.stringify({ protocolVersion: 3, apps: [], page: { hasMore: false } });
     const { ctx, lines } = createContext(["catalog"], {}, async () => new Response(`${" ".repeat(300 * 1024)}${payload}`));
     await capabilitiesCliModule.run(ctx);
     expect(lines).toContain(payload);
@@ -248,7 +248,7 @@ describe("capabilities CLI", () => {
 
   test("reads catalog pages from a newer Cloud release", async () => {
     const page = {
-      protocolVersion: 2,
+      protocolVersion: 3,
       generatedAt: "2027-01-01T00:00:00Z",
       apps: [{ appId: "library", appName: "Library", appIcon: "ti ti-books", appDescription: "Books", manifest: futureLibrary().manifest }],
       page: { hasMore: false },
@@ -271,7 +271,7 @@ describe("capabilities CLI", () => {
   });
 
   test("rejects invalid catalog and invocation envelopes", async () => {
-    const invalidCatalog = createContext(["catalog"], {}, async () => Response.json({ protocolVersion: 2, apps: [] }));
+    const invalidCatalog = createContext(["catalog"], {}, async () => Response.json({ protocolVersion: 3, apps: [] }));
     await expect(capabilitiesCliModule.run(invalidCatalog.ctx)).rejects.toThrow();
 
     const invalidResult = createContext(["query", "contacts", "search"], { input: "{}" }, async () => Response.json({ value: [] }));
@@ -283,7 +283,7 @@ test.each(["query", "action"] as const)("%s emits absolute provider links and ca
   const manifest = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "An item", reader: "read" } },
       queries: {
         read: {
@@ -300,7 +300,7 @@ test.each(["query", "action"] as const)("%s emits absolute provider links and ca
   const { ctx, lines } = createContext([kind, "demo", "operation"], { input: "{}" }, async (path) =>
     path.includes("/catalog?")
       ? Response.json({
-          protocolVersion: 2,
+          protocolVersion: 3,
           apps: [{ appId: "demo", appName: "Demo", appIcon: "ti ti-box", appDescription: "Demo", manifest }],
           page: { hasMore: false },
         })
@@ -347,7 +347,7 @@ test("repeated catalog cursors warn once and preserve a successful result", asyn
     requests.push(path);
     return Response.json(
       path.includes("/catalog?")
-        ? { protocolVersion: 2, apps: [], page: { hasMore: true, nextCursor: "same" } }
+        ? { protocolVersion: 3, apps: [], page: { hasMore: true, nextCursor: "same" } }
         : { data: { id: "one" }, refs: [{ type: "demo.item", id: "one" }] },
     );
   });
@@ -366,7 +366,7 @@ test("read reuses its manifest when it covers every result ref", async () => {
     return Response.json(
       path.includes("/catalog?")
         ? {
-            protocolVersion: 2,
+            protocolVersion: 3,
             apps: [
               { appId: "library", appName: "Library", appIcon: "ti ti-books", appDescription: "Books", manifest: futureLibrary().manifest },
             ],
@@ -401,7 +401,7 @@ test.each(["json", "jsonl", "text"] as const)("catalog retains event and subscri
   const manifest = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { user: { title: "User", description: "A local user." } },
       events: { "user.created": { version: 1, title: "User created", description: "A user was created.", subject: "user", schema } },
       subscribes: { "core.user.created": { version: 1, schema, run: async () => undefined } },
@@ -421,7 +421,7 @@ test.each(["json", "jsonl", "text"] as const)("catalog retains event and subscri
     },
   ];
   const page = {
-    protocolVersion: 2,
+    protocolVersion: 3,
     apps: [{ appId: "demo", appName: "Demo", appIcon: "ti ti-app", appDescription: "Demo", manifest, events }],
     page: { hasMore: false },
   };

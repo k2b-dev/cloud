@@ -1,0 +1,1132 @@
+{
+  "protocolVersion": 3,
+  "appId": "weather",
+  "manifestHash": "57e5b000c104c0ea831599caf3f3abd531a5ccd832fad5d29cb85eba48ffd904",
+  "types": [
+    {
+      "localId": "location",
+      "title": "Saved location",
+      "description": "A saved weather location owned by the current user.",
+      "icon": "ti ti-map-pin",
+      "reader": "location.read"
+    }
+  ],
+  "queries": [
+    {
+      "localId": "forecast.current",
+      "title": "Get current weather",
+      "description": "Get current conditions for a saved location ID from location.list/search or explicit coordinates from city.search. Use forecast.get when hourly or daily outlooks are needed. Units are °C, km/h, mm, hPa, and metres.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "source": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "saved",
+                    "description": "Use a saved location owned by the current user."
+                  },
+                  "locationId": {
+                    "type": "string",
+                    "pattern": "^[0-9A-Za-z]{6}$",
+                    "description": "Saved-location ID returned by saved-location search/list or a weather.location ref."
+                  }
+                },
+                "required": ["kind", "locationId"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "coordinates",
+                    "description": "Use explicit latitude and longitude."
+                  },
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90,
+                    "description": "Latitude in decimal degrees from -90 to 90."
+                  },
+                  "lon": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180,
+                    "description": "Longitude in decimal degrees from -180 to 180."
+                  }
+                },
+                "required": ["kind", "lat", "lon"],
+                "additionalProperties": false
+              }
+            ],
+            "description": "Saved location or explicit coordinates used for the forecast."
+          }
+        },
+        "required": ["source"],
+        "additionalProperties": false
+      },
+      "dataSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "temperature": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 70,
+            "description": "Air temperature in degrees Celsius."
+          },
+          "icon": {
+            "type": "string",
+            "enum": [
+              "clear-day",
+              "clear-night",
+              "partly-cloudy-day",
+              "partly-cloudy-night",
+              "cloudy",
+              "fog",
+              "wind",
+              "rain",
+              "sleet",
+              "snow",
+              "hail",
+              "thunderstorm"
+            ]
+          },
+          "cloudCover": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Cloud cover percentage from 0 to 100."
+          },
+          "windSpeed": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 500,
+            "description": "Wind speed in kilometres per hour."
+          },
+          "windGust": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Wind gust speed in kilometres per hour."
+          },
+          "windDirection": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 360
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Wind direction in degrees."
+          },
+          "humidity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Relative humidity percentage from 0 to 100."
+          },
+          "precipitation": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Precipitation in millimetres during the last hour."
+          },
+          "pressure": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mean sea-level pressure in hectopascals."
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Visibility in metres."
+          },
+          "dewPoint": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -100,
+                "maximum": 70
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dew point in degrees Celsius."
+          },
+          "sunshine": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 60
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sunshine duration in minutes during the last hour."
+          },
+          "stationName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "temperature",
+          "icon",
+          "cloudCover",
+          "windSpeed",
+          "windGust",
+          "windDirection",
+          "humidity",
+          "precipitation",
+          "pressure",
+          "visibility",
+          "dewPoint",
+          "sunshine",
+          "stationName",
+          "timestamp"
+        ],
+        "additionalProperties": false
+      },
+      "schemaHash": "81ba58538d0c777a25e333597d98d0d73ca851bdfffa829ce55f8286ac18ca74",
+      "openWorld": true
+    },
+    {
+      "localId": "forecast.get",
+      "title": "Get weather forecast",
+      "description": "Get current conditions plus hourly and daily outlooks for a saved location ID from location.list/search or explicit coordinates from city.search. Use forecast.current for current conditions only. Units are °C, km/h, mm, and sunshine minutes.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "source": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "saved",
+                    "description": "Use a saved location owned by the current user."
+                  },
+                  "locationId": {
+                    "type": "string",
+                    "pattern": "^[0-9A-Za-z]{6}$",
+                    "description": "Saved-location ID returned by saved-location search/list or a weather.location ref."
+                  }
+                },
+                "required": ["kind", "locationId"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "coordinates",
+                    "description": "Use explicit latitude and longitude."
+                  },
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90,
+                    "description": "Latitude in decimal degrees from -90 to 90."
+                  },
+                  "lon": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180,
+                    "description": "Longitude in decimal degrees from -180 to 180."
+                  }
+                },
+                "required": ["kind", "lat", "lon"],
+                "additionalProperties": false
+              }
+            ],
+            "description": "Saved location or explicit coordinates used for the forecast."
+          }
+        },
+        "required": ["source"],
+        "additionalProperties": false
+      },
+      "dataSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "current": {
+            "type": "object",
+            "properties": {
+              "temperature": {
+                "type": "number",
+                "minimum": -100,
+                "maximum": 70,
+                "description": "Air temperature in degrees Celsius."
+              },
+              "icon": {
+                "type": "string",
+                "enum": [
+                  "clear-day",
+                  "clear-night",
+                  "partly-cloudy-day",
+                  "partly-cloudy-night",
+                  "cloudy",
+                  "fog",
+                  "wind",
+                  "rain",
+                  "sleet",
+                  "snow",
+                  "hail",
+                  "thunderstorm"
+                ]
+              },
+              "cloudCover": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "Cloud cover percentage from 0 to 100."
+              },
+              "windSpeed": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 500,
+                "description": "Wind speed in kilometres per hour."
+              },
+              "windGust": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 500
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Wind gust speed in kilometres per hour."
+              },
+              "windDirection": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 360
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Wind direction in degrees."
+              },
+              "humidity": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Relative humidity percentage from 0 to 100."
+              },
+              "precipitation": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000,
+                "description": "Precipitation in millimetres during the last hour."
+              },
+              "pressure": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Mean sea-level pressure in hectopascals."
+              },
+              "visibility": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Visibility in metres."
+              },
+              "dewPoint": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 70
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Dew point in degrees Celsius."
+              },
+              "sunshine": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 60
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Sunshine duration in minutes during the last hour."
+              },
+              "stationName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "required": [
+              "temperature",
+              "icon",
+              "cloudCover",
+              "windSpeed",
+              "windGust",
+              "windDirection",
+              "humidity",
+              "precipitation",
+              "pressure",
+              "visibility",
+              "dewPoint",
+              "sunshine",
+              "stationName",
+              "timestamp"
+            ],
+            "additionalProperties": false
+          },
+          "hourly": {
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "timestamp": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "temperature": {
+                  "type": "number",
+                  "minimum": -100,
+                  "maximum": 70
+                },
+                "icon": {
+                  "type": "string",
+                  "enum": [
+                    "clear-day",
+                    "clear-night",
+                    "partly-cloudy-day",
+                    "partly-cloudy-night",
+                    "cloudy",
+                    "fog",
+                    "wind",
+                    "rain",
+                    "sleet",
+                    "snow",
+                    "hail",
+                    "thunderstorm"
+                  ]
+                },
+                "precipitation": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "precipitationProbability": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "windSpeed": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 500
+                },
+                "cloudCover": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              },
+              "required": ["timestamp", "temperature", "icon", "precipitation", "precipitationProbability", "windSpeed", "cloudCover"],
+              "additionalProperties": false
+            }
+          },
+          "daily": {
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "icon": {
+                  "type": "string",
+                  "enum": [
+                    "clear-day",
+                    "clear-night",
+                    "partly-cloudy-day",
+                    "partly-cloudy-night",
+                    "cloudy",
+                    "fog",
+                    "wind",
+                    "rain",
+                    "sleet",
+                    "snow",
+                    "hail",
+                    "thunderstorm"
+                  ]
+                },
+                "tempMin": {
+                  "type": "number",
+                  "minimum": -100,
+                  "maximum": 70
+                },
+                "tempMax": {
+                  "type": "number",
+                  "minimum": -100,
+                  "maximum": 70
+                },
+                "precipitation": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "precipitationProbability": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sunshine": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1440
+                }
+              },
+              "required": ["date", "icon", "tempMin", "tempMax", "precipitation", "precipitationProbability", "sunshine"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["current", "hourly", "daily"],
+        "additionalProperties": false
+      },
+      "schemaHash": "49f506c927720c2ca7edea3e82e7d2f64beab61c44ade850323eae748d191f6a",
+      "openWorld": true
+    },
+    {
+      "localId": "location.list",
+      "title": "List my saved weather locations",
+      "description": "Normal entry for browsing all saved locations. Use returned weather.location refs or IDs with location.read, forecast.current, or forecast.get; use location.search to filter by name or state.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "limit": {
+            "default": 20,
+            "description": "Maximum number of saved locations to return.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "description": "Opaque cursor returned by a previous location.list call.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "additionalProperties": false
+      },
+      "dataSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "maxItems": 100,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[0-9A-Za-z]{6}$"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "state": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "lat": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "lon": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "links": {
+              "minItems": 1,
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "rel": {
+                    "type": "string",
+                    "enum": ["open", "edit", "status", "preview", "download"],
+                    "description": "Semantic relationship; clients decide how to present it."
+                  },
+                  "href": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "pattern": "^\\/(?![\\\\/])[^\\\\\\u0000-\\u001f\\u007f]*$",
+                    "description": "Root-relative Cloud URL."
+                  },
+                  "title": {
+                    "description": "Optional human-readable link label.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": ["rel", "href"],
+                "additionalProperties": false
+              }
+            },
+            "ref": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "weather.location"
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9A-Za-z]{6}$"
+                }
+              },
+              "required": ["type", "id"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["id", "name", "state", "lat", "lon", "ref"],
+          "additionalProperties": false
+        }
+      },
+      "schemaHash": "00ba8fa325f055c9f72373b041ebf70acfb9f84dd56906a4dfc6580eedc47f46",
+      "openWorld": false
+    },
+    {
+      "localId": "location.read",
+      "title": "Read saved weather location",
+      "description": "Read one weather.location ref returned by location.list, location.search, or location.create.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{6}$",
+            "description": "Saved-location ID returned by saved-location search/list or a weather.location ref."
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "dataSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{6}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "lon": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "links": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rel": {
+                  "type": "string",
+                  "enum": ["open", "edit", "status", "preview", "download"],
+                  "description": "Semantic relationship; clients decide how to present it."
+                },
+                "href": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048,
+                  "pattern": "^\\/(?![\\\\/])[^\\\\\\u0000-\\u001f\\u007f]*$",
+                  "description": "Root-relative Cloud URL."
+                },
+                "title": {
+                  "description": "Optional human-readable link label.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              },
+              "required": ["rel", "href"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["id", "name", "state", "lat", "lon"],
+        "additionalProperties": false
+      },
+      "schemaHash": "e1d3baa94ce93e4b4409a650c4faa161acedd93428741ffcb0400ffcc73c8292",
+      "openWorld": false
+    },
+    {
+      "localId": "location.search",
+      "title": "Search saved weather locations",
+      "description": "Find an owned saved location by name or state when its ID is unknown. Use returned weather.location refs with location.read, forecast.current, or forecast.get; use city.search for unsaved places.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "User-entered search text. Empty text is allowed when a facet narrows the query."
+          },
+          "tags": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "description": "Canonical search facets supported by this query."
+          },
+          "scope": {
+            "description": "Optional resource containing the search results; must be an explicitly supported scope type.",
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 180,
+                "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+                "description": "Namespaced resource type declared by the owning app."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "description": "Stable app-owned resource identifier."
+              }
+            },
+            "required": ["type", "id"],
+            "additionalProperties": false
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Maximum number of results to return."
+          }
+        },
+        "required": ["query", "tags", "limit"],
+        "additionalProperties": false
+      },
+      "dataSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "maxItems": 100,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 180,
+                  "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+                  "description": "Namespaced resource type declared by the owning app."
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "description": "Stable app-owned resource identifier."
+                }
+              },
+              "required": ["type", "id"],
+              "additionalProperties": false,
+              "description": "Stable identity of the result."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Primary result label."
+            },
+            "preview": {
+              "description": "Short plain-text result preview.",
+              "type": "string",
+              "maxLength": 2000
+            },
+            "icon": {
+              "description": "Optional presentation icon.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "priority": {
+              "description": "App-local relevance hint from zero to nine.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9
+            },
+            "metadata": {
+              "description": "Small structured metadata shown with the result.",
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "value": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                },
+                "required": ["label", "value"],
+                "additionalProperties": false
+              }
+            },
+            "links": {
+              "minItems": 1,
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "rel": {
+                    "type": "string",
+                    "enum": ["open", "edit", "status", "preview", "download"],
+                    "description": "Semantic relationship; clients decide how to present it."
+                  },
+                  "href": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "pattern": "^\\/(?![\\\\/])[^\\\\\\u0000-\\u001f\\u007f]*$",
+                    "description": "Root-relative Cloud URL."
+                  },
+                  "title": {
+                    "description": "Optional human-readable link label.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": ["rel", "href"],
+                "additionalProperties": false
+              },
+              "description": "Semantic links for the resource."
+            }
+          },
+          "required": ["ref", "title", "links"],
+          "additionalProperties": false
+        }
+      },
+      "schemaHash": "5b78e710d3729f50c18b549cedce82e88fbd22757c37d87a0e245682c8d1608e",
+      "openWorld": false,
+      "universalSearch": {
+        "tags": [
+          {
+            "tag": "weather",
+            "title": "Weather",
+            "description": "Show saved weather locations.",
+            "aliases": ["forecast", "location", "temperature"]
+          }
+        ]
+      }
+    }
+  ],
+  "actions": [
+    {
+      "localId": "location.create",
+      "title": "Save weather location",
+      "description": "Save one weather location for the current user from explicit coordinates, commonly copied from Search German cities.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Display name; normally copy name from the chosen Search German cities result."
+          },
+          "state": {
+            "description": "Optional state or region; normally copy state from the chosen city result when present.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Latitude copied from the chosen city result, or another trusted coordinate source."
+          },
+          "lon": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Longitude copied from the chosen city result, or another trusted coordinate source."
+          }
+        },
+        "required": ["name", "lat", "lon"],
+        "additionalProperties": false
+      },
+      "dataSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{6}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "lon": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "links": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rel": {
+                  "type": "string",
+                  "enum": ["open", "edit", "status", "preview", "download"],
+                  "description": "Semantic relationship; clients decide how to present it."
+                },
+                "href": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048,
+                  "pattern": "^\\/(?![\\\\/])[^\\\\\\u0000-\\u001f\\u007f]*$",
+                  "description": "Root-relative Cloud URL."
+                },
+                "title": {
+                  "description": "Optional human-readable link label.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              },
+              "required": ["rel", "href"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["id", "name", "state", "lat", "lon"],
+        "additionalProperties": false
+      },
+      "schemaHash": "d69b72b97af65cfdf243d35447ab79165c4732cf0c75f21eaf561c64a96c0bc9",
+      "destructive": false,
+      "openWorld": false,
+      "idempotency": "required",
+      "approval": "rememberable",
+      "review": true
+    },
+    {
+      "localId": "location.delete",
+      "title": "Delete saved weather location",
+      "description": "Permanently delete one saved weather location owned by the current user.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "dataSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "locationId": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{6}$"
+          },
+          "deleted": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": ["locationId", "deleted"],
+        "additionalProperties": false
+      },
+      "schemaHash": "373b99fb6a0e83347ac8193dcb594d0e3ad2c4a1c76a7878194f41ab5dcb63b7",
+      "destructive": true,
+      "openWorld": false,
+      "idempotency": "required",
+      "review": true,
+      "target": "location"
+    }
+  ],
+  "commands": []
+}

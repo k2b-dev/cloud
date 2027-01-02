@@ -61,21 +61,7 @@ suiteFor(
 
   const program = (form: Form): RequestActor => ({
     kind: "service_account",
-    serviceAccount:
-      form === "now"
-        ? account
-        : {
-            id: account.id,
-            name: account.name,
-            kind: "user_delegated",
-            status: "active",
-            delegatedUserId: owner,
-            appId: null,
-            resourceType: null,
-            resourceId: null,
-            createdBy: null,
-            createdAt: account.createdAt,
-          },
+    serviceAccount: account,
     delegatedUser: anna.user,
     scopes: [],
     credentialId: key,
@@ -93,10 +79,14 @@ suiteFor(
   const add = async (chat: { id: string }, form: Form, actor: RequestActor = program(form), text = "Go") => {
     const id = crypto.randomUUID();
     await enqueueChatMessage(id, submission(chat.id, text, actor), [{ type: "text", text }]);
-    // The release counted what a program wrote for its person as automation.
-    if (form === "before")
+    // The release counted what a program wrote for its person as automation, and it stored the account without its facts.
+    if (form === "before") {
+      const facts = ["owner", "access", "managedBy"].map((name) => `{runConfig,actor,serviceAccount,${name}}`);
+      await sql`UPDATE ai.queued_messages SET submission = submission #- ${facts[0]}::text[] #- ${facts[1]}::text[] #- ${facts[2]}::text[]
+        WHERE id = ${id}::uuid`;
       await sql`UPDATE ai.queued_messages SET automation_source = (origin->>'kind') || ':' || (origin->>'id')
         WHERE id = ${id}::uuid AND origin->>'kind' <> 'person'`;
+    }
     return id;
   };
   const start = async (chat: { id: string }) => {

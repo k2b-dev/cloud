@@ -24,6 +24,7 @@ import { resolveCapabilityResourceReader } from "@k2b/cloud/contracts/capabiliti
 import * as cloudServer from "@k2b/cloud/server";
 import { audit, coreSettings } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
+import { factsOfSort } from "../../../../../scripts/fixtures/service-account-facts";
 import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import {
   decodeNotebookCapabilityCursor,
@@ -159,9 +160,10 @@ const resourceContext = (scopes: string[]) =>
       serviceAccount: {
         id: serviceAccountId,
         name: "Notebook resource account",
-        kind: "resource_bound",
+        owner: { kind: "resource", ref: { type: "notebooks.notebook", id: notebookId } },
+        access: "own",
+        managedBy: null,
         status: "active",
-        delegatedUserId: null,
         appId: "notebooks",
         resourceType: "notebook",
         resourceId: notebookId,
@@ -450,7 +452,7 @@ describe("notebooks capabilities", () => {
           serviceAccount: {
             ...resourceContext(scopes).actor.serviceAccount,
             id: agentId,
-            kind: "agent",
+            ...factsOfSort("agent"),
             appId: null,
             resourceType: null,
             resourceId: null,

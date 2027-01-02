@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { SQL } from "bun";
+import { factsOfSort } from "../../../../../scripts/fixtures/service-account-facts";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { reviewFixture } from "../../_internal/capability-review.test-fixture";
 import { migrateCloudAi } from "../../ai/migrate";
@@ -240,9 +241,8 @@ databaseSuite()("independent Code-version approvals", () => {
             serviceAccount: {
               id: machine.id,
               name: kind,
-              kind,
+              ...factsOfSort(kind),
               status: "active",
-              delegatedUserId: null,
               appId: null,
               resourceType: null,
               resourceId: null,

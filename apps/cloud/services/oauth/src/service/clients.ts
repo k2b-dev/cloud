@@ -744,7 +744,11 @@ const validateServiceAccountBinding = async (params: {
   const serviceAccount = await serviceAccounts.get({ id: serviceAccountId });
   if (!serviceAccount) return { ok: false, error: "Service account not found", status: 404 };
   if (!isAccountOfObject(serviceAccount) && !isOrganizationAccount(serviceAccount)) {
-    return { ok: false, error: "OAuth client credentials can only bind resource-bound or standalone service accounts", status: 400 };
+    return {
+      ok: false,
+      error: "An OAuth client can sign in only as a service account of the organization, of an object, or of an app",
+      status: 400,
+    };
   }
   if (serviceAccount.status !== "active") {
     return { ok: false, error: "Service account is not active", status: 400 };

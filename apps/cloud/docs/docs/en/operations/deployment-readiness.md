@@ -14,6 +14,11 @@ Continue from [Deployment requirements](/en/docs/operations/deployment-requireme
 
 ## Verify readiness and upgrades
 
+The notes on this page come from several releases. Where a note says that an
+older application or an older Core keeps working, this holds only while both have
+the same [protocol numbers](/en/docs/platform/capability-contracts#protocol-numbers).
+Otherwise Core does not work with the application until its new version runs.
+
 Upgrade all Core replicas before Assistant and other apps that render the
 shared Code page. The page requests up to 20 calls per
 [`core.code.run.read` request](/en/docs/platform/code-data-model#read-through-core-queries).

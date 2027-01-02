@@ -1,4 +1,5 @@
 import { type AccessSubject, createPermissionContext, type RequestAuthority } from "@k2b/cloud/server";
+import { factsOfSort } from "../../../../../scripts/fixtures/service-account-facts";
 import type { SpaceRequest } from "./permissions";
 
 export function withAuthority<T extends Pick<RequestAuthority, "actor" | "accessSubject">>(context: T) {
@@ -46,9 +47,8 @@ export function testAuthority(subject: AccessSubject, boundSpaceId?: string): Re
       serviceAccount: {
         id: subject.serviceAccountId,
         name: "Space worker",
-        kind: boundSpaceId ? "resource_bound" : "agent",
+        ...factsOfSort(boundSpaceId ? "resource_bound" : "agent"),
         status: "active",
-        delegatedUserId: null,
         appId: boundSpaceId ? "spaces" : null,
         resourceType: boundSpaceId ? "space" : null,
         resourceId: boundSpaceId ?? null,

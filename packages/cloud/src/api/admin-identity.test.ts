@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fail, ok } from "@k2b/stdlib";
 import type { MiddlewareHandler } from "hono";
+import { factsOfSort } from "../../../../scripts/fixtures/service-account-facts";
 import type { AuthContext } from "../server";
 import { createAdminIdentityRoutes } from "./admin-identity";
 
@@ -21,9 +22,10 @@ type ShownAccount = Awaited<ReturnType<Dependencies["serviceAccounts"]["listStan
 const storedAccount = (overrides: Partial<StoredAccount> = {}): StoredAccount => ({
   id: STANDALONE_ID,
   name: "Release bot",
-  kind: "agent",
+  owner: { kind: "organization" },
+  access: "own",
+  managedBy: null,
   status: "active",
-  delegatedUserId: null,
   appId: null,
   resourceType: null,
   resourceId: null,
@@ -52,7 +54,7 @@ const dependencies = (overrides: Partial<Dependencies> = {}): Dependencies => ({
     getByResource: async ({ appId, resourceType, resourceId }) => ({
       ...storedAccount(),
       id: SERVICE_ACCOUNT_ID,
-      kind: "resource_bound",
+      ...factsOfSort("resource_bound"),
       appId,
       resourceType,
       resourceId,
@@ -61,9 +63,10 @@ const dependencies = (overrides: Partial<Dependencies> = {}): Dependencies => ({
       ok({
         id: SERVICE_ACCOUNT_ID,
         name,
-        kind: "resource_bound",
+        owner: { kind: "resource", ref: { type: resourceType, id: resourceId } },
+        access: "own",
+        managedBy: null,
         status: "active",
-        delegatedUserId: null,
         appId,
         resourceType,
         resourceId,
@@ -287,8 +290,8 @@ describe("identity key administration", () => {
   test("lists the keys of an account of an object and of a person as well; an unknown account has none", async () => {
     const base = dependencies();
     const accounts: Record<string, StoredAccount> = {
-      [SERVICE_ACCOUNT_ID]: storedAccount({ id: SERVICE_ACCOUNT_ID, kind: "resource_bound", appId: "mail" }),
-      [CREDENTIAL_ID]: storedAccount({ id: CREDENTIAL_ID, kind: "user_delegated", delegatedUserId: ADMIN_ID }),
+      [SERVICE_ACCOUNT_ID]: storedAccount({ id: SERVICE_ACCOUNT_ID, ...factsOfSort("resource_bound"), appId: "mail" }),
+      [CREDENTIAL_ID]: storedAccount({ id: CREDENTIAL_ID, ...factsOfSort("user_delegated", { userId: ADMIN_ID }) }),
     };
     const filters: unknown[] = [];
     const routes = createAdminIdentityRoutes(
@@ -556,9 +559,12 @@ test("lists app credentials across apps with bounded pagination and admin access
   const response = await routes.request("/workloads/credentials?page=2&perPage=20");
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("no-store, no-transform");
+  expect(received).toEqual({ pagination: { page: 2, perPage: 20 }, filter: { resourceType: "cloud.app" } });
+  const ofOneApp = await routes.request("/workloads/inventory/credentials?page=1&perPage=10");
+  expect(ofOneApp.status).toBe(200);
   expect(received).toEqual({
-    pagination: { page: 2, perPage: 20 },
-    filter: { resourceType: "cloud.app" },
+    pagination: { page: 1, perPage: 10 },
+    filter: { appId: "inventory", resourceType: "cloud.app", resourceId: "inventory" },
   });
   expect((await routes.request("/workloads/credentials?perPage=501")).status).toBe(400);
 });
@@ -681,7 +687,6 @@ describe("service accounts", () => {
   test("an account that an app keeps for something of its own is stopped here", async () => {
     const base = dependencies();
     const kept = storedAccount({
-      kind: "resource_bound",
       owner: { kind: "resource", ref: { type: "inventory.item", id: "i_1" } },
       managedBy: { appId: "inventory", for: { type: "inventory.reminder", id: "r_1" } },
     });
@@ -712,13 +717,11 @@ describe("service accounts", () => {
     const changes: unknown[] = [];
     const accounts: Record<string, StoredAccount> = {
       [STANDALONE_ID]: storedAccount({
-        kind: "resource_bound",
         owner: { kind: "resource", ref: { type: "cloud.app", id: "inventory" } },
         managedBy: { appId: "inventory", for: null },
       }),
       [SERVICE_ACCOUNT_ID]: storedAccount({
         id: SERVICE_ACCOUNT_ID,
-        kind: "code",
         managedBy: { appId: "core", for: { type: "core.code", id: "c_1" } },
       }),
     };

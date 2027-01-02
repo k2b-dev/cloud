@@ -39,7 +39,7 @@ function fixture() {
   return { queries, bytes: () => saved, reservations: () => reservations };
 }
 test("generated helpers compile as read streams and read-only Code policy", () => {
-  const manifest = compileCapabilityManifest("core", { protocolVersion: 2, queries: fixture().queries });
+  const manifest = compileCapabilityManifest("core", { protocolVersion: 3, queries: fixture().queries });
   expect(manifest.actions).toEqual([]);
   for (const query of manifest.queries) {
     expect(query.stream).toEqual({ direction: "read", maxBytes: CODE_FILE_LIMITS.fileBytes });
@@ -290,7 +290,7 @@ test("chart output is SVG drawn from a checked description", async () => {
   ).rejects.toMatchObject({ code: "BAD_INPUT", status: 400 });
 });
 test("the chart input publishes repeated option groups once and describes exactly the shared chart values", () => {
-  const manifest = compileCapabilityManifest("core", { protocolVersion: 2, queries: createGeneratedFileQueries() });
+  const manifest = compileCapabilityManifest("core", { protocolVersion: 3, queries: createGeneratedFileQueries() });
   const input = manifest.queries.find((query) => query.localId === "file.chart.render.v1")!.inputSchema as Record<string, any>;
   const defs: Record<string, Record<string, unknown>> = input.$defs;
   expect(Object.keys(defs)).toContain("CoreChartFormat");

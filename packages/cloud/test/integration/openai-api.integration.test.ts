@@ -224,8 +224,9 @@ for (const kind of ["standalone", "agent"] as const) {
         await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM ai.model_access WHERE model_id=${model.id})`;
         const actor = await accounts.users.get({ id: ownerId });
         if (!actor) throw new Error("Missing actor fixture");
-        const account = await serviceAccounts.createStandalone({ name: `Model worker ${ownerId}`, kind, createdBy: ownerId });
+        const account = await serviceAccounts.createStandalone({ name: `Model worker ${ownerId}`, createdBy: ownerId });
         if (!account.ok) throw new Error("Missing machine fixture");
+        await sql`UPDATE auth.service_accounts SET kind = ${kind} WHERE id = ${account.data.id}::uuid`;
         machineId = account.data.id;
         const key = await serviceAccountCredentials.createStandaloneApiToken({
           serviceAccountId: machineId,

@@ -91,6 +91,7 @@ import * as rateLimits from "../server/ratelimit";
 import { coreSettings } from "../services";
 import { appKeys } from "../services/app-keys";
 import { approvalArgsDigest } from "../services/approvals";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { resolveInvocationAuthority } from "../services/identity/invocation-actor";
 import { type CloudInvocationClaims, verifyInvocationToken } from "../services/identity/invocation-token";
 import { issueInvocationToken } from "../services/identity/issue-invocation";
@@ -134,7 +135,7 @@ const actionOp = {
   }),
 };
 const manifest = compileCapabilityManifest("example", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { folder: { title: "Folder", description: "Fixture folder." } },
   queries: { read: { ...op, target: "folder" } },
   actions: {
@@ -156,7 +157,7 @@ const manifest = compileCapabilityManifest("example", {
   },
 });
 const confirmationCompiled = compileCapabilities("example", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { folder: { title: "Folder", description: "Fixture folder." } },
   actions: {
     write: {
@@ -170,7 +171,7 @@ const confirmationCompiled = compileCapabilities("example", {
   },
 });
 const decisionCompiled = compileCapabilities("core", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     "ai.decide": aiDecisionQuery,
     "ai.generate": aiGenerationQuery,
@@ -494,6 +495,7 @@ suiteFor(
       icon: "ti ti-folder",
       description: "Fixture",
       baseUrl: `http://${id}.test`,
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       // Readers' open links must stay within the provider's registered routes, as a real registration declares them.
       routes: [`/app/${id}`],
       access: { kind: "signedIn" },
@@ -2173,7 +2175,7 @@ suiteFor(
       "mail",
       sourceAction
         ? {
-            protocolVersion: 2,
+            protocolVersion: 3,
             actions: {
               "attachment.content.read": {
                 ...actionOp,
@@ -2203,7 +2205,7 @@ suiteFor(
       if (!targetWritable || !hasPermission(permission, "write")) throw err.forbidden("No import access");
     }
     const target = compileCapabilities("imports", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       actions: {
         import: {
           ...actionOp,
@@ -3103,6 +3105,72 @@ suiteFor(
     expect(results.filter((result) => result.error?.code === "code_file_spent")).toHaveLength(1);
     expect(fixture.sourceBytes()).toBe(fixture.payload.length);
   }, 30_000);
+  test.each(["mail", "imports"])(
+    "while %s was built with another protocol version, a file is not spent and the run can start again",
+    async (outdated) => {
+      const fixture = await fileFixture();
+      const opened = await fixture.read();
+      const entry = fileEntries.get(outdated)!;
+      const lookup = registrySpy.getMockImplementation()!;
+      const effects = () => sql<{ effect_started: boolean; actions: number }[]>`
+      SELECT effect_started,(SELECT count(*)::int FROM code.calls WHERE run_id=runs.id AND kind='action') AS actions
+      FROM code.runs WHERE id=${claims.runId}::uuid`;
+      const refused = { code: "app_update_required", status: 503 };
+      registrySpy.mockImplementation(async (id) => {
+        const app = await lookup(id);
+        return app && id === outdated ? { ...app, invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1 } : app;
+      });
+      fileEntries.delete(outdated);
+      try {
+        expect(await (await fixture.write(opened.data)).json()).toEqual({ ok: false, error: refused });
+        if (outdated === "mail") await expect(aiRead(opened.data)).rejects.toMatchObject(refused);
+        expect([...(await effects())]).toEqual([{ effect_started: false, actions: 0 }]);
+        expect(fixture.writes()).toBe(0);
+      } finally {
+        registrySpy.mockImplementation(lookup);
+      }
+
+      fileEntries.set(outdated, entry);
+      expect(await (await fixture.write(opened.data)).json()).toEqual({ ok: true, data: { imported: true } });
+      expect([...(await effects())]).toEqual([{ effect_started: true, actions: 1 }]);
+    },
+    30_000,
+  );
+  test("a file is not spent unchecked when its first look fails and its application has another protocol version", async () => {
+    const fixture = await fileFixture();
+    const opened = await fixture.read();
+    const mail = fileEntries.get("mail")!;
+    const lookup = registrySpy.getMockImplementation()!;
+    registrySpy.mockImplementation(async (id) => {
+      const app = await lookup(id);
+      return app && id === "mail" ? { ...app, invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1 } : app;
+    });
+    fileEntries.delete("mail");
+    const originalSend = redis.send.bind(redis);
+    let failed = false;
+    const send = spyOn(redis, "send").mockImplementation(async (command, args) => {
+      if (!failed && command === "GET" && args[0]?.startsWith("capability-stream:code-call:v1:")) {
+        failed = true;
+        throw new Error("Unavailable test cache");
+      }
+      return originalSend(command, args);
+    });
+    try {
+      expect(await (await fixture.write(opened.data)).json()).toEqual({
+        ok: false,
+        error: { code: "code_bridge_unavailable", status: 503 },
+      });
+      expect(failed).toBe(true);
+      expect(fixture.sourceBytes()).toBe(0);
+      expect(fixture.writes()).toBe(0);
+    } finally {
+      send.mockRestore();
+      registrySpy.mockImplementation(lookup);
+      fileEntries.set("mail", mail);
+    }
+
+    expect(await (await fixture.write(opened.data)).json()).toEqual({ ok: true, data: { imported: true } });
+  }, 30_000);
   test("4g equivalent opaque reference encodings share the same single redemption", async () => {
     const fixture = await fileFixture();
     const opened = await fixture.read();
@@ -3303,7 +3371,7 @@ suiteFor(
       ...baseEntry,
       // Dispatch caches validators by schemaHash; compile the cursor schema and its hash together.
       manifest: compileCapabilityManifest("example", {
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { folder: { title: "Folder", description: "Fixture folder." } },
         queries: {
           read: {

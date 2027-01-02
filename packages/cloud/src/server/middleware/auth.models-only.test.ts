@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
+import { factsOfSort } from "../../../../../scripts/fixtures/service-account-facts";
 import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import * as assistantModels from "../../ai/assistant-models";
 import { aiRoutes } from "../../ai/routes";
@@ -22,9 +23,7 @@ const authenticated: AuthenticatedServiceAccountCredential = {
   serviceAccount: {
     id: "22222222-2222-4222-8222-222222222222",
     name: "Personal",
-    kind: "user_delegated",
     status: "active",
-    delegatedUserId: user.id,
     owner: { kind: "person", userId: user.id },
     access: "owner",
     managedBy: null,
@@ -136,7 +135,7 @@ describe("a key from before that was only for AI models", () => {
   test("rejects ai:inference regardless of the service account kind", async () => {
     const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue({
       ...authenticated,
-      serviceAccount: { ...authenticated.serviceAccount, kind: "resource_bound", delegatedUserId: null, access: "own" },
+      serviceAccount: { ...authenticated.serviceAccount, ...factsOfSort("resource_bound"), access: "own" },
       delegatedUser: null,
     });
     try {

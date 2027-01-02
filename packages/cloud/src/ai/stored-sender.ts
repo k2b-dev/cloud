@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { withAccountFacts } from "../_internal/stored-service-account";
 import { actsForPersonId } from "../access/service-account-facts";
 import type { ServiceAccount, User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
@@ -23,16 +24,14 @@ type UserSender = Extract<RequestActor, { kind: "user" }>;
 
 /**
  * A sender with the limit of its sign-in as Cloud writes it now. Before each key had an account of its own, an empty list
- * of a person's key meant every right, and the stored account did not say whose rights it uses. Now `unscoped` says it.
+ * of a person's key meant every right, and the stored account did not say whose rights it uses. Now `unscoped` and the facts
+ * of the account say it.
  */
-export const withStoredLimit = <Sender extends RequestActor | undefined>(stored: Sender): Sender =>
-  stored?.kind === "service_account" &&
-  stored.serviceAccount.access === undefined &&
-  stored.delegatedUser &&
-  stored.credentialId &&
-  stored.scopes.length === 0
-    ? { ...stored, unscoped: true as const }
-    : stored;
+export const withStoredLimit = <Sender extends RequestActor | undefined>(stored: Sender): Sender => {
+  if (stored?.kind !== "service_account" || stored.serviceAccount.access !== undefined) return stored;
+  const sender = { ...stored, serviceAccount: withAccountFacts(stored.serviceAccount) };
+  return stored.delegatedUser && stored.credentialId && stored.scopes.length === 0 ? { ...sender, unscoped: true as const } : sender;
+};
 
 /** The person as they are now, but never as an administrator if the message was not sent as one. */
 const currentPerson = async (stored: Pick<User, "id" | "roles">, db: SQL): Promise<User> => {

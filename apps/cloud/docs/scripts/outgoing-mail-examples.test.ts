@@ -128,9 +128,7 @@ test("invoice content checks source, actual ref, scopes, resource binding and do
       serviceAccount: {
         id: "14180000-0000-4000-8000-000000000003",
         name: "invoice",
-        kind: "resource_bound",
         status: "active",
-        delegatedUserId: null,
         appId: "backoffice",
         resourceType: "invoice",
         resourceId: "other",
@@ -153,7 +151,6 @@ test("invoice content checks source, actual ref, scopes, resource binding and do
         "request",
       );
     expect(await byAccount({})).toEqual(hidden);
-    await expect(byAccount({ owner: undefined })).rejects.toThrow("does not name its object");
     expect(content).not.toHaveBeenCalled();
     expect(await byAccount({ owner: { kind: "resource", ref: { type: "backoffice.invoice", id: "42" } } })).toMatchObject({ ok: true });
     expect(await read(record.id, authority, "request")).toMatchObject({ ok: true, data: { text: "approved" } });

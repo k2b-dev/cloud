@@ -62,8 +62,6 @@ test("the key of an object of another app gets no Files call", async () => {
     serviceAccount: {
       id: "11111111-1111-4111-8111-111111111111",
       name: "Contacts key",
-      kind: "resource_bound",
-      delegatedUserId: null,
       appId: "contacts",
       resourceType: "book",
       resourceId: "22222222-2222-4222-8222-222222222222",
@@ -90,7 +88,7 @@ test("the key of an object of another app gets no Files call", async () => {
   expect(await response.text()).toBe("forbidden");
 });
 const thing = { type: "contacts.book", id: "book" };
-const facts: [name: string, facts: Partial<ServiceAccount>, refused: boolean][] = [
+const facts: [name: string, facts: Pick<ServiceAccount, "owner" | "access" | "managedBy">, refused: boolean][] = [
   ["an agent", { owner: { kind: "organization" }, access: "own", managedBy: null }, false],
   ["a personal key", { owner: { kind: "person", userId: "person" }, access: "owner", managedBy: null }, false],
   [
@@ -105,16 +103,12 @@ const facts: [name: string, facts: Partial<ServiceAccount>, refused: boolean][] 
     { owner: { kind: "resource", ref: { type: "cloud.app", id: "contacts" } }, access: "own", managedBy: { appId: "contacts", for: null } },
     true,
   ],
-  ["an account without an owner", {}, true],
 ];
 test.each(facts)("the owner decides whether %s has something in Files", (_name, accountFacts, refused) => {
   const serviceAccount: ServiceAccount = {
     id: "account",
     name: "test",
-    // The same kind each time: it must not matter.
-    kind: "agent",
     status: "active",
-    delegatedUserId: null,
     appId: null,
     resourceType: null,
     resourceId: null,
@@ -177,10 +171,8 @@ test("machine capability actors preserve their own identity and subject", () => 
     scopes: [],
     serviceAccount: {
       id: "account",
-      kind: "standalone",
       name: "test",
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,

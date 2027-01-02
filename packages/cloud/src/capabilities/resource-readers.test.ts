@@ -21,7 +21,7 @@ const reader = {
   run: async () => ({ ok: true as const, data: { data: { view: { title: "Item", permission: "read" as const } } } }),
 };
 const manifest = compileCapabilityManifest("inventory", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: { "item.read": reader },
   types: { item: { title: "Item", description: "An inventory item.", reader: "item.read", access: { readable: () => [] } } },
 });
@@ -88,7 +88,7 @@ test("rate admission carries Retry-After and defaults to the 60-second window", 
 });
 test("a container type without its generated readable query is not configured", async () => {
   const containerManifest = compileCapabilityManifest("inventory", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: { "item.read": { ...reader, data: z.object({ view: CloudResourceReaderViewSchema.required({ container: true }) }) } },
     types: {
       collection: { title: "Collection", description: "Collection." },
@@ -127,7 +127,7 @@ test("an app key enables resource checks without a reusable workload credential"
 
 test("manager notices use workload authority and bounded recipient pages without impersonating a person", async () => {
   const managersManifest = compileCapabilityManifest("inventory", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: { "item.read": reader },
     types: { item: { title: "Item", description: "An item.", reader: "item.read", access: { managers: () => [] } } },
   });
@@ -159,7 +159,7 @@ describe("the Code event-place exception (#3539)", () => {
   };
   const contained = (access?: { readable: () => [] }) =>
     compileCapabilityManifest("inventory", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { "item.read": reader },
       events,
       types: {

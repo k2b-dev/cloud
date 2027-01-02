@@ -2,7 +2,6 @@ import { isAccountOfObject } from "../access/service-account-facts";
 import type { CloudResourceRef } from "../contracts/capabilities";
 import type { User } from "../contracts/shared";
 import { originalSignIn } from "../services/identity/invocation-authority";
-import { serviceAccountAccess } from "../services/service-accounts";
 import { signedInScopes } from "./credential-scope";
 import type { RequestAuthority } from "./middleware/auth";
 
@@ -68,7 +67,7 @@ export const requestCaller = (authority: RequestAuthority): RequestCaller => {
   // Without provenance Cloud asks itself, such as whether an account may read the place of an event.
   const relay = authority.credentialKind === "invocation" ? actor.delegation : undefined;
   const signedInWith = relay ? relay.credentialKind : authority.credentialKind;
-  const access = actor.kind === "user" ? "owner" : serviceAccountAccess(actor.serviceAccount);
+  const access = actor.kind === "user" ? "owner" : actor.serviceAccount.access;
   const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
   const userName = user && (user.displayName || user.uid);
 
@@ -111,9 +110,7 @@ export const requestCaller = (authority: RequestAuthority): RequestCaller => {
  * two there.
  */
 export const objectOfAccount = ({ actor }: RequestAuthority): CloudResourceRef | null => {
-  if (actor.kind === "user" || !isAccountOfObject(actor.serviceAccount)) return null;
+  if (actor.kind === "user") return null;
   const { owner } = actor.serviceAccount;
-  // Null would say that the account belongs to no object. Every account that Cloud loads names it.
-  if (owner?.kind !== "resource") throw new Error("The service account of an object does not name its object");
-  return owner.ref;
+  return owner.kind === "resource" && isAccountOfObject(actor.serviceAccount) ? owner.ref : null;
 };

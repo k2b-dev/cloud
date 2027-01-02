@@ -140,9 +140,10 @@ suiteFor("database", "nats")("Mail agent send", () => {
           serviceAccount: {
             id: account.id,
             name: "Mail send fixture agent",
-            kind: "agent",
+            owner: { kind: "organization" },
+            access: "own",
+            managedBy: null,
             status: "active",
-            delegatedUserId: null,
             appId: null,
             resourceType: null,
             resourceId: null,

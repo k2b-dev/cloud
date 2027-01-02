@@ -10,4 +10,4 @@ The valid keys of a Space work on after the update, each with the lower one of i
 
 A task that a key took over before the update is still held by the old account. If the service account that holds a task is disabled or deleted, the task is free now: everybody who sees the task sees it so, and its history says why. Whoever may edit the task can take it, as long as it is open and nothing blocks it. The same holds for a task of a person whose account was deleted.
 
-Ten minutes after the update at the earliest, Cloud deletes the old accounts whose Space is gone. Deleting a Space ends its service accounts everywhere and removes all access stored for it. The question before it says so. If two changes to the settings of the same Space block each other, for example a share and the deletion, Cloud asks to try again instead of failing with an error.
+Ten minutes after the update at the earliest, Cloud deletes the old accounts whose Space is gone. Deleting a Space ends its service accounts everywhere and removes all access stored for it. The question before it says so. If a share and the deletion of the same Space block each other, Cloud asks to try again.

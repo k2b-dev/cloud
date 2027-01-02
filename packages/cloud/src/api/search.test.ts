@@ -23,7 +23,7 @@ import type { SearchResponse, SearchStreamLine } from "./search/schemas";
 useUnitClients();
 
 const capabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     item: { title: "Item", description: "A searchable test item." },
   },
@@ -89,7 +89,7 @@ const fakeInvocation = (
       act: { sub: `app:${params.callingAppId}` },
       op: params.operation,
       schema_hash: params.schemaHash,
-      ver: 1,
+      ver: 2,
       ...(params.requestId ? { request_id: params.requestId } : {}),
       jti: "33333333-3333-4333-8333-333333333333",
       iat: issuedAt,
@@ -352,7 +352,7 @@ describe("global capability search", () => {
     const multiManifest = compileCapabilities(
       "demo",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { item: { title: "Item", description: "One search result." } },
         queries: {
           first: {
@@ -391,7 +391,7 @@ describe("global capability search", () => {
     const multiManifest = compileCapabilities(
       "demo",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { item: { title: "Item", description: "One search result." } },
         queries: {
           first: capabilities.queries.search,
@@ -691,7 +691,7 @@ describe("global capability search", () => {
     const readableManifest = compileCapabilities(
       "demo",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: {
           navigation: { title: "Navigation item", description: "Navigation only." },
           readable: { title: "Readable item", description: "Readable item.", reader: "read" },

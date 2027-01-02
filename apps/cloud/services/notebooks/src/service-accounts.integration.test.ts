@@ -272,6 +272,36 @@ suite("What service accounts reach in Notebooks", () => {
     expect((await world.share(anna, home, keyed.id, "admin")).status).toBe(200);
   });
 
+  test("the favorites and the recent notes of Anna stay hers, also in a public notebook that her own account reads", async () => {
+    const { open } = books;
+    const at = (path: string) => `/${open.shortId}${path}`;
+    const favorite = at(`/notes/${open.note}/favorite`);
+    expect((await anna.api(favorite, "PUT", { favorite: true })).status).toBe(200);
+    const own = await world.signIn(await world.addAccount("own", { person: anna, notebook: open }), anna);
+    const allRights = await world.signIn(await world.addAccount("owner", { person: anna, notebook: open }), anna);
+    for (const path of [
+      "/favorites",
+      "/tree/list?view=favorites",
+      "/tree/list?view=recents",
+      "/note-list?page=1&favorite=yes&sort=title&direction=asc",
+      "/workspace-state",
+    ]) {
+      const hers = await anna.api(at(path));
+      expect({ path, status: hers.status, found: (await hers.text()).includes(open.note) }).toEqual({ path, status: 200, found: true });
+      expect({ path, answer: await ask(own, at(path)) }).toEqual({ path, answer: "403" });
+    }
+    expect(await run(own, "recent", {})).toBe("403");
+    expect((await allRights.run("queries", "recent", {})).ok).toBe(true);
+    // Both read the notes of the notebook, and only Anna sees her mark on one.
+    const marked = async (api: Ask) => {
+      const levels = await api(at("/tree/levels?levels=:0:50"));
+      const text = await levels.text();
+      return { status: levels.status, note: text.includes(open.note), favorite: text.includes('"favorite":true') };
+    };
+    expect(await marked(anna.api)).toEqual({ status: 200, note: true, favorite: true });
+    expect(await marked(own.api!)).toEqual({ status: 200, note: true, favorite: false });
+  });
+
   test("only Anna adds her account; for Bea, who manages the notebook too, it does not exist", async () => {
     const { home } = books;
     const book = await world.addNotebook(bea, `Together ${word}`);

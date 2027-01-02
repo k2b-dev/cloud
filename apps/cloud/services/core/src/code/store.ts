@@ -325,7 +325,7 @@ export const createCode = async (
     if (owner.kind === "resource") {
       const appId = cloudResourceRefAppId(owner.ref);
       const catalog = await getCapabilityCatalogApp(appId, context.locale, context.authority);
-      if (!catalog.ok) throw new CodeOwnerUnavailableError("Code owner provider unavailable");
+      if (!catalog.ok) throw new CodeOwnerUnavailableError("Code owner provider unavailable", catalog.error);
       if (!catalog.data) throw new CodeDataError("NOT_FOUND", "Code owner not found.");
       if (!catalog.data.manifest.code?.owners.includes(owner.ref.type.slice(appId.length + 1)))
         throw new CodeDataError("BAD_INPUT", codeVersionMessages.resolve(context.locale ? [context.locale] : []).t.unsupportedOwner);

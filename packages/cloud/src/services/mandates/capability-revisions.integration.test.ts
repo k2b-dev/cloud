@@ -15,7 +15,7 @@ const suite = databaseSuite();
 
 const definitions = (revision?: number) =>
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       "thing.find": {
         title: "Find things",

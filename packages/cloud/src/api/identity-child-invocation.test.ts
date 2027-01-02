@@ -3,6 +3,7 @@ import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { z } from "zod";
+import { factsOfSort } from "../../../../scripts/fixtures/service-account-facts";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { person } from "../_internal/define-app.test-fixture";
 import * as executions from "../capabilities/executions";
@@ -12,6 +13,7 @@ import { sql } from "../runtime/clients";
 import { stubConnections } from "../runtime/connections.test-fixture";
 import { auth } from "../server/middleware/auth";
 import { requireInvocation } from "../server/middleware/invocation";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import type { InvocationPrincipalClaims, ResolvedInvocationAuthority } from "../services/identity/invocation-actor";
 import { authorityFromParentInvocation } from "../services/identity/invocation-authority";
 import { type CloudInvocationClaims, signInvocationToken, verifyInvocationToken } from "../services/identity/invocation-token";
@@ -110,9 +112,8 @@ async function fixture(
             serviceAccount: {
               id: person.id,
               name: "Restricted Chat caller",
-              kind: options.serviceAccount,
+              ...factsOfSort(options.serviceAccount),
               status: "active",
-              delegatedUserId: null,
               appId: options.serviceAccount === "resource_bound" ? "chat" : null,
               resourceType: options.serviceAccount === "resource_bound" ? "discussion" : null,
               resourceId: options.serviceAccount === "resource_bound" ? "one" : null,
@@ -212,6 +213,15 @@ async function fixture(
       dispatchCapability({
         ...params,
         dependencies: {
+          getApp: async (id) => ({
+            id,
+            name: id,
+            icon: "ti ti-box",
+            description: "Fixture",
+            baseUrl: `http://${id}.test`,
+            routes: [],
+            invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+          }),
           getCapability: async () => ({
             appId: "spaces",
             appName: "Spaces",
@@ -219,7 +229,7 @@ async function fixture(
             appDescription: "Items",
             endpoint: new URL("/api/_internal/capabilities/v1", providerServer?.url ?? "http://spaces.test").href,
             manifest: {
-              protocolVersion: 2,
+              protocolVersion: 3,
               appId: "spaces",
               manifestHash: schemaHash,
               types: [],

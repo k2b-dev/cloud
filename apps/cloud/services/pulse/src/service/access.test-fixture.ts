@@ -1,5 +1,6 @@
 import type { CapabilityExecutionContext, RequestActor, ServiceAccount } from "@k2b/cloud/contracts";
 import type { AccessSubject } from "@k2b/cloud/server";
+import { factsOfSort, type StoredSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
 import { scopeFromAuthority } from "./access-control";
 
@@ -45,18 +46,17 @@ export const accountOf = (type: string, id: string) => ({
 });
 export const machineScope = (
   id: string,
-  kind: ServiceAccount["kind"],
+  sort: StoredSort | Pick<ServiceAccount, "owner" | "access" | "managedBy">,
   scopes: string[],
   binding?: { resourceType: string; resourceId: string },
 ) => {
   const serviceAccount: ServiceAccount = {
     id,
     name: "Pulse fixture",
-    kind,
+    ...(typeof sort === "string" ? factsOfSort(sort) : sort),
     status: "active",
     createdAt: "2026-01-01T00:00:00Z",
     createdBy: null,
-    delegatedUserId: null,
     appId: binding ? "pulse" : null,
     resourceType: binding?.resourceType ?? null,
     resourceId: binding?.resourceId ?? null,

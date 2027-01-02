@@ -923,19 +923,16 @@ const runTagNotes = async (input: z.infer<typeof TagNotesInputSchema>, context: 
   });
 };
 
-const capabilityAuditActor = (context: CapabilityExecutionContext): AuditActor =>
-  context.actor.kind === "user"
-    ? {
-        userId: context.actor.user.id,
-        uid: context.actor.user.uid,
-        provider: context.actor.user.provider,
-        roles: context.actor.user.roles,
-      }
+const capabilityAuditActor = (context: CapabilityExecutionContext): AuditActor => {
+  const { account, person } = callerOf(context);
+  return account.kind === "person" && person
+    ? { userId: person.id, uid: person.uid, provider: person.provider, roles: person.roles }
     : {
-        uid: `service-account:${context.actor.serviceAccount.id}`,
+        uid: `service-account:${account.id}`,
         provider: "service_account",
-        roles: context.actor.scopes,
+        roles: "scopes" in context.actor ? context.actor.scopes : [],
       };
+};
 
 const actionAudit = (context: CapabilityExecutionContext, actionId: string, targetType: string, targetId: string) => ({
   action: `notebooks.capability.${actionId}`,
@@ -1253,7 +1250,7 @@ const readableNote = async (input: ResourceReadableInput) => {
 
 export const notebooksCapabilities = defineCapabilities({
   events: notebooksEvents,
-  protocolVersion: 2,
+  protocolVersion: 3,
   commands: {
     "note.compose": {
       title: "New note",

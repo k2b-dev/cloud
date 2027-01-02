@@ -84,7 +84,7 @@ test("every declared Type has a reader fixture", () => {
 
 describe("Venue capabilities", () => {
   test("declares the curated agent surface", () => {
-    expect(venueCapabilities.protocolVersion).toBe(2);
+    expect(venueCapabilities.protocolVersion).toBe(3);
     expect(Object.keys(venueCapabilities.types ?? {}).sort()).toEqual(["assignment", "venue"]);
     expect(Object.keys(venueCapabilities.queries ?? {}).sort()).toEqual([
       "assignment.mine",
@@ -591,9 +591,10 @@ describe("Venue capabilities", () => {
           serviceAccount: {
             id: serviceAccount.id,
             name: "Venue capability bound test",
-            kind: "resource_bound",
+            owner: { kind: "resource", ref: { type: "venue.venue", id: boundVenueShortId } },
+            access: "own",
+            managedBy: null,
             status: "active",
-            delegatedUserId: null,
             appId: "venue",
             resourceType: "venue",
             resourceId: boundVenueShortId,
@@ -668,9 +669,10 @@ describe("Venue capabilities", () => {
           serviceAccount: {
             id: agent.id,
             name: "Venue capability agent test",
-            kind: "agent",
+            owner: { kind: "organization" },
+            access: "own",
+            managedBy: null,
             status: "active",
-            delegatedUserId: null,
             appId: null,
             resourceType: null,
             resourceId: null,
@@ -801,9 +803,10 @@ describe("Venue capability entry", () => {
         serviceAccount: {
           id: serviceAccountId,
           name: "Code fixture",
-          kind: "code",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,

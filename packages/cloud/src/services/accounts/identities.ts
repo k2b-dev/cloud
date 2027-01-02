@@ -1,9 +1,9 @@
 import type { SQLQuery } from "bun";
 import { z } from "zod";
+import { userFromActor } from "../../_internal/acting-user";
 import { DEFAULT_LINUX_IDENTITY_CONFIGURATION, LinuxIdentityConfigurationSchema } from "../../contracts/posix";
 import type { RequestActor, UserProfile, UserProvider } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
-import { userFromActor } from "../../server/actor";
 import { isAccountCategoryAllowed } from "../account-category-policy";
 import { decryptValue } from "../settings/crypto";
 import { buildMemberGroupScopeCondition } from "./group-sql";

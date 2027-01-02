@@ -6,7 +6,7 @@ import { serviceAccounts } from "./service-accounts";
 const suite = databaseSuite();
 
 suite("standalone service accounts (integration)", () => {
-  test("creates accounts of the organization with a unique name and lists both former kinds apart from bound accounts", async () => {
+  test("creates accounts of the organization with a unique name and lists them apart from the accounts of objects", async () => {
     const suffix = crypto.randomUUID();
     const created: string[] = [];
     try {
@@ -15,20 +15,24 @@ suite("standalone service accounts (integration)", () => {
       if (!agent.ok) return;
       created.push(agent.data.id);
       expect(agent.data).toMatchObject({
-        kind: "agent",
+        owner: { kind: "organization" },
+        access: "own",
+        managedBy: null,
         status: "active",
-        delegatedUserId: null,
         appId: null,
         resourceType: null,
         resourceId: null,
         createdBy: null,
       });
 
-      const integration = await serviceAccounts.createStandalone({ name: `Integration ${suffix}`, kind: "standalone" });
+      const integration = await serviceAccounts.createStandalone({ name: `Integration ${suffix}` });
       expect(integration.ok).toBe(true);
-      if (integration.ok) created.push(integration.data.id);
+      if (!integration.ok) return;
+      created.push(integration.data.id);
+      // Cloud stored some of them as `standalone` before.
+      await sql`UPDATE auth.service_accounts SET kind = 'standalone' WHERE id = ${integration.data.id}::uuid`;
 
-      const duplicate = await serviceAccounts.createStandalone({ name: `release AGENT ${suffix}`, kind: "standalone" });
+      const duplicate = await serviceAccounts.createStandalone({ name: `release AGENT ${suffix}` });
       expect(duplicate.ok).toBe(false);
       if (!duplicate.ok) expect(duplicate.error.code).toBe("CONFLICT");
 

@@ -12,6 +12,50 @@ updated: 2027-01-02
 
 Continue from [Deployment requirements](/en/docs/operations/deployment-requirements).
 
+## Rebuild applications from outside first
+
+**Breaking:** Core works only with applications that were built with this release of `@k2b/cloud`. The
+applications that Cloud ships come with the update. Before you update, get a new version of every
+application from outside, which means every application that is not part of Cloud. Ask its author
+for it, or build it yourself.
+
+The author does this in the source code of the application:
+
+1. Update `@k2b/cloud` to this release. The package brings both version numbers that Core compares,
+   the one of capability manifests and the one of calls between applications.
+2. Change the one line that names a number in the application's own code, `protocolVersion` in
+   `defineCapabilities`. An application without capabilities does not have this line:
+
+   ```ts
+   export const capabilities = defineCapabilities({
+     protocolVersion: 3,
+   ```
+
+3. Build the application again and publish the new version.
+
+Start the new version together with the new Core. If an application is still missing, the
+application's own pages stay reachable, but it does not work together with Core and other
+applications:
+
+- Its capabilities appear nowhere: not in the capability catalog, search, dashboard widgets, MCP,
+  Gustav or `cld`.
+- Calls to it get `503` with the code `APP_UPDATE_REQUIRED` and the message that the application must
+  be updated. So do calls with its own sign-in, with a mandate or from its workloads.
+- Events about its objects wait, and so do events for the application itself. Cloud cleans up events
+  after 30 days, also the ones that still wait.
+- A Code run that needs the application fails. Cloud tries it again like any other failed run,
+  only as often and as long as the limits for Code allow.
+
+After the update, the administrator sees who is missing under **Administration → Apps**. The list marks
+such an application as a problem and says that it needs a version that was built with this
+release. `cld admin apps list` prints the same sentence below its table.
+
+When the new version of the application starts, calls work again. You do not have to start
+Core again. Accounts, permissions, mandates, subscriptions and remembered approvals are still
+there, and nobody has to approve anything again. An event that waited follows by itself within an
+hour. A Code run that has used up its attempts does not, so start it again. If catching up on earlier
+events stopped in the meantime, resume it.
+
 ## Change over to one account for each API key
 
 At its first start, the new Core converts the service accounts and API keys that are
@@ -30,9 +74,9 @@ is described for the people who use them. For you, four things matter:
   the object then. [Until then you can keep these keys](#when-an-application-takes-over-its-accounts).
 - **Keys of a Space, a notebook or another object are refused** until their application has
   started and taken their accounts over. Contacts, Notebooks, Pulse, Spaces and Venue do this
-  when they start. A program that calls before gets `401` and has to try again. An
-  application from elsewhere needs a version that can do it. You do not have to wait for that: a
-  key that you create after the update works right away.
+  when they start. A program that calls before gets `401`, or `503` while the application is
+  not ready, and has to try again. An application from elsewhere needs a version that can do
+  it. You do not have to wait for that: a key that you create after the update works right away.
   Metrics tokens with the scope `metrics:read` go on by themselves as soon as Gateway
   operations has started. An OAuth client that signs in as the account of an object is
   refused as well, until the application takes this account over or you link the client to

@@ -50,12 +50,13 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
         serviceAccount: {
           id,
           name,
-          kind: "agent",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
           status: "active",
           appId: null,
           resourceType: null,
           resourceId: null,
-          delegatedUserId: null,
           createdBy: null,
           createdAt: "2026-10-26T12:00:00.000Z",
         },
@@ -73,7 +74,6 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
   const writer = identity("Review agent");
   const reader = identity("Reader agent");
   const other = identity("Other writer");
-  if (other.actor.kind === "service_account") other.actor.serviceAccount.kind = "standalone";
   const user = {
     id: crypto.randomUUID(),
     uid: `review-${crypto.randomUUID().slice(0, 8)}`,
@@ -126,7 +126,8 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
         await sql`INSERT INTO notebooks.notebook_access(notebook_id, access_id) VALUES (${notebookId}::uuid, ${grant!.id}::uuid)`;
         continue;
       }
-      await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${who.serviceAccount.id}::uuid, ${who.serviceAccount.name}, ${who.serviceAccount.kind})`;
+      // Older accounts of the organization are still stored as `standalone`.
+      await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${who.serviceAccount.id}::uuid, ${who.serviceAccount.name}, ${name === "other" ? "standalone" : "agent"})`;
       const [grant] = await sql<
         { id: string }[]
       >`INSERT INTO auth.access(service_account_id, permission) VALUES (${who.serviceAccount.id}::uuid, ${name === "reader" ? "read" : "write"}) RETURNING id`;

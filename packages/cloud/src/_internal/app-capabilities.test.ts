@@ -14,6 +14,7 @@ import type { CapabilityRegistryEntry } from "../contracts/registry";
 import { UserSchema } from "../contracts/shared";
 import { sessionOriginGuard } from "../server/middleware/session-origin";
 import * as appKeys from "../services/app-keys";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import * as invocation from "../services/identity/invocation-token";
 import * as settings from "../services/settings";
 import { createAppCapabilityRoutes } from "./app-capabilities";
@@ -38,7 +39,7 @@ const input = z.object({ text: z.string().max(100).describe("Text to echo.") }).
 const data = z.object({ text: z.string() }).strict();
 let seen: CapabilityAppExecutionContext | undefined;
 const definitions = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     echo: {
       title: "Echo",
@@ -150,10 +151,10 @@ test("an app handler is explicit, validated and preserved through manifest parsi
 
 test("declarations reject malformed app admission and keep its permission in the schema binding", () => {
   const original = definitions.queries.echo;
-  const personOnly = compileCapabilities("core", { protocolVersion: 2, queries: { echo: { ...original, app: undefined } } });
+  const personOnly = compileCapabilities("core", { protocolVersion: 3, queries: { echo: { ...original, app: undefined } } });
   expect(personOnly.queries.get("echo")!.manifest.schemaHash).not.toBe(compiled.queries.get("echo")!.manifest.schemaHash);
   const changedPermission = compileCapabilities("core", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       echo: {
         ...original,
@@ -164,7 +165,7 @@ test("declarations reject malformed app admission and keep its permission in the
   expect(changedPermission.queries.get("echo")!.manifest.schemaHash).not.toBe(compiled.queries.get("echo")!.manifest.schemaHash);
   expect(() =>
     compileCapabilities("core", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { echo: { ...original, stream: { direction: "read", maxBytes: 1024, read: async () => new Response() } } },
     }),
   ).toThrow("app calls cannot use streams");
@@ -235,6 +236,7 @@ for (const appId of ["mail", "vendor-web"]) {
               description: "Caller",
               icon: "ti ti-box",
               baseUrl: "http://app.test",
+              invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
               routes: [],
               platformPermissions: allowed ? ["geo:query"] : [],
             }),
@@ -280,6 +282,7 @@ test("Core returns recoverable overload without invoking the provider", async ()
           description: "Caller",
           icon: "ti ti-box",
           baseUrl: "http://app.test",
+          invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
           routes: [],
           platformPermissions: ["geo:query"],
         }),
@@ -396,7 +399,7 @@ test("person and OAuth authority keep the ordinary handler; legacy app contexts 
   const isolated = compileCapabilities(
     "core",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         echo: {
           ...definition,
@@ -505,6 +508,7 @@ for (const kind of ["query", "action"] as const) {
             description: "Caller",
             icon: "ti ti-box",
             baseUrl: "http://mail.test",
+            invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
             routes: [],
             platformPermissions: ["geo:query"],
           }),

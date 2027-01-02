@@ -5,7 +5,7 @@ import { accessMessages } from "./messages";
 import { type AllowedLevel, levelKey, resolveAllowedLevels } from "./permission-levels";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
-import { isCodeAccount } from "./service-account-kind";
+import { isCodeEntry } from "./service-account-kind";
 
 const rank = { none: 0, read: 1, write: 2, admin: 3 } as const;
 
@@ -48,14 +48,14 @@ export function createAccessSummary(props: AccessSummaryProps, locale: () => str
     return [...byPrincipal.values()];
   });
   const general = (type: "authenticated" | "public") => strongest().find((entry) => entry.principal.type === type);
-  const serviceAccounts = () => strongest().filter(isCodeAccount);
+  const serviceAccounts = () => strongest().filter(isCodeEntry);
   // An object's account belongs to its API keys, which the app shows in their own section.
   const members = () =>
     strongest().filter(
       (entry) =>
         entry.principal.type !== "authenticated" &&
         entry.principal.type !== "public" &&
-        !isCodeAccount(entry) &&
+        !isCodeEntry(entry) &&
         entry.serviceAccountOwner !== "object",
     );
   const line = () => {

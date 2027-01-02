@@ -1,11 +1,12 @@
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { appUpdateRequiredBody, hasOtherProtocolVersion } from "../_internal/app-protocol-version";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { getApp, listApps } from "../_internal/registry";
 import { AdminSettingsCatalogSchema } from "../contracts/admin-settings";
 import { EnvSettingStatusSchema, type EnvSettingsProcessSchema, EnvSettingsStatusSchema } from "../contracts/settings-env";
-import { type AuthContext, auth, jsonResponse, requiresAdmin, setRequestTimeout, v } from "../server";
+import { type AuthContext, auth, getLocale, jsonResponse, requiresAdmin, setRequestTimeout, v } from "../server";
 import { listGatewayRouteSnapshots } from "../services/gateway";
 import { invocationAuthorityFromRequest } from "../services/identity/invocation-authority";
 import { issueInvocationToken } from "../services/identity/issue-invocation";
@@ -32,6 +33,7 @@ export const adminSettingsEnvRoutes = new Hono<AuthContext>()
       );
     const app = await getApp(appId);
     if (!app) return c.json({ message: "App is not registered" }, 404);
+    if (hasOtherProtocolVersion(app)) return c.json(appUpdateRequiredBody(app.id, getLocale(c)), 503);
     try {
       const response = await requestSettings(app, "GET", "catalog", auth.getAuthority(c), undefined, c.req.raw.signal);
       const body = await readBoundedJson(response, 4 * 1024 * 1024);
@@ -58,6 +60,10 @@ export const adminSettingsEnvRoutes = new Hono<AuthContext>()
         ];
         for (const app of await listApps()) {
           if (app.id === "core") continue;
+          if (hasOtherProtocolVersion(app)) {
+            processes.push({ appId: app.id, status: "unavailable", settings: [] });
+            continue;
+          }
           try {
             const response = await requestSettings(app, "GET", "env", auth.getAuthority(c), undefined, signal);
             const data = await readBoundedJson(response, 4 * 1024 * 1024);
@@ -98,6 +104,7 @@ export const adminSettingsEnvRoutes = new Hono<AuthContext>()
       );
     const app = await getApp(appId);
     if (!app) return c.json({ message: "App is not registered; start it before changing its settings" }, 404);
+    if (hasOtherProtocolVersion(app)) return c.json(appUpdateRequiredBody(app.id, getLocale(c)), 503);
     try {
       const response = await requestSettings(
         app,

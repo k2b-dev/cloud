@@ -190,6 +190,8 @@ call the parent application. Actions are not supported as nested calls.
 Do not retry a nested call automatically; another attempt needs a new parent
 invocation. A consumed or unavailable exchange lease returns HTTP 503
 `APP_UNAVAILABLE`; it must not be interpreted as a denial of resource access.
+The same holds for `503` with `APP_UPDATE_REQUIRED`, which a caller gets when one of the two
+applications has other [protocol numbers](/en/docs/platform/capability-contracts#protocol-numbers) than Core.
 An invalid token, changed authority or forbidden operation still fails closed.
 
 The child shares cancellation and the parent's remaining deadline. Its token
@@ -458,7 +460,7 @@ const ComposeInput = z.object({
 }).strict();
 
 const capabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   commands: {
     "task.compose": {
       title: "New task",

@@ -366,7 +366,7 @@ const propsOf = (scenario: Scenario, url: URL) => ({
 });
 const mailbox = { type: "mail.mailbox", id: "m_info" };
 const mailCatalog = {
-  protocolVersion: 2,
+  protocolVersion: 3,
   apps: [
     {
       appId: "mail",
@@ -374,7 +374,7 @@ const mailCatalog = {
       appIcon: "ti ti-mail",
       appDescription: "Mail.",
       manifest: {
-        protocolVersion: 2,
+        protocolVersion: 3,
         appId: "mail",
         manifestHash: "a".repeat(64),
         types: [{ localId: "mailbox", title: "Postfach", description: "Ein Postfach.", icon: "ti ti-mail", reader: "mailbox.read" }],

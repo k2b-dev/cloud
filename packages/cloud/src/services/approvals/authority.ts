@@ -1,6 +1,8 @@
 import type { SQL } from "bun";
+import { userFromActor } from "../../_internal/acting-user";
+import { usesOwnerRights } from "../../access/service-account-facts";
 import { sql } from "../../runtime/clients";
-import { isAppSessionActor, userFromActor } from "../../server/actor";
+import { isAppSessionActor } from "../../server/actor";
 import { isUnlimitedApiKey } from "../../server/credential-scope";
 import type { RequestActor, RequestAuthority } from "../../server/middleware/auth";
 import { get as getUser, hasInstallationAdminInTransaction } from "../accounts/users";
@@ -17,7 +19,7 @@ export const approvalAdminActor = (userId: string, authority: RequestAuthority):
   const credential = authority.credentialKind;
   if (
     actor.kind === "service_account" &&
-    (actor.serviceAccount.kind !== "user_delegated" ||
+    (!usesOwnerRights(actor.serviceAccount) ||
       actor.serviceAccount.status !== "active" ||
       (actor.credentialExpiresAt && new Date(actor.credentialExpiresAt).getTime() <= Date.now()))
   )

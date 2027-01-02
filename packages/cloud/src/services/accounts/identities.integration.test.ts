@@ -97,9 +97,10 @@ suite("public account identity reads against isolated Postgres", () => {
       serviceAccount: {
         id: crypto.randomUUID(),
         name: "test",
-        kind: "user_delegated",
+        owner: { kind: "person", userId: actor.user.id },
+        access: "owner",
+        managedBy: null,
         status: "active",
-        delegatedUserId: actor.user.id,
         appId: null,
         resourceType: null,
         resourceId: null,

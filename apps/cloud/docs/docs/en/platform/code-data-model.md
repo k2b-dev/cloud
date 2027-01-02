@@ -68,7 +68,7 @@ Cloud administrators without those rights use only the separate, read-only
 administration source reader for approval review. Administration alone never
 permits source reads through the ordinary APIs or CLI.
 
-There are no reader shares by default. Service accounts of kind `code` cannot
+There are no reader shares by default. The service accounts of Code cannot
 use the Code management Queries, including Queries about their own Code.
 A credential's scopes still limit reads and writes.
 
@@ -285,7 +285,8 @@ before retrying a 429, and offer retry for unavailable or timed-out reads
 Use these capabilities through the standard capability client. They all
 check current permissions in Core's Code service. When a permission depends on
 the owner's application and it does not answer, they fail with status `503` and
-the code `code_owner_unavailable`; try again when the application responds. Only
+the code `code_owner_unavailable`, or `APP_UPDATE_REQUIRED` when it has other
+[protocol numbers](/en/docs/platform/capability-contracts#protocol-numbers) than Core; try again when the application responds. Only
 `core.code.attention.list` leaves out the Code of that owner and answers with the
 rest.
 

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { aiDecisionQuery } from "../ai-decision-capability";
 import { aiGenerationQuery } from "../ai-generation-capability";
+import { callersOf } from "../callers.test-fixture";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAudit } from "../migrate/core/audit";
 import { migrate as migrateAuth } from "../migrate/core/auth";
@@ -43,7 +44,7 @@ import { codePolicyPreset } from "./policy-contracts";
 import { startCodeRunRetention } from "./retention";
 import * as hosts from "./runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "./settings";
-import { codeBundleHash, codeSourceHash } from "./store";
+import { codeBundleHash, codeSourceHash, listCodes, readCode } from "./store";
 import * as versionState from "./versions";
 import { CodeVersionError } from "./versions";
 
@@ -116,7 +117,7 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     });
     capabilities = spyOn(catalog, "listCapabilityCatalog").mockResolvedValue({
       ok: true,
-      data: { protocolVersion: 2, apps: [], page: { hasMore: false } },
+      data: { protocolVersion: 3, apps: [], page: { hasMore: false } },
     });
     runner = spyOn(hosts, "createRunnerCodeCheckHost").mockReturnValue({ check: async (request) => checked(request) });
   });
@@ -532,11 +533,11 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     async (operation) => {
       const qualified = `core.${operation}`;
       const manifest = compileCapabilityManifest("core", {
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: { [operation]: operation === "ai.decide" ? aiDecisionQuery : aiGenerationQuery },
       });
       const app = { appId: "core", appName: "Core", appIcon: "ti ti-cloud", appDescription: "Platform", manifest };
-      capabilities.mockResolvedValue({ ok: true, data: { protocolVersion: 2, apps: [app], page: { hasMore: false } } });
+      capabilities.mockResolvedValue({ ok: true, data: { protocolVersion: 3, apps: [app], page: { hasMore: false } } });
       const display = spyOn(catalog, "getCapabilityCatalogApp").mockResolvedValue({ ok: true, data: app });
       runner.mockReturnValue({
         check: async (request) => {
@@ -561,7 +562,7 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
         expect(result.manifest?.policyRows).toEqual(["ai"]);
       } finally {
         display.mockRestore();
-        capabilities.mockResolvedValue({ ok: true, data: { protocolVersion: 2, apps: [], page: { hasMore: false } } });
+        capabilities.mockResolvedValue({ ok: true, data: { protocolVersion: 3, apps: [], page: { hasMore: false } } });
         runner.mockReturnValue({ check: async (request) => checked(request) });
       }
     },
@@ -696,7 +697,7 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
       actor: context.authority.actor,
     });
     const manifest = compileCapabilityManifest("spaces", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { space: { title: "Space", description: "A fictional Space." } },
       actions: {
         "task.create": {
@@ -731,7 +732,7 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     capabilities.mockResolvedValue({
       ok: true,
       data: {
-        protocolVersion: 2,
+        protocolVersion: 3,
         apps: [{ appId: "spaces", appName: "Spaces", appIcon: "ti ti-square", appDescription: "Fictional Spaces", manifest }],
         page: { hasMore: false },
       },
@@ -922,7 +923,7 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
       turn.mockRestore();
       display.mockRestore();
       execution.mockRestore();
-      capabilities.mockResolvedValue({ ok: true, data: { protocolVersion: 2, apps: [], page: { hasMore: false } } });
+      capabilities.mockResolvedValue({ ok: true, data: { protocolVersion: 3, apps: [], page: { hasMore: false } } });
       runner.mockReturnValue({ check: async (request) => checked(request) });
     }
   });
@@ -939,7 +940,7 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
   });
   test("personal service permission guidance and JSON stay stable across checks", async () => {
     const manifest = compileCapabilityManifest("example", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         status: {
           title: "Status",
@@ -1009,6 +1010,24 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     await expect(activation).rejects.toBeInstanceOf(CodeDataError);
     await expect(activation).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await sql`SELECT id FROM code.activations WHERE code_id=${initialized.config.codeId}`).toHaveLength(0);
+  });
+  test("an own account of a person neither lists, reads nor creates a Code of that person", async () => {
+    const { config } = await codeAuthoringServices.init({ title: "Of the person" }, context);
+    const { browser, "own account of the person": own } = callersOf(user);
+    const ways = {
+      list: (caller: CodeContext) => listCodes({ owner: config.owner, limit: 50 }, caller),
+      read: (caller: CodeContext) => readCode(config.codeId, createCodeResourceContext(caller)),
+      pull: (caller: CodeContext) => codeAuthoringServices.pull({ codeId: config.codeId }, createCodeResourceContext(caller)),
+      create: (caller: CodeContext) => codeAuthoringServices.init({ title: "Another one" }, caller),
+    };
+    const codes = async () => (await sql`SELECT id FROM code.codes`).length;
+    const before = await codes();
+    for (const [way, ask] of Object.entries(ways))
+      await expect((async () => ask({ ...context, authority: own }))(), way).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await codes()).toBe(before);
+    // The person succeeds on each way.
+    for (const ask of Object.values(ways)) await ask({ ...context, authority: browser });
+    expect(await codes()).toBe(before + 1);
   });
   test("workspace status compares local edits with its immutable base and latest approval", async () => {
     const initialized = await codeAuthoringServices.init({ title: "Status fixture" }, context);

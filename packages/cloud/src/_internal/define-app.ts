@@ -15,6 +15,7 @@ import { bindAppEvents } from "../events/app-events";
 import { startLiveOutbox, stopLiveEngines } from "../events/live";
 import { sql } from "../runtime/clients";
 import { appCatalogExists, usesLegacyCatalogRenewal } from "../services/app-catalog-store";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { applyCapabilityRevisions } from "../services/mandates/capability-revisions";
 import { nextGeneration, sessionGeneration } from "../services/session/generation";
 import { assertPageSwapPaths, matchPageSwapScope, registerPageSwap } from "../ssr/page-swap";
@@ -897,6 +898,7 @@ export const defineApp = <
         appearance: meta.appearance,
         baseUrl,
         runtime: appRuntimeMetadata,
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
         startedAt,
         routes: [...meta.routes],
         nav:

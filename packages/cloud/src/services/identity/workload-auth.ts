@@ -1,3 +1,4 @@
+import { isAccountOfObject } from "../../access/service-account-facts";
 import { recordLegacyAppUse } from "../app-migration-evidence";
 import { type AuthenticatedServiceAccountCredential, serviceAccountCredentials } from "../service-account-credentials";
 
@@ -23,7 +24,7 @@ export const hasReservedWorkloadScope = (scopes: readonly string[]): boolean =>
   scopes.some((scope) => workloadScopes.has(scope) || scope === "identity:oauth-issue");
 
 export const isReservedWorkloadApiCredential = (authenticated: AuthenticatedServiceAccountCredential): boolean =>
-  authenticated.serviceAccount.kind === "resource_bound" && hasReservedWorkloadScope(authenticated.credential.scopes ?? []);
+  isAccountOfObject(authenticated.serviceAccount) && hasReservedWorkloadScope(authenticated.credential.scopes ?? []);
 
 /** Resolve one app workload credential without exposing or retaining its raw token. */
 export const authenticateWorkloadCredential = async (params: {
@@ -48,8 +49,7 @@ export const authenticateWorkloadCredential = async (params: {
     credential.status !== "active" ||
     credential.serviceAccountId !== serviceAccount.id ||
     serviceAccount.status !== "active" ||
-    serviceAccount.kind !== "resource_bound" ||
-    serviceAccount.delegatedUserId !== null ||
+    !isAccountOfObject(serviceAccount) ||
     authenticated.delegatedUser !== null ||
     serviceAccount.appId !== appId ||
     serviceAccount.resourceType !== "cloud.app" ||

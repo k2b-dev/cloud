@@ -493,9 +493,9 @@ suite("Mail assigned resource and SSR boundaries", () => {
           serviceAccount: {
             id: accountId,
             name: "Boundary admin",
-            kind: "standalone",
+            owner: { kind: "organization" },
+            managedBy: null,
             status: "active",
-            delegatedUserId: null,
             appId: null,
             resourceType: null,
             resourceId: null,

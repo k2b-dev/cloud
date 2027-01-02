@@ -76,7 +76,7 @@ const levelFor = (authority: RequestAuthority, id: string) => createPermissionCo
 const compiled = compileCapabilities(
   NOTES,
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { note: { title: "Note", description: "A place of events.", reader: "note.read" } },
     events: {
       changed: { title: "Changed", description: "Changed.", version: 1, subject: "note", place: "note", schema: z.strictObject({}) },

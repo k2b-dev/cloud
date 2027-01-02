@@ -11,7 +11,7 @@ export type ManagerCandidate = {
    */
   serviceAccountOwner?: ServiceAccountOwnerWord;
   /** Who owns the account and who looks after it. Decides before the word; both give the same answer. */
-  serviceAccountFacts?: Required<Pick<ServiceAccount, "owner" | "managedBy">>;
+  serviceAccountFacts?: Pick<ServiceAccount, "owner" | "managedBy">;
 };
 
 /**

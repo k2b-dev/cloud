@@ -45,7 +45,7 @@ const visibleItems = (subject: AccessSubject): Item[] =>
   [...items.values()].filter((item) => subject.type === "user" && subject.userId === item.ownerId);
 
 export const inventoryCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   commands: {
     "item.compose": {
       title: "New inventory item",

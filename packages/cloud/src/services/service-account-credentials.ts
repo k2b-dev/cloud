@@ -1,7 +1,14 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
-import { isOrganizationAccount, isOwnAccountOfPerson, serviceAccountOwnerWord } from "../access/service-account-facts";
+import type { StoredServiceAccount, StoredServiceAccountKind } from "../_internal/stored-service-account";
+import {
+  isAccountOfObject,
+  isCodeAccount,
+  isOrganizationAccount,
+  isOwnAccountOfPerson,
+  serviceAccountOwnerWord,
+} from "../access/service-account-facts";
 import type { AdminApiKey, AdminServiceAccountOwner, AdminServiceAccountOwnerKind } from "../contracts/admin-service-accounts";
 import { AI_INFERENCE_SCOPE, type ApiKeyState, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
@@ -27,12 +34,10 @@ import {
   managedWithoutApiKeysSql,
   requireCoreForPerson,
   type ServiceAccount,
-  type ServiceAccountFacts,
   type ServiceAccountFactsRow,
   type ServiceAccountOwnerRow,
   serviceAccountFacts,
   serviceAccountFactsSql,
-  serviceAccountMayHoldCredentials,
   serviceAccountOwnerJoin,
   serviceAccountOwnerSql,
   serviceAccounts,
@@ -103,7 +108,7 @@ type DbKeyStateRow = { key_state: ApiKeyState };
 type DbCredentialServiceAccountFields = {
   service_account_id: string;
   service_account_name: string;
-  service_account_kind: ServiceAccount["kind"];
+  service_account_kind: StoredServiceAccountKind | null;
   service_account_status: ServiceAccount["status"];
   delegated_user_id: string | null;
   app_id: string | null;
@@ -168,11 +173,7 @@ const mapCredential = (row: DbCredentialRow, state: ApiKeyState): ServiceAccount
   revokedBy: row.revoked_by,
 });
 
-/** Every account that may hold credentials, and one of a person with rights of its own, which has no kind. */
-const mayHoldApiKey = (account: Pick<ServiceAccount, "kind" | "owner" | "access">): boolean =>
-  serviceAccountMayHoldCredentials(account.kind) || isOwnAccountOfPerson(account);
-
-const mapServiceAccount = (row: DbCredentialServiceAccountFields): ServiceAccount & ServiceAccountFacts => ({
+const mapServiceAccount = (row: DbCredentialServiceAccountFields): StoredServiceAccount => ({
   id: row.service_account_id,
   name: row.service_account_name,
   kind: row.service_account_kind,
@@ -187,7 +188,8 @@ const mapServiceAccount = (row: DbCredentialServiceAccountFields): ServiceAccoun
 });
 
 const mapCredentialOverview = (row: DbCredentialOverviewRow): ServiceAccountCredentialOverview => {
-  const serviceAccount = mapServiceAccount(row);
+  // A route answers with this account, so the two stored columns stay out of it.
+  const { kind: _kind, delegatedUserId: _delegatedUserId, ...serviceAccount } = mapServiceAccount(row);
   return {
     ...mapCredential(row, row.key_state),
     serviceAccount,
@@ -284,14 +286,17 @@ const insertApiToken = async (
 ): Promise<Result<NewApiKey>> => {
   if (!UUID_PATTERN.test(params.serviceAccountId)) return fail(err.notFound("Service account"));
   const [account] = await db<
-    (ServiceAccountFactsRow & { kind: ServiceAccount["kind"]; managed: boolean; reserved_account: boolean | null })[]
+    (ServiceAccountFactsRow & { kind: StoredServiceAccountKind | null; managed: boolean; reserved_account: boolean | null })[]
   >`
     SELECT sa.kind, ${serviceAccountFactsSql()}, ${managedWithoutApiKeysSql()} AS managed,
       ${reservedEmergencyIdentitySql("u")} AS reserved_account
     FROM auth.service_accounts sa LEFT JOIN auth.users u ON u.id = sa.owned_by_user_id
     WHERE sa.id = ${params.serviceAccountId}::uuid FOR SHARE OF sa
   `;
-  if (!account || !mayHoldApiKey({ kind: account.kind, ...serviceAccountFacts(account) })) return fail(err.notFound("Service account"));
+  if (!account) return fail(err.notFound("Service account"));
+  const facts = { kind: account.kind, ...serviceAccountFacts(account) };
+  // Code never holds a credential of any kind.
+  if (isCodeAccount(facts)) return fail(err.notFound("Service account"));
   // Every function that adds an API key comes here, also for an account that exists already.
   if (account.owned_by_user_id !== null) requireCoreForPerson();
   if (account.managed) return fail(err.forbidden("An app manages this account, so it cannot have an API key"));
@@ -308,7 +313,7 @@ const insertApiToken = async (
     if (expiresAt.getTime() <= Date.now()) return fail(endInPast);
   }
 
-  if (params.scopes !== null && isOwnAccountOfPerson(serviceAccountFacts(account)))
+  if (params.scopes !== null && isOwnAccountOfPerson(facts))
     return fail(err.badInput("The key of a person's account with rights of its own has no scopes"));
   const ofApp = account.owned_by_type === "cloud.app";
   if (ofApp && params.scopes === null) return fail(err.badInput("The key of an app needs scopes"));
@@ -793,7 +798,7 @@ export const createResourceApiToken = async (params: {
   scopes?: string[];
 }): Promise<Result<{ credential: ServiceAccountCredential & { scopes: string[] }; token: string }>> => {
   const serviceAccount = await serviceAccounts.get({ id: params.serviceAccountId });
-  if (!serviceAccount || serviceAccount.kind !== "resource_bound") return fail(err.notFound("Resource service account"));
+  if (!serviceAccount || !isAccountOfObject(serviceAccount)) return fail(err.notFound("Resource service account"));
   if (serviceAccount.status !== "active") return fail(err.badInput("Resource service account is disabled"));
 
   const scopes = params.scopes ?? [];
@@ -1361,7 +1366,8 @@ export const authenticateApiToken = async (token: string): Promise<Authenticated
   row = current;
 
   const stored = mapServiceAccount(row);
-  if (!mayHoldApiKey(stored)) return null;
+  // Code never holds a credential of any kind.
+  if (isCodeAccount(stored)) return null;
   const ownerPerson = isOwnAccountOfPerson(stored) ? await currentOwnerPerson(row) : undefined;
   if (ownerPerson === null) {
     return recordDeniedAuthentication({

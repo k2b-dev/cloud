@@ -124,9 +124,9 @@ cld account service-accounts list
 cld venue access grant "Cafe Counter" --service-account "Wall screen" --permission read
 ```
 
-Only you can add your account. Other admins see it in the list with your name, and can lower or
-remove its entry. An account that acts with all your rights needs no share, because it reaches
-what you reach.
+Only you can add your account. Other admins see it in the list with your name. They can
+change its level to View or Edit, and can remove its entry. An account that acts with all your
+rights needs no share, because it reaches what you reach.
 
 This share gives the account at most `write`. It rests on the entry that makes you an admin: your own,
 that of a group, or the one for all signed-in people. If that entry no longer does, the entry of the

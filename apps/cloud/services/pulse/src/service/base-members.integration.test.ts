@@ -57,9 +57,10 @@ suite("Pulse base members", () => {
     const serviceAccount: ServiceAccount = {
       id: ids.agent,
       name: "Members agent",
-      kind: "agent",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: null,
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceId: null,
       resourceType: null,

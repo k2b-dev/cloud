@@ -214,8 +214,8 @@ const checkCliOutputModes = (workspaceRoot: string, appNames: string[]): Finding
 
 /**
  * `c.get("user")` is the pre-service-account path: typed `User` but
- * `undefined` for a resource-bound principal. Apps read `c.get("actor")` and
- * `c.get("accessSubject")`; derive the user with `expectUserBackedActor`.
+ * `undefined` for an account with rights of its own. Apps ask `auth.getCaller(c)`
+ * who calls and take `c.get("accessSubject")` for rights.
  * Core owns the auth surface and stays exempt.
  */
 const checkActorUsage = (workspaceRoot: string, appNames: string[]): Finding[] => {
@@ -231,7 +231,8 @@ const checkActorUsage = (workspaceRoot: string, appNames: string[]): Finding[] =
         findings.push({
           file,
           line: index + 1,
-          message: "Apps authorize through actor/accessSubject. For the acting user use expectUserBackedActor from @k2b/cloud/server.",
+          message:
+            "Apps authorize through accessSubject. The person whose rights apply is auth.getCaller(c).person from @k2b/cloud/server.",
         });
       });
     }

@@ -5,6 +5,7 @@ import type { LiveViewer } from "@k2b/cloud/events";
 import { createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import { createAccess, type Principal, type ServiceAccountRequestActor } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { factsOfSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
@@ -48,12 +49,11 @@ suite("Chat batched live authorization", () => {
     return ServiceAccountSchema.parse({
       id,
       name: "Chat live test",
-      kind,
+      ...factsOfSort(kind, { userId: userId ?? undefined }),
       status: "active",
       appId: kind === "resource_bound" ? "chat" : null,
       resourceType: kind === "resource_bound" ? "conversation" : null,
       resourceId,
-      delegatedUserId: userId,
       createdBy: null,
       createdAt: new Date().toISOString(),
     });

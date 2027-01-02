@@ -29,6 +29,7 @@ import { stubConnections } from "../runtime/connections.test-fixture";
 import { auth, type RequestAuthority } from "../server";
 import { AppAccessDeniedError } from "../server/middleware/app-access";
 import { sessionOriginGuard } from "../server/middleware/session-origin";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { type CloudInvocationClaims, signInvocationToken } from "../services/identity/invocation-token";
 import type { withActiveIdentitySigner } from "../services/identity/key-ring";
 import { serviceAccounts } from "../services/service-accounts";
@@ -71,7 +72,7 @@ spyOn(serviceAccounts, "ownActors").mockImplementation(async (actor) => [actor])
 const compiled = compileCapabilities(
   "demo",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     commands: { compose: { title: "Compose", description: "Open the editor.", path: "/app/demo", input: z.object({}).strict() } },
     types: { item: { title: "Item", description: "One demo item." } },
     queries: {
@@ -116,6 +117,7 @@ const summary = (capability: CapabilityRegistryEntry): AppRegistryEntry => ({
   icon: capability.appIcon,
   description: `${capability.appName} app`,
   baseUrl: `http://${capability.appId}:3000`,
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
   routes: [],
   capabilities: {
     protocolVersion: capability.manifest.protocolVersion,
@@ -151,9 +153,10 @@ const resourceAuthority: RequestAuthority = {
     serviceAccount: {
       id: "11111111-1111-4111-8111-111111111111",
       name: "Caller",
-      kind: "resource_bound",
+      owner: { kind: "resource", ref: { type: "cloud.app", id: "core" } },
+      access: "own",
+      managedBy: { appId: "core", for: null },
       status: "active",
-      delegatedUserId: null,
       appId: "core",
       resourceType: "cloud.app",
       resourceId: "core",
@@ -207,6 +210,7 @@ const getViewApp: NonNullable<CapabilityRouteDependencies["getApp"]> = async (id
   description: id,
   icon: "ti ti-apps",
   baseUrl: `http://${id}:3000`,
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
   routes: [`/app/${id}`],
 });
 
@@ -355,7 +359,7 @@ describe("capability API", () => {
       ...compileCapabilities(
         "alpha",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           types: { item: { title: "Item", description: "An item." } },
           events: {
             created: { version: 1, title: "Created", description: "An item was created.", subject: "item", schema, automation: false },
@@ -368,7 +372,7 @@ describe("capability API", () => {
       ...compileCapabilities(
         "zeta",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           subscribes: { "alpha.created": { version: 1, schema, run: async () => {} } },
         }),
       ),
@@ -510,8 +514,9 @@ describe("capability API", () => {
       icon: "ti ti-books",
       description: "Books",
       baseUrl: "http://library:3000",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       routes: [],
-      capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+      capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
     };
     const capability = resolveLiveCapabilityRegistryEntry("capabilities/library", { appId: "library", manifest, presentation }, app);
     let requested = false;
@@ -685,7 +690,7 @@ describe("capability API", () => {
                 act: { sub: `app:${params.callingAppId}` },
                 op: params.operation,
                 schema_hash: params.schemaHash,
-                ver: 1,
+                ver: 2,
                 ...(params.requestId ? { request_id: params.requestId } : {}),
                 jti: "44444444-4444-4444-8444-444444444444",
                 iat,
@@ -1129,7 +1134,7 @@ describe("capability API", () => {
         compileCapabilities(
           "demo",
           defineCapabilities({
-            protocolVersion: 2,
+            protocolVersion: 3,
             queries: {
               get: {
                 title: "Get named item",
@@ -1259,7 +1264,7 @@ describe("capability API", () => {
     const listing = compileCapabilities(
       "stock",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { item: { title: "Item", description: "One stock item." } },
         queries: {
           list: {
@@ -1569,6 +1574,18 @@ test("Command resolution uses APP_URL and the live owning route without invoking
   expect(invalid.status).toBe(400);
 });
 
+test("a Command link of an app built with another protocol version names the update", async () => {
+  const capability = entry();
+  const app = buildCapabilityRoutes({
+    authenticate,
+    listApps: async () => [{ ...summary(capability), invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1, routes: ["/app/demo"] }],
+    getCapability: async () => null,
+  });
+  const response = await app.request("/capabilities/v1/commands/demo/compose", { method: "POST", body: JSON.stringify({ input: {} }) });
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({ code: "APP_UPDATE_REQUIRED" });
+});
+
 test("Command links enforce the current target rule before loading its manifest", async () => {
   const capability = entry();
   let manifestReads = 0;
@@ -1612,7 +1629,7 @@ test("ordinary invocation seals a stream offer and the transfer route accepts on
   const streamDefinition = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         content: {
           title: "Read content",
@@ -1674,7 +1691,7 @@ test("the browser file chooser browses and reads a provider through Core's route
   const provider = compileCapabilities(
     "drive",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         "folder.list": {
           title: "List",
@@ -1779,7 +1796,7 @@ test("the browser saves into a provider through Core's routes: it creates once, 
   const provider = compileCapabilities(
     "drive",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         "folder.list": {
           title: "List",
@@ -2428,7 +2445,7 @@ test("calendar sources are discovered and read through Core's normal capability 
   const provider = compileCapabilities(
     "absence",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         calendars: {
           title: "Calendars",
@@ -2521,7 +2538,7 @@ test("resource target and refs traverse HTTP, dispatcher, review and provider wi
   const built = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { folder: { title: "Folder", description: "A folder." } },
       actions: {
         move: {
@@ -2608,7 +2625,7 @@ test("resource target and refs traverse HTTP, dispatcher, review and provider wi
     scopes: ["read", "write"],
     op: "capability.action:move",
     schema_hash: app.manifest.actions[0]!.schemaHash,
-    ver: 1,
+    ver: 2,
     jti: "33333333-3333-4333-8333-333333333333",
     iat: 1793404800,
     nbf: 1793404800,
@@ -2708,7 +2725,7 @@ test.each(["all pages", "call limit"])("generated Code queries walk envelope cur
   const paginated = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         list: {
           title: "List",
@@ -2877,6 +2894,76 @@ test("local Core refusal status reaches the SDK independently of transport statu
       expect(response.status).toBe(200);
       expect(RunnerCallResponseSchema.parse(await response.json())).toEqual({ ok: false, error: { code, status } });
     }
+  } finally {
+    token.mockRestore();
+    auth.mockRestore();
+  }
+});
+
+test("Code gets a code of its own for an app built with another protocol version", async () => {
+  const claims: runTokens.CodeRunTokenClaims = {
+    ver: 1,
+    token_use: "code_run",
+    iss: "https://cloud.example",
+    aud: "cloud-code-bridge",
+    iat: 1,
+    nbf: 1,
+    exp: 4_000_000_000,
+    codeId: "c_fixture",
+    versionId: "11111111-1111-4111-8111-111111111111",
+    runId: "22222222-2222-4222-8222-222222222222",
+    generation: 1,
+    mandateId: "33333333-3333-4333-8333-333333333333",
+    mandateRevision: 1,
+    entrypoint: "weekly",
+    bundleHash: "a".repeat(64),
+  };
+  const auth = spyOn(appRequests, "authenticateSignedAppRequest").mockResolvedValue({
+    appId: "runner",
+    serviceAccountId: claims.mandateId,
+    credentialId: claims.mandateId,
+    scope: "identity:invoke",
+  });
+  const token = spyOn(runTokens, "verifyCodeRunToken").mockResolvedValue(claims);
+  const kinds: string[] = [];
+  try {
+    const route = createCodeRunnerCallRoutes({
+      ownOrigins: async () => [],
+      host: {
+        withCall: (call, execute) => {
+          kinds.push(call.kind);
+          return execute({
+            mandateId: claims.mandateId,
+            mandateRevision: 1,
+            ownerAppId: "core",
+            withMandateIssueAuthority: async () => {
+              throw new Error("No call may be issued");
+            },
+          });
+        },
+      },
+      dispatch: {
+        getCapability: async () => null,
+        getApp: async () => ({ ...summary(entry()), invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1 }),
+      },
+    });
+    const response = await route.request(RUNNER_PATHS.call, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        runId: claims.runId,
+        generation: 1,
+        token: "fixture",
+        operation: "demo.get",
+        input: { call: { capability: "demo.get", target: null, refs: {}, input: { id: "one" } }, metadata: {} },
+      }),
+    });
+    expect(RunnerCallResponseSchema.parse(await response.json())).toEqual({
+      ok: false,
+      error: { code: "app_update_required", status: 503 },
+    });
+    // A Query has no effect, so the run can be tried again.
+    expect(kinds).toEqual(["query"]);
   } finally {
     token.mockRestore();
     auth.mockRestore();
@@ -3135,7 +3222,7 @@ test.each(["code_file_unavailable", "code_input_limit"])("stream sealing refusal
   const provider = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         content: {
           title: "Read content",

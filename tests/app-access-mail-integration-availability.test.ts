@@ -3,6 +3,7 @@ import { isMailInvitationIntegrationAvailable } from "../apps/cloud/services/spa
 import * as registry from "../packages/cloud/src/_internal/registry";
 import { type AppRegistryEntry, CapabilityManifestSchema } from "../packages/cloud/src/contracts/index.ts";
 import type { RequestAuthority } from "../packages/cloud/src/server/index.ts";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../packages/cloud/src/services/identity/constants";
 
 const authority: RequestAuthority = {
   actor: {
@@ -10,9 +11,10 @@ const authority: RequestAuthority = {
     serviceAccount: {
       id: "11111111-1111-4111-8111-111111111111",
       name: "Catalog reader",
-      kind: "standalone",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: null,
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,
@@ -27,7 +29,7 @@ const authority: RequestAuthority = {
   scopes: ["read"],
 };
 
-const manifest = CapabilityManifestSchema.parse(await Bun.file(new URL("./fixtures/capabilities/v2/mail.json", import.meta.url)).json());
+const manifest = CapabilityManifestSchema.parse(await Bun.file(new URL("./fixtures/capabilities/v3/mail.json", import.meta.url)).json());
 
 test("spaces integration discovery uses request authority and preserves credential caps", async () => {
   let app: AppRegistryEntry = {
@@ -37,6 +39,7 @@ test("spaces integration discovery uses request authority and preserves credenti
     description: "Catalog fixture",
     routes: [],
     baseUrl: "http://test.invalid",
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     access: { kind: "signedIn" },
   };
   const spies = [

@@ -288,8 +288,8 @@ and CA fields carry contents, never file paths. Responses and proofs must never
 be logged. The client treats a refused redirect as a permanent startup error and verifies TLS with the process's
 configured trust store.
 
-Only keys on their app's own `resource_bound` account with `resource_type =
-cloud.app` and `resource_id = app_id = iss` can bootstrap. Other account kinds
+Only keys on their app's own account with `resource_type =
+cloud.app` and `resource_id = app_id = iss` can bootstrap. Other accounts
 or bindings are treated as unknown keys. Credentials have an internal
 `connections_allowed` flag, defaulting to `true`; `false` refuses connection
 delivery after signature verification with HTTP 403 and

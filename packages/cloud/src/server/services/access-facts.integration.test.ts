@@ -434,7 +434,6 @@ suite("access by the owner and the access of an account", () => {
     const principal = { type: "service_account" as const, serviceAccountId: accounts[sort] };
     const organization = sort === "standalone" || sort === "agent" || sort === "disabled";
     const entry = { principal, permission: "admin" as const };
-    if (!serviceAccount.owner || serviceAccount.managedBy === undefined) throw new Error("A stored account has its facts");
     expect(isManagerEntry({ ...entry, serviceAccountOwner: serviceAccountOwnerWord(serviceAccount) })).toBe(organization);
     expect(isManagerEntry({ ...entry, serviceAccountFacts: { owner: serviceAccount.owner, managedBy: serviceAccount.managedBy } })).toBe(
       organization,

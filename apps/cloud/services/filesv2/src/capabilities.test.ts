@@ -746,9 +746,10 @@ test("unknown references never reach storage and non-user actors cannot request 
     serviceAccount: {
       id: "service",
       name: "Studio",
-      kind: "resource_bound",
+      owner: { kind: "resource", ref: { type: "assistant.app", id: "app" } },
+      access: "own",
+      managedBy: null,
       status: "active",
-      delegatedUserId: null,
       appId: "assistant",
       resourceType: "app",
       resourceId: "app",

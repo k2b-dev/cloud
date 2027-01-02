@@ -58,9 +58,10 @@ test("resource Code cannot send even when its creator is a delegated person", as
       serviceAccount: {
         id: "22222222-2222-4222-8222-222222222222",
         name: "Code account",
-        kind: "code",
+        owner: { kind: "organization" },
+        access: "own",
+        managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
         status: "active",
-        delegatedUserId: null,
         appId: null,
         resourceType: null,
         resourceId: null,

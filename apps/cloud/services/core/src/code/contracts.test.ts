@@ -227,7 +227,7 @@ test("secret values cannot enter through Assistant, MCP or app capability tools"
 
 test("secret capability declarations compile with private writes and exact delete reviews", () => {
   const manifest = compileCapabilityManifest("core", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       "code.resource.read": aiCapabilities.queries["code.resource.read"],
       "code.secret.list": aiCapabilities.queries["code.secret.list"],
@@ -248,7 +248,7 @@ test("secret capability declarations compile with private writes and exact delet
 
 test("owner presentation and default editorship use the live authorized canonical reader", async () => {
   const manifest = compileCapabilityManifest("example", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { mailbox: { title: "Mailbox", description: "A mailbox.", reader: "mailbox.read" } },
     queries: {
       "mailbox.read": {

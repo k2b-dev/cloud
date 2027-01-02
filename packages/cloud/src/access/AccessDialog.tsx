@@ -25,7 +25,7 @@ import { type AllowedLevel, type GrantableLevel, levelKey } from "./PermissionEd
 import PrincipalPicker, { type FoundServiceAccount } from "./PrincipalPicker";
 import { principalKey } from "./principal-key";
 import { ServiceAccountSection } from "./ServiceAccountSection";
-import { isCodeAccount } from "./service-account-kind";
+import { isCodeEntry } from "./service-account-kind";
 
 export type { PendingAccessEntry } from "./access-draft";
 export type { FoundServiceAccount };
@@ -282,7 +282,7 @@ export function AccessDialog(
           </>
         }
         line={kindLine(row())}
-        wrapLine={row().entry?.atRest || isCodeAccount(row().display)}
+        wrapLine={row().entry?.atRest || isCodeEntry(row().display)}
         end={
           <Show
             when={row().next && canEdit()}
@@ -291,7 +291,7 @@ export function AccessDialog(
                 when={!row().next && canEdit()}
                 fallback={
                   // A service account names its level in the line under its name.
-                  <Show when={!isCodeAccount(row().display)}>
+                  <Show when={!isCodeEntry(row().display)}>
                     <span class="shrink-0 text-sm text-secondary">{levelLabel(row().principal, row().next)}</span>
                   </Show>
                 }
@@ -470,7 +470,7 @@ export function AccessDialog(
                   edit((current) => addPrincipal(current, principal, withDescription(principal, display), firstLevel(principal, display)));
                   // A Code account joins its own section further down; on a phone the sheet brings the new row into view,
                   // as it does for the handle field.
-                  if (isCodeAccount(display)) queueMicrotask(() => revealRow(principal));
+                  if (isCodeEntry(display)) queueMicrotask(() => revealRow(principal));
                 }}
               />
             </Show>

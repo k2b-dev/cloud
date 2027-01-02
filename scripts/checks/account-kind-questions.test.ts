@@ -8,13 +8,14 @@ import { collectAccountKindFindings, rule } from "./account-kind-questions";
 /** A platform of its own, in the shapes the rule finds by type: the request actor and the service account. */
 const platform = `
 export type ServiceAccountKind = "user_delegated" | "resource_bound" | "standalone" | "agent" | "code";
-export type ServiceAccount = { id: string; kind: ServiceAccountKind; delegatedUserId: string | null };
+export type ServiceAccount = { id: string; status: "active" | "disabled"; kind: ServiceAccountKind; delegatedUserId: string | null };
 export type User = { id: string };
 export type RequestActor =
   | { kind: "user"; user: User }
   | { kind: "service_account"; serviceAccount: ServiceAccount; delegatedUser: User | null };
-export declare const userFromActor: (actor: RequestActor) => User | null;
-export declare const serviceAccountUsesOwnGrants: (kind: ServiceAccountKind) => boolean;
+export declare const isCodeAccount: (account: ServiceAccount) => boolean;
+export declare const storedKindOf: (account: object) => ServiceAccountKind | null;
+export declare const isStoredAsCode: (account: object) => boolean;
 `;
 
 const tsconfig = JSON.stringify({
@@ -32,7 +33,7 @@ const tsconfig = JSON.stringify({
 
 /** Declarations every case can use; none of them is a finding. */
 const head = `import type { RequestActor, ServiceAccount, ServiceAccountKind, User } from "@k2b/cloud/server";
-import { serviceAccountUsesOwnGrants, userFromActor } from "@k2b/cloud/server";
+import { isCodeAccount, isStoredAsCode, storedKindOf } from "@k2b/cloud/server";
 declare const actor: RequestActor;
 declare const context: { actor: RequestActor };
 declare const maybe: RequestActor | undefined;
@@ -57,15 +58,26 @@ const counted: Record<string, [source: string, lines: number[]]> = {
     [2],
   ],
   "a context without types": ["call(c.get('actor').kind);\nconst from = c.get('actor');\ncall(from?.kind);", [1, 3]],
-  helpers: [
-    "call(userFromActor(actor));\nimport { userFromActor as person } from '@k2b/cloud/server';\ncall(person(actor), [actor].map(person));",
-    [1, 3, 3],
+  "the sort of actor beside a fact of another account": [
+    "call(actor.kind === 'service_account' && isCodeAccount(account), actor.kind === 'user' || isCodeAccount(account));",
+    [1, 1],
   ],
-  "a helper about the kind, and its argument": ["call(serviceAccountUsesOwnGrants(account.kind));", [1, 1]],
   "kind of a service account": ["call(account.kind);\nconst { kind } = account;", [1, 2]],
+  "the person in the stored columns": [
+    "call(account.delegatedUserId);\nconst { delegatedUserId } = account;\nsql`SELECT delegated_user_id FROM auth.service_accounts`;\nsql`AND sa.delegated_user_id IS NULL`;",
+    [1, 2, 3, 4],
+  ],
   "the named facts": [
-    "declare const row: { serviceAccountKind?: string; service_account_kind: string; delegatedUserId: string; delegated_user_id: string };\ncall(row.serviceAccountKind, row.service_account_kind, row.delegatedUserId, row.delegated_user_id);",
-    [2, 2, 2, 2],
+    "declare const row: { serviceAccountKind?: string; service_account_kind: string };\ncall(row.serviceAccountKind, row.service_account_kind);",
+    [2, 2],
+  ],
+  "the kinds as a field of an address": [
+    "declare const query: { service_account_kinds?: string };\ncall({ service_account_kinds: 'code' }, { 'service_account_kinds': 'standalone,agent' });\ncall(query.service_account_kinds, query['service_account_kinds']);\nconst { service_account_kinds } = query;\nconst { 'service_account_kinds': selected } = query;\ncall({ service_account_kinds: 'standalone, agent' });",
+    [2, 2, 3, 3, 4, 5, 6],
+  ],
+  "a function that reads the stored kind": [
+    "call({ shown: storedKindOf(account) }, isStoredAsCode(account));\ncall(storedKindOf(account) === 'code', !isStoredAsCode(account));",
+    [1, 1, 2, 2],
   ],
   comparisons: [
     "call(word === 'resource_bound', word !== 'user_delegated');\ndeclare const kind: ServiceAccountKind;\ncall(kind === 'agent', ['standalone', 'agent'].includes(kind), new Set(['code']).has(kind));\nswitch (kind) {\n  case 'code': call();\n}",
@@ -127,6 +139,16 @@ if (item.kind !== "group") {
 }`,
   "the new facts": `declare const caller: { account: { kind: "person" | "service_account"; id: string } };
 call(caller.account.kind === "person");`,
+  "a sort of actor that only leads to the facts of its account": `call(actor.kind === "service_account" && isCodeAccount(actor.serviceAccount));
+call(context.actor.kind === "service_account" && (word === "x" || isCodeAccount(context.actor.serviceAccount)));
+call(context.actor.kind === "service_account" && context.actor.serviceAccount.status !== "active");`,
+  "the owner of a verified token": `declare const token: { kind: "user"; payload: object; user: User } | { kind: "service_account"; payload: object; serviceAccount: ServiceAccount; delegatedUser: User | null };
+call(token.kind === "user");`,
+  "a person that an app stores itself": `declare const link: { delegatedUserId: string; delegated_user_id: string };
+call(link.delegatedUserId, link.delegated_user_id);
+const { delegatedUserId } = link;
+sql\`SELECT c.delegated_user_id FROM mail.commands c JOIN auth.service_accounts sa ON sa.id = c.actor_id\`;
+sql\`INSERT INTO mail.commands (actor_id, delegated_user_id) VALUES (1, 2)\`;`,
   "building an actor, types and schemas": `declare const user: User;
 const built: RequestActor = { kind: "user", user };
 type Kinds = Extract<ServiceAccountKind, "agent">;
@@ -135,7 +157,11 @@ call(built, z.enum(["standalone", "resource_bound"]));`,
   "another table's kind": `sql\`SELECT kind, name FROM mail.people UNION SELECT 'x' AS kind, name FROM auth.service_accounts\`;
 sql\`INSERT INTO auth.service_accounts (name, kind) VALUES ('a', 'x')\`;
 sql\`SELECT m.kind FROM mail.commands m JOIN auth.service_accounts sa ON sa.id = m.actor_id WHERE m.kind = 'agent'\`;
-sql\`SELECT 1 FROM mail.commands AS m JOIN auth.service_accounts sa ON 'code' = m.kind OR CASE m.kind WHEN 'code' THEN true END\`;`,
+sql\`SELECT 1 FROM mail.commands AS m JOIN auth.service_accounts sa ON 'code' = m.kind OR CASE m.kind WHEN 'code' THEN true END\`;
+declare const events: unknown;
+sql\`SELECT 1 FROM (\${events}) e LEFT JOIN auth.service_accounts sa ON sa.id = e.user_id WHERE e.kind = \${word}\`;`,
+  "a list of kinds that an address may have": `declare const z: { string: () => unknown };
+call({ service_account_kinds: z.string() });`,
 };
 
 let root: string;
@@ -259,11 +285,37 @@ test("every kind of app folder has a list under its own name", async () => {
   };
   const manifests = ["apps/cloud/docs", "packages/cloud/examples/public-site", "apps/cloud/pwas/pwa-auth", "apps/notes"];
   const sources = Object.fromEntries(
-    Object.values(files).map((path) => [path, "declare const row: { delegatedUserId: string };\nrow.delegatedUserId;\n"]),
+    Object.values(files).map((path) => [path, "declare const row: { serviceAccountKind: string };\nrow.serviceAccountKind;\n"]),
   );
   const data = await fixture({ ...sources, ...Object.fromEntries(manifests.map((app) => [`${app}/package.json`, "{}"])) });
   try {
     for (const [name, path] of Object.entries(files)) await writeFile(join(dirname(data.baselinePath), name), `${path} | 1\n`);
+    expect(await data.run()).toEqual([]);
+  } finally {
+    await data.dispose();
+  }
+}, 30_000);
+
+test("the platform has a list of its own, and only questions for the stored kind count there", async () => {
+  const path = "packages/cloud/src/services/answers.ts";
+  const source = `import type { RequestActor, ServiceAccount } from "../platform";
+declare const actor: RequestActor;
+declare const account: ServiceAccount;
+export const person = actor.kind === "user" ? actor.user : actor.delegatedUser;
+export const isCode = account.kind === "code";
+`;
+  const data = await fixture({
+    "packages/cloud/package.json": "{}",
+    "packages/cloud/tsconfig.json": tsconfig,
+    "packages/cloud/src/platform.ts": platform,
+    [path]: source,
+    [path.replace(".ts", ".test.ts")]: source,
+  });
+  try {
+    const found = await data.run();
+    expect(found.map(({ file, line }) => `${file}:${line}`)).toEqual([`${path}:5`]);
+    expect(found[0]!.message).toContain("access/service-account-facts.ts");
+    await writeFile(join(dirname(data.baselinePath), "cloud"), `${path} | 1\n`);
     expect(await data.run()).toEqual([]);
   } finally {
     await data.dispose();

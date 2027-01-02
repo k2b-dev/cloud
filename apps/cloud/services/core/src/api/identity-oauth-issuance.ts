@@ -84,7 +84,8 @@ type AuthorityState = {
   serviceAccount: ClientAccount | null;
 };
 
-type ClientAccount = Pick<ServiceAccount, "id" | "kind" | "status" | "appId" | "resourceType" | "resourceId"> & ServiceAccountFacts;
+type ClientAccount = Pick<ServiceAccount, "id" | "status" | "appId" | "resourceType" | "resourceId"> &
+  ServiceAccountFacts & { kind: string | null };
 
 type AuthorityRow = ServiceAccountFactsRow & {
   client_name: string;
@@ -107,7 +108,7 @@ type AuthorityRow = ServiceAccountFactsRow & {
   account_expires: Date | null;
   groups: string[];
   service_account_id: string | null;
-  service_account_kind: ServiceAccount["kind"];
+  service_account_kind: string | null;
   service_account_status: ServiceAccount["status"] | null;
   app_id: string | null;
   resource_type: string | null;

@@ -4,7 +4,7 @@ import { compileCapabilities, resolveCapabilityManifestPresentation } from "./ca
 
 test("owner types supply complete translated account labels without guessing grammar", () => {
   const compiled = compileCapabilities("example", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {
       item: {
         title: "Item",

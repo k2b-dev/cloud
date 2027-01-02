@@ -4,6 +4,7 @@ import type { CapabilityRegistryEntry } from "@k2b/cloud/contracts/registry";
 import type { AuthContext } from "@k2b/cloud/server";
 import { requireAppAccess } from "@k2b/cloud/server/middleware/app-access";
 import type { withActiveIdentitySigner } from "@k2b/cloud/services/identity";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { generateKeyPair } from "jose";
@@ -30,7 +31,7 @@ const registryEntry: CapabilityRegistryEntry = {
   appDescription: "Spaces app",
   endpoint: "http://spaces:3000/api/_internal/capabilities/v1",
   manifest: {
-    protocolVersion: 2,
+    protocolVersion: 3,
     appId: "spaces",
     manifestHash: "b".repeat(64),
     types: [],
@@ -49,6 +50,17 @@ const registryEntry: CapabilityRegistryEntry = {
     commands: [],
   },
 };
+
+/** The application that is called, as it registers itself. */
+const getApp = async (id: string) => ({
+  id,
+  name: id,
+  description: "",
+  icon: "",
+  routes: [],
+  baseUrl: `http://${id}:3000`,
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+});
 
 const request = (body: unknown, headers: Record<string, string> = {}) =>
   new Request("http://core.test/invoke", {
@@ -100,6 +112,7 @@ describe("identity invocation broker", () => {
       authenticateWorkload,
       dispatchDependencies: {
         getCapability: async () => registryEntry,
+        getApp,
         withActiveSigner,
         withMandateIssueAuthority: async (input, use) => {
           expect(input).toMatchObject({
@@ -180,6 +193,7 @@ describe("identity invocation broker", () => {
               actions: [{ ...registryEntry.manifest.queries[0]!, destructive: false, idempotency: "none", approval }],
             },
           }),
+          getApp,
           withActiveSigner,
           withMandateIssueAuthority: async (input) => {
             checked = true;
@@ -247,6 +261,7 @@ describe("identity invocation broker", () => {
       authenticateWorkload,
       dispatchDependencies: {
         getCapability: async () => registryEntry,
+        getApp,
         withActiveSigner,
         withMandateIssueAuthority: async () => fail(err.forbidden("Mandate is revoked")),
       },
@@ -319,15 +334,7 @@ test("app queries use workload identity without a mandate, while other targets a
           queries: registryEntry.manifest.queries.map((query) => ({ ...query, ...(appOnly ? { appOnly: true as const } : {}) })),
         },
       }),
-      getApp: async (id) => ({
-        id,
-        platformPermissions: admitted ? ["resources:readers"] : [],
-        name: id,
-        description: "",
-        icon: "",
-        routes: [],
-        baseUrl: "http://caller.test",
-      }),
+      getApp: async (id) => ({ ...(await getApp(id)), platformPermissions: admitted ? ["resources:readers"] : [] }),
       checkAppQueryRate: async () => ({ limited: false }),
       withActiveSigner,
       fetch: async (url, init) => {

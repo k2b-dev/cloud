@@ -5,6 +5,7 @@ import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
 import { useTestAppRegistry } from "../../../../scripts/fixtures/app-registry";
 import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import "../../../../scripts/fixtures/authorization-preload";
 import * as resources from "../_internal/app-access-resources";
 import { compileCapabilities } from "../_internal/capabilities";
@@ -35,7 +36,7 @@ suiteFor(
           const compiled = compileCapabilities(
             "demo",
             defineCapabilities({
-              protocolVersion: 2,
+              protocolVersion: 3,
               commands: { open: { title: "Open", description: "Open a page", path: "/app/demo", input: z.object({}).strict() } },
               actions: {
                 change: {
@@ -59,6 +60,7 @@ suiteFor(
             description: id,
             icon: "ti ti-box",
             baseUrl: `http://${id}:3000`,
+            invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
             routes: [`/app/${id}`],
             access: { kind: "signedIn" },
           });

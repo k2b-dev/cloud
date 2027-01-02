@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { factsOfSort } from "../../../../scripts/fixtures/service-account-facts";
 import { buildProjectedUser } from "../services/session/user";
 import { actorCredentialScopeCeiling, credentialScopeCeiling, hasCredentialScope } from "./credential-scope";
 import type { RequestActor, RequestAuthority } from "./middleware/auth";
@@ -9,9 +10,10 @@ const actor: RequestActor = {
   serviceAccount: {
     id: "22222222-2222-4222-8222-222222222222",
     name: "Scope fixture",
-    kind: "user_delegated",
+    owner: { kind: "person", userId: user.id },
+    access: "owner",
+    managedBy: null,
     status: "active",
-    delegatedUserId: user.id,
     appId: null,
     resourceType: null,
     resourceId: null,
@@ -26,7 +28,7 @@ test("an empty list of scopes opens nothing, for the key of a person as for ever
   for (const kind of ["api_key", "oauth", "mandate", "session"] as const)
     expect(credentialScopeCeiling({ credentialKind: kind, scopes: [] }, "demo")).toBe("none");
   for (const kind of ["user_delegated", "standalone", "agent", "resource_bound", "code"] as const) {
-    const key: RequestActor = { ...actor, serviceAccount: { ...actor.serviceAccount, kind }, credentialId: "key" };
+    const key: RequestActor = { ...actor, serviceAccount: { ...actor.serviceAccount, ...factsOfSort(kind) }, credentialId: "key" };
     expect(actorCredentialScopeCeiling(key, "demo")).toBe("none");
   }
 });
@@ -75,7 +77,7 @@ test("direct and forwarded credentials apply the same operation scope admission"
 test("a key without scopes has no limit of its own; code that compares names still refuses it", () => {
   for (const kind of ["user_delegated", "standalone", "agent", "resource_bound"] as const) {
     expect(credentialScopeCeiling({ credentialKind: "api_key", scopes: null }, "demo")).toBe("admin");
-    const serviceAccount = { ...actor.serviceAccount, kind };
+    const serviceAccount = { ...actor.serviceAccount, ...factsOfSort(kind) };
     const unscoped: RequestActor = { ...actor, serviceAccount, delegatedUser: null, credentialId: "new-key", unscoped: true };
     const authority: RequestAuthority = {
       actor: unscoped,

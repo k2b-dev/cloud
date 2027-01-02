@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createComponent, createSignal } from "solid-js";
+import { type ComponentProps, createComponent, createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "./dom";
 
@@ -292,6 +292,40 @@ test("read-only autocomplete cancels suggestions and keeps selection, controlled
     expect(input.readOnly).toBeFalse();
   } finally {
     dispose();
+    dom.cleanup();
+  }
+});
+
+test("the template editor suggests a link to an address that the template knows, or to none", async () => {
+  const dom = createDomTestHarness();
+  installEditorDomSupport(dom);
+  delegateEvents(["input", "keydown", "mousedown", "click"], dom.document);
+  const { TemplateEditor } = await import("../src/inputs/TemplateEditor");
+  const insertedLink = async (variables: ComponentProps<typeof TemplateEditor>["variables"]) => {
+    const [value, setValue] = createSignal("");
+    const dispose = render(() => createComponent(TemplateEditor, { value, onValueChange: setValue, variables }), dom.root);
+    try {
+      const input = dom.root.querySelector<HTMLTextAreaElement>("textarea")!;
+      input.focus();
+      input.value = "<a";
+      input.setSelectionRange(2, 2);
+      const edit = new Event("input", { bubbles: true });
+      Object.defineProperty(edit, "inputType", { value: "insertText" });
+      input.dispatchEvent(edit);
+      await Promise.resolve();
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      return value();
+    } finally {
+      dispose();
+    }
+  };
+  try {
+    const name = { name: "APP_NAME", kind: "string" } as const;
+    expect(await insertedLink([name, { name: "RESET_LINK", kind: "url" }, { name: "HELP_URL", kind: "url" }])).toBe(
+      '<a href="{{ RESET_LINK }}">Link</a>',
+    );
+    expect(await insertedLink([name])).toBe('<a href="">Link</a>');
+  } finally {
     dom.cleanup();
   }
 });

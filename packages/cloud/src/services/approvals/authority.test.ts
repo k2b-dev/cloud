@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { factsOfSort } from "../../../../../scripts/fixtures/service-account-facts";
 import type { RequestActor, RequestAuthority } from "../../server/middleware/auth";
 import { buildProjectedUser } from "../session/user";
 import { approvalAdminActor } from "./authority";
@@ -16,9 +17,10 @@ const personalActor: RequestActor = {
   serviceAccount: {
     id: "c5000000-0000-4000-8000-000000000002",
     name: "Personal CLI",
-    kind: "user_delegated",
+    owner: { kind: "person", userId: user.id },
+    access: "owner",
+    managedBy: null,
     status: "active",
-    delegatedUserId: user.id,
     appId: null,
     resourceType: null,
     resourceId: null,
@@ -52,7 +54,7 @@ test("role credentials preserve phone, machine and scope ceilings", () => {
     expect(
       approvalAdminActor(
         user.id,
-        authority({ ...personalActor, serviceAccount: { ...personalActor.serviceAccount, kind } }, "api_key", ["admin"]),
+        authority({ ...personalActor, serviceAccount: { ...personalActor.serviceAccount, ...factsOfSort(kind) } }, "api_key", ["admin"]),
       ),
     ).toBeNull();
   }

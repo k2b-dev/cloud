@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
+import { isAccountOfObject } from "../../access/service-account-facts";
 import { hasReservedWorkloadScope } from "../../services/identity/workload-auth";
 import { type AuthContext, auth } from "./auth";
 
@@ -9,7 +10,7 @@ export const isReservedWorkloadCredential = (c: Context<AuthContext>): boolean =
   return (
     c.get("credentialKind") === "api_key" &&
     actor?.kind === "service_account" &&
-    actor.serviceAccount.kind === "resource_bound" &&
+    isAccountOfObject(actor.serviceAccount) &&
     hasReservedWorkloadScope(c.get("credentialScopes") ?? [])
   );
 };

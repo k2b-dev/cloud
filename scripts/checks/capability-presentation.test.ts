@@ -16,7 +16,7 @@ import {
 const manifest = compileCapabilities(
   "fixture",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       overview: {
         title: "Overview",
@@ -88,7 +88,7 @@ const newReview = {
 type Fixture = Omit<Parameters<typeof defineCapabilities>[0], "protocolVersion">;
 /** The entries of the made-up application `shelves`. */
 const shelves = (fixture: Fixture) => {
-  const definitions = { protocolVersion: 2 as const, ...fixture };
+  const definitions = { protocolVersion: 3 as const, ...fixture };
   return capabilityEntries({ appId: "shelves", definitions, compiled: compileCapabilities("shelves", definitions) });
 };
 const german = (de: NonNullable<Fixture["presentation"]>["translations"][string]): Fixture["presentation"] => ({

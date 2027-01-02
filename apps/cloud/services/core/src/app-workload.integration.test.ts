@@ -1,3 +1,4 @@
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import "../../../../../scripts/fixtures/test-infra";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -80,6 +81,7 @@ suite("Core automatic app workload credentials", () => {
         icon: "box",
         description: "Test",
         baseUrl: "http://inventory:3000",
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
         routes: ["/api/inventory"],
       },
     });

@@ -94,9 +94,10 @@ suiteFor(
     const account = ServiceAccountSchema.parse({
       id: row.id,
       name: "Chat event fixture",
-      kind: "standalone",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: null,
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,

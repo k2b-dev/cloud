@@ -109,7 +109,8 @@ suite("Pulse base keeps a manager", () => {
   });
 
   test("an account of a person with rights of its own cannot create a base", async () => {
-    const own = machineScope(crypto.randomUUID(), null, ["read", "write", "admin"]);
+    const facts = { owner: { kind: "person", userId: crypto.randomUUID() }, access: "own", managedBy: null } as const;
+    const own = machineScope(crypto.randomUUID(), facts, ["read", "write", "admin"]);
     expect((await checkBaseCreation({ user: own })).ok).toBe(false);
   });
 

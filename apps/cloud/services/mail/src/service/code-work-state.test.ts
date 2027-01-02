@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { sql } from "@k2b/cloud";
 import type { InvocationProvenance } from "@k2b/cloud/server";
+import { factsOfSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import type { MailRequestContext } from "./auth";
 import { requireCodeWorkStateEligibility } from "./code-work-state";
 
@@ -29,9 +30,10 @@ const context = (delegation: InvocationProvenance | undefined = proof): MailRequ
     serviceAccount: {
       id: principal,
       name: "Code",
-      kind: "code",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,
@@ -110,7 +112,7 @@ test("non-event Code runs carry explicit null and keep their existing behavior",
 test("ordinary service-account calls keep their existing collaboration behavior", async () => {
   const request = context();
   if (request.actor.kind !== "service_account") throw new Error("Fixture requires an account");
-  request.actor.serviceAccount.kind = "standalone";
+  Object.assign(request.actor.serviceAccount, factsOfSort("standalone"));
   request.actor.delegation = undefined;
   const { db, calls } = database(["list"]);
   expect((await requireCodeWorkStateEligibility({ context: request, mailboxId, conversationIds: [conversationId], db })).ok).toBe(true);

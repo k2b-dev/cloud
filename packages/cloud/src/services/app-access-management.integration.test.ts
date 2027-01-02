@@ -488,7 +488,7 @@ databaseSuite()("audited app access management", () => {
           seen.push(authority);
           return (
             authority.actor.serviceAccount.name.startsWith("access-management-") &&
-            authority.actor.serviceAccount.kind === kind &&
+            authority.actor.serviceAccount.owner.kind === "organization" &&
             authority.actor.credentialId !== null
           );
         };

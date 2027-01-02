@@ -406,7 +406,8 @@ which an app itself signs in.
 The token acts as the service account of the client. `app_id`, `resource_type`, and
 `resource_id` name the object, and are `null` for an account of the organization.
 `service_account_kind` is `resource_bound` for an account of an object or an app, and
-`standalone` or `agent` for one of the organization.
+`standalone` or `agent` for one of the organization. Cloud does not read this older claim: it
+stays for programs that do. In new programs, ask whether `resource_id` is `null` instead.
 See [Service accounts](/en/docs/identity/service-accounts).
 
 For a resource-bound account the application must still verify:
@@ -435,7 +436,7 @@ OAuth client creation supports:
 | `logoutUri` | None | Optional post-logout URI |
 | `scopes` | `openid profile email` | Allowed scopes |
 | `audiences` | `cloud` | Allowed token audiences and resource values |
-| `serviceAccountId` | `null` | Resource-bound or standalone service account for client credentials |
+| `serviceAccountId` | `null` | Service account for client credentials, of the organization, of an object, or of an app |
 | `allowedProfiles` | `user, guest` | User profiles allowed to authorize |
 | `accessMode` | `profiles` | Profile-based or explicit user/group access |
 | `allowedUserIds` | `[]` | Users allowed in `specific` mode |
@@ -462,8 +463,8 @@ managed or first-party clients.
 
 Scope, audience, redirect, user, and group lists accept at most 50 entries.
 
-`serviceAccountId` is valid only for an active resource-bound or standalone
-service account. Clients with a service-account binding must be confidential.
+`serviceAccountId` is valid only for an active service account of the organization,
+of an object, or of an app. Clients with a service-account binding must be confidential.
 `GET /api/oauth/admin/clients?serviceAccountId=<id>` lists the clients of one
 account.
 

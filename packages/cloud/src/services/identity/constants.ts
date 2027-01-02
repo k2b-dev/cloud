@@ -5,7 +5,9 @@ export const CLOUD_INTERNAL_OAUTH_JWKS_PATH = "/api/_internal/identity/v1/oauth/
 export const CLOUD_SESSION_TOKEN_TYPE = "cloud-session+jwt";
 export const CLOUD_SESSION_AUDIENCE = "cloud";
 export const CLOUD_INVOCATION_TOKEN_TYPE = "cloud-invocation+jwt";
-export const CLOUD_INVOCATION_PROTOCOL_VERSION = 1 as const;
+export const CLOUD_INVOCATION_PROTOCOL_VERSION = 2 as const;
+/** The question whether somebody may open an application. It keeps its own version, so that pages stay reachable. */
+export const CLOUD_ACCESS_PROBE_VERSION = 1 as const;
 export const CLOUD_INVOCATION_TOKEN_TTL_SECONDS = 30;
 export const CLOUD_IDENTITY_ALGORITHM = "RS256";
 

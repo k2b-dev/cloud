@@ -19,19 +19,18 @@ account and issues the API key.
 
 ## Choose the identity
 
-The API stores every account without a person under the technical name
-`service_account`, with one `kind`:
+The API has one technical name, `service_account`, for every account of a program. Whose
+account it is decides which grants count:
 
-| Kind | What it is | Grants |
-| --- | --- | --- |
-| `user_delegated` | A person's API key | The person's live grants |
-| `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and reading what is public |
-| `agent`, `standalone` | An account of the organization | Explicit grants to that account |
-| `code` | A service account, the account that Code runs as | Explicit grants to that account, and reading what is public |
-| `null` | An [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Explicit grants to that account while the person manages the object, and reading what is public |
+| Account | Grants |
+| --- | --- |
+| Of a person's API key with all rights of this person | The person's live grants |
+| Of one app resource | Explicit grants to that account, and reading what is public |
+| Of the organization | Explicit grants to that account and to the local groups it is in, and what is public, at the level of the public grant |
+| Of Code | Explicit grants to that account, and reading what is public |
+| An [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Explicit grants to that account while the person manages the object, and reading what is public |
 
-Personal API keys use the `user_delegated` kind and resource API keys the
-`resource_bound` kind. Accounts of the organization are created by an administrator; see
+An administrator creates the accounts of the organization; see
 [Service accounts](/en/docs/identity/service-accounts).
 
 Do not combine the person's grants with the key's own grants.
@@ -94,7 +93,7 @@ const itemServiceAccounts: ObjectServiceAccountsDeclaration = {
 };
 
 export const inventoryAccountCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     item: {
       title: "Inventory item",
@@ -881,7 +880,7 @@ the same time only one succeeds.
 keys share. Applications that compare scopes by name still use it. For a new
 application, [declare the type](#offer-service-accounts-for-your-objects).
 
-Provision one `resource_bound` account for the resource's keys in the application's serialized
+Provision one account of the resource for its keys in the application's serialized
 resource lifecycle:
 
 ```ts

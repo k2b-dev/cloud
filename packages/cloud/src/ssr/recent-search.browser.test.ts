@@ -148,7 +148,7 @@ for (const device of [phone, laptop]) {
         if (path === "/api/search/recent") return route.fulfill({ json: { items: recent } });
         if (path === "/api/search/preview") return route.fulfill({ json: { view: null } });
         if (path === "/api/capabilities/v1/catalog")
-          return route.fulfill({ json: { protocolVersion: 2, apps: [], page: { hasMore: false } } });
+          return route.fulfill({ json: { protocolVersion: 3, apps: [], page: { hasMore: false } } });
         if (path === "/api/search")
           return route.fulfill({ json: { query: "", count: 0, apps, items: [], failedApps: [] } satisfies SearchResponse });
         if (path === "/branding/logo") return route.fulfill({ path: resolve(import.meta.dir, "../../public/logo.svg") });

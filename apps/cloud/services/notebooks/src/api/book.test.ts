@@ -68,9 +68,10 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
   const printBot: ServiceAccount = {
     id: "44444444-4444-4444-8444-444444444444",
     name: "Print bot",
-    kind: "resource_bound",
+    owner: { kind: "resource", ref: { type: "notebooks.notebook", id: notebook.id } },
+    access: "own",
+    managedBy: null,
     status: "active",
-    delegatedUserId: null,
     appId: "notebooks",
     resourceType: "notebook",
     resourceId: notebook.id,

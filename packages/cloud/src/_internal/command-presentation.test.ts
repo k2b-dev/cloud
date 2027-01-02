@@ -5,7 +5,7 @@ import { compileCapabilities, resolveCapabilityManifestPresentation } from "./ca
 
 test("catalog Command presentation translates keywords alongside title and description without changing the source", () => {
   const definitions = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     commands: {
       "task.compose": {
         title: "New task",

@@ -181,10 +181,11 @@ test("chat post checks a delegated credential before review or dispatch and carr
       kind: "service_account",
       serviceAccount: ServiceAccountSchema.parse({
         id: "33333333-3333-4333-8333-333333333333",
-        kind: "user_delegated",
+        owner: { kind: "person", userId: user.id },
+        access: "owner",
+        managedBy: null,
         name: "Delegate",
         status: "active",
-        delegatedUserId: user.id,
         appId: null,
         resourceType: null,
         resourceId: null,

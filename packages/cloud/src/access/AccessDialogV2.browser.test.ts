@@ -998,7 +998,7 @@ describe("own service accounts in the access dialog", () => {
     try {
       const mine = row(dialog, "Gießplan");
       await mine.getByText("Belongs to Mia Hoffmann · Paused: this entry gives no access now.", { exact: false }).waitFor();
-      // only the owner can add an account again; everybody else who manages can lower or remove it
+      // only the owner can add an account again; everybody else who manages can change its level or remove it
       const other = row(dialog, "Nachtwache");
       await other.getByText("Belongs to Jonas Weber · Paused:", { exact: false }).waitFor();
       await mine.getByRole("button", { name: "Add again" }).waitFor();

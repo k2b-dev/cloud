@@ -2,6 +2,7 @@ import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import { Hono, type MiddlewareHandler } from "hono";
 import { generateKeyPair } from "jose";
+import { factsOfSort } from "../../../../scripts/fixtures/service-account-facts";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { bindResourceAppAccess } from "../_internal/app-access-resources";
 import { compileCapabilities } from "../_internal/capabilities";
@@ -49,7 +50,7 @@ suite("resource-derived app entry and discovery", () => {
             hasAnyRight: async (subject, { authority, signal }) => {
               signal.throwIfAborted();
               const bound =
-                authority.actor.kind === "service_account" && authority.actor.serviceAccount.kind === "resource_bound"
+                authority.actor.kind === "service_account" && authority.actor.serviceAccount.owner.kind === "resource"
                   ? authority.actor.serviceAccount.resourceId
                   : null;
               const principal = buildAccessPrincipalCondition({
@@ -115,7 +116,7 @@ suite("resource-derived app entry and discovery", () => {
         }),
       ];
       const capabilities = defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { item: { title: "Item", description: "Fictional item" } },
         queries: {
           search: {
@@ -203,9 +204,10 @@ suite("resource-derived app entry and discovery", () => {
             serviceAccount: {
               id: account!.id,
               name: "Fixture",
-              kind: "standalone",
+              owner: { kind: "organization" },
+              access: "own",
+              managedBy: null,
               status: "active",
-              delegatedUserId: null,
               appId: null,
               resourceType: null,
               resourceId: null,
@@ -231,7 +233,7 @@ suite("resource-derived app entry and discovery", () => {
         if (current.actor.kind !== "service_account") throw new Error("fixture");
         current.actor.serviceAccount = {
           ...current.actor.serviceAccount,
-          kind: "resource_bound",
+          ...factsOfSort("resource_bound", { object: { type: `${app.id}.workspace`, id: "other" } }),
           appId: app.id,
           resourceType: "workspace",
           resourceId: "other",

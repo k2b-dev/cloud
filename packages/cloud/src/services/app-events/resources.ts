@@ -1,8 +1,9 @@
 import type { SQL } from "bun";
 import { z } from "zod";
+import { findOtherProtocolVersion } from "../../_internal/app-protocol-version";
 import { capabilityHash } from "../../_internal/capability-schemas";
 import { createCapabilityDeadline } from "../../_internal/capability-timeout";
-import { getCapability } from "../../_internal/registry";
+import { getApp, getCapability } from "../../_internal/registry";
 import { readCapabilityResponse } from "../../capabilities/response";
 import type { AppEventDeliveryContext, AppEventEnvelope } from "../../contracts/app-events";
 import {
@@ -138,6 +139,13 @@ export async function replayResourceEventDelivery(db: SQL, deliveryId: string, c
   return delivery.id;
 }
 
+/** The application that could say who may see the event needs its new version first. The delivery waits for it. */
+export class ResourceEventReaderOutdatedError extends Error {
+  constructor(readonly appId: string) {
+    super(`Resource event reader ${appId} was built with other protocol versions`);
+  }
+}
+
 /** Permission checks use the place's ordinary Type reader. They grant no permission to the handler. */
 export async function authorizeResourceEvent(
   appId: string,
@@ -173,6 +181,8 @@ export async function authorizeResourceEvent(
   const separator = binding.place.type.indexOf(".");
   const source = binding.place.type.slice(0, separator);
   const localType = binding.place.type.slice(separator + 1);
+  const outdated = await findOtherProtocolVersion([source, appId], getApp);
+  if (outdated) throw new ResourceEventReaderOutdatedError(outdated);
   const provider = await getCapability(source);
   if (!provider) throw new Error("Resource event reader unavailable");
   const reader = provider.manifest.types.find((type) => type.localId === localType)?.reader;

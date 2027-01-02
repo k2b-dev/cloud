@@ -21,9 +21,7 @@ const credential = (): AuthenticatedServiceAccountCredential => ({
   serviceAccount: {
     id: accountId,
     name: "Ingest",
-    kind: "resource_bound",
     status: "active",
-    delegatedUserId: null,
     appId: "pulse",
     resourceType: "source",
     resourceId: "Src001",
@@ -110,7 +108,7 @@ suiteFor("database", "valkey")("app-access Pulse ingest-only protocol", () => {
     expect(await rejected.json()).toMatchObject({ message: "API key cannot ingest Pulse data" });
     current.credential.scopes = ["pulse:ingest"];
     for (const binding of [
-      { kind: "standalone" as const, owner: { kind: "organization" as const }, managedBy: null },
+      { owner: { kind: "organization" as const }, managedBy: null },
       accountOf("notebooks.notebook", "Src001"),
       accountOf("pulse.base", "Src001"),
     ]) {

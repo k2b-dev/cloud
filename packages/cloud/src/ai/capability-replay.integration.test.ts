@@ -18,7 +18,7 @@ const action = (idempotency: "none" | "required") => {
   const { manifest } = compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "One item." } },
       queries: {},
       actions: {

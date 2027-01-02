@@ -33,7 +33,7 @@ const demoApp = (lookup: boolean): CapabilityRegistryEntry => ({
   manifest: compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "A test item." } },
       queries: {
         search: {

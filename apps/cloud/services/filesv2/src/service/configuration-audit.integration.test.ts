@@ -317,9 +317,7 @@ suite("Files configuration security audit", () => {
       serviceAccount: {
         id: "90000000-0000-4000-8000-000000000001",
         name: "Private service account",
-        kind: "user_delegated",
         status: "active",
-        delegatedUserId: user.id,
         owner: { kind: "person", userId: user.id },
         access: "owner",
         managedBy: null,

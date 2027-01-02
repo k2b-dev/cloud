@@ -106,9 +106,10 @@ suite("SQL HTTP and agent capability share the base read boundary", () => {
         serviceAccount: {
           id: account.id,
           name: "SQL reader agent",
-          kind: "agent",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,

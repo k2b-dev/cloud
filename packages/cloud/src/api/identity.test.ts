@@ -16,15 +16,18 @@ const user = buildProjectedUser({
 const account: ServiceAccount = {
   id: "22222222-2222-4222-8222-222222222222",
   name: "Build agent",
-  kind: "agent",
+  owner: { kind: "organization" },
+  access: "own",
+  managedBy: null,
   status: "active",
-  delegatedUserId: null,
   appId: null,
   resourceType: null,
   resourceId: null,
   createdBy: user.id,
   createdAt: "2030-01-01T00:00:00Z",
 };
+/** As it comes from the database, which still stores the older word. */
+const storedAgent = { ...account, kind: "agent" };
 const unexpectedNotification = async (): Promise<never> => {
   throw new Error("Unexpected notification");
 };
@@ -97,7 +100,7 @@ test("Core self identity accepts API keys without exposing credential or account
   spies.push(spyOn(serviceAccountCredentials, "isApiToken").mockReturnValue(true));
   spies.push(
     spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue({
-      serviceAccount: account,
+      serviceAccount: storedAgent,
       delegatedUser: null,
       credential: {
         id: "33333333-3333-4333-8333-333333333333",

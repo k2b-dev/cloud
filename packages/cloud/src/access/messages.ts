@@ -6,14 +6,15 @@ export const accessMessages = i18n.define({
     en: {
       codeAccessAuthority: "Anyone who edits the Code acts with this permission.",
       atRest:
-        "Paused: this entry gives no access now. If the service account belongs to a person, it counts again once the entry that let them manage here does so again, or they add the account again.",
+        "Paused: this entry gives no access now. If the service account belongs to a person, access resumes when the original entry lets them manage here again, or when they add this account again. The account must be active.",
       atRestMark: "Paused: this entry gives no access now.",
       atRestUntil: ({ owner }: { owner: string }) =>
-        `It counts again once the entry that let ${owner} manage here does so again, or ${owner} adds the account again.`,
-      atRestUntilYou: "It counts again once the entry that let you manage here does so again, or you add the account again.",
+        `Access resumes when the original entry lets ${owner} manage here again, or when ${owner} adds this account again. The account must be active.`,
+      atRestUntilYou:
+        "Access resumes when the original entry lets you manage here again, or when you add this account again. The account must be active.",
       belongsTo: ({ owner }: { owner: string }) => `Belongs to ${owner}`,
       stillAtRest:
-        "This entry is still paused and gives no access. If the service account belongs to a person who manages access here, that person makes it count again with `access set`.",
+        "This entry is still paused and gives no access. If the service account is active and belongs to a person who manages access here, that person makes it count again with `access set`.",
       newPermission: "Permission for new entry",
       saved: "Saved",
       saving: "Saving",
@@ -131,15 +132,15 @@ export const accessMessages = i18n.define({
     de: {
       codeAccessAuthority: "Wer den Code bearbeitet, handelt mit diesem Recht.",
       atRest:
-        "Ruht: Dieser Eintrag gibt gerade keinen Zugriff. Gehört das Dienstkonto einer Person, gilt er wieder, sobald der Eintrag, über den sie hier verwaltet hat, das wieder erlaubt oder sie das Konto erneut hinzufügt.",
+        "Ruht: Dieser Eintrag gibt gerade keinen Zugriff. Gehört das Dienstkonto einer Person, gilt der Zugriff wieder, wenn der ursprüngliche Eintrag sie hier wieder verwalten lässt oder wenn sie dieses Konto erneut hinzufügt. Das Konto muss aktiv sein.",
       atRestMark: "Ruht: Dieser Eintrag gibt gerade keinen Zugriff.",
       atRestUntil: ({ owner }) =>
-        `Er gilt wieder, sobald der Eintrag, über den ${owner} hier verwaltet hat, das wieder erlaubt oder ${owner} das Konto erneut hinzufügt.`,
+        `Der Zugriff gilt wieder, wenn der ursprüngliche Eintrag ${owner} hier wieder verwalten lässt oder wenn ${owner} dieses Konto erneut hinzufügt. Das Konto muss aktiv sein.`,
       atRestUntilYou:
-        "Er gilt wieder, sobald der Eintrag, über den du hier verwaltet hast, das wieder erlaubt oder du das Konto erneut hinzufügst.",
+        "Der Zugriff gilt wieder, wenn der ursprüngliche Eintrag dich hier wieder verwalten lässt oder wenn du dieses Konto erneut hinzufügst. Das Konto muss aktiv sein.",
       belongsTo: ({ owner }) => `Gehört ${owner}`,
       stillAtRest:
-        "Dieser Eintrag ruht weiter und gibt keinen Zugriff. Gehört das Dienstkonto einer Person, die hier den Zugriff verwaltet, macht diese ihn mit `access set` wieder gültig.",
+        "Dieser Eintrag ruht weiter und gibt keinen Zugriff. Ist das Dienstkonto aktiv und gehört es einer Person, die hier den Zugriff verwaltet, macht diese den Eintrag mit `access set` wieder gültig.",
       newPermission: "Recht für neuen Eintrag",
       saved: "Gespeichert",
       saving: "Wird gespeichert",

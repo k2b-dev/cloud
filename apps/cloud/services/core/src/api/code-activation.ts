@@ -21,7 +21,7 @@ export const createCodeActivationRoutes = () => {
     } catch (error) {
       if (error instanceof CodeOwnerUnavailableError)
         return Response.json(
-          { code: "code_owner_unavailable", message: "Code owner is temporarily unavailable. Try again." },
+          error.updateRequired ?? { code: "code_owner_unavailable", message: "Code owner is temporarily unavailable. Try again." },
           { status: 503 },
         );
       if (error instanceof ZodError)

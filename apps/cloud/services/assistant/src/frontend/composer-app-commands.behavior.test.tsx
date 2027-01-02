@@ -141,7 +141,7 @@ const mount = async (
       const url = new URL(String(input), "http://localhost");
       if (url.pathname === "/api/capabilities/v1/catalog")
         return Response.json({
-          protocolVersion: 2,
+          protocolVersion: 3,
           apps: [
             {
               appId: "spaces",
@@ -149,7 +149,7 @@ const mount = async (
               appIcon: command.appIcon,
               appDescription: "Tasks",
               manifest: {
-                protocolVersion: 2,
+                protocolVersion: 3,
                 appId: "spaces",
                 manifestHash: "a".repeat(64),
                 types: [],

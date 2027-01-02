@@ -69,7 +69,7 @@ const declaration: CapabilityRegistryEntry = {
   appIcon: "box",
   endpoint: "http://fixture",
   manifest: compileCapabilityManifest("fixture", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {
       item: { title: "Item", description: "Fixture item." },
       collection: { title: "Collection", description: "Fixture collection.", reader: "collection.read" },

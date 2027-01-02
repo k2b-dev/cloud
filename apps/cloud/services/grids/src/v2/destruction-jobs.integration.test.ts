@@ -1524,7 +1524,7 @@ describe("Grids durable destruction jobs", () => {
   });
 
   jobTest("a key without scopes keeps no limit in a queued job, and an empty list still allows nothing", async () => {
-    const created = await serviceAccounts.createStandalone({ name: "Fixture agent", kind: "agent" });
+    const created = await serviceAccounts.createStandalone({ name: "Fixture agent" });
     if (!created.ok) throw new Error(created.error.message);
     const agent = created.data;
     const credentialId = await keyOf(agent);

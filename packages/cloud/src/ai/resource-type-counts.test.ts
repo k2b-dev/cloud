@@ -9,7 +9,7 @@ const entry = {
   appDescription: "Mail",
   endpoint: "http://mail.invalid",
   manifest: {
-    protocolVersion: 2,
+    protocolVersion: 3,
     appId: "mail",
     types: [
       { localId: "message", title: "Mail message", description: "One message.", count: { one: "mail", other: "mails" } },

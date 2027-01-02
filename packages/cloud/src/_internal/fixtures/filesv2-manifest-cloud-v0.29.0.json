@@ -1,7 +1,7 @@
 {
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "appId": "filesv2",
-  "manifestHash": "c0ccc3b2c8736e8a9a94e3d4bf37a48ce6f9bfd084bb79a48bd3015c90f04822",
+  "manifestHash": "8f2957662998d46be81fbde85a52549f795bab465f38428c2889d503930f65dc",
   "types": [
     {
       "localId": "entry",

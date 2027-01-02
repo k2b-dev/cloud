@@ -21,7 +21,7 @@ const schema = z.strictObject({
   items: z.array(z.string().max(10)).max(20).optional(),
 });
 const compiled = compileCapabilities("producer", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { item: { title: "Item", description: "An item." } },
   events: { changed: { title: "Changed", description: "An item changed.", subject: "item", schema, version: 1 } },
 });

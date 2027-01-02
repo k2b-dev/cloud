@@ -150,14 +150,18 @@ export async function codeAiAdmission(
 /** Expose only the code of a typed refusal. A provider cannot supply the message or status. */
 export function codeAiRefusal(
   cause: unknown,
-): { ok: false; error: { code: string; message: string; status: 403 | 404 | 409 | 429 } } | undefined {
+): { ok: false; error: { code: string; message: string; status: 403 | 404 | 409 | 429 | 503 } } | undefined {
   if (cause instanceof AiAutomationBudgetError) return { ok: false, error: { code: cause.limit, message: cause.limit, status: 429 } };
   const failure = cause instanceof RequestHookError && cause.hook === "beforeRequest" ? cause.cause : cause;
   if (failure instanceof CodeBridgeRefusal) {
     const status = failure.errorStatus;
     return {
       ok: false,
-      error: { code: failure.code, message: failure.code, status: status === 409 || status === 429 || status === 404 ? status : 403 },
+      error: {
+        code: failure.code,
+        message: failure.code,
+        status: status === 404 || status === 409 || status === 429 || status === 503 ? status : 403,
+      },
     };
   }
 }

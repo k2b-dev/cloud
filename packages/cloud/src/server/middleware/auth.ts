@@ -2,6 +2,7 @@ import type { Context, Env, MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
 import { matchedRoutes } from "hono/route";
 import { findTargetHandler } from "hono/utils/handler";
+import { PERSON_REQUIRED } from "../../_internal/acting-user";
 import { bindAppAccessRequest } from "../../_internal/app-access-request";
 import { measureServerPhase } from "../../_internal/server-timing";
 import {
@@ -522,7 +523,7 @@ const requireUser = (options: RoleOptions = {}) =>
       // generic "Insufficient permissions" would send them looking for a missing
       // role. `onReject` still wins, which is what keeps SSR redirects working.
       if (options.onReject) return handleReject(c, options, "forbidden");
-      return c.json({ message: "Self-service endpoints require a user-backed actor", code: "FORBIDDEN" }, 403);
+      return c.json(PERSON_REQUIRED, 403);
     }),
   );
 

@@ -641,15 +641,14 @@ describe("Service accounts in Grids", () => {
         resourceType: "cloud.app",
         resourceId: "grids",
       });
+      const before = await newAccount(serviceAccounts.createStandalone({ name: `Helper ${testUuid()}` }));
+      await sql`UPDATE auth.service_accounts SET kind = 'standalone' WHERE id = ${before.id}::uuid`;
       const listed = {
         own: [await sorts.own(), "person"],
         base: [await sorts.base(open), "object"],
         "other base": [await sorts["other base"](), "object"],
         organization: [await sorts.organization(), "organization"],
-        "stored before": [
-          await newAccount(serviceAccounts.createStandalone({ name: `Helper ${testUuid()}`, kind: "standalone" })),
-          "organization",
-        ],
+        "stored before": [before, "organization"],
         code: [await sorts.code(open), "code"],
         app: [await newAccount(appAccount), "object"],
       } as const;

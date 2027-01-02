@@ -44,9 +44,10 @@ describe("Grids v2 trash HTTP", () => {
   const account = ServiceAccountSchema.parse({
     id: accountId,
     name: "Trash API fixture",
-    kind: "standalone",
+    owner: { kind: "organization" },
+    access: "own",
+    managedBy: null,
     status: "active",
-    delegatedUserId: null,
     appId: null,
     resourceType: null,
     resourceId: null,

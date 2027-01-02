@@ -47,9 +47,10 @@ test("an event place without a batch hook uses its ordinary reader and returns o
   const accountLookup = spyOn(serviceAccounts, "getActive").mockResolvedValue({
     id: accountPrincipal.serviceAccountId,
     name: "execution account",
-    kind: "code",
+    owner: { kind: "organization" },
+    access: "own",
+    managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
     status: "active",
-    delegatedUserId: null,
     appId: null,
     resourceType: null,
     resourceId: null,
@@ -72,7 +73,7 @@ test("an event place without a batch hook uses its ordinary reader and returns o
   let allowed = true;
   let throwForAccounts = false;
   const compiled = compileCapabilities("provider", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { collection: { title: "Collection", description: "An event place.", reader: "collection.read" } },
     events: {
       changed: {
@@ -125,7 +126,15 @@ test("an event place without a batch hook uses its ordinary reader and returns o
     { type: "user", userId: userPrincipal.userId },
     { type: "service_account", serviceAccountId: accountPrincipal.serviceAccountId },
   ]);
-  expect(seen[1]?.actor).toMatchObject({ kind: "service_account", serviceAccount: { kind: "code" }, scopes: ["read"] });
+  expect(seen[1]?.actor).toMatchObject({
+    kind: "service_account",
+    serviceAccount: {
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
+    },
+    scopes: ["read"],
+  });
   // Cloud asks here itself: the reader still learns who, but nobody signed in and nobody passed a request on.
   const nobodySignedIn = { credential: null, relayedBy: null, mandate: null };
   expect(callers).toMatchObject([
@@ -159,7 +168,7 @@ const containedPlace = (
   run: (input: { id: string }, projected: CapabilityExecutionContext) => Promise<unknown>,
   access?: { readable: () => [] },
 ): CapabilityDefinitions => ({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     folder: { title: "Folder", description: "A container." },
     entry: { title: "Entry", description: "A contained place.", container: "folder", reader: "entry.read", ...(access ? { access } : {}) },
@@ -206,9 +215,10 @@ test("a contained event place derives a container-free reader that runs as each 
     spyOn(serviceAccounts, "getActive").mockResolvedValue({
       id: accountPrincipal.serviceAccountId,
       name: "execution account",
-      kind: "code",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,
@@ -244,7 +254,15 @@ test("a contained event place derives a container-free reader that runs as each 
   const place = { id: "folder-1", principals: [userPrincipal, accountPrincipal] };
   // The account that may read the place is readable; the person who may not read it is left out.
   expect(await invoke(place)).toEqual({ ok: true, data: { data: { readable: [accountPrincipal] } } });
-  expect(seen.at(-1)?.actor).toMatchObject({ kind: "service_account", serviceAccount: { kind: "code" }, scopes: ["read"] });
+  expect(seen.at(-1)?.actor).toMatchObject({
+    kind: "service_account",
+    serviceAccount: {
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
+    },
+    scopes: ["read"],
+  });
   expect(seen.every((value) => !value.query && !value.idempotencyKey)).toBe(true);
   mode = "nobody";
   expect(await invoke(place)).toEqual({ ok: true, data: { data: { readable: [] } } });

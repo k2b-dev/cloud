@@ -55,7 +55,7 @@ import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
 import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search";
-import { isCodeAccount } from "./service-account-kind";
+import { isCodeEntry } from "./service-account-kind";
 import type { NewOwnAccountProps } from "./service-accounts/NewOwnAccount";
 import type { ServiceAccountForm } from "./service-accounts/ServiceAccountDialog";
 
@@ -352,7 +352,7 @@ function AccessContent(
     }, SEARCH_DEBOUNCE_MS);
   };
   const listedRow = (principal: Principal) => listed().find((row) => principalKey(row.principal) === principalKey(principal));
-  const sectionOf = (row: DraftRow) => (isCodeAccount(row.display) ? "code" : kindOf(row));
+  const sectionOf = (row: DraftRow) => (isCodeEntry(row.display) ? "code" : kindOf(row));
   const pick = (entry: PrincipalSearchEntry) => {
     const already = listedRow(entry.principal);
     const own = ownOf(entry);
@@ -419,7 +419,10 @@ function AccessContent(
   // Focus that the program gives the field does not open the choice: the person is still at the list. A press in the field,
   // the arrow key and the way there with Tab open it.
   let focusGiven = false;
-  /** "Retry" goes with the failure. If it has the focus, `Failed` gives it to the field, which comes back first. */
+  /**
+   * "Retry" goes with the failure. If it has the focus, `Failed` gives it to what comes back first and is not disabled. The
+   * field is disabled while the list loads, so this is the level button beside it, or the field later if there is none.
+   */
   const retryList = async () => {
     focusGiven = Boolean(document.activeElement?.closest('[data-k2-part="Failed"]'));
     await state.load();
@@ -659,7 +662,7 @@ function AccessContent(
     const inline = () => grouped() && !phone() && !resting() && !refused() && !onlyOwn();
     const description = () => {
       if (refused()) return <Text tone="bad">{refused()}</Text>;
-      if (!resting() && isCodeAccount(row().display) && state.canEdit() && row().next)
+      if (!resting() && isCodeEntry(row().display) && state.canEdit() && row().next)
         return row().display.serviceAccountDescription ?? t().serviceAccount;
       return state.kindLine(row(), { grouped: grouped() });
     };
@@ -726,7 +729,7 @@ function AccessContent(
                   <Show
                     when={!row().next && state.canEdit()}
                     fallback={
-                      <Show when={!isCodeAccount(row().display)}>
+                      <Show when={!isCodeEntry(row().display)}>
                         <Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>
                       </Show>
                     }

@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { actorWorkload, userFromActor } from "./actor";
+import { Hono } from "hono";
+import { expectUserBackedActor, userFromActor } from "../_internal/acting-user";
+import { actorWorkload } from "./actor";
+import type { AuthContext } from "./middleware/auth";
 
 // Only the fields the helpers read; the real shapes carry far more.
 const user = { id: "u-1", uid: "alice" } as never;
@@ -22,6 +25,22 @@ describe("userFromActor", () => {
   test("a resource-bound credential has no user", () => {
     expect(userFromActor(resourceKey)).toBeNull();
     expect(userFromActor(undefined)).toBeNull();
+  });
+});
+
+describe("expectUserBackedActor", () => {
+  test("a route for people answers an account without a person like auth.requireUser()", async () => {
+    const ask = async (actor: never) => {
+      const response = await new Hono<AuthContext>()
+        .get("/", (c) => {
+          c.set("actor", actor);
+          return c.json(expectUserBackedActor(c).uid);
+        })
+        .request("/");
+      return [response.status, await response.json()];
+    };
+    for (const actor of [session, personalKey]) expect(await ask(actor)).toEqual([200, "alice"]);
+    expect(await ask(resourceKey)).toEqual([403, { message: "Self-service endpoints require a user-backed actor", code: "FORBIDDEN" }]);
   });
 });
 

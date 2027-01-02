@@ -66,7 +66,13 @@ export function codeAuthoringFailure(error: unknown): { status: 400 | 403 | 404 
   if (error instanceof CodeOwnerUnavailableError)
     return {
       status: 503,
-      body: { version: 1, error: { code: "code_owner_unavailable", message: "Code owner unavailable. Retry the command.", details: null } },
+      body: {
+        version: 1,
+        error: {
+          ...(error.updateRequired ?? { code: "code_owner_unavailable", message: "Code owner unavailable. Retry the command." }),
+          details: null,
+        },
+      },
     };
   return {
     status: 500,

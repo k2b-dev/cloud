@@ -106,7 +106,7 @@ suiteFor(
     const app = must(
       await serviceAccounts.createResourceBound({ name: "Shop", appId: "shop", resourceType: "cloud.app", resourceId: `shop-${suffix}` }),
     );
-    const organization = must(await serviceAccounts.createStandalone({ name: `Nightly ${suffix}`, kind: "agent" }));
+    const organization = must(await serviceAccounts.createStandalone({ name: `Nightly ${suffix}` }));
     programs.owner = await keyOf(owner);
     programs.ownerWithLimit = await keyOf(limited, ["read"]);
     programs.own = await keyOf(own);

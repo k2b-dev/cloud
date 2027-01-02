@@ -1,5 +1,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
+import { expectUserBackedActor } from "../_internal/acting-user";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { resolveCapabilityManifestPresentation } from "../_internal/capabilities";
 import { type listApps, listCapabilities } from "../_internal/registry";
@@ -11,7 +12,7 @@ import {
   ErrorResponseSchema,
   UniversalSearchDataSchema,
 } from "../contracts";
-import { type AuthContext, auth, expectUserBackedActor, jsonResponse, preferredLocale, requiresAuth, v } from "../server";
+import { type AuthContext, auth, jsonResponse, preferredLocale, requiresAuth, v } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
 import { logger } from "../services";
 import { appAccessAuthority } from "../services/app-access";

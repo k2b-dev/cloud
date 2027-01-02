@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { factsOfSort, type StoredSort } from "../../../../scripts/fixtures/service-account-facts";
 import type { User } from "../contracts/shared";
 import type { PermissionLevel } from "../server/services/access";
 import type { ServiceAccount } from "../services/service-accounts";
@@ -13,7 +14,7 @@ import {
   requireAiResourceCreation,
 } from "./projects-authorization";
 
-const machine = (kind: ServiceAccount["kind"], scopes: string[], facts: Partial<ServiceAccount> = {}): AiResourceContext => ({
+const machine = (kind: StoredSort, scopes: string[], facts: Partial<ServiceAccount> = {}): AiResourceContext => ({
   actor: {
     kind: "service_account",
     delegatedUser: null,
@@ -21,9 +22,8 @@ const machine = (kind: ServiceAccount["kind"], scopes: string[], facts: Partial<
     serviceAccount: {
       id: "machine",
       name: "Test machine",
-      kind,
+      ...factsOfSort(kind),
       status: "active",
-      delegatedUserId: null,
       appId: kind === "resource_bound" ? "assistant" : null,
       resourceType: kind === "resource_bound" ? "project" : null,
       resourceId: kind === "resource_bound" ? "project" : null,
@@ -59,7 +59,7 @@ for (const kind of ["standalone", "agent", "code"] as const) {
 for (const [name, kind, facts] of [
   ["the account of an object", "resource_bound", {}],
   ["the account of an object with its facts", "resource_bound", ofObject],
-  ["an account of a person with rights of its own", null, own],
+  ["an account of a person with rights of its own", "user_delegated", own],
 ] as const) {
   test(`${name} uses a Skill up to its sign-in, never manages or creates one, and reaches no Project`, () => {
     for (const [scope, cap] of [
@@ -83,11 +83,12 @@ test("the Code of an app uses shared Skills and Projects, although it belongs to
   expect(aiProjectPermissionCap(code)).toBe("write");
 });
 
-test("bare machine subjects and accounts without a known owner fail closed", () => {
+test("bare machine subjects and a key without its person fail closed", () => {
   const bare = { type: "service_account" as const, serviceAccountId: "machine" };
   expect(Reflect.apply(aiResourcePermissionCap, undefined, [bare])).toBe("none");
   expect(() => Reflect.apply(requireAiResourceCreation, undefined, [bare])).toThrow(AiResourceCredentialError);
-  for (const subject of [machine(null, ["admin"]), machine("user_delegated", ["admin"]), null]) {
+  // The account of a person without this person, as no sign-in gives it.
+  for (const subject of [machine("user_delegated", ["admin"]), null]) {
     expect(aiResourcePermissionCap(subject)).toBe("none");
     expect(aiProjectPermissionCap(subject)).toBe("none");
     expect(capAiResourcePermission("admin", subject)).toBe("none");
@@ -124,13 +125,13 @@ test("delegated-user credentials can lower the user grant", () => {
     manages: [],
     managesGroupIds: [],
   };
-  const subject = machine("user_delegated", ["read"]);
+  const subject = machine("user_delegated", ["read"], { owner: { kind: "person", userId: user.id } });
   if (!("actor" in subject) || subject.actor.kind !== "service_account") throw new Error("Missing fixture credential");
   const accessSubject = { type: "user" as const, userId: user.id };
   const contexts: AiResourceContext[] = [
     { actor: { kind: "user", user }, accessSubject },
     {
-      actor: { ...subject.actor, delegatedUser: user, serviceAccount: { ...subject.actor.serviceAccount, delegatedUserId: user.id } },
+      actor: { ...subject.actor, delegatedUser: user },
       accessSubject,
     },
   ];
