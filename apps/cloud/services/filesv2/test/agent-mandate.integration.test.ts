@@ -302,7 +302,8 @@ suiteFor(
     expect((await put(session.url, 0, content.slice(0, session.chunkSize))).status).toBe(200);
     expect(await (await bytes(url, "0-3")).text()).toBe(TEXT.slice(0, 4));
 
-    later(31);
+    // A call lasts 30 seconds, and the clocks of two machines may differ by 2 more.
+    later(40);
     expect((await repeated()).status).toBe(401);
     expect((await put(session.url, 1, content.slice(session.chunkSize))).status).toBe(200);
     const rest = await bytes(url, "4-");
