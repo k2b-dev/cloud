@@ -5,7 +5,7 @@ section: Operations
 order: 1196
 description: Distinguish body queue wait, provider contention, and delayed message discovery.
 tags: [mail, operations, synchronization]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Diagnose delayed Mail content
@@ -166,6 +166,11 @@ Mail does not wait for a text that may never come. The event also starts when:
 - the message is moved or deleted before its text arrives;
 - one hour has passed, for example because the mailbox is paused or its sign-in
   fails.
+
+Mail can also find a copy that is no new mail: it reads a folder for the first
+time, or catches up on a message that it missed there. Such a copy starts no
+event. It replaces the event of a new message only if Mail stored the copy before
+that message arrived.
 
 If Mail cannot decide whether a message is a copy, the event starts. So one
 message can still start two events in rare cases, for example when a person loads

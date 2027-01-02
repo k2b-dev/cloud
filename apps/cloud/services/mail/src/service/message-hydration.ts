@@ -435,10 +435,10 @@ const mergeVerifiedDuplicate = async (params: {
 }): Promise<VerifiedDuplicateResult> => {
   const event = mergedReceivedEvent(sql`current_message`, sql`candidate`);
   const canonicalIdentities = await params.db<
-    { id: string; waits_in_all_mail: boolean; started: boolean; names_merged: boolean; merged_short_id: string }[]
+    { id: string; waits_in_all_mail: boolean; settled: "started" | "earlier" | null; names_merged: boolean; merged_short_id: string }[]
   >`
     SELECT candidate.id, current_message.short_id AS merged_short_id,
-      ${event.waitsInAllMail} AS waits_in_all_mail, ${event.started} AS started, ${event.namesMerged} AS names_merged
+      ${event.waitsInAllMail} AS waits_in_all_mail, ${event.settled} AS settled, ${event.namesMerged} AS names_merged
     FROM mail.message_contents current_message
     JOIN mail.message_contents candidate
       ON candidate.mailbox_id = current_message.mailbox_id
@@ -560,7 +560,7 @@ const mergeVerifiedDuplicate = async (params: {
     WHERE message_id = ${params.messageId}::uuid
   `;
   const remaining = canonicalIdentities.find((identity) => identity.id === canonical.id)!;
-  if (remaining.started) await settleReceivedEvent(params.db, canonical.id);
+  if (remaining.settled) await settleReceivedEvent(params.db, canonical.id, remaining.settled);
   const [merged] = await params.db<{ may_start_events: boolean }[]>`
     UPDATE mail.message_contents canonical_message
     SET
