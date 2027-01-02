@@ -2,7 +2,7 @@ import { sql } from "@k2b/cloud";
 import { getCapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
 import { CodeCheckedVersionManifestSchema, cloudResourceRefAppId } from "@k2b/cloud/contracts";
 import { type CodeVersionCardSnapshot, type CodeVersionCards, codeVersionCardsContract } from "@k2b/cloud/contracts/code-version-cards";
-import { isAppSessionActor } from "@k2b/cloud/server";
+import { isAppSessionActor, requestCaller } from "@k2b/cloud/server";
 import type { z } from "zod";
 import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codePerson, readCodeOwner } from "./access";
 import { describeCodePages } from "./page-links";
@@ -276,7 +276,7 @@ export async function readCodeVersionCards(
             : null,
         allowed: isAppSessionActor(authority.actor)
           ? { allowed: false, reason: "phone" }
-          : authority.actor.kind === "user" &&
+          : requestCaller(authority).account.kind === "person" &&
               (credentialKind === "session" || (code.owner.kind !== "person" && credentialKind === "oauth"))
             ? { allowed: true }
             : { allowed: false, reason: "credential" },

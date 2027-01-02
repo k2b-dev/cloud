@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ServiceAccountSchema, UserSchema } from "@k2b/cloud/contracts";
 import type { RequestActor } from "@k2b/cloud/server";
-import { actingPrincipal, boundConversation, capPermission, subjectPrincipal } from "./access";
+import { actingPrincipal, capPermission, subjectPrincipal } from "./access";
 
 const id = "12345678-1234-4234-8234-123456789012";
 const person = UserSchema.parse({
@@ -71,27 +71,5 @@ describe("conversation credential authority", () => {
     expect(capPermission("admin", { ...delegated, scopes: [] })).toBe("none");
     expect(actingPrincipal(delegated)).toEqual({ type: "service_account", id: account.id });
     expect(subjectPrincipal({ type: "user", userId: id, delegatedByServiceAccountId: account.id })).toEqual({ type: "user", id });
-  });
-  test("requires the exact app and resource type for a resource binding", () => {
-    const base = actor(["read"], "resource_bound");
-    if (base.kind !== "service_account") throw new Error("Expected account");
-    for (const [appId, resourceType] of [
-      ["other", "conversation"],
-      ["chat", "other"],
-    ]) {
-      expect(
-        boundConversation({
-          ...base,
-          serviceAccount: { ...base.serviceAccount, appId: appId!, resourceType: resourceType!, resourceId: "abcdef" },
-        }).ok,
-      ).toBeFalse();
-    }
-    expect(
-      boundConversation({
-        ...base,
-        serviceAccount: { ...base.serviceAccount, appId: "chat", resourceType: "conversation", resourceId: "abcdef" },
-      }),
-    ).toEqual({ ok: true, data: "abcdef" });
-    expect(boundConversation(actor(["read"]))).toEqual({ ok: true, data: null });
   });
 });

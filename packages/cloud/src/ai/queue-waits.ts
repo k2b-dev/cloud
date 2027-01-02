@@ -10,9 +10,22 @@ export const AI_QUEUED_START_TIMEOUT_MS = 30 * 60_000;
  * quota refusals are final and free the place; unknown infrastructure errors remain pending. */
 export const AI_QUEUE_RETRYABLE_ERRORS = ["quota_exhausted", "quota_usage_unknown"] as const;
 
+/** A program wrote the queued row `row` for its person: the writer is the account that sent it. */
+export const isQueuedByProgram = (db: SQL, row = "queued_messages") =>
+  db`COALESCE(${db(row)}.origin->>'id' = ${db(row)}.submission#>>'{runConfig,actor,serviceAccount,id}', false)`;
+
+/**
+ * Whether the queued row `row` is automation: the one condition for every place that asks. What a program wrote for its
+ * person never is. The release before gave such a message a source as well, on each of its starts, so the column alone says
+ * nothing. A row that failed as automation has no sender any more.
+ */
+export const isQueuedAutomation = (db: SQL, row = "queued_messages") =>
+  db`(${db(row)}.automation_source IS NOT NULL AND NOT ${isQueuedByProgram(db, row)})`;
+
 /** A queued message that keeps the chat's order: anything pending, and failed person messages.
  * A refused automation entry is final and holds nothing back. */
-export const queuedMessageHoldsChat = (db: SQL) => db`(status='pending' OR (status='failed' AND automation_source IS NULL))`;
+export const queuedMessageHoldsChat = (db: SQL, row = "queued_messages") =>
+  db`(${db(row)}.status='pending' OR (${db(row)}.status='failed' AND NOT ${isQueuedAutomation(db, row)}))`;
 
 export const isAiQueueRetryableError = (error: string | null): boolean =>
   error !== null && AI_QUEUE_RETRYABLE_ERRORS.some((code) => code === error);

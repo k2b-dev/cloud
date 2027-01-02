@@ -559,6 +559,8 @@ export const accountsAppService = {
         const filtered = query ? userGroups.filter((groupName) => groupName.toLowerCase().includes(query)) : userGroups;
         return paginateItems(filtered, config.pagination);
       },
+      /** All of them in one read, each with its label, so a page can name and order them in the reader's language. */
+      named: async (config: { userId: string }) => users.getNamedGroups({ id: config.userId }),
     },
     groupId: {
       list: async (config: { userId: string; recursive?: boolean }): Promise<string[]> =>

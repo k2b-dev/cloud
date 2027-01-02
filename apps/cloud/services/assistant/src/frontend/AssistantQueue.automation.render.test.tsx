@@ -7,12 +7,13 @@ import type { AssistantQueueEntry } from "./AssistantQueue";
 const [{ default: AssistantQueue }, { LocaleProvider }] = await Promise.all([import("./AssistantQueue"), import("@k2b/ui")]);
 
 // Fictitious queue: an automation's message waits behind the person's own (Automationen als Code v5, 4.5).
-type Case = "pending" | "retrying" | "failed";
+type Case = "pending" | "retrying" | "failed" | "refused";
 // Cloud reports a start it retries by itself as a failed entry with `dispatch_failed` and `retrying`.
 const STATES: Record<Case, Pick<AssistantQueueEntry, "state" | "error" | "retrying">> = {
   pending: { state: "pending", error: null, retrying: false },
   retrying: { state: "failed", error: "dispatch_failed", retrying: true },
   failed: { state: "failed", error: null, retrying: false },
+  refused: { state: "failed", error: "sender_key_ended", retrying: false },
 };
 const entries = (state: Case): AssistantQueueEntry[] => [
   {
@@ -51,6 +52,17 @@ test("an automation's entry names its source, can be sent now or removed, and is
   expect(markup).toContain('data-kind="automation"');
   expect(rowButtons(markup)).toEqual(["Entfernen", "Jetzt senden"]);
   expect(markup).toContain('class="assistant-queue__slot"');
+});
+
+test("a message whose sender may not go on says why and is edited or removed, not sent again as the same sender", () => {
+  for (const [locale, reason, buttons] of [
+    ["de", "Der API Key, mit dem sie gesendet wurde, ist abgelaufen oder widerrufen.", ["Bearbeiten", "Entfernen"]],
+    ["en", "the API key it was sent with has ended.", ["Edit", "Remove"]],
+  ] as const) {
+    const markup = html("refused", locale);
+    expect(markup).toContain(reason);
+    expect(rowButtons(markup)).toEqual([...buttons]);
+  }
 });
 
 test("an entry Cloud could not start yet says that it tries again, apart from one that was not sent", () => {

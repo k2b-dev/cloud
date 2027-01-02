@@ -3,7 +3,7 @@ import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, ty
 import type { SQL, TransactionSQL } from "bun";
 import { isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
 import type { AdminApiKey, AdminServiceAccountOwner, AdminServiceAccountOwnerKind } from "../contracts/admin-service-accounts";
-import { AI_INFERENCE_SCOPE, type ApiKeyState, isModelsOnlyApiKey, type ServiceAccountAccess, type User } from "../contracts/shared";
+import { AI_INFERENCE_SCOPE, type ApiKeyState, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import {
@@ -225,7 +225,7 @@ const generateTokenParts = (): { tokenPrefix: string; secret: string; token: str
 };
 
 // API token secrets carry 256 bits of entropy, so a fast digest is sufficient and avoids password-KDF cost per request.
-// Domain-separate models-only keys so older platforms fail verification instead of granting full authority.
+// A key from before that was only for AI models has a digest of its own, so that no version takes it for a full key.
 const digestApiTokenSecret = (secret: string, scopes: readonly string[] | null): string =>
   createHash("sha256")
     .update(scopes?.includes(AI_INFERENCE_SCOPE) ? `${AI_INFERENCE_SCOPE}:${secret}` : secret)
@@ -297,6 +297,7 @@ const insertApiToken = async (
   if (account.owned_by_user_id !== null) requireCoreForPerson();
   if (account.managed) return fail(err.forbidden("An app manages this account, so it cannot have an API key"));
   if (account.reserved_account) return fail(signInMethodUnavailable);
+  if (params.scopes?.includes(AI_INFERENCE_SCOPE)) return fail(err.badInput("No new API key can have the scope ai:inference"));
   const name = normalizeName(params.name);
   if (!name) return fail(err.badInput("API key name is required"));
   if (name.length > 120) return fail(err.badInput("API key name must be 120 characters or fewer"));
@@ -319,13 +320,12 @@ const insertApiToken = async (
       throw new Error("Adding an API key to the account of a person or an object needs a READ COMMITTED transaction");
     // The row lock above is shared, so this one decides between two new keys at the same time.
     await lockAccountKeys(db, params.serviceAccountId);
-    const onlyKey = params.scopes === null || isModelsOnlyApiKey({ scopes: params.scopes });
     const [other] = await db`
       SELECT 1 FROM auth.service_account_credentials c
       WHERE c.service_account_id = ${params.serviceAccountId}::uuid AND c.kind = 'api_token' AND c.status = 'active'
         AND (c.expires_at IS NULL OR c.expires_at > now())
         -- Several keys with scopes at one account of an object are from before; its app takes them over.
-        AND (c.scopes IS NULL OR ${onlyKey}) LIMIT 1
+        AND (c.scopes IS NULL OR ${params.scopes === null}) LIMIT 1
     `;
     if (other) return fail(err.conflict("This account already has a valid API key. Replace that key instead"));
   }
@@ -383,7 +383,6 @@ export const createApiToken = async (
   },
   options: { db?: SQL } = {},
 ): Promise<Result<NewApiKey>> => {
-  if (params.scopes?.includes(AI_INFERENCE_SCOPE)) return fail(err.badInput("ai:inference is reserved for models-only personal API keys"));
   const insert = (db: SQL) => insertApiToken(db, params);
   return options.db ? insert(options.db) : sql.begin(insert);
 };
@@ -556,10 +555,16 @@ type NewServiceAccountWithKey = { owner: NewServiceAccountOwner; name: string; e
 const refusedNewOwner = (owner: NewServiceAccountOwner) =>
   owner.type === "resource" && isAppAccountBinding(owner) ? err.badInput("An app signs in with keys of its own") : null;
 
-const createAccountAndKey = async (
-  { owner, name, expiresAt = null, requestId }: NewServiceAccountWithKey,
-  modelsOnly = false,
-): Promise<Result<NewApiKey>> => {
+/**
+ * Creates an account, its API key and its first access in one transaction. The account carries the name of the key, and
+ * the key has no scopes: what it may do stands only in the access of the account. The raw key is returned once.
+ */
+export const createServiceAccountWithKey = async ({
+  owner,
+  name,
+  expiresAt = null,
+  requestId,
+}: NewServiceAccountWithKey): Promise<Result<NewApiKey>> => {
   const refused = refusedNewOwner(owner);
   if (refused) return fail(refused);
   return inAuditedTransaction(
@@ -570,7 +575,7 @@ const createAccountAndKey = async (
       metadata: {
         kind: "api_token",
         // The key of a person's account with rights of its own opens nothing yet; every other one opens all its owner gave it.
-        access: modelsOnly ? "models" : owner.type === "person" && owner.access === "own" ? "own" : "full",
+        access: owner.type === "person" && owner.access === "own" ? "own" : "full",
         ...ownerMetadata(owner),
       },
       requestId,
@@ -584,7 +589,7 @@ const createAccountAndKey = async (
           name,
           expiresAt,
           createdBy: keyActor(owner).id,
-          scopes: modelsOnly ? [AI_INFERENCE_SCOPE] : null,
+          scopes: null,
         }),
       );
       await finishAccount(db, owner, account);
@@ -681,15 +686,9 @@ export const createApiKey = async (params: {
 };
 
 /**
- * Creates an account, its API key and its first access in one transaction. The account carries the name of the key, and
- * the key has no scopes: what it may do stands only in the access of the account. The raw key is returned once.
- */
-export const createServiceAccountWithKey = (params: NewServiceAccountWithKey): Promise<Result<NewApiKey>> => createAccountAndKey(params);
-
-/**
  * Replaces the API key of an account created by hand. The old key is refused from the next request on and its live
  * connections end; the account keeps its access everywhere, and the new key keeps the name of the old one. It also keeps
- * its limit, except at an account of a person: there it is like every new key, also after one that was only for AI models.
+ * its limit, except at an account of a person: there it is like every new key.
  * Without `expiresAt` it ends when the old one would have. Of two replacements at the same time one is refused.
  */
 export const replaceApiKey = async (params: {
@@ -757,24 +756,27 @@ const isAccountOfOwner = (account: ServiceAccount, owner: ServiceAccountKeyOwner
 };
 
 /**
- * A new key of a person with full access and an account of its own. No route and no page calls it with `access: "models"`
- * any more: that is for tests of the keys that people made before.
+ * `access` chose once between everything and only AI models. An application that still sends it gets no key, because the
+ * key would open more than it asked for. The types do not show it: an application that was built before sends it anyway.
  */
+const refusedAccessChoice = (params: object) =>
+  "access" in params
+    ? fail(err.badInput("An API key has no `access` any more. Leave it out: the service account of the key decides what it opens."))
+    : null;
+
+/** A new key of a person with full access and an account of its own. */
 export const createUserApiToken = async (params: {
   user: User;
   browserSignIn: BrowserSignIn;
-  access?: "full" | "models";
   name: string;
   expiresAt?: string | null;
 }): Promise<Result<NewApiKey>> =>
-  createAccountAndKey(
-    {
-      owner: { type: "person", user: params.user, browserSignIn: params.browserSignIn, access: "owner" },
-      name: params.name,
-      expiresAt: params.expiresAt,
-    },
-    params.access === "models",
-  );
+  refusedAccessChoice(params) ??
+  createServiceAccountWithKey({
+    owner: { type: "person", user: params.user, browserSignIn: params.browserSignIn, access: "owner" },
+    name: params.name,
+    expiresAt: params.expiresAt,
+  });
 
 export const createResourceApiToken = async (params: {
   serviceAccountId: string;
@@ -783,7 +785,6 @@ export const createResourceApiToken = async (params: {
   expiresAt?: string | null;
   scopes?: string[];
 }): Promise<Result<{ credential: ServiceAccountCredential & { scopes: string[] }; token: string }>> => {
-  if (params.scopes?.includes(AI_INFERENCE_SCOPE)) return fail(err.badInput("ai:inference is reserved for models-only personal API keys"));
   const serviceAccount = await serviceAccounts.get({ id: params.serviceAccountId });
   if (!serviceAccount || serviceAccount.kind !== "resource_bound") return fail(err.notFound("Resource service account"));
   if (serviceAccount.status !== "active") return fail(err.badInput("Resource service account is disabled"));
@@ -824,12 +825,11 @@ export const createStandaloneApiToken = async (params: {
   actor: User;
   name: string;
   expiresAt?: string | null;
-  /** Only for tests of keys from before, as `access`: a new key has no scopes, and its account alone decides. */
+  /** Only for tests of keys from before: a new key has no scopes, and its account alone decides. */
   scopes?: string[];
-  access?: "full" | "models";
 }): Promise<Result<{ credential: ServiceAccountCredential; token: string }>> => {
-  if (params.scopes?.includes(AI_INFERENCE_SCOPE) || (params.access === "models" && params.scopes?.length))
-    return fail(err.badInput("Models-only access cannot be combined with general credential scopes"));
+  const refused = refusedAccessChoice(params);
+  if (refused) return refused;
   const serviceAccount = await serviceAccounts.get({ id: params.serviceAccountId });
   if (!serviceAccount || !isOrganizationAccount(serviceAccount)) return fail(err.notFound("Service account"));
   if (serviceAccount.status !== "active") return fail(err.badInput("Service account is disabled"));
@@ -840,7 +840,7 @@ export const createStandaloneApiToken = async (params: {
       name: params.name,
       expiresAt: params.expiresAt,
       createdBy: params.actor.id,
-      scopes: params.access === "models" ? [AI_INFERENCE_SCOPE] : (params.scopes ?? null),
+      scopes: params.scopes ?? null,
     });
 
     return audit.recordResult({
@@ -850,7 +850,7 @@ export const createStandaloneApiToken = async (params: {
       metadata: {
         serviceAccountId: serviceAccount.id,
         kind: "api_token",
-        access: params.access ?? "full",
+        access: "full",
         expiresAt: params.expiresAt ?? null,
       },
       result,
@@ -1026,9 +1026,9 @@ export const listOverview = async (config?: {
   };
 };
 
-export const getOverview = async (params: { id: string }): Promise<ServiceAccountCredentialOverview | null> => {
+export const getOverview = async (params: { id: string }, db: typeof sql = sql): Promise<ServiceAccountCredentialOverview | null> => {
   if (!UUID_PATTERN.test(params.id)) return null;
-  const [row] = await sql<DbCredentialOverviewRow[]>`
+  const [row] = await db<DbCredentialOverviewRow[]>`
     SELECT
       c.id,
       c.service_account_id,

@@ -1,6 +1,6 @@
 import { lazySync, redis, sql } from "@k2b/cloud";
 import { ResourceReaderRateLimited } from "@k2b/cloud/capabilities/server";
-import { getEffectivePermissions, type PermissionLevel } from "@k2b/cloud/server";
+import { getEffectivePermissions, organizationAccountSql, type PermissionLevel } from "@k2b/cloud/server";
 import { accounts, coreSettings, logger, notifications } from "@k2b/cloud/services";
 import { createPgOutbox } from "@k2b/cloud/services/outbox";
 import { z } from "zod";
@@ -427,7 +427,8 @@ export const sendPush = async (
   const [author] = await db<
     { first_name: string; agent: boolean }[]
   >`SELECT COALESCE((SELECT given_name FROM auth.users WHERE id = ${chosen.author_id}::uuid), '') AS first_name,
-    EXISTS(SELECT 1 FROM auth.service_accounts WHERE id = ${chosen.author_id}::uuid AND kind = 'agent' AND ${chosen.author_type} = 'service_account') AS agent`;
+    EXISTS(SELECT 1 FROM auth.service_accounts sa
+      WHERE sa.id = ${chosen.author_id}::uuid AND ${organizationAccountSql()} AND ${chosen.author_type} = 'service_account') AS agent`;
   const [attachment] = await db<
     { kind: "image" | "file" }[]
   >`SELECT kind FROM chat.attachments WHERE message_id = ${chosen.id}::uuid ORDER BY created_at, id LIMIT 1`;

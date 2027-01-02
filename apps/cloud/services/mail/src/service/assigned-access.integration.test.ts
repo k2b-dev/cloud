@@ -220,6 +220,8 @@ suite("mail access to assigned conversations", () => {
     const [mailbox] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.mailboxes WHERE id=${mailboxId}::uuid`;
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
       VALUES(${`code:mail.mailbox:${mailbox!.short_id}`},'code','code-7k2q9m4xwt','Old mailbox') RETURNING id`;
+    await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id)
+      VALUES('c_mailboxrename','resource','mail.mailbox',${mailbox!.short_id},'Code',${account!.id}::uuid)`;
     const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(service_account_id,permission)
       VALUES(${account!.id}::uuid,'write') RETURNING id`;
     try {
@@ -234,7 +236,8 @@ suite("mail access to assigned conversations", () => {
         permission: "write",
       });
     } finally {
-      await sql`DELETE FROM auth.service_accounts WHERE id=${account!.id}::uuid`;
+      // Its account goes with the Code.
+      await sql`DELETE FROM code.codes WHERE id='c_mailboxrename'`;
     }
   });
 

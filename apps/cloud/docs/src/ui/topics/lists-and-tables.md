@@ -103,6 +103,16 @@ The four items in a quote show quantities with their units and a calculated tota
 
 <Example recipe="table-without-head" height="440" default="Line items" />
 
+## Signs before a word
+
+A column with `icon` leads its words with a small sign: the way of each payment, or a state. The column is asked for each row and answers with a Tabler icon name or nothing. Every row of the column keeps the sign's place, so all words start on one line, and the head starts where the signs stand. The place takes 22 px of the column, so include them in its `width`. The sign is quiet and takes the tone of the first word, such as a toned `Text`. The row's link, and a link or text button that is all a cell shows, include the sign in their area. A screen reader hears the word alone, so the word says what the sign shows.
+
+Not every state needs a sign, only one that helps to find the row. In the phone form the app draws the lines, so it gives the sign there with `Text icon`, where a row without one leaves no gap.
+
+`Select` options show the same sign with their `icon`. `Choice` and the filters of a list query show words only.
+
+<Example recipe="table-signs" height="440" default="Payments" />
+
 ## List or table?
 
 ### List
@@ -201,7 +211,7 @@ The list draws the lines between its rows. Never add your own. The open row and 
 
 #### Details
 
-- **Inside other content.** A list normally runs to the edges of its pane. Set `flush` when it stands in a column that already has padding, such as a setting or a dialog.
+- **Inside other content.** A list normally runs to the edges of its pane. Set `flush` when it stands in a column that already has padding, such as a setting or a dialog. Directly in a [`Section`](/en/ui/v2/record-and-detail/section), its rows then stand in line with the title of the section.
 - **Long titles.** The title of a one- or two-line row wraps. Set `cut` to keep every line on one line, for example for file names.
 - **Messages.** With `messages`, give each row an `href`, `lines={[sender, subject, preview]}`, `unread` and `message={{ state, detail, toggle }}`. `state` is the read state in words, `detail` adds context such as the sender's address, and `toggle` marks the message as read without opening it.
 - **Selection.** `select` on a row shows a checkbox. Pass `active` while anything is selected, so every row shows its box. When `onChange` reports `range: true`, select all rows from the last one changed without Shift up to this one. Show the count and the actions in a [`SelectionBar`](/en/ui/v2/actions-and-menus/selection-bar).
@@ -359,6 +369,7 @@ A `Row` is one entry of a [`List`](/en/ui/v2/lists-and-tables/list) or a [`Virtu
 - **Marks.** Keep `marks` in a three-line row to one `Chip` or `Text` beside small icons. States that people must always read in full go into `states`, below the lines.
 - **Levels.** `level` from 1 to 6 indents a row, such as the headings of a note. With `treeLines` on the list, lines connect the levels.
 - **Phone.** A one-line row, and a two-line row without `time`, puts its `action` below the text. In a list whose every row has an action of one short word, set `actionBeside` to keep it beside the text in two-line rows.
+- **Narrow lists.** In a row with two or three lines, an `action` beside `time` or `actionBeside` goes below the text when less than 160 px would stay for the title.
 - **Actions on hover.** `endOnHover` shows `end` only under the pointer or with the focus. Touch screens do not show it at all, so offer the same actions in a [`Menu.Context`](/en/ui/v2/actions-and-menus/menu-context) or where the entry opens.
 
 <Props of="Row" />
@@ -439,7 +450,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 
 #### Details
 
-**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two texts. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
+**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two texts. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. `below` is the counterpart of `from`: the column shows only under that width of its pane and is gone from exactly that width on, so `{ title: "Amount", below: 900 }` gives way to `{ title: "We receive", from: 900 }` and `{ title: "We pay", from: 900 }`, with the same `sort` for both forms. A column with both shows between the two numbers, and never when `below` is not larger than `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
 
 **Two texts in a cell.** `{ lines: [first, second] }` shows a text and a quiet second one, such as a person and their team. They stand beside each other when the table is at least 80 px wider than its columns. In a narrower table the second text stands under the first. All rows change together, and the first picture from the server is already right.
 
@@ -459,7 +470,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 | None has `rest`, one or more have `wrap` | The first one with `wrap`. |
 | None has `rest` or `wrap` | The first column whose width is not `{ fixed }`. |
 | All widths are `{ fixed }` | The first column. |
-| That column is hidden or leaves with `drop` or `from` | The same rules again, for the columns that stay. |
+| That column is hidden or leaves with `drop`, `from` or `below` | The same rules again, for the columns that stay. |
 
 - A column without a `width` is 200 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
 - The last column is at least 52 px wide, also when you declare less, so its button can be pressed. A column of symbols keeps its own width.
@@ -547,6 +558,31 @@ One to three symbols, one function for each place:
 **Filter in a heading.** See [A filter in a column heading](/en/ui/v2/filter-sort-group#a-filter-in-a-column-heading).
 
 **Groups.** `group(row)` returns `{ key, head, count, meta, action }`. Rows with the same `key` must follow each other, also across pages. `count` is the number for the whole group, including rows that are not loaded. When `head` is text, a press on it folds the group. When `head` is a link, only the arrow folds. Pass `collapsed` and `onCollapsedChange` to keep the state yourself. If the groups are only headings, such as days, set `groupsFold={false}` on the table. The heads then have no arrow, and every row stays in view.
+
+**Sums of a group.** `sums` in the result of `group(row)` shows a sum below the figures of its column, by the `id` of the column:
+
+```tsx
+<Table
+  columns={[
+    { id: "customer", title: "Customer", cell: (row) => row.customer },
+    { id: "receive", title: "We receive", align: "end", cell: (row) => row.receive },
+    { id: "pay", title: "We pay", align: "end", cell: (row) => row.pay },
+  ]}
+  group={(row) => ({
+    key: row.status,
+    head: () => row.status,
+    sums: { receive: totals[row.status].receive, pay: totals[row.status].pay },
+  })}
+  // rows, rowKey, …
+/>
+```
+
+- Give each sum as finished text, or as a function that returns an element, such as `() => <Text>€1,240.00</Text>`. The table calculates nothing.
+- A sum moves with its column when people drag a line, scroll sideways or change the columns. Where the column is hidden, so is its sum.
+- If you also give `meta`, it shows only where no sum does. That includes the phone form, which has no columns.
+- The first column with text holds the name of the group, so a sum for it never shows. A long name ends before the first sum. Its full text shows on hover, and when the keyboard is on the arrow that folds the group or on the link in the name. With `groupsFold={false}`, a name without a link takes no focus and shows its full text on hover alone, so keep such names short.
+- In a table with `select` or `sticky`, the name, the count and the action stay while the columns scroll sideways, and give way only where a sum stands.
+- `action` stands after the name and the count.
 
 **Long tables.** `virtual={{ restoreKey }}` draws only the rows in view. `restoreKey`, `initialKey`, `paging` and `ref` work as in [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list).
 

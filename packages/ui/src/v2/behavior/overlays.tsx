@@ -88,7 +88,8 @@ export const holdSheetBottom = (element: HTMLElement) => {
   let height: number | undefined;
   const after = new ResizeObserver(() => {
     after.disconnect();
-    for (const animation of moves(element)) animation.finish();
+    // core's spring has no name; a move that has one, such as that of a step in a popover (`steps.ts`), goes on
+    for (const animation of moves(element)) if (!animation.id) animation.finish();
   });
   const sizes = new ResizeObserver(() => {
     const now = element.offsetHeight;

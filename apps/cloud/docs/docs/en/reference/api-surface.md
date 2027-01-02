@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # API surface
@@ -26,7 +26,7 @@ and such changes are not treated as breaking until then.
 | --- | --- | --- |
 | `@k2b/cloud` | Supported, server-only | Application declarations, notifications, native `sql` and `redis`, `createSql`, `createRedis`, `connections`, `lazySync`, and `storage` with `parseStorageBucketId`, `DEFAULT_STORAGE_BUCKET_ID` and the `StorageBucketId`, `StorageBucketSummary` and `ObjectStoreErrorCode` types |
 | `@k2b/cloud/start` | Supported, server-only | `startPlatform`, `initializePlatform`, and `PlatformStartOptions`; [startup contract](/en/docs/build/platform-start) |
-| `@k2b/cloud/server` | Supported, server-only | Hono middleware, validation, actors, [`requestCaller`, `RequestCaller`, and `objectOfAccount`](/en/docs/identity/authentication#ask-who-calls), [`resolveHistoryActors`, `HistoryActorIds`, and `HistoryViewer`](/en/docs/identity/service-accounts#show-who-acted-in-a-history), results, and access, including `createPermissionContext`, `defineFactLoader`, `defineRule`, `grantRule`, `defineFamily`, `authorizedId`, `Authorized`, `PermissionContext`, `PermissionRule`, and `FactLoader`; see [Permission contexts](/en/docs/identity/permission-context) |
+| `@k2b/cloud/server` | Supported, server-only | Hono middleware, validation, actors, [`requestCaller`, `RequestCaller`, and `objectOfAccount`](/en/docs/identity/authentication#ask-who-calls), [`resolveHistoryActors`, `HistoryActorIds`, and `HistoryViewer`](/en/docs/identity/service-accounts#show-who-acted-in-a-history), [`organizationAccountSql`, `ownAccountOfPersonSql`, `accountOfObjectSql`, and `signInAccountOfAppSql`](/en/docs/identity/service-accounts#check-it), results, and access, including `createPermissionContext`, `defineFactLoader`, `defineRule`, `grantRule`, `defineFamily`, `authorizedId`, `Authorized`, `PermissionContext`, `PermissionRule`, and `FactLoader`; see [Permission contexts](/en/docs/identity/permission-context) |
 | `@k2b/cloud/services` | Supported, server-only | Feature services named by a capability guide |
 | `@k2b/cloud/services/settings` | Supported, server-only | After a transaction that writes [settings](/en/docs/platform/settings#access-settings-outside-a-request) commits, call `invalidateSettingsCache(keys)` for the changed keys |
 | `@k2b/cloud/services/rsql` | Supported, server-only | App-scoped SQLite databases over the installation's shared connection; see [Application databases](/en/docs/platform/application-databases) |
@@ -51,6 +51,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/ui` | Supported, SolidJS | Portable SolidJS components and interactions; [Calendar](/en/ui/content/calendar) exports the pure `planCalendarSnapshot` planner, the pure `calendarReachesBeforeDay` helper, and the lane constants `MONTH_MAX_LANES` and `CALENDAR_TIME_MAX_LANES` for bounded event snapshots |
 | `@k2b/ui/text-editor` | Supported, SolidJS | [Markdown editor with editable table cells](/en/ui/input/text-editor); application-injected collaboration |
 | `@k2b/ui/text-editor/model` | Supported, portable | Pure Markdown table parsing and minimal source edits for the editor and server actions |
+| `@k2b/ui/icon-names` | Provisional, portable | `isIconName`: whether an [icon picker](/en/ui/v2/forms-and-input) offers an icon with this name, for a server that checks it before it stores it |
 | `@k2b/ui/v2/list-query` | Provisional, portable | [Declared filters, sorts, and groups of a v2 list and their URL](/en/docs/frontend/url-state-and-navigation#declare-a-v2-list-query) |
 | `@k2b/editor` | Supported, SolidJS | [Editor, toolbar, bubble menu, and slash menu on shared state](/en/docs/frontend/editor) |
 | `@k2b/editor/styles.css` | Supported, Tailwind CSS | [Widget styles and source class scanning](/en/docs/frontend/editor#compose-markdown-extensions) |
@@ -148,6 +149,10 @@ asks for with `getWidgetRequest(c)` from the same barrel; see
 `loadPendingApprovals(c, query)` loads an approval page during SSR from this
 entry point. Pass it as `initial` to the shared `Approvals` component.
 See [Show approvals in your app](/en/docs/identity/approvals#show-approvals-in-your-app).
+
+`contentDisposition(fileName, "inline" | "attachment")` writes the
+`Content-Disposition` header of a download with any name; see
+[Name a download](/en/docs/server/http#name-a-download).
 
 For a slow handler, `setRequestTimeout`, `REQUEST_IDLE_TIMEOUT_SECONDS`, and
 `REQUEST_IDLE_TIMEOUT_MAX_SECONDS` control the bounded request idle timer;
@@ -496,7 +501,9 @@ Apply the email sanitizer and your email styling before delivery. The Mail
 application uses this rendering mode for previews, signatures, provider draft
 copies, and outgoing messages. Its mailbox CSS may override column alignment. Omitting
 `output` keeps the existing Cloud rendering, including computed table
-formulas; `links: "plain"` alone does not disable formula evaluation.
+formulas; `links: "plain"` alone does not disable formula evaluation. Without
+`output: "email"`, a text that cannot be read as Markdown is shown as it was
+written.
 
 ### Render math in the browser
 
@@ -616,7 +623,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/code/feat-code.svg` | Supported, asset | The feat/code sign as a favicon or app icon that follows the light or dark color scheme | [Code page](/en/docs/platform/code-page#show-the-featcode-brand) |
 | `@k2b/cloud/access/members` | Supported | `accessMemberEntries` turns a resource's `AccessMember` list into `DetailAccess` rows in the words of the access dialog, without loading the access dialog's controls | [Detail panels](/en/docs/frontend/detail-panels) |
 | `@k2b/cloud/access/ui` | Supported, SolidJS | Cloud permission and resource-key controls; `principalLabel` for localized principal names (also in `@k2b/cloud/shared`); `isManagerEntry` and `ManagerCandidate` for paged grant lists; `codeSharing` for a Code's editors and readers; `ServiceAccountSection` with `AccessRowFrame`, `AccessRowControls`, `AccessLevelMenu`, `serviceAccountLine` and `serviceAccountLevels` for the access dialog's Service accounts section beside additional grant fields; `ServiceAccountLookup` for the add button and handle field alone | [Resource API keys](/en/docs/identity/resource-api-keys), [Last manager](/en/docs/identity/authorization#show-the-last-manager), [Code with access](/en/docs/identity/authorization#code-with-access) |
-| `@k2b/cloud/access/v2` | Provisional, SolidJS | `AccessEditor`, `createAccessEditor`, `openAccessDialog` with `AccessDialogProps`, `ResourceApiKeys` with `ResourceApiKeysProps`, `AccessSummary` with `AccessSummaryProps`, `AccessList` (the same props and `label`), `PermissionEditor` with `PermissionEditorProps` and `PrincipalPicker` with `PrincipalPickerProps` and `PickedPrincipal`, and `ServiceAccounts` with `ServiceAccountsProps` for the service accounts of an object, for pages built with `@k2b/ui/v2` | [Edit access in a dialog](/en/docs/identity/authorization#edit-access-in-a-dialog), [Show the section](/en/docs/identity/resource-api-keys#show-the-section) |
+| `@k2b/cloud/access/v2` | Provisional, SolidJS | `AccessEditor`, `createAccessEditor`, `openAccessDialog` with `AccessDialogProps`, `ResourceApiKeys` with `ResourceApiKeysProps`, `AccessSummary` with `AccessSummaryProps`, `AccessList` (the same props, `label`, and `objectAccounts`), `PermissionEditor` with `PermissionEditorProps` and `PrincipalPicker` with `PrincipalPickerProps` and `PickedPrincipal`, and `ServiceAccounts` with `ServiceAccountsProps` for the service accounts of an object, for pages built with `@k2b/ui/v2` | [Edit access in a dialog](/en/docs/identity/authorization#edit-access-in-a-dialog), [Show the section](/en/docs/identity/resource-api-keys#show-the-section) |
 | `@k2b/cloud/history/v2` | Provisional, SolidJS | `historyActivity` for the entries of a `Digest`, `HistoryActor` with the picture and `HistoryActorName` without it, for pages built with `@k2b/ui/v2` | [Show who acted in a history](/en/docs/identity/service-accounts#show-who-acted-in-a-history) |
 | `@k2b/cloud/browser/live` | Supported, browser | `live.create` to follow a channel from a Solid island; `liveConnection` for an application's live channels; `createLiveWebSocket` transport for other sockets | [Realtime UI](/en/docs/frontend/realtime-ui) |
 | `@k2b/cloud/browser/code-secrets` | Supported, browser | `writeSecret`, `secretCheck`, `valueAllowed`, `SecretListSchema`, `SecretSetSchema`: private editor writes and metadata, shared with the Code page | [Code secrets](/en/docs/platform/code-secrets#ask-for-private-entry-in-gustav) |
@@ -630,6 +637,8 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/browser/hints` | Supported, browser | `markHintSeen`: remembers a moved-path hint in the browser cookie before dismissal or navigation | [One-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths) |
 | `@k2b/cloud/browser/pwa-drafts` | Preview, browser | `pwaDrafts`: keep plain typed text per account and field across Cloud app restarts; remove it after saving | [Keep drafts](/en/docs/frontend/mobile-app-pages#keep-drafts) |
 | `@k2b/cloud/browser/reload` | Supported, browser | `reloadOnce`: bounded automatic page reload that cannot loop and, under an open modal dialog, offers the reload once the dialog closes; `importOnDemand`: load code when an action needs it and offer a reload when it cannot load; `beginAppAction`: hold automatic Cloud app update reloads during a write the platform does not track, such as an upload with progress | [Realtime UI](/en/docs/frontend/realtime-ui#preserve-reload-behavior), [Islands](/en/docs/frontend/islands-and-hydration#keep-the-first-load-small) |
+| `@k2b/cloud/browser/on-demand` | Provisional, SolidJS | `onDemandView`: load the code of a part or a whole view on demand while the server's drawing stays in place; `ServerDrawing`: that drawing on the server | [Islands](/en/docs/frontend/islands-and-hydration#keep-the-first-load-small) |
+| `@k2b/cloud/browser/view-handover` | Provisional | `takeOverDrawing` and `drawingScript`: hand what a person typed, set, focused, opened, or scrolled in the drawing of a whole view to its code | [Islands](/en/docs/frontend/islands-and-hydration#keep-the-first-load-small) |
 | `@k2b/cloud/browser/resource-links` | Supported, browser | Recognize pasted Cloud URLs with `resolveCloudUrl()` and read the canonical `cloudOrigin()` | [Resource copy and paste](/en/docs/platform/resource-references#recognize-a-pasted-cloud-link) |
 | `@k2b/cloud/browser/resource-clipboard` | Supported, browser | Copy and recognize stable Cloud resource references | [Resource copy and paste](/en/docs/platform/resource-references) |
 | `@k2b/cloud/browser/cloud-id` | Supported, browser | "Copy Cloud ID" entry for a resource's "…" menu | [Resource copy and paste](/en/docs/platform/resource-references#copy-a-cloud-id) |
@@ -712,7 +721,7 @@ exports behind it are `Preview`. Their guides say so at the top.
 
 | Entry point | Status | Meaning |
 | --- | --- | --- |
-| `@k2b/cloud/api` | Platform-owned | Builds the Core platform router, including `createAppBootstrapRoutes` for [signed startup bootstrap](/en/docs/build/platform-start#bootstrap-v1-transport) `createAppMigrationProbeRoutes` and `authenticateSignedAppRequest` for [migration evidence](/en/docs/operations/app-key-status), and `createAiOpenAiRoutes` for Core’s models-only [OpenAI-compatible API](/en/docs/ai/openai-compatible-api) |
+| `@k2b/cloud/api` | Platform-owned | Builds the Core platform router, including `createAppBootstrapRoutes` for [signed startup bootstrap](/en/docs/build/platform-start#bootstrap-v1-transport) `createAppMigrationProbeRoutes` and `authenticateSignedAppRequest` for [migration evidence](/en/docs/operations/app-key-status), and `createAiOpenAiRoutes` for Core’s [OpenAI-compatible API](/en/docs/ai/openai-compatible-api) |
 | `@k2b/cloud/services/approvals` | Platform-owned | Platform requests, decisions, consumption, lists, and counts; see [Action approvals](/en/docs/identity/approvals) |
 | Registry, heartbeat, and runtime helpers from `@k2b/cloud` | Platform-owned | Gateway, Core, and platform composition |
 | `@k2b/cloud/services/*` | Advanced | Deep service exports; prefer the barrel |

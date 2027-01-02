@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { CODE_READ_MODEL_LIST_LIMIT, type CodeReadModelRight } from "@k2b/cloud/contracts";
 import { z } from "zod";
-import type { CodeContext } from "../access";
+import { type CodeContext, codePerson } from "../access";
 import type { CodePolicyRow, CodePolicyValue } from "../policy-contracts";
 import type { ReadModelNames } from "./present";
 import { readModelList } from "./present";
@@ -23,9 +23,9 @@ const history = z.object({
  * File/line changes never create a new right. Future versions and other Codes cannot supply provenance.
  */
 export async function readCodeRightHistory(codeId: string, versionId: string, context: CodeContext) {
-  const viewer = context.authority.actor;
-  const directory = viewer.kind === "user" && viewer.user.roles.includes("user");
-  const viewerId = viewer.kind === "user" ? viewer.user.id : null;
+  const viewer = codePerson(context);
+  const directory = viewer.roles.includes("user");
+  const viewerId = viewer.id;
   const rows = await sql<{ fact: unknown; total: number }[]>`
     WITH selected AS (
       SELECT id,code_id,number,created_at,manifest FROM code.versions WHERE code_id=${codeId} AND id=${versionId}::uuid

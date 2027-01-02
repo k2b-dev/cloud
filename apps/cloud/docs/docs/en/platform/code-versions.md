@@ -5,7 +5,7 @@ section: Platform services
 order: 962
 description: Submit checked Code, compare complete source versions and decide hash-bound Cloud-admin approvals.
 tags: [code, approvals, versions]
-updated: 2026-12-06
+updated: 2027-01-01
 ---
 
 # Code versions and approval
@@ -276,8 +276,36 @@ The Assistant version card continues to link to that review while approval is pe
 Core stores `sole_admin` in its durable decision and approved/rejected audit
 metadata. German version receipts label a self-approval
 **selbst freigegeben (einziger Admin)**. Approvals remain bound to the exact
-source, bundle and manifest. A revoked deciding device or a changed sign-out
-epoch prevents subsequent use of that approval.
+source, bundle and manifest.
+
+## When an approval ends
+
+An approval ends when the administrator who gave it:
+
+- changes or resets the password,
+- signs out everywhere or on all other devices,
+- is locked or deleted,
+- reaches the end date of the account, as soon as Cloud has ended the sign-ins.
+
+An approval given in Cloud Login also ends when that device is removed. Other
+approvals of the same person stay.
+
+What people see when the approval of a version has ended:
+
+| Where | What people see |
+| --- | --- |
+| Starting a run by hand, or switching paused Code on again | The request is refused with `code_approval_revoked`. |
+| A call of a run that is still going | The call is refused with `code_approval_revoked`. |
+| A run that was already waiting, or a schedule that is due | The run is stored as `failed` with `code_admission_refused`. |
+| An event that arrives | No run starts. `core.code.run.list` shows a delivery that reaches the approval check as `retrying`, then as `failed` when its attempts run out. |
+| A page of the Code | Cloud shows that the page is not available. |
+
+Approving the same version again changes nothing. Submit the same content as a
+new version, have it approved and activate it.
+
+It does not matter for an approval whether the author of the version is still
+there. For Code that should run for a long time, choose an administrator who
+stays.
 
 ## Revoke an approved version
 

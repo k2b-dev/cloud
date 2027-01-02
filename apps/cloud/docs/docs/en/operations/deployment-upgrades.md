@@ -347,11 +347,50 @@ Core records that it converted, so a later start changes nothing. Of two Cores t
 together only one converts. Every key that ended, every new account and every disabled account
 has an entry in the audit log with the reason "Changeover to one account for each API key".
 
+In Spaces, a task that a personal key has taken over is assigned to the person of the key.
+Whoever takes this person off the task also ends the claim of the key, so take them off only
+when the key no longer works on the task.
+
 Work that was stored before the update keeps the limit of the key that ordered it. A
 permanent removal in Grids or a link to a file can be refused afterwards. It then shows as
 failed, and you start it again with a key that works. A scheduled mail
 [goes back to the drafts](#find-the-scheduled-mails-that-may-not-go-out). Work in the background that runs as the account of an object is refused
 as long as this account waits.
+
+### Messages to Gustav that waited, and answers that were running
+
+Messages that people or their programs had queued in a chat with Gustav are answered after
+the update, in their order and with their files. You do not have to do anything for them.
+Each of them keeps the limit of the sign-in that sent it.
+
+A message stays in the chat as **Not sent**, with the reason, if its sender may not go on:
+
+- The person is locked, or their account has expired.
+- The API key ended, such as a key with limited scopes.
+- The account of the program is disabled or no longer acts for this person.
+
+The person can edit such a message and send it themselves, or remove it. Both take the message
+out of the queue, and the messages behind it go on. They do not wait until the person has sent
+the edited message.
+
+An answer that Gustav was still working on does not go on. Cloud does not start it again by
+itself, because Gustav may already have changed something in it, for example sent a mail. What
+the chat shows depends on how the answer ended:
+
+- **Core stopped in an orderly way**, as in step 1 of [Update](#update): it is still the Core from
+  before the update that ends its answers. Such an answer shows "You stopped.", although nobody
+  did. Next to it is the button **Answer again**. If nothing of the answer was stored yet, the
+  question stands there without an answer and without a notice.
+- **The worker of the answer was gone**, for example after a crash: the update ends the answer as
+  interrupted. The chat shows "The answer was interrupted." If it is the newest answer, **Try
+  again** is there.
+
+In both cases the chat keeps what was stored of the answer. So tell people to look at the last
+steps before they have the question answered again. An answer that waited for an approval goes on
+when the person decides. If somebody had just pressed **Send now**, their message is sent after the
+interrupted answer. If its sender may not go on, it shows **Not sent** with the reason.
+
+From this version on, an orderly stop of Core also ends its answers as interrupted.
 
 ### Grant access to separate database roles
 

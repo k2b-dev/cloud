@@ -485,7 +485,7 @@ suiteFor(
         spaceId: internalSpaceId,
         principal: { type: "service_account", serviceAccountId: foundId! },
         permission: "write",
-        caller: manager,
+        caller: manager.authority,
       }),
     ).toMatchObject({ ok: true });
     await activate(codeId, submitted.submission.version.id, proof(manager));
@@ -620,7 +620,9 @@ suiteFor(
     const targetGrant = (await spaces.accessList(internalSpaceId))
       .map((entry) => z.object({ id: z.string(), principal: z.unknown() }).parse(entry))
       .find((entry) => JSON.stringify(entry.principal).includes(account))!;
-    expect(await spaces.revoke({ spaceId: internalSpaceId, accessId: targetGrant.id, caller: manager })).toMatchObject({ ok: true });
+    expect(await spaces.revoke({ spaceId: internalSpaceId, accessId: targetGrant.id, caller: manager.authority })).toMatchObject({
+      ok: true,
+    });
     // Switching the same version on never recreates a revoked share.
     await activate(codeId, updateVersion.submission.version.id, proof(manager));
     expect(await spaces.permission({ spaceId: internalSpaceId, subject: { type: "service_account", serviceAccountId: account } })).toBe(
@@ -729,7 +731,7 @@ suiteFor(
         spaceId: internalSpaceId,
         principal: { type: "service_account", serviceAccountId: account },
         permission: "write",
-        caller: manager,
+        caller: manager.authority,
       }),
     ).toMatchObject({ ok: true });
     await activate(codeId, updateVersion.submission.version.id, proof(manager));

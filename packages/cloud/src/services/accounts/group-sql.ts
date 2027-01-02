@@ -117,6 +117,10 @@ export const organizationAccountSql = () =>
 /** An account to which a person gave rights of its own, for a query that calls `auth.service_accounts` `sa`. */
 export const ownAccountOfPersonSql = () => sql`(sa.owned_by_user_id IS NOT NULL AND sa.account_access = 'own')`;
 
+/** `isAccountOfObject()` for a query that calls `auth.service_accounts` `sa`. */
+export const accountOfObjectSql = () =>
+  sql`(sa.owned_by_type IS NOT NULL AND sa.kind IS DISTINCT FROM 'code' AND sa.managed_for_type IS DISTINCT FROM 'core.code')`;
+
 /** `isSignInAccountOfApp()` for a query that calls `auth.service_accounts` `sa`, or passes the alias it uses instead. */
 export const signInAccountOfAppSql = (account: SqlFragment = sql`sa`) =>
   sql`(${account}.resource_type = 'cloud.app' AND ${account}.resource_id = ${account}.app_id) IS TRUE`;

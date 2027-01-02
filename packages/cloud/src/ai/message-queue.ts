@@ -20,14 +20,23 @@ import { AiMessageQueueConflict } from "./queue-conflict";
 import type { AiQueuedMessage, AiSendQueuedMessageResult } from "./queue-contracts";
 import { AI_MESSAGE_QUEUE_LIMIT, type AiStoredMessageOrigin } from "./queue-contracts";
 import { aiQueueInterruptionContext, type InterruptedStep } from "./queue-interruption-context";
-import { AI_QUEUE_RETRYABLE_ERRORS, AI_QUEUE_SWEEP_INTERVAL_MS, AI_QUEUED_START_TIMEOUT_MS, isAiQueueRetryableError } from "./queue-waits";
+import {
+  AI_QUEUE_RETRYABLE_ERRORS,
+  AI_QUEUE_SWEEP_INTERVAL_MS,
+  AI_QUEUED_START_TIMEOUT_MS,
+  isAiQueueRetryableError,
+  isQueuedAutomation,
+  isQueuedByProgram,
+  queuedMessageHoldsChat,
+} from "./queue-waits";
 import { AiQuotaError, aiQuotas } from "./quotas";
 import { aiNeutralizeQuoteMarkers } from "./quote-markers";
 import { readAiSettingsState } from "./settings";
 import { splitAiSourceContext } from "./source-context";
-import { aiConversations } from "./store";
+import { AiDraftFileChanged, aiConversations, saveAiDraftInTransaction } from "./store";
+import { AiSenderRefused, currentAiSender } from "./stored-sender";
 import { isAssistantChatTurn } from "./turn-policy";
-import type { AiConversationService, AiDraftContentPart, AiSettingsState } from "./types";
+import type { AiConversationDraft, AiConversationService, AiDraftContentPart, AiSettingsState } from "./types";
 import { isAiSettingsError } from "./validate";
 import { markAiWakeupMissed } from "./wakeup-store";
 
@@ -65,7 +74,23 @@ export class AiQueuedChatStartError extends Error {
     super(code);
   }
 }
-const automationSource = (origin: AiStoredMessageOrigin) => (origin.kind !== "person" ? `${origin.kind}:${origin.id}` : null);
+/** Only what another part of Cloud sends names its writer and counts as automation. A program writes for its person. */
+const automationSource = (writer: Submission["runConfig"]["writerOrigin"]) =>
+  writer && writer.kind !== "person" ? `${writer.kind}:${writer.id}` : null;
+
+/** The source of a row `q` that could not start: only automation keeps one. */
+const sourceOfRefused = (db: SQL) => db`CASE WHEN ${isQueuedAutomation(db, "q")} THEN q.automation_source END`;
+/**
+ * Who wrote the row `q`. A program is named by the account that its key has now, because a key can move to an account of its
+ * own. A key goes with its account. Then a message from before the keys had accounts of their own (its account has no
+ * `access`) no longer says which one it was: the key itself stands for the writer, and no other program is named.
+ */
+const currentOrigin = (db: SQL) => db`CASE WHEN ${isQueuedByProgram(db, "q")} THEN jsonb_set(q.origin, '{id}', COALESCE(
+  (SELECT to_jsonb(sent_with.service_account_id) FROM auth.service_account_credentials sent_with
+    WHERE sent_with.id = (q.submission#>>'{runConfig,actor,credentialId}')::uuid),
+  CASE WHEN NOT q.submission#>'{runConfig,actor,serviceAccount}' ? 'access'
+    THEN NULLIF(q.submission#>'{runConfig,actor,credentialId}', 'null'::jsonb) END,
+  q.origin->'id')) ELSE q.origin END`;
 
 const originForQueueActor = (
   actor: Submission["runConfig"]["actor"],
@@ -107,8 +132,8 @@ export const migrateAiQueuedMessagesTable = async () => {
   await sql`ALTER TABLE ai.queued_messages ADD COLUMN IF NOT EXISTS quota_checked_at TIMESTAMPTZ`.simple();
   await sql`ALTER TABLE ai.queued_messages ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS automation_source text`.simple();
-  await sql`UPDATE ai.queued_messages SET automation_source=(origin->>'kind') || ':' || (origin->>'id')
-    WHERE automation_source IS NULL AND origin->>'kind' IN ('automation','chat')`.simple();
+  await sql`UPDATE ai.queued_messages q SET automation_source=(origin->>'kind') || ':' || (origin->>'id')
+    WHERE automation_source IS NULL AND origin->>'kind' IN ('automation','chat') AND NOT ${isQueuedByProgram(sql, "q")}`;
   // Admission survives queue payload cleanup and conversation deletion. Only execution state changes elsewhere.
   await sql`CREATE TABLE IF NOT EXISTS ai.chat_send_receipts (
     id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, operation text NOT NULL CHECK(operation='ai.chat.send'),
@@ -199,8 +224,8 @@ export const listQueuedMessages = async (
       send_requested_at: Date | null;
     }[]
   >`
-    SELECT id, content, error, status, origin, author_user_id, created_at, send_requested_at FROM ai.queued_messages
-    WHERE conversation_id = ${conversationId}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL)) ORDER BY position`;
+    SELECT id, content, error, status, ${currentOrigin(sql)} AS origin, author_user_id, created_at, send_requested_at FROM ai.queued_messages q
+    WHERE conversation_id = ${conversationId}::uuid AND ${queuedMessageHoldsChat(sql, "q")} ORDER BY position`;
   const origins = await projectAiMessageOrigins(
     rows.map((row) => row.origin),
     viewer,
@@ -250,9 +275,9 @@ export const requestQueuedMessageSendNow = async (conversationId: string, id: st
     const [conversation] =
       await tx`SELECT id FROM ai.conversations WHERE id=${conversationId}::uuid AND archived_at IS NULL FOR NO KEY UPDATE`;
     if (!conversation) return null;
-    const [entry] = await tx<{ status: string; send_requested_at: Date | null; automation_source: string | null }[]>`
-    SELECT status,send_requested_at,automation_source FROM ai.queued_messages WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid`;
-    if (!entry || entry.status === "cancelled" || (entry.status === "failed" && entry.automation_source !== null)) return null;
+    const [entry] = await tx<{ status: string; send_requested_at: Date | null; automated: boolean }[]>`
+    SELECT status,send_requested_at,${isQueuedAutomation(tx)} AS automated FROM ai.queued_messages WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid`;
+    if (!entry || entry.status === "cancelled" || (entry.status === "failed" && entry.automated)) return null;
     if (entry.status === "submitted" || entry.send_requested_at) return { interrupt: null };
     const [other] = await tx`SELECT id FROM ai.queued_messages WHERE conversation_id=${conversationId}::uuid
     AND status IN ('pending','failed') AND send_requested_at IS NOT NULL`;
@@ -300,7 +325,8 @@ export const assertQueuedMessageQuota = async (conversationId: string, id: strin
       await sql.begin(async (tx) => {
         await tx`SELECT id FROM ai.conversations WHERE id=${conversationId}::uuid FOR NO KEY UPDATE`;
         const [failed] = await tx<{ origin_kind: string }[]>`
-          UPDATE ai.queued_messages SET status='failed',error=${error.code},quota_checked_at=clock_timestamp()
+          UPDATE ai.queued_messages q SET status='failed',error=${error.code},quota_checked_at=clock_timestamp(),
+            automation_source=${sourceOfRefused(tx)}
           WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid AND status IN ('pending','failed') AND send_requested_at IS NULL
           RETURNING origin->>'kind' AS origin_kind`;
         if (failed?.origin_kind === "chat") await appendAiQueuedChatDone(id, tx);
@@ -330,12 +356,12 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
     if (input.expectedProjectId !== undefined && conversation.project_id !== input.expectedProjectId)
       throw new AiMessageQueueConflict("Conversation Project changed before the message was queued.");
     const origin = input.runConfig.writerOrigin ?? originForQueueActor(input.runConfig.actor, conversation);
-    const source = automationSource(origin);
+    const source = automationSource(input.runConfig.writerOrigin);
     const [count] = await tx<{ count: number; same_source: number }[]>`
       SELECT count(*)::int AS count,count(*) FILTER(WHERE automation_source=${source})::int AS same_source
-      FROM ai.queued_messages WHERE conversation_id=${input.conversationId}::uuid
-        AND (CASE WHEN ${source}::text IS NULL THEN automation_source IS NULL AND status IN ('pending','failed')
-          ELSE automation_source IS NOT NULL AND status='pending' END)`;
+      FROM ai.queued_messages q WHERE conversation_id=${input.conversationId}::uuid
+        AND (CASE WHEN ${source}::text IS NULL THEN NOT ${isQueuedAutomation(tx, "q")} AND status IN ('pending','failed')
+          ELSE ${isQueuedAutomation(tx, "q")} AND status='pending' END)`;
     if (
       source
         ? count!.count >= AUTOMATION_QUEUE_LIMIT || count!.same_source >= AUTOMATION_QUEUE_SOURCE_LIMIT
@@ -385,19 +411,26 @@ export const mayChangeQueuedMessage = async (conversationId: string, id: string,
   return !row || mayWriteIntoAiTurn(writer, row.actor ?? undefined);
 };
 
-/** Cancellation and retry share the conversation lock with promotion. */
-export const updateQueuedMessage = async (conversationId: string, id: string, action: "cancel" | "retry") => {
+/** Cancellation and retry share the conversation lock with promotion. `onCancel` gets the content before it is dropped. */
+export const updateQueuedMessage = async (
+  conversationId: string,
+  id: string,
+  action: "cancel" | "retry",
+  onCancel?: (tx: SQL, content: AiDraftContentPart[]) => Promise<void>,
+) => {
   const timeZone = action === "retry" ? (await coreSettings.get<string>("app.timezone")) || "UTC" : "UTC";
   return sql.begin(async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid FOR UPDATE`;
-    const changed =
-      await tx`UPDATE ai.queued_messages SET status = ${action === "cancel" ? "cancelled" : "pending"}, error = NULL, revision=revision+1
-    WHERE id = ${id}::uuid AND conversation_id = ${conversationId}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL))
-      AND (${action}='cancel' OR automation_source IS NULL)
+    const changed = await tx<
+      { id: string; origin_kind: string | null; content: AiDraftContentPart[] }[]
+    >`UPDATE ai.queued_messages q SET status = ${action === "cancel" ? "cancelled" : "pending"}, error = NULL, revision=revision+1
+    WHERE id = ${id}::uuid AND conversation_id = ${conversationId}::uuid AND ${queuedMessageHoldsChat(tx, "q")}
+      AND (${action}='cancel' OR NOT ${isQueuedAutomation(tx, "q")})
       AND (${action}='cancel' OR NOT (submission->'runConfig' ? 'codeOrigin')
         OR (created_at AT TIME ZONE ${timeZone})::date >= (clock_timestamp() AT TIME ZONE ${timeZone})::date)
-      AND NOT EXISTS (SELECT 1 FROM ai.queued_messages q WHERE q.conversation_id=${conversationId}::uuid AND q.send_requested_at IS NOT NULL AND q.status IN ('pending','failed')) RETURNING id,origin->>'kind' AS origin_kind`;
-    if (action === "cancel" && changed.length) {
+      AND NOT EXISTS (SELECT 1 FROM ai.queued_messages sending WHERE sending.conversation_id=${conversationId}::uuid AND sending.send_requested_at IS NOT NULL AND sending.status IN ('pending','failed')) RETURNING id,origin->>'kind' AS origin_kind,content`;
+    if (action === "cancel" && changed[0]) {
+      await onCancel?.(tx, changed[0].content);
       await tx`DELETE FROM ai.queued_message_files WHERE message_id = ${id}::uuid`;
       await tx`UPDATE ai.queued_messages SET submission = CASE WHEN submission->'runConfig' ? 'send' THEN jsonb_build_object('runConfig',jsonb_build_object('send',submission#>'{runConfig,send}','turnTrigger',submission#>'{runConfig,turnTrigger}')) ELSE '{}'::jsonb END,
         content = '[]'::jsonb WHERE id = ${id}::uuid`;
@@ -405,6 +438,31 @@ export const updateQueuedMessage = async (conversationId: string, id: string, ac
     if (action === "cancel" && changed[0]?.origin_kind === "chat") await appendAiQueuedChatDone(id, tx);
     return Boolean(changed.length);
   });
+};
+
+/**
+ * "Edit" moves an entry as it is now into the draft, in one step, so no window sees it twice or loses it. The draft only
+ * names the files. Nothing changes if another window has changed the draft (`AiMessageQueueConflict`), or if the chat no
+ * longer has one of the files (`AiDraftFileChanged`). Null: the entry no longer waits.
+ */
+export const moveQueuedMessageIntoDraft = async (
+  conversationId: string,
+  id: string,
+  draft: { ownerUserId: string; expectedRevision: number },
+): Promise<AiConversationDraft | null> => {
+  let moved: AiConversationDraft | null = null;
+  await updateQueuedMessage(conversationId, id, "cancel", async (tx, content) => {
+    const saved = await saveAiDraftInTransaction(tx, { ...draft, conversationId, content });
+    if (!saved.ok) throw new AiMessageQueueConflict("The draft changed before the message left the queue.", "draft_changed");
+    // A file that was deleted and added again starts at the first version, so content and media type have to match too.
+    const [lost] = await tx<{ path: string }[]>`SELECT copy.path FROM ai.queued_message_files copy WHERE copy.message_id = ${id}::uuid
+      AND NOT EXISTS (SELECT 1 FROM ai.files file WHERE file.conversation_id = ${conversationId}::uuid
+        AND file.path = copy.path AND file.version = copy.version
+        AND file.media_type = copy.media_type AND file.bytes = copy.bytes) ORDER BY copy.path LIMIT 1`;
+    if (lost) throw new AiDraftFileChanged(lost.path);
+    moved = saved.draft;
+  });
+  return moved;
 };
 
 /** An edit that would break the bounds of one message; the person hears why and the queued message stays as it was. */
@@ -545,7 +603,8 @@ const reconcileQueuedInterruptionRows = async (rows: QueuedInterruption[]): Prom
       }
       if (state === "unconfirmed") {
         const [failed] = await tx<{ origin_kind: string }[]>`
-          UPDATE ai.queued_messages SET status='failed',error='interruption_unconfirmed',send_requested_at=NULL,
+          UPDATE ai.queued_messages q SET status='failed',error='interruption_unconfirmed',send_requested_at=NULL,
+          automation_source=${sourceOfRefused(tx)},
           interruption_deadline=NULL,interruption_client_calls=NULL,interrupted_turn_id=NULL,interruption_steps=NULL WHERE id=${row.id}::uuid
           RETURNING origin->>'kind' AS origin_kind`;
         await tx`UPDATE ai.turns SET cancel_requested_at=NULL,cancellation_reason=NULL WHERE id=${row.interrupted_turn_id}::uuid
@@ -604,19 +663,20 @@ export const drainQueuedMessages = async (
     : undefined;
   if (interruptions) await reconcileQueuedInterruptionRows(interruptions);
   else await reconcileQueuedInterruptions(conversationId);
+  // A refused message that an older Core marked as automation was hidden there, perhaps for long: the person starts it again.
   const chats = await sql<{ conversation_id: string; person: boolean }[]>`
-    SELECT q.conversation_id,q.automation_source IS NULL AS person FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
+    SELECT q.conversation_id,NOT ${isQueuedAutomation(sql, "q")} AS person FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
     WHERE (q.status='pending' OR (q.status='failed' AND q.automation_source IS NULL AND q.error IN ${sql([...AI_QUEUE_RETRYABLE_ERRORS])}))
       AND (q.error IS DISTINCT FROM 'dispatch_failed' OR q.quota_checked_at IS NULL
         OR q.quota_checked_at <= clock_timestamp() - (${AI_QUEUE_SWEEP_INTERVAL_MS} * interval '1 millisecond'))
-      AND (${Boolean(validateStart)} OR q.automation_source IS NULL)
+      AND (${Boolean(validateStart)} OR NOT ${isQueuedAutomation(sql, "q")})
       AND (q.send_requested_at IS NOT NULL OR c.queue_held_at IS NULL)
-      AND (q.automation_source IS NOT NULL OR (c.archived_at IS NULL AND c.created_by_user_id IS NOT NULL))
+      AND (${isQueuedAutomation(sql, "q")} OR (c.archived_at IS NULL AND c.created_by_user_id IS NOT NULL))
       AND (q.origin->>'kind' IS DISTINCT FROM 'wakeup' OR c.archived_at IS NULL)
       AND NOT EXISTS (SELECT 1 FROM ai.queued_messages earlier WHERE earlier.conversation_id=q.conversation_id
         AND ((earlier.send_requested_at IS NOT NULL AND q.send_requested_at IS NULL)
           OR ((earlier.send_requested_at IS NULL) = (q.send_requested_at IS NULL) AND earlier.position<q.position))
-        AND (earlier.status='pending' OR (earlier.status='failed' AND earlier.automation_source IS NULL)))
+        AND ${queuedMessageHoldsChat(sql, "earlier")})
       AND (${conversationId ?? null}::uuid IS NULL OR q.conversation_id=${conversationId ?? null}::uuid)
       AND NOT EXISTS (SELECT 1 FROM ai.turns t WHERE t.conversation_id=q.conversation_id
         AND NOT COALESCE(t.run_config ? 'background',false) AND t.status IN ('queued','running','waiting_for_action'))
@@ -650,19 +710,20 @@ export const drainQueuedMessages = async (
               quota_checked_at: Date | null;
               created_at: Date;
               error: string | null;
-              automation_source: string | null;
+              automated: boolean;
+              marked: boolean;
               origin: AiStoredMessageOrigin;
               interrupted_turn_id: string | null;
               interruption_steps: InterruptedStep[] | null;
             }[]
           >`
-          SELECT id,submission,revision::text,send_requested_at,status,error,automation_source,quota_checked_at,created_at,origin,interrupted_turn_id,interruption_steps FROM ai.queued_messages
-          WHERE conversation_id=${chat.conversation_id}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL))
+          SELECT id,submission,revision::text,send_requested_at,status,error,${isQueuedAutomation(tx, "q")} AS automated,automation_source IS NOT NULL AS marked,quota_checked_at,created_at,${currentOrigin(tx)} AS origin,interrupted_turn_id,interruption_steps FROM ai.queued_messages q
+          WHERE conversation_id=${chat.conversation_id}::uuid AND ${queuedMessageHoldsChat(tx, "q")}
           ORDER BY send_requested_at NULLS LAST, position LIMIT 1 FOR UPDATE`;
-          if (!row || (row.status === "failed" && !isAiQueueRetryableError(row.error))) return null;
+          if (!row || (row.status === "failed" && (row.marked || !isAiQueueRetryableError(row.error)))) return null;
           if (row.submission.runConfig?.wakeup && (!conversation || conversation.archived_at)) return null;
           if (conversation?.queue_held_at && !row.send_requested_at) return null;
-          if (!row.automation_source && (!conversation || conversation.archived_at || !conversation.created_by_user_id)) return null;
+          if (!row.automated && (!conversation || conversation.archived_at || !conversation.created_by_user_id)) return null;
           // Recheck the retry deadline after locking: another dispatcher may just have failed this head.
           let dispatchExpired = false;
           if (row.error === "dispatch_failed" && row.quota_checked_at) {
@@ -675,20 +736,28 @@ export const drainQueuedMessages = async (
           }
           const needsSettings = isAssistantChatTurn(row.submission.runConfig) || Boolean(row.submission.runConfig.send);
           // If a different kind of head replaced the selected one, prefetch on the next sweep.
-          if (!row.automation_source && needsSettings && !personSettings) return null;
+          if (!row.automated && needsSettings && !personSettings) return null;
           // Runtime startup/shutdown is not a permanent source refusal. Leave work for the next host sweep.
-          if (row.automation_source && !validateStart) return null;
+          if (row.automated && !validateStart) return null;
           try {
             // Reuse the queued-turn deadline; composer entries otherwise have no expiry.
             if (dispatchExpired) throw new AiQueuedChatStartError("dispatch_failed");
             // Savepoint prevents a failed submission from committing partial turn/message writes.
             const result = await tx.savepoint(async (attempt) => {
               let input = row.submission;
-              if (row.automation_source && !input.runConfig.send) throw new AiQueuedChatStartError("source_restricted");
-              if (!row.automation_source && needsSettings && personSettings && "error" in personSettings) throw personSettings.error;
+              if (row.automated && !input.runConfig.send) throw new AiQueuedChatStartError("source_restricted");
+              if (!input.runConfig.send && input.runConfig.actor)
+                input = {
+                  ...input,
+                  runConfig: {
+                    ...input.runConfig,
+                    actor: await currentAiSender(input.runConfig.actor, conversation?.created_by_user_id ?? null, attempt),
+                  },
+                };
+              if (!row.automated && needsSettings && personSettings && "error" in personSettings) throw personSettings.error;
               const state = !needsSettings
                 ? undefined
-                : row.automation_source
+                : row.automated
                   ? await readAiSettingsState(attempt)
                   : personSettings && "state" in personSettings
                     ? personSettings.state
@@ -720,7 +789,8 @@ export const drainQueuedMessages = async (
               }
               // Keep the admitted source restriction, quotes, trigger, send receipt and Code reservation metadata.
               input = { ...input, runConfig: { ...input.runConfig, writerOrigin: row.origin, systemPrompt } };
-              await attempt`UPDATE ai.queued_messages SET submission=(${JSON.stringify(input)}::text)::jsonb WHERE id=${row.id}::uuid`;
+              await attempt`UPDATE ai.queued_messages SET submission=(${JSON.stringify(input)}::text)::jsonb,
+                origin=(${JSON.stringify(row.origin)}::text)::jsonb WHERE id=${row.id}::uuid`;
               input = { ...input, queuedMessageId: row.id, queuedMessageRevision: row.revision };
               const quotaSubject = input.runConfig.accessSubject ?? aiChatAccessSubject(input.runConfig.actor);
               if (isAssistantChatTurn(input.runConfig) && quotaSubject)
@@ -750,15 +820,19 @@ export const drainQueuedMessages = async (
             const code =
               error instanceof AiQuotaError || error instanceof AiQueuedChatStartError
                 ? error.code
-                : isAiSettingsError(error)
-                  ? error.aiError.code
-                  : "dispatch_failed";
-            const terminal = error instanceof AiQuotaError || error instanceof AiQueuedChatStartError || isAiSettingsError(error);
-            await tx`UPDATE ai.queued_messages SET status=${terminal ? "failed" : "pending"},error=${code},
+                : error instanceof AiSenderRefused
+                  ? error.refusal
+                  : isAiSettingsError(error)
+                    ? error.aiError.code
+                    : "dispatch_failed";
+            const terminal = code !== "dispatch_failed" || error instanceof AiQueuedChatStartError;
+            const retired = terminal && row.automated;
+            await tx`UPDATE ai.queued_messages q SET status=${terminal ? "failed" : "pending"},error=${code},
               quota_checked_at=clock_timestamp(),revision=revision+1,
               send_requested_at=CASE WHEN ${terminal} THEN NULL ELSE send_requested_at END,
-              submission=CASE WHEN ${terminal && Boolean(row.automation_source)} THEN ${retiredSubmission(tx)} ELSE submission END,
-              content=CASE WHEN ${terminal && Boolean(row.automation_source)} THEN '[]'::jsonb ELSE content END
+              automation_source=${sourceOfRefused(tx)},
+              submission=CASE WHEN ${retired} THEN ${retiredSubmission(tx)} ELSE submission END,
+              content=CASE WHEN ${retired} THEN '[]'::jsonb ELSE content END
               WHERE id=${row.id}::uuid`;
             if (terminal && row.origin?.kind === "chat") await appendAiQueuedChatDone(row.id, tx);
             if (terminal && row.submission.runConfig?.wakeup)
@@ -769,7 +843,7 @@ export const drainQueuedMessages = async (
                 row.submission.runConfig.locale ?? "en",
                 tx,
               );
-            if (terminal && row.automation_source) await tx`DELETE FROM ai.queued_message_files WHERE message_id=${row.id}::uuid`;
+            if (retired) await tx`DELETE FROM ai.queued_message_files WHERE message_id=${row.id}::uuid`;
             log.warn("Queued message could not start", {
               conversationId: chat.conversation_id,
               messageId: row.id,
@@ -777,7 +851,7 @@ export const drainQueuedMessages = async (
               retryExpired: dispatchExpired,
               errorType: error instanceof Error ? error.constructor.name : "unknown",
             });
-            return terminal && row.automation_source ? { failed: true as const } : null;
+            return retired ? { failed: true as const } : null;
           }
         })
         .catch((error: unknown) => {

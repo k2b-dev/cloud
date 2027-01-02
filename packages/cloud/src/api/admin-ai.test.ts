@@ -70,3 +70,31 @@ test("malformed image metadata returns 422", async () => {
     update.mockRestore();
   }
 });
+
+test("a refused provider or model is answered with the field it is about, which the forms read", async () => {
+  const send = (method: string, path: string, input: unknown) =>
+    app().request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+  const provider = { id: "demo", type: "openai-compatible", label: "Demo", baseUrl: "https://ki.example.org/v1", dataBoundary: "hosted" };
+  const many = Object.fromEntries(Array.from({ length: 33 }, (_, at) => [`X-N${at}`, "demo"]));
+  for (const [answer, says] of [
+    // an address that is none is refused like any other wrong value, it never fails the request
+    [await send("POST", "/providers", { ...provider, baseUrl: "ki.example.org" }), "baseUrl: Invalid URL"],
+    [await send("POST", "/providers", { ...provider, baseUrl: "ftp://ki.example.org" }), "baseUrl: Invalid URL"],
+    [await send("PATCH", "/providers/demo", { revision: 1, baseUrl: "" }), "baseUrl: Invalid URL"],
+    [await send("PUT", "/providers/demo/headers", { revision: 1, headers: many }), "headers.X-N32: At most 32 extra headers are allowed."],
+    [await send("PATCH", "/models/demo", { revision: 1, temperature: 3 }), "temperature: Too big: expected number to be <=2"],
+    [
+      await send("PATCH", "/models/demo", { revision: 1, extraBody: { model: "x" } }),
+      "extraBody.model: This parameter is owned by Cloud; use the model profile fields instead.",
+    ],
+    // a price names only the pricing as a whole on a model, and the price itself on a variant
+    [await send("PATCH", "/models/demo", { revision: 1, pricing: { inputPerMillion: -1, outputPerMillion: 1 } }), "pricing: Invalid input"],
+    [
+      await send("PATCH", "/variants/demo", { revision: 1, pricing: { inputPerMillion: -1, outputPerMillion: 1 } }),
+      "pricing.inputPerMillion: Too small: expected number to be >=0",
+    ],
+  ] as const) {
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toEqual({ message: says });
+  }
+});

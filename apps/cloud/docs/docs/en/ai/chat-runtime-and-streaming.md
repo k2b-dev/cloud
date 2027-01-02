@@ -5,7 +5,7 @@ section: AI
 order: 1030
 description: Create personal conversations, save composer drafts, and stream agent work.
 tags: [ai, chat, streaming]
-updated: 2026-12-28
+updated: 2027-01-01
 ---
 
 # Chat runtime and streaming
@@ -91,7 +91,23 @@ entries instead prefetch cached settings and a catalog snapshot before taking th
 Code starts lock chat, owner and Code in that order, taking the Code row with `NOWAIT` to avoid
 waiting for a reviewer that holds Code before chat.
 
-Only typed quota, settings and source-policy refusals are final. Unknown start errors keep the
+A message of a person or of a program with all rights of its person starts as its sender is
+at that moment. Cloud reads the person, the API key and the account again and keeps the limits
+of the sign-in that sent the message. Nobody can change the scopes of a key after it was made,
+so the scopes stored with the message count. If the sender may not go on, the entry fails with
+one of these codes and keeps its text and files. Cloud never answers it with the rights of somebody else,
+also not with those of the chat's owner:
+
+| `error` | Meaning |
+| --- | --- |
+| `sender_blocked` | The person is locked, their account has expired, or their category may not use Cloud |
+| `sender_key_ended` | The API key was revoked, has expired, or no longer exists |
+| `sender_account_ended` | The OAuth client of the program was deleted, its account is disabled, is gone, or does not act for the person of this chat, or the message does not say how the program signed in |
+
+A program with all rights of its person uses the person's 20 places and never counts as
+automation. `AiSenderRefusal` from `@k2b/cloud/ai/browser` names the three codes.
+
+Only typed quota, settings, sender and source-policy refusals are final. Unknown start errors keep the
 entry pending with visible `dispatch_failed` and log each failed attempt's reason and error class.
 `quota_checked_at` also schedules these retries at least 15 seconds apart; it never proves that
 quota admission succeeded. They end at the existing 30-minute queued-turn start deadline,
@@ -124,7 +140,10 @@ how to send the saved draft in Assistant or use Send now on a waiting entry.
 Without waiting entries, the person's direct submission lifts the hold; a
 service account or automation receives HTTP 409 with `code: "queue_held"`
 while it is held. Retrying a message cancels an approval wait without setting
-a new hold; a retry with waiting entries returns `queue_waiting`. A service
+a new hold; a retry with waiting entries returns `queue_waiting`. A retry deletes
+what came after the message, so pass the newest message that the person saw as
+`newestMessageId`. If the chat has gone on since, Cloud deletes nothing and returns
+HTTP 409 with `code: "chat_changed"`. The chat controller does this. A service
 account stopping a turn does not hold the queue. If the chat is archived before
 a direct submission or retry commits, it returns HTTP 409. Messages
 from other chats wait as they do for a busy chat. The server owns the hold;
@@ -149,7 +168,14 @@ The owner-authorized queue API provides:
   own queued text while retaining attachments and resource references. Automation
   and other-chat entries cannot be edited.
 - `DELETE /conversations/:id/queue/:messageId`: remove an entry that has not started.
-- `POST /conversations/:id/queue/:messageId/retry`: retry a failed dispatch.
+  Cloud deletes its copies of the files with it. To let the person go on with the message in the
+  draft, add `?for=edit&draftRevision=<revision>` with the revision of the draft that it replaces.
+  Cloud then moves the entry as it is now and returns the new `draft`. Nothing changes if the draft
+  has changed since (`409`, code `draft_changed`), or if a file of the entry was changed or deleted
+  in the chat (`400`, code `draft_file_changed`).
+- `POST /conversations/:id/queue/:messageId/retry`: retry a failed dispatch. The entry
+  starts as the same sender again, so after a `sender_…` error it fails again until that
+  sender may go on.
 
 All paths above use the `/api/ai` prefix. Editing or deleting races safely with
 promotion: once an entry becomes a turn, the queue endpoint returns not found.
@@ -911,7 +937,9 @@ tool block, and it never carries tool arguments or results. A Code change appear
 queued or running; withdrawn, replaced or activated versions leave the list.
 Operational attention names a missing Secret, access, mandate or chat and
 carries an `href` to the Code page, plus `reason` (`secret`, `access`,
-`mandate` or `chat_missing`) so the page can name the way out. Entries without a chat use an empty `conversationId`
+`mandate` or `chat_missing`) so the page can name the way out. If switching on stopped
+because of the person who started it, the entry has no `reason`, and its `short`
+says that it stopped and can be started again. Entries without a chat use an empty `conversationId`
 and `anchor`. Use this same snapshot for the page, sidebar and badge. Domain
 notification senders reuse the source's text and target.
 

@@ -102,7 +102,7 @@ import { compactCapabilityReview } from "./review-content";
 import { AiRunTimeout } from "./run-timeout";
 import { isAiVisionModelConfigured, type resolveAiModel } from "./settings";
 import { mergeAiSkillCatalog, selectAiSkillCatalog } from "./skill-catalog";
-import { createCloudAiLoadSkillTool, createCloudAiSearchSkillsTool, loadSelectedAiSkills } from "./skill-tool";
+import { createCloudAiLoadSkillTool, createCloudAiSearchSkillsTool, loadSelectedAiSkills, selectedAiSkillNames } from "./skill-tool";
 import { aiSkills } from "./skills";
 import {
   AI_TOOL_CHECK_STALE_MS,
@@ -113,6 +113,7 @@ import {
   recordAiWebsiteReceipts,
   settleAiToolCheck,
 } from "./store";
+import { currentAiSender, withStoredLimit } from "./stored-sender";
 import { AI_LIVE_SNAPSHOT_INTERVAL_MS, publishAiWireEvent, subscribeAiTurnInterrupts } from "./stream";
 import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
@@ -124,6 +125,7 @@ import { AiTranscriptionError } from "./transcription";
 import { AI_ACTION_BUDGET_MS } from "./turn-action-budget";
 import { aggregateAiTurn } from "./turn-aggregate";
 import {
+  AiSelectedSkillGone,
   AiTurnFailure,
   type AiTurnFailureInfo,
   type AiTurnFailureReason,
@@ -878,6 +880,9 @@ type AttemptOutcome =
   | { kind: "finished"; status: "completed" | "failed" | "aborted"; failure: AiTurnFailureInfo | null; timing?: LoopAggregate["timing"] }
   | { kind: "suspended" };
 
+/** The worker ends before its answer does. The stored results stay, and the person decides whether it starts again. */
+const workerStopped = (): AiTurnFailureInfo => ({ error: { code: "interrupted" }, detail: "The worker stopped before the turn ended." });
+
 const guardToolStart = (
   tool: Extract<Tool, { kind: "server" }>,
   input: { conversationId: string; turnId: string; toolName: string; signal: AbortSignal; interruption: AiTurnInterruption },
@@ -1059,10 +1064,13 @@ export class AiTurnExecutor {
     let sourceToolNames: string[] = [];
     try {
       assertInteractiveChatTurn(config);
-      const [nextMaterial, conversation] = await Promise.all([
-        materializeChatConfig(config, abortController.signal, turnId),
-        aiConversations.getConversation({ conversationId }),
-      ]);
+      const conversation = await aiConversations.getConversation({ conversationId });
+      // A message can have waited long before its answer starts, so its person and their key may have changed since.
+      config =
+        config.actor && aiActorUser(config.actor) && conversation?.createdByUserId && claim.turn.attempt === 1 && !skipResolvedActions
+          ? { ...config, actor: await currentAiSender(config.actor, conversation.createdByUserId) }
+          : { ...config, actor: withStoredLimit(config.actor) };
+      const nextMaterial = await materializeChatConfig(config, abortController.signal, turnId);
       material = nextMaterial;
       if ((config.toolSource?.kind === "default" || config.codeReview) && this.config.tools?.length) {
         material.tools = [...new Map([...material.tools, ...this.config.tools].map((tool) => [tool.def.name, tool])).values()];
@@ -1113,7 +1121,7 @@ export class AiTurnExecutor {
         turnId,
         pipeline,
         "failed",
-        aiTurnFailureFromThrown(error, "AI turn failed"),
+        signal.aborted ? workerStopped() : aiTurnFailureFromThrown(error, "AI turn failed"),
         "chat",
         config.locale,
       );
@@ -1696,13 +1704,31 @@ export class AiTurnExecutor {
         })
       : prepared.tools;
 
-    const loadedSkills = await loadSelectedAiSkills(
-      config.selectedSkillIds ?? [],
-      turnId,
-      skillSubject,
-      activeTools.some((tool) => tool.def.name === "load_skill"),
-      toolAuthority,
-    );
+    let loadedSkills: Awaited<ReturnType<typeof loadSelectedAiSkills>>;
+    try {
+      loadedSkills = await loadSelectedAiSkills(
+        config.selectedSkillIds ?? [],
+        turnId,
+        skillSubject,
+        // Not whether load_skill is offered: without any Skill left it is not, and the selected one is gone.
+        toolsSupported && (!allowed || allowed.has("load_skill")),
+        toolAuthority,
+        selectedAiSkillNames(config.input),
+      );
+    } catch (error) {
+      if (!(error instanceof AiSelectedSkillGone)) throw error;
+      signal.removeEventListener("abort", onSignal);
+      await this.finalize(
+        conversationId,
+        turnId,
+        pipeline,
+        "failed",
+        aiTurnFailureFromThrown(error, "Selected Skill unavailable"),
+        "chat",
+        promptLocale,
+      );
+      return;
+    }
     const chat = await aiConversations.getConversation({ conversationId });
     const workingPlan = chat?.todoPlan;
     const skillCatalogOffered = activeTools.some((tool) => ["load_skill", "load_local_skill"].includes(tool.def.name));
@@ -2025,6 +2051,10 @@ export class AiTurnExecutor {
     if (timeout) {
       outcome.status = "failed";
       outcome.failure = { error: timeout.turnError(), detail: "Run time limit reached." };
+    } else if (outcome.status === "aborted" && signal.aborted && !finalTurn?.cancelRequestedAt) {
+      // Nobody stopped this answer: Cloud ended the worker, for example for an update.
+      outcome.status = "failed";
+      outcome.failure = workerStopped();
     } else if (outcome.status === "failed" && finalTurn?.cancellationReason === "user") {
       // A tool start can observe Stop in the database before the worker receives its abort signal.
       outcome.status = "aborted";
@@ -2810,6 +2840,9 @@ export class AiTurnExecutor {
     if (abortController.signal.reason instanceof AiRunTimeout) {
       status = "failed";
       failure = { error: abortController.signal.reason.turnError(), detail: "Run time limit reached." };
+    } else if (status === "aborted" && signal.aborted) {
+      status = "failed";
+      failure = workerStopped();
     }
     await this.finalize(conversationId, turnId, pipeline, status, failure, "compact");
   }

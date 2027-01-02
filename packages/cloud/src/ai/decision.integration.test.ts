@@ -71,7 +71,7 @@ suite("decision catalog and durable accounting", () => {
       await expect(aiModelCatalog.createVariant(id, { slug: "deep", label: "Deep" }, user.id)).rejects.toMatchObject({
         code: "invalid_configuration",
       });
-      await aiModelCatalog.updateModel(id, { description: "Decision with images" }, 1, user.id);
+      await aiModelCatalog.updateModel(id, { description: "Decision with images" }, (await aiModelCatalog.model(id)).revision, user.id);
       expect((await aiModelCatalog.model(id)).capabilities).toEqual(["vision"]);
       await aiModelCatalog.assign("decision", id, before!.revision, user.id);
       await expect(aiModelCatalog.assign("balanced", id, 1, user.id)).rejects.toMatchObject({ code: "invalid_configuration" });

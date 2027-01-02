@@ -25,7 +25,7 @@ const { api } = createCoreApiRouter({
   terminalLogins,
   principalSearchTarget: managesAiPrincipalSearchTarget,
 });
-// Dedicated brokers must precede Task auth on /api/ai/*: models-only OpenAI keys
+// Dedicated brokers must precede Task auth on /api/ai/*: the OpenAI-compatible API signs in API keys by rules of its own,
 // and non-user Skills readers cannot pass the Task router's user requirement.
 const coreApi = new Hono()
   .route("/code/admin", createCodeAdminRoutes())

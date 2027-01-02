@@ -19,9 +19,9 @@ suiteFor("database", "nats")("a Mail command that the database refused", () => {
     await migrate();
     await sql`INSERT INTO mail.mailboxes (id, short_id, name) VALUES (${mailboxId}::uuid, ${newShortId()}, 'Database failure')`;
     spies.push(
-      spyOn(authorization, "commandStillAuthorized").mockImplementation(async () => {
+      spyOn(authorization, "commandRefusal").mockImplementation(async () => {
         await sql`SELECT ${VALUE}::text::uuid`;
-        return true;
+        return null;
       }),
       ...(["warn", "error"] as const).map((level) => spyOn(console, level).mockImplementation((...entry) => void entries.push(entry))),
     );

@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { Lexer } from "marked";
 import { leadingMarkdownTitle } from "./markdown-title";
 
 describe("leadingMarkdownTitle", () => {
@@ -38,5 +39,17 @@ describe("leadingMarkdownTitle", () => {
   test("keeps a heading that is the whole document, so the preview is never empty", () => {
     expect(leadingMarkdownTitle("# Only a title\n")).toBeNull();
     expect(leadingMarkdownTitle("# Only a title\n\n   \n")).toBeNull();
+  });
+
+  test("returns null for a text that cannot be read as Markdown", () => {
+    const reader = spyOn(Lexer.prototype, "blockTokens").mockImplementation(() => {
+      throw new Error("Not readable");
+    });
+    try {
+      expect(leadingMarkdownTitle("# Title\n\nText")).toBeNull();
+    } finally {
+      reader.mockRestore();
+    }
+    expect(leadingMarkdownTitle("# Title\n\nText")?.title).toBe("Title");
   });
 });

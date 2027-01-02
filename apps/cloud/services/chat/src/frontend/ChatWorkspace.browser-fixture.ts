@@ -6,6 +6,8 @@ import type { CloudResourceRef } from "@k2b/cloud/contracts";
 import type { Server, ServerWebSocket } from "bun";
 import { z } from "zod";
 import { recordTestServer } from "../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../packages/ui/test/icon-font";
+import { chatMessages } from "../messages";
 import {
   AddMembersSchema,
   type AttachmentView,
@@ -183,15 +185,7 @@ const buildCss = async (entry: string): Promise<string> => {
 
 // The fonts Core serves, so rows have their real heights and icons show.
 const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
-const fonts = async () => {
-  const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
-  return {
-    css:
-      (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/") +
-      icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/tabler-icons.woff2"),
-    icons: resolve(uiDist, /tabler-icons-[\w-]+\.woff2/.exec(icons)![0]),
-  };
-};
+const fonts = async () => (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/") + iconSheet();
 
 const chatId = (index: number) => `Chat${index.toString(36).padStart(2, "0")}`;
 const messageId = (chat: string, seq: number) => `${chat}${String(seq).padStart(4, "0")}`;
@@ -206,7 +200,7 @@ export const startChatHarness = async (
 ) => {
   const started = performance.now();
   const now = () => new Date(chatTestNow.getTime() + (performance.now() - started));
-  const [harness, css, fontAssets] = await Promise.all([
+  const [harness, css, fontCss] = await Promise.all([
     options.client === false ? new Map<string, string>() : buildHarness(),
     Promise.all([
       // Production order (define-app.ts): the layer statement, the app's stylesheet, then Cloud's global one, so an
@@ -317,6 +311,16 @@ export const startChatHarness = async (
     mentions?: { start: number; end: number; principal: { type: string; id: string } }[];
   }[] = [];
   const discoveryUpdates: { entries: unknown[]; name?: string; purpose?: string; revision?: string }[] = [];
+
+  /** What the server refuses an audience for, in its words. */
+  const refuseDiscovery = (entries: readonly Pick<NonNullable<Chat["discovery"]>[number], "principal">[]) => {
+    const refused = entries.some(({ principal }) => principal.type === "authenticated" && !allowAuthenticated)
+      ? "authenticatedDiscoveryDisabled"
+      : entries.some(({ principal }) => principal.type === "group" && !groups.has(principal.groupId))
+        ? "groupUnavailable"
+        : undefined;
+    return refused && Response.json({ code: "BAD_INPUT", message: chatMessages.resolve(["en"]).t[refused] }, { status: 400 });
+  };
 
   const principalId = (principal: MemberPrincipal) =>
     principal.type === "user" ? principal.userId : principal.type === "group" ? principal.groupId : principal.serviceAccountId;
@@ -892,11 +896,11 @@ export const startChatHarness = async (
         return new Response(Bun.file(resolve(import.meta.dir, "../../../../../../packages/cloud/public/logo.svg")), {
           headers: { "Content-Type": "image/svg+xml" },
         });
-      if (url.pathname === "/fonts.css") return new Response(fontAssets.css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
+      if (url.pathname === "/fonts.css") return new Response(fontCss, { headers: { "Content-Type": "text/css; charset=utf-8" } });
       // @k2b/ui v2 for the pages on it, as the Layout loads it beside the global stylesheet.
       if (url.pathname === "/v2.css")
         return new Response(Bun.file(resolve(ui, "src/v2/v2.css")), { headers: { "Content-Type": "text/css; charset=utf-8" } });
-      if (url.pathname === "/tabler-icons.woff2") return new Response(Bun.file(fontAssets.icons));
+      if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
       if (url.pathname.startsWith("/fonts/")) return new Response(Bun.file(resolve(uiDist, `.${url.pathname}`)));
       if (url.pathname === "/api/accounts/entities" && request.method === "GET") {
         const search = (url.searchParams.get("search") ?? "").toLowerCase();
@@ -1142,15 +1146,6 @@ export const startChatHarness = async (
         });
       }
       if (url.pathname === "/api/chat/channels/options") return Response.json({ allowAuthenticated });
-      if (url.pathname === "/api/chat/channels/preview") {
-        const entries = (await request.json()) as NonNullable<Chat["discovery"]>;
-        if (!allowAuthenticated && entries.some((entry) => entry.principal.type === "authenticated"))
-          return Response.json({ message: "Authenticated discovery is disabled." }, { status: 400 });
-        return Response.json({
-          audienceCount: entries.length ? 42 : 0,
-          includesAuthenticated: entries.some((entry) => entry.principal.type === "authenticated"),
-        });
-      }
       if (url.pathname === "/api/chat/channels") {
         const q = (url.searchParams.get("q") ?? "").toLowerCase();
         return Response.json({
@@ -1234,6 +1229,8 @@ export const startChatHarness = async (
           return Response.json(CreateOutcomeSchema.parse({ outcome: "created", conversation: chats.get(replay)!.conversation }), {
             status: 201,
           });
+        const refusal = refuseDiscovery(input.discovery ?? []);
+        if (refusal) return refusal;
         const direct = new Set([viewer.id, ...input.members.flatMap((principal) => (principal.type === "user" ? [principal.userId] : []))]);
         if (!input.discovery?.length && !input.allowDuplicate && input.members.every((principal) => principal.type === "user")) {
           const matches = [...chats.values()]
@@ -1402,6 +1399,8 @@ export const startChatHarness = async (
             revision?: string;
           };
           discoveryUpdates.push(input);
+          const refusal = refuseDiscovery(input.entries);
+          if (refusal) return refusal;
           if (input.revision !== undefined && input.revision !== revision)
             return Response.json(
               {
@@ -2017,6 +2016,12 @@ export const startChatHarness = async (
     /** Adds a group with a deterministic size to the directory. */
     addGroup: (group: Group) => {
       groups.set(group.id, group);
+    },
+    /** Deletes a group, which also takes it out of every channel's audience. */
+    deleteGroup: (id: string) => {
+      groups.delete(id);
+      for (const chat of chats.values())
+        chat.discovery = chat.discovery?.filter((entry) => entry.principal.type !== "group" || entry.principal.groupId !== id);
     },
     /** Adds `count` deterministic direct members with Write permission. */
     seedMembers: (chat: string, count: number) => {

@@ -18,12 +18,16 @@ import * as itemResourceReferences from "./item-resource-references";
 import * as itemTemplates from "./item-templates";
 import * as items from "./items";
 import { resolveLinkPreviews } from "./link-previews";
+import type { SpaceReader } from "./people";
 import type { ReactionViewer } from "./reactions";
 import * as reactions from "./reactions";
 import * as spaces from "./spaces";
 import * as tags from "./tags";
 import * as work from "./task-work";
 import * as wormholes from "./wormholes";
+
+/** A change that answers with the item, and the language of the reader who gets it. */
+type InLanguage<Change extends (params: never) => unknown> = Parameters<Change>[0] & { locale: string };
 
 const paginateItems = <T>(items: T[], pagination?: PageParams): Paginated<T> => {
   if (!pagination) {
@@ -54,14 +58,12 @@ export const spacesService = {
     listWithPermission: spaces.listPage,
     list: async (config: {
       subject: AccessSubject;
-      boundSpaceId?: string | null;
       requiredLevel?: "read" | "write" | "admin";
       pagination?: PageParams;
       filter?: { query?: string };
     }): Promise<Paginated<Space>> => {
       const items = await spaces.list({
         subject: config.subject,
-        boundSpaceId: config.boundSpaceId,
         requiredLevel: config.requiredLevel,
       });
 
@@ -202,19 +204,20 @@ export const spacesService = {
     listAssignableUsers: items.listAssignableUsers,
     /** Single-query cross-space search used by the global search dialog. */
     searchAcross: items.searchAcross,
-    get: items.get,
+    // Whoever gets an item reads who claimed it, so each of these asks for the language of its reader.
+    get: (params: { id: string } & items.ItemReading) => items.get(params),
     findByTitle: items.findByTitle,
     getRecurringOverride: items.getRecurringOverride,
     seriesOfOverride: items.seriesOfOverride,
     create: items.create,
     replayCreate: items.replayCreate,
-    update: items.update,
+    update: (params: InLanguage<typeof items.update>) => items.update(params),
     splitRecurring: items.splitRecurring,
     removeRecurrence: items.removeRecurrence,
     isRemovalOutdated: items.isRemovalOutdated,
     remove: items.remove,
-    move: items.move,
-    setCompleted: items.setCompleted,
+    move: (params: InLanguage<typeof items.move>) => items.move(params),
+    setCompleted: (params: InLanguage<typeof items.setCompleted>) => items.setCompleted(params),
     setAssignees: items.setAssignees,
     setTags: items.setTags,
     calendar: {
@@ -249,19 +252,20 @@ export const spacesService = {
     list: async (config: {
       itemId: string;
       recurrenceId?: string | null;
-      viewerUserId?: string | null;
+      reader: SpaceReader | null;
       pagination?: PageParams;
       filter?: { query?: string };
     }): Promise<Paginated<SpaceComment>> => {
       return comments.list({
         itemId: config.itemId,
         recurrenceId: config.recurrenceId,
-        viewerUserId: config.viewerUserId,
+        reader: config.reader,
         pagination: config.pagination,
         query: config.filter?.query,
       });
     },
     get: comments.get,
+    isOwn: comments.isOwn,
     create: comments.create,
     update: comments.update,
     remove: comments.remove,

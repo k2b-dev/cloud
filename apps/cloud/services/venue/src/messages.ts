@@ -293,7 +293,6 @@ export const venueMessages = i18n.define({
       access: "Access",
       accessDescription: "Who may use this venue. Changes to access apply when you save them.",
       peopleAndGroups: "People and groups",
-      accessPaused: "Paused",
       editAccess: "Edit access",
       accessDialogSubtitle: "Venue · Venues",
       peopleAndGroupsDescription:
@@ -940,7 +939,6 @@ export const venueMessages = i18n.define({
       access: "Zugriff",
       accessDescription: "Wer diesen Standort nutzen darf. Änderungen am Zugriff gelten, sobald du sie speicherst.",
       peopleAndGroups: "Personen und Gruppen",
-      accessPaused: "Pausiert",
       editAccess: "Zugriff bearbeiten",
       accessDialogSubtitle: "Standort · Standorte",
       peopleAndGroupsDescription:

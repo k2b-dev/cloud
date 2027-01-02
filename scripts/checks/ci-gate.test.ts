@@ -14,7 +14,26 @@ const source = Bun.YAML.parse(sourceText);
 const workflow = workflowSchema.parse(source);
 const step = gateStep(workflow);
 const jobs = workflow.jobs.gate?.needs ?? [];
-const pathFiltered = [...(step?.env?.MAY_SKIP?.split(" ") ?? []), ...(step?.env?.PR_MAY_SKIP?.split(" ") ?? [])];
+/** Each job that may be skipped, with the outputs of `changes` that decide it. */
+const deciding = Object.fromEntries(
+  `${step?.env?.MAY_SKIP} ${step?.env?.PR_MAY_SKIP}`.split(" ").map((entry) => {
+    const [id = "", outputs = ""] = entry.split("=");
+    return [id, outputs.split(",")];
+  }),
+);
+const pathFiltered = Object.keys(deciding);
+/** The outputs of `changes` when these jobs are needed and no other. */
+const outputsFor = (needed: string[]): Record<string, string> => ({
+  workspaces: "all",
+  ...Object.fromEntries(
+    Object.values(deciding)
+      .flat()
+      .map((output) => [output, output === "bundles" ? "" : "false"]),
+  ),
+  ...Object.fromEntries(
+    needed.flatMap((id) => (deciding[id] ?? []).map((output) => [output, output === "bundles" ? "core mail" : "true"])),
+  ),
+});
 const draftFailure = { code: 1, stderr: "Draft: light checks only - the full gate runs after ready for review" };
 
 /** Runs the gate step of ci.yml with this RESULTS value, like the runner does. */
@@ -28,9 +47,23 @@ const runGate = async (results: string, isDraft = false, event = "pull_request")
   return { code, stderr: stderr.trim() };
 };
 
-/** Runs the gate step with these job results; every unnamed job succeeded. */
-const gate = (results: Record<string, string | undefined>, isDraft = false, event = "pull_request") =>
-  runGate(JSON.stringify(Object.fromEntries(jobs.map((id) => [id, { result: results[id] ?? "success", outputs: {} }]))), isDraft, event);
+/**
+ * Runs the gate step with these job results; every unnamed job succeeded. Without other outputs, `changes` says that no
+ * job is needed.
+ */
+const gate = (
+  results: Record<string, string | undefined>,
+  isDraft = false,
+  event = "pull_request",
+  outputs: Record<string, string> = outputsFor([]),
+) =>
+  runGate(
+    JSON.stringify(
+      Object.fromEntries(jobs.map((id) => [id, { result: results[id] ?? "success", outputs: id === "changes" ? outputs : {} }])),
+    ),
+    isDraft,
+    event,
+  );
 
 // These workflow expressions use the same comparisons and boolean operators as JavaScript.
 const evaluateCondition = (expression: string, eventName: string, draft?: boolean, changed = true): boolean =>
@@ -38,12 +71,7 @@ const evaluateCondition = (expression: string, eventName: string, draft?: boolea
     { event_name: eventName, event: { pull_request: draft === undefined ? undefined : { draft } } },
     {
       changes: {
-        outputs: Object.fromEntries(
-          [...pathFiltered, "cloud", "mail", "release", "runner", "integrationtests"].map((id) => [
-            id,
-            changed ? "true" : id === "bundles" ? "" : "false",
-          ]),
-        ),
+        outputs: outputsFor(changed ? pathFiltered : []),
       },
     },
   ) === true;
@@ -89,7 +117,12 @@ test("draft events run only the light jobs; ready PRs, merge groups, and dispatc
             : ["changes", "mirror", "setup", "check", "unit", ...(eventName === "pull_request" ? [] : ["integration"]), "gate"],
       );
       expect(
-        await gate(Object.fromEntries(jobs.filter((id) => !selected.includes(id)).map((id) => [id, "skipped"])), isDraft, eventName),
+        await gate(
+          Object.fromEntries(jobs.filter((id) => !selected.includes(id)).map((id) => [id, "skipped"])),
+          isDraft,
+          eventName,
+          outputsFor(changed ? pathFiltered : []),
+        ),
       ).toEqual(isDraft ? draftFailure : { code: 0, stderr: "" });
     }
   }
@@ -114,8 +147,8 @@ test("the gate passes when every job succeeded or a path-filtered job was skippe
 });
 
 test("only pull requests may skip integration; merge groups and manual runs require it", async () => {
-  expect(step?.env?.MAY_SKIP?.split(" ")).not.toContain("integration");
-  expect(step?.env?.PR_MAY_SKIP).toBe("integration");
+  expect(step?.env?.MAY_SKIP).not.toContain("integration");
+  expect(step?.env?.PR_MAY_SKIP).toBe("integration=integrationtests");
   expect(await gate({ integration: "skipped" })).toEqual({ code: 0, stderr: "" });
   for (const event of ["merge_group", "workflow_dispatch"]) {
     expect(evaluateCondition(String(workflow.jobs.integration?.if), event, undefined, false)).toBeTrue();
@@ -127,6 +160,38 @@ test("only pull requests may skip integration; merge groups and manual runs requ
       code: 1,
       stderr: "Jobs that did not pass: integration (cancelled)",
     });
+  }
+});
+
+test("a skipped job fails the gate when any output of changes asked for it, in a pull request and in the queue", async () => {
+  for (const id of pathFiltered)
+    for (const output of deciding[id] ?? []) {
+      const outputs = { ...outputsFor([]), [output]: output === "bundles" ? "mail" : "true" };
+      // Everything else that this output starts ran.
+      expect({ id, output, ...(await gate({ [id]: "skipped" }, false, "pull_request", outputs)) }).toEqual({
+        id,
+        output,
+        code: 1,
+        stderr: `Jobs that did not pass: ${id} (skipped)`,
+      });
+    }
+  expect(await gate({ webkit: "skipped" }, false, "merge_group", outputsFor(["webkit"]))).toEqual({
+    code: 1,
+    stderr: "Jobs that did not pass: webkit (skipped)",
+  });
+  // An output that is missing says nothing, so it excuses no skip. `bundles` is a list, and an empty one names no application.
+  expect(await gate({ grids: "skipped", bundles: "skipped" }, false, "pull_request", {})).toEqual({
+    code: 1,
+    stderr: "Jobs that did not pass: grids (skipped)",
+  });
+});
+
+test("only a pull request may pass with a part of the tests", async () => {
+  for (const workspaces of ["apps/cloud/services/mail", ""]) {
+    const outputs = { ...outputsFor([]), workspaces };
+    expect(await gate({}, false, "pull_request", outputs)).toEqual({ code: 0, stderr: "" });
+    for (const event of ["merge_group", "workflow_dispatch"])
+      expect(await gate({}, false, event, outputs)).toEqual({ code: 1, stderr: "This run tested only a part of the repository" });
   }
 });
 
@@ -226,14 +291,24 @@ test("the rule rejects widening skip allowances or dropping draft guards", async
   try {
     await mkdir(join(root, ".github", "workflows"), { recursive: true });
     for (const [before, after, message] of [
-      ["PR_MAY_SKIP: integration", "PR_MAY_SKIP: integration unit", "PR_MAY_SKIP lists unit, which it must not"],
-      ["MAY_SKIP: webkit", "MAY_SKIP: integration webkit", "integration may skip only through PR_MAY_SKIP"],
+      [
+        "PR_MAY_SKIP: integration=integrationtests",
+        "PR_MAY_SKIP: integration=integrationtests unit",
+        "PR_MAY_SKIP lists unit, which it must not",
+      ],
+      ["MAY_SKIP: webkit", "MAY_SKIP: integration=integrationtests webkit", "integration may skip only through PR_MAY_SKIP"],
       [
         'if [[ "$EVENT" == pull_request ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi',
         'MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"',
         "the gate must apply PR_MAY_SKIP only for a pull_request event",
       ],
       ["MAY_SKIP: webkit", "MAY_SKIP: unit webkit", "MAY_SKIP lists unit, which it must not"],
+      ["docs=docs,ui,cloud", "docs=docs", "the gate must decide a skip of docs by the outputs its `if:` reads: docs=docs,ui,cloud"],
+      [
+        '.changes.outputs.workspaces == "all"',
+        "true",
+        "the gate must fail outside pull_request events when the tests were selected partially",
+      ],
       [
         "needs.changes.outputs.webkit == 'true')",
         "needs.changes.outputs.webkit == 'true' && github.event_name != 'merge_group')",
@@ -344,6 +419,10 @@ test("reports a gate that misses a job, allows a skip that is not a path filter,
       "MAY_SKIP lists check, which it must not",
       "MAY_SKIP lists lint, which it must not",
       "MAY_SKIP lists setup, which it must not",
+      "the gate must decide a skip of docs by the outputs its `if:` reads: docs=docs",
+      "the gate must decide a skip of ui by the outputs its `if:` reads: ui=ui",
+      "the gate must decide a skip of site by the outputs its `if:` reads: site=site",
+      "the gate must fail outside pull_request events when the tests were selected partially",
       "site needs ui, which may be skipped; a cascading skip would hide in the gate",
       `changes must run \`${lockCommands.changes}\` with GH_TOKEN and \`if: ${lockCondition}\`, and fail with it`,
       `gate must run \`${lockCommands.gate}\` with GH_TOKEN and \`if: ${lockCondition}\`, and fail with it`,

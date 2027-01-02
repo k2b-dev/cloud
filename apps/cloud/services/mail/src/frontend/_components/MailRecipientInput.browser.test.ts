@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { hoverInPlace, launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import type { MailRecipientHarnessOptions } from "./MailRecipientInput.browser-harness";
 
 // Whether the suggestion list opens at its final size without moving the field is a layout question that only a real
@@ -51,11 +52,6 @@ const harness = await buildHarness();
 const css =
   (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
-// The Tabler font, so screenshots show the icons that tell contacts and mailbox addresses apart.
-const iconsCssPath = Bun.resolveSync("@k2b/ui/icons/tabler.css", import.meta.dir);
-const iconsCss = await Bun.file(iconsCssPath).text();
-const iconFont = /url\((\.\/[^)"']+\.woff2)(?:[?#][^)"']*)?\)/.exec(iconsCss)?.[1];
-if (!iconFont) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
 const lastSeenAt = "2026-10-18T09:30:00.000Z";
 const mailboxItems = [
   { address: "ada.lovelace@example.test", displayName: "Ada Lovelace", writtenTo: true, lastSeenAt },
@@ -86,9 +82,8 @@ const server = Bun.serve({
     const url = new URL(request.url);
     if (url.pathname === "/harness.js") return new Response(harness, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
     if (url.pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
-    if (url.pathname === "/tabler-icons.css")
-      return new Response(iconsCss.replaceAll(iconFont, "/tabler-icons.woff2"), { headers: { "Content-Type": "text/css; charset=utf-8" } });
-    if (url.pathname === "/tabler-icons.woff2") return new Response(Bun.file(resolve(iconsCssPath, "..", iconFont)));
+    if (url.pathname === "/tabler-icons.css") return new Response(iconSheet(), { headers: { "Content-Type": "text/css; charset=utf-8" } });
+    if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
     if (url.pathname === "/api/mail/mailboxes/Box001/recipient-suggestions") {
       await mailboxGate;
       return Response.json({ items: mailboxItems });

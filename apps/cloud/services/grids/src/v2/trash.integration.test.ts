@@ -348,6 +348,8 @@ describe("Grids v2 trash services", () => {
     expect(await title(sql, testUuid())).toBeNull();
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
       VALUES(${`code:grids.base:${id}`},'code','code-7k2q9m4xwt','Trash contract') RETURNING id`;
+    await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id)
+      VALUES('c_basetitle','resource','grids.base',${id},'Code',${account!.id}::uuid)`;
     const principal = { type: "service_account" as const, serviceAccountId: account!.id };
     const reports = () => sql`SELECT payload FROM events.outbox
       WHERE app_id='grids' AND kind='code_owner_deleted' AND payload->>'id'=${id}`;
@@ -387,7 +389,8 @@ describe("Grids v2 trash services", () => {
       expect(await reports()).toHaveLength(1);
     } finally {
       installPurgeGuard();
-      await sql`DELETE FROM auth.service_accounts WHERE id=${account!.id}::uuid`;
+      // Its account goes with the Code.
+      await sql`DELETE FROM code.codes WHERE id='c_basetitle'`;
     }
   });
 

@@ -18,6 +18,7 @@ import { markExtension } from "./extensions/mark";
 import { subSupExtension } from "./extensions/sub-sup";
 import { tablesExtension } from "./extensions/tables";
 import { taskListExtension } from "./extensions/task-list";
+import { escapeHtml } from "./shared";
 
 // Create a configured marked instance
 type LinkStyle = "widget" | "plain";
@@ -159,6 +160,16 @@ const sanitizeRenderedHtml = (html: string, output: MarkdownOutput = "cloud"): s
   });
 };
 
+/** Internal to the package: `renderMarkdown` for HTML that is sent. A text that cannot be read as Markdown throws. */
+export const renderReadableMarkdown = (content: string, options: MarkdownRenderOptions = {}): string => {
+  if (!content || typeof content !== "string") return "";
+
+  const html = markedFor(options.links, options.locale, options.output).parse(content);
+  if (typeof html !== "string") return "";
+
+  return sanitizeRenderedHtml(html, options.output);
+};
+
 /**
  * Render markdown to HTML for server-side display.
  * The output matches the visual styling of the CodeMirror editor.
@@ -172,6 +183,9 @@ const sanitizeRenderedHtml = (html: string, output: MarkdownOutput = "cloud"): s
  * - Styled links and images
  * - Code blocks with language badges
  * - Mermaid diagram containers (requires client-side init)
+ *
+ * A text that cannot be read as Markdown shows as it was written, with its lines and all of it escaped. With
+ * `output: "email"` it throws instead.
  *
  * @example
  * ```tsx
@@ -188,24 +202,19 @@ const sanitizeRenderedHtml = (html: string, output: MarkdownOutput = "cloud"): s
  * @see initMarkdownEnhancements for client-side Mermaid support
  */
 export function renderMarkdown(content: string, options: MarkdownRenderOptions = {}): string {
-  if (!content || typeof content !== "string") return "";
-
-  const html = markedFor(options.links, options.locale, options.output).parse(content);
-  if (typeof html !== "string") return "";
-
-  return sanitizeRenderedHtml(html, options.output);
+  try {
+    return renderReadableMarkdown(content, options);
+  } catch (error) {
+    if (options.output === "email") throw error;
+    return `<p>${escapeHtml(content).replace(/\r\n?|\n/g, "<br />")}</p>\n`;
+  }
 }
 
 /**
  * Render markdown to HTML synchronously.
  */
 export function renderMarkdownSync(content: string, options: MarkdownRenderOptions = {}): string {
-  if (!content || typeof content !== "string") return "";
-
-  const html = markedFor(options.links, options.locale, options.output).parse(content);
-  if (typeof html !== "string") return "";
-
-  return sanitizeRenderedHtml(html, options.output);
+  return renderMarkdown(content, options);
 }
 
 export { marked };

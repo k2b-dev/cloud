@@ -95,7 +95,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
       types: {
         comment: {
           title: "Space-Kommentar",
-          description: "Ein vom Benutzer verfasster Kommentar, der an ein Space-Element angehängt ist.",
+          description: "Ein Kommentar zu einem Eintrag in einem Space, geschrieben von einer Person oder einem Dienstkonto.",
         },
         item: {
           title: "Aufgabe oder Termin",
@@ -244,7 +244,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             cursor: "Cursor aus page.nextCursor bei unveränderten Filtern; für die erste Seite weglassen.",
             limit: "Maximale Anzahl von Ergebnissen pro Seite.",
             spaceId: "Öffentliche ID des ausgewählten Space.",
-            assignedTo: "Nach Zuständigkeit filtern.",
+            assignedTo: "Nach Zuständigkeit filtern; me ist die Person oder das Dienstkonto mit eigenen Rechten.",
             query: "Optionaler Suchtext.",
             deadlineFilter: "Nach Fälligkeit filtern.",
             activity: "Nach Aktivität filtern; stale bedeutet mindestens 30 Tage ohne Aktivität.",
@@ -262,7 +262,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             cursor: "Cursor aus page.nextCursor bei unveränderten Filtern; für die erste Seite weglassen.",
             limit: "Maximale Anzahl von Ergebnissen pro Seite.",
             spaceId: "Öffentliche ID des ausgewählten Space.",
-            assignedTo: "Nach Zuständigkeit filtern.",
+            assignedTo: "Nach Zuständigkeit filtern; me ist die Person oder das Dienstkonto mit eigenen Rechten.",
             from: "Beginn des Zeitraums einschließlich, als ISO-Zeitstempel.",
             to: "Ende des Zeitraums ausschließlich, als ISO-Zeitstempel; höchstens 31 Tage nach from.",
           },
@@ -360,7 +360,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             columnIds: "Optionale Spalte IDs, zurückgegeben vom Lesebereich.",
             tagIds: "Optionales Tag IDs, das vom Lesebereich zurückgegeben wird.",
             assigneeIds: "Optionale UUIDs von Personen oder Dienstkonten aus der Liste zuweisbarer Space-Mitglieder.",
-            assignedTo: "Zuweisungsstatusfilter; me verwendet den Benutzer, der den aktuellen Akteur unterstützt.",
+            assignedTo: "Nach Zuständigkeit filtern; me ist die Person oder das Dienstkonto mit eigenen Rechten.",
             sort: "Sortierschlüssel für stabile Elemente.",
             sortDesc: "Wenn wahr, absteigend sortieren.",
             cursor: "Undurchsichtiger Cursor, der von der vorherigen Seite zurückgegeben wurde.",
@@ -533,7 +533,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             columnIds: "Optionale Spalte IDs, zurückgegeben vom Lesebereich.",
             tagIds: "Optionales Tag IDs, das vom Lesebereich zurückgegeben wird.",
             assigneeIds: "Optionale UUIDs von Personen oder Dienstkonten aus der Liste zuweisbarer Space-Mitglieder.",
-            assignedTo: "Zuweisungsstatusfilter; me verwendet den Benutzer, der den aktuellen Akteur unterstützt.",
+            assignedTo: "Nach Zuständigkeit filtern; me ist die Person oder das Dienstkonto mit eigenen Rechten.",
             sort: "Sortierschlüssel für stabile Elemente.",
             sortDesc: "Wenn wahr, absteigend sortieren.",
             cursor: "Undurchsichtiger Cursor, der von der vorherigen Seite zurückgegeben wurde.",
@@ -605,7 +605,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
         "task.claim": {
           title: "Aufgabe übernehmen",
           description:
-            "Offene, unblockierte Aufgabe mit einer selbst erzeugten UUID für eine Sitzung übernehmen. Als Person oder Dienstkonto wirst du dabei auch zugewiesen, außer mit einem persönlichen API Key. Konkurrierende Übernahmen werden abgewiesen. Übernahmen koordinieren die Arbeit und sperren sie nicht: Alle mit Schreibzugriff können sie übernehmen; der nächste Aufruf mit der beendeten Kennung wird dann abgewiesen.",
+            "Offene, unblockierte Aufgabe mit einer selbst erzeugten UUID für eine Sitzung übernehmen. Dabei wird dir die Aufgabe auch zugewiesen, mit einem persönlichen API Key dessen Person. Konkurrierende Übernahmen werden abgewiesen. Übernahmen koordinieren die Arbeit und sperren sie nicht: Alle mit Schreibzugriff können sie übernehmen; der nächste Aufruf mit der beendeten Kennung wird dann abgewiesen.",
           input: {
             claimId: "ID der aktuellen Aufgabenübernahme.",
             itemId: "Öffentliche ID der Aufgabe.",
@@ -617,7 +617,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             "Aktuelle Übernahme anhand ihrer genauen Kennung freigeben. Du bleibst zugewiesen. Mit force die genaue Übernahme eines anderen Kontos freigeben; dabei wird auch dessen Zuweisung entfernt. Das dürfen alle mit Schreibzugriff. Die Aktivität hält fest, wer die Übernahme beendet hat.",
           input: {
             claimId: "ID der aktuellen Aufgabenübernahme.",
-            force: "Die genau beobachtete Übernahme einer anderen Person übernehmen und beenden.",
+            force: "Die genau beobachtete Übernahme eines anderen Kontos übernehmen und beenden.",
             itemId: "Öffentliche ID der Aufgabe.",
           },
         },
@@ -721,8 +721,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             rejected: "Kommentar nicht hinzugefügt",
             notRun: "Kommentar nicht hinzugefügt",
           },
-          description:
-            "Fügen Sie einen vom Benutzer verfassten Kommentar zu einem Element oder einem wiederkehrenden Vorkommen in einem beschreibbaren Space hinzu.",
+          description: "Einen Kommentar zu einem Eintrag oder einem wiederkehrenden Vorkommen in einem beschreibbaren Space hinzufügen.",
           input: {
             itemId: "Aufgabe oder Ereignis ID, zurückgegeben durch Elementsuche/Liste/Lesen oder ein spaces.item ref.",
             recurrenceId: "Optionaler Zeitstempel für wiederkehrende Vorkommnisse.",
@@ -731,17 +730,16 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
         },
         "comment.delete": {
           title: "Kommentar löschen",
-          description: "Löschen Sie den eigenen Kommentar des aktuellen Benutzers innerhalb des bestehenden Zehn-Minuten-Fensters.",
+          description: "Den eigenen Kommentar innerhalb von 10 Minuten löschen.",
           input: {
-            commentId: "Stabiles öffentliches ID des letzten Kommentars des aktuellen Benutzers.",
+            commentId: "Stabile öffentliche ID des eigenen, gerade geschriebenen Kommentars.",
           },
         },
         "comment.update": {
           title: "Kommentar aktualisieren",
-          description:
-            "Aktualisieren Sie den eigenen Kommentar des aktuellen Benutzers innerhalb von 10 Minuten in einem beschreibbaren Space.",
+          description: "Den eigenen Kommentar innerhalb von 10 Minuten in einem beschreibbaren Space ändern.",
           input: {
-            commentId: "Stabiles öffentliches ID des Kommentars des aktuellen Benutzers.",
+            commentId: "Stabile öffentliche ID des eigenen Kommentars.",
             content: "Ersatzkommentarinhalt.",
           },
         },
@@ -936,7 +934,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             result: "Abschlussergebnis der Aufgabe.",
             commit: "Optionale Commit-Referenz zum Abschlussergebnis.",
             claimId: "ID der aktuellen Aufgabenübernahme.",
-            force: "Die Übernahme einer anderen Person mit dieser Kennung übernehmen; der Abschluss beendet sie.",
+            force: "Die Übernahme eines anderen Kontos mit dieser Kennung übernehmen; der Abschluss beendet sie.",
             itemId: "Aufgabe oder Ereignis ID, zurückgegeben durch Elementsuche/Liste/Lesen oder ein spaces.item ref.",
             completed: "True schließt die Aufgabe ab; false öffnet es erneut.",
           },

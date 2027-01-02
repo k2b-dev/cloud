@@ -22,15 +22,8 @@ import {
   type UniversalSearchInput,
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
-import {
-  actorCredentialScopeCeiling,
-  actorWorkload,
-  authorizedId,
-  createPermissionContext,
-  hasPermission,
-  type PermissionLevel,
-} from "@k2b/cloud/server";
-import { type AuditActor, audit, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { actorWorkload, authorizedId, type PermissionLevel, requestCaller } from "@k2b/cloud/server";
+import { type AuditActor, audit } from "@k2b/cloud/services";
 import { get as settingsGet } from "@k2b/cloud/services/settings";
 import { normalizeTimeZone } from "@k2b/cloud/shared";
 import { type DateContext, dates, err, fail, i18n, ok, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
@@ -146,7 +139,7 @@ import {
   type SpaceItemTemplate,
   type TemplateDateRule,
 } from "./contracts";
-import { openSpace, type SpaceMinimum, type SpaceRequest, spaceRule } from "./permissions";
+import { lowerBySignIn, openSpace, type SpaceMinimum, type SpaceRequest, signInAllows, spacePermissions, spaceRule } from "./permissions";
 import {
   describeTemplateDateRule,
   formatTemplateDate,
@@ -158,15 +151,14 @@ import { sameRecurrence, summarizeRecurrence } from "./presentation/recurrence";
 import { buildSpaceItemHref } from "./routes";
 import type { ItemAcrossKind, SpaceWithPermission } from "./service";
 import { spacesService } from "./service";
-import { isSpaceResourceId, readableSpacePrincipals, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./service/access";
+import { readableSpacePrincipals } from "./service/access";
 import * as activity from "./service/activity";
 import { spaceActivityRow } from "./service/activity-timeline";
 import { authorizedSpace } from "./service/authorized-space";
 import { CalendarSourceError, listSourceCalendars, readSourceEvents } from "./service/calendar-source";
-import type { CommentAuthor } from "./service/comments";
 import { localizeSpacesError, type SpacesMessages, spacesMessages } from "./service/messages";
+import { actingAccount, readerOf, type SpaceReader } from "./service/people";
 import { spacesPublicResources } from "./service/public-resources";
-import type { ReactionViewer } from "./service/reactions";
 import { CalendarReadLimitError } from "./service/recurrence";
 import { seriesDeleteMessages } from "./service/series-delete-messages";
 import * as taskWork from "./service/task-work";
@@ -265,9 +257,10 @@ const boundedText = (value: string | null, maxBytes: number): { text: string | n
   value === null ? { text: null, truncated: false } : truncateText(value, maxBytes);
 
 const eventInvitationIdempotencyId = (context: CapabilityExecutionContext, key: string): string => {
+  // A person and the programs with all their rights share their requests, so the same one counts once across them.
   const subject =
     context.accessSubject.type === "user"
-      ? `user:${context.accessSubject.userId}:${context.accessSubject.delegatedByServiceAccountId ?? "direct"}`
+      ? `user:${context.accessSubject.userId}:direct`
       : `service_account:${context.accessSubject.serviceAccountId}`;
   return stableUuid(`spaces:event.invitation.prepare:${subject}:${key}`);
 };
@@ -297,57 +290,24 @@ const pageResult = <T>(
     page: capabilityPage(page.hasNext ? encodeCursor(page.page + 1) : undefined),
   });
 
-const scopedSpaceId = (context: CapabilityExecutionContext, required: PermissionLevel): Result<string | null> => {
-  if (context.actor.kind === "user") {
-    return context.accessSubject.type === "user" ? ok(null) : capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
-  }
-  const account = context.actor.serviceAccount;
-  if (account.kind === "user_delegated") {
-    return context.accessSubject.type === "user" && context.user
-      ? ok(null)
-      : capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
-  }
-  // A standalone or agent account acts under its own grants, capped by its credential scopes.
-  if (serviceAccountUsesOwnGrants(account.kind)) {
-    return context.accessSubject.type === "service_account" &&
-      context.accessSubject.serviceAccountId === account.id &&
-      hasPermission(actorCredentialScopeCeiling(context.actor, null), required)
-      ? ok(null)
-      : capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
-  }
-  if (
-    account.appId !== SPACES_APP_ID ||
-    account.resourceType !== SPACE_RESOURCE_TYPE ||
-    !isSpaceResourceId(account.resourceId) ||
-    context.accessSubject.type !== "service_account" ||
-    !hasPermission(actorCredentialScopeCeiling(context.actor, null), required)
-  ) {
-    return capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
-  }
-  return ok(account.resourceId);
-};
-
-// Only a user-delegated credential acts as its user; every other service account is capped by its scopes.
-const effectivePermission = (permission: Exclude<PermissionLevel, "none">, context: CapabilityExecutionContext) => {
-  if (context.actor.kind !== "service_account" || context.actor.serviceAccount.kind === "user_delegated") return permission;
-  const ceiling = actorCredentialScopeCeiling(context.actor, null);
-  return hasPermission(ceiling, permission) ? permission : ceiling;
-};
+/** What a list across Spaces may read: the access entries decide where, and the sign-in how much. */
+const signInPermits = (context: SpaceCapability, required: PermissionLevel): Result<null> =>
+  signInAllows(context.authority, required) ? ok(null) : capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
 
 type SpaceCapability = CapabilityExecutionContext & SpaceRequest;
+
+/** Whose tasks, comments and reactions this call reads and changes, and the language of the names in them. */
+const readerFor = (context: SpaceCapability): SpaceReader => readerOf(context.accessSubject, context.locale);
 
 function withSpaceContext<I, O>(run: (input: I, context: SpaceCapability) => O) {
   return (input: I, context: CapabilityExecutionContext) => {
     const { authority, signal } = context;
     if (!authority) throw new Error("Spaces capability authority is missing");
-    return run(input, { ...context, authority, permissions: createPermissionContext(authority, { signal }) });
+    return run(input, { ...context, authority, permissions: spacePermissions(authority, { signal }) });
   };
 }
 
 const requireSpaceUuid = async <L extends SpaceMinimum>(spaceId: string, context: SpaceCapability, required: L) => {
-  const scope = scopedSpaceId(context, required);
-  if (!scope.ok) return scope;
-  if (scope.data && scope.data !== spaceId) return capabilityFail(context, err.notFound("Space"), "spaceNotFound");
   const space = await spacesService.space.get({ id: spaceId });
   if (!space) return capabilityFail(context, err.notFound("Space"), "spaceNotFound");
   const access = await openSpace(context.permissions, spaceId, required);
@@ -367,9 +327,10 @@ const requireItemUuid = async <L extends SpaceMinimum>(
   internalId: string,
   context: SpaceCapability,
   required: L,
-  options: { in?: string; viewer?: ReactionViewer } = { in: context.target?.id },
+  options: { in?: string; viewer?: SpaceReader } = { in: context.target?.id },
 ) => {
-  const item = await spacesService.item.get({ id: internalId, viewer: options.viewer });
+  const { viewer } = options;
+  const item = await spacesService.item.get({ id: internalId, ...(viewer ? { viewer } : { locale: context.locale }) });
   if (!item) return capabilityFail(context, err.notFound("Item"), "itemNotFound");
   const access = await requireSpaceUuid(item.spaceId, context, required);
   const inSpace = options.in ?? context.target?.id;
@@ -393,7 +354,7 @@ const requireItem = async <L extends SpaceMinimum>(
   itemId: string,
   context: SpaceCapability,
   required: L,
-  options: { in?: string; viewer?: ReactionViewer } = { in: context.target?.id },
+  options: { in?: string; viewer?: SpaceReader } = { in: context.target?.id },
 ) => {
   const internalId = await spacesPublicResources.resolvePublicId("items", itemId);
   return internalId
@@ -421,8 +382,9 @@ const readSpaceActivity = async (input: z.output<typeof ActivityInputSchema>, co
       cursor: input.cursor,
       limit: input.limit,
       changes: true,
+      locale: context.locale,
     });
-    const [dateConfig, names] = await Promise.all([capabilityDateConfig(context), activity.assigneeNames(page.items)]);
+    const [dateConfig, names] = await Promise.all([capabilityDateConfig(context), activity.assigneeNames(page.items, context.locale)]);
     const data = page.items.map((event) =>
       spaceActivityRow(event, {
         names,
@@ -735,12 +697,12 @@ const mapCommentSummary = (comment: SpaceComment) => {
   return { ...mapComment(comment), content: content.text, contentTruncated: content.truncated };
 };
 
-const mapSpace = (space: SpaceWithPermission, context: CapabilityExecutionContext) => ({
+const mapSpace = (space: SpaceWithPermission, context: SpaceCapability) => ({
   id: space.id,
   name: space.name,
   description: space.description,
   color: space.color,
-  permission: effectivePermission(space.permission, context) as "read" | "write" | "admin",
+  permission: lowerBySignIn(context.authority, space.permission),
   createdAt: space.createdAt,
   updatedAt: space.updatedAt,
 });
@@ -773,11 +735,10 @@ const commentRef = (
 
 const runSpaceSearch = async (input: UniversalSearchInput, context: SpaceCapability) => {
   const t = spacesMessages(context.locale);
-  const scope = scopedSpaceId(context, "read");
-  if (!scope.ok) return ok({ data: [] });
+  const permitted = signInPermits(context, "read");
+  if (!permitted.ok) return ok({ data: [] });
   const page = await spacesService.space.listWithPermission({
     subject: context.accessSubject,
-    boundSpaceId: scope.data,
     query: input.query,
     ...(input.refs ? { shortIds: input.refs.filter((ref) => ref.type === "spaces.space").map((ref) => ref.id) } : {}),
     pagination: { page: 1, perPage: input.limit },
@@ -802,8 +763,8 @@ const runSpaceSearch = async (input: UniversalSearchInput, context: SpaceCapabil
 
 const runItemSearch = async (input: UniversalSearchInput, context: SpaceCapability, requiredLevel: "read" | "write" = "read") => {
   const t = spacesMessages(context.locale);
-  const scope = scopedSpaceId(context, requiredLevel);
-  if (!scope.ok) return ok({ data: [] });
+  const permitted = signInPermits(context, requiredLevel);
+  if (!permitted.ok) return ok({ data: [] });
 
   const tags = new Set(input.tags);
   const wantsTasks = tags.has("task") || tags.has("tasks") || tags.has("todo") || tags.has("kanban");
@@ -816,7 +777,7 @@ const runItemSearch = async (input: UniversalSearchInput, context: SpaceCapabili
   if (target && !target.ok) return target;
   const hits = await spacesService.item.searchAcross({
     subject: context.accessSubject,
-    boundSpaceId: target?.data.internalId ?? scope.data,
+    spaceId: target?.data.internalId,
     query: input.query,
     ...(input.refs ? { shortIds: input.refs.filter((ref) => ref.type === "spaces.item").map((ref) => ref.id) } : {}),
     kinds,
@@ -857,11 +818,10 @@ const runItemSearch = async (input: UniversalSearchInput, context: SpaceCapabili
 
 const runItemReferenceFind = async (input: z.infer<typeof ItemResourceReferenceFindInputSchema>, context: SpaceCapability) => {
   const t = spacesMessages(context.locale);
-  const scope = scopedSpaceId(context, "read");
-  if (!scope.ok) return scope;
+  const permitted = signInPermits(context, "read");
+  if (!permitted.ok) return permitted;
   const spaces = await spacesService.space.list({
     subject: context.accessSubject,
-    boundSpaceId: scope.data,
     requiredLevel: "read",
   });
   const itemIds = await spacesService.item.references.findItemIds({
@@ -870,9 +830,9 @@ const runItemReferenceFind = async (input: z.infer<typeof ItemResourceReferenceF
     limit: input.limit + 1,
   });
   const truncated = itemIds.length > input.limit;
-  const items = (await Promise.all(itemIds.slice(0, input.limit).map((id) => spacesService.item.get({ id })))).filter(
-    (item): item is SpaceItem => item !== null,
-  );
+  const items = (
+    await Promise.all(itemIds.slice(0, input.limit).map((id) => spacesService.item.get({ id, locale: context.locale })))
+  ).filter((item): item is SpaceItem => item !== null);
   const [publicItems, publicSpaces] = await Promise.all([
     spacesPublicResources.projectItems(items),
     spacesPublicResources.projectSpaces(spaces.items),
@@ -899,11 +859,10 @@ const runItemReferenceFind = async (input: z.infer<typeof ItemResourceReferenceF
 const runSpaceList = async (input: z.infer<typeof SpaceListInputSchema>, context: SpaceCapability) => {
   const cursor = decodeSpacesCapabilityCursor(input.cursor, context.locale);
   if (!cursor.ok) return cursor;
-  const scope = scopedSpaceId(context, input.minimumPermission);
-  if (!scope.ok) return scope;
+  const permitted = signInPermits(context, input.minimumPermission);
+  if (!permitted.ok) return permitted;
   const page = await spacesService.space.listWithPermission({
     subject: context.accessSubject,
-    boundSpaceId: scope.data,
     requiredLevel: input.minimumPermission,
     query: input.query,
     pagination: { page: cursor.data, perPage: input.limit },
@@ -991,13 +950,10 @@ const runSpaceBrowse = async (input: z.infer<typeof SpaceListInputSchema>, conte
 const isoTime = (value: string | null): string | null =>
   value && new Date(value.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00")).toISOString();
 
-/** Today's events and next deadlines of a person, across their Spaces or in one; the dashboard draws them as a tile. */
+/** Today's events and next deadlines of a person or an account with rights of its own, across their Spaces or in one; the dashboard draws them as a tile. */
 const runSpacesToday = async (input: z.infer<typeof SpacesTodayInputSchema>, context: SpaceCapability) => {
-  const scope = scopedSpaceId(context, "read");
-  if (!scope.ok) return scope;
-  // The day is a person's: an account acting under its own grants has none.
-  if (!context.user || context.accessSubject.type !== "user")
-    return capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
+  const permitted = signInPermits(context, "read");
+  if (!permitted.ok) return permitted;
   const spaceId = input.space ? await spacesPublicResources.resolvePublicId("spaces", input.space) : undefined;
   // An unknown Space and one the person may not read answer alike.
   const access = spaceId ? await context.permissions.require(spaceRule, spaceId, "read") : null;
@@ -1005,7 +961,7 @@ const runSpacesToday = async (input: z.infer<typeof SpacesTodayInputSchema>, con
   const size = context.widget?.size;
   const dateConfig = await capabilityDateConfig(context);
   const snapshot = await spacesService.item.dashboardSnapshot({
-    userId: context.user.id,
+    reader: readerFor(context),
     ...(access?.ok ? { spaceId: authorizedId(access.data, spaceRule, "read") } : {}),
     todoLimit: TODAY_ROWS[size ?? "large"],
     dateConfig,
@@ -1056,15 +1012,12 @@ const workQueryContext = async (
       return fail(localizeSpacesError(err.badInput("Invalid cursor"), context.locale));
     }
   }
-  if (input.assignedTo === "me" && !context.user)
-    return capabilityFail(context, err.forbidden("The me filter requires a user-backed actor"), "meFilterNeedsUser");
-  const scope = scopedSpaceId(context, "read");
-  if (!scope.ok) return scope;
+  const permitted = signInPermits(context, "read");
+  if (!permitted.ok) return permitted;
   const space = input.spaceId ? await requireSpace(input.spaceId, context, "read") : null;
   if (space && !space.ok) return space;
   return ok({
     subject: context.accessSubject,
-    boundSpaceId: scope.data,
     ...(space?.ok ? { spaceId: space.data.internalId } : {}),
     dateConfig: await capabilityDateConfig(context),
   });
@@ -1094,8 +1047,6 @@ type ItemListInput = z.infer<typeof TaskListInputSchema> | z.infer<typeof EventL
 const runItemList = async (input: ItemListInput, context: SpaceCapability, kind: "task" | "event") => {
   const cursor = decodeSpacesCapabilityCursor(input.cursor, context.locale);
   if (!cursor.ok) return cursor;
-  if (input.assignedTo === "me" && !context.user)
-    return capabilityFail(context, err.forbidden("The me filter requires a user-backed actor"), "meFilterNeedsUser");
   const access = await requireSpace(input.spaceId, context, "read");
   if (!access.ok) return access;
   const [columnIds, tagIds] = await Promise.all([
@@ -1108,8 +1059,7 @@ const runItemList = async (input: ItemListInput, context: SpaceCapability, kind:
   const dateConfig = kind === "task" || input.deadlineFilter !== "all" ? await capabilityDateConfig(context) : undefined;
   const page = await spacesService.item.listFiltered({
     spaceId: access.data.internalId,
-    currentUserId: context.user?.id,
-    viewer: reactionViewer(context),
+    viewer: readerFor(context),
     ...(dateConfig ? { dateConfig } : {}),
     filter: {
       type: kind,
@@ -1188,7 +1138,7 @@ const runItemList = async (input: ItemListInput, context: SpaceCapability, kind:
 };
 
 const runItemRead = async (input: z.infer<typeof ItemReadInputSchema>, context: SpaceCapability) => {
-  const resolved = await requireItem(input.id, context, "read", { viewer: reactionViewer(context), in: context.target?.id });
+  const resolved = await requireItem(input.id, context, "read", { viewer: readerFor(context), in: context.target?.id });
   if (!resolved.ok) return resolved;
   const data = isEvent(resolved.data.item)
     ? mapEvent(resolved.data.item)
@@ -1315,7 +1265,7 @@ const runCommentList = async (input: z.infer<typeof CommentListInputSchema>, con
   const page = await spacesService.comment.list({
     itemId: resolved.data.internalId,
     recurrenceId: input.recurrenceId,
-    viewerUserId: context.user?.id ?? null,
+    reader: readerFor(context),
     pagination: { page: cursor.data, perPage: input.limit },
     filter: { query: input.query },
   });
@@ -1334,7 +1284,7 @@ const runCommentList = async (input: z.infer<typeof CommentListInputSchema>, con
 const resolveComment = async (commentId: string, context: SpaceCapability, required: SpaceMinimum = "read") => {
   const internalId = await spacesPublicResources.resolvePublicId("comments", commentId);
   if (!internalId) return capabilityFail(context, err.notFound("Comment"), "commentNotFound");
-  const comment = await spacesService.comment.get({ id: internalId, viewerUserId: context.user?.id ?? null });
+  const comment = await spacesService.comment.get({ id: internalId, reader: readerFor(context) });
   if (!comment) return capabilityFail(context, err.notFound("Comment"), "commentNotFound");
   const item = await requireItemUuid(comment.itemId, context, required);
   const [publicComment] = await spacesPublicResources.projectComments([comment]);
@@ -1357,28 +1307,16 @@ const runCommentRead = async (input: z.infer<typeof CommentReadInputSchema>, con
   });
 };
 
-const capabilityAuditActor = (context: CapabilityExecutionContext): AuditActor =>
-  context.actor.kind === "user"
-    ? {
-        userId: context.actor.user.id,
-        uid: context.actor.user.uid,
-        provider: context.actor.user.provider,
-        roles: context.actor.user.roles,
-      }
-    : {
-        uid: `service-account:${context.actor.serviceAccount.id}`,
-        provider: "service_account",
-        roles: context.actor.scopes,
-      };
+const capabilityAuditActor = (context: SpaceCapability): AuditActor => {
+  const { person, account, credential } = requestCaller(context.authority);
+  return account.kind === "person" && person
+    ? { userId: person.id, uid: person.uid, provider: person.provider, roles: person.roles }
+    : { uid: `service-account:${account.id}`, provider: "service_account", roles: credential?.scopes ?? [] };
+};
 
-const spaceActivityActor = (context: CapabilityExecutionContext) => {
+const spaceActivityActor = (context: SpaceCapability) => {
   const origin = actorWorkload(context.actor);
-  return {
-    ...(context.actor.kind === "user"
-      ? ({ kind: "user", id: context.actor.user.id } as const)
-      : ({ kind: "service_account", id: context.actor.serviceAccount.id } as const)),
-    ...(origin ? { origin } : {}),
-  };
+  return { ...actingAccount(context.authority), ...(origin ? { origin } : {}) };
 };
 
 const actionAudit = (context: SpaceCapability, actionId: string, targetType: string, targetId: string) => ({
@@ -1588,6 +1526,7 @@ const runItemTagsSet = async (input: z.infer<typeof ItemTagsSetInputSchema>, con
       await authorizedSpace.updateItem(resolved.data.proof, {
         id: resolved.data.internalId,
         data: { tagIds },
+        locale: context.locale,
         actor: spaceActivityActor(context),
         access: context.authority,
       }),
@@ -1937,6 +1876,7 @@ const runTaskUpdate = async (input: z.infer<typeof TaskUpdateInputSchema>, conte
         id: resolved.data.internalId,
         access: context.authority,
         data: { ...data, ...(data.tagIds ? { tagIds } : {}) },
+        locale: context.locale,
         actor: spaceActivityActor(context),
       }),
       (item) => itemUpdateSummary(resolved.data.item, item, input, context),
@@ -1958,6 +1898,7 @@ const runTaskSetCompleted = async (input: z.infer<typeof TaskSetCompletedInputSc
         commit: input.commit,
         claimId: input.claimId,
         force: input.force,
+        locale: context.locale,
         actor: spaceActivityActor(context),
       }),
       (item) =>
@@ -2205,6 +2146,7 @@ const runEventUpdate = async (input: z.infer<typeof EventUpdateInputSchema>, con
         id: resolved.data.internalId,
         access: context.authority,
         data: { ...data, ...(data.tagIds ? { tagIds } : {}) },
+        locale: context.locale,
         actor: spaceActivityActor(context),
       }),
       (item) => itemUpdateSummary(resolved.data.item, item, input, context),
@@ -2246,8 +2188,13 @@ const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, conte
       // One event goes by its own title, which a changed one may have; read it before it is gone.
       const ownTitle =
         item.recurrence && input.occurrence.scope === "this"
-          ? (await spacesService.item.getRecurringOverride({ recurringEventId: internalId, recurrenceId: input.occurrence.recurrenceId }))
-              ?.title
+          ? (
+              await spacesService.item.getRecurringOverride({
+                recurringEventId: internalId,
+                recurrenceId: input.occurrence.recurrenceId,
+                locale: context.locale,
+              })
+            )?.title
           : undefined;
       const result = await authorizedSpace.removeRecurrence(proof, { id: series.data, data: input.occurrence, ...change });
       if (!result.ok) return mutationError(result, context);
@@ -2288,7 +2235,11 @@ const reviewItemDelete = async (
   // The date a person sees: a changed event shows its own time, not the one it had in the series.
   const own =
     item.recurrence && occurrence
-      ? await spacesService.item.getRecurringOverride({ recurringEventId: internalId, recurrenceId: occurrence.recurrenceId })
+      ? await spacesService.item.getRecurringOverride({
+          recurringEventId: internalId,
+          recurrenceId: occurrence.recurrenceId,
+          locale: context.locale,
+        })
       : item;
   const startsAt = own?.startsAt ?? occurrence?.recurrenceId ?? item.startsAt!;
   const dateConfig = await capabilityDateConfig(context);
@@ -2298,33 +2249,16 @@ const reviewItemDelete = async (
     : series.reviewDeleteFollowing({ title, date });
 };
 
-/** Comments are written by the user behind the call or by a standalone or agent account under its own name. */
-const commentAuthor = (context: SpaceCapability): CommentAuthor | null => {
-  if (context.user) return { kind: "user", id: context.user.id };
-  return context.actor.kind === "service_account" && serviceAccountUsesOwnGrants(context.actor.serviceAccount.kind)
-    ? { kind: "service_account", id: context.actor.serviceAccount.id }
-    : null;
-};
-
-/** Reads personalize reactions for the account behind the call, also for accounts that cannot react. */
-const reactionViewer = (context: SpaceCapability): ReactionViewer =>
-  context.user
-    ? { kind: "user", id: context.user.id }
-    : context.actor.kind === "user"
-      ? { kind: "user", id: context.actor.user.id }
-      : { kind: "service_account", id: context.actor.serviceAccount.id };
-
 const runCommentCreate = async (input: z.infer<typeof CommentCreateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "comment.create", "space_item", input.itemId), async () => {
-    const author = commentAuthor(context);
-    if (!author) return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
     const resolved = await requireItem(input.itemId, context, "write");
     if (!resolved.ok) return resolved;
     return commentMutationResult(
       await spacesService.comment.create({
         itemId: resolved.data.internalId,
         recurrenceId: input.recurrenceId,
-        author,
+        author: actingAccount(context.authority),
+        reader: readerFor(context),
         content: input.content,
       }),
       resolved.data.item,
@@ -2335,11 +2269,15 @@ const runCommentCreate = async (input: z.infer<typeof CommentCreateInputSchema>,
 
 const runCommentUpdate = async (input: z.infer<typeof CommentUpdateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "comment.update", "space_comment", input.commentId), async () => {
-    if (!context.user) return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
     const resolved = await resolveComment(input.commentId, context, "write");
     if (!resolved.ok) return resolved;
     return commentMutationResult(
-      await spacesService.comment.update({ id: resolved.data.internalId, content: input.content, userId: context.user.id }),
+      await spacesService.comment.update({
+        id: resolved.data.internalId,
+        content: input.content,
+        author: actingAccount(context.authority),
+        reader: readerFor(context),
+      }),
       resolved.data.item,
       spacesMessages(context.locale).updatedComment({ title: resolved.data.item.title }),
       context,
@@ -2348,10 +2286,13 @@ const runCommentUpdate = async (input: z.infer<typeof CommentUpdateInputSchema>,
 
 const runCommentDelete = async (input: z.infer<typeof CommentDeleteInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "comment.delete", "space_comment", input.commentId), async () => {
-    if (!context.user) return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
     const resolved = await resolveComment(input.commentId, context, "write");
     if (!resolved.ok) return resolved;
-    const result = await spacesService.comment.remove({ id: resolved.data.internalId, userId: context.user.id });
+    const result = await spacesService.comment.remove({
+      id: resolved.data.internalId,
+      author: actingAccount(context.authority),
+      reader: readerFor(context),
+    });
     return result.ok
       ? ok({
           data: { commentId: input.commentId, deleted: true as const },
@@ -2422,11 +2363,10 @@ const runCalendarInvitationResponsePrepare = async (
 const calendarDestinationContext = async (input: z.infer<typeof CalendarDestinationListInputSchema>, context: SpaceCapability) => {
   const cursor = decodeSpacesCapabilityCursor(input.cursor, context.locale);
   if (!cursor.ok) return cursor;
-  const scope = scopedSpaceId(context, "write");
-  if (!scope.ok) return scope;
+  const permitted = signInPermits(context, "write");
+  if (!permitted.ok) return permitted;
   const page = await spacesService.space.list({
     subject: context.accessSubject,
-    boundSpaceId: scope.data,
     requiredLevel: "write",
     pagination: { page: cursor.data, perPage: input.limit },
   });
@@ -2624,7 +2564,7 @@ export const spacesCapabilities = defineCapabilities({
     },
     comment: {
       title: "Space comment",
-      description: "A user-authored comment attached to a Space item.",
+      description: "A comment on a Space item, written by a person or a service account.",
       icon: "ti ti-message",
       reader: "comment.read",
     },
@@ -2648,11 +2588,10 @@ export const spacesCapabilities = defineCapabilities({
             return fail(localizeSpacesError(err.badInput("Invalid cursor"), context.locale));
           }
         }
-        const scope = scopedSpaceId(context, "read");
-        if (!scope.ok) return scope;
+        const permitted = signInPermits(context, "read");
+        if (!permitted.ok) return permitted;
         const page = await spacesService.space.listWithPermission({
           subject: context.accessSubject,
-          boundSpaceId: scope.data,
           requiredLevel: "read",
           query: input.query,
           pagination: { perPage: input.limit, offset },
@@ -3014,7 +2953,7 @@ export const spacesCapabilities = defineCapabilities({
       target: "space",
       title: "Claim task work",
       description:
-        "Claim an open unblocked task for one worker. Claiming as a person or a service account other than a personal automation key also assigns you to the task. Generate a UUID claimId and reuse it only for retries; competing claims return a conflict. Claims coordinate work and do not lock it: any writer can take one over, and progress, release or completion with the ended claimId then returns 409 'Task claim is no longer active'.",
+        "Claim an open unblocked task for one worker. Claiming also assigns the task to you; a program with all rights of a person assigns that person. Generate a UUID claimId and reuse it only for retries; competing claims return a conflict. Claims coordinate work and do not lock it: any writer can take one over, and progress, release or completion with the ended claimId then returns 409 'Task claim is no longer active'.",
       input: ClaimTaskSchema.extend({ itemId: ItemReadInputSchema.shape.id }),
       data: TaskWorkSchema,
       destructive: false,
@@ -3637,8 +3576,6 @@ export const spacesCapabilities = defineCapabilities({
       approval: "rememberable",
       review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
-        if (!commentAuthor(context))
-          return capabilityFail(context, err.forbidden("Reactions require a person or a standalone service account"), "reactionsNeedUser");
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
         return ok({
@@ -3653,20 +3590,14 @@ export const spacesCapabilities = defineCapabilities({
       }),
       run: withSpaceContext(async (input, context) =>
         audited(actionAudit(context, "reaction.add", "space_item", input.itemId), async () => {
-          const actor = commentAuthor(context);
-          if (!actor)
-            return capabilityFail(
-              context,
-              err.forbidden("Reactions require a person or a standalone service account"),
-              "reactionsNeedUser",
-            );
           const resolved = await requireItem(input.itemId, context, "write");
           if (!resolved.ok) return resolved;
           const result = await spacesService.item.reactions.add({
             itemId: resolved.data.internalId,
             spaceId: resolved.data.internalSpaceId,
             emoji: input.emoji,
-            actor,
+            actor: actingAccount(context.authority),
+            reader: readerFor(context),
           });
           if (!result.ok) return fail(localizeSpacesError(result.error, context.locale));
           return ok({
@@ -3688,8 +3619,6 @@ export const spacesCapabilities = defineCapabilities({
       approval: "rememberable",
       review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
-        if (!commentAuthor(context))
-          return capabilityFail(context, err.forbidden("Reactions require a person or a standalone service account"), "reactionsNeedUser");
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
         return ok({
@@ -3704,20 +3633,14 @@ export const spacesCapabilities = defineCapabilities({
       }),
       run: withSpaceContext(async (input, context) =>
         audited(actionAudit(context, "reaction.remove", "space_item", input.itemId), async () => {
-          const actor = commentAuthor(context);
-          if (!actor)
-            return capabilityFail(
-              context,
-              err.forbidden("Reactions require a person or a standalone service account"),
-              "reactionsNeedUser",
-            );
           const resolved = await requireItem(input.itemId, context, "write");
           if (!resolved.ok) return resolved;
           const result = await spacesService.item.reactions.remove({
             itemId: resolved.data.internalId,
             spaceId: resolved.data.internalSpaceId,
             emoji: input.emoji,
-            actor,
+            actor: actingAccount(context.authority),
+            reader: readerFor(context),
           });
           if (!result.ok) return fail(localizeSpacesError(result.error, context.locale));
           return ok({
@@ -3739,8 +3662,6 @@ export const spacesCapabilities = defineCapabilities({
       policy: { silent: "shared" },
       review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
-        if (!commentAuthor(context))
-          return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
         return ok(
@@ -3761,7 +3682,7 @@ export const spacesCapabilities = defineCapabilities({
     "comment.update": {
       target: "space",
       title: "Update comment",
-      description: "Update the current user's own comment within 10 minutes in a writable Space.",
+      description: "Update your own comment within 10 minutes in a writable Space.",
       input: CommentUpdateInputSchema,
       data: CommentDataSchema,
       // Spaces keeps no comment history, so an edit overwrites the original without an undo path.
@@ -3770,10 +3691,9 @@ export const spacesCapabilities = defineCapabilities({
       idempotency: "required",
       review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
-        if (!context.user) return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
         const resolved = await resolveComment(input.commentId, context, "write");
         if (!resolved.ok) return resolved;
-        if (resolved.data.comment.userId !== context.user.id)
+        if (!(await spacesService.comment.isOwn({ id: resolved.data.internalId, reader: readerFor(context) })))
           return capabilityFail(context, err.forbidden("Only the comment author may edit it"), "commentAuthorEditOnly");
         return ok({
           message: t.reviewUpdateComment({ title: resolved.data.item.title }),
@@ -3790,7 +3710,7 @@ export const spacesCapabilities = defineCapabilities({
     "comment.delete": {
       target: "space",
       title: "Delete comment",
-      description: "Delete the current user's own comment within the existing ten-minute window.",
+      description: "Delete your own comment within the existing ten-minute window.",
       input: CommentDeleteInputSchema,
       data: CommentDeleteDataSchema,
       destructive: true,
@@ -3798,10 +3718,9 @@ export const spacesCapabilities = defineCapabilities({
       idempotency: "required",
       review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
-        if (!context.user) return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
         const resolved = await resolveComment(input.commentId, context, "write");
         if (!resolved.ok) return resolved;
-        if (resolved.data.comment.userId !== context.user.id)
+        if (!(await spacesService.comment.isOwn({ id: resolved.data.internalId, reader: readerFor(context) })))
           return capabilityFail(context, err.forbidden("Only the comment author may delete it"), "commentAuthorDeleteOnly");
         return ok({
           message: t.reviewDeleteComment({ title: resolved.data.item.title }),

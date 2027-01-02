@@ -228,7 +228,7 @@ function groupOf(key: Omit<Key, "account" | "valid" | "group">, account: Account
     return key.scopes.length > 0 && key.scopes.every((scope) => scope === WORKLOAD) ? "app.workload" : "app.other";
   }
   if (key.kind !== "api_token") return "unknown";
-  // Cloud accepts a key for AI models only when this is its one scope.
+  // Before the changeover, a key opened the AI models only when this was its one scope.
   const onlyModels = key.scopes.length === 1 && has(MODELS);
   if (account.sort === "person") return key.unlimited ? "person.full" : onlyModels ? "person.models" : "person.other";
   if (account.sort === "own") return "own";
@@ -246,7 +246,7 @@ function groupOf(key: Omit<Key, "account" | "valid" | "group">, account: Account
 
 /** The highest level, as Cloud reads the scopes of a key at an object. */
 function levelOf(scopes: KeyRow["scopes"], appId: string | null): string {
-  // Cloud refuses a key for AI models everywhere else, whatever other scopes it has.
+  // Before the changeover, Cloud refused a key for AI models everywhere else, whatever other scopes it had.
   for (const level of scopes.includes(MODELS) ? [] : ["admin", "write", "read"])
     if (scopes.some((scope) => scope === level || scope === `${appId}:${level}` || scope === `${appId}:*`)) return level;
   return `no level (scopes: ${showScopes(scopes)})`;

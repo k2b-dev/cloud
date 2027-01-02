@@ -319,10 +319,9 @@ export const executeQueuedSenderVerification = async (
   // A verification through the same binding since the request already did what it asks: one of
   // this command whose process stopped before it recorded the result, or another request that got
   // the lease first. It is confirmed without a second test message, also after the wait ran out.
-  const [state] = await sql<{ expired: boolean; already_verified: boolean; delegated_user_id: string | null }[]>`
+  const [state] = await sql<{ expired: boolean; already_verified: boolean }[]>`
     SELECT
       c.created_at < now() - (${SENDER_VERIFICATION_WAIT_MS}::int * interval '1 millisecond') AS expired,
-      c.delegated_user_id,
       EXISTS (
         SELECT 1
         FROM mail.sender_identities si
@@ -362,7 +361,7 @@ export const executeQueuedSenderVerification = async (
         (await commandStillAuthorized(command, "admin", db))
           ? ok(undefined)
           : fail(err.forbidden("Mailbox administration access was revoked before sender verification")),
-      auditActor: await commandAuditActor(command.actor_kind === "user" ? command.actor_id : (state?.delegated_user_id ?? null)),
+      auditActor: await commandAuditActor(command.access_subject_kind === "user" ? command.access_subject_id : null),
       requestId: null,
       commandId: command.id,
     },

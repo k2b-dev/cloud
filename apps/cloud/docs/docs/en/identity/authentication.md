@@ -53,7 +53,7 @@ an account of the organization (`agent` or `standalone`). Resource-bound credent
 [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
 reports `null`. The response
 contains no token, credential metadata, roles, or group memberships, and
-grants no access. Models-only keys cannot use this endpoint.
+grants no access.
 
 Clients can validate the response with `RequestIdentitySchema` from
 `@k2b/cloud/contracts`. A local profile name or a decoded, unverified token
@@ -569,11 +569,9 @@ Send API keys and OAuth access tokens in the standard header:
 Authorization: Bearer <token>
 ```
 
-Older personal API keys can have models-only access. Nobody can create one any
-more. Such a key fails authentication on every route except the
-[OpenAI-compatible endpoint](/en/docs/ai/openai-compatible-api); it cannot
-reach Cloud tools or account self-service. Applications on an older
-`@k2b/cloud` version reject such a key as invalid.
+The [OpenAI-compatible API](/en/docs/ai/openai-compatible-api#connect-a-client) takes only
+API keys, and no key opens more of Cloud because it opens the AI models. An older key
+that was only for AI models fails authentication everywhere.
 
 An API key is stored as a hash. The raw value is returned only when the key is
 created.

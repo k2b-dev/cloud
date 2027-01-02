@@ -7,8 +7,11 @@ import { launchBrowser, pageErrors, settled } from "../../../../../../../package
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
 import { pressTwice } from "../../../../../../../packages/ui/test/press-twice";
+import { chatMessages } from "../../messages";
+import { channelFormModes, holdsEveryRefusal, modeName, opensAfterFailedCount, storedAudience } from "../ChannelForm.browser-fixture";
 import { nora, pinPageClock, startChatHarness, tobias, viewer } from "../ChatWorkspace.browser-fixture";
 import { chatShellPage } from "../ChatWorkspace.shell-fixture";
+import { chatV2Messages } from "./chat-v2-messages";
 
 // Chat's dialogs on @k2b/ui v2 inside Cloud's real shell (NewChatDialog.browser.test.ts holds a new chat or channel): adding people, a channel's audience,
 // a new thread, editing and deleting a message, the chat's details and leaving it. Deleting and leaving ask v2's
@@ -51,25 +54,35 @@ afterAll(async () => {
   shell?.stop();
 });
 
-const load = async (path: string, width: number, height: number) => {
+const load = async (
+  path: string,
+  width: number,
+  height: number,
+  { lang = "en", dark = false }: { lang?: "de" | "en"; dark?: boolean } = {},
+) => {
+  const scheme = dark ? "dark" : "light";
   const phone = width < 600;
-  const context = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, colorScheme: "light" });
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, colorScheme: scheme });
   await context.addInitScript(pinPageClock, harness.now().getTime() + 60_000);
-  await context.addCookies([{ url: harness.url, name: "theme", value: "light" }]);
+  await context.addCookies([{ url: harness.url, name: "theme", value: scheme }]);
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   const errors = pageErrors(page);
-  await page.goto(new URL(path, harness.url).href);
-  await settled(page);
-  await page.evaluate(
-    ({ props }) => {
-      document.getElementById("root")!.replaceChildren();
-      return window.mountChat(props, "en", "v2");
-    },
-    { props: propsFor(path) },
-  );
-  await settled(page);
-  return { page, errors, close: () => context.close() };
+  const mount = async (path: string) => {
+    await page.goto(new URL(path, harness.url).href);
+    await settled(page);
+    await page.evaluate(
+      ({ props, lang }) => {
+        document.documentElement.lang = lang;
+        document.getElementById("root")!.replaceChildren();
+        return window.mountChat(props, lang, "v2");
+      },
+      { props: propsFor(path), lang },
+    );
+    await settled(page);
+  };
+  await mount(path);
+  return { page, errors, mount, close: () => context.close() };
 };
 
 const shoot = async (page: Page, name: string) => {
@@ -79,8 +92,8 @@ const shoot = async (page: Page, name: string) => {
 };
 
 /** The info pane's "…", whose entries are the chat's own deeds. */
-const infoMenu = async (page: Page, entry: string) => {
-  const info = page.locator('[data-k2-part="Pane"][aria-label="Chat info"]');
+const infoMenu = async (page: Page, entry: string, title = "Chat info") => {
+  const info = page.locator(`[data-k2-part="Pane"][aria-label="${title}"]`);
   await info.waitFor();
   await info.locator('[data-slot="head"] button[aria-haspopup="menu"]').first().click();
   // on the phone the menu is a sheet that slides in, and the head's "…" draws its entries again once the bar has
@@ -619,3 +632,70 @@ for (const [width, height] of [
     }
   }, 60_000);
 }
+
+for (const mode of channelFormModes(shots))
+  test(`${modeName(mode)}: a channel's settings are saved without a count, and every refusal stands at its field`, async () => {
+    const t = chatMessages.resolve([mode.lang]).t;
+    const first = harness.addChannel("Umzug", "Alles zum Umzug", true);
+    const { page, errors, close, mount } = await load(`/app/chat/c/${first}?panel=info`, mode.width, mode.height, mode);
+    const dialog = page.getByRole("dialog", { name: t.discoverySettings });
+    const name = dialog.getByRole("textbox", { name: t.name, exact: true });
+    const purpose = dialog.getByRole("textbox", { name: t.purpose, exact: true });
+    const send = dialog.getByRole("button", { name: t.save, exact: true });
+    const label = `${t.joiningPermission}: `;
+    const entry = (of: string) => dialog.getByRole("button", { name: label + of, exact: true });
+    const settings = async (id: string) => {
+      await mount(`/app/chat/c/${id}?panel=info`);
+      await infoMenu(page, t.discoverySettings, chatV2Messages.resolve([mode.lang]).t.infoPane);
+      await dialog.waitFor();
+      return dialog;
+    };
+    try {
+      await opensAfterFailedCount(page, () => settings(first), { failed: t.requestFailed, retry: t.retry, save: t.save });
+      await holdsEveryRefusal({
+        page,
+        harness,
+        shots,
+        form: "settings-v2",
+        mode,
+        everyone: "All signed-in people",
+        words: {
+          group: chatMessages.resolve(["en"]).t.groupUnavailable,
+          everyoneOff: `${t.authenticatedDiscoveryDisabled} ${t.removeDisabledAudience}`,
+          signedOut: t.signedOut,
+          lost: t.requestFailed,
+        },
+        fill: async (audience, texts) => {
+          const id = harness.addChannel("Umzug", "Alt", true);
+          harness.setDiscovery(id, storedAudience(audience));
+          await settings(id);
+          await entry(audience[1]!.name).waitFor();
+          await name.fill(texts.name);
+          await purpose.fill("");
+          await send.click();
+          await dialog.getByRole("alert").filter({ hasText: t.channelPurposeRequired }).waitFor();
+          expect(await purpose.evaluate((input) => input === document.activeElement)).toBe(true);
+          await purpose.fill(texts.purpose);
+          return {
+            dialog,
+            name,
+            purpose,
+            send,
+            held: () =>
+              dialog
+                .locator(`button[aria-label^="${label}"]`)
+                .evaluateAll((buttons, length) => buttons.map((button) => button.getAttribute("aria-label")!.slice(length)), label.length),
+            takeOut: async (of) => {
+              await entry(of).click();
+              await page.getByRole("menuitem", { name: t.removeName({ name: of }), exact: true }).click();
+              await entry(of).waitFor({ state: "detached" });
+            },
+            correct: dialog.getByRole("list", { name: t.discoverableFor, exact: true }),
+          };
+        },
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 120_000);

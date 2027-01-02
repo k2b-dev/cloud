@@ -154,6 +154,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     tags,
     favoriteRows,
     pageTemplates,
+    calloutLooks,
     initialAnnotations,
     bookNavigation,
     sidebarTree,
@@ -189,6 +190,8 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     notebooksService.tag.listForNotebook({ notebookId }),
     readsBook ? [] : notebooksService.note.favorites.listIds({ notebookId, userId: user.id }),
     readsBook ? null : notebooksService.pageTemplate.list({ notebookId, permissions, locale }),
+    // The links between the notes draw no box.
+    isGraphMode ? null : notebooksService.calloutLook.list({ notebookId, permissions, locale }),
     // The margin's comments arrive with the page, so its first render already shows them where they belong.
     selectedCommentNote && selected.note
       ? annotations
@@ -231,6 +234,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     favoriteNoteIds: favoriteRows.map((row) => row.noteId),
     tags,
     pageTemplates: pageTemplates?.ok ? pageTemplates.data : [],
+    calloutLooks: calloutLooks?.ok ? calloutLooks.data : undefined,
     workspaceCursor,
     dateConfig: getDateConfig(c),
     sidebarFilter,

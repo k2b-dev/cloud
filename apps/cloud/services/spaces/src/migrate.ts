@@ -133,27 +133,48 @@ export const migrateAssigneePrincipals = async ({
   await createIndexes(db, relation, [{ name: `idx_${table}_service_account`, definition: "(service_account_id)" }]);
 };
 
+/** Whom a claim works for: `u`, also when `acting`, a program with all their rights, took it, or `sa`, an account for itself. */
 const claimHolderJoins = () => sql`
-  LEFT JOIN auth.users u ON tw.claim->'actor'->>'kind' = 'user' AND u.id::text = tw.claim->'actor'->>'id'
-  LEFT JOIN auth.service_accounts sa ON tw.claim->'actor'->>'kind' = 'service_account'
-    AND sa.id::text = tw.claim->'actor'->>'id' AND sa.kind <> 'user_delegated'
+  LEFT JOIN auth.service_accounts acting ON tw.claim->'actor'->>'kind' = 'service_account' AND acting.id::text = tw.claim->'actor'->>'id'
+  LEFT JOIN auth.users u ON u.id::text = CASE
+    WHEN tw.claim->'actor'->>'kind' = 'user' THEN tw.claim->'actor'->>'id'
+    WHEN acting.account_access = 'owner' THEN acting.owned_by_user_id::text END
+  LEFT JOIN auth.service_accounts sa ON sa.id = acting.id AND acting.account_access <> 'owner'
 `;
 
 /**
- * Assigns the person or service account holding a claim where an older release left them unassigned; runs on every start. A start without
- * such claims only reads. Each repair holds the item row lock that claims and assignee changes hold, and reads the
- * claim again under it, so a replica starting while another releases or unassigns the holder cannot assign them back.
- * Claims of deleted principals and user-delegated service accounts get no assignee.
+ * Comments and reactions keep the ID of a service account that was deleted, so its name can still be read. With a foreign
+ * key the database would remove the ID, or the whole reaction, together with the account.
+ */
+const keepDeletedAccounts = async (table: "comments" | "item_reactions"): Promise<void> => {
+  const constraint = `${table}_service_account_id_fkey`;
+  const references = async (db: SQL) =>
+    (await db`SELECT 1 FROM pg_constraint WHERE conrelid = ${`spaces.${table}`}::regclass AND conname = ${constraint}`).length > 0;
+  if (!(await references(sql))) return;
+  // Dropping the reference locks the table it points to as well, and every sign-in with a key reads that one.
+  await withTableLock(sql, [`spaces.${table}`, "auth.service_accounts"], async (tx) => {
+    // Another replica that starts at the same time may drop it first.
+    await tx.unsafe(`LOCK TABLE spaces.${table} IN ACCESS EXCLUSIVE MODE`).simple();
+    if (await references(tx)) await tx.unsafe(`ALTER TABLE spaces.${table} DROP CONSTRAINT ${constraint}`).simple();
+  });
+};
+
+/**
+ * Assigns whoever holds a claim where an older release left them unassigned: the person, also for a program with all their
+ * rights, or the service account itself. Runs on every start. A start without such claims only reads. Each repair holds
+ * the item row lock that claims and assignee changes hold, and reads the claim again under it, so a replica starting while
+ * another releases or unassigns the holder cannot assign them back. Completed tasks and claims of deleted people and
+ * accounts get no assignee. Nobody is notified.
  */
 export const backfillClaimAssignees = async (db = sql): Promise<number> => {
   const candidates = await db<{ item_id: string }[]>`
     SELECT tw.item_id
-    FROM spaces.task_work tw
+    FROM spaces.task_work tw JOIN spaces.items i ON i.id = tw.item_id AND i.completed_at IS NULL
     ${claimHolderJoins()}
     WHERE tw.claim IS NOT NULL AND (u.id IS NOT NULL OR sa.id IS NOT NULL)
       AND NOT EXISTS (
         SELECT 1 FROM spaces.item_assignees ia
-        WHERE ia.item_id = tw.item_id AND (ia.user_id = u.id OR ia.service_account_id = sa.id)
+        WHERE ia.item_id = tw.item_id AND (ia.user_id = u.id OR ia.service_account_id = acting.id)
       )
   `;
   let added = 0;
@@ -163,7 +184,7 @@ export const backfillClaimAssignees = async (db = sql): Promise<number> => {
       const inserted = await tx`
         INSERT INTO spaces.item_assignees (item_id, user_id, service_account_id)
         SELECT tw.item_id, u.id, sa.id
-        FROM spaces.task_work tw
+        FROM spaces.task_work tw JOIN spaces.items i ON i.id = tw.item_id AND i.completed_at IS NULL
         ${claimHolderJoins()}
         WHERE tw.item_id = ${itemId}::uuid AND tw.claim IS NOT NULL AND (u.id IS NOT NULL OR sa.id IS NOT NULL)
         ON CONFLICT DO NOTHING
@@ -822,7 +843,8 @@ export const migrate = async (): Promise<void> => {
   await createIndexes(sql, "spaces.comments", [{ name: "idx_comments_short_id", definition: "(short_id)", unique: true }]);
   await sql`DROP INDEX IF EXISTS spaces.idx_comments_item`.simple();
   // Standalone and agent service accounts author comments under their own name.
-  await addColumns(sql, "spaces.comments", { service_account_id: "UUID REFERENCES auth.service_accounts(id) ON DELETE SET NULL" });
+  await addColumns(sql, "spaces.comments", { service_account_id: "UUID" });
+  await keepDeletedAccounts("comments");
   console.log("  ✓ spaces.comments table");
 
   await sql`
@@ -831,7 +853,7 @@ export const migrate = async (): Promise<void> => {
       item_id UUID NOT NULL REFERENCES spaces.items(id) ON DELETE CASCADE,
       emoji TEXT NOT NULL,
       user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
-      service_account_id UUID REFERENCES auth.service_accounts(id) ON DELETE CASCADE,
+      service_account_id UUID,
       created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
       CONSTRAINT item_reactions_one_reactor CHECK (num_nonnulls(user_id, service_account_id) = 1)
     )
@@ -845,6 +867,7 @@ export const migrate = async (): Promise<void> => {
     },
     { name: "idx_item_reactions_item_emoji_created", definition: "(item_id, emoji, created_at)" },
   ]);
+  await keepDeletedAccounts("item_reactions");
 
   await sql`
     CREATE OR REPLACE FUNCTION spaces.check_overlap(

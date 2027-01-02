@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { AssistantChatResult } from "../chat-context";
 import { emptySidebarSnapshot, fileResult, minutesAgo, SIDEBAR_NOW, sidebarSnapshot, source, upload } from "./AssistantChatSidebar.fixture";
+import { calendarDay } from "./calendar-days";
 import {
   buildFilesModel,
   buildResultsModel,
   buildSourceEntries,
   buildWorkingModel,
-  calendarDay,
   groupByTime,
   matchChatSearch,
   resultsInFolder,

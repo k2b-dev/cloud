@@ -5,7 +5,7 @@ section: Work
 order: 111
 description: Pick up a shared request, write and send replies, organize email, and fix common Mail problems.
 tags: [mail, email, collaboration, guide]
-updated: 2026-12-22
+updated: 2027-01-01
 ---
 
 # Work through email in Mail
@@ -124,6 +124,8 @@ a human reply, the conversation moves to **Waiting for reply**.
   mailbox's own addresses starts with no recipient; add one before sending.
 - **Reply** on a message uses that message for the recipients and the quote. If
   you already started a reply to another message, Mail keeps your draft.
+  On a phone, you can write before the reply is ready. If you leave the
+  conversation before then, Mail does not keep these words.
 - **Cc** and **Bcc** open the field you chose and put the cursor in it.
 - If a part of the reader could not be loaded, Mail names it above the messages.
   Choose **Try again**; the messages stay readable meanwhile.
@@ -211,6 +213,22 @@ A mailbox manager can share these access levels:
 
 For every change, even an internal note, a program also needs a sign-in that may
 write.
+
+A program with all your rights and you in the browser share your work. You can
+finish a draft that the program began, take back an email that it scheduled, and
+undo a move that it made, and the program can do the same with yours. The
+activity names who did what. You cannot undo the moves of a service account with
+rights of its own, and it cannot undo yours. Drafts and scheduled emails belong
+to everybody who may edit the mailbox. A service account with rights of its own
+can save a draft that you began in the browser, but not one that a program with
+all your rights began, nor one that a service account began and a person took
+over.
+
+A program can order something that runs later, such as a scheduled email. Before
+it runs, Mail checks the API key or OAuth token of the program, its account, and
+its access to the mailbox. If one of them is gone or the token has expired, the
+action fails with a reason. An email that was not sent goes back to the drafts
+with its attachments.
 
 A mailbox always keeps at least one administrator with an active account: a
 person who is neither locked nor expired, an active service account of the
@@ -526,4 +544,5 @@ navigation is the better choice when you only want it out of your way.
 | Send is waiting | Finish uploads, reconnect, and wait for the shared draft to save. Check the visible reason. |
 | Mail is delayed | Pull down the list, check the mailbox connection, and ask a manager to inspect [failed synchronization](/en/apps/mail/automation#check-failed-synchronization). |
 | Delete is blocked by Keep | Archive instead, or ask a Cloud administrator to review whether protection can be lifted. |
+| A scheduled email is back in the drafts | Read the reason at the email. Sign the program in again or ask for access, then send the draft again. |
 | A save or send failed | Read the reason and use the offered retry. After an uncertain send, check Outbox and Sent before sending again. |

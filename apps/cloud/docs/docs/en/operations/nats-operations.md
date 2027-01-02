@@ -518,6 +518,54 @@ Keep the per-bucket results with the upgrade record. Do not delete a stream,
 purge live subjects, or apply this command to scheduler, pump or mutex buckets
 as a substitute for this cleanup.
 
+## Upgrade to Sync 7.4.1
+
+Sync 7.4.1 changes how a worker stops, and it needs one more permission when you
+restrict the subjects of an application's NATS account. You migrate nothing, and
+older and newer instances can run side by side.
+
+### Check access of restricted accounts
+
+If an application's account may publish to every subject, as the generated DEV
+and TEST users may, you have nothing to do.
+
+Otherwise grant this publish request, with inbox replies allowed, before you
+deploy:
+
+| Request | Bucket | Calls that fail without it |
+| --- | --- | --- |
+| `$JS.API.STREAM.MSG.GET.KV_<bucket>` | Every ephemeral bucket in which the account renews or deletes entries, `KV_S6_E_<hash>` | `touch()`, `delete()` |
+| `$JS.API.STREAM.MSG.GET.KV_<bucket>` | Every pump bucket that the account uses, `KV_S6_P_<hash>` | `start()`, `get()`, `cancel()`, and the pump's workers |
+
+These calls now ask the leader of the stream, because a replica that lags could
+report a live entry as missing. An account that reads ephemeral snapshots or runs
+pump workers already needs the same grant. An account that only renews or deletes
+entries, or only starts a pump, needs it now. Keep
+`$JS.API.STREAM.INFO.KV_<bucket>` for the same buckets, and take the exact names
+from the Sync inventory of the account.
+
+Every application renews its registration this way. Without the grant, the
+renewal fails, and the application can disappear from the gateway.
+
+### What changes when a worker stops
+
+A worker that stops now finishes the work that it has received. Before, it
+dropped work that it had received but not begun, and NATS delivered this work
+again only after the acknowledgement wait: a mailbox could wait three minutes for
+its next change. Now:
+
+- A handler can begin shortly after `stop()`. `drain()` waits for it.
+- A stop can take up to a quarter of a second longer when the worker has just
+  asked NATS for work.
+- Within one process, the next worker of the same job, queue, topic consumer,
+  scheduler or pump starts only after the old one has finished.
+- A worker that does not finish within its budget does not hold up the process.
+  The error `Sync drain exceeded its shutdown budget` names it under `workers`,
+  for example `job mail:execute-command`.
+
+One case remains in a cluster: work that is published within about a millisecond
+of the stop can still wait for the acknowledgement wait.
+
 ## Accept an updated installation
 
 After the coordinated deployment, verify application readiness, NATS resource

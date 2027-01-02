@@ -1,4 +1,5 @@
 import { popover as popoverPrimitive } from "@ui-sdk/core/popover";
+import { createSignal } from "solid-js";
 import { belowModal } from "../../internal/open-layers";
 import { partId, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
 import { bindSlot } from "./bind";
@@ -17,6 +18,20 @@ export type PopoverParts = {
   Title: SlotComponent;
   Close: SlotComponent;
 };
+
+/**
+ * Where a popover stands while a step in it holds it (`steps.ts`), in place of what its caller asked for: at the line of its
+ * fixed edge, read on every frame, and on its own side of that line. The line keeps to the window by itself: with no room
+ * left to keep, core has no reason to change the side.
+ */
+export type Stand = {
+  anchor: { getBoundingClientRect: () => DOMRect };
+  side: "top" | "bottom";
+  sideOffset: 0;
+  collisionPadding: 0;
+};
+/** The popovers on the page: `hold` lets one stand at a place instead of its trigger; `anchor` is the one its caller gave. */
+export const standing: WeakMap<Element, { hold: (at: Stand | undefined) => void; anchor: () => unknown }> = /* @__PURE__ */ new WeakMap();
 
 /**
  * A non-modal popover next to its trigger; Escape and an outside press close it. `presentation: "sheet"` slides it up
@@ -57,17 +72,27 @@ export function usePopover(
       return bindSlot(handle, "trigger", { id: boundId, disabled: !!props.disabled }, element);
     },
     // as a sheet on the phone it holds its bottom when its content changes height, as a dialog's sheet does
-    Popup: (props) => (
-      <Content
-        {...props}
-        ref={(element: HTMLElement) => {
-          surface = element;
-          holdSheetBottom(element);
-          holdSheetOpen(element);
-          props.ref?.(element);
-        }}
-      />
-    ),
+    Popup: (props) => {
+      const [at, hold] = createSignal<Stand>();
+      // a function: a condition in the markup would make a memo each time core reads it in a handler
+      const placed = () => at() ?? props;
+      return (
+        <Content
+          {...props}
+          anchor={placed().anchor}
+          side={placed().side}
+          sideOffset={placed().sideOffset}
+          collisionPadding={placed().collisionPadding}
+          ref={(element: HTMLElement) => {
+            surface = element;
+            standing.set(element, { hold, anchor: () => props.anchor });
+            holdSheetBottom(element);
+            holdSheetOpen(element);
+            props.ref?.(element);
+          }}
+        />
+      );
+    },
     Title: slotComponent(handle, "title", "h2"),
     Close: slotComponent(handle, "close", "button"),
   };

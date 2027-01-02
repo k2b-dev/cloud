@@ -1,4 +1,3 @@
-import { HistoryActorName } from "@k2b/cloud/history/v2";
 import { Chip, Digest, Text } from "@k2b/ui/v2";
 import type { ActivityRow } from "./activity-labels";
 
@@ -10,19 +9,11 @@ export const outcomeChip = (row: ActivityRow) =>
     <Chip>{row.outcome.label}</Chip>
   );
 
-export default function AccountHistory(props: {
-  rows: readonly ActivityRow[];
-  label: string;
-  /** The day over the entries, where the history stands by days. */
-  day?: string;
-  current?: string;
-  href: (id: string) => string;
-}) {
+export default function AccountHistory(props: { rows: readonly ActivityRow[]; label: string; href: (id: string) => string }) {
   return (
     <Digest
       timeline
       label={props.label}
-      day={props.day}
       activity={props.rows.map((row) => ({
         id: row.id,
         icon: row.icon,
@@ -34,11 +25,8 @@ export default function AccountHistory(props: {
           </>
         ),
         href: props.href(row.id),
-        current: props.current === row.id,
         at: row.at,
         time: row.time,
-        // the kind of the event keeps its icon; the person is known, so only a key that acted is named
-        ...(row.via ? { actor: <HistoryActorName actor={row.via} /> } : {}),
         tag: outcomeChip(row),
       }))}
     />

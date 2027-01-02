@@ -126,6 +126,9 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
   mock.module("@k2b/cloud/services", () => ({
     logger: () => ({ warn: () => undefined }),
+    // Only the queries of the names use these, and the service that asks them is a fixture here.
+    serviceAccounts: {},
+    toPgUuidArray: () => "{}",
     weatherService: {
       location: { cookie: { name: "weather", parse: () => null } },
       forecast: {

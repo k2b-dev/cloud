@@ -182,8 +182,9 @@ and that a reader cannot.
 ### Upgrade Spaces user claims and assignments
 
 Spaces now assigns a person when they claim a task. On each start, an
-idempotent backfill adds missing assignee rows for active user claims. It skips
-claims whose user was deleted and service-account claims. No configuration is
+idempotent backfill adds missing assignee rows for active claims. A claim of a
+program with all rights of a person assigns this person. It skips completed
+tasks and claims whose user or account was deleted. No configuration is
 required. The backfill logs only when it adds rows.
 
 Assignee replacements that remove an active user claim holder now return
@@ -535,7 +536,7 @@ new channel value. It does not apply the ACP restriction or serve the new
 approval lists.
 
 After the rollout, ask Assistant to send a Mail draft. Open
-**My account → Activity → Open approvals**, the Assistant's **Approvals** view, and the draft.
+**My account → Activity → Approvals**, the Assistant's **Approvals** view, and the draft.
 Check that each shows the waiting request.
 Try to approve a `confirm` request through a client that sends
 `x-cloud-client: acp`. It must return `403` and leave the request open.
@@ -811,11 +812,11 @@ without links keep working through capability calls. See
 ### Draw the widget kinds in capability views
 
 Capability views gain `Timeline`, `List`, `Figure`, `Ticks`, `Status` and
-`Links`. Core and applications may be updated in any order, and no
-configuration or database migration is needed. Until Core runs the release
-with these kinds, it asks for view level 1, and updated applications answer it
-with the same words as text. During a rolling update, replicas of both releases
-may answer, so a result reads as text or as a drawing.
+`Links`. Update Core first, then the applications
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)).
+No configuration or database migration is needed. Applications of the earlier
+release keep working. During a rolling update, replicas of both releases may
+answer, so a result reads as text or as a drawing.
 
 A result that Core kept for a retried Action follows the level of whoever
 retries. An open approval whose recorded view cannot be shown any more says
@@ -825,10 +826,11 @@ that it needs a new review; people decline it and ask for a new one. See
 ### Ask for dates and times in capability forms
 
 Forms in capability views gain a field for a day and one for a day with a time.
-Core and applications may be updated in any order, and no configuration or
-database migration is needed. Until Core and the page that shows the form run
-the release with these fields, such a form reads as text: its title, its labels
-and its first values. A browser tab that was open during the update shows the
+Update Core first, then the applications
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)).
+No configuration or database migration is needed. Until Core and the page that
+shows the form run the release with these fields, such a form reads as text: its
+title, its labels and its first values. A browser tab that was open during the update shows the
 text until it is reloaded. Every other form stays a form. See
 [View levels](/en/docs/platform/capability-views#view-levels).
 

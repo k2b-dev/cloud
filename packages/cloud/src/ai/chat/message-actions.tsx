@@ -122,6 +122,8 @@ export type AiChatActions = {
   onShowQuestion?: (anchor: string) => void;
   onForkMessage?: ForkMessageHandler;
   onRetryMessage?: RetryMessageHandler;
+  /** The newest message of the chat. The edit dialog asks when it opens, so a retry never deletes what came meanwhile. */
+  newestMessageId?: () => string | undefined;
   onRetrySteer?: RetrySteerHandler;
   /** Quotes a message as a whole: where no text can be selected, on touch screens and from the keyboard. */
   onQuote?: (quote: AiQuoteDraft) => void;

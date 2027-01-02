@@ -235,6 +235,12 @@ Return results in the order the app ranks them, for example newest first.
 Cloud keeps that order within one priority and asks for one result more than
 it lists, so return up to `limit` results whenever there are that many.
 
+Give a result `priority: 0` when it should stand below what every other
+application found. Use it for results that a person seldom means when the same
+word names something of their own: the settings of the account do this, so the
+note "Passkeys for the office" stands above the setting "Passkeys". A result
+without a priority is an ordinary result.
+
 Tags and aliases help users and agents discover providers. They are not
 permissions. Use stable, lower-case values without `#`, and keep each meaning
 unique within the app.
@@ -313,7 +319,9 @@ publish. Add other Queries for app-specific list, filter, lookup, or exhaustive
 traversal semantics when they have a stable cross-client use.
 
 Cloud ranks results by app-provided priority after merging providers; results
-with the same priority keep the order their app returned.
+with the same priority keep the order their app returned. Results without a
+priority come after those with a higher one, and results with `priority: 0`
+come last.
 One provider failure does not fail the complete search: successful providers
 still return partial results with HTTP 200 and `failedApps` identifies unavailable
 sources. A shared registry or invocation
@@ -374,7 +382,9 @@ soon as that application answers. New sections are appended below the ones
 already shown, so nothing on screen moves and the keyboard selection stays on
 its result. Matching pages and actions come first. An action that finishes
 loading after results are on screen appears with the next keystroke instead
-of pushing them down. An application with more results than it listed offers
+of pushing them down. Results with `priority: 0` wait until every other
+application has answered, failed, or run out of time; then they are appended at
+the end. A search that asks one application shows them at once. An application with more results than it listed offers
 **Show more from Mail**, which lists its next 30 results below the ones already
 shown and keeps the selection. After 90 results from one application, it asks
 for a narrower search instead. When every application has answered, screen
@@ -703,6 +713,8 @@ once someone types their word. The translated title names the row; the tag,
 aliases, title, and app name are search words. Translate tag titles in
 `presentation.translations` under `searchTags`. Write aliases in German and
 English, for example `"tabelle"` and `"table"`, because aliases are not translated.
+Core's `profile` tag is the exception: a setting of the account is a place to
+open, not content to insert, so no composer lists it.
 
 Name a tag that stands for one kind of resource after that Resource Type's
 local ID, for example the tag `note` for `notebooks.note` and `contact` for
@@ -994,6 +1006,7 @@ restores the global search without reopening the dialog.
 | --- | --- | --- |
 | Assistant project | `assistant.project` with the public project ID | Your chats in the selected project, matched by title and message content |
 | Mail mailbox | `mail.mailbox` with the public mailbox ID | Messages and attachments in that mailbox, newest first |
+| My account | Core with the tag `profile` (also `#profile` and `#profil`) | The settings of your own account, by name and page. Without the tag, they stand below the results of all other applications. A person in the browser or in the mobile app finds them; API keys, OAuth clients, the Assistant and background work get none |
 | Accounts | Accounts app context | Groups; administrators can also find users and service accounts |
 
 Project and mailbox scopes are hidden contexts, not additional discoverable

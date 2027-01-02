@@ -88,6 +88,9 @@ const screen = () => {
     const settings = fixtureSettings();
     // a venue nobody else works in yet
     if (variant === "alone") settings.accessEntries = [];
+    // only an entry that denies access
+    if (variant === "denied")
+      settings.accessEntries = settings.accessEntries.slice(0, 1).map((entry) => ({ ...entry, permission: "none" }));
     return (
       <VenueSettingsScreen
         initial={settings}

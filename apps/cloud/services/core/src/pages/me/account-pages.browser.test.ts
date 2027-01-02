@@ -3,12 +3,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as cloud from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { DEFAULT_ACCOUNT_CATEGORY_POLICY } from "@k2b/cloud/contracts";
 import { defaultRailPreferences } from "@k2b/cloud/contracts/rail-preferences";
 import { defaultScreenPreferences } from "@k2b/cloud/contracts/screen-preferences";
 import * as server from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
+import * as approvalService from "@k2b/cloud/services/approvals";
 import { personServiceAccounts } from "@k2b/cloud/services/person-service-accounts";
 import { railPreferences } from "@k2b/cloud/services/rail-preferences";
 import { screenPreferences } from "@k2b/cloud/services/screen-preferences";
@@ -18,11 +20,13 @@ import { LocaleProvider } from "@k2b/ui";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { createComponent, type JSX } from "solid-js";
 import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 import { plexPreloads } from "../../../../../../../packages/ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { searchAccountSettings } from "./account-search";
+import { ACCOUNT_SETTINGS } from "./account-settings";
 
 // The account pages on v2 as the server renders them, before any island hydrates: the v2 rules (outline and measured
 // layout), no loading state in the first picture, and what the address keeps. Only a real engine lays them out.
@@ -115,17 +119,25 @@ let pending: { id: string; createdAt: Date } | null = null;
 let approvalsPage = fixture.openApprovals;
 let serviceAccounts = fixture.serviceAccounts;
 let keyEndsSoon = false;
+/** The apps that run; without the mobile app unless a test adds it. */
+let runtimeApps = fixture.runtimeApps;
+
+/** The groups the directory read answers with, in no particular order, as the database gives them. */
+let memberships: { id: string; name: string; label?: string }[] = [];
+const named = (names: readonly string[]) => names.map((name, index) => ({ id: `group-${index}`, name }));
 
 const spies: Array<{ mockRestore(): void }> = [];
 beforeEach(() => {
   setSystemTime(new Date(now));
   user = localUser;
+  memberships = named([...localUser.memberofGroup, "inherited-fixture-team"]);
   freeIpaEnabled = false;
   requestsEnabled = false;
   pending = null;
   approvalsPage = fixture.openApprovals;
   serviceAccounts = fixture.serviceAccounts;
   keyEndsSoon = false;
+  runtimeApps = fixture.runtimeApps;
   spies.push(
     spyOn(cloudSsr, "Layout").mockImplementation(((props: { c: Parameters<typeof server.getLocale>[0]; children: JSX.Element }) => {
       return createComponent(LocaleProvider, {
@@ -150,11 +162,8 @@ beforeEach(() => {
     ),
     spyOn(services.accountsAppService.accountRequest, "getPendingForUser").mockImplementation(async () => pending as never),
     spyOn(services.accountsAppService.accountRequest, "isEnabled").mockImplementation(async () => requestsEnabled),
-    spyOn(services.accountsAppService.user.group, "list").mockImplementation(async ({ recursive }) => {
-      const direct = user.memberofGroup.filter((name) => name !== "internal-fixture-group");
-      const items = recursive ? [...direct, "inherited-fixture-team"] : direct;
-      return { items, total: items.length, page: 1, perPage: items.length, hasNext: false };
-    }),
+    // the directory's groups, direct and inherited; the session's projection also holds an internal one
+    spyOn(services.accountsAppService.user.group, "named").mockImplementation(async () => memberships),
     spyOn(personServiceAccounts, "list").mockImplementation(async () => ({ items: serviceAccounts, total: serviceAccounts.length })),
     spyOn(personServiceAccounts, "overview").mockImplementation(async () => ({ total: serviceAccounts.length, keyEndsSoon })),
     spyOn(services.webauthn, "listForUser").mockResolvedValue(fixture.passkeys(localUser.id)),
@@ -178,7 +187,8 @@ beforeEach(() => {
     // a page of the deliveries with the state the page asked for, as the service filters them
     spyOn(services.notifications.user.history, "list").mockImplementation(async ({ status }) => {
       const items = fixture.deliveries.filter((item) => status === undefined || item.status === status);
-      return { items, total: items.length, page: 1, perPage: 25, totalPages: 1 };
+      const failed = fixture.deliveries.filter((item) => item.status === "failed").length;
+      return { items, total: items.length, failed, page: 1, perPage: 25, totalPages: 1 };
     }),
     spyOn(services.notifications.user.quiet, "get").mockResolvedValue({
       doNotDisturbUntil: null,
@@ -192,6 +202,10 @@ beforeEach(() => {
       adminPairing: false,
     }),
     spyOn(server, "loadPendingApprovals").mockImplementation(async () => approvalsPage),
+    spyOn(approvalService, "countPending").mockImplementation(async () => ({
+      total: approvalsPage.count + approvalsPage.elsewhere,
+      apps: {},
+    })),
     spyOn(services.appApproval, "listDevices").mockResolvedValue({ items: fixture.appDevices, nextCursor: null }),
     spyOn(server.auth.session, "getToken").mockReturnValue("demo-session" as never),
     spyOn(server.auth.session, "authenticateRequest").mockImplementation(async () => ({ user, data: { sid: "demo-session" } }) as never),
@@ -247,7 +261,10 @@ const request = (path: Path, locale: "en" | "de", query = "") =>
   new Hono()
     .use("*", async (c, next) => {
       c.set("user" as never, user as never);
-      c.set("runtime" as never, { apps: fixture.runtimeApps } as never);
+      c.set("actor" as never, { kind: "user", user } as never);
+      c.set("accessSubject" as never, { type: "user", userId: user.id } as never);
+      c.set("credentialKind" as never, "session" as never);
+      c.set("runtime" as never, { apps: runtimeApps } as never);
       await next();
     })
     .get(path, ...(pages[path] as (typeof pages)["/me"]))
@@ -320,12 +337,118 @@ const screens: { path: Path; query?: string; name: string }[] = [
   { path: "/me", name: "profile" },
   { path: "/me/security", name: "security" },
   { path: "/me/service-accounts", name: "service-accounts" },
-  { path: "/me", query: "?groups=all", name: "profile-all-groups" },
   { path: "/me/notifications", name: "notifications" },
   { path: "/me/activity", name: "activity-open" },
   { path: "/me/activity", query: "?kind=deliveries", name: "activity-deliveries" },
   { path: "/me/activity", query: "?kind=sign-ins", name: "activity-sign-ins" },
 ];
+
+/** What a setting's place on its page looks like for a person who came from the search. */
+const placeOf = async (tab: Page, id: string) => {
+  await tab.evaluate((place) => {
+    location.hash = "";
+    location.hash = `#${place}`;
+  }, id);
+  await settled(tab);
+  return tab.evaluate((place) => {
+    const found = document.querySelectorAll(`[id="${place}"]`);
+    const box = found[0]?.getBoundingClientRect();
+    return {
+      count: found.length,
+      text: found[0]?.textContent ?? "",
+      inView: !!box && box.height > 0 && box.top > -1 && box.top < innerHeight - 40 && box.left >= 0 && box.right <= innerWidth + 1,
+    };
+  }, id);
+};
+
+/** What the page marks as open, without the numbers beside it: the area in the navigation, then the tab if it has tabs. */
+const opened = (tab: Page) =>
+  tab.locator('main [aria-current="page"]').evaluateAll((marked) =>
+    marked.map((entry) => {
+      const name = entry.cloneNode(true) as Element;
+      for (const count of name.querySelectorAll(".k2-ni-count, .k2-tab-count")) count.remove();
+      return name.textContent?.trim();
+    }),
+  );
+
+describe("the settings of the account in the Cloud search", () => {
+  const people: { name: string; user: User; freeIpa?: boolean; requests?: boolean }[] = [
+    { name: "FreeIPA account", user: ipaUser, freeIpa: true },
+    { name: "local account", user: localUser, freeIpa: true, requests: true },
+    { name: "guest", user: { ...localUser, roles: ["local", "guest"], profile: "guest" } },
+  ];
+  const seen = new Set<string>();
+  for (const [index, person] of people.entries())
+    test(`a ${person.name} finds every setting of the own pages, and each result opens at it`, async () => {
+      user = person.user;
+      freeIpaEnabled = person.freeIpa ?? false;
+      requestsEnabled = person.requests ?? false;
+      const apps = [...fixture.runtimeApps, { ...fixture.runtimeApps[0]!, id: "pwa", routes: ["/pwa"] }];
+      runtimeApps = apps;
+      spies.push(spyOn(cloud, "listApps").mockResolvedValue(apps as never), spyOn(services.pwaDevices, "list").mockResolvedValue([]));
+      const findings: string[] = [];
+      for (const [view, locale] of [
+        [desktop, "de"],
+        [phone, "en"],
+      ] as const) {
+        const items = await searchAccountSettings(
+          {
+            authority: {
+              actor: {
+                kind: "user",
+                user,
+                delegation: { kind: "invocation", callingAppId: "core", credentialKind: "session", invocationId: "test" },
+              },
+              accessSubject: { type: "user", userId: user.id },
+              credentialKind: "invocation",
+              scopes: [],
+            },
+            origin: "http",
+            via: null,
+            locale,
+          },
+          { query: "", tags: ["profile"], limit: 31 },
+        );
+        const byPage = Map.groupBy(items, (item) => item.links[0]!.href.split("#")[0]!);
+        for (const [address, settings] of byPage) {
+          const { pathname, search } = new URL(address, origin);
+          const tab = await open(view, pathname as Path, locale, search);
+          try {
+            const marked = await opened(tab);
+            for (const { ref, title, context, links } of settings) {
+              seen.add(ref.id);
+              const id = new URL(links[0]!.href, origin).hash.slice(1);
+              const say = (what: string) => findings.push(`${view.name} ${locale} ${title} (${links[0]!.href}): ${what}`);
+              if (context?.split(" · ").at(-1) !== marked[0]) say(`${marked[0]} is open, not its page`);
+              // without a place, the setting is the open area or the open tab itself: the others are named there as well
+              if (!id) {
+                if (marked.at(-1) !== title) say(`${marked.at(-1)} is open`);
+                continue;
+              }
+              const place = await placeOf(tab, id);
+              if (place.count !== 1) say(`its place stands ${place.count} times on the page`);
+              else if (!place.text.toLowerCase().includes(title.toLowerCase())) say("its place does not name it");
+              else if (!place.inView) say("its place is not in view");
+            }
+            // the other way round: a place the page shows this person is one the search finds
+            const shown = await tab.evaluate(() =>
+              [...document.querySelectorAll("section[id]")].filter((section) => section.checkVisibility()).map((section) => section.id),
+            );
+            const places = items
+              .map((item) => new URL(item.links[0]!.href, origin))
+              .filter((place) => place.pathname + place.search === address);
+            for (const id of shown)
+              if (!places.some((place) => place.hash === `#${id}`))
+                findings.push(`${view.name} ${address}: the search finds nothing at #${id}`);
+          } finally {
+            await tab.close();
+          }
+        }
+      }
+      expect(findings).toEqual([]);
+      if (index === people.length - 1) expect([...seen].sort()).toEqual(ACCOUNT_SETTINGS.map((setting) => setting.id).sort());
+    }, 60_000);
+});
 
 describe("account pages on v2", () => {
   test("every page keeps the v2 rules at 1440, 1024 and 390 px, with no loading state in its first picture", async () => {
@@ -354,85 +477,106 @@ describe("account pages on v2", () => {
   }, 240_000);
 
   for (const view of [desktop, phone]) {
-    test(`the account history keeps outcomes, reasons, links and precise dates visible at ${view.name}px`, async () => {
-      for (const screen of screens.filter(({ name }) => ["security", "activity-sign-ins", "activity-deliveries"].includes(name))) {
-        const tab = await open(view, screen.path, "de", screen.query);
+    test(`the recent sign-ins keep links and precise dates visible at ${view.name}px`, async () => {
+      const tab = await open(view, "/me/security", "de");
+      try {
+        const events = tab.locator('[data-k2-part="Digest"][data-timeline] > [data-k2-part="Digest.Entry"][data-timeline]');
+        const expected = fixture.accountEvents.slice(0, 3);
+        const times = await events.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
+        expect(times).toEqual(expected.map((entry) => entry.createdAt));
+        expect(
+          await events.evaluateAll((rows) => rows.every((row) => row.hasAttribute("data-connected") === !!row.nextElementSibling)),
+        ).toBe(true);
+        const links = await events.locator("a").evaluateAll((items) => items.map((item) => item.getAttribute("href")));
+        expect(links).toEqual(expected.map((entry) => `/me/activity?kind=sign-ins&entry=${entry.id}`));
+      } finally {
+        await tab.close();
+      }
+    }, 60_000);
+
+    test(`each entry of the activity says what, with what, its state and its time at ${view.name}px`, async () => {
+      for (const { query, expected, problem } of [
+        { query: "?kind=sign-ins", expected: fixture.accountEvents, problem: "Anmeldung mit Passkey" },
+        { query: "?kind=deliveries", expected: fixture.deliveries, problem: "Raum für die Vollversammlung" },
+      ]) {
+        const tab = await open(view, "/me/activity", "de", query);
         try {
-          const events = tab.locator('[data-k2-part="Digest"][data-timeline] > [data-k2-part="Digest.Entry"][data-timeline]');
-          const delivery = screen.name === "activity-deliveries";
-          const recent = screen.name === "security";
-          const expected = delivery ? fixture.deliveries : recent ? fixture.accountEvents.slice(0, 3) : fixture.accountEvents;
-          const times = await events.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
+          const rows = tab.locator(view === desktop ? "main tbody tr:has(time)" : "main .k2-table-phone .k2-row").filter({ visible: true });
+          const times = await rows.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
           expect(times).toEqual(expected.map((entry) => entry.createdAt));
-          expect(
-            await events.evaluateAll((rows) => rows.every((row) => row.hasAttribute("data-connected") === !!row.nextElementSibling)),
-          ).toBe(true);
-          const links = await events.locator("a").evaluateAll((items) => items.map((item) => item.getAttribute("href")));
-          expect(links).toEqual(expected.map((entry) => `/me/activity?kind=${delivery ? "deliveries" : "sign-ins"}&entry=${entry.id}`));
-          if (recent) continue;
-          // from 700 px an entry is one line: what happened, quietly where, and the time at the end; only the reason of a
-          // failed delivery may take a second one
-          if (view === desktop) {
-            await settled(tab);
-            const heights = await events.locator("> .k2-row").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-            expect(heights.filter((_, index) => !delivery || index !== 4)).toEqual(expected.slice(delivery ? 1 : 0).map(() => 42));
-          }
-          const problem = events.filter({ hasText: delivery ? "Raum für die Vollversammlung" : "Unbekannter Sicherheitsschlüssel" });
-          const text = await problem.innerText();
-          if (delivery) {
-            expect(text).toContain("Der Zustelldienst hat einen Fehler gemeldet.");
-            expect(text).toContain("Fällig");
-            expect(text).not.toContain("550 5.1.1");
-            const detail = await content("/me/activity", "de", `?kind=deliveries&entry=${fixture.deliveries[4]!.id}`);
-            expect(detail).toContain('href="/app/spaces"');
-            expect(detail).not.toContain("550 5.1.1");
-          } else {
-            expect(text).toContain("Anmeldung mit Passkey");
-            expect(text.match(/Abgelehnt/g)).toHaveLength(1);
-            // only the entry of a key says who acted
-            const named = await events.evaluateAll((rows) =>
-              rows.flatMap((row) => row.querySelector(".k2-event-actor")?.textContent ?? []),
-            );
-            expect(named).toEqual([`${localUser.displayName} · über Backup-Skript`]);
-            const detail = await content("/me/activity", "de", `?kind=sign-ins&entry=${fixture.accountEvents[4]!.id}`);
-            expect(detail).toContain(`${localUser.displayName} über Backup-Skript`);
-          }
-          expect(await problem.getByRole("button").count()).toBe(0);
-          expect(await problem.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+          const links = await rows.locator("a").evaluateAll((items) => items.map((item) => item.getAttribute("href")));
+          expect(links).toEqual(expected.map((entry) => `/me/activity${query}&entry=${entry.id}`));
+          const text = await rows.filter({ hasText: problem }).innerText();
+          // the state stands once, with where the entry came from
+          expect(text.match(/Abgelehnt|Fehlgeschlagen/g)).toHaveLength(1);
+          expect(text).toContain(query.includes("deliveries") ? "Spaces · Fällig" : "Unbekannter Sicherheitsschlüssel");
+          expect(text).not.toContain("550 5.1.1");
+          expect(await rows.getByRole("button").count()).toBe(0);
+          // only the entry of a key says what acted
+          const named = (await rows.allInnerTexts()).filter((row) => row.includes("über"));
+          expect(named).toEqual(query.includes("deliveries") ? [] : [expect.stringContaining("Telefonnummer · über Backup-Skript")]);
         } finally {
           await tab.close();
         }
       }
+      const detail = await content("/me/activity", "de", `?kind=deliveries&entry=${fixture.deliveries[4]!.id}`);
+      expect(detail).toContain("Der Zustelldienst hat einen Fehler gemeldet.");
+      expect(detail).toContain('href="/app/spaces"');
+      expect(detail).not.toContain("550 5.1.1");
+      const byKey = await content("/me/activity", "de", `?kind=sign-ins&entry=${fixture.accountEvents[4]!.id}`);
+      expect(byKey).toContain("Ausgeführt von");
+      expect(byKey).toContain(`${localUser.displayName} über Backup-Skript`);
     }, 60_000);
   }
 
-  test("the profile's groups omit internal groups from the session projection", async () => {
-    user = { ...localUser, memberofGroup: [...localUser.memberofGroup, "internal-fixture-group"] };
-    const html = await content("/me", "en");
-    expect(html).not.toContain(">internal-fixture-group<");
-    expect(html).not.toContain("search=internal-fixture-group");
-    expect(html).toContain("team-design");
-    expect(services.accountsAppService.user.group.list).toHaveBeenCalledWith({ userId: user.id, recursive: false });
+  /** The section of the groups as the server sent it. */
+  const groupSection = (html: string) => /<section[^>]*id="groups"[\s\S]*?<\/section>/.exec(html)![0];
+  /** The names as assistive technology gets them: the items of the list in the region of the groups. */
+  const groupNames = async (locale: "en" | "de") => {
+    const tab = await open(desktop, "/me", locale);
+    try {
+      const region = tab.getByRole("region", { name: locale === "de" ? "Gruppen" : "Groups" });
+      return await region.getByRole("list").getByRole("listitem").allInnerTexts();
+    } finally {
+      await tab.close();
+    }
+  };
+
+  test("the profile names every group once, in the order of the person's language, with nothing to press", async () => {
+    memberships = [
+      { id: "1", name: "team-10" },
+      { id: "2", name: "zentrale" },
+      { id: "3", name: "Archiv" },
+      { id: "4", name: "team-2" },
+      { id: "5", name: "übersetzung" },
+      { id: "6", name: "ubahn" },
+      // a label somebody chose stands instead of the name, and a second group of the same name is a group of its own
+      { id: "7", name: "old-name", label: "büro IT" },
+      { id: "8", name: "zentrale" },
+    ];
+    // umlauts beside their vowel, capitals beside small letters, numbers by their value
+    const german = ["Archiv", "büro IT", "Team-2", "Team-10", "Ubahn", "Übersetzung", "Zentrale", "Zentrale"];
+    expect(await groupNames("de")).toEqual(german);
+    const english = await content("/me", "en");
+    expect(await groupNames("en")).toEqual(["Archiv", "büro IT", "team-2", "team-10", "ubahn", "übersetzung", "zentrale", "zentrale"]);
+    const section = groupSection(english);
+    expect(section).not.toContain("<a ");
+    expect(section).not.toContain("<button");
+    expect(section).not.toContain("data-icon");
+    expect(section).not.toContain("<i ");
+    expect(services.accountsAppService.user.group.named).toHaveBeenLastCalledWith({ userId: user.id });
+    // an old address with the parameter of the former list shows the same
+    expect(groupSection(await content("/me", "en", "?groups=all"))).toBe(section);
   });
 
-  test("the profile shows the first six groups, and every one with the inherited ones on request", async () => {
-    // eight direct groups, of which the person manages three: those come first
-    const first = await content("/me", "en");
-    const shown = (html: string) => localUser.memberofGroup.concat("inherited-fixture-team").filter((name) => html.includes(`>${name}<`));
-    // the three managed ones, then the first three of the five others
-    expect(shown(first)).toEqual(["team-design", "team-events", "summer-party-2026", "projekt-umzug", "redaktion", "it-support"]);
-    expect(first.indexOf(">team-events<")).toBeLessThan(first.indexOf(">team-design<"));
-    expect(first).toContain('href="/me?groups=all#groups"');
-    // the old address `/me/access` and the figure of the first row lead here
-    expect(first).toContain('id="groups"');
-    const all = await content("/me", "en", "?groups=all");
-    expect(shown(all)).toHaveLength(9);
-    expect(all).toContain('href="/me#groups"');
-    // showing fewer folds the list: its chevron points up, not onwards
-    const fewer = /<a[^>]*href="\/me#groups"[^>]*>[\s\S]*?<\/a>/.exec(all)?.[0] ?? "";
-    expect(fewer).toContain("chevron-up");
-    expect(fewer).not.toContain("chevron-right");
-    expect(first).toMatch(/href="\/me\?groups=all#groups"[^>]*>[\s\S]*?chevron-right/);
+  test("the profile takes the groups from the directory, not from the session, and says when there is none", async () => {
+    user = { ...localUser, profile: "guest", memberofGroup: ["internal-fixture-group"] };
+    memberships = [];
+    const html = await content("/me", "en");
+    expect(html).not.toContain("internal-fixture-group");
+    expect(groupSection(html)).toContain("You are not a member of any groups yet.");
+    memberships = [{ id: "1", name: "gartenteam" }];
+    expect(await groupNames("en")).toEqual(["gartenteam"]);
   });
 
   test("the profile offers the FreeIPA request and shows a waiting one with its withdrawal", async () => {
@@ -450,18 +594,6 @@ describe("account pages on v2", () => {
     expect(waiting).toContain("Request pending since");
     expect(waiting).toContain(">Withdraw request<");
     expect(waiting).not.toContain(">Request FreeIPA account<");
-  });
-
-  test("inherited memberships remain reachable when all direct groups are internal", async () => {
-    user = { ...localUser, memberofGroup: ["internal-fixture-group"] };
-    const direct = await content("/me", "en");
-    expect(direct).toContain('href="/me?groups=all#groups"');
-    expect(direct).not.toContain(">internal-fixture-group<");
-    expect(direct).not.toContain(">inherited-fixture-team<");
-    const inherited = await content("/me", "en", "?groups=all");
-    expect(inherited).toContain(">inherited-fixture-team<");
-    expect(inherited).not.toContain(">internal-fixture-group<");
-    expect(inherited).toContain('href="/me#groups"');
   });
 
   test("every old address of the account leads to its new place with every parameter", async () => {
@@ -493,9 +625,12 @@ describe("account pages on v2", () => {
     expect(services.notifications.user.history.list).not.toHaveBeenCalled();
     await content("/me/activity", "en", "?kind=sign-ins&activityDays=90");
     expect(services.audit.listSelfServiceActivity).toHaveBeenLastCalledWith(expect.objectContaining({ days: 90 }));
-    await content("/me/activity", "en", "?kind=deliveries&status=failed&page=2");
-    expect(services.notifications.user.history.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed", page: 2 }));
+    await content("/me/activity", "en", "?kind=deliveries&status=failed");
+    expect(services.notifications.user.history.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed", page: 1 }));
     expect(server.loadPendingApprovals).toHaveBeenCalledTimes(1);
+    // the entries and the numbers beside them come from one read of each tab
+    expect(services.audit.listSelfServiceActivity).toHaveBeenCalledTimes(1);
+    expect(services.notifications.user.history.list).toHaveBeenCalledTimes(1);
   });
 
   test("only the chosen approval opens and a stale link cannot act on its replacement", async () => {
@@ -564,6 +699,55 @@ describe("account pages on v2", () => {
     expect(html).not.toContain(`href="/me/access"`);
     // the phones of the mobile app stand there only while the installation offers the app
     expect(html).not.toContain("Phones with the app");
+  });
+
+  test("every page starts with its own name as the first heading, without the person's picture in the head", async () => {
+    // an expired account has no sign-in left, so no head says "Expired" about it
+    user = { ...localUser, accountExpires: "2026-09-01T00:00:00.000Z" };
+    const names = ["Profil", "Anmeldung und Geräte", "Dienstkonten", "Benachrichtigungen", "Aktivität", "Aktivität", "Aktivität"];
+    for (const [index, screen] of screens.entries())
+      for (const view of [desktop, phone]) {
+        const tab = await open(view, screen.path, "de", screen.query);
+        try {
+          const head = tab.locator('.k2-ws-main > [data-slot="head"]');
+          expect(await tab.locator("h1, h2, h3").first().textContent()).toBe(names[index]!);
+          expect(await head.getByRole("heading", { level: 1 }).textContent()).toBe(names[index]!);
+          expect(await head.locator('[data-k2-part="Avatar"], .k2-av').count()).toBe(0);
+          expect(await head.getByRole("button", { name: "Profilbild ändern" }).count()).toBe(0);
+          await settled(tab);
+          // one group: the entries of the sidebar follow each other without a gap
+          const tops = await tab
+            .locator(".k2-ws-side .k2-ni[href^='/me']")
+            .evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)));
+          expect(new Set(tops.slice(1).map((top, at) => top - tops[at]!)).size).toBeLessThanOrEqual(1);
+        } finally {
+          await tab.close();
+        }
+      }
+  }, 120_000);
+
+  test("the content of every page starts at the same height, with or without a button in the head", async () => {
+    for (const view of [desktop, phone]) {
+      const tops: string[] = [];
+      for (const screen of screens) {
+        const tab = await open(view, screen.path, "de", screen.query);
+        try {
+          await settled(tab);
+          const top = await tab.locator('.k2-ws-main [data-k2-part="Pane"]').first().boundingBox();
+          tops.push(`${screen.name} ${Math.round(top!.y)}`);
+        } finally {
+          await tab.close();
+        }
+      }
+      expect(tops).toEqual(tops.map((entry) => entry.replace(/\d+$/, tops[0]!.split(" ")[1]!)));
+    }
+  }, 120_000);
+
+  test("the profile keeps the picture with its change, and the name as it is shown", async () => {
+    const html = await content("/me", "en");
+    expect(html).toContain("Change avatar");
+    expect(html).toContain("Display name");
+    expect(html).not.toContain(">Expired<");
   });
 
   test("the profile gives each provider only the edits available today", async () => {
@@ -643,6 +827,9 @@ const worstCase = () => {
     access: index < 6 ? ("own" as const) : ("owner" as const),
     name: index === 0 ? "Nightly export of the Fachschaft budget spreadsheet to the archive server (do not delete)" : `Skript ${index}`,
   }));
+  // 60 groups, one of them a name of 120 characters without a space
+  memberships = named([...worstUser.memberofGroup, `quartiersarbeit-${"nachbarschaftsgarten".repeat(6)}`.slice(0, 120), "J"]);
+  memberships.push(...named(Array.from({ length: 10 }, (_, index) => `arbeitskreis-${index + 1}`)));
   spies.push(
     spyOn(services.webauthn, "listForUser").mockResolvedValue(
       Array.from({ length: 6 }, (_, index) => ({
@@ -684,6 +871,7 @@ const worstCase = () => {
         deliveredAt: null,
       })),
       total: 1284,
+      failed: 321,
       page: 1,
       perPage: 25,
       totalPages: 52,
@@ -699,7 +887,6 @@ describe("account pages with the worst case of their data", () => {
       { path: "/me" as const, name: "worst-profile" },
       { path: "/me/security" as const, name: "worst-security" },
       { path: "/me/service-accounts" as const, name: "worst-service-accounts" },
-      { path: "/me" as const, query: "?groups=all", name: "worst-profile-all-groups" },
       { path: "/me/activity" as const, query: "?kind=deliveries", name: "worst-deliveries" },
     ])
       for (const view of [desktop, phone]) {
@@ -762,12 +949,20 @@ describe.if(Boolean(shots))("account pages in the Cloud shell", () => {
 
   test("review pictures of the profile's groups and FreeIPA request at 1440 and 390 px, scrolled to their section", async () => {
     spies.shift()?.mockRestore();
-    // the old address of the groups leads to the profile's section, all groups shown
+    // the old address of the groups leads to the profile's section
     const moved = await createPagesRouter().request(`${origin}/me/access?groups=all`);
     expect(moved.headers.get("Location")).toBe("/me?groups=all#groups");
     const scenes: { name: string; query?: string; hash: string; setup?: () => void }[] = [
       { name: "groups", hash: "#groups" },
-      { name: "groups-all-from-access", query: "?groups=all", hash: "#groups" },
+      { name: "groups-from-access", query: "?groups=all", hash: "#groups" },
+      { name: "groups-long", hash: "#groups", setup: worstCase },
+      {
+        name: "groups-none",
+        hash: "#groups",
+        setup: () => {
+          memberships = [];
+        },
+      },
       {
         name: "freeipa-request",
         hash: "#freeipa",
@@ -788,6 +983,8 @@ describe.if(Boolean(shots))("account pages in the Cloud shell", () => {
       for (const view of [desktop, phone]) {
         freeIpaEnabled = requestsEnabled = false;
         pending = null;
+        user = localUser;
+        memberships = named([...localUser.memberofGroup, "inherited-fixture-team"]);
         scene.setup?.();
         const response = await request("/me", "de", scene.query);
         const html = (await response.text()).replace("</head>", `<style>${pageCss.v2}</style></head>`);

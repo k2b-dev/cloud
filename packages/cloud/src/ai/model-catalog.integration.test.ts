@@ -12,7 +12,7 @@ import { personalAiModelPolicy } from "./personal-agent";
 import { aiProjects } from "./projects";
 import { userResourceContext } from "./projects.test-fixture";
 import { getAiRequestHeaders, setAiRequestHeaders } from "./request-headers";
-import { selectAiModelProfile } from "./settings";
+import { readAiSettingsState, selectAiModelProfile } from "./settings";
 import type { AiModelPolicy } from "./types";
 
 const suite = databaseSuite();
@@ -41,6 +41,13 @@ suite("AI model catalog migration and revisions", () => {
         user.id,
       );
       expect(model?.id).toBe(id);
+      // an ID that is taken is the caller's to change, not a failure of the server
+      await expect(
+        aiModelCatalog.createProvider({ id, type: "ollama", label: "Again", dataBoundary: "private" }, user.id),
+      ).rejects.toMatchObject({ code: "id_taken" });
+      await expect(aiModelCatalog.createModels(id, [{ id, label: "Again", providerModel: "again" }], user.id)).rejects.toMatchObject({
+        code: "id_taken",
+      });
       expect(model?.outputTokenLimit).toBe(65_536);
       const pricing = { inputPerMillion: 2.5, outputPerMillion: 10 };
       await expect(
@@ -68,7 +75,7 @@ suite("AI model catalog migration and revisions", () => {
       expect((await readAiModelProfiles()).find((profile) => profile.id === id)?.outputTokenLimit).toBe(65_536);
       const access = (await aiModelCatalog.modelDetail(id)).access;
       await expect(
-        aiModelCatalog.updateModel(id, { label: "Must roll back" }, 1, user.id, {
+        aiModelCatalog.updateModel(id, { label: "Must roll back" }, model!.revision, user.id, {
           expectedRevision: access?.revision ?? null,
           entries: [{ principal: { type: "user", userId: crypto.randomUUID() }, permission: "read" }],
         }),
@@ -85,7 +92,7 @@ suite("AI model catalog migration and revisions", () => {
       const cleared = await aiModelCatalog.updateModel(id, { outputTokenLimit: null }, renamed.revision, user.id);
       expect(cleared.outputTokenLimit).toBeNull();
       expect(await sql<unknown[]>`SELECT * FROM ai.model_output_limits WHERE model_id=${id}`).toEqual([]);
-      await aiModelCatalog.updateProvider(id, { label: "Changed" }, provider.revision, user.id);
+      const relabelled = await aiModelCatalog.updateProvider(id, { label: "Changed" }, provider.revision, user.id);
       await expect(aiModelCatalog.updateProvider(id, { label: "Stale" }, provider.revision, user.id)).rejects.toBeInstanceOf(
         ConfigConflict,
       );
@@ -93,7 +100,7 @@ suite("AI model catalog migration and revisions", () => {
       expect((await aiModelCatalog.provider(id)).label).toBe("Changed");
       expect(await getAiCredential(id)).toBe("fixture-provider-key");
       await sql`UPDATE ai.providers SET status='ok',status_code='200',status_message='Ready',status_checked_at='2026-10-27T00:00:00Z' WHERE id=${id}`;
-      const changed = await aiModelCatalog.updateProvider(id, { baseUrl: "http://localhost:1234" }, provider.revision + 1, user.id);
+      const changed = await aiModelCatalog.updateProvider(id, { baseUrl: "http://localhost:1234" }, relabelled.revision, user.id);
       expect(changed).toMatchObject({
         credentialSet: false,
         status: "unknown",
@@ -127,7 +134,7 @@ suite("AI model catalog migration and revisions", () => {
         user.id,
       );
       await aiModelCatalog.createProvider({ id: targetId, type: "ollama", label: "Target", dataBoundary: "private" }, user.id);
-      await aiModelCatalog.createModels(
+      const [chat] = await aiModelCatalog.createModels(
         sourceId,
         [
           { id: sourceId, label: "Chat", providerModel: "chat", capabilities: ["tools"] },
@@ -141,11 +148,14 @@ suite("AI model catalog migration and revisions", () => {
         user.id,
       );
       await aiModelCatalog.assign("fast", sourceId, before.revision, user.id);
-      await expect(aiModelCatalog.updateModel(sourceId, { capabilities: [], kind: "transcription" }, 1, user.id)).rejects.toMatchObject({
+      await expect(
+        aiModelCatalog.updateModel(sourceId, { capabilities: [], kind: "transcription" }, chat!.revision, user.id),
+      ).rejects.toMatchObject({
         code: "invalid_configuration",
       });
+      const { revision } = await aiModelCatalog.variant(sourceId);
       await expect(
-        deleteAiCatalogEntry("variant", sourceId, { revision: 1, replacements: {}, retarget: false, retargetTo: null }, user.id),
+        deleteAiCatalogEntry("variant", sourceId, { revision, replacements: {}, retarget: false, retargetTo: null }, user.id),
       ).rejects.toMatchObject({ code: "invalid_configuration" });
       await expect(
         deleteAiCatalogEntry(
@@ -175,6 +185,57 @@ suite("AI model catalog migration and revisions", () => {
       await aiProjects.delete(project.id, subject);
       await sql`DELETE FROM ai.providers WHERE id IN (${sourceId},${targetId})`;
       await sql`DELETE FROM ai.model_access_resources WHERE model_id IN (${sourceId},${targetId},${audioId})`;
+      await sql`DELETE FROM auth.users WHERE id=${user.id}::uuid`;
+    }
+  });
+  test("an address that could be stored before is still read, and can be corrected", async () => {
+    const id = `address-${crypto.randomUUID()}`;
+    const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
+      VALUES(${id},'local','user','Address test') RETURNING id`;
+    if (!user) throw new Error("Missing address owner");
+    try {
+      const input = {
+        id,
+        type: "openai-compatible",
+        label: "Address",
+        baseUrl: "https://ki.example.org/v1",
+        dataBoundary: "hosted",
+      } as const;
+      await aiModelCatalog.createProvider(input, user.id);
+      for (const baseUrl of ["https:/ki.example.org/v1", "http:ki.example.org/v1", "HTTPS://ki.example.org/v1"]) {
+        await sql`UPDATE ai.providers SET base_url=${baseUrl} WHERE id=${id}`;
+        expect((await aiModelCatalog.providers()).find((provider) => provider.id === id)?.baseUrl).toBe(baseUrl);
+        expect((await readAiSettingsState()).ok).toBe(true);
+        const { revision } = await aiModelCatalog.provider(id);
+        const corrected = await aiModelCatalog.updateProvider(id, { baseUrl: input.baseUrl }, revision, user.id);
+        expect(corrected.baseUrl).toBe(input.baseUrl);
+      }
+    } finally {
+      await sql`DELETE FROM ai.providers WHERE id=${id}`;
+      await sql`DELETE FROM auth.users WHERE id=${user.id}::uuid`;
+    }
+  });
+  test("access for someone who was deleted meanwhile is refused with a code of its own", async () => {
+    const suffix = crypto.randomUUID();
+    const id = `shared-${suffix}`;
+    const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
+      VALUES(${suffix},'local','user','Shared model owner') RETURNING id`;
+    if (!user) throw new Error("Missing shared model owner");
+    try {
+      await aiModelCatalog.createProvider({ id, type: "ollama", label: "Shared", dataBoundary: "hosted" }, user.id);
+      const [model] = await aiModelCatalog.createModels(id, [{ id, label: "Shared", providerModel: "shared" }], user.id);
+      if (!model) throw new Error("Missing shared model");
+      const before = (await aiModelCatalog.modelDetail(id)).access;
+      await expect(
+        aiModelCatalog.updateModel(id, {}, model.revision, user.id, {
+          expectedRevision: before?.revision ?? null,
+          entries: [{ principal: { type: "user", userId: crypto.randomUUID() }, permission: "read" }],
+        }),
+      ).rejects.toMatchObject({ code: "access_invalid" });
+      expect((await aiModelCatalog.modelDetail(id)).access).toEqual(before);
+    } finally {
+      await sql`DELETE FROM ai.providers WHERE id=${id}`;
+      await sql`DELETE FROM ai.model_access_resources WHERE model_id=${id}`;
       await sql`DELETE FROM auth.users WHERE id=${user.id}::uuid`;
     }
   });
@@ -215,7 +276,8 @@ suite("AI model catalog migration and revisions", () => {
       await expect(aiModelCatalog.updateProvider(id, { dataBoundary: "hosted" }, provider.revision, user.id)).rejects.toMatchObject({
         code: "boundary_fixed",
       });
-      expect((await aiModelCatalog.updateProvider(id, { label: "Gemini" }, provider.revision, user.id)).dataBoundary).toBe("restricted");
+      const relabelled = await aiModelCatalog.updateProvider(id, { label: "Gemini" }, provider.revision, user.id);
+      expect(relabelled.dataBoundary).toBe("restricted");
 
       const hosted = await aiModelCatalog.createProvider(
         { id: hostedId, type: "ollama", label: "Hosted", dataBoundary: "hosted" },
@@ -239,7 +301,7 @@ suite("AI model catalog migration and revisions", () => {
         await deleteAiCatalogEntry(
           "provider",
           id,
-          { revision: provider.revision + 1, replacements: {}, retarget: false, retargetTo: null },
+          { revision: relabelled.revision, replacements: {}, retarget: false, retargetTo: null },
           user.id,
         ),
       ).toEqual({ deleted: true });

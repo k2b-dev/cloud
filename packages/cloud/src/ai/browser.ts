@@ -18,6 +18,7 @@ export {
   type AiQueuedMessage,
   AiQueuedMessageSchema,
   type AiQueueLiveEvent,
+  type AiSenderRefusal,
   type AiSendQueuedMessageResult,
 } from "./queue-contracts";
 export { type AiMessageQuote, type AiQuoteDraft, aiQuoteModelText, aiQuotesWith } from "./quote-markers";

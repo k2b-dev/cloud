@@ -5,7 +5,7 @@ section: Operations
 order: 1140
 description: Configure application containers, platform connections, and environment-specific values.
 tags: [configuration, environment, settings]
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # Runtime configuration
@@ -712,36 +712,38 @@ offer after `cld login`; `cld` verifies every file against the served manifest. 
 ## Offer the OpenAI-compatible API
 
 In AI settings, enable `ai.openai_api_enabled` (**OpenAI-compatible API**) to
-let external clients use the granted Assistant chat models of a person with a
-models-only personal API key. Nobody can create such a key at the moment, see
-[Connect a client](/en/docs/ai/openai-compatible-api#connect-a-client). It is off by default. Every request checks
+let external clients use AI models with the API key of a service account. An account of a
+person uses the models and the limit of the person, an account of the organization the models
+that are shared with it. See [Connect a client](/en/docs/ai/openai-compatible-api#connect-a-client).
+It is off by default. Every request checks
 the switch, so turning it off stops new requests with existing keys too;
 provider calls already running continue.
 
 `ai.openai_api_max_concurrent_requests` defaults to **4** simultaneous requests
-per account across all instances (integer, 1–64). Typical clients need one or two;
+across all instances (integer, 1–64), for each person with all their service accounts, and for
+each account of the organization. Typical clients need one or two;
 four leaves room for a second client without one script crowding out others.
 Raise it when provider capacity supports more simultaneous requests.
 
 Models without reference prices have **no usage limit** here, as in Assistant.
-Chat budgets do not protect them; only the IP rate limit and per-account
+Chat budgets do not protect them; only the IP rate limit and the
 concurrency limit apply. Review model prices before enabling this surface.
 See the [client reference](/en/docs/ai/openai-compatible-api) for authentication,
 supported fields and errors.
 
 ### Machine model clients
 
-No new key opens this API for a program without a person either. Nobody can create a key only
-for AI models, also not an administrator for a service account of the organization. See
-[Connect a machine account](/en/docs/ai/openai-compatible-api#connect-a-machine-account).
+A program without a person uses a service account of the organization. Its key opens the API, and
+finds only the models that are shared with the account, see [Connect a machine account](/en/docs/ai/openai-compatible-api#connect-a-machine-account).
 
-`ai.openai_api_max_concurrent_requests` applies per account across keys and
-instances. User and service-account identities have separate concurrency keys.
+`ai.openai_api_max_concurrent_requests` applies across keys and instances. An account
+of the organization has its own places, separate from those of any person.
 During a rolling upgrade, old and new instances use different slot keys for
 personal clients; the configured concurrency limit is fully shared after all
-Core instances run the new version. Older instances reject machine model keys.
+Core instances run the new version.
 
-The additive inference-ledger migration records a nullable credential ID.
+The additive inference-ledger migration records a nullable credential ID and the service
+account that asked.
 Existing calls retain their accounting and need no backfill. Key revocation,
 account disable, or removing a model grant blocks the next request. A call
 already dispatched continues until completion or client cancellation.

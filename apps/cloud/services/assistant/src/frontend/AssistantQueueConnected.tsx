@@ -1,4 +1,3 @@
-import type { AiDraftContentPart } from "@k2b/cloud/ai";
 import { prompts, useLocale } from "@k2b/ui";
 import type { Accessor, JSX, Setter } from "solid-js";
 import { AssistantApiError, assistantApi } from "../api/client";
@@ -9,16 +8,23 @@ import { type QueueRemoval, removeQueuedEntry, sendQueuedEntryNow } from "./queu
 import AssistantQueueBoxV2 from "./v2/AssistantQueueBoxV2";
 
 /**
- * What the chat lends its queue: the chat, its queued content, a fresh read, and the field. The three states live in
+ * What the chat lends its queue: the chat, a fresh read, and the field. The three states live in
  * the chat, so a row that switches between its own line and the chip beside "Waiting for you" keeps them.
  */
 export type AssistantQueueHost = {
   conversationId: Accessor<string | null>;
-  content: (id: string) => readonly AiDraftContentPart[] | undefined;
   reload: () => Promise<unknown>;
   hasDraft: (conversationId: string) => boolean;
   generation: (conversationId: string) => number;
-  putIntoField: (conversationId: string, content: readonly AiDraftContentPart[], preserve: boolean) => void;
+  /**
+   * Lets `take` move an entry into the draft of the revision it gets, then shows that draft in the field. What the
+   * person wrote since `generation` stays in front of it. Null: the field cannot take anything now.
+   */
+  moveIntoField: (
+    conversationId: string,
+    generation: number,
+    take: (draftRevision: number) => Promise<QueueRemoval>,
+  ) => Promise<QueueRemoval | null>;
   fail: (message: string) => void;
   sendingId: Accessor<string | null>;
   setSendingId: Setter<string | null>;
@@ -84,16 +90,21 @@ export default function AssistantQueueConnected(props: {
       host().setSendingId(null);
     }
   };
-  const takeOut = (conversationId: string, entry: AssistantQueueEntry) =>
+  const takeOut = (conversationId: string, entry: AssistantQueueEntry, edit?: { draftRevision: number }) =>
     removeQueuedEntry({
-      remove: () => assistantApi.cancelQueuedMessage(conversationId, entry.id),
+      remove: () => assistantApi.cancelQueuedMessage(conversationId, entry.id, edit),
       receipt: () => assistantApi.queuedMessageSendReceipt(conversationId, entry.id),
     });
   /** Says what kept an entry from leaving the queue; a refusal has its own words. */
   const explain = (result: QueueRemoval, unknown: string) => {
     if (result.state === "sent") host().fail(texts().alreadySent);
     else if (result.state === "unknown") host().fail(unknown);
-    else if (result.state === "queued") host().fail(result.error instanceof AssistantApiError ? result.error.message : texts().stillQueued);
+    else if (result.state === "queued") {
+      const refusal = result.error instanceof AssistantApiError ? result.error : null;
+      if (refusal?.code === "draft_file_changed" || refusal?.code === "draft_changed")
+        host().fail(`${refusal.message} ${texts().staysQueued}`);
+      else host().fail(refusal?.message ?? texts().stillQueued);
+    }
   };
   const remove = async (entry: AssistantQueueEntry) => {
     const conversationId = ready();
@@ -105,11 +116,13 @@ export default function AssistantQueueConnected(props: {
       explain(result, texts().removalUnknown);
     });
   };
-  /** "Edit" takes one's own entry out of the queue and puts it into the field. */
+  /**
+   * "Edit" moves an entry from the queue into the field: one's own, or one whose sender may not go on. Cloud moves it
+   * into the draft in one step, so its text is never in two places.
+   */
   const edit = async (entry: AssistantQueueEntry) => {
     const conversationId = ready();
-    const content = host().content(entry.id);
-    if (!conversationId || !content) return;
+    if (!conversationId) return;
     const generation = host().generation(conversationId);
     if (
       host().hasDraft(conversationId) &&
@@ -118,12 +131,12 @@ export default function AssistantQueueConnected(props: {
       return;
     if (ready() !== conversationId) return;
     await change(async () => {
-      const result = await takeOut(conversationId, entry);
-      // While nobody can say what became of the entry, its text may exist only here: the field takes it, and says so.
-      if (result.state === "removed" || result.state === "unknown")
-        host().putIntoField(conversationId, content, generation !== host().generation(conversationId));
+      const result = await host().moveIntoField(conversationId, generation, (draftRevision) =>
+        takeOut(conversationId, entry, { draftRevision }),
+      );
+      if (!result) return host().fail(texts().stillQueued);
       await host().reload();
-      explain(result, texts().restoredUnknown);
+      explain(result, texts().movedUnknown);
     });
   };
 

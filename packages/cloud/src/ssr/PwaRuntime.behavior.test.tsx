@@ -43,6 +43,8 @@ const modules = isServer ? undefined : await load();
 type Harness = {
   dom: DomTestHarness;
   registrations: unknown[][];
+  /** What the page asked its active worker for. */
+  asked: unknown[];
   reloads: number;
   replaced: string[];
   intervals: (() => void)[];
@@ -57,6 +59,8 @@ const mount = (
     url?: string;
     online?: boolean;
     renewedThisSession?: boolean;
+    /** The page came through the service worker, as every page after the first one does. */
+    controlled?: boolean;
     before?: (dom: DomTestHarness) => void;
   } = {},
 ): Harness => {
@@ -66,10 +70,14 @@ const mount = (
   Object.defineProperty(dom.document, "visibilityState", { configurable: true, value: "visible" });
   if (options.url) dom.window.history.replaceState(null, "", options.url);
   if (options.renewedThisSession) dom.window.sessionStorage.setItem("cloud.pwa.renewed", "1");
-  const harness: Harness = { dom, registrations: [], reloads: 0, replaced: [], intervals: [], dispose: () => {} };
+  const harness: Harness = { dom, registrations: [], asked: [], reloads: 0, replaced: [], intervals: [], dispose: () => {} };
   Object.defineProperty(dom.window.navigator, "serviceWorker", {
     configurable: true,
-    value: { register: async (...args: unknown[]) => void harness.registrations.push(args) },
+    value: {
+      controller: (options.controlled ?? true) ? {} : null,
+      register: async (...args: unknown[]) => void harness.registrations.push(args),
+      ready: Promise.resolve({ active: { postMessage: (message: unknown) => void harness.asked.push(message) } }),
+    },
   });
   Object.defineProperty(dom.window.navigator, "onLine", { configurable: true, value: options.online ?? true });
   Object.assign(dom.window.location, {
@@ -114,6 +122,43 @@ const setVisibility = (dom: DomTestHarness, state: "visible" | "hidden") => {
 
 if (isServer) test.skip("requires browser conditions", () => {});
 else {
+  test.each([
+    ["came through the worker leaves the icon font to it", true, []],
+    ["did not come through the worker also loads every part of the icon font itself", false, ["core", "arrows"]],
+  ] as const)("a page that %s, once it has loaded and not before", async (_, controlled, expected) => {
+    let state = "interactive";
+    const loaded: string[] = [];
+    const face = (family: string, part: string) => ({
+      family,
+      load: async () => {
+        loaded.push(part);
+        // A part that does not arrive keeps neither the others nor the worker waiting.
+        if (part === "core") throw new Error("offline");
+      },
+    });
+    const page = mount({
+      renewedThisSession: true,
+      controlled,
+      before: (dom) => {
+        Object.defineProperty(dom.document, "readyState", { configurable: true, get: () => state });
+        const fonts = [face('"tabler-icons"', "core"), face("Onest", "text"), face("tabler-icons", "arrows")];
+        Object.defineProperty(dom.document, "fonts", { configurable: true, value: fonts });
+      },
+    });
+    try {
+      // Microtasks only: Happy DOM fires its own load event in a later task.
+      for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+      expect([loaded, page.asked]).toEqual([[], []]);
+      state = "complete";
+      page.dom.window.dispatchEvent(new page.dom.window.Event("load"));
+      await waitFor(() => page.asked.length > 0, "the worker to be asked");
+      expect(page.asked).toEqual(["keep-icon-font"]);
+      expect(loaded).toEqual([...expected]);
+    } finally {
+      page.dispose();
+    }
+  });
+
   test("remembers the place when a page arrives and when the app leaves the foreground, without fragments or welcome states", () => {
     const page = mount({
       renewedThisSession: true,

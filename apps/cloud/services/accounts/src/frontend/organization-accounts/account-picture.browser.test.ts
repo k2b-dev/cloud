@@ -8,6 +8,7 @@ import { renderAvatarSvg } from "@k2b/cloud/shared";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import "../../../../../../../packages/ui/test/solid-ssr-preload";
 import { accountsMessages } from "../messages";
 
@@ -67,14 +68,8 @@ let browser: Browser;
 let css: string;
 let harness: string;
 // The shared Tabler preset, so icons such as the dialog's close button render as in Cloud.
-let icons: { css: string; font: string };
 beforeAll(async () => {
   harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const styles = [
     resolve(import.meta.dir, "../../styles/app.css"),
     resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"),
@@ -117,8 +112,8 @@ const open = async (view: View, lang: "en" | "de", api: Api) => {
           `<link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style></head><body class="k2b-ui k2-ui"><div id="root" style="padding:24px"></div><script src="/harness.js"></script></body></html>`,
       });
     if (pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(pathname) });
     if (pathname === `/api/admin/identity/service-accounts/${ACCOUNT}/avatar`) {
       if (request.method() === "GET") return route.fulfill({ json: api.state });
       if (request.method() === "PUT") {
