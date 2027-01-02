@@ -157,60 +157,62 @@ export default function GroupsScreen(props: GroupsScreenProps) {
         label={t().groups}
         scrollKey="accounts-groups"
         status={
-          <>
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={
-                <Input
-                  type="search"
-                  icon="search"
-                  name="q"
-                  label={t().searchGroups}
-                  placeholder={t().searchGroups}
-                  value={state().search ?? ""}
-                  // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                  send={{
-                    action: GROUPS_PAGE_PATH,
-                    params: query().serialize({ ...state(), search: undefined }),
-                    clearOnEscape: true,
-                    onSearch: search,
-                  }}
-                />
-              }
-              resultsState={Boolean(navigation()) || groups.refreshing() ? "loading" : !rows() ? "error" : undefined}
-              query={query()}
-              state={state()}
-              onChange={change}
-              icons={{ scope: "users-group", provider: "building" }}
-              results={t().groupsCount({ count: number(total()) })}
-            />
-            <StatusRow
-              lead={rows() ? t().managedInList({ count: number(rows()?.filter((group) => group.managed).length ?? 0) }) : t().loadFailed}
-              loading={Boolean(navigation()) || groups.refreshing()}
-              facts={rows() ? [{ value: rows()?.filter((group) => group.posix).length ?? 0, after: "POSIX" }] : []}
-            />
-          </>
+          <StatusRow
+            lead={rows() ? t().managedInList({ count: number(rows()?.filter((group) => group.managed).length ?? 0) }) : t().loadFailed}
+            loading={Boolean(navigation()) || groups.refreshing()}
+            facts={rows() ? [{ value: rows()?.filter((group) => group.posix).length ?? 0, after: "POSIX" }] : []}
+          />
+        }
+        filters={
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={
+              <Input
+                type="search"
+                icon="search"
+                name="q"
+                label={t().searchGroups}
+                placeholder={t().searchGroups}
+                value={state().search ?? ""}
+                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                send={{
+                  action: GROUPS_PAGE_PATH,
+                  params: query().serialize({ ...state(), search: undefined }),
+                  clearOnEscape: true,
+                  onSearch: search,
+                }}
+              />
+            }
+            resultsState={Boolean(navigation()) || groups.refreshing() ? "loading" : !rows() ? "error" : undefined}
+            query={query()}
+            state={state()}
+            onChange={change}
+            icons={{ scope: "users-group", provider: "building" }}
+            results={t().groupsCount({ count: number(total()) })}
+          />
         }
         above={
-          <Show when={ignored()}>
-            {(text) => (
-              <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
+          <>
+            <Show when={ignored()}>
+              {(text) => (
+                <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
+                  {text()}
+                </Notice>
+              )}
+            </Show>
+            <Show when={props.page > 1}>
+              <Bar
+                start={
+                  <Button icon="arrow-up" href={groupsHref(query(), props.state)}>
+                    {t().fromStart}
+                  </Button>
+                }
+              />
+            </Show>
+          </>
         }
       >
-        <Show when={props.page > 1}>
-          <Bar
-            start={
-              <Button icon="arrow-up" href={groupsHref(query(), props.state)}>
-                {t().fromStart}
-              </Button>
-            }
-          />
-        </Show>
         <Show
           when={rows()}
           fallback={<Failed illustration={<Illustration name="error" />} text={t().loadFailed} onRetry={() => void groups.refresh()} />}

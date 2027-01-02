@@ -15,7 +15,7 @@ import { settingsMessages } from "../settings/_components/messages";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
 import AccountOperations from "./AccountOperations";
 import AdminSource, { type AdminSourceState } from "./AdminSource";
-import { LinuxContent, type LinuxOverview, LinuxStatus, useLinuxIdentities } from "./LinuxIdentities";
+import { LinuxAccounts, LinuxFilters, type LinuxOverview, LinuxSetup, LinuxStatus, useLinuxIdentities } from "./LinuxIdentities";
 import type { LinuxState } from "./linux-query";
 import { signinAreaMessages } from "./messages";
 import SignInLocations from "./SignInLocations";
@@ -92,6 +92,8 @@ function SigninFrame(
     section: SigninSectionId;
     actions?: JSX.Element;
     status?: JSX.Element;
+    above?: JSX.Element;
+    filters?: JSX.Element;
     side?: AreaFrameProps["side"];
     children: JSX.Element;
   },
@@ -107,6 +109,8 @@ function SigninFrame(
       documentationHref={props.documentationHref}
       actions={props.actions}
       status={props.status}
+      above={props.above}
+      filters={props.filters}
       side={props.side}
     >
       {props.children}
@@ -190,8 +194,10 @@ export function LinuxScreen(props: LinuxScreenProps) {
         </Button>
       }
       status={<LinuxStatus linux={linux} />}
+      above={<LinuxSetup linux={linux} />}
+      filters={<LinuxFilters linux={linux} />}
     >
-      <LinuxContent linux={linux} />
+      <LinuxAccounts linux={linux} />
     </SigninFrame>
   );
 }

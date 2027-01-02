@@ -110,104 +110,107 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
           label={t().telemetry}
           scrollKey="gateway-ops-telemetry"
           status={
+            <StatusRow
+              lead={t().routesCount({ count: props.routes.length })}
+              // k2b-ui gap: in a status row narrowed by an open detail, ListOrder loses its words to its icon; the order
+              // stays in the address and comes back when the route closes.
+              filters={props.route ? undefined : <ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
+            />
+          }
+          above={
             <>
-              <FilterBar
-                history="manual"
-                query={query()}
-                state={props.state}
-                onChange={change}
-                icons={{ range: "clock", app: "apps", only: "filter" }}
-              />
-              <StatusRow
-                lead={t().routesCount({ count: props.routes.length })}
-                // k2b-ui gap: in a status row narrowed by an open detail, ListOrder loses its words to its icon; the order
-                // stays in the address and comes back when the route closes.
-                filters={props.route ? undefined : <ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
-              />
+              <Show when={props.ignored}>
+                {(text) => (
+                  <Notice tone="warn" title={t().ignoredParts}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              <KeyCells cells={props.cells} />
+              <For each={props.charts}>{(chart) => <OpsChartSection chart={chart} icon="chart-line" empty={t().noTrafficRange} />}</For>
+              <Show when={props.slo.length > 0}>
+                <Section icon="shield-check" title={t().requestAvailability} summary={t().requestAvailabilityDescription}>
+                  <KeyCells cells={props.slo} />
+                </Section>
+              </Show>
+              <Section icon="route" title={t().gatewayRoutesTitle} count={props.routes.length} />
             </>
           }
-        >
-          <Show when={props.ignored}>
-            {(text) => (
-              <Notice tone="warn" title={t().ignoredParts}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-          <KeyCells cells={props.cells} />
-          <For each={props.charts}>{(chart) => <OpsChartSection chart={chart} icon="chart-line" empty={t().noTrafficRange} />}</For>
-          <Show when={props.slo.length > 0}>
-            <Section icon="shield-check" title={t().requestAvailability} summary={t().requestAvailabilityDescription}>
-              <KeyCells cells={props.slo} />
-            </Section>
-          </Show>
-          <Section icon="route" title={t().gatewayRoutesTitle} count={props.routes.length}>
-            <Table
-              virtual={{ lines: 2 }}
-              label={t().gatewayRoutesTitle}
-              rows={props.routes}
-              rowKey={(row) => row.key}
-              current={props.route ? `${props.route.app} ${props.route.name}` : undefined}
-              sort={sorted()}
-              open={(row) => ({ href: telemetryHref(query(), props.state, { app: row.app, route: row.route }) })}
-              empty={
-                filtered()
-                  ? {
-                      illustration: <Illustration name="filter" />,
-                      text: t().noTrafficRange,
-                      inlineAction: { label: t().clear, href: TELEMETRY_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
-                    }
-                  : { illustration: <Illustration name="welcome" />, text: t().noTrafficRange }
-              }
-              phone={(row) => ({ lines: [row.route, `${row.app} · ${row.requests} · ${row.errorRate}`] })}
-              columns={(
-                [
-                  {
-                    title: t().route,
-                    width: props.route ? { min: 150, default: 180 } : { min: 200, default: 260 },
-                    cell: (row) => ({ lines: [row.route, row.app] }),
-                  },
-                  {
-                    title: t().requests,
-                    width: { min: 90, default: 104 },
-                    align: "end",
-                    sort: sortHref("requests"),
-                    cell: (row) => row.requests,
-                  },
-                  {
-                    title: t().errorRate,
-                    width: { min: 170, default: 170 },
-                    align: "end",
-                    sort: sortHref("errorRate"),
-                    cell: (row) => (row.problem ? <Text tone="bad">{row.errorRate}</Text> : row.errorRate),
-                  },
-                  {
-                    title: t().errors,
-                    width: { min: 80, default: 90 },
-                    align: "end",
-                    sort: sortHref("errors"),
-                    cell: (row) => row.errors,
-                    drop: true,
-                  },
-                  {
-                    title: t().slow,
-                    width: { min: 80, default: 96 },
-                    align: "end",
-                    sort: sortHref("slow"),
-                    cell: (row) => (row.hasSlow ? <Text tone="warn">{row.slow}</Text> : row.slow),
-                    drop: true,
-                  },
-                  {
-                    title: t().averageMaximum,
-                    align: "end",
-                    sort: sortHref("duration"),
-                    cell: (row) => (row.slowMax ? <Text tone="warn">{row.duration}</Text> : row.duration),
-                    drop: true,
-                  },
-                ] satisfies Column<TelemetryRouteView>[]
-              ).filter((_, index) => !props.route || index === 0 || index === 2)}
+          filters={
+            <FilterBar
+              history="manual"
+              query={query()}
+              state={props.state}
+              onChange={change}
+              icons={{ range: "clock", app: "apps", only: "filter" }}
             />
-          </Section>
+          }
+        >
+          <Table
+            virtual={{ lines: 2 }}
+            label={t().gatewayRoutesTitle}
+            rows={props.routes}
+            rowKey={(row) => row.key}
+            current={props.route ? `${props.route.app} ${props.route.name}` : undefined}
+            sort={sorted()}
+            open={(row) => ({ href: telemetryHref(query(), props.state, { app: row.app, route: row.route }) })}
+            empty={
+              filtered()
+                ? {
+                    illustration: <Illustration name="filter" />,
+                    text: t().noTrafficRange,
+                    inlineAction: { label: t().clear, href: TELEMETRY_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
+                  }
+                : { illustration: <Illustration name="welcome" />, text: t().noTrafficRange }
+            }
+            phone={(row) => ({ lines: [row.route, `${row.app} · ${row.requests} · ${row.errorRate}`] })}
+            columns={(
+              [
+                {
+                  title: t().route,
+                  width: props.route ? { min: 150, default: 180 } : { min: 200, default: 260 },
+                  cell: (row) => ({ lines: [row.route, row.app] }),
+                },
+                {
+                  title: t().requests,
+                  width: { min: 90, default: 104 },
+                  align: "end",
+                  sort: sortHref("requests"),
+                  cell: (row) => row.requests,
+                },
+                {
+                  title: t().errorRate,
+                  width: { min: 170, default: 170 },
+                  align: "end",
+                  sort: sortHref("errorRate"),
+                  cell: (row) => (row.problem ? <Text tone="bad">{row.errorRate}</Text> : row.errorRate),
+                },
+                {
+                  title: t().errors,
+                  width: { min: 80, default: 90 },
+                  align: "end",
+                  sort: sortHref("errors"),
+                  cell: (row) => row.errors,
+                  drop: true,
+                },
+                {
+                  title: t().slow,
+                  width: { min: 80, default: 96 },
+                  align: "end",
+                  sort: sortHref("slow"),
+                  cell: (row) => (row.hasSlow ? <Text tone="warn">{row.slow}</Text> : row.slow),
+                  drop: true,
+                },
+                {
+                  title: t().averageMaximum,
+                  align: "end",
+                  sort: sortHref("duration"),
+                  cell: (row) => (row.slowMax ? <Text tone="warn">{row.duration}</Text> : row.duration),
+                  drop: true,
+                },
+              ] satisfies Column<TelemetryRouteView>[]
+            ).filter((_, index) => !props.route || index === 0 || index === 2)}
+          />
         </Pane>
         <Show when={props.route}>
           {(route) => (

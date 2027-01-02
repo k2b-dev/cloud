@@ -394,7 +394,7 @@ Use `Pending` above a table or a list for work that needs attention first. Each 
 - Leave out `count` for a hint without a number.
 - Without items it renders nothing, so you need no condition around it.
 - Pass `loading` while the first items load. Placeholders then hold the space. During a refresh, keep the old items.
-- Put it in `above` of the [`Pane`](/en/ui/v2/frame/pane) that holds the table. It then stands before the search. [FilterBar](/en/ui/v2/filter-sort-group/filter-bar) says what scrolls away and what stays in view.
+- Put it in `above` of the [`Pane`](/en/ui/v2/frame/pane) that holds the table. It then stands before the search. [The search above its table](/en/ui/v2/filter-sort-group#the-search-above-its-table) says what scrolls away and what stays in view.
 
 ```tsx
 <Pending
@@ -689,7 +689,7 @@ Use a `StatusRow` as the `status` of the [`Pane`](/en/ui/v2/frame/pane) above a 
 
 - Put what must always be readable into `lead`. In a narrow row the facts disappear first.
 - Put an exception into `marks` as a tinted chip, such as `<Chip status="bad">1 without access</Chip>`.
-- For filters people combine, use a [`FilterBar`](/en/ui/v2/filter-sort-group/filter-bar).
+- For filters people combine, use a [`FilterBar`](/en/ui/v2/filter-sort-group/filter-bar) in `filters` of the pane.
 
 #### Details
 

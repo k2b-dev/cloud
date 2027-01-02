@@ -243,112 +243,110 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
     const position = SORTED.findIndex((sort) => sort === q().sort);
     const column = position < 0 ? undefined : position + 1;
     return (
-      <Section title={title} count={n(page.total)}>
-        <Table
-          virtual={{ lines: rows().some((row) => row.providerModel || (dimension === "workflows" && row.appId)) ? 2 : 1 }}
-          label={title}
-          rows={rows()}
-          paging={page.paging}
-          rowKey={groupKey}
-          sort={sortable && column !== undefined ? { column, direction: q().direction === "asc" ? "ascending" : "descending" } : undefined}
-          open={(row) => ({ href: target(row) })}
-          empty={{ illustration: <Illustration name="filter" />, text: t().noResults }}
-          phone={(row) => ({
-            lines: [label(row), `${n(row.runs)} ${t().runs} · ${cost(row.cost)} ${unit()} · ${n(row.failed)} ${t().errors}`],
-            ...(dimension === "users" && row.id ? { avatar: { name: label(row) } } : {}),
-          })}
-          columns={[
-            {
-              title,
-              width: { min: 180, default: 220 },
-              // slot for #4208/#4223 (DP): Column avatar for people (it replaces the Avatar in the cell), Column mark "cube" in AI_COLOR for models
-              cell: (row) =>
-                row.providerModel || (dimension === "workflows" && row.appId) ? (
-                  { lines: [label(row), row.providerModel ?? row.appId ?? ""] }
-                ) : dimension === "users" ? (
-                  <Inline>
-                    <Avatar name={label(row)} decorative />
-                    {label(row)}
-                  </Inline>
-                ) : (
-                  label(row)
-                ),
-            },
-            { title: t().runs, width: { min: 80, default: 120 }, align: "end", sort: sortBy("runs"), cell: (row) => n(row.runs) },
-            {
-              title: t().tokens,
-              width: { min: 90, default: 104 },
-              align: "end",
-              drop: true,
-              sort: sortBy("tokens"),
-              cell: (row) => n(row.tokens),
-            },
-            {
-              title: `${t().cost} (${unit()})`,
-              width: { min: 100, default: 120 },
-              align: "end",
-              sort: sortBy("cost"),
-              cell: (row) => cost(row.cost),
-            },
-            {
-              title: t().errors,
-              width: { min: 90, default: 106 },
-              align: "end",
-              drop: true,
-              sort: sortBy("errors"),
-              cell: (row) =>
-                // the failed runs of this row, one step away (text button in the cell)
-                row.failed > 0 && dimension !== "workflows" ? (
-                  <Button variant="text" href={runsLink({ ...patch(row), view: "runs", status: "failed" })}>
-                    {`${n(row.failed)} · ${percent(row.failed, row.runs)}`}
-                  </Button>
-                ) : (
-                  n(row.failed)
-                ),
-            },
-            {
-              title: t().feedback,
-              width: { min: 110, default: 140 },
-              align: "end",
-              drop: true,
-              sort: sortBy("negative"),
-              cell: (row) =>
-                row.negative > 0 && (dimension === "users" || dimension === "models") ? (
-                  <Button variant="text" href={link({ ...patch(row), view: "feedback", rating: "down" })}>
-                    {`${n(row.negative)} / ${n(row.rated)} ${t().negative}`}
-                  </Button>
-                ) : row.rated ? (
-                  `${n(row.negative)} / ${n(row.rated)} ${t().negative}`
-                ) : (
-                  "—"
-                ),
-            },
-            {
-              title: t().negativeShare,
-              width: { min: 100, default: 126 },
-              align: "end",
-              drop: true,
-              sort: sortBy("negativeRate"),
-              cell: (row) => percent(row.negative, row.rated),
-            },
-            {
-              title: t().averageDuration,
-              // a model's speed is a whole sentence
-              rest: dimension === "models",
-              drop: true,
-              cell: (row) =>
-                dimension === "models"
-                  ? t().modelSpeed({
-                      average: duration(row.avgDurationMs),
-                      p95: duration(row.p95DurationMs),
-                      speed: n(row.avgOutputTokensPerSecond),
-                      switched: n(row.switchesAway),
-                    })
-                  : `${duration(row.avgDurationMs)} · p95 ${duration(row.p95DurationMs)}`,
-            },
-          ]}
-        />
-      </Section>
+      <Table
+        virtual={{ lines: rows().some((row) => row.providerModel || (dimension === "workflows" && row.appId)) ? 2 : 1 }}
+        label={title}
+        rows={rows()}
+        paging={page.paging}
+        rowKey={groupKey}
+        sort={sortable && column !== undefined ? { column, direction: q().direction === "asc" ? "ascending" : "descending" } : undefined}
+        open={(row) => ({ href: target(row) })}
+        empty={{ illustration: <Illustration name="filter" />, text: t().noResults }}
+        phone={(row) => ({
+          lines: [label(row), `${n(row.runs)} ${t().runs} · ${cost(row.cost)} ${unit()} · ${n(row.failed)} ${t().errors}`],
+          ...(dimension === "users" && row.id ? { avatar: { name: label(row) } } : {}),
+        })}
+        columns={[
+          {
+            title,
+            width: { min: 180, default: 220 },
+            // slot for #4208/#4223 (DP): Column avatar for people (it replaces the Avatar in the cell), Column mark "cube" in AI_COLOR for models
+            cell: (row) =>
+              row.providerModel || (dimension === "workflows" && row.appId) ? (
+                { lines: [label(row), row.providerModel ?? row.appId ?? ""] }
+              ) : dimension === "users" ? (
+                <Inline>
+                  <Avatar name={label(row)} decorative />
+                  {label(row)}
+                </Inline>
+              ) : (
+                label(row)
+              ),
+          },
+          { title: t().runs, width: { min: 80, default: 120 }, align: "end", sort: sortBy("runs"), cell: (row) => n(row.runs) },
+          {
+            title: t().tokens,
+            width: { min: 90, default: 104 },
+            align: "end",
+            drop: true,
+            sort: sortBy("tokens"),
+            cell: (row) => n(row.tokens),
+          },
+          {
+            title: `${t().cost} (${unit()})`,
+            width: { min: 100, default: 120 },
+            align: "end",
+            sort: sortBy("cost"),
+            cell: (row) => cost(row.cost),
+          },
+          {
+            title: t().errors,
+            width: { min: 90, default: 106 },
+            align: "end",
+            drop: true,
+            sort: sortBy("errors"),
+            cell: (row) =>
+              // the failed runs of this row, one step away (text button in the cell)
+              row.failed > 0 && dimension !== "workflows" ? (
+                <Button variant="text" href={runsLink({ ...patch(row), view: "runs", status: "failed" })}>
+                  {`${n(row.failed)} · ${percent(row.failed, row.runs)}`}
+                </Button>
+              ) : (
+                n(row.failed)
+              ),
+          },
+          {
+            title: t().feedback,
+            width: { min: 110, default: 140 },
+            align: "end",
+            drop: true,
+            sort: sortBy("negative"),
+            cell: (row) =>
+              row.negative > 0 && (dimension === "users" || dimension === "models") ? (
+                <Button variant="text" href={link({ ...patch(row), view: "feedback", rating: "down" })}>
+                  {`${n(row.negative)} / ${n(row.rated)} ${t().negative}`}
+                </Button>
+              ) : row.rated ? (
+                `${n(row.negative)} / ${n(row.rated)} ${t().negative}`
+              ) : (
+                "—"
+              ),
+          },
+          {
+            title: t().negativeShare,
+            width: { min: 100, default: 126 },
+            align: "end",
+            drop: true,
+            sort: sortBy("negativeRate"),
+            cell: (row) => percent(row.negative, row.rated),
+          },
+          {
+            title: t().averageDuration,
+            // a model's speed is a whole sentence
+            rest: dimension === "models",
+            drop: true,
+            cell: (row) =>
+              dimension === "models"
+                ? t().modelSpeed({
+                    average: duration(row.avgDurationMs),
+                    p95: duration(row.p95DurationMs),
+                    speed: n(row.avgOutputTokensPerSecond),
+                    switched: n(row.switchesAway),
+                  })
+                : `${duration(row.avgDurationMs)} · p95 ${duration(row.p95DurationMs)}`,
+          },
+        ]}
+      />
     );
   };
 
@@ -459,6 +457,19 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
   };
   const kinds = ["chat", "background"] as const;
 
+  const comparisonTitle = () => (props.data.compare === "users" ? t().usersTitle : t().models);
+  const bar = () => (
+    <FilterBar
+      history="manual"
+      query={query()}
+      state={state()}
+      onChange={change}
+      names={names()}
+      timeZone={props.data.timeZone}
+      results={results()}
+    />
+  );
+
   const content = () => (
     <AdminWorkspace
       nav={props.nav}
@@ -495,140 +506,50 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
       }
     >
       <Pane.Split>
-        <Pane
-          label={t().title}
-          scrollKey={`admin-ai-usage-${q().view}`}
-          width={openRun() || openFeedback() ? { min: 440, default: 720 } : undefined}
-          status={
-            <FilterBar
-              history="manual"
-              query={query()}
-              state={state()}
-              onChange={change}
-              names={names()}
-              timeZone={props.data.timeZone}
-              results={results()}
-            />
-          }
-        >
-          <Show when={overviewView()}>
-            {(view) => (
-              <>
-                {figures(view().overview)}
-                <Section
-                  icon="chart-line"
-                  color={AI_COLOR}
-                  title={t().costOverTime}
-                  count={unit()}
-                  summary={usageRangeLabel(t(), q().range)}
-                >
-                  <Canvas label={t().costOverTime} height={220}>
-                    <Show
-                      when={hasPoints(costSeries())}
-                      fallback={<Empty illustration={<Illustration name="filter" />} text={t().noCosts} />}
-                    >
-                      <TimeChart series={costSeries()} step={STEP[q().range]} format={(value) => cost(value)} axis={axis} />
-                    </Show>
-                  </Canvas>
-                </Section>
-                <Section icon="activity" title={t().usageOverTime}>
-                  <Canvas label={t().usageOverTime} height={180}>
-                    <Show
-                      when={hasPoints(useSeries())}
-                      fallback={<Empty illustration={<Illustration name="filter" />} text={t().noTurns} />}
-                    >
-                      <TimeChart series={useSeries()} step={STEP[q().range]} format={(value) => n(value)} axis={axis} />
-                    </Show>
-                  </Canvas>
-                </Section>
-                <Section icon="stack-2" title={t().tokenVolume}>
-                  <Canvas label={t().tokenVolume} height={180}>
-                    <Show
-                      when={hasPoints(tokenSeries())}
-                      fallback={<Empty illustration={<Illustration name="filter" />} text={t().noTokens} />}
-                    >
-                      <TimeChart series={tokenSeries()} step={STEP[q().range]} format={(value) => n(value)} axis={axis} />
-                    </Show>
-                  </Canvas>
-                </Section>
-                <Section icon="arrows-split" title={t().byKind}>
-                  <For each={kinds}>
-                    {(kind) => (
-                      <Row
-                        icon={kind === "chat" ? "message-2" : "clock-bolt"}
-                        lines={[
-                          usageKindLabel(t(), kind),
-                          t().kindLine({ runs: n(view()[kind].runs), cost: cost(view()[kind].cost), unit: unit() }),
-                        ]}
-                        action={
-                          view()[kind].failed > 0
-                            ? {
-                                label: t().errorsCount({ count: n(view()[kind].failed) }),
-                                href: runsLink({ kind, status: "failed" }),
-                              }
-                            : undefined
-                        }
-                      />
+        <Show
+          when={overviewView()}
+          fallback={
+            <Pane
+              label={t().title}
+              scrollKey={`admin-ai-usage-${q().view}`}
+              width={openRun() || openFeedback() ? { min: 440, default: 720 } : undefined}
+              above={
+                <>
+                  <Show when={comparisonView()}>
+                    {(view) => (
+                      <>
+                        {figures(view().overview)}
+                        <Section title={comparisonTitle()} count={n(view().rows.total)} />
+                      </>
                     )}
-                  </For>
-                  <Show when={view().overview.dictationMinutes > 0}>
-                    <Row icon="microphone" lines={[t().dictationMinutes, n(view().overview.dictationMinutes)]} />
                   </Show>
-                </Section>
-                <Disclosure title={t().additionalStatistics}>
-                  {groupTable("apps", t().application, view().apps)}
-                  {groupTable("workflows", t().workflows, view().workflows)}
-                  <Section title={t().launchedByApps} count={n(view().launches.total)}>
-                    <Table
-                      virtual={{ lines: 1 }}
-                      label={t().launchedByApps}
-                      rows={view().launches.rows()}
-                      paging={view().launches.paging}
-                      rowKey={(row) => row.appId}
-                      empty={{ illustration: <Illustration name="filter" />, text: t().noLaunches }}
-                      columns={[
-                        { title: t().application, cell: (row) => row.appId },
-                        { title: t().chats, width: { min: 80, default: 100 }, align: "end", cell: (row) => n(row.chats) },
-                        { title: t().users, width: { min: 80, default: 100 }, align: "end", cell: (row) => n(row.users) },
-                      ]}
-                    />
-                  </Section>
-                  <Text muted>
-                    {t().capabilitiesMoved} <Text href="/admin/observability/capabilities">{t().capabilities}</Text>
-                  </Text>
-                </Disclosure>
-                <Disclosure title={t().dataNotes}>
-                  <Text
-                    muted
-                  >{`${t().periodHelp} ${date(report().since)} – ${date(report().until)}. ${t().totalsHelp} ${t().costOverTimeDescription}`}</Text>
-                  <Show when={view().unassignedBackgroundRuns > 0}>
-                    <Notice
-                      tone="note"
-                      actions={[{ label: t().showUnassigned, href: runsLink({ kind: "background", userId: "unassigned" }) }]}
-                    >
-                      {t().unassignedHelp({ count: n(view().unassignedBackgroundRuns) })}
-                    </Notice>
+                  <Show when={feedbackView()}>
+                    {(view) => (
+                      <>
+                        {figures(view().chat)}
+                        <Section title={t().feedback} count={n(view().feedback.total)} summary={t().feedbackHelp} />
+                      </>
+                    )}
                   </Show>
-                </Disclosure>
-              </>
-            )}
-          </Show>
-          <Show when={comparisonView()}>
-            {(view) => (
-              <>
-                {figures(view().overview)}
-                {groupTable(props.data.compare, props.data.compare === "users" ? t().usersTitle : t().models, view().rows)}
-                <Text type="meta" muted>
-                  {t().comparisonHelp}
-                </Text>
-              </>
-            )}
-          </Show>
-          <Show when={feedbackView()}>
-            {(view) => (
-              <>
-                {figures(view().chat)}
-                <Section title={t().feedback} count={n(view().feedback.total)} summary={t().feedbackHelp}>
+                  <Show when={runsView()}>
+                    {(view) => <Section title={t().runsTab} count={n(view().runs.total)} summary={t().runsHelp} />}
+                  </Show>
+                </>
+              }
+              filters={bar()}
+            >
+              <Show when={comparisonView()}>
+                {(view) => (
+                  <>
+                    {groupTable(props.data.compare, comparisonTitle(), view().rows)}
+                    <Text type="meta" muted>
+                      {t().comparisonHelp}
+                    </Text>
+                  </>
+                )}
+              </Show>
+              <Show when={feedbackView()}>
+                {(view) => (
                   <Table
                     virtual={{ lines: 1 }}
                     label={t().feedback}
@@ -687,51 +608,150 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                           ]),
                     ]}
                   />
-                </Section>
-              </>
-            )}
-          </Show>
-          <Show when={runsView()}>
-            {(view) => (
-              <Section title={t().runsTab} count={n(view().runs.total)} summary={t().runsHelp}>
-                <Table
-                  virtual={{ lines: 1 }}
-                  label={t().runsTab}
-                  rows={view().runs.rows()}
-                  paging={view().runs.paging}
-                  rowKey={(row) => `${row.kind}:${row.id}`}
-                  current={openRun() ? `${openRun()!.kind}:${openRun()!.id}` : undefined}
-                  open={(row) => {
-                    const target = { run: `${row.kind}:${row.id}`, feedback: null };
-                    return { href: link({ page: view().runs.pageOf(row) }, { open: target }), onNavigate: inPlace(target) };
-                  }}
-                  empty={{ illustration: <Illustration name="filter" />, text: t().noResults }}
-                  phone={(row) => ({
-                    lines: [row.task, `${statusText(row.status)} · ${usageKindLabel(t(), row.kind)} · ${row.modelId ?? t().unknown}`],
-                    time: date(row.createdAt),
-                  })}
-                  columns={[
-                    {
-                      title: t().backgroundTask,
-                      width: { min: 160, default: 220 },
-                      cell: (row) => row.task,
-                    },
-                    { title: t().status, width: { min: 120, default: 140 }, cell: (row) => <RunState status={row.status} /> },
-                    { title: t().model, width: { min: 120, default: 150 }, drop: true, cell: (row) => row.modelId ?? t().unknown },
-                    {
-                      title: t().user,
-                      width: { min: 120, default: 150 },
-                      drop: true,
-                      cell: (row) => person(row.userId, row.userLabel),
-                    },
-                    // beside an open run its time stands in the detail; the column only fits without one
-                    ...(openRun() ? [] : [{ title: t().received, drop: true, cell: (row: ShownRun) => date(row.createdAt) }]),
-                  ]}
-                />
+                )}
+              </Show>
+              <Show when={runsView()}>
+                {(view) => (
+                  <Table
+                    virtual={{ lines: 1 }}
+                    label={t().runsTab}
+                    rows={view().runs.rows()}
+                    paging={view().runs.paging}
+                    rowKey={(row) => `${row.kind}:${row.id}`}
+                    current={openRun() ? `${openRun()!.kind}:${openRun()!.id}` : undefined}
+                    open={(row) => {
+                      const target = { run: `${row.kind}:${row.id}`, feedback: null };
+                      return { href: link({ page: view().runs.pageOf(row) }, { open: target }), onNavigate: inPlace(target) };
+                    }}
+                    empty={{ illustration: <Illustration name="filter" />, text: t().noResults }}
+                    phone={(row) => ({
+                      lines: [row.task, `${statusText(row.status)} · ${usageKindLabel(t(), row.kind)} · ${row.modelId ?? t().unknown}`],
+                      time: date(row.createdAt),
+                    })}
+                    columns={[
+                      {
+                        title: t().backgroundTask,
+                        width: { min: 160, default: 220 },
+                        cell: (row) => row.task,
+                      },
+                      { title: t().status, width: { min: 120, default: 140 }, cell: (row) => <RunState status={row.status} /> },
+                      { title: t().model, width: { min: 120, default: 150 }, drop: true, cell: (row) => row.modelId ?? t().unknown },
+                      {
+                        title: t().user,
+                        width: { min: 120, default: 150 },
+                        drop: true,
+                        cell: (row) => person(row.userId, row.userLabel),
+                      },
+                      // beside an open run its time stands in the detail; the column only fits without one
+                      ...(openRun() ? [] : [{ title: t().received, drop: true, cell: (row: ShownRun) => date(row.createdAt) }]),
+                    ]}
+                  />
+                )}
+              </Show>
+            </Pane>
+          }
+        >
+          {(view) => (
+            <Pane
+              label={t().title}
+              scrollKey="admin-ai-usage-overview"
+              // list-bar: several lists – the charts and the tables of the applications, the workflows and the started chats
+              status={bar()}
+            >
+              {figures(view().overview)}
+              <Section icon="chart-line" color={AI_COLOR} title={t().costOverTime} count={unit()} summary={usageRangeLabel(t(), q().range)}>
+                <Canvas label={t().costOverTime} height={220}>
+                  <Show
+                    when={hasPoints(costSeries())}
+                    fallback={<Empty illustration={<Illustration name="filter" />} text={t().noCosts} />}
+                  >
+                    <TimeChart series={costSeries()} step={STEP[q().range]} format={(value) => cost(value)} axis={axis} />
+                  </Show>
+                </Canvas>
               </Section>
-            )}
-          </Show>
-        </Pane>
+              <Section icon="activity" title={t().usageOverTime}>
+                <Canvas label={t().usageOverTime} height={180}>
+                  <Show when={hasPoints(useSeries())} fallback={<Empty illustration={<Illustration name="filter" />} text={t().noTurns} />}>
+                    <TimeChart series={useSeries()} step={STEP[q().range]} format={(value) => n(value)} axis={axis} />
+                  </Show>
+                </Canvas>
+              </Section>
+              <Section icon="stack-2" title={t().tokenVolume}>
+                <Canvas label={t().tokenVolume} height={180}>
+                  <Show
+                    when={hasPoints(tokenSeries())}
+                    fallback={<Empty illustration={<Illustration name="filter" />} text={t().noTokens} />}
+                  >
+                    <TimeChart series={tokenSeries()} step={STEP[q().range]} format={(value) => n(value)} axis={axis} />
+                  </Show>
+                </Canvas>
+              </Section>
+              <Section icon="arrows-split" title={t().byKind}>
+                <For each={kinds}>
+                  {(kind) => (
+                    <Row
+                      icon={kind === "chat" ? "message-2" : "clock-bolt"}
+                      lines={[
+                        usageKindLabel(t(), kind),
+                        t().kindLine({ runs: n(view()[kind].runs), cost: cost(view()[kind].cost), unit: unit() }),
+                      ]}
+                      action={
+                        view()[kind].failed > 0
+                          ? {
+                              label: t().errorsCount({ count: n(view()[kind].failed) }),
+                              href: runsLink({ kind, status: "failed" }),
+                            }
+                          : undefined
+                      }
+                    />
+                  )}
+                </For>
+                <Show when={view().overview.dictationMinutes > 0}>
+                  <Row icon="microphone" lines={[t().dictationMinutes, n(view().overview.dictationMinutes)]} />
+                </Show>
+              </Section>
+              <Disclosure title={t().additionalStatistics}>
+                <Section title={t().application} count={n(view().apps.total)}>
+                  {groupTable("apps", t().application, view().apps)}
+                </Section>
+                <Section title={t().workflows} count={n(view().workflows.total)}>
+                  {groupTable("workflows", t().workflows, view().workflows)}
+                </Section>
+                <Section title={t().launchedByApps} count={n(view().launches.total)}>
+                  <Table
+                    virtual={{ lines: 1 }}
+                    label={t().launchedByApps}
+                    rows={view().launches.rows()}
+                    paging={view().launches.paging}
+                    rowKey={(row) => row.appId}
+                    empty={{ illustration: <Illustration name="filter" />, text: t().noLaunches }}
+                    columns={[
+                      { title: t().application, cell: (row) => row.appId },
+                      { title: t().chats, width: { min: 80, default: 100 }, align: "end", cell: (row) => n(row.chats) },
+                      { title: t().users, width: { min: 80, default: 100 }, align: "end", cell: (row) => n(row.users) },
+                    ]}
+                  />
+                </Section>
+                <Text muted>
+                  {t().capabilitiesMoved} <Text href="/admin/observability/capabilities">{t().capabilities}</Text>
+                </Text>
+              </Disclosure>
+              <Disclosure title={t().dataNotes}>
+                <Text
+                  muted
+                >{`${t().periodHelp} ${date(report().since)} – ${date(report().until)}. ${t().totalsHelp} ${t().costOverTimeDescription}`}</Text>
+                <Show when={view().unassignedBackgroundRuns > 0}>
+                  <Notice
+                    tone="note"
+                    actions={[{ label: t().showUnassigned, href: runsLink({ kind: "background", userId: "unassigned" }) }]}
+                  >
+                    {t().unassignedHelp({ count: n(view().unassignedBackgroundRuns) })}
+                  </Notice>
+                </Show>
+              </Disclosure>
+            </Pane>
+          )}
+        </Show>
         <Show when={openRun()}>
           {(row) => (
             <Pane

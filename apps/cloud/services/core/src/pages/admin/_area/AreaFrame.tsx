@@ -16,8 +16,12 @@ export type AreaFrameProps = {
   documentationHref?: string;
   /** More deeds of the section, after its purpose, such as "Test renderer". */
   actions?: JSX.Element;
-  /** What stays under the head while the column scrolls, such as a list's filter bar and status row. */
+  /** What stays under the head while the column scrolls, such as a list's status row. */
   status?: PaneProps["status"];
+  /** For a section with a list: what stands above its filters, such as the settings that belong to it. */
+  above?: PaneProps["above"];
+  /** The search and the filters of the section's list; the `children` are then the list. */
+  filters?: PaneProps["filters"];
   /** A column beside the settings with what belongs to them, such as the latest changes; only when it has some. */
   side?: { label: string; content: JSX.Element };
   children: JSX.Element;
@@ -33,27 +37,40 @@ export default function AreaFrame(props: AreaFrameProps) {
   const s = () => settingsMessages.resolve([locale()]).t;
   // resolved once: the deeds are elements, and asking `props.actions` twice would make them twice
   const actions = children(() => props.actions);
+  // the purpose stands in a band of its own, with the room and line the settings recipe gives what leads a page; the
+  // guide and the section's deeds follow it there, the first line of the content, instead of in a head
+  const purpose = () => (
+    <Show when={props.description || props.documentationHref || actions()}>
+      <Band>
+        <Show when={props.description}>{(description) => <Text muted>{description()}</Text>}</Show>
+        <Show when={props.documentationHref || actions()}>
+          <Inline>
+            <Show when={props.documentationHref}>
+              {(href) => (
+                <Button variant="text" icon="book" href={href()}>
+                  {s().documentation}
+                </Button>
+              )}
+            </Show>
+            {actions()}
+          </Inline>
+        </Show>
+      </Band>
+    </Show>
+  );
   const main = () => (
-    <Pane label={props.title} scrollKey={`admin-${props.area.href}-${props.title}`} status={props.status}>
-      {/* the purpose stands in a band of its own, with the room and line the settings recipe gives what leads a page;
-          the guide and the section's deeds follow it there, the first line of the content, instead of in a head */}
-      <Show when={props.description || props.documentationHref || actions()}>
-        <Band>
-          <Show when={props.description}>{(description) => <Text muted>{description()}</Text>}</Show>
-          <Show when={props.documentationHref || actions()}>
-            <Inline>
-              <Show when={props.documentationHref}>
-                {(href) => (
-                  <Button variant="text" icon="book" href={href()}>
-                    {s().documentation}
-                  </Button>
-                )}
-              </Show>
-              {actions()}
-            </Inline>
-          </Show>
-        </Band>
-      </Show>
+    <Pane
+      label={props.title}
+      scrollKey={`admin-${props.area.href}-${props.title}`}
+      status={props.status}
+      above={
+        <>
+          {purpose()}
+          {props.above}
+        </>
+      }
+      filters={props.filters}
+    >
       {props.children}
     </Pane>
   );

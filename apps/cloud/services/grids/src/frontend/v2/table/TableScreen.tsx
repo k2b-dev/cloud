@@ -458,7 +458,6 @@ export default function TableScreen(props: TableScreenProps) {
         <Pane
           label={props.table.name}
           scrollKey={`grids-table-${props.base.id}-${props.table.id}`}
-          // the views and the filters are one head block of the pane: one line under it, none between them
           head={
             <Bar
               start={
@@ -497,7 +496,7 @@ export default function TableScreen(props: TableScreenProps) {
               }
             />
           }
-          status={
+          filters={
             <FilterBar
               history="manual"
               query={listQuery()}

@@ -15,74 +15,8 @@
   border-radius: var(--k2-r-mark);
 }
 
-/* The page draws in a Canvas, which gives no edge. Filter row, day headings, events and pagination therefore all take
+/* The page draws in a Canvas, which gives no edge. Day headings, events and pagination therefore all take
    the text edge of the workspace, `--k2-edge` (20 px, 16 px on the phone), as the tabs above them do. */
-
-/* ── the filter row: search and filters at the start, the quick filters at the end of the search's line ── */
-.acp-tool {
-  display: flex;
-  align-items: flex-start;
-  min-width: 0;
-  border-bottom: var(--k2-hairline);
-}
-/* FilterBar brings its own edge, is as wide as its place and never shrinks: this box gives way to the quick filters */
-.acp-filter {
-  flex: 1;
-  min-width: 0;
-}
-.acp-quick {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  flex: none;
-  /* as high as the search's line in the FilterBar: its control and 8 px above and below */
-  height: calc(var(--k2-h-control) + 16px);
-  padding-right: var(--k2-edge);
-  white-space: nowrap;
-}
-.acp-quick:empty {
-  display: none;
-}
-
-/* a quick filter: a state word with its dot, as the mockup's "● 2 fehlgeschlagen"; pressed while it filters */
-.acp-q {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 28px;
-  padding: 0 8px;
-  margin: 0 -8px;
-  border-radius: var(--k2-r-control);
-  font-weight: 500;
-  color: var(--k2-text-2);
-}
-.acp-q:hover {
-  background: var(--k2-n50);
-}
-.acp-q[aria-current="true"] {
-  background: var(--k2-n100);
-}
-.acp-q.acp-bad {
-  color: var(--k2-bad);
-}
-.acp-q.acp-warn {
-  color: var(--k2-warn-ink);
-}
-.acp-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--k2-n400);
-  flex: none;
-}
-.acp-bad > .acp-dot,
-.acp-dot.acp-bad {
-  background: var(--k2-bad-dot);
-}
-.acp-warn > .acp-dot,
-.acp-dot.acp-warn {
-  background: var(--k2-warn-dot);
-}
 
 /* ── the days with their events, and pagination ── */
 .acp-events {
@@ -112,15 +46,6 @@
 
 /* ── compact filter strip ── */
 @media (max-width: 1023px) {
-  /* the quick filters take the line under the filter button, so neither is cut */
-  .acp-tool {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .acp-quick {
-    height: auto;
-    padding: 0 var(--k2-edge) 10px;
-  }
   .acp-day {
     padding-top: 12px;
   }

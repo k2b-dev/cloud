@@ -645,4 +645,158 @@ for (const width of [1440, 390]) {
       expect(off.searchInView).toBe(true);
     });
   }, 30_000);
+
+  test(`${width}: what an application puts before the list is drawn above the bar, the same in the server's picture`, async () => {
+    /** The parts of the column from the top, each with its place. */
+    const order = (page: Page) =>
+      page.evaluate(() => {
+        const column = document.querySelector(".k2-pane > .k2-scroll")!;
+        const top = column.getBoundingClientRect().top;
+        return [...column.querySelectorAll(".k2-notice, .k2-figures, .k2-bar, .k2-text, .k2-fbar, .k2-table-scroll, .k2-table-phone")]
+          .filter((part) => part.getClientRects().length > 0 && !part.parentElement!.closest(".k2-notice, .k2-figures, .k2-bar, .k2-fbar"))
+          .map((part) => ({ part: part.classList[0], top: Math.round(part.getBoundingClientRect().top - top) }));
+      });
+    for (const noSearch of [false, true]) {
+      const scene = { address: "/orders", between: true, noSearch };
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      let server: Awaited<ReturnType<typeof order>>;
+      try {
+        await page.setContent(html(scene, false));
+        await settled(page);
+        server = await order(page);
+      } finally {
+        await page.close();
+      }
+      await withPage(scene, width, async (live) => {
+        const seen = await order(live);
+        expect(seen.map(({ part }) => part)).toEqual([
+          "k2-notice",
+          "k2-figures",
+          "k2-bar",
+          "k2-text",
+          "k2-fbar",
+          wide ? "k2-table-scroll" : "k2-table-phone",
+        ]);
+        expect(seen).toEqual(server);
+        // a notice that comes later takes its place above the bar too
+        await live.evaluate(() => window.__searchAbove.problem(true));
+        await settled(live);
+        expect((await order(live)).map(({ part }) => part)).toEqual(["k2-notice", ...seen.map(({ part }) => part)]);
+      });
+    }
+  }, 30_000);
+
+  test(`${width}: a bar without a search stands above the headings, stays with a filter, and moves no row`, async () => {
+    await withPage({ address: "/orders", tiles: 3, noSearch: true }, width, async (page) => {
+      const places = () =>
+        page.evaluate(() => {
+          const scroll = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!;
+          const view = scroll.getBoundingClientRect().top;
+          const at = (selector: string) => {
+            const box = [...scroll.querySelectorAll(selector)].find((part) => part.getClientRects().length > 0)!.getBoundingClientRect();
+            return { top: Math.round(box.top - view), bottom: Math.round(box.bottom - view) };
+          };
+          const row = document.elementFromPoint(60, innerHeight - 100)?.closest("[data-virtual-index]");
+          return {
+            held: scroll.dataset.filters === "held",
+            tiles: at(".k2-pending-tile"),
+            bar: at(":scope > .k2-filters"),
+            list: at(".k2-table-scroll, .k2-table-phone"),
+            row: row && { name: /A-\d{4}/.exec(row.textContent ?? "")?.[0], top: Math.round(row.getBoundingClientRect().top) },
+          };
+        });
+      const top = await places();
+      expect(top.held).toBe(false);
+      expect(top.bar.top).toBeGreaterThanOrEqual(top.tiles.bottom);
+      expect(Math.abs(top.list.top - top.bar.bottom)).toBeLessThanOrEqual(1);
+      await wheel(page, 6000);
+      const before = await places();
+      expect(before).toMatchObject({ held: false });
+      expect(before.bar.bottom).toBeLessThanOrEqual(0);
+      await set(page, "owner", "mira");
+      const filtered = await places();
+      expect(filtered).toMatchObject({ held: true, row: before.row });
+      expect(filtered.bar.top).toBe(0);
+      await press(page, /Remove.*Person responsible/);
+      await leave(page);
+      const off = await places();
+      expect(off.bar.top).toBe(0);
+      expect(off.row).toEqual(before.row);
+      await wheel(page, 300);
+      expect((await places()).bar.bottom).toBeLessThanOrEqual(0);
+    });
+  }, 30_000);
+
+  test(`${width}: figures that load slowly or fail above the bar move neither it nor the first row, in any frame`, async () => {
+    for (const noSearch of [false, true])
+      await withPage({ address: "/orders", figures: true, noSearch }, width, async (page) => {
+        await page.evaluate(() => {
+          const seen: string[] = [];
+          Object.assign(window, { frames: seen });
+          const frame = () => {
+            const top = (selector: string) => {
+              const part = [...document.querySelectorAll(selector)].find((each) => each.getClientRects().length > 0);
+              return part ? Math.round(part.getBoundingClientRect().top) : "none";
+            };
+            const state = document.querySelector(".k2-figures")?.textContent;
+            const line = `bar ${top(".k2-filters")}, first row ${top('[data-virtual-index="0"]')}, ${state}`;
+            if (seen.at(-1) !== line) seen.push(line);
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        });
+        const frames = (): Promise<string[]> => page.evaluate(() => (Reflect.get(window, "frames") as string[]).splice(0));
+        await settled(page);
+        const places = (lines: string[]) => [...new Set(lines.map((line) => line.split(",").slice(0, 2).join(",")))];
+        const start = places(await frames());
+        expect(start).toHaveLength(1);
+        for (const result of ["ready", "failed", "ready"] as const) {
+          // the filter takes half of the orders, and the first one stays
+          await press(page, /Filter/);
+          await (wide ? page.getByRole("menuitem", { name: "Status" }) : page.getByRole("button", { name: /Status/ }).last()).click();
+          await settled(page);
+          await page
+            .getByRole("option", { name: "Open" })
+            .or(page.getByRole("radio", { name: "Open" }))
+            .or(page.getByRole("menuitemradio", { name: "Open" }))
+            .first()
+            .click();
+          await settled(page);
+          await page.keyboard.press("Escape");
+          await settled(page);
+          const loading = await frames();
+          // the list answers while the figures still load
+          expect(await page.locator("[data-virtual-index]").filter({ visible: true }).first().textContent()).toContain("A-0001");
+          await page.evaluate((next) => window.__searchAbove.figures(next), result);
+          await settled(page);
+          const after = await frames();
+          // only the line of the set filter, which the person just asked for, may take room between the bar and the rows
+          expect(places([...loading, ...after]).every((line) => line.startsWith(start[0]!.split(",")[0]!))).toBe(true);
+          expect(places(after)).toHaveLength(1);
+          await set(page, "status");
+          await page.evaluate(() => window.__searchAbove.figures("ready"));
+          await leave(page);
+          await frames();
+        }
+      });
+  }, 60_000);
 }
+
+test("a bar that an application hands to `Pane status`, as before, keeps its place above the list", async () => {
+  await withPage({ address: "/orders", tiles: 3, place: "status" }, 1440, async (page) => {
+    const top = await look(page);
+    expect(top.bar.top).toBeGreaterThanOrEqual(top.tiles!.bottom);
+    expect(top.heads!.top).toBeGreaterThanOrEqual(top.bar.bottom);
+    await wheel(page, 6000);
+    const before = await look(page);
+    await set(page, "owner", "mira");
+    const on = await look(page);
+    expect(on).toMatchObject({ held: true, searchInView: true, bar: { top: 0 } });
+    expectSameRows(before, on);
+  });
+  // without a search it ends the head's row, as before
+  await withPage({ address: "/orders", place: "status", noSearch: true }, 1440, async (page) => {
+    expect(await page.locator('[data-slot="head"] .k2-fbar').count()).toBe(1);
+    expect(await page.locator(".k2-filters").count()).toBe(0);
+  });
+}, 30_000);

@@ -55,7 +55,7 @@ import { phoneQuery, usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import { listenForSearch } from "./search-shortcut";
 import { QuietState } from "./states";
-import { useStatusToolbar } from "./status-toolbar";
+import { ListFiltersContext, useStatusToolbar } from "./status-toolbar";
 import { tipText } from "./tips";
 import { useToast } from "./toast";
 
@@ -799,7 +799,16 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const [stays, setStays] = createSignal(false);
   const [box, setBox] = createSignal<JSX.Element>();
   const searchBar = { box, held: () => set() || stays(), block: () => !below() };
-  useStatusToolbar({ quiet, filter: true, ownRow: only, search: () => (search() === undefined ? undefined : searchBar) });
+  // in `Pane filters` it stands in the column, above its list, also without a search
+  const overList = useContext(ListFiltersContext);
+  const inColumn = () => overList || search() !== undefined;
+  useStatusToolbar({
+    quiet,
+    filter: true,
+    ownRow: only,
+    field: () => search() !== undefined,
+    search: () => (inColumn() ? searchBar : undefined),
+  });
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
@@ -991,7 +1000,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     onCleanup(() => watch.disconnect());
   });
   createEffect(() => {
-    if (search() === undefined || !root) return;
+    if (!inColumn() || !root) return;
     let hold: FilterHold | undefined;
     let gone = false;
     // once the pane stands around the bar

@@ -146,52 +146,56 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
           label={t().notifications}
           scrollKey="accounts-notifications"
           status={
-            <>
-              <FilterBar
-                history="manual"
-                query={query()}
-                state={state()}
-                onChange={change}
-                icons={{ status: "circle-check" }}
-                sheetResults={words().batches({ count: number(batches.total()) })}
-                resultsState={!batches.rows() ? "error" : undefined}
-              />
-              <StatusRow
-                lead={batches.rows() ? words().batches({ count: number(batches.total()) }) : words().loadFailed}
-                filters={
-                  <For each={attention()}>
-                    {(chip) => (
-                      <Button
-                        variant="ghost"
-                        icon={chip.status === "bad" ? "alert-circle" : "clock"}
-                        href={chip.href}
-                        pressed={state().filters.status === chip.value}
-                      >
-                        {chip.label}
-                      </Button>
-                    )}
-                  </For>
-                }
-              />
-            </>
-          }
-        >
-          <Show when={ignored()}>
-            {(text) => (
-              <Notice tone="warn" title={list().ignoredParts} actions={[{ label: list().hide, onClick: () => setIgnored(null) }]}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-          <Show when={props.page > 1}>
-            <Bar
-              start={
-                <Button icon="arrow-up" href={href({ page: 1 })}>
-                  {list().fromStart}
-                </Button>
+            <StatusRow
+              lead={batches.rows() ? words().batches({ count: number(batches.total()) }) : words().loadFailed}
+              filters={
+                <For each={attention()}>
+                  {(chip) => (
+                    <Button
+                      variant="ghost"
+                      icon={chip.status === "bad" ? "alert-circle" : "clock"}
+                      href={chip.href}
+                      pressed={state().filters.status === chip.value}
+                    >
+                      {chip.label}
+                    </Button>
+                  )}
+                </For>
               }
             />
-          </Show>
+          }
+          above={
+            <>
+              <Show when={ignored()}>
+                {(text) => (
+                  <Notice tone="warn" title={list().ignoredParts} actions={[{ label: list().hide, onClick: () => setIgnored(null) }]}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              <Show when={props.page > 1}>
+                <Bar
+                  start={
+                    <Button icon="arrow-up" href={href({ page: 1 })}>
+                      {list().fromStart}
+                    </Button>
+                  }
+                />
+              </Show>
+            </>
+          }
+          filters={
+            <FilterBar
+              history="manual"
+              query={query()}
+              state={state()}
+              onChange={change}
+              icons={{ status: "circle-check" }}
+              sheetResults={words().batches({ count: number(batches.total()) })}
+              resultsState={!batches.rows() ? "error" : undefined}
+            />
+          }
+        >
           <Show
             when={batches.rows()}
             fallback={

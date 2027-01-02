@@ -195,6 +195,7 @@ export default function SyncScreen(props: SyncScreenProps) {
         <Pane
           label="Sync"
           scrollKey="gateway-ops-sync"
+          // list-bar: several lists – the dead letters, the applications, the resources and the schedules
           status={
             <>
               <FilterBar

@@ -202,95 +202,90 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
         <Pane
           label={t().workflows}
           scrollKey="gateway-ops-workflows"
-          status={
+          status={<StatusRow lead={`${count()} · ${title()}`} />}
+          above={
             <>
-              <Show
-                when={view === "runs"}
-                fallback={
-                  <FilterBar
-                    history="manual"
-                    query={findings()}
-                    state={props.findingsState}
-                    onChange={goFindings}
-                    icons={{ app: "apps" }}
-                  />
-                }
-              >
-                <FilterBar
-                  history="manual"
-                  query={runs()}
-                  state={props.runsState}
-                  onChange={goRuns}
-                  icons={{ window: "clock", app: "apps", state: "activity", mode: "arrows-shuffle" }}
-                />
+              <Show when={props.ignored}>
+                {(text) => (
+                  <Notice tone="warn" title={t().ignoredParts}>
+                    {text()}
+                  </Notice>
+                )}
               </Show>
-              <StatusRow lead={`${count()} · ${title()}`} />
+              <KeyCells cells={props.cells.slice(0, 3)} />
+              <KeyCells cells={props.cells.slice(3)} />
+              <For each={props.findings}>
+                {(finding) => (
+                  <Notice tone={finding.tone} title={finding.title} actions={[finding.action]}>
+                    {finding.text}
+                  </Notice>
+                )}
+              </For>
+              <Show when={props.timeline}>
+                {(timeline) => (
+                  <Section icon="timeline" title={t().runTimeline} summary={timeline().sample ?? t().workflowTimelineDescription}>
+                    <Canvas label={t().runTimeline} height={Math.max(160, 96 + timeline().rows.length * 24)}>
+                      <Show
+                        when={timeline().rows.length > 0}
+                        fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noWorkflowRunsWindow} />}
+                      >
+                        <Chart
+                          kind="stateTimeline"
+                          rows={timeline().rows}
+                          states={timeline().states}
+                          domain={timeline().domain}
+                          xAxis={{ format: timelineFormat }}
+                          legend
+                          interactive
+                          style={{ height: "100%" }}
+                        />
+                      </Show>
+                    </Canvas>
+                  </Section>
+                )}
+              </Show>
+              <Show when={props.missing}>
+                {(missing) => (
+                  <Notice tone="bad" title={missing().title} actions={[missing().action]}>
+                    {missing().action.label}
+                  </Notice>
+                )}
+              </Show>
+              <Section
+                icon="list"
+                title={title()}
+                count={count()}
+                summary={summary()}
+                actions={view === "runs" ? [{ label: t().allWorkflowRuns, href: workflowRunsHref({ app, state, window }) }] : undefined}
+              />
             </>
           }
+          filters={
+            <Show
+              when={view === "runs"}
+              fallback={
+                <FilterBar history="manual" query={findings()} state={props.findingsState} onChange={goFindings} icons={{ app: "apps" }} />
+              }
+            >
+              <FilterBar
+                history="manual"
+                query={runs()}
+                state={props.runsState}
+                onChange={goRuns}
+                icons={{ window: "clock", app: "apps", state: "activity", mode: "arrows-shuffle" }}
+              />
+            </Show>
+          }
         >
-          <Show when={props.ignored}>
-            {(text) => (
-              <Notice tone="warn" title={t().ignoredParts}>
-                {text()}
-              </Notice>
-            )}
+          <Show when={view === "runs"}>
+            <FamiliesTable rows={rows().families} paging={paging} empty={t().noWorkflowsWindow} compact={Boolean(props.detail)} />
           </Show>
-          <KeyCells cells={props.cells.slice(0, 3)} />
-          <KeyCells cells={props.cells.slice(3)} />
-          <For each={props.findings}>
-            {(finding) => (
-              <Notice tone={finding.tone} title={finding.title} actions={[finding.action]}>
-                {finding.text}
-              </Notice>
-            )}
-          </For>
-          <Show when={props.timeline}>
-            {(timeline) => (
-              <Section icon="timeline" title={t().runTimeline} summary={timeline().sample ?? t().workflowTimelineDescription}>
-                <Canvas label={t().runTimeline} height={Math.max(160, 96 + timeline().rows.length * 24)}>
-                  <Show
-                    when={timeline().rows.length > 0}
-                    fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noWorkflowRunsWindow} />}
-                  >
-                    <Chart
-                      kind="stateTimeline"
-                      rows={timeline().rows}
-                      states={timeline().states}
-                      domain={timeline().domain}
-                      xAxis={{ format: timelineFormat }}
-                      legend
-                      interactive
-                      style={{ height: "100%" }}
-                    />
-                  </Show>
-                </Canvas>
-              </Section>
-            )}
+          <Show when={view === "effects"}>
+            <EffectsTable rows={rows().effects} paging={paging} empty={app ? t().noEffectsForApp : t().noEffectsDecision} />
           </Show>
-          <Show when={props.missing}>
-            {(missing) => (
-              <Notice tone="bad" title={missing().title} actions={[missing().action]}>
-                {missing().action.label}
-              </Notice>
-            )}
+          <Show when={view === "events"}>
+            <EventsTable rows={rows().events} paging={paging} empty={app ? t().noEventsForApp : t().allEventsDispatched} />
           </Show>
-          <Section
-            icon="list"
-            title={title()}
-            count={count()}
-            summary={summary()}
-            actions={view === "runs" ? [{ label: t().allWorkflowRuns, href: workflowRunsHref({ app, state, window }) }] : undefined}
-          >
-            <Show when={view === "runs"}>
-              <FamiliesTable rows={rows().families} paging={paging} empty={t().noWorkflowsWindow} compact={Boolean(props.detail)} />
-            </Show>
-            <Show when={view === "effects"}>
-              <EffectsTable rows={rows().effects} paging={paging} empty={app ? t().noEffectsForApp : t().noEffectsDecision} />
-            </Show>
-            <Show when={view === "events"}>
-              <EventsTable rows={rows().events} paging={paging} empty={app ? t().noEventsForApp : t().allEventsDispatched} />
-            </Show>
-          </Section>
         </Pane>
         <Show when={props.detail}>{(detail) => <RunPane detail={detail()} />}</Show>
       </Pane.Split>

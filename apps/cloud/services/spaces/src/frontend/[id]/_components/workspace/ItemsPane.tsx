@@ -67,7 +67,7 @@ export default function ItemsPane(props: Props) {
       label={props.currentView === "table" ? t.table : t.list}
       scrollKey={scrollKey()}
       above={content().above()}
-      status={content().status()}
+      filters={content().filters()}
     >
       {content().body((list) => (
         <Canvas label={t.list}>
@@ -220,7 +220,7 @@ function createItemsContent(props: Props, currentView: Props["currentView"]) {
 
   return {
     count: () => (loading() || view.error() ? undefined : total()),
-    status: () => (
+    filters: () => (
       // The list orders and groups by menu. The table sorts from the head, or from the view sheet on a phone.
       <Show
         when={isTable}
@@ -256,26 +256,28 @@ function createItemsContent(props: Props, currentView: Props["currentView"]) {
     ),
     // A failed load stands once, red, at the head of the pane; rows of another address leave instead of passing for its result.
     above: () => (
-      <Show when={view.error()}>
-        {(error) => (
-          <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void view.refresh() }]}>
-            {error().message}
-          </Notice>
-        )}
-      </Show>
+      <>
+        <Show when={view.error()}>
+          {(error) => (
+            <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void view.refresh() }]}>
+              {error().message}
+            </Notice>
+          )}
+        </Show>
+        <Show when={isTable && !view.failedElsewhere() && page() > 1 && !empty()}>
+          <Bar
+            start={
+              <Button icon="arrow-up" onClick={() => view.open(hrefOf(params()))}>
+                {t.fromStart}
+              </Button>
+            }
+          />
+        </Show>
+      </>
     ),
     body: (List: typeof ItemList) => (
       <>
         <Show when={!view.failedElsewhere()}>
-          <Show when={isTable && page() > 1 && !empty()}>
-            <Bar
-              start={
-                <Button icon="arrow-up" onClick={() => view.open(hrefOf(params()))}>
-                  {t.fromStart}
-                </Button>
-              }
-            />
-          </Show>
           <Show
             when={!empty()}
             fallback={

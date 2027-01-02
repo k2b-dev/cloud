@@ -98,23 +98,12 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         label="Postgres"
         scrollKey="gateway-ops-postgres"
         status={
-          <>
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={<ListSearch label={t().searchTables} href={postgresHref(query(), props.state)} onSearch={search} />}
-              query={query()}
-              state={props.state}
-              onChange={change}
-              icons={{ schema: "folders" }}
+          <Show when={!props.error}>
+            <StatusRow
+              lead={t().tablesOf({ count: String(props.tables.length), total: props.tablesTotal })}
+              filters={<ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
             />
-            <Show when={!props.error}>
-              <StatusRow
-                lead={t().tablesOf({ count: String(props.tables.length), total: props.tablesTotal })}
-                filters={<ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
-              />
-            </Show>
-          </>
+          </Show>
         }
         above={
           <>
@@ -134,52 +123,65 @@ export default function PostgresScreen(props: PostgresScreenProps) {
                 </Notice>
               )}
             </For>
+            <Show when={!props.error}>
+              <Section icon="table" title={t().tables} count={props.tables.length} />
+            </Show>
           </>
+        }
+        filters={
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={<ListSearch label={t().searchTables} href={postgresHref(query(), props.state)} onSearch={search} />}
+            query={query()}
+            state={props.state}
+            onChange={change}
+            icons={{ schema: "folders" }}
+          />
         }
       >
         <Show
           when={!props.error}
           fallback={<Failed text={t().postgresFailed({ reason: props.error ?? "" })} onRetry={() => void refreshCurrentPath()} />}
         >
-          <Section icon="table" title={t().tables} count={props.tables.length}>
-            <Table
-              virtual={{ lines: 2 }}
-              label={t().tables}
-              rows={props.tables}
-              rowKey={(row) => row.key}
-              sticky
-              empty={
-                filtered()
-                  ? {
-                      illustration: <Illustration name="filter" />,
-                      text: t().noMatchingTables,
-                      inlineAction: { label: t().clear, href: POSTGRES_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
-                    }
-                  : { illustration: <Illustration name="welcome" />, text: t().noTables }
-              }
-              phone={(row) => ({
-                lines: [`${row.schema}.${row.name}`, `${row.total} · ${row.rows} ${t().rows}`],
-                marks: row.warnings.length ? <Chip status="warn">{row.warnings[0]}</Chip> : undefined,
-              })}
-              columns={[
-                { title: t().table, width: { min: 180, default: 260 }, cell: (row) => ({ lines: [row.name, row.schema] }) },
-                { title: t().rows, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.rows },
-                { title: t().total, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.total },
-                { title: t().heap, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.heap, drop: true },
-                { title: t().indexes, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.indexes, drop: true },
-                { title: t().sequentialScans, width: { min: 100, default: 140 }, align: "end", cell: (row) => row.seqScans, drop: true },
-                { title: t().indexScans, width: { min: 100, default: 120 }, align: "end", cell: (row) => row.indexScans, drop: true },
-                { title: t().deadRows, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.dead, drop: true },
-                { title: t().analyze, width: { min: 130, default: 150 }, cell: (row) => row.analyzed, drop: true },
-                {
-                  title: t().signals,
-                  width: { min: 140, default: 200 },
-                  cell: (row) => (row.warnings.length ? <Text tone="warn">{row.warnings.join(", ")}</Text> : "—"),
-                  drop: true,
-                },
-              ]}
-            />
-          </Section>
+          <Table
+            virtual={{ lines: 2 }}
+            label={t().tables}
+            rows={props.tables}
+            rowKey={(row) => row.key}
+            sticky
+            empty={
+              filtered()
+                ? {
+                    illustration: <Illustration name="filter" />,
+                    text: t().noMatchingTables,
+                    inlineAction: { label: t().clear, href: POSTGRES_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
+                  }
+                : { illustration: <Illustration name="welcome" />, text: t().noTables }
+            }
+            phone={(row) => ({
+              lines: [`${row.schema}.${row.name}`, `${row.total} · ${row.rows} ${t().rows}`],
+              marks: row.warnings.length ? <Chip status="warn">{row.warnings[0]}</Chip> : undefined,
+            })}
+            columns={[
+              { title: t().table, width: { min: 180, default: 260 }, cell: (row) => ({ lines: [row.name, row.schema] }) },
+              { title: t().rows, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.rows },
+              { title: t().total, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.total },
+              { title: t().heap, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.heap, drop: true },
+              { title: t().indexes, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.indexes, drop: true },
+              { title: t().sequentialScans, width: { min: 100, default: 140 }, align: "end", cell: (row) => row.seqScans, drop: true },
+              { title: t().indexScans, width: { min: 100, default: 120 }, align: "end", cell: (row) => row.indexScans, drop: true },
+              { title: t().deadRows, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.dead, drop: true },
+              { title: t().analyze, width: { min: 130, default: 150 }, cell: (row) => row.analyzed, drop: true },
+              {
+                title: t().signals,
+                width: { min: 140, default: 200 },
+                cell: (row) => (row.warnings.length ? <Text tone="warn">{row.warnings.join(", ")}</Text> : "—"),
+                drop: true,
+              },
+            ]}
+          />
+
           {/* without a table the list above says so, once */}
           <Show when={props.tables.length > 0}>
             <For each={[props.charts.schemaSize, props.charts.largest, props.charts.schemaRows]}>

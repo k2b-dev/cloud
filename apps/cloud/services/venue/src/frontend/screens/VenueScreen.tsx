@@ -726,7 +726,66 @@ function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
       <Pane
         label={t().feedback}
         scrollKey={`venue-feedback-${venue().id}`}
-        status={
+        above={
+          <>
+            <Band label={t().averageRating}>
+              <Canvas label={t().averageRating}>
+                <VenueHeroDrawing
+                  figure={average() === null ? "—" : formatFeedbackRating(average()!, locale())}
+                  label={average() === null ? words().noRatingsYet : t().averageRating}
+                  color={venue().accentColor}
+                  chart={
+                    <Show when={ratingData().length > 0}>
+                      <Chart
+                        kind={ratingData().length > 1 ? "line" : "scatter"}
+                        style={{ height: "100%" }}
+                        series={[{ label: t().averageRating, data: ratingData() }]}
+                        xAxis={xAxis()}
+                        yAxis={yAxis}
+                        smooth={false}
+                        tooltip={feedbackRatingTooltip({
+                          dayLabels: labels(),
+                          label: t().averageRating,
+                          locale: locale(),
+                          counts: { label: t().ratings, values: buckets().map((bucket) => bucket.count) },
+                        })}
+                      />
+                    </Show>
+                  }
+                  exceptions={[
+                    ...((props.dashboard.feedback?.lowCount ?? 0) > 0
+                      ? [
+                          {
+                            tone: "bad" as const,
+                            count: String(props.dashboard.feedback!.lowCount),
+                            word: words().lowRatings({ stars: FEEDBACK_LOW_RATING }),
+                          },
+                        ]
+                      : []),
+                    ...((props.dashboard.feedback?.commentCount ?? 0) > 0
+                      ? [{ tone: "off" as const, count: String(props.dashboard.feedback!.commentCount), word: words().withComment }]
+                      : []),
+                  ]}
+                />
+              </Canvas>
+              <Show when={venue().feedbackEnabled}>
+                <Button variant="text" icon="external-link" href={`/app/venue/public/${venue().id}/feedback`}>
+                  {t().feedbackPage}
+                </Button>
+              </Show>
+            </Band>
+            <Show when={first > 1}>
+              <Bar
+                start={
+                  <Button icon="arrow-up" href={feedbackHref(venue().id, query(), state())}>
+                    {words().fromStart}
+                  </Button>
+                }
+              />
+            </Show>
+          </>
+        }
+        filters={
           <FilterBar
             history="manual"
             statements="below"
@@ -755,61 +814,6 @@ function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
           />
         }
       >
-        <Band label={t().averageRating}>
-          <Canvas label={t().averageRating}>
-            <VenueHeroDrawing
-              figure={average() === null ? "—" : formatFeedbackRating(average()!, locale())}
-              label={average() === null ? words().noRatingsYet : t().averageRating}
-              color={venue().accentColor}
-              chart={
-                <Show when={ratingData().length > 0}>
-                  <Chart
-                    kind={ratingData().length > 1 ? "line" : "scatter"}
-                    style={{ height: "100%" }}
-                    series={[{ label: t().averageRating, data: ratingData() }]}
-                    xAxis={xAxis()}
-                    yAxis={yAxis}
-                    smooth={false}
-                    tooltip={feedbackRatingTooltip({
-                      dayLabels: labels(),
-                      label: t().averageRating,
-                      locale: locale(),
-                      counts: { label: t().ratings, values: buckets().map((bucket) => bucket.count) },
-                    })}
-                  />
-                </Show>
-              }
-              exceptions={[
-                ...((props.dashboard.feedback?.lowCount ?? 0) > 0
-                  ? [
-                      {
-                        tone: "bad" as const,
-                        count: String(props.dashboard.feedback!.lowCount),
-                        word: words().lowRatings({ stars: FEEDBACK_LOW_RATING }),
-                      },
-                    ]
-                  : []),
-                ...((props.dashboard.feedback?.commentCount ?? 0) > 0
-                  ? [{ tone: "off" as const, count: String(props.dashboard.feedback!.commentCount), word: words().withComment }]
-                  : []),
-              ]}
-            />
-          </Canvas>
-          <Show when={venue().feedbackEnabled}>
-            <Button variant="text" icon="external-link" href={`/app/venue/public/${venue().id}/feedback`}>
-              {t().feedbackPage}
-            </Button>
-          </Show>
-        </Band>
-        <Show when={first > 1}>
-          <Bar
-            start={
-              <Button icon="arrow-up" href={feedbackHref(venue().id, query(), state())}>
-                {words().fromStart}
-              </Button>
-            }
-          />
-        </Show>
         <Table
           label={t().feedback}
           rows={entries()}

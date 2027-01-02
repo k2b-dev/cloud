@@ -39,7 +39,7 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
   /** Saving the filters and order as the open view, or as a new one. */
   views?: FilterBarViews;
   current?: string;
-  /** The view's head (`ViewBar`): with the filters under it one block with one line, as the mockup's head. */
+  /** The view's head (`ViewBar`). */
   head?: JSX.Element;
   /**
    * How the tiles show (count, order, kind) at the end of the filters' line, as the table view has them: a quiet head
@@ -55,7 +55,7 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
 /**
  * A table's view as tiles (mockup `cloud-dev/grids-v2-neu` v19, part 2, "Werkstatt › Ersatzteile"): the view's
  * filters in a row of their own (`FilterBar`), then the records as cards with picture, title and up to three fields,
- * as the table's "Darstellung › Kacheln" chose. The head is `ViewBar` in the pane's head, one block with the filters. The cards are the
+ * as the table's "Darstellung › Kacheln" chose. The head is `ViewBar` in the pane's head. The cards are the
  * mockup's markup and CSS (`styles/grids-tiles.port.css`). Grouped by a choice, the tiles stand in its columns (`board`).
  */
 export default function TilesScreen<F extends Record<string, ListQueryField>, S extends string, G extends string>(
@@ -70,7 +70,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
       label={props.table.name}
       scrollKey={`grids-tiles-${props.view}`}
       head={props.head}
-      status={
+      filters={
         <FilterBar
           history="manual"
           query={props.query}

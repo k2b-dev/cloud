@@ -312,7 +312,64 @@ export default function NotificationScreen(props: NotificationScreenProps) {
         <Pane
           label={t().recipients}
           scrollKey="accounts-notification-recipients"
-          status={
+          above={
+            <>
+              {/* what matters first: how far the delivery got, the errors, who it was for */}
+              <Show when={!draft()}>
+                <Cells>
+                  <Cells.Cell
+                    icon="send"
+                    color="#0284c7"
+                    label={t().sent}
+                    value={
+                      <Progress
+                        value={props.batch.sentCount}
+                        of={props.batch.deliverableCount}
+                        label={`${props.batch.sent} / ${props.batch.deliverable}`}
+                      />
+                    }
+                    meta={`${words().sentOf({ sent: props.batch.sent, total: props.batch.deliverable })} · ${t().skippedCount({ count: props.batch.skipped })}`}
+                  />
+                  <Cells.Cell
+                    icon="alert-circle"
+                    color={props.batch.errorCount > 0 ? "#dc2626" : undefined}
+                    label={t().errors}
+                    value={
+                      props.batch.errorCount > 0 ? (
+                        <Chip status="bad">{words().errorsCount({ count: props.batch.errors })}</Chip>
+                      ) : (
+                        <Chip status="ok">{words().noErrors}</Chip>
+                      )
+                    }
+                    href={props.batch.errorCount > 0 ? errorsHref() : undefined}
+                  />
+                  <Cells.Cell
+                    icon="users"
+                    label={t().recipients}
+                    value={t().recipientCount({ count: props.batch.matched })}
+                    meta={`${props.batch.deliverable} ${t().deliverable}`}
+                  />
+                </Cells>
+              </Show>
+              <Show when={props.blocked}>
+                {(reason) => (
+                  <Notice tone="warn" icon="alert-triangle">
+                    {reason()}
+                  </Notice>
+                )}
+              </Show>
+              <Show when={!draft() && props.page > 1}>
+                <Bar
+                  start={
+                    <Button icon="arrow-up" href={batchHref(query(), props.batch.id, state())}>
+                      {list().fromStart}
+                    </Button>
+                  }
+                />
+              </Show>
+            </>
+          }
+          filters={
             draft() ? undefined : (
               <FilterBar
                 history="manual"
@@ -325,50 +382,6 @@ export default function NotificationScreen(props: NotificationScreenProps) {
             )
           }
         >
-          {/* what matters first: how far the delivery got, the errors, who it was for */}
-          <Show when={!draft()}>
-            <Cells>
-              <Cells.Cell
-                icon="send"
-                color="#0284c7"
-                label={t().sent}
-                value={
-                  <Progress
-                    value={props.batch.sentCount}
-                    of={props.batch.deliverableCount}
-                    label={`${props.batch.sent} / ${props.batch.deliverable}`}
-                  />
-                }
-                meta={`${words().sentOf({ sent: props.batch.sent, total: props.batch.deliverable })} · ${t().skippedCount({ count: props.batch.skipped })}`}
-              />
-              <Cells.Cell
-                icon="alert-circle"
-                color={props.batch.errorCount > 0 ? "#dc2626" : undefined}
-                label={t().errors}
-                value={
-                  props.batch.errorCount > 0 ? (
-                    <Chip status="bad">{words().errorsCount({ count: props.batch.errors })}</Chip>
-                  ) : (
-                    <Chip status="ok">{words().noErrors}</Chip>
-                  )
-                }
-                href={props.batch.errorCount > 0 ? errorsHref() : undefined}
-              />
-              <Cells.Cell
-                icon="users"
-                label={t().recipients}
-                value={t().recipientCount({ count: props.batch.matched })}
-                meta={`${props.batch.deliverable} ${t().deliverable}`}
-              />
-            </Cells>
-          </Show>
-          <Show when={props.blocked}>
-            {(reason) => (
-              <Notice tone="warn" icon="alert-triangle">
-                {reason()}
-              </Notice>
-            )}
-          </Show>
           <Show
             when={!draft()}
             fallback={
@@ -378,15 +391,6 @@ export default function NotificationScreen(props: NotificationScreenProps) {
               />
             }
           >
-            <Show when={props.page > 1}>
-              <Bar
-                start={
-                  <Button icon="arrow-up" href={batchHref(query(), props.batch.id, state())}>
-                    {list().fromStart}
-                  </Button>
-                }
-              />
-            </Show>
             <Show
               when={recipients.rows()}
               fallback={<Failed text={words().recipientsFailed} onRetry={() => void recipients.paging.refresh()} />}

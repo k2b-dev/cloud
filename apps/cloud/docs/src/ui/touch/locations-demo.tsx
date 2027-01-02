@@ -57,7 +57,13 @@ export default function LocationSamples() {
       <Screen
         title="Filter"
         icon="filter"
-        status={
+        above={
+          <Section
+            title="Locations"
+            actions={[{ label: "Try 6 locations", onClick: () => setView({ ...view(), filters: { place: sample } }) }]}
+          />
+        }
+        filters={
           <FilterBar
             query={query}
             state={view()}
@@ -69,19 +75,14 @@ export default function LocationSamples() {
           />
         }
       >
-        <Section
-          title="Locations"
-          actions={[{ label: "Try 6 locations", onClick: () => setView({ ...view(), filters: { place: sample } }) }]}
-        >
-          <List>
-            <For each={matches()}>
-              {(item) => <Row lines={[item.name, item.place]} mark={{ image: thumbnail(item.kind), icon: "package" }} />}
-            </For>
-          </List>
-          <Show when={!matches().length}>
-            <Button onClick={() => setView(query.parse("").state)}>Clear filters</Button>
-          </Show>
-        </Section>
+        <List>
+          <For each={matches()}>
+            {(item) => <Row lines={[item.name, item.place]} mark={{ image: thumbnail(item.kind), icon: "package" }} />}
+          </For>
+        </List>
+        <Show when={!matches().length}>
+          <Button onClick={() => setView(query.parse("").state)}>Clear filters</Button>
+        </Show>
       </Screen>
     </Show>
   );

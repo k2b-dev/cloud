@@ -121,8 +121,8 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
     <Workspace>
       <Pane
         label="Invoices"
-        status={
-          props.column ? (
+        filters={
+          props.column && (
             <FilterBar
               query={query}
               state={state()}
@@ -146,7 +146,10 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
                 />
               }
             />
-          ) : (
+          )
+        }
+        status={
+          !props.column && (
             <Bar
               start={
                 <PeriodPicker

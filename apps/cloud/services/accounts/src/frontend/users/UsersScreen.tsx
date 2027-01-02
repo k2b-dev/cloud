@@ -397,80 +397,82 @@ export default function UsersScreen(props: UsersScreenProps) {
         label={t().accounts}
         scrollKey="accounts-users"
         status={
-          <>
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={
-                <Input
-                  type="search"
-                  icon="search"
-                  name="q"
-                  label={t().searchUsers}
-                  placeholder={t().searchUsers}
-                  value={state().search ?? ""}
-                  // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                  send={{
-                    action: USERS_PAGE_PATH,
-                    params: query().serialize({ ...state(), search: undefined }),
-                    clearOnEscape: true,
-                    onSearch: search,
-                  }}
-                />
-              }
-              resultsState={!entries() ? "error" : refreshing() ? "loading" : undefined}
-              query={query()}
-              state={state()}
-              onChange={change}
-              base={base()}
-              icons={{
-                kind: "users",
-                duplicate: "copy",
-                role: "id-badge-2",
-                "member-of": "users-group",
-                status: "circle-dot",
-                login: "login",
-                passkey: "key",
-                provider: "building",
-              }}
-              names={{ "member-of": props.groupNames }}
-              timeZone={props.timeZone}
-              results={t().accountsCount({ count: number(total()) })}
-              end={<ListOrder history="manual" query={query()} state={state()} onChange={change} sort={false} />}
-            />
-            <StatusRow
-              lead={entries() ? today() : t().loadFailed}
-              loading={refreshing()}
-              facts={[
-                // what needs a hand first, as one quiet line after the day; each one is a view in the head's tabs
-                ...todo().map((item) => ({ after: item.label({ count: item.count }) })),
-                ...(props.summary && entries() ? [{ after: counted() }] : []),
-                ...(several() > 0 ? [{ after: t().inSeveralGroups({ count: several() }) }] : []),
-                ...(shared() > 0 ? [{ after: t().sharedInList({ count: shared() }) }] : []),
-                ...(grouped() && (entries()?.length ?? 0) < total() ? [{ after: t().groupedLoaded }] : []),
-              ]}
-            />
-          </>
+          <StatusRow
+            lead={entries() ? today() : t().loadFailed}
+            loading={refreshing()}
+            facts={[
+              // what needs a hand first, as one quiet line after the day; each one is a view in the head's tabs
+              ...todo().map((item) => ({ after: item.label({ count: item.count }) })),
+              ...(props.summary && entries() ? [{ after: counted() }] : []),
+              ...(several() > 0 ? [{ after: t().inSeveralGroups({ count: several() }) }] : []),
+              ...(shared() > 0 ? [{ after: t().sharedInList({ count: shared() }) }] : []),
+              ...(grouped() && (entries()?.length ?? 0) < total() ? [{ after: t().groupedLoaded }] : []),
+            ]}
+          />
+        }
+        filters={
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={
+              <Input
+                type="search"
+                icon="search"
+                name="q"
+                label={t().searchUsers}
+                placeholder={t().searchUsers}
+                value={state().search ?? ""}
+                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                send={{
+                  action: USERS_PAGE_PATH,
+                  params: query().serialize({ ...state(), search: undefined }),
+                  clearOnEscape: true,
+                  onSearch: search,
+                }}
+              />
+            }
+            resultsState={!entries() ? "error" : refreshing() ? "loading" : undefined}
+            query={query()}
+            state={state()}
+            onChange={change}
+            base={base()}
+            icons={{
+              kind: "users",
+              duplicate: "copy",
+              role: "id-badge-2",
+              "member-of": "users-group",
+              status: "circle-dot",
+              login: "login",
+              passkey: "key",
+              provider: "building",
+            }}
+            names={{ "member-of": props.groupNames }}
+            timeZone={props.timeZone}
+            results={t().accountsCount({ count: number(total()) })}
+            end={<ListOrder history="manual" query={query()} state={state()} onChange={change} sort={false} />}
+          />
         }
         above={
-          <Show when={ignored()}>
-            {(text) => (
-              <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
+          <>
+            <Show when={ignored()}>
+              {(text) => (
+                <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
+                  {text()}
+                </Notice>
+              )}
+            </Show>
+            <Show when={shownPage() > 1}>
+              <Bar
+                start={
+                  <Button icon="arrow-up" href={href(state())} onNavigate={() => navigation.navigate({ state: state(), page: 1 })}>
+                    {t().fromStart}
+                  </Button>
+                }
+              />
+            </Show>
+          </>
         }
       >
-        <Show when={shownPage() > 1}>
-          <Bar
-            start={
-              <Button icon="arrow-up" href={href(state())} onNavigate={() => navigation.navigate({ state: state(), page: 1 })}>
-                {t().fromStart}
-              </Button>
-            }
-          />
-        </Show>
         <Show
           when={entries()}
           fallback={

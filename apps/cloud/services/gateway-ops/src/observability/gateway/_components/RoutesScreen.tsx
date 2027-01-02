@@ -92,6 +92,7 @@ export default function RoutesScreen(props: RoutesScreenProps) {
       <Pane
         label={t().gatewayRoutesTitle}
         scrollKey="gateway-ops-routes"
+        // list-bar: several lists – the figures, the routes and the requests by application
         status={
           <FilterBar
             history="manual"

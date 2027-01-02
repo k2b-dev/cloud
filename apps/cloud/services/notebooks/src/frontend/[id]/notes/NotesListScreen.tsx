@@ -249,45 +249,54 @@ export default function NotesListScreen(
           }
         />
       }
-      status={
-        <>
-          <FilterBar
-            statements="below"
-            history="manual"
-            search={
-              <Input
-                type="search"
-                icon="search"
-                name="q"
-                label={t().searchNotes}
-                placeholder={t().searchNotes}
-                value={state().search ?? ""}
-                maxLength={NOTES_SEARCH_MAX}
-                send={{
-                  action: notesListPath(notebookId()),
-                  params: new URL(href(state()), "http://notebooks.local").searchParams,
-                  clearOnEscape: true,
-                  onSearch: search,
-                }}
-              />
-            }
-            query={query()}
-            state={state()}
-            onChange={change}
-            icons={{ favorite: "star", tag: "hash" }}
-            sheetResults={t().notesCount({ count: number(total()) })}
-            end={<ListOrder history="manual" query={query()} state={state()} onChange={change} />}
-          />
-        </>
+      filters={
+        <FilterBar
+          statements="below"
+          history="manual"
+          search={
+            <Input
+              type="search"
+              icon="search"
+              name="q"
+              label={t().searchNotes}
+              placeholder={t().searchNotes}
+              value={state().search ?? ""}
+              maxLength={NOTES_SEARCH_MAX}
+              send={{
+                action: notesListPath(notebookId()),
+                params: new URL(href(state()), "http://notebooks.local").searchParams,
+                clearOnEscape: true,
+                onSearch: search,
+              }}
+            />
+          }
+          query={query()}
+          state={state()}
+          onChange={change}
+          icons={{ favorite: "star", tag: "hash" }}
+          sheetResults={t().notesCount({ count: number(total()) })}
+          end={<ListOrder history="manual" query={query()} state={state()} onChange={change} />}
+        />
       }
       above={
-        <Show when={ignored()}>
-          {(text) => (
-            <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
-              {text()}
-            </Notice>
-          )}
-        </Show>
+        <>
+          <Show when={ignored()}>
+            {(text) => (
+              <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
+                {text()}
+              </Notice>
+            )}
+          </Show>
+          <Show when={props.page > 1}>
+            <Bar
+              start={
+                <Button variant="ghost" icon="chevron-up" href={href(state(), props.page - 1)}>
+                  {t().previous}
+                </Button>
+              }
+            />
+          </Show>
+        </>
       }
     >
       <Show
@@ -317,11 +326,6 @@ export default function NotesListScreen(
       >
         <Canvas label={t().notes}>
           <div class="nb-notes">
-            <Show when={props.page > 1}>
-              <Button variant="ghost" icon="chevron-up" href={href(state(), props.page - 1)}>
-                {t().previous}
-              </Button>
-            </Show>
             <table
               class="nb-tbl"
               aria-rowcount={Math.max(rows().length, total() - (props.page - 1) * NOTES_PER_PAGE) + 1}

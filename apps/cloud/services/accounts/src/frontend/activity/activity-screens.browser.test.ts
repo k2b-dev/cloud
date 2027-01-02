@@ -251,8 +251,8 @@ describe("the activity page on v2", () => {
           const paged = state.worst || state.huge ? [edge] : [];
           expect(seen, `${name} at ${view.width} px`).toEqual({
             search: [edge],
-            // beside the search they end above the times; on the phone they start under it
-            quick: view.touch ? { count: 2, start: edge, end: expect.any(Number) } : { count: 2, start: expect.any(Number), end: edge },
+            // in the row above the search, at its end
+            quick: { count: 2, start: expect.any(Number), end: edge },
             days: listed,
             signs: listed,
             // on the phone the time follows the name under the sentence

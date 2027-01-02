@@ -1,7 +1,25 @@
 import { navigate } from "@k2b/ssr/nav";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
-import { Bar, Canvas, Empty, FilterBar, Input, Notice, Pane, Pending, Row, Section, Table, Tabs, VirtualList, Workspace } from "../src/v2";
+import {
+  Bar,
+  Canvas,
+  Empty,
+  Figures,
+  FilterBar,
+  Input,
+  Notice,
+  Pane,
+  Pending,
+  Row,
+  Section,
+  StatusRow,
+  Table,
+  Tabs,
+  Text,
+  VirtualList,
+  Workspace,
+} from "../src/v2";
 import type { RowsHandle } from "../src/v2/behavior/virtual";
 import { defineListQuery, field } from "../src/v2/list-query";
 
@@ -23,6 +41,14 @@ export type SearchAboveScene = {
   /** The list keeps a place per search and filters, as the applications do. */
   placePerQuery?: boolean;
   rows?: number;
+  /** Where the application hands over the bar: `Pane filters`, or `Pane status` as before there was such a place. */
+  place?: "filters" | "status";
+  /** The bar holds filters alone. */
+  noSearch?: boolean;
+  /** The application puts a notice, figures, words and a count before the list, among the children of the pane. */
+  between?: boolean;
+  /** Figures of the filtered orders stand above the bar; they load with every filter (`figures` ends that). */
+  figures?: boolean;
 };
 
 declare global {
@@ -33,6 +59,7 @@ declare global {
       problem: (on: boolean) => void;
       set: (key: "year" | "owner" | "status", value?: string) => void;
       reveal: (number: string) => boolean;
+      figures: (result: "ready" | "failed") => void;
     };
   }
 }
@@ -76,7 +103,11 @@ export function SearchAbove(props: SearchAboveScene) {
     const status = state().filters.status;
     return orders.filter((order) => order.number.toLowerCase().includes(word) && (!status || order.status === status));
   };
-  const change = (next: ReturnType<typeof state>) => setState(next);
+  const [figures, setFigures] = createSignal<"loading" | "ready" | "failed">("ready");
+  const change = (next: ReturnType<typeof state>) => {
+    if (props.figures) setFigures("loading");
+    setState(next);
+  };
   // as a filter set in the bar: an entry of the history, so Back takes it away again
   const pressTile = () => {
     const next = query.set(state(), "owner", "mira") ?? state();
@@ -93,10 +124,43 @@ export function SearchAbove(props: SearchAboveScene) {
     window.__searchAbove = {
       tiles: setTiles,
       problem: setProblem,
+      figures: setFigures,
       set: (key, value) => setState(value === undefined ? query.clear(state(), key) : (query.set(state(), key, value) ?? state())),
       reveal: (number) => handle?.reveal(number) ?? false,
     };
   });
+  const word = (): JSX.Element => (
+    <Input
+      type="search"
+      icon="search"
+      label="Search orders"
+      placeholder="Search orders"
+      value={state().search ?? ""}
+      onInput={(word) => change(query.set(state(), "q", word) ?? state())}
+    />
+  );
+  const bar = (): JSX.Element => (
+    <FilterBar
+      statements={props.noSearch ? undefined : "below"}
+      history={props.preset ? "manual" : "push"}
+      query={query}
+      state={state()}
+      base={base}
+      onChange={change}
+      search={props.noSearch ? undefined : word()}
+      results={`${rows().length} orders`}
+    />
+  );
+  const old = {
+    get status() {
+      return bar();
+    },
+  };
+  const own = {
+    get filters() {
+      return bar();
+    },
+  };
   return (
     <LocaleProvider locale="en">
       <Workspace>
@@ -108,6 +172,14 @@ export function SearchAbove(props: SearchAboveScene) {
             <>
               <Show when={problem()}>
                 <Notice tone="bad">The totals could not be loaded.</Notice>
+              </Show>
+              <Show when={props.figures}>
+                <Figures
+                  label="Orders"
+                  loading={figures() === "loading"}
+                  value={figures() === "failed" ? "–" : rows().length}
+                  meta={figures() === "failed" ? "The total could not be loaded." : "In all warehouses"}
+                />
               </Show>
               <Pending
                 label="Upcoming work"
@@ -122,28 +194,14 @@ export function SearchAbove(props: SearchAboveScene) {
               />
             </>
           }
-          status={
-            <FilterBar
-              statements="below"
-              history={props.preset ? "manual" : "push"}
-              query={query}
-              state={state()}
-              base={base}
-              onChange={change}
-              search={
-                <Input
-                  type="search"
-                  icon="search"
-                  label="Search orders"
-                  placeholder="Search orders"
-                  value={state().search ?? ""}
-                  onInput={(word) => change(query.set(state(), "q", word) ?? state())}
-                />
-              }
-              results={`${rows().length} orders`}
-            />
-          }
+          {...(props.place === "status" ? old : own)}
         >
+          <Show when={props.between}>
+            <Notice tone="warn">Two orders wait for an answer.</Notice>
+            <Figures label="Orders" value={rows().length} />
+            <StatusRow lead={`${rows().length} orders`} />
+            <Text>Sorted by number</Text>
+          </Show>
           <Show when={rows().length > 0} fallback={<Empty fill text="No orders match." />}>
             <Show when={props.list === "drawing"}>
               <Canvas label="Orders">

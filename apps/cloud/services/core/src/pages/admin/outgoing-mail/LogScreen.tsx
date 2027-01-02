@@ -252,8 +252,7 @@ export default function LogScreen(props: LogScreenProps) {
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={record() ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-outgoing-mail-log"
-          // no head row of actions alone: the retention ends the log's title row, and while no filter is set "+ Filter"
-          // stands before it ("3 Mails … + Filter Aufbewahrung"); set filters take a row under it
+          // no head row of actions alone: the retention ends the log's title row
           head={
             <Bar
               end={
@@ -263,22 +262,22 @@ export default function LogScreen(props: LogScreenProps) {
               }
             />
           }
+          // k2b-ui gap: the hero band comes with DP; until then the log's size is the statement, the retention is
+          // the Retention dialog's to tell
           status={
-            <>
-              <FilterBar history="manual" query={querySpec()} state={state()} onChange={change} />
-              {/* k2b-ui gap: the hero band comes with DP; until then the log's size is the statement, the retention is
-                  the Retention dialog's to tell */}
-              <StatusRow lead={currentSource() ? t().mailCount({ count: page().total ?? page().items.length }) : "—"} loading={loading()} />
-            </>
+            <StatusRow lead={currentSource() ? t().mailCount({ count: page().total ?? page().items.length }) : "—"} loading={loading()} />
           }
+          above={
+            <Show when={currentSource() && failed()}>
+              {(message) => (
+                <Notice tone="bad" title={t().logFailed} actions={[{ label: t().retry, icon: "refresh", onClick: () => void load() }]}>
+                  {message()}
+                </Notice>
+              )}
+            </Show>
+          }
+          filters={<FilterBar history="manual" query={querySpec()} state={state()} onChange={change} />}
         >
-          <Show when={currentSource() && failed()}>
-            {(message) => (
-              <Notice tone="bad" title={t().logFailed} actions={[{ label: t().retry, icon: "refresh", onClick: () => void load() }]}>
-                {message()}
-              </Notice>
-            )}
-          </Show>
           <Show
             when={!sourceFailed()}
             fallback={

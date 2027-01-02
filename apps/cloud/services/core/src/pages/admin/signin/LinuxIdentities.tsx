@@ -263,20 +263,13 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
 
 type Linux = ReturnType<typeof useLinuxIdentities>;
 
-/** What stays under the head: the filter statements, then the count and, while selecting, what can be done. */
+/** What stays under the head: the count and, while selecting, what can be done. */
 export function LinuxStatus(props: { linux: Linux }) {
   const linux = props.linux;
   const t = linux.t;
   const rows = linux.rows;
   return (
     <Show when={!linux.denied() && linux.config().enabled}>
-      <FilterBar
-        history="manual"
-        query={linux.query()}
-        state={linux.state()}
-        onChange={(next) => linux.show(next)}
-        results={linux.sourceError() ? undefined : t().visibleAccounts({ count: rows().length })}
-      />
       <StatusRow
         lead={linux.currentSource() ? t().visibleAccounts({ count: rows().length }) : "—"}
         loading={linux.loading()}
@@ -301,21 +294,26 @@ export function LinuxStatus(props: { linux: Linux }) {
   );
 }
 
-/** The setup and the accounts. */
-export function LinuxContent(props: { linux: Linux }) {
+/** The filters of the accounts. */
+export function LinuxFilters(props: { linux: Linux }) {
+  const linux = props.linux;
+  return (
+    <Show when={!linux.denied() && linux.config().enabled}>
+      <FilterBar
+        history="manual"
+        query={linux.query()}
+        state={linux.state()}
+        onChange={(next) => linux.show(next)}
+        results={linux.sourceError() ? undefined : linux.t().visibleAccounts({ count: linux.rows().length })}
+      />
+    </Show>
+  );
+}
+
+/** What stands above the accounts: the setup, what goes on with it, and the heading of the accounts. */
+export function LinuxSetup(props: { linux: Linux }) {
   const linux = props.linux;
   const t = linux.t;
-  const rows = linux.rows;
-  const scope = () => linux.state().filters.scope ?? "ready";
-  const statusText = (row: PosixCandidate) =>
-    row.state === "ready" && linux.dirty()
-      ? t().saveFirst
-      : row.provider === "ipa" && row.state === "prepared"
-        ? t().ipaManaged
-        : t()[row.state];
-  const home = (row: PosixCandidate) =>
-    row.identity?.homeDirectory ??
-    (row.state === "ready" && linux.config().enabled ? linux.config().homeTemplate.replaceAll("{username}", row.uid) : "—");
   const number = (value: string) => {
     const parsed = Number(value);
     return Number.isInteger(parsed) ? parsed : 0;
@@ -349,7 +347,7 @@ export function LinuxContent(props: { linux: Linux }) {
     </Show>
   );
   return (
-    <Show when={!linux.denied()} fallback={<Failed text={t().admin_required} onRetry={linux.refresh} />}>
+    <Show when={!linux.denied()}>
       <Notice tone="note" icon="info-circle" title={t().scope}>
         {t().scopeDescription}
       </Notice>
@@ -450,71 +448,93 @@ export function LinuxContent(props: { linux: Linux }) {
         </Section>
       </Show>
       <Show when={linux.config().enabled}>
-        <Section icon="users" title={t().inventory} summary={t().inventoryHint}>
-          <Show
-            when={!linux.sourceError()}
-            fallback={<Failed text={linuxErrorText(linux.sourceError()?.message ?? "error", t())} onRetry={linux.refresh} />}
-          >
-            <Table
-              virtual={{ lines: 2 }}
-              label={t().inventory}
-              rows={rows()}
-              paging={linux.paging}
-              rowKey={(row) => row.id}
-              select={
-                linux.dirty()
-                  ? undefined
-                  : {
-                      selected: linux.selected(),
-                      // only accounts with a missing identity can be backfilled
-                      onChange: linux.setSelected,
-                      unavailable: (row) => (row.state === "ready" ? undefined : statusText(row)),
-                      all: t().selectLoaded,
-                      row: (row) => `${t().select}: ${row.uid}`,
-                    }
+        <Section icon="users" title={t().inventory} summary={t().inventoryHint} />
+      </Show>
+    </Show>
+  );
+}
+
+/** The accounts themselves, or why they cannot be shown. */
+export function LinuxAccounts(props: { linux: Linux }) {
+  const linux = props.linux;
+  const t = linux.t;
+  const rows = linux.rows;
+  const scope = () => linux.state().filters.scope ?? "ready";
+  const statusText = (row: PosixCandidate) =>
+    row.state === "ready" && linux.dirty()
+      ? t().saveFirst
+      : row.provider === "ipa" && row.state === "prepared"
+        ? t().ipaManaged
+        : t()[row.state];
+  const home = (row: PosixCandidate) =>
+    row.identity?.homeDirectory ??
+    (row.state === "ready" && linux.config().enabled ? linux.config().homeTemplate.replaceAll("{username}", row.uid) : "—");
+  return (
+    <Show when={!linux.denied()} fallback={<Failed text={t().admin_required} onRetry={linux.refresh} />}>
+      <Show when={linux.config().enabled}>
+        <Show
+          when={!linux.sourceError()}
+          fallback={<Failed text={linuxErrorText(linux.sourceError()?.message ?? "error", t())} onRetry={linux.refresh} />}
+        >
+          <Table
+            virtual={{ lines: 2 }}
+            label={t().inventory}
+            rows={rows()}
+            paging={linux.paging}
+            rowKey={(row) => row.id}
+            select={
+              linux.dirty()
+                ? undefined
+                : {
+                    selected: linux.selected(),
+                    // only accounts with a missing identity can be backfilled
+                    onChange: linux.setSelected,
+                    unavailable: (row) => (row.state === "ready" ? undefined : statusText(row)),
+                    all: t().selectLoaded,
+                    row: (row) => `${t().select}: ${row.uid}`,
+                  }
+            }
+            loading={linux.replacing() && rows().length ? { rows: rows().length, lines: 2 } : false}
+            empty={{
+              illustration: <Illustration name={linux.state().search ? "search" : scope() === "ready" ? "done" : "welcome"} />,
+              text: scope() === "ready" && !linux.state().search ? t().emptyReady : t().empty,
+              ...(scope() === "ready"
+                ? {
+                    inlineAction: {
+                      label: t().allAccounts,
+                      onClick: () => linux.show(linux.query().set(linux.state(), "scope", "all") ?? linux.state()),
+                    },
+                  }
+                : {}),
+            }}
+            phone={(row) => ({ lines: [row.displayName || row.uid, statusText(row)] })}
+            columns={[
+              { title: t().name, width: { min: 180, default: 240 }, cell: (row) => ({ lines: [row.displayName || row.uid, row.uid] }) },
+              {
+                title: t().source,
+                width: { min: 100, default: 120 },
+                cell: (row) => ((row.identity?.managedBy ?? row.provider) === "ipa" ? "FreeIPA" : t().local),
+              },
+              { title: t().status, width: { min: 180, default: 240 }, cell: statusText },
+              {
+                title: t().identity,
+                width: { min: 120, default: 140 },
+                drop: true,
+                cell: (row) => `${row.identity?.uidNumber ?? "—"} / ${row.identity?.primaryGidNumber ?? "—"}`,
+              },
+              { title: t().homePreview, rest: true, drop: true, cell: home },
+            ]}
+          />
+          <Show when={linux.after() && !linux.saving() && !linux.preparing() && !linux.dirty()}>
+            <Bar
+              start={
+                <Button disabled={linux.loading()} icon="chevrons-left" href={linuxHref(linux.query(), linux.state())}>
+                  {t().first}
+                </Button>
               }
-              loading={linux.replacing() && rows().length ? { rows: rows().length, lines: 2 } : false}
-              empty={{
-                illustration: <Illustration name={linux.state().search ? "search" : scope() === "ready" ? "done" : "welcome"} />,
-                text: scope() === "ready" && !linux.state().search ? t().emptyReady : t().empty,
-                ...(scope() === "ready"
-                  ? {
-                      inlineAction: {
-                        label: t().allAccounts,
-                        onClick: () => linux.show(linux.query().set(linux.state(), "scope", "all") ?? linux.state()),
-                      },
-                    }
-                  : {}),
-              }}
-              phone={(row) => ({ lines: [row.displayName || row.uid, statusText(row)] })}
-              columns={[
-                { title: t().name, width: { min: 180, default: 240 }, cell: (row) => ({ lines: [row.displayName || row.uid, row.uid] }) },
-                {
-                  title: t().source,
-                  width: { min: 100, default: 120 },
-                  cell: (row) => ((row.identity?.managedBy ?? row.provider) === "ipa" ? "FreeIPA" : t().local),
-                },
-                { title: t().status, width: { min: 180, default: 240 }, cell: statusText },
-                {
-                  title: t().identity,
-                  width: { min: 120, default: 140 },
-                  drop: true,
-                  cell: (row) => `${row.identity?.uidNumber ?? "—"} / ${row.identity?.primaryGidNumber ?? "—"}`,
-                },
-                { title: t().homePreview, rest: true, drop: true, cell: home },
-              ]}
             />
-            <Show when={linux.after() && !linux.saving() && !linux.preparing() && !linux.dirty()}>
-              <Bar
-                start={
-                  <Button disabled={linux.loading()} icon="chevrons-left" href={linuxHref(linux.query(), linux.state())}>
-                    {t().first}
-                  </Button>
-                }
-              />
-            </Show>
           </Show>
-        </Section>
+        </Show>
       </Show>
     </Show>
   );

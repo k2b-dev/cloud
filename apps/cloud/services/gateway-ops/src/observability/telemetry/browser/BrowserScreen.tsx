@@ -63,59 +63,62 @@ export default function BrowserScreen(props: BrowserScreenProps) {
       <Pane
         label={t().title}
         scrollKey="gateway-ops-telemetry-browser"
-        status={
+        status={<Show when={props.data}>{(data) => <StatusRow lead={t().p75Summary({ count: data().total })} />}</Show>}
+        above={
           <>
-            <FilterBar
-              history="manual"
-              query={query()}
-              state={props.state}
-              onChange={change}
-              icons={{ range: "clock", app: "apps", route: "route" }}
-            />
-            <Show when={props.data}>{(data) => <StatusRow lead={t().p75Summary({ count: data().total })} />}</Show>
+            <CollectionSwitch enabled={props.enabled} />
+            <Section
+              icon="help-circle"
+              title={t().metricsTitle}
+              summary={t().guidance}
+              more={{ label: t().learnMore, href: "https://web.dev/articles/vitals" }}
+            >
+              <Facts
+                items={[
+                  { label: "LCP", value: t().lcpHelp },
+                  { label: "INP", value: t().inpHelp },
+                  { label: "CLS", value: t().clsHelp },
+                ]}
+              />
+            </Section>
+            <Show when={props.data}>
+              {(data) => (
+                <>
+                  <KeyCells cells={data().cells} />
+                  <Text type="meta" muted>
+                    {t().note}
+                  </Text>
+                  {/* without any measurement the list of routes says so, once */}
+                  <Show when={data().charts.some((chart) => chart.error || chart.table.rows.length > 0)}>
+                    <For each={data().charts}>
+                      {(chart) => (
+                        <OpsChartSection
+                          chart={chart}
+                          icon="chart-line"
+                          motif={filtered() ? "filter" : "welcome"}
+                          empty={filtered() ? t().noMatches : t().empty}
+                        />
+                      )}
+                    </For>
+                  </Show>
+                  <Section icon="route" title={t().routes} count={data().total} />
+                </>
+              )}
+            </Show>
           </>
         }
-      >
-        <CollectionSwitch enabled={props.enabled} />
-        <Section
-          icon="help-circle"
-          title={t().metricsTitle}
-          summary={t().guidance}
-          more={{ label: t().learnMore, href: "https://web.dev/articles/vitals" }}
-        >
-          <Facts
-            items={[
-              { label: "LCP", value: t().lcpHelp },
-              { label: "INP", value: t().inpHelp },
-              { label: "CLS", value: t().clsHelp },
-            ]}
+        filters={
+          <FilterBar
+            history="manual"
+            query={query()}
+            state={props.state}
+            onChange={change}
+            icons={{ range: "clock", app: "apps", route: "route" }}
           />
-        </Section>
+        }
+      >
         <Show when={props.data} fallback={<Failed text={t().error} onRetry={() => void refreshCurrentPath()} />}>
-          {(data) => (
-            <>
-              <KeyCells cells={data().cells} />
-              <Text type="meta" muted>
-                {t().note}
-              </Text>
-              {/* without any measurement the list of routes says so, once */}
-              <Show when={data().charts.some((chart) => chart.error || chart.table.rows.length > 0)}>
-                <For each={data().charts}>
-                  {(chart) => (
-                    <OpsChartSection
-                      chart={chart}
-                      icon="chart-line"
-                      motif={filtered() ? "filter" : "welcome"}
-                      empty={filtered() ? t().noMatches : t().empty}
-                    />
-                  )}
-                </For>
-              </Show>
-              <Section icon="route" title={t().routes} count={data().total}>
-                <BrowserRoutes query={query()} state={props.state} initial={data().initial} onDenied={() => setDenied(true)} />
-              </Section>
-            </>
-          )}
+          {(data) => <BrowserRoutes query={query()} state={props.state} initial={data().initial} onDenied={() => setDenied(true)} />}
         </Show>
       </Pane>
     </AdminWorkspace>

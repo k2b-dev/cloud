@@ -557,163 +557,165 @@ export default function RunsScreen(props: RunsScreenProps) {
     <Pane
       label={t().runs}
       scrollKey="gateway-ops-runs"
-      status={
+      above={
         <>
-          <FilterBar
-            history="manual"
-            statements="below"
-            search={searchField()}
-            query={query()}
-            state={state()}
-            onChange={change}
-            base={base()}
-            icons={{
-              kind: "list",
-              status: "circle-dashed",
-              app: "apps",
-              time: "clock",
-              category: "tag",
-              duration: "hourglass",
-              source: "code",
-              channel: "send",
-            }}
-            sheetResults={!replacing() && !failedSource() ? lead() : undefined}
-            names={props.names}
-          />
+          <Show when={ignored()}>
+            {(text) => (
+              <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
+                {text()}
+              </Notice>
+            )}
+          </Show>
+          <For each={notes()}>{(note) => <Notice tone="note">{note}</Notice>}</For>
+          <For each={!failedSource() ? parts().filter((part) => part.error) : []}>
+            {(part) => (
+              <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retry }]}>
+                {parts().some((other) => other.kind !== part.kind && other.rows.length > 0)
+                  ? t().unavailable({ kind: kindLabel(part.kind) })
+                  : t().kindUnavailable({ kind: kindLabel(part.kind) })}
+              </Notice>
+            )}
+          </For>
+          <Show when={sameSource() && failed() && first()?.list}>
+            <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retry }]}>
+              {t().runsUnavailable}
+            </Notice>
+          </Show>
+          <Show when={!failedSource() && unreadFigures()}>
+            <Notice tone="bad">{t().figuresUnavailable}</Notice>
+          </Show>
+          <Canvas label={t().runs}>
+            <div class="gw-rn">
+              {/* the hero band: the failed runs of the window free, the figures beside them, the exceptions in one line */}
+              <Show when={!failedSource() && !props.run && hero()}>
+                {(shown) => (
+                  <div class="gw-rn-band">
+                    <div class="gw-rn-hrow">
+                      <div class="gw-rn-hfig">
+                        <span class="gw-rn-hero">{shown().value}</span>
+                        <span class="gw-rn-what">{shown().label}</span>
+                        <span class="gw-rn-hmeta">{shown().meta}</span>
+                      </div>
+                      <dl class="gw-rn-kfig">
+                        <For each={keyFigures()}>
+                          {(figure) => (
+                            <div>
+                              <dt>{figure.label}</dt>
+                              <dd>
+                                {figure.value}
+                                <Show when={figure.note}>
+                                  <small>{figure.note}</small>
+                                </Show>
+                              </dd>
+                            </div>
+                          )}
+                        </For>
+                      </dl>
+                    </div>
+                    <Show when={exceptions().length > 0}>
+                      <ul class="gw-rn-exc" aria-label={t().exceptions}>
+                        <For each={exceptions()}>
+                          {(exception) => (
+                            <li>
+                              <a href={exception.href} data-tone={exception.tone}>
+                                <span class="gw-dot" data-tone={exception.tone} />
+                                <b>{exception.title}</b>
+                                <span class="gw-rn-who">· {exception.who}</span>
+                                <span class="gw-chev" aria-hidden="true">
+                                  <Icon name="chevron-right" />
+                                </span>
+                              </a>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+
+              {/* the job lanes while only jobs show and no run is open beside them: a lane opens its source, a tick its run */}
+              <Show when={!failedSource() && !props.run && shownTimeline()}>
+                {(shown) => (
+                  <section class="gw-rn-cs" aria-label={t().timelineTitle}>
+                    <div class="gw-rn-cshead">
+                      <h2>{t().timelineTitle}</h2>
+                      <em>{t().timelineNote({ shown: number(shown().shown), total: number(shown().total) })}</em>
+                    </div>
+                    <Show when={shown().rows.length > 0} fallback={<Empty quiet text={t().noTimeline} />}>
+                      <div class="gw-rn-lanes">
+                        <For each={lanes()}>
+                          {(lane) => (
+                            <>
+                              <a class="gw-rn-ln" href={lane.href} title={lane.source}>
+                                <span class="gw-mark" style={{ "--gw-c": lane.color }} aria-hidden="true">
+                                  <Icon name={lane.icon} />
+                                </span>
+                                <span>{lane.label}</span>
+                              </a>
+                              <span class="gw-rn-tk" style={{ "--gw-c": lane.color }}>
+                                <For each={lane.ticks}>
+                                  {(tick) =>
+                                    tick.href ? (
+                                      <a href={tick.href} title={tick.title} data-state={tick.state}>
+                                        <span class="gw-sr">{tick.title}</span>
+                                      </a>
+                                    ) : (
+                                      <i data-state="none" />
+                                    )
+                                  }
+                                </For>
+                              </span>
+                              <span class="gw-rn-n">{number(lane.count)}</span>
+                            </>
+                          )}
+                        </For>
+                        <span />
+                        <span class="gw-rn-axis" aria-hidden="true">
+                          <For each={axis()}>{(label) => <span>{label}</span>}</For>
+                        </span>
+                        <span />
+                      </div>
+                    </Show>
+                  </section>
+                )}
+              </Show>
+
+              {/* A run opens beside the list; loaded groups keep their places while another result is read. */}
+              {/* the count and the order of the list, quiet above it: the tab and the hero already say what matters */}
+              <div class="gw-rn-listhead" aria-busy={loading() ? "true" : undefined}>
+                <span>{!failedSource() ? lead() : null}</span>
+                <ListOrder history="manual" query={query()} state={state()} onChange={change} />
+              </div>
+            </div>
+          </Canvas>
+          {firstLink()}
         </>
       }
+      filters={
+        <FilterBar
+          history="manual"
+          statements="below"
+          search={searchField()}
+          query={query()}
+          state={state()}
+          onChange={change}
+          base={base()}
+          icons={{
+            kind: "list",
+            status: "circle-dashed",
+            app: "apps",
+            time: "clock",
+            category: "tag",
+            duration: "hourglass",
+            source: "code",
+            channel: "send",
+          }}
+          sheetResults={!replacing() && !failedSource() ? lead() : undefined}
+          names={props.names}
+        />
+      }
     >
-      <Show when={ignored()}>
-        {(text) => (
-          <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
-            {text()}
-          </Notice>
-        )}
-      </Show>
-      <For each={notes()}>{(note) => <Notice tone="note">{note}</Notice>}</For>
-      <For each={!failedSource() ? parts().filter((part) => part.error) : []}>
-        {(part) => (
-          <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retry }]}>
-            {parts().some((other) => other.kind !== part.kind && other.rows.length > 0)
-              ? t().unavailable({ kind: kindLabel(part.kind) })
-              : t().kindUnavailable({ kind: kindLabel(part.kind) })}
-          </Notice>
-        )}
-      </For>
-      <Show when={sameSource() && failed() && first()?.list}>
-        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retry }]}>
-          {t().runsUnavailable}
-        </Notice>
-      </Show>
-      <Show when={!failedSource() && unreadFigures()}>
-        <Notice tone="bad">{t().figuresUnavailable}</Notice>
-      </Show>
-      <Canvas label={t().runs}>
-        <div class="gw-rn">
-          {/* the hero band: the failed runs of the window free, the figures beside them, the exceptions in one line */}
-          <Show when={!failedSource() && !props.run && hero()}>
-            {(shown) => (
-              <div class="gw-rn-band">
-                <div class="gw-rn-hrow">
-                  <div class="gw-rn-hfig">
-                    <span class="gw-rn-hero">{shown().value}</span>
-                    <span class="gw-rn-what">{shown().label}</span>
-                    <span class="gw-rn-hmeta">{shown().meta}</span>
-                  </div>
-                  <dl class="gw-rn-kfig">
-                    <For each={keyFigures()}>
-                      {(figure) => (
-                        <div>
-                          <dt>{figure.label}</dt>
-                          <dd>
-                            {figure.value}
-                            <Show when={figure.note}>
-                              <small>{figure.note}</small>
-                            </Show>
-                          </dd>
-                        </div>
-                      )}
-                    </For>
-                  </dl>
-                </div>
-                <Show when={exceptions().length > 0}>
-                  <ul class="gw-rn-exc" aria-label={t().exceptions}>
-                    <For each={exceptions()}>
-                      {(exception) => (
-                        <li>
-                          <a href={exception.href} data-tone={exception.tone}>
-                            <span class="gw-dot" data-tone={exception.tone} />
-                            <b>{exception.title}</b>
-                            <span class="gw-rn-who">· {exception.who}</span>
-                            <span class="gw-chev" aria-hidden="true">
-                              <Icon name="chevron-right" />
-                            </span>
-                          </a>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </Show>
-              </div>
-            )}
-          </Show>
-
-          {/* the job lanes while only jobs show and no run is open beside them: a lane opens its source, a tick its run */}
-          <Show when={!failedSource() && !props.run && shownTimeline()}>
-            {(shown) => (
-              <section class="gw-rn-cs" aria-label={t().timelineTitle}>
-                <div class="gw-rn-cshead">
-                  <h2>{t().timelineTitle}</h2>
-                  <em>{t().timelineNote({ shown: number(shown().shown), total: number(shown().total) })}</em>
-                </div>
-                <Show when={shown().rows.length > 0} fallback={<Empty quiet text={t().noTimeline} />}>
-                  <div class="gw-rn-lanes">
-                    <For each={lanes()}>
-                      {(lane) => (
-                        <>
-                          <a class="gw-rn-ln" href={lane.href} title={lane.source}>
-                            <span class="gw-mark" style={{ "--gw-c": lane.color }} aria-hidden="true">
-                              <Icon name={lane.icon} />
-                            </span>
-                            <span>{lane.label}</span>
-                          </a>
-                          <span class="gw-rn-tk" style={{ "--gw-c": lane.color }}>
-                            <For each={lane.ticks}>
-                              {(tick) =>
-                                tick.href ? (
-                                  <a href={tick.href} title={tick.title} data-state={tick.state}>
-                                    <span class="gw-sr">{tick.title}</span>
-                                  </a>
-                                ) : (
-                                  <i data-state="none" />
-                                )
-                              }
-                            </For>
-                          </span>
-                          <span class="gw-rn-n">{number(lane.count)}</span>
-                        </>
-                      )}
-                    </For>
-                    <span />
-                    <span class="gw-rn-axis" aria-hidden="true">
-                      <For each={axis()}>{(label) => <span>{label}</span>}</For>
-                    </span>
-                    <span />
-                  </div>
-                </Show>
-              </section>
-            )}
-          </Show>
-
-          {/* A run opens beside the list; loaded groups keep their places while another result is read. */}
-          {/* the count and the order of the list, quiet above it: the tab and the hero already say what matters */}
-          <div class="gw-rn-listhead" aria-busy={loading() ? "true" : undefined}>
-            <span>{!failedSource() ? lead() : null}</span>
-            <ListOrder history="manual" query={query()} state={state()} onChange={change} />
-          </div>
-        </div>
-      </Canvas>
-      {firstLink()}
       <Show
         when={first()?.list && (sameSource() || (loading() && (rows().length > 0 || !failed())))}
         fallback={
@@ -833,46 +835,18 @@ export default function RunsScreen(props: RunsScreenProps) {
         label={t().minutesTab}
         scrollKey="gateway-ops-run-minutes"
         status={
-          <>
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={searchField()}
-              sheetResults={
-                !replacing() && !failedSource() && data()
-                  ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 })
-                  : undefined
-              }
-              query={query()}
-              state={state()}
-              onChange={change}
-              base={base()}
-              icons={{
-                kind: "list",
-                status: "circle-dashed",
-                app: "apps",
-                time: "clock",
-                category: "tag",
-                duration: "hourglass",
-                source: "code",
-              }}
-              names={props.names}
-            />
-            <StatusRow
-              lead={
-                !failedSource() ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 }) : t().minutesUnavailable
-              }
-              loading={loading()}
-              facts={
-                !failedSource() && data()?.p95DurationMs != null
-                  ? [
-                      { before: "P95", value: ms(data()?.p95DurationMs ?? null) },
-                      { before: t().longest, value: ms(data()?.maxDurationMs ?? null) },
-                    ]
-                  : []
-              }
-            />
-          </>
+          <StatusRow
+            lead={!failedSource() ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 }) : t().minutesUnavailable}
+            loading={loading()}
+            facts={
+              !failedSource() && data()?.p95DurationMs != null
+                ? [
+                    { before: "P95", value: ms(data()?.p95DurationMs ?? null) },
+                    { before: t().longest, value: ms(data()?.maxDurationMs ?? null) },
+                  ]
+                : []
+            }
+          />
         }
         above={
           <>
@@ -882,7 +856,34 @@ export default function RunsScreen(props: RunsScreenProps) {
                 {t().minutesUnavailable}
               </Notice>
             </Show>
+            {firstLink()}
           </>
+        }
+        filters={
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={searchField()}
+            sheetResults={
+              !replacing() && !failedSource() && data()
+                ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 })
+                : undefined
+            }
+            query={query()}
+            state={state()}
+            onChange={change}
+            base={base()}
+            icons={{
+              kind: "list",
+              status: "circle-dashed",
+              app: "apps",
+              time: "clock",
+              category: "tag",
+              duration: "hourglass",
+              source: "code",
+            }}
+            names={props.names}
+          />
         }
       >
         <Show
@@ -897,7 +898,6 @@ export default function RunsScreen(props: RunsScreenProps) {
             </Show>
           }
         >
-          {firstLink()}
           <Table
             virtual={{ lines: 2 }}
             label={t().minutesTab}

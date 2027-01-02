@@ -83,33 +83,33 @@ export default function MetricsScreen(props: MetricsScreenProps) {
         label={t().metrics}
         scrollKey="gateway-ops-metrics"
         status={
-          <>
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={
-                <ListSearch
-                  label={t().searchMetricsLabel}
-                  placeholder={t().searchMetrics}
-                  href={metricsHref(query(), props.state)}
-                  onSearch={search}
-                />
-              }
-              query={query()}
-              state={props.state}
-              onChange={(next) => go({ ...props.state, filters: next.filters, search: next.search })}
-              icons={{ source: "database", type: "chart-dots" }}
-            />
-            <StatusRow
-              lead={t().metricsCount({ count: String(props.metrics.length), total: props.metricsTotal })}
-              facts={[{ value: props.generatedAt }]}
-              filters={
-                <Button variant="text" icon="plus" onClick={() => setTokenDialogOpen(true)}>
-                  {t().newToken}
-                </Button>
-              }
-            />
-          </>
+          <StatusRow
+            lead={t().metricsCount({ count: String(props.metrics.length), total: props.metricsTotal })}
+            facts={[{ value: props.generatedAt }]}
+            filters={
+              <Button variant="text" icon="plus" onClick={() => setTokenDialogOpen(true)}>
+                {t().newToken}
+              </Button>
+            }
+          />
+        }
+        filters={
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={
+              <ListSearch
+                label={t().searchMetricsLabel}
+                placeholder={t().searchMetrics}
+                href={metricsHref(query(), props.state)}
+                onSearch={search}
+              />
+            }
+            query={query()}
+            state={props.state}
+            onChange={(next) => go({ ...props.state, filters: next.filters, search: next.search })}
+            icons={{ source: "database", type: "chart-dots" }}
+          />
         }
         above={
           <>

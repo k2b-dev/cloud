@@ -170,27 +170,15 @@ export default function NatsScreen(props: NatsScreenProps) {
           label={t().streams}
           scrollKey="gateway-ops-nats"
           status={
-            <>
-              <FilterBar
-                history="manual"
-                statements="below"
-                search={<ListSearch label={t().resourceFilter} href={listHref(PATH, query().serialize(props.state))} onSearch={search} />}
-                query={query()}
-                state={props.state}
-                onChange={(next) => change({ ...props.state, filters: next.filters, search: next.search })}
-                icons={{ app: "apps", namespace: "folders", state: "alert-triangle" }}
-                sheetResults={t().streamsCount({ count: props.streamsTotal })}
-              />
-              <StatusRow
-                lead={t().streamsCount({ count: props.streamsTotal })}
-                facts={[
-                  { value: props.facts.problems, after: t().problemStreams },
-                  { value: props.facts.deadLetters, after: t().deadLetterStreams },
-                  { value: props.facts.replication, after: t().replicationProblems },
-                  ...(props.facts.partial || partial() ? [{ after: t().partial }] : []),
-                ]}
-              />
-            </>
+            <StatusRow
+              lead={t().streamsCount({ count: props.streamsTotal })}
+              facts={[
+                { value: props.facts.problems, after: t().problemStreams },
+                { value: props.facts.deadLetters, after: t().deadLetterStreams },
+                { value: props.facts.replication, after: t().replicationProblems },
+                ...(props.facts.partial || partial() ? [{ after: t().partial }] : []),
+              ]}
+            />
           }
           above={
             <>
@@ -241,83 +229,94 @@ export default function NatsScreen(props: NatsScreenProps) {
                   </Notice>
                 )}
               </Show>
+              <Section icon="database" title={t().streams} count={props.streamsTotal} summary={t().accountScope} />
+              <Show when={props.firstHref}>
+                {(href) => (
+                  <Bar
+                    start={
+                      <Button variant="ghost" icon="arrow-up" href={href()}>
+                        {t().first}
+                      </Button>
+                    }
+                  />
+                )}
+              </Show>
             </>
           }
-        >
-          <Show when={props.firstHref}>
-            {(href) => (
-              <Bar
-                start={
-                  <Button variant="ghost" icon="arrow-up" href={href()}>
-                    {t().first}
-                  </Button>
-                }
-              />
-            )}
-          </Show>
-          <Section icon="database" title={t().streams} count={props.streamsTotal} summary={t().accountScope}>
-            <Table
-              virtual={{ lines: 2 }}
-              label={t().streams}
-              rows={streams.items()}
-              paging={streams.paging}
-              rowKey={(row) => row.name}
-              current={props.stream?.name}
-              open={(row) => ({ href: row.href })}
-              empty={
-                changed()
-                  ? {
-                      illustration: <Illustration name="filter" />,
-                      text: t().noMatches,
-                      inlineAction: { label: t().clearFilters, href: PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
-                    }
-                  : { illustration: <Illustration name="welcome" />, text: t().empty }
-              }
-              phone={(row) => ({
-                lines: [row.name, [row.kind, row.messages, row.storage].join(" · ")],
-                marks: row.deadLetters ? worded(row.deadLetters) : row.replicaState ? worded(row.replicaState) : undefined,
-              })}
-              columns={
-                props.stream
-                  ? [
-                      { title: t().name, width: { min: 160, default: 200 }, cell: (row) => ({ lines: [row.name, row.kind] }) },
-                      {
-                        title: t().messages,
-                        width: { min: 100, default: 130 },
-                        align: "end",
-                        cell: (row) => (row.deadLetters ? toned(row.deadLetters) : row.messages),
-                      },
-                      {
-                        title: t().replicas,
-                        rest: true,
-                        cell: (row) => (row.replicaState ? toned(row.replicaState) : row.replicas),
-                      },
-                    ]
-                  : [
-                      {
-                        title: t().name,
-                        width: { min: 160, default: 206 },
-                        cell: (row) => ({ lines: [row.name, row.owner?.label ?? row.kind] }),
-                      },
-                      {
-                        title: t().messages,
-                        width: { min: 100, default: 130 },
-                        align: "end",
-                        cell: (row) => (row.deadLetters ? toned(row.deadLetters) : row.messages),
-                      },
-                      { title: t().storage, width: { min: 140, default: 180 }, cell: (row) => row.storage, drop: true },
-                      { title: t().retention, width: { min: 80, default: 112 }, cell: (row) => row.retention, drop: true },
-                      {
-                        title: t().replicas,
-                        width: { min: 150, default: 182 },
-                        cell: (row) => (row.replicaState ? worded(row.replicaState) : row.replicas),
-                        drop: true,
-                      },
-                      { title: t().consumers, align: "end", cell: (row) => row.consumers, drop: true },
-                    ]
-              }
+          filters={
+            <FilterBar
+              history="manual"
+              statements="below"
+              search={<ListSearch label={t().resourceFilter} href={listHref(PATH, query().serialize(props.state))} onSearch={search} />}
+              query={query()}
+              state={props.state}
+              onChange={(next) => change({ ...props.state, filters: next.filters, search: next.search })}
+              icons={{ app: "apps", namespace: "folders", state: "alert-triangle" }}
+              sheetResults={t().streamsCount({ count: props.streamsTotal })}
             />
-          </Section>
+          }
+        >
+          <Table
+            virtual={{ lines: 2 }}
+            label={t().streams}
+            rows={streams.items()}
+            paging={streams.paging}
+            rowKey={(row) => row.name}
+            current={props.stream?.name}
+            open={(row) => ({ href: row.href })}
+            empty={
+              changed()
+                ? {
+                    illustration: <Illustration name="filter" />,
+                    text: t().noMatches,
+                    inlineAction: { label: t().clearFilters, href: PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
+                  }
+                : { illustration: <Illustration name="welcome" />, text: t().empty }
+            }
+            phone={(row) => ({
+              lines: [row.name, [row.kind, row.messages, row.storage].join(" · ")],
+              marks: row.deadLetters ? worded(row.deadLetters) : row.replicaState ? worded(row.replicaState) : undefined,
+            })}
+            columns={
+              props.stream
+                ? [
+                    { title: t().name, width: { min: 160, default: 200 }, cell: (row) => ({ lines: [row.name, row.kind] }) },
+                    {
+                      title: t().messages,
+                      width: { min: 100, default: 130 },
+                      align: "end",
+                      cell: (row) => (row.deadLetters ? toned(row.deadLetters) : row.messages),
+                    },
+                    {
+                      title: t().replicas,
+                      rest: true,
+                      cell: (row) => (row.replicaState ? toned(row.replicaState) : row.replicas),
+                    },
+                  ]
+                : [
+                    {
+                      title: t().name,
+                      width: { min: 160, default: 206 },
+                      cell: (row) => ({ lines: [row.name, row.owner?.label ?? row.kind] }),
+                    },
+                    {
+                      title: t().messages,
+                      width: { min: 100, default: 130 },
+                      align: "end",
+                      cell: (row) => (row.deadLetters ? toned(row.deadLetters) : row.messages),
+                    },
+                    { title: t().storage, width: { min: 140, default: 180 }, cell: (row) => row.storage, drop: true },
+                    { title: t().retention, width: { min: 80, default: 112 }, cell: (row) => row.retention, drop: true },
+                    {
+                      title: t().replicas,
+                      width: { min: 150, default: 182 },
+                      cell: (row) => (row.replicaState ? worded(row.replicaState) : row.replicas),
+                      drop: true,
+                    },
+                    { title: t().consumers, align: "end", cell: (row) => row.consumers, drop: true },
+                  ]
+            }
+          />
         </Pane>
         <Show when={props.stream}>{(stream) => <StreamPane stream={stream()} read={readConsumers} />}</Show>
       </Pane.Split>

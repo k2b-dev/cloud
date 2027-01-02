@@ -49,52 +49,58 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
         label="Valkey"
         scrollKey="gateway-ops-valkey"
         status={
+          <Show when={!props.error}>
+            <StatusRow lead={t().prefixesCount({ count: String(props.prefixes.length) })} facts={[{ value: props.sampled }]} />
+          </Show>
+        }
+        above={
           <>
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={
-                <ListSearch
-                  label={t().searchRedisPrefixesLabel}
-                  placeholder={t().searchRedisPrefixes}
-                  href={valkeyHref(query(), props.state)}
-                  onSearch={search}
-                />
-              }
-              query={query()}
-              state={props.state}
-              onChange={(next) =>
-                void swapPage(valkeyHref(query(), { ...props.state, filters: next.filters, search: next.search }), { replace: true })
-              }
-              icons={{ depth: "hierarchy" }}
-            />
+            {props.ignored ? (
+              <Notice tone="warn" title={t().ignoredParts}>
+                {props.ignored}
+              </Notice>
+            ) : null}
+            <KeyCells cells={props.cells} />
             <Show when={!props.error}>
-              <StatusRow lead={t().prefixesCount({ count: String(props.prefixes.length) })} facts={[{ value: props.sampled }]} />
+              <For each={props.warnings}>
+                {(warning) => (
+                  <Notice tone={warning.tone} title={warning.title}>
+                    {warning.text}
+                  </Notice>
+                )}
+              </For>
+              {/* without a prefix the table under it says so, once */}
+              <Show when={props.prefixes.length > 0}>
+                <OpsChartSection chart={props.chart} icon="chart-bar" height={320} empty={t().noRedisPrefixes} />
+              </Show>
             </Show>
           </>
         }
+        filters={
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={
+              <ListSearch
+                label={t().searchRedisPrefixesLabel}
+                placeholder={t().searchRedisPrefixes}
+                href={valkeyHref(query(), props.state)}
+                onSearch={search}
+              />
+            }
+            query={query()}
+            state={props.state}
+            onChange={(next) =>
+              void swapPage(valkeyHref(query(), { ...props.state, filters: next.filters, search: next.search }), { replace: true })
+            }
+            icons={{ depth: "hierarchy" }}
+          />
+        }
       >
-        {props.ignored ? (
-          <Notice tone="warn" title={t().ignoredParts}>
-            {props.ignored}
-          </Notice>
-        ) : null}
-        <KeyCells cells={props.cells} />
         <Show
           when={!props.error}
           fallback={<Failed text={t().redisFailed({ reason: props.error ?? "" })} onRetry={() => void refreshCurrentPath()} />}
         >
-          <For each={props.warnings}>
-            {(warning) => (
-              <Notice tone={warning.tone} title={warning.title}>
-                {warning.text}
-              </Notice>
-            )}
-          </For>
-          {/* without a prefix the table under it says so, once */}
-          <Show when={props.prefixes.length > 0}>
-            <OpsChartSection chart={props.chart} icon="chart-bar" height={320} empty={t().noRedisPrefixes} />
-          </Show>
           <Table
             virtual={{ lines: 1 }}
             label={t().prefixes}

@@ -222,125 +222,136 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
           }
         />
       }
-      top={
-        <FilterBar
-          history="manual"
-          statements="below"
-          search={
-            <Input
-              type="search"
-              icon="search"
-              label={t().search}
-              placeholder={t().searchShort}
-              value={q().search}
-              name="search"
-              send={{ action: searchTarget().pathname, params: searchTarget().searchParams, clearOnEscape: true, onSearch: search }}
-            />
-          }
-          query={query()}
-          state={state()}
-          onChange={change}
-          timeZone={props.data.timeZone}
-          results={t().accountsCount({ count: n(report().total) })}
-        />
-      }
     >
       <Pane.Split>
-        <Pane label={t().perPerson} scrollKey="admin-ai-people" width={selected() ? { min: 480, default: 720 } : undefined}>
-          {/* k2b-ui gap: Hero figure (#4360); the strip of key figures leads until the figure type 30 exists. */}
-          <Cells>
-            <Cells.Cell
-              icon="receipt"
-              color={AI_COLOR}
-              label={`${t().costShort} (${unit()})`}
-              value={amount(report().overview.cost)}
-              meta={quotaRangeLabel(t(), q().range)}
-              // slot for #4208/#4223 (DP): Cells trend, the cost per step (report().timeline cost) as a spark with t().costTrend
-            />
-            <Cells.Cell
-              icon="users"
-              label={t().active}
-              value={n(report().overview.accounts)}
-              meta={props.data.config.enabled ? t().limitsOn : t().disabled}
-            />
-            <Cells.Cell
-              icon="coins"
-              label={t().output}
-              value={report().overview.calls && !report().overview.measured ? "—" : n(report().overview.output)}
-              meta={t().tokens}
-            />
-            <Cells.Cell
-              icon="ruler-measure"
-              label={t().recordedCalls}
-              value={`${n(report().overview.measured)} / ${n(report().overview.calls)}`}
-              meta={`${n(report().overview.unknown)} ${t().unknown} · ${n(report().overview.estimated)} ${t().estimates}`}
-            />
-          </Cells>
-          <Show when={!props.data.config.enabled}>
-            <Notice tone="note" icon="gauge-off" actions={[{ label: t().openRules, href: "/admin/ai?sec=budgets" }]}>
-              {t().disabledHint}
-            </Notice>
-          </Show>
-          <Section icon="chart-line" color={AI_COLOR} title={t().timeline} count={unit()} summary={t().chartHint}>
-            <Canvas label={t().timeline} height={140}>
-              <Show when={hasPoints(costSeries())} fallback={<Empty illustration={<Illustration name="filter" />} text={t().noUsage} />}>
-                <TimeChart series={costSeries()} step={STEP[q().range]} format={(value) => amount(value)} axis={axis} />
+        <Pane
+          label={t().perPerson}
+          scrollKey="admin-ai-people"
+          width={selected() ? { min: 480, default: 720 } : undefined}
+          above={
+            <>
+              {/* k2b-ui gap: Hero figure (#4360); the strip of key figures leads until the figure type 30 exists. */}
+              <Cells>
+                <Cells.Cell
+                  icon="receipt"
+                  color={AI_COLOR}
+                  label={`${t().costShort} (${unit()})`}
+                  value={amount(report().overview.cost)}
+                  meta={quotaRangeLabel(t(), q().range)}
+                  // slot for #4208/#4223 (DP): Cells trend, the cost per step (report().timeline cost) as a spark with t().costTrend
+                />
+                <Cells.Cell
+                  icon="users"
+                  label={t().active}
+                  value={n(report().overview.accounts)}
+                  meta={props.data.config.enabled ? t().limitsOn : t().disabled}
+                />
+                <Cells.Cell
+                  icon="coins"
+                  label={t().output}
+                  value={report().overview.calls && !report().overview.measured ? "—" : n(report().overview.output)}
+                  meta={t().tokens}
+                />
+                <Cells.Cell
+                  icon="ruler-measure"
+                  label={t().recordedCalls}
+                  value={`${n(report().overview.measured)} / ${n(report().overview.calls)}`}
+                  meta={`${n(report().overview.unknown)} ${t().unknown} · ${n(report().overview.estimated)} ${t().estimates}`}
+                />
+              </Cells>
+              <Show when={!props.data.config.enabled}>
+                <Notice tone="note" icon="gauge-off" actions={[{ label: t().openRules, href: "/admin/ai?sec=budgets" }]}>
+                  {t().disabledHint}
+                </Notice>
               </Show>
-            </Canvas>
-          </Section>
-          <Section icon="users" title={t().users} count={n(report().total)}>
-            <Table
-              virtual={{ lines: 1 }}
-              label={t().users}
-              rows={table.rows()}
-              paging={table.paging}
-              rowKey={(row) => `${row.type}:${row.id}`}
-              current={selected() ? `${selected()!.type}:${selected()!.id}` : undefined}
-              sort={{ column: sortColumn(), direction: q().direction === "asc" ? "ascending" : "descending" }}
-              open={(row) => ({ href: href({ page: table.pageOf(row), identity: row.id, identityType: row.type }) })}
-              empty={{ illustration: <Illustration name="filter" />, text: t().noResults }}
-              phone={(row) => ({
-                avatar: { name: row.label },
-                lines: [row.label, `${amount(row.cost)} ${unit()} · ${quotaStatusLabel(t(), row.status)}`],
-                time: row.lastUsed ? date(row.lastUsed) : undefined,
-              })}
-              columns={[
-                {
-                  title: t().account,
-                  width: { min: 180, default: 240 },
-                  // slot for #4208/#4223 (DP): Column avatar of the account (it replaces the Avatar in the cell)
-                  sort: sorted("label"),
-                  cell: (row) => (
-                    <Inline>
-                      <Avatar name={row.label} decorative />
-                      {row.label}
-                    </Inline>
-                  ),
-                },
-                {
-                  title: t().costShort,
-                  width: { min: 100, default: 120 },
-                  align: "end",
-                  sort: sorted("cost"),
-                  cell: (row) => amount(row.cost),
-                },
-                { title: t().current, width: { min: 240, default: 286 }, drop: true, cell: (row) => <Allowance row={row} /> },
-                {
-                  title: t().lastUsed,
-                  width: { min: 130, default: 150 },
-                  drop: true,
-                  sort: sorted("lastUsed"),
-                  cell: (row) => (row.lastUsed ? date(row.lastUsed) : "—"),
-                },
-                {
-                  title: t().tokens,
-                  drop: true,
-                  align: "end",
-                  cell: (row) => `${n(row.input)} / ${n(row.output)}`,
-                },
-              ]}
+              <Section icon="chart-line" color={AI_COLOR} title={t().timeline} count={unit()} summary={t().chartHint}>
+                <Canvas label={t().timeline} height={140}>
+                  <Show
+                    when={hasPoints(costSeries())}
+                    fallback={<Empty illustration={<Illustration name="filter" />} text={t().noUsage} />}
+                  >
+                    <TimeChart series={costSeries()} step={STEP[q().range]} format={(value) => amount(value)} axis={axis} />
+                  </Show>
+                </Canvas>
+              </Section>
+              <Section icon="users" title={t().users} count={n(report().total)} />
+            </>
+          }
+          filters={
+            <FilterBar
+              history="manual"
+              statements="below"
+              search={
+                <Input
+                  type="search"
+                  icon="search"
+                  label={t().search}
+                  placeholder={t().searchShort}
+                  value={q().search}
+                  name="search"
+                  send={{ action: searchTarget().pathname, params: searchTarget().searchParams, clearOnEscape: true, onSearch: search }}
+                />
+              }
+              query={query()}
+              state={state()}
+              onChange={change}
+              timeZone={props.data.timeZone}
+              results={t().accountsCount({ count: n(report().total) })}
             />
-          </Section>
+          }
+        >
+          <Table
+            virtual={{ lines: 1 }}
+            label={t().users}
+            rows={table.rows()}
+            paging={table.paging}
+            rowKey={(row) => `${row.type}:${row.id}`}
+            current={selected() ? `${selected()!.type}:${selected()!.id}` : undefined}
+            sort={{ column: sortColumn(), direction: q().direction === "asc" ? "ascending" : "descending" }}
+            open={(row) => ({ href: href({ page: table.pageOf(row), identity: row.id, identityType: row.type }) })}
+            empty={{ illustration: <Illustration name="filter" />, text: t().noResults }}
+            phone={(row) => ({
+              avatar: { name: row.label },
+              lines: [row.label, `${amount(row.cost)} ${unit()} · ${quotaStatusLabel(t(), row.status)}`],
+              time: row.lastUsed ? date(row.lastUsed) : undefined,
+            })}
+            columns={[
+              {
+                title: t().account,
+                width: { min: 180, default: 240 },
+                // slot for #4208/#4223 (DP): Column avatar of the account (it replaces the Avatar in the cell)
+                sort: sorted("label"),
+                cell: (row) => (
+                  <Inline>
+                    <Avatar name={row.label} decorative />
+                    {row.label}
+                  </Inline>
+                ),
+              },
+              {
+                title: t().costShort,
+                width: { min: 100, default: 120 },
+                align: "end",
+                sort: sorted("cost"),
+                cell: (row) => amount(row.cost),
+              },
+              { title: t().current, width: { min: 240, default: 286 }, drop: true, cell: (row) => <Allowance row={row} /> },
+              {
+                title: t().lastUsed,
+                width: { min: 130, default: 150 },
+                drop: true,
+                sort: sorted("lastUsed"),
+                cell: (row) => (row.lastUsed ? date(row.lastUsed) : "—"),
+              },
+              {
+                title: t().tokens,
+                drop: true,
+                align: "end",
+                cell: (row) => `${n(row.input)} / ${n(row.output)}`,
+              },
+            ]}
+          />
+
           <Show when={byModel().length > 1}>
             <Section icon="chart-bar" title={t().byModel} summary={t().modelChartHint}>
               <Canvas label={t().byModel} height={180}>

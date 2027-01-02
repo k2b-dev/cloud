@@ -149,57 +149,57 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
         <Pane
           label={t().deletedAccounts}
           scrollKey="accounts-deleted"
-          status={
-            <>
-              <FilterBar
-                history="manual"
-                statements="below"
-                search={
-                  <Input
-                    type="search"
-                    icon="search"
-                    name="q"
-                    label={d().searchLabel}
-                    placeholder={d().searchLabel}
-                    value={state().search ?? ""}
-                    // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                    send={{
-                      action: DELETED_PATH,
-                      params: withKind("deleted", query().serialize({ ...state(), search: undefined })),
-                      onSearch: search,
-                      clearOnEscape: true,
-                    }}
-                  />
-                }
-                resultsState={historyList.rows() ? undefined : "error"}
-                query={query()}
-                state={state()}
-                onChange={change}
-                icons={{ reason: "filter" }}
-                sheetResults={t().deletedAccountCount({ count: historyList.total() })}
-              />
-              <StatusRow lead={historyList.rows() ? t().deletedAccountCount({ count: historyList.total() }) : d().loadFailed} />
-            </>
+          status={<StatusRow lead={historyList.rows() ? t().deletedAccountCount({ count: historyList.total() }) : d().loadFailed} />}
+          filters={
+            <FilterBar
+              history="manual"
+              statements="below"
+              search={
+                <Input
+                  type="search"
+                  icon="search"
+                  name="q"
+                  label={d().searchLabel}
+                  placeholder={d().searchLabel}
+                  value={state().search ?? ""}
+                  // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                  send={{
+                    action: DELETED_PATH,
+                    params: withKind("deleted", query().serialize({ ...state(), search: undefined })),
+                    onSearch: search,
+                    clearOnEscape: true,
+                  }}
+                />
+              }
+              resultsState={historyList.rows() ? undefined : "error"}
+              query={query()}
+              state={state()}
+              onChange={change}
+              icons={{ reason: "filter" }}
+              sheetResults={t().deletedAccountCount({ count: historyList.total() })}
+            />
           }
           above={
-            <Show when={ignored()}>
-              {(text) => (
-                <Notice tone="warn" title={words().ignoredParts} actions={[{ label: words().hide, onClick: () => setIgnored(null) }]}>
-                  {text()}
-                </Notice>
-              )}
-            </Show>
+            <>
+              <Show when={ignored()}>
+                {(text) => (
+                  <Notice tone="warn" title={words().ignoredParts} actions={[{ label: words().hide, onClick: () => setIgnored(null) }]}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              <Show when={props.page > 1}>
+                <Bar
+                  start={
+                    <Button icon="arrow-up" href={deletedHref(query(), state())}>
+                      {words().fromStart}
+                    </Button>
+                  }
+                />
+              </Show>
+            </>
           }
         >
-          <Show when={props.page > 1}>
-            <Bar
-              start={
-                <Button icon="arrow-up" href={deletedHref(query(), state())}>
-                  {words().fromStart}
-                </Button>
-              }
-            />
-          </Show>
           <Show
             when={historyList.rows()}
             fallback={<Failed illustration={<Illustration name="error" />} text={d().loadFailed} onRetry={retry} />}

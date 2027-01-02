@@ -46,6 +46,7 @@ import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
+import { saysOnly, splitAtList } from "./list-place";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
@@ -53,7 +54,7 @@ import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
 import { boxesOf, columnsOf, keptAt, rowOf, standAtPlace, standing } from "./seam-pane";
 import { EmptyFrame, HeldValue, LoadingRows } from "./states";
-import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
+import { ListFiltersContext, type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
 import { tipText } from "./tips";
 import { watchTouch } from "./touch";
@@ -750,7 +751,9 @@ export type PaneProps = {
    * What stays under the head while the column scrolls: a `StatusRow` (52 px) above a list, or a `Bar` (40 px) with
    * the state of an open entry, such as "3 messages · Waiting for a reply · Tag" above a reader. With a `head` it is
    * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
-   * joins the head's row. A `FilterBar` joins it only while nothing is set ("+ Filter"); with a filter set its
+   * joins the head's row. The `FilterBar` of a list belongs in `filters`, right above the list. Here it stands above
+   * everything else, for a view whose filters change several lists or only figures and charts:
+   * a `FilterBar` joins the head only while nothing is set ("+ Filter"); with a filter set its
    * statements take a row of their own under the head on every width, and the head's start and end stay where they were.
    * A `FilterBar` with a `search` never joins it: it stands in the column, right above the table or the list and under
    * what `above` holds. It scrolls away with them while nothing is set, and stays under the head, above the column
@@ -760,20 +763,28 @@ export type PaneProps = {
    */
   status?: JSX.Element;
   /**
-   * What stands above the search of the list and scrolls away with it: `Pending`, a `Notice`. Such a part among the
-   * `children` would stand between the search and its table. While somebody uses the search it stays on its place,
+   * What stands above the search and the filters of the list and scrolls away with them: figures, a chart, `Pending`, a
+   * `Notice`, the heading of the list. While somebody uses the search it stays on its place,
    * whatever comes or goes here. What replaces the list, such as a failure to load it, belongs in the `children`.
+   */
+  above?: JSX.Element;
+  /**
+   * The search and the filters of the list: a `FilterBar`, with or without a `search`. The pane draws it right above its
+   * `children`, which then begin with the list, and below everything else: figures, charts, notices and the heading of
+   * the list stand in `above`. Words, notices and figures that stand before the list among the `children` are drawn
+   * above the bar as well. The bar scrolls away while nothing is set and stays in view while something is set or
+   * somebody uses it; no row moves as that begins or ends.
    *
    * @example
    * <Pane
    *   head={<Bar start={<Tabs label="Views" items={views} />} />}
-   *   above={<Pending label="Upcoming work" items={pending()} />}
-   *   status={<FilterBar statements="below" query={query} state={state()} onChange={change} search={search} />}
+   *   above={<Figures label="Open orders" value={open()} />}
+   *   filters={<FilterBar statements="below" query={query} state={state()} onChange={change} search={search} />}
    * >
    *   <Table label="Orders" rows={rows()} columns={columns} />
    * </Pane>
    */
-  above?: JSX.Element;
+  filters?: JSX.Element;
   /**
    * A column that can be dragged wider: its minimum and default width; `narrow`: the default in a split narrower than
    * 1080 px, such as a list of 432 px that gives an open record more room at 340. With `wide: "table"` a list beside
@@ -1060,6 +1071,15 @@ const PaneColumn = (incoming: PaneProps) => {
       <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>
     </PaneFloatContext.Provider>
   ));
+  // the search and the filters of the list (`filters`): they count themselves in on their own, never with the head
+  const [listBars, setListBars] = createSignal<readonly StatusToolbar[]>([]);
+  const filters = resolveChildren(() => (
+    <PaneFloatContext.Provider value={float}>
+      <StatusToolbarContext.Provider value={setListBars}>
+        <ListFiltersContext.Provider value={true}>{props.filters}</ListFiltersContext.Provider>
+      </StatusToolbarContext.Provider>
+    </PaneFloatContext.Provider>
+  ));
   // the head's bar takes the toolbar between its start and its end, and says what it made of it
   const [block, setBlock] = createSignal<string>();
   // a head that scrolls away draws its line with the pane's way back (`headScrolls`); not in a phone's sheet, whose head
@@ -1077,7 +1097,11 @@ const PaneColumn = (incoming: PaneProps) => {
       });
       return {
         toolbar: () =>
-          toolbars().length > 0 && !toolbars().some((toolbar) => toolbar.search?.() || toolbar.ownRow?.()) ? status() : undefined,
+          toolbars().length > 0 &&
+          !toolbars().some((toolbar) => toolbar.search?.() || toolbar.ownRow?.()) &&
+          !listBars().some((bar) => bar.field?.())
+            ? status()
+            : undefined,
         quiet: () => toolbars().length > 0 && toolbars().every((toolbar) => toolbar.quiet()),
         pair,
         tell: setBlock,
@@ -1098,7 +1122,7 @@ const PaneColumn = (incoming: PaneProps) => {
   // the server and in the browser, so both draw the same.
   const splitOnly = () => {
     const split = hosted();
-    if (!split || rolls() || foot()) return false;
+    if (!split || rolls() || foot() || filters.toArray().some(rendered)) return false;
     const items = content.toArray().filter(rendered);
     // (a bar of unsaved changes floats over the column)
     return items.length === (split.styled() ? 2 : 1) + (float.unsaved() ? 1 : 0) && items.some((item) => item === split.box);
@@ -1119,13 +1143,48 @@ const PaneColumn = (incoming: PaneProps) => {
     const own = (item: unknown) => boxes.some((box) => box === item);
     return { head: items.filter((item) => !own(item)), list: items.filter(own), held, block };
   });
+  // What the column draws: first what stands above the bar, then the bar, then the list. Words, notices and figures that
+  // an application puts beside the bar or before the list go above the bar (list-place.ts).
+  const raised = new WeakSet<object>();
+  const column = createMemo(() => {
+    const status = parted();
+    const given = filters.toArray().filter(rendered);
+    const items = content.toArray();
+    const split = splitAtList(items, given.length > 0, raised);
+    // (a bar of controls of the application's own, such as a period, is the bar where it stands there alone)
+    const bare = given.every(saysOnly);
+    const lead = bare ? split.lead : [...given.filter(saysOnly), ...split.lead];
+    const bars = listBars().flatMap((toolbar) => toolbar.search?.() ?? []);
+    const own = bare ? given : given.filter((item) => !saysOnly(item));
+    return {
+      list: own.length === 0 ? status.list : status.list === undefined ? own : [status.list, own],
+      held: () => (status.held?.() ?? false) || bars.some((bar) => bar.held()),
+      block: () => (status.block?.() ?? false) || bars.some((bar) => bar.block()),
+      lead: lead.length > 0 ? lead : undefined,
+      content: split.lead.length > 0 ? split.list : content(),
+    };
+  });
+  // A part that moves from the list to above the bar leaves the list first: the two places are drawn one after the other.
+  const [lead, setLead] = createSignal(untrack(() => column().lead));
+  createEffect(
+    on(
+      () => column().lead,
+      (next) => setLead(next),
+      { defer: true },
+    ),
+  );
   // The head and its status, above the column or, for a head that scrolls away, first in it. A head with a toolbar in
   // its bar is one block; any other status keeps its own place under the head (the bar that told the block takes it
   // back when it goes).
   const slots = () => (
     <>
       <Show when={head()}>
-        <div class="k2-slot" data-slot="head" data-block={block()} data-over-search={parted().block?.() ? "" : undefined}>
+        <div
+          class="k2-slot"
+          data-slot="head"
+          data-block={block()}
+          data-over-search={block() === undefined && column().block?.() ? "" : undefined}
+        >
           {head()}
         </div>
       </Show>
@@ -1217,7 +1276,7 @@ const PaneColumn = (incoming: PaneProps) => {
       });
     });
   });
-  const column = (
+  const pane = (
     <section
       ref={(element) => {
         entry.element = element;
@@ -1284,19 +1343,20 @@ const PaneColumn = (incoming: PaneProps) => {
         data-scroll-preserve={props.scrollKey}
         data-split-only={splitOnly() ? "" : undefined}
         // the search of the list stands in this column: it scrolls away (`""`) or stays in view (`"held"`)
-        data-filters={parted().list === undefined ? undefined : parted().held?.() ? "held" : ""}
+        data-filters={column().list === undefined ? undefined : column().held?.() ? "held" : ""}
       >
         {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
         <Show when={rolls()}>{slots()}</Show>
-        <Show when={above() !== undefined || parted().list !== undefined}>
-          <div class="k2-above" data-empty={above.toArray().some(rendered) ? undefined : ""}>
+        <Show when={above() !== undefined || lead() !== undefined || column().list !== undefined}>
+          <div class="k2-above" data-empty={above.toArray().some(rendered) || lead() ? undefined : ""}>
             {above()}
+            {lead()}
           </div>
         </Show>
-        <Show when={parted().list !== undefined}>
-          <div class="k2-filters">{parted().list}</div>
+        <Show when={column().list !== undefined}>
+          <div class="k2-filters">{column().list}</div>
         </Show>
-        {content()}
+        {column().content}
         {/* the form's buttons, in the column after its content; on the phone the marked one stands on the window's
             bottom (`footFixed`, v2.css) */}
         <Show when={foot()}>
@@ -1317,8 +1377,8 @@ const PaneColumn = (incoming: PaneProps) => {
       </Show>
     </section>
   );
-  if (isServer) entry.sent = column;
-  return column;
+  if (isServer) entry.sent = pane;
+  return pane;
 };
 
 // Panes side by side inside content (`Pane.Split`, below).

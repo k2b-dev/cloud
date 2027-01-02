@@ -26366,6 +26366,12 @@
   -webkit-mask-image: none;
   mask-image: none;
 }
+/* Without a search the bar stands at the same place (`Pane filters`), with its edge above it and no line of its own: the
+   list after it draws the first line. */
+.k2-ui .k2-filters > .k2-fbar:not([data-search]) {
+  padding-block: var(--k2-edge) 12px;
+  border-bottom: 0;
+}
 .k2-ui .k2-fbar[data-search] > .k2-fbar-search {
   flex: 0 1 var(--k2-filter-search-width);
   min-width: 0;
@@ -26451,6 +26457,16 @@
   clip-path: inset(100%);
 }
 @media not all and (min-width: 1024px) {
+  /* in a row of its own there is room for the word "Filter", so it needs no symbol alone */
+  .k2-ui .k2-filters > .k2-fbar[data-quiet]:not([data-variant="toolbar"]) > .k2-btn {
+    display: none;
+  }
+  .k2-ui .k2-filters > .k2-fbar[data-quiet]:not([data-variant="toolbar"]) > .k2-fbar-flow > .k2-fbar-add {
+    display: inline-flex;
+  }
+  .k2-ui .k2-filters > .k2-fbar:not([data-search]) {
+    padding-block: 12px 8px;
+  }
   .k2-ui .k2-fbar[data-search] > .k2-fbar-search {
     flex-basis: 100%;
   }

@@ -197,56 +197,58 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
     <Pane
       label={t().title}
       scrollKey={`gateway-ops-capabilities-${props.tab}`}
-      status={
+      status={<StatusRow lead={props.lead} />}
+      above={
         <>
-          <FilterBar
-            history="manual"
-            query={query()}
-            state={props.state}
-            onChange={(next) => void swapPage(href(next), { replace: true })}
-            base={query().reset()}
-            names={props.names}
-            icons={{
-              window: "clock",
-              app: "apps",
-              capability: "plug",
-              origin: "arrow-big-right",
-              status: "circle-dashed",
-              destructive: "alert-triangle",
-              user: "user",
-            }}
-          />
-          <StatusRow lead={props.lead} />
+          <Show when={props.ignored}>{(text) => <Notice tone="warn">{text()}</Notice>}</Show>
+          <Show when={props.failure}>
+            {(text) => (
+              <Notice tone="bad" title={t().loadFailed}>
+                {text()}
+              </Notice>
+            )}
+          </Show>
+          <Show when={props.user}>
+            {(user) => (
+              <Notice
+                tone="note"
+                title={`${t().user}: ${user().label}`}
+                actions={[
+                  { label: t().aiUsage, href: user().aiUsageHref },
+                  {
+                    label: t().clearUser,
+                    onNavigate: ({ href }) => swapPage(href, { replace: true }),
+                    href: href({ ...props.state, filters: { ...props.state.filters, user: undefined } }),
+                  },
+                ]}
+              >
+                {t().executionsHint}
+              </Notice>
+            )}
+          </Show>
+          <KeyCells cells={props.cells} />
         </>
       }
+      filters={
+        <FilterBar
+          history="manual"
+          query={query()}
+          state={props.state}
+          onChange={(next) => void swapPage(href(next), { replace: true })}
+          base={query().reset()}
+          names={props.names}
+          icons={{
+            window: "clock",
+            app: "apps",
+            capability: "plug",
+            origin: "arrow-big-right",
+            status: "circle-dashed",
+            destructive: "alert-triangle",
+            user: "user",
+          }}
+        />
+      }
     >
-      <Show when={props.ignored}>{(text) => <Notice tone="warn">{text()}</Notice>}</Show>
-      <Show when={props.failure}>
-        {(text) => (
-          <Notice tone="bad" title={t().loadFailed}>
-            {text()}
-          </Notice>
-        )}
-      </Show>
-      <Show when={props.user}>
-        {(user) => (
-          <Notice
-            tone="note"
-            title={`${t().user}: ${user().label}`}
-            actions={[
-              { label: t().aiUsage, href: user().aiUsageHref },
-              {
-                label: t().clearUser,
-                onNavigate: ({ href }) => swapPage(href, { replace: true }),
-                href: href({ ...props.state, filters: { ...props.state.filters, user: undefined } }),
-              },
-            ]}
-          >
-            {t().executionsHint}
-          </Notice>
-        )}
-      </Show>
-      <KeyCells cells={props.cells} />
       <Show when={props.tab === "executions"}>
         <Table
           virtual={{ lines: 2 }}

@@ -84,14 +84,20 @@ export default function CalendarScreen(props: CalendarScreenProps) {
   };
 
   return (
-    <Pane label={props.table.name} scrollKey={`grids-calendar-${props.view}`} status={props.filters}>
-      <Show when={props.more}>
-        {(more) => (
-          <Notice tone="warn" actions={more().load ? [{ label: more().load!.label, onClick: more().load!.onClick }] : undefined}>
-            {more().text}
-          </Notice>
-        )}
-      </Show>
+    <Pane
+      label={props.table.name}
+      scrollKey={`grids-calendar-${props.view}`}
+      above={
+        <Show when={props.more}>
+          {(more) => (
+            <Notice tone="warn" actions={more().load ? [{ label: more().load!.label, onClick: more().load!.onClick }] : undefined}>
+              {more().text}
+            </Notice>
+          )}
+        </Show>
+      }
+      filters={props.filters}
+    >
       <Canvas label={props.table.name} height="fill">
         <div class="gc">
           <div class="gc-week">
