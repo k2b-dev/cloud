@@ -260,6 +260,8 @@ suiteFor(
       return "queue";
     },
     "a summary of the chat": async (chat) => {
+      // The newest question and its answer always stay as they are, so only two of them leave something to sum up.
+      await talked(chat);
       await talked(chat);
       await request(as("anna"), chat, "POST", "/compact", {});
       return "queue";
@@ -339,7 +341,8 @@ suiteFor(
           requests: loses ? 2 : 3,
         });
         // What was written until then stays for everybody else.
-        const messages = JSON.stringify(await aiConversations.listMessages({ conversationId: chat.id }));
+        // The record of each answer also keeps why it ended. Here only the words and the results of tools count.
+        const messages = JSON.stringify((await aiConversations.listMessages({ conversationId: chat.id })).map((entry) => entry.message));
         expect(messages).toContain("How wide is the stand?");
         expect(messages.includes("Five metres")).toBe(starts);
         expect(messages.includes("This answer may not go on.")).toBe(!starts);
