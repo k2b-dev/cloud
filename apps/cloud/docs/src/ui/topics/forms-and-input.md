@@ -574,7 +574,7 @@ With `custom={false}`, both colours are `swatches`. Use `button` then, because a
 
 **Preview.** `preview` stands before the swatches and shows what the colour is for, such as a `Mark` in the chosen colour. It works together with `custom={false}`.
 
-**Saving.** `onChange` runs all the time while people drag in the picker. Save in `onCommit`, which runs once at the end of a drag, or when people let go of an arrow key they held. With one step to undo per `onCommit`, one drag is one step. Escape during a drag brings the old colour back and saves nothing.
+**Saving.** `onChange` runs all the time while people drag in the picker. Save in `onCommit`, which runs once at the end of a drag, or when people let go of an arrow key they held. With one step to undo per `onCommit`, one drag is one step. Escape during a drag brings the old colour back and saves nothing. Pass the new colour back as `value` in the same step, or soon: after one second without a new `value`, the picker shows the old one again.
 
 **Typing.** The code field takes any CSS colour, such as `teal` or `rgb(0 128 128)`, and turns it into a code on Enter or on leaving the field. Text that is no colour stays in the field with the reason below it, and the value keeps the last colour. Put the input in a `Field`, which shows that reason. Without one, the browser says it in its own message.
 

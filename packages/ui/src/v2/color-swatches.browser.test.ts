@@ -523,8 +523,8 @@ test("`none` code without a colour: a caller that keeps none gets each edit once
     await page.keyboard.press("Enter");
     await settled(page);
     expect(await heard()).toEqual(["change #0f766e", "commit #0f766e"]);
-    // the caller keeps none, so the field says none again, and leaving it or Enter again sends nothing more
-    expect(await code.inputValue()).toBe("");
+    // the caller keeps none, so the field says none again after a second, and leaving it or Enter again sends nothing more
+    await page.waitForFunction(() => document.activeElement instanceof HTMLInputElement && document.activeElement.value === "");
     await page.keyboard.press("Enter");
     await code.blur();
     await settled(page);

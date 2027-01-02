@@ -67,6 +67,19 @@ const slider = (page: Page, name: string) => panel(page).getByRole("slider", { n
 const text = (page: Page, name: string) => panel(page).getByRole("textbox", { name, exact: true });
 const give = (page: Page, name: string, value: string, gradient?: ColorGradient) =>
   page.evaluate(([to, next, second]) => window.__k2Set?.(to, next, second), [name, value, gradient] as const);
+/** The colour the picker shows at the next such event, read before anything hears of it. */
+const shownAt = async (page: Page, event: "keydown" | "click" | "pointerdown") => {
+  const shown = await page.evaluateHandle((type) => {
+    const at = { color: "" };
+    const read = () => {
+      const picker = document.querySelector(".k2-color-pick");
+      if (picker) at.color = getComputedStyle(picker).getPropertyValue("--k2-color-now").trim();
+    };
+    window.addEventListener(type, read, { capture: true, once: true });
+    return at;
+  }, event);
+  return () => shown.evaluate(({ color }) => color);
+};
 
 /** A place on the wheel: degrees with the clock from the right, and the share of its radius. */
 const onWheel = async (page: Page, degrees: number, far: number) => {
@@ -399,85 +412,58 @@ for (const place of ["beside the swatch", "in the picker"])
     });
   });
 
-test("a colour from elsewhere: it shows at once, also during a drag, and leaves a typed text alone", async () => {
+test("a colour from elsewhere: it shows at once, but waits for the end of a drag and of a field somebody types in", async () => {
   await withPage({}, async (page) => {
     await openPlain(page);
+    const hue = () => slider(page, "Hue").getAttribute("aria-valuenow");
     await give(page, "plain", "#ff0000");
-    expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("0");
-    expect(await text(page, "Colour code").inputValue()).toBe("#ff0000");
+    expect(await hue()).toBe("0");
     const code = text(page, "Colour code");
+    expect(await code.inputValue()).toBe("#ff0000");
     await code.focus();
     await code.fill("#00f");
     await give(page, "plain", "#00ff00");
-    expect(await code.inputValue()).toBe("#00f");
+    expect([await code.inputValue(), await hue()]).toEqual(["#00f", "0"]);
     await page.keyboard.press("Enter");
-    expect(await heard(page)).toEqual(["plain change #0000ff", "plain save #0000ff"]);
+    const all = await heard(page);
+    expect([all.at(-2), saves(all)]).toEqual(["plain change #0000ff", ["plain save #0000ff"]]);
+    // left without a colour, the field shows what came meanwhile
+    await code.fill("#f0");
+    await give(page, "plain", "#00ff00");
+    await page.keyboard.press("Escape");
+    expect([await code.inputValue(), await hue(), await heard(page)]).toEqual(["#00ff00", "120", []]);
     await settled(page);
     await drag(page, [await onWheel(page, 300, 0.93), await onWheel(page, 30, 0.93)], false);
-    await give(page, "plain", "#00ff00");
-    expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("120");
-    // taken back, the drag returns to what came meanwhile
+    const dragged = await hue();
+    await give(page, "plain", "#ff0000");
+    expect(await hue()).toBe(dragged);
+    // taken back, the drag returns to the colour it began with
     await page.keyboard.press("Escape");
     await page.mouse.up();
     expect(await code.inputValue()).toBe("#00ff00");
-    expect(saves(await heard(page))).toEqual([]);
+    const back = await heard(page);
+    expect([back.at(-1), saves(back)]).toEqual(["plain change #00ff00", []]);
   });
 });
 
-test("a colour from elsewhere during a change of any handle: what is saved is what the page holds and the picker shows", async () => {
+test("a field somebody types in lets the colour go again when the control is locked or its form reset", async () => {
   await withPage({}, async (page) => {
-    const begun = { to: "#e0b100", angle: 130 };
-    const given = { to: "#e0b100", angle: 77 };
-    await openFill(page);
-    const along = async (name: string, far: number) => {
-      const box = (await page.locator(name === "Direction" ? ".k2-color-dial" : ".k2-color-alpha").boundingBox())!;
-      if (name === "Opacity") return [box.x + box.width * (1 - far), box.y + box.height / 2] as const;
-      return [box.x + box.width / 2 + 15, box.y + box.height / 2 + 20 * far - 10] as const;
-    };
-    const ways: Record<string, (far: number) => Promise<readonly [number, number]>> = {
-      Hue: (far) => onWheel(page, 60 + 90 * far, 0.93),
-      "Saturation and brightness": (far) => onWheel(page, 200, 0.3 * far),
-      Opacity: (far) => along("Opacity", far),
-      Direction: (far) => along("Direction", far),
-    };
-    for (const [name, way] of Object.entries(ways))
-      for (const on of [false, true]) {
-        await give(page, "fill", "#c2410c", begun);
-        await settled(page);
-        await drag(page, [await way(0.2), await way(0.6)], false);
-        expect([name, (await heard(page)).length > 0]).toEqual([name, true]);
-        await give(page, "fill", "#00aa00", given);
-        await settled(page);
-        if (on) await page.mouse.move(...(await way(0.9)));
-        await settled(page);
-        await page.mouse.up();
-        await settled(page);
-        const all = await heard(page);
-        const shown = await page
-          .locator(".k2-color-pick")
-          .evaluate((picker) => getComputedStyle(picker).getPropertyValue("--k2-color-now").trim());
-        const told =
-          all
-            .filter((what) => what.startsWith("fill change "))
-            .at(-1)
-            ?.slice(12) ?? "#00aa00";
-        expect([name, on, saves(all)]).toEqual([name, on, [`fill save ${shown}`]]);
-        expect([name, on, shown]).toEqual([name, on, told]);
-        expect([name, on, all.length > 1]).toEqual([name, on, on]);
-        // what the handle does not set is what came from elsewhere
-        if (on && name === "Direction") expect(shown).toBe("#00aa00");
-        if (on && name === "Opacity") expect(shown).toMatch(/^#00aa00[0-9a-f]{2}$/);
-      }
-    // and with a key that is held
-    for (const name of Object.keys(ways)) {
-      await give(page, "fill", "#c2410c", begun);
-      await slider(page, name).focus();
-      await page.keyboard.down("ArrowLeft");
-      await give(page, "fill", "#00aa00", given);
-      await heard(page);
-      await page.keyboard.up("ArrowLeft");
-      expect([name, await heard(page)]).toEqual([name, ["fill save #00aa00"]]);
-    }
+    const ground = (name: string) =>
+      field(page, name)
+        .locator(".k2-color-fill")
+        .evaluate((fill) => (fill instanceof HTMLElement ? fill.style.getPropertyValue("--k2-color-ground") : ""));
+    await field(page, "Plain").getByRole("textbox").fill("#00f");
+    await page.evaluate(() => window.__k2Lock?.(true));
+    await give(page, "plain", "#00ff00");
+    await settled(page);
+    expect(await ground("Plain")).toContain("#00ff00");
+    const own = field(page, "Own").getByRole("textbox");
+    await own.fill("#aa5500");
+    await own.blur();
+    await own.fill("#12");
+    await page.evaluate(() => document.querySelector<HTMLFormElement>("#form")?.reset());
+    await settled(page);
+    expect(await ground("Own")).toContain("#0f766e");
   });
 });
 
@@ -541,54 +527,116 @@ test("an application that passes each colour back late: the change after it is s
         await settled(page);
         expect([one, two, saves(await agree("plain")).length]).toEqual([one, two, 2]);
       }
-    // Escape brings back the colour chosen before, which the application has not passed back yet
-    await late(false);
-    await give(page, "plain", "#1d4ed8");
-    await late(true);
-    await first["a press in the triangle"]!();
-    const chosen = saves(await heard(page));
-    await drag(page, [await onRing(80), await onRing(140)], false);
-    await page.keyboard.press("Escape");
-    await page.mouse.up();
-    await answer();
-    await settled(page);
-    expect([`plain save ${await shown()}`]).toEqual(chosen);
-    expect(saves(await heard(page))).toEqual([]);
-    await page.keyboard.press("Escape");
-    await panel(page).waitFor({ state: "detached" });
-
-    // the direction right after another first colour: what it does not set is the colour chosen before
-    await openFill(page);
-    await text(page, "Colour code").fill("#00aa00");
-    await page.keyboard.press("Enter");
-    await slider(page, "Direction").press("ArrowRight");
-    expect(saves(await agree("fill"))).toEqual(["fill save #00aa00", "fill save #00aa00"]);
+    // Escape brings back the colour that showed when the drag began, whether the application has it by then or not
+    for (const taken of [true, false]) {
+      await late(false);
+      await give(page, "plain", "#1d4ed8");
+      await late(true);
+      await first["a press in the triangle"]!();
+      const begun = await shownAt(page, "pointerdown");
+      await drag(page, [await onRing(80), await onRing(140)], false);
+      if (taken) await answer();
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      const back = await begun();
+      await answer();
+      await settled(page);
+      const all = await heard(page);
+      expect([taken, all.filter((what) => what.startsWith("plain change ")).at(-1)]).toEqual([taken, `plain change ${back}`]);
+      expect([taken, saves(all).length, await shown()]).toEqual([taken, 1, back]);
+    }
   });
 });
 
-test("a colour from elsewhere during a drag that ends where it began: the colour of the person is saved", async () => {
+test("an application that keeps its own colour: what shows is what a turn and a swap save and Escape returns to", async () => {
   await withPage({}, async (page) => {
-    await give(page, "fill", "#3366cc80");
+    const own = "#2563eb";
+    await give(page, "fill", own, { to: "#e0b100", angle: 130 });
+    await page.evaluate(() => window.__k2ColourLate?.(true));
     await openFill(page);
-    const box = (await slider(page, "Opacity").boundingBox())!;
-    const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
-    await drag(page, [at, [at[0] + 40, at[1]]], false);
-    await give(page, "fill", "#3366cccc");
-    await heard(page);
-    await page.mouse.move(...at);
-    await settled(page);
-    await page.mouse.up();
-    await settled(page);
-    expect(await heard(page)).toEqual(["fill change #3366cc80", "fill save #3366cc80"]);
-    // and with the keys
-    await give(page, "fill", "#3366cc80");
-    await slider(page, "Opacity").focus();
-    await page.keyboard.down("ArrowRight");
-    await give(page, "fill", "#3366cc7d");
-    await heard(page);
-    await page.keyboard.down("ArrowRight");
-    await page.keyboard.up("ArrowRight");
-    expect(await heard(page)).toEqual(["fill change #3366cc80", "fill save #3366cc80"]);
+    /** Asks for a colour the application does not take, closes the picker, opens it again, and then does something else. */
+    const after = async (event: "keydown" | "click" | "pointerdown", act: () => Promise<void>) => {
+      await text(page, "Colour code").fill("#00aa0080");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Escape");
+      await panel(page).waitFor({ state: "detached" });
+      await openFill(page);
+      await heard(page);
+      const shown = await shownAt(page, event);
+      await act();
+      await settled(page);
+      return [await shown(), await heard(page)] as const;
+    };
+    const [turned, turn] = await after("keydown", async () => {
+      await slider(page, "Direction").focus();
+      await page.keyboard.press("ArrowRight");
+    });
+    expect(turn).toEqual(["fill gradient #e0b100 131", `fill save ${turned}`]);
+    const [swapped, swap] = await after("click", () => panel(page).getByRole("button", { name: "Swap" }).click());
+    expect(swap).toEqual(["fill change #e0b100", expect.stringContaining(`fill gradient ${swapped} `), "fill save #e0b100"]);
+    const [begun, escape] = await after("pointerdown", async () => {
+      await drag(page, [await onWheel(page, 80, 0.93), await onWheel(page, 140, 0.93)], false);
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    });
+    expect([escape.at(-1), saves(escape)]).toEqual([`fill change ${begun}`, []]);
+    // a short time later the picker shows the colour of the application, and that one counts
+    await page.waitForFunction(
+      (code) => getComputedStyle(document.querySelector(".k2-color-pick")!).getPropertyValue("--k2-color-now").trim() === code,
+      own,
+    );
+    await slider(page, "Direction").press("ArrowRight");
+    expect(await heard(page)).toEqual(["fill gradient #e0b100 131", `fill save ${own}`]);
+  });
+});
+
+test("an application that is late, and a colour from elsewhere during a press: the colour told last is saved and stays", async () => {
+  await withPage({}, async (page) => {
+    await openFill(page);
+    const press = async (x: number, y: number) => {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      return () => page.mouse.up();
+    };
+    const pressBar = async (part: string, down: number) => {
+      const box = (await page.locator(part).boundingBox())!;
+      return press(box.x + box.width / 2 + 9, box.y + box.height / 2 + down);
+    };
+    const ways: Record<string, () => Promise<() => Promise<void>>> = {
+      Hue: async () => press(...(await onWheel(page, 80, 0.93))),
+      "Saturation and brightness": async () => press(...(await onWheel(page, 200, 0.3))),
+      Opacity: () => pressBar(".k2-color-alpha", 0),
+      Direction: () => pressBar(".k2-color-dial", 9),
+      "a key that is held": async () => {
+        await slider(page, "Hue").focus();
+        await page.keyboard.down("ArrowRight");
+        return () => page.keyboard.up("ArrowRight");
+      },
+    };
+    for (const [name, begin] of Object.entries(ways))
+      for (const first of [true, false]) {
+        await page.evaluate(() => window.__k2ColourLate?.(false));
+        await give(page, "fill", "#c2410c", { to: "#e0b100", angle: 10 });
+        await settled(page);
+        await page.evaluate(() => window.__k2ColourLate?.(true));
+        await heard(page);
+        const release = await begin();
+        await settled(page);
+        await give(page, "fill", "#00bb00", { to: "#e0b100", angle: 20 });
+        // the answer to the press comes before it ends, or after that
+        if (first) await page.evaluate(() => window.__k2ColourAnswer?.(9));
+        await settled(page);
+        await release();
+        await page.evaluate(() => window.__k2ColourAnswer?.(9));
+        await settled(page);
+        const all = await heard(page);
+        const told = all.filter((what) => what.startsWith("fill change ")).at(-1);
+        const shown = await page
+          .locator(".k2-color-pick")
+          .evaluate((picker) => getComputedStyle(picker).getPropertyValue("--k2-color-now").trim());
+        expect([name, first, told, saves(all)]).toEqual([name, first, `fill change ${shown}`, [`fill save ${shown}`]]);
+        expect([name, shown === "#00bb00"]).toEqual([name, false]);
+      }
   });
 });
 

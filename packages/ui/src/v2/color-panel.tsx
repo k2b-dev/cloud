@@ -1,19 +1,7 @@
-import {
-  batch,
-  createComputed,
-  createEffect,
-  createMemo,
-  createSignal,
-  createUniqueId,
-  For,
-  type JSX,
-  on,
-  onCleanup,
-  Show,
-} from "solid-js";
+import { batch, createComputed, createMemo, createSignal, createUniqueId, For, type JSX, on, onCleanup, Show } from "solid-js";
 import { followDrag, startsDrag } from "./behavior/drag";
 import { colorCode, hasOpacity, opaque } from "./behavior/pickers";
-import { type ColorFill, createColorEdit } from "./color-edit";
+import type { ColorEdit, ColorFill } from "./color-edit";
 import { ColorField } from "./color-field";
 import { ColorReason, GradientPart, type GradientStop } from "./color-gradient";
 import { around, type Channels, codeHsv, type Hsv, hslHsv, hsvCode, hsvHsl, keyValue, within } from "./color-math";
@@ -131,12 +119,8 @@ const Opacity = (props: {
 export const ColorPanel = (props: {
   /** The colour now, written as codes; "" for no colour. */
   fill: ColorFill;
-  /** `fill` came from elsewhere: it is no answer to something the caller was told. */
-  elsewhere: boolean;
-  /** What the caller was told last and has not taken yet. */
-  coming: () => ColorFill | undefined;
-  onChange: (fill: ColorFill) => void;
-  onSave: (fill: ColorFill) => void;
+  /** Every change in the picker goes through this. */
+  edit: ColorEdit;
   /** The colour the wheel starts from while there is none. */
   base: string;
   opacity?: boolean;
@@ -177,25 +161,12 @@ export const ColorPanel = (props: {
     setHeld(next);
   };
 
-  const edit = createColorEdit({
-    value: () => props.fill,
-    coming: () => props.coming(),
-    change: (fill) => props.onChange(fill),
-    save: (fill) => {
-      props.onSave(fill);
-      // an application may have kept another colour than the one it was asked for
-      hold(fresh(held()));
-    },
-  });
-  // a colour from elsewhere moves the handles, also in the middle of a change, which goes on from there
-  let arrived = props.fill;
+  const edit = props.edit;
+  // the handles follow the colour now; a step of their own has moved them already
   createComputed(
     on(
-      () => [props.fill, stop(), props.elsewhere] as const,
-      ([fill, now, elsewhere]) => {
-        const came = fill !== arrived;
-        arrived = fill;
-        if (came && !edit.arrived(fill, elsewhere)) return;
+      () => [props.fill, stop()] as const,
+      ([, now]) => {
         const last = now === shown ? held() : memory.held[now];
         shown = now;
         hold(fresh(last));
@@ -204,13 +175,6 @@ export const ColorPanel = (props: {
     ),
   );
   onCleanup(edit.finish);
-  // a control that is locked in the middle of a drag keeps what the person had chosen
-  createEffect(
-    on(
-      () => props.disabled,
-      (locked) => locked && edit.finish(),
-    ),
-  );
 
   /** The fill with this colour in the place of the one the wheel sets. */
   const filled = (code: string): ColorFill => {
@@ -226,7 +190,7 @@ export const ColorPanel = (props: {
 
   const follow: FollowPress = (element, press, move, now) => {
     press.preventDefault();
-    edit.begin("drag");
+    edit.press("drag");
     const stood = held();
     let moved = now;
     if (now) move(press.clientX, press.clientY);
@@ -238,8 +202,8 @@ export const ColorPanel = (props: {
         },
         onEnd: (escaped) => {
           if (!escaped) return edit.finish();
-          edit.cancel();
-          // the exact colour again, also where nothing but the hue of a grey moved, or the one that came meanwhile
+          edit.escape();
+          // the exact colour again, also where nothing but the hue of a grey moved
           hold(fresh(stood));
         },
       }),
@@ -367,8 +331,8 @@ export const ColorPanel = (props: {
       style={{ "--k2-color-solid": hsvCode(held().hsv), "--k2-color-now": write(held()) }}
       role="group"
       // the end of a key that was held is the end of its change
-      onKeyUp={(event) => edit.running() !== "drag" && /^(Arrow|Page|Home|End)/.test(event.key) && edit.finish()}
-      onFocusOut={() => edit.running() !== "drag" && edit.finish()}
+      onKeyUp={(event) => /^(Arrow|Page|Home|End)/.test(event.key) && edit.letGo()}
+      onFocusOut={() => edit.letGo()}
     >
       <Show when={props.gradient}>
         <GradientPart
@@ -378,10 +342,11 @@ export const ColorPanel = (props: {
           onStop={setChosenStop}
           onKind={setKind}
           onSwap={swap}
-          onTurn={(angle) => edit.set(turn(angle))}
+          onTurn={(angle) => edit.move(turn(angle))}
           onTurnStep={(angle) => edit.step("turn", turn(angle))}
-          onTurnTyped={(angle) => edit.once(turn(angle))}
+          onTurnTyped={(angle) => angle !== edit.now().gradient?.angle && edit.once(turn(angle))}
           follow={follow}
+          edit={edit}
           disabled={props.disabled}
         />
       </Show>
@@ -393,11 +358,12 @@ export const ColorPanel = (props: {
             none={none()}
             disabled={props.disabled}
             follow={follow}
-            onMove={(hsv) => show(withHsv(hsv), edit.set)}
+            onMove={(hsv) => show(withHsv(hsv), edit.move)}
             onStep={(handle, hsv) => show(withHsv(hsv), (fill) => edit.step(handle, fill))}
           />
           <div class="k2-color-fields">
             <ColorField
+              edit={edit}
               class="k2-color-code"
               value={none() ? "" : hsvCode(held().hsv)}
               placeholder="#rrggbb"
@@ -458,6 +424,7 @@ export const ColorPanel = (props: {
               <For each={spaces[space()]}>
                 {({ name, max }, index) => (
                   <ColorField
+                    edit={edit}
                     class="k2-color-channel"
                     value={none() ? "" : String(numberAt(index()))}
                     label={t()[name]}
@@ -491,10 +458,11 @@ export const ColorPanel = (props: {
                 value={percentOf(held().alpha)}
                 disabled={props.disabled}
                 follow={follow}
-                onMove={(percent) => setOpacity(percent, edit.set)}
+                onMove={(percent) => setOpacity(percent, edit.move)}
                 onStep={(percent) => setOpacity(percent, (fill) => edit.step("opacity", fill))}
               />
               <ColorField
+                edit={edit}
                 class="k2-color-number"
                 value={none() ? "" : String(percentOf(held().alpha))}
                 label={t().opacity}

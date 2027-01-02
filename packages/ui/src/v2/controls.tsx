@@ -1,6 +1,7 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   batch,
+  createComputed,
   createContext,
   createEffect,
   createMemo,
@@ -34,7 +35,7 @@ import { ActionButton, Button } from "./button";
 export type { ChoiceEnd, ChoiceLine } from "./choice-lines";
 
 import { type ChoiceEnd, ChoiceEnds, type ChoiceLine, ChoiceLines, detailed, lineIds } from "./choice-lines";
-import { type ColorFill, type ColorGradient, createAnswers, sameFill } from "./color-edit";
+import { type ColorFill, type ColorGradient, createColorEdit, differing, type FillParts, sameFill } from "./color-edit";
 import { ColorField } from "./color-field";
 import type { ColorMemory } from "./color-panel";
 import { signStyle } from "./colors";
@@ -1867,7 +1868,10 @@ export const Slider = (incoming: SliderProps) => {
 };
 
 export type ColorInputProps = {
-  /** The colour as `#rrggbb`. With `onChange` the caller holds it; without, the picker keeps it. */
+  /**
+   * The colour as `#rrggbb`. With `onChange` the caller holds it; without, the picker keeps it. Pass what `onChange` gives
+   * back in the same step, or soon: the picker shows the colour somebody chose for a second, and then `value` again.
+   */
   value?: string;
   /** Called on every change, with `#rrggbb`: each step of a drag on the wheel shows at once. */
   onChange?: (value: string) => void;
@@ -1938,6 +1942,8 @@ const NO_COLOUR = "none";
 const BASE_COLOUR = "#2563eb";
 /** The colour of a `ColorInput` that was given none and offers none. */
 const BLACK_CODE = "#000000";
+/** How long the colour somebody chose shows before the value of a caller that did not pass it back does again. */
+const CHOSEN_MS = 1000;
 /** A swatch of a `ColorInput`: its colour, its tone of the data palette, and its name, if it has one. */
 type Swatch = { value: string; palette: DataColor | undefined; label: string | undefined };
 /** A named swatch shows its name in the page's one tip, which never keeps an Escape from the panel around it. */
@@ -2068,24 +2074,32 @@ export const ColorInput = (incoming: ColorInputProps) => {
   const colorNames = useDataColorNames();
   // the code beside the swatch describes it: the swatch is named for its deed and says which colour it holds
   const code = field?.control ?? createUniqueId();
-  // The colour now: the caller's while it holds it, else the picker's own. With `none`, "" is no colour, a state of this
-  // picker and never a colour of core's, so core always holds a colour.
+  // The value: the caller's while it holds it, else the picker's own. With `none`, "" is no colour, a state of this picker
+  // and never a colour of core's, so core always holds a colour.
   const [own, setOwn] = createSignal(props.value);
   const held = () => (props.onChange ? props.value : own());
-  const none = () => props.none === true && !held();
   const base = () => (props.none ? BASE_COLOUR : BLACK_CODE);
+  const fill = createMemo(
+    (): ColorFill => {
+      if (props.none && !held()) return { color: "" };
+      const color = colorCode(held() ?? "", props.opacity) ?? base();
+      const second = props.onGradientChange && props.gradient;
+      if (!second) return { color };
+      const angle = Math.round(second.angle) % 360 || 0;
+      return { color, gradient: { to: colorCode(second.to, props.opacity) ?? base(), angle: angle < 0 ? angle + 360 : angle } };
+    },
+    undefined,
+    { equals: sameFill },
+  );
+  // The one current colour: everything here shows it and starts from it (color-edit.ts).
+  const [chosen, setChosen] = createSignal<ColorFill>();
+  const current = createMemo(() => chosen() ?? fill(), undefined, { equals: sameFill });
+  const none = () => !current().color;
   /** The colour itself as a whole code; while there is none, the one the wheel starts from. */
-  const first = createMemo(() => colorCode(held() ?? "", props.opacity) ?? base());
-  const gradient = createMemo((): ColorGradient | undefined => {
-    const now = props.onGradientChange && !none() ? props.gradient : undefined;
-    if (!now) return;
-    const angle = Math.round(now.angle) % 360 || 0;
-    return { to: colorCode(now.to, props.opacity) ?? base(), angle: angle < 0 ? angle + 360 : angle };
-  });
-  const fill = createMemo((): ColorFill => ({ color: none() ? "" : first(), gradient: gradient() }), undefined, { equals: sameFill });
-  // every way to a colour tells the caller, and it may answer after the next one began: so this is known here, for all of them
-  const answers = createAnswers(untrack(fill));
-  const arrival = createMemo(() => ({ fill: fill(), elsewhere: answers.hear(fill()) }));
+  const first = () => current().color || base();
+  const gradient = () => current().gradient;
+  /** The colour as the caller writes it. */
+  const written = () => (current().color === fill().color ? (held() ?? BLACK_CODE) : current().color);
 
   let element: HTMLElement | undefined;
   let sent: HTMLElement | undefined;
@@ -2097,39 +2111,52 @@ export const ColorInput = (incoming: ColorInputProps) => {
     setOwn(next);
     props.onChange?.(next);
   };
-  /** What the caller may end with without being told anything: its value, or what it was told and has yet to take. */
-  const ends = () => [fill(), answers.coming() ?? fill()];
-  const tellCaller = (next: ColorFill, parts: { color: boolean; gradient: boolean }) =>
-    answers.tell({ ...next, color: next.color && (colorCode(next.color, props.opacity) ?? next.color) }, parts);
-  /** Says whether the colour itself changed. */
-  const change = (next: ColorFill): boolean => {
-    const recoloured = ends().some(({ color }) => color !== next.color);
-    const regraded = ends().some(({ gradient }) => !sameFill({ color: "", gradient }, { ...next, color: "" }));
-    tellCaller(next, { color: recoloured, gradient: regraded });
-    if (!regraded) {
-      if (recoloured) changeColor(next.color);
-      return recoloured;
-    }
+  const change = (next: ColorFill, parts: FillParts) => {
+    const run = () => {
+      if (parts.color) changeColor(next.color);
+      if (parts.gradient) props.onGradientChange?.(next.gradient);
+    };
     // both at once, so nobody sees one without the other
-    batch(() => {
-      if (recoloured) changeColor(next.color);
-      props.onGradientChange?.(next.gradient);
-    });
-    return recoloured;
+    if (parts.color && parts.gradient) batch(run);
+    else run();
   };
-  /** A change in the picker. */
-  const changeInPicker = (next: ColorFill) => {
-    if (change(next)) tell("input");
-  };
-  const save = (saved: ColorFill) => {
-    props.onCommit?.(saved.color);
-  };
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(waiting));
+  const edit = createColorEdit({
+    value: fill,
+    own: chosen,
+    setOwn: setChosen,
+    change: (next, parts) => {
+      change(next, parts);
+      if (parts.color) tell("input");
+    },
+    save: ({ color }) => {
+      props.onCommit?.(color);
+      tell("change");
+    },
+    wait: (over) => {
+      waiting = setTimeout(over, CHOSEN_MS);
+      return () => clearTimeout(waiting);
+    },
+  });
+  createComputed(on(fill, edit.arrived, { defer: true }));
+  // a control that is locked in the middle of a drag keeps what the person had chosen; a field in it may not lose the focus
+  createEffect(
+    on(
+      () => props.disabled || locked(),
+      (is) => is && edit.finish(),
+    ),
+  );
+  /** The code of a colour the caller is about to hear. */
+  const codeOf = (next: string) => next && (colorCode(next, props.opacity) ?? next);
   /** A press on a swatch of the row, "" for no colour: one colour, also where there was a gradient. */
   const pick = (next: string) => {
-    const picked = { color: next && props.opacity ? opaque(colorCode(next) ?? next) + (answers.coming() ?? fill()).color.slice(7) : next };
-    if (ends().every((now) => sameFill(now, picked))) return;
-    change(picked);
-    save(picked);
+    const before = current();
+    const picked = { color: next && props.opacity ? opaque(colorCode(next) ?? next) + before.color.slice(7) : next };
+    if (sameFill(before, picked)) return;
+    edit.took({ color: codeOf(picked.color) });
+    change(picked, differing(picked, before));
+    props.onCommit?.(picked.color);
   };
   /** A code typed beside the swatch or in the picker; says why it takes none. */
   const take = (text: string): string | undefined => {
@@ -2141,10 +2168,10 @@ export const ColorInput = (incoming: ColorInputProps) => {
   };
   const formName = () => props.name ?? field?.name;
   const color = useColor(() => ({
-    value: none() ? BASE_COLOUR : (held() ?? BLACK_CODE),
+    value: none() ? BASE_COLOUR : written(),
     opacity: props.opacity,
     onValueChange: (next) => {
-      tellCaller({ ...(answers.coming() ?? fill()), color: next }, { color: true, gradient: false });
+      edit.took({ color: codeOf(next), gradient: gradient() });
       changeColor(next);
     },
     onValueCommit: (next) => props.onCommit?.(next),
@@ -2168,8 +2195,11 @@ export const ColorInput = (incoming: ColorInputProps) => {
         event.target instanceof HTMLFormElement &&
         element &&
         event.target.contains(element)
-      )
+      ) {
+        // a field somebody types in no longer holds the colour back
+        edit.shut();
         setOwn(began());
+      }
     };
     document.addEventListener("reset", onReset);
     onCleanup(() => document.removeEventListener("reset", onReset));
@@ -2185,7 +2215,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
   );
   const swatchOf = (value: string) => swatches().find((swatch) => colorCode(swatch.value) === value);
   /** The colour a swatch may have, "" for none; nothing for a gradient, which none of them is. */
-  const plain = () => (gradient() ? undefined : opaque(fill().color));
+  const plain = () => (gradient() ? undefined : opaque(current().color));
   const words = () => {
     const now = gradient();
     if (now) return t().gradientValue({ from: first(), to: now.to });
@@ -2248,14 +2278,8 @@ export const ColorInput = (incoming: ColorInputProps) => {
         {(panel) => (
           <Dynamic
             component={panel().ColorPanel}
-            fill={arrival().fill}
-            elsewhere={arrival().elsewhere}
-            coming={answers.coming}
-            onChange={changeInPicker}
-            onSave={(saved: ColorFill) => {
-              save(saved);
-              tell("change");
-            }}
+            fill={current()}
+            edit={edit}
             base={base()}
             opacity={props.opacity}
             gradient={!!props.onGradientChange}
@@ -2314,7 +2338,8 @@ export const ColorInput = (incoming: ColorInputProps) => {
           </Trigger>
           <ColorField
             id={code}
-            value={held() ?? BLACK_CODE}
+            edit={edit}
+            value={written()}
             label={t().colorCode}
             described={field?.described}
             native={!field?.refusal}

@@ -1,5 +1,6 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createRenderEffect, createSignal, type JSX, on, onCleanup, onMount } from "solid-js";
+import type { ColorEdit } from "./color-edit";
 
 /**
  * One value of a colour to type, such as its code. Enter or leaving the field takes the text. Text it refuses stays, with
@@ -7,6 +8,8 @@ import { createEffect, createRenderEffect, createSignal, type JSX, on, onCleanup
  * edit back and goes no further, so a panel or a dialog around the field stays open.
  */
 export const ColorField = (props: {
+  /** Hears when somebody begins to type, and when the field is done. */
+  edit: Pick<ColorEdit, "open" | "shut">;
   /** What the field shows while nobody types. */
   value: string;
   /** Takes the text, or says why it cannot. */
@@ -49,13 +52,20 @@ export const ColorField = (props: {
       { defer: true },
     ),
   );
-  onCleanup(() => refused() && props.onRefused(undefined));
+  onCleanup(() => {
+    if (refused()) props.onRefused(undefined);
+    props.edit.shut();
+  });
   // a form's reset takes the edit back, and the browser then sets the field to its first value
   createEffect(() => {
     if (input) input.defaultValue = props.value;
   });
   onMount(() => {
-    const onReset = (event: Event) => !event.defaultPrevented && event.target === input?.form && drop();
+    const onReset = (event: Event) => {
+      if (event.defaultPrevented || event.target !== input?.form) return;
+      drop();
+      props.edit.shut();
+    };
     document.addEventListener("reset", onReset);
     onCleanup(() => document.removeEventListener("reset", onReset));
   });
@@ -93,6 +103,7 @@ export const ColorField = (props: {
         aria-invalid={refused() ? "true" : undefined}
         disabled={props.disabled}
         onInput={(event) => {
+          props.edit.open();
           setDraft(event.currentTarget.value);
           refuse(undefined);
           unheard = false;
@@ -102,18 +113,25 @@ export const ColorField = (props: {
         on:keydown={(event: KeyboardEvent) => {
           // the keys that end a composition (an IME's Enter) belong to the composition
           if (isComposingKey(event)) return;
-          if (event.key === "Enter") unheard = !take();
-          else if (event.key === "Escape" && draft() !== undefined) {
+          if (event.key === "Enter") {
+            unheard = !take();
+            // refused text stays open
+            if (draft() === undefined) props.edit.shut();
+          } else if (event.key === "Escape" && draft() !== undefined) {
             event.preventDefault();
             event.stopPropagation();
             drop();
+            props.edit.shut();
           } else if (props.step && !props.disabled && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
             event.preventDefault();
             take();
             if (!refused()) props.step((event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 10 : 1));
           }
         }}
-        onFocusOut={take}
+        onFocusOut={() => {
+          take();
+          props.edit.shut();
+        }}
       />
       {props.end}
     </span>

@@ -1,7 +1,7 @@
 import { createSignal, createUniqueId, type JSX, Show } from "solid-js";
 import { startsDrag } from "./behavior/drag";
 import { useSegmented } from "./behavior/segmented";
-import type { ColorGradient } from "./color-edit";
+import type { ColorEdit, ColorGradient } from "./color-edit";
 import { ColorField } from "./color-field";
 import { around, keyValue, restingAngle } from "./color-math";
 import { useColorMessages } from "./color-messages";
@@ -94,6 +94,7 @@ export const GradientPart = (props: {
   onTurnStep: (angle: number) => void;
   onTurnTyped: (angle: number) => void;
   follow: FollowPress;
+  edit: ColorEdit;
   disabled?: boolean;
   /** The colours to pick for the chosen one of the two. */
   children?: JSX.Element;
@@ -159,6 +160,7 @@ export const GradientPart = (props: {
             </span>
             <Dial angle={angle()} disabled={props.disabled} follow={props.follow} onMove={props.onTurn} onStep={props.onTurnStep} />
             <ColorField
+              edit={props.edit}
               class="k2-color-number"
               value={String(angle())}
               label={t().directionDegrees}
