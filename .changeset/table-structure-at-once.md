@@ -1,4 +1,5 @@
 ---
+"@k2b/cloud-product": minor
 "@k2b/ui": minor
 "@k2b/cloud": minor
 "@k2b/editor": patch
