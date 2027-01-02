@@ -13,15 +13,21 @@ import type { TableScene } from "../../test/v2-table-scroll.client";
 /** One frame passes, so the browser styles what `act` changed. */
 const frame = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 
-/** How many elements the browser styles while `act` runs and until its last change is drawn. */
+/**
+ * How many elements the browser styles while `act` runs and until its last change is drawn. It counts each one: the sum
+ * that `UpdateLayoutTree` tells leaves out what stands in a container (`container-type`), and so most of a long table.
+ */
 const styled = async (page: Page, act: () => Promise<unknown>): Promise<number> => {
   const cdp = await page.context().newCDPSession(page);
   let count = 0;
   cdp.on("Tracing.dataCollected", ({ value }) => {
-    for (const event of value as { name?: string; ph?: string; args?: { elementCount?: number } }[])
-      if (event.name === "UpdateLayoutTree" && event.ph === "X") count += event.args?.elementCount ?? 0;
+    for (const { name, args } of value as { name?: string; args?: { data?: { pseudoId?: number } } }[])
+      if (name === "StyleResolver::ResolveStyle" && !args?.data?.pseudoId) count++;
   });
-  await cdp.send("Tracing.start", { categories: "devtools.timeline", transferMode: "ReportEvents" });
+  await cdp.send("Tracing.start", {
+    categories: "disabled-by-default-devtools.timeline.invalidationTracking",
+    transferMode: "ReportEvents",
+  });
   await act();
   await frame(page);
   const complete = new Promise((done) => cdp.once("Tracing.tracingComplete", done));
@@ -57,10 +63,7 @@ const overRows = async (page: Page) => {
   });
 };
 
-/**
- * Scrolls ten steps of five rows. `came` is the number of elements that came into the page. The browser styles those for the
- * first time and does not count them, so `count` is what it styled again.
- */
+/** Scrolls ten steps of five rows. `came` is the number of elements that came into the page, `again` what was styled besides. */
 const overSteps = async (page: Page) => {
   let came = 0;
   const count = await styled(page, async () => {
@@ -82,7 +85,7 @@ const overSteps = async (page: Page) => {
       return came;
     });
   });
-  return { count, came };
+  return { came, again: count - came };
 };
 
 describe.skipIf(browserName !== "chromium")("a change in a long table styles no row that did not change", () => {
@@ -103,30 +106,37 @@ describe.skipIf(browserName !== "chromium")("a change in a long table styles no 
     return { few: counts[0]!, many: counts[1]! };
   };
 
+  /**
+   * No row that did not change was styled: that would be at least one element in each of the 300 rows more. A few elements
+   * are none of them, since a count also takes what moves by itself, such as one more frame of a spinner.
+   */
+  const noOtherRows = ({ few, many }: { few: number; many: number }) => {
+    expect(few).toBeGreaterThan(0);
+    expect(many - few).toBeLessThan(30);
+  };
+
   const kinds: TableScene["kind"][] = ["plain", "groups", "menu", "actions"];
   test.each(kinds)("the pointer goes over 30 rows: %s", async (kind) => {
-    const { few, many } = await inBoth(kind, overRows);
-    expect(many).toBeLessThanOrEqual(few);
-    // the row it left and the row it entered
-    expect(many / MOVES).toBeLessThan(40);
+    noOtherRows(await inBoth(kind, overRows));
   });
 
   test("the '…' of a row opens its menu", async () => {
-    const { few, many } = await inBoth("menu", async (page) => {
+    const counts = await inBoth("menu", async (page) => {
       const button = page.locator("tbody [data-row-deeds]").nth(8);
       await button.hover();
+      // its hint opens after a moment, and the click closes it: it stands there in both tables, however slow the machine is
+      await page.locator(".k2-tip:visible").waitFor();
       await settled(page);
       return styled(page, async () => {
         await button.click();
         await page.getByRole("menu").waitFor();
       });
     });
-    expect(many).toBeLessThanOrEqual(few);
-    expect(many).toBeLessThan(60);
+    noOtherRows(counts);
   });
 
   test("one action runs", async () => {
-    const { few, many } = await inBoth("actions", async (page) => {
+    const counts = await inBoth("actions", async (page) => {
       const button = page.locator("tbody .k2-act").nth(16);
       await button.hover();
       await settled(page);
@@ -135,19 +145,18 @@ describe.skipIf(browserName !== "chromium")("a change in a long table styles no 
         await page.getByText("Approving…").first().waitFor();
       });
     });
-    expect(many).toBeLessThanOrEqual(few);
-    expect(many).toBeLessThan(40);
+    noOtherRows(counts);
   });
 
   test.each(kinds)("rows come and go at each step of a scroll: %s", async (kind) => {
     await withTable(browser, table, { kind, rows: 5000 }, async (page) => {
       await overSteps(page);
       await settled(page);
-      const { count, came } = await overSteps(page);
-      console.log(`table restyle: ${kind}, ${count} elements styled again in 10 steps, in which ${came} came`);
+      const { came, again } = await overSteps(page);
+      console.log(`table restyle: ${kind}, ${came} elements came in 10 steps, and ${again} were styled again`);
       expect(came).toBeGreaterThan(50);
-      // a few boxes around the rows and the head of a group, never a row that stays
-      expect(count).toBeLessThan(20);
+      // a new row takes some of its styles in a second pass; one element in each row that stays would be 200 more at least
+      expect(again / came).toBeLessThan(0.6);
     });
   });
 });

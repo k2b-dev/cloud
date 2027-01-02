@@ -30,7 +30,7 @@ const comparisons: { name: string; current: Shown; reference: Shown }[] = [
 const cpuFile = process.env.TABLE_SCROLL_CPU;
 const cpuMs = () => (cpuFile ? Number(/usage_usec (\d+)/.exec(readFileSync(cpuFile, "utf8"))?.[1]) / 1000 : Number.NaN);
 
-/** Scrolls from the first row to the last in as many steps and takes the time from each step until its frame is drawn. */
+/** Scrolls from the first row to the last in as many steps and takes the time of each frame, from its scroll event until it is drawn. */
 const scrollToEnd = (page: Page) =>
   page.evaluate(async (frames) => {
     const view = [...document.querySelectorAll(".k2-table-scroll, .k2-pane > .k2-scroll")].find(
@@ -43,18 +43,21 @@ const scrollToEnd = (page: Page) =>
     const end = view.scrollHeight - view.clientHeight;
     const times: number[] = [];
     for (let frame = 1; frame <= frames; frame++)
-      await new Promise<void>((done) =>
+      await new Promise<void>((done) => {
+        // a frame begins with the scroll event, in which the table makes the rows that come into view
+        let start = 0;
+        window.addEventListener("scroll", () => (start = performance.now()), { capture: true, once: true });
+        view.scrollTop = (end * frame) / frames;
         requestAnimationFrame(() => {
-          const start = performance.now();
-          view.scrollTop = (end * frame) / frames;
+          if (!start) throw new Error("The frame came without a scroll event.");
           // a message posted in a frame comes after the browser has drawn it
           drawn = () => {
             times.push(performance.now() - start);
             done();
           };
           channel.port2.postMessage(0);
-        }),
-      );
+        });
+      });
     return {
       times,
       last: [...document.querySelectorAll("tbody tr")].some(
