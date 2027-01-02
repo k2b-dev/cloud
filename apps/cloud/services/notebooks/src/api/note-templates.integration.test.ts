@@ -204,6 +204,11 @@ suite("templates that are notes", () => {
     expect((await notebook.use(template.id)).parentId).toBe(place.shortId);
     // A template is no place, neither itself nor another one.
     expect((await patch(template.id)).status).toBe(404);
+    // Nor is it a start page, so a notebook never opens with one and can always be changed.
+    const [own] = await sql<{ id: string }[]>`SELECT id FROM notebooks.notes WHERE short_id = ${template.id}`;
+    const start = await notebooksService.notebook.update({ id: notebook.id, data: { homepageNoteId: own!.id } });
+    expect(start).toMatchObject({ ok: false });
+    expect(await notebooksService.notebook.update({ id: notebook.id, data: { name: "Renamed" } })).toMatchObject({ ok: true });
 
     await as.writer(`${notebook.path}/notes/${place.shortId}`, { method: "DELETE" });
     expect((await notebook.use(template.id)).parentId).toBeNull();
