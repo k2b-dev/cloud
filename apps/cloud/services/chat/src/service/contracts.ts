@@ -451,7 +451,12 @@ export const ConversationPageSchema = z.object({
 export const MemberSchema = z.object({
   accessId: z.uuid(),
   principal: MemberPrincipalSchema,
-  serviceAccountKind: z.enum(["standalone", "agent", "resource_bound", "user_delegated", "code"]).optional(),
+  /** Whose account a service account is, for reading. Never decide about access with it. */
+  serviceAccountOwner: z.enum(["organization", "person", "object", "code"]).optional(),
+  /** The person who owns the service account. Only whoever manages the chat gets it. */
+  serviceAccountOwnerName: z.string().optional(),
+  /** The service account belongs to the person who reads the list. */
+  yours: z.literal(true).optional(),
   displayName: z.string(),
   avatarHash: z.string().nullable().optional(),
   guest: z.boolean(),
@@ -473,6 +478,8 @@ export const MemberPreviewSchema = z.object({
   joining: z.number().int().nonnegative(),
   throughGroups: z.number().int().nonnegative(),
   memberCount: z.number().int().nonnegative(),
+  /** How many paused members get access again. They are in the chat already, so `joining` leaves them out. */
+  renewed: z.number().int().positive().optional(),
 });
 export const ChangeSchema = z.object({ added: z.number().int() });
 export const MemberRemovalSchema = z.object({ success: z.literal(true), keptThroughGroup: z.boolean() });

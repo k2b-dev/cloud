@@ -1,5 +1,5 @@
 import { AdminApiKeySchema, AdminServiceAccountOwnerKindSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, expectUserBackedActor, getLocale, jsonResponse, requiresAdmin, respond, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, jsonResponse, requiresAdmin, respond, v } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -13,6 +13,7 @@ import {
   PaginationResponseSchema,
   parsePagination,
 } from "@/contracts";
+import { expectPerson } from "@/shared/actor";
 import { accountsApiMessages } from "./messages";
 
 const CredentialStatusSchema = z.enum(["active", "revoked"]);
@@ -95,7 +96,7 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const result = await serviceAccountCredentials.revoke({
         credentialId: c.req.valid("param").id,
-        actor: expectUserBackedActor(c),
+        actor: expectPerson(c),
       });
       if (!result.ok) return respond(c, result);
       return respond(c, ok({ message: accountsApiMessages(getLocale(c)).apiKeyRevoked }));

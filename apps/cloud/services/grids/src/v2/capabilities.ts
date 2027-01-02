@@ -19,6 +19,7 @@ import { getBase, openBase, openEngine } from "./bases";
 import { RecordFilterSchema } from "./record-filter";
 import { LIST_MAX, listRecords, OFFSET_LIST_MAX } from "./record-list";
 import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, updateRecord } from "./records";
+import { baseServiceAccounts } from "./service-accounts";
 
 /**
  * The Grids base as a Cloud resource type (`grids.base`): Core reads it to show and link a base and resolves its
@@ -121,6 +122,7 @@ export const v2CapabilityTypes = {
         listV2BaseManagers(input, context.signal),
     },
     pages: ["/app/grids/:id"],
+    serviceAccounts: baseServiceAccounts,
   },
   "base-table": {
     title: "Grids table",

@@ -215,8 +215,8 @@ describe("Mail search builder model", () => {
       expression: { type: "assignee", userId },
     };
     for (const [locale, expected] of [
-      ["en", "not (Assigned to a specific person)"],
-      ["de-CH", "nicht (Einer bestimmten Person zugewiesen)"],
+      ["en", "not (Assigned to a specific person or service account)"],
+      ["de-CH", "nicht (Einer bestimmten Person oder einem Dienstkonto zugewiesen)"],
     ] as const) {
       const summary = summarizeMailSearchExpression(expression, locale);
       expect(summary).toBe(expected);

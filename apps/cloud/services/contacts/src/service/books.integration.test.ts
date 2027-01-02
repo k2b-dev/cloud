@@ -5,6 +5,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { contactsCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
+import { callerOf } from "../permissions.test-fixture";
 import { contactsService } from ".";
 
 const suite = suiteFor("database", "nats", "valkey");
@@ -59,7 +60,7 @@ suite("Contacts book ordering (SRV-09)", () => {
       const readableIds: string[] = [];
       for (let page = 1; page <= bookCount; page++) {
         const adminResult = await contactsService.book.admin.list({
-          actor: { kind: "user", user: callerUser },
+          caller: callerOf({ actor: { kind: "user", user: callerUser }, accessSubject: { type: "user", userId: callerUser.id } }),
           pagination: { page, perPage: 1 },
           filter: { query: marker },
         });

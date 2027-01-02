@@ -4,8 +4,10 @@ import { createEffect, createMemo, createResource, createSignal, type JSX, on, o
 import type { z } from "zod";
 import { MEMBER_PAGE_SIZE, type MemberPreviewSchema, type MemberPrincipal } from "../service/contracts";
 import { type ChatDialogStore, type Conversation, DialogActions, DialogError, errorMessage, useChatMessages } from "./chat-dialog";
+import { ChatRequestError } from "./chat-store";
 import { createIntent } from "./create-intent";
 import MemberPicker, { type ChosenMember } from "./MemberPicker";
+import { canStartWith } from "./member-accounts";
 
 type Preview = z.infer<typeof MemberPreviewSchema>;
 export type AddPeopleProps = {
@@ -36,6 +38,7 @@ export function AddPeopleSummary(props: { preview: Preview }): JSX.Element {
   return (
     <div class="flex flex-col gap-2 text-sm" aria-live="polite">
       <p>{props.preview.joining > 0 ? t().joining({ count: props.preview.joining }) : t().alreadyMembers}</p>
+      <Show when={props.preview.renewed}>{(count) => <p>{t().pausedCountsAgain({ count: count() })}</p>}</Show>
       <Show when={before() < QUIET_FROM && props.preview.memberCount >= QUIET_FROM}>
         <p class="text-dimmed">{t().quietChat}</p>
       </Show>
@@ -58,6 +61,8 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
   const [preview, setPreview] = createSignal<Preview | null>(null);
   const [checking, setChecking] = createSignal(false);
   const [previewError, setPreviewError] = createSignal("");
+  /** Why the server did not take the last attempt. It blocks nothing, because the name can be the reason too. */
+  const [refusal, setRefusal] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const intent = createIntent(`${props.viewerId}:fresh:${props.conversation.id}`, (saved) => {
     setChosen(saved.chosen);
@@ -77,6 +82,7 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
   createEffect(
     on([principals, previewAttempt], ([members]) => {
       setPreviewError("");
+      setRefusal("");
       if (!members.length) {
         setPreview(null);
         setChecking(false);
@@ -111,17 +117,24 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
     if (!page || page.nextCursor !== null || (props.guest && page.items.some((entry) => entry.principal.type === "group"))) return null;
     const members = new Map<string, MemberPrincipal>();
     for (const entry of page.items)
-      if (!entry.deactivated && (entry.principal.type !== "user" || entry.principal.userId !== props.viewerId))
+      if (canStartWith(entry) && (entry.principal.type !== "user" || entry.principal.userId !== props.viewerId))
         members.set(principalKey(entry.principal), entry.principal);
     for (const member of chosen()) members.set(principalKey(member.principal), member.principal);
     return members.size <= MEMBER_PAGE_SIZE ? [...members.values()] : null;
   });
 
+  /** Whom the server does not take stands at the people, where the choice can change. Everybody else stays chosen. */
+  const refuse = (failure: unknown) => {
+    const words = errorMessage(failure, t().requestFailed);
+    if (failure instanceof ChatRequestError && failure.status === 400) setRefusal(words);
+    else setError(words);
+  };
   const ready = () => !busy() && (added() || (chosen().length > 0 && preview() !== null && !checking() && !previewError()));
   const add = async () => {
     if (intent.pending() || !ready()) return;
     setBusy(true);
     setError("");
+    setRefusal("");
     try {
       if (!added()) {
         await props.store.addMembers(props.conversation.id, principals());
@@ -131,7 +144,8 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
       if (unnamed() && name().trim()) await props.store.updateDetails(props.conversation.id, { name: name().trim() });
       props.close();
     } catch (failure) {
-      setError(added() ? t().addedNameFailed : errorMessage(failure, t().requestFailed));
+      if (added()) setError(t().addedNameFailed);
+      else refuse(failure);
     } finally {
       setBusy(false);
     }
@@ -141,6 +155,7 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
     if (busy() || added() || (!intent.pending() && (!ready() || !members))) return;
     setBusy(true);
     setError("");
+    setRefusal("");
     try {
       const result = await props.store.create(
         intent.begin(
@@ -156,7 +171,8 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
       if (result.outcome === "created") props.close(result.conversation.id);
     } catch (failure) {
       intent.failed(failure);
-      setError(errorMessage(failure, t().requestFailed));
+      if (intent.pending()) setError(errorMessage(failure, t().requestFailed));
+      else refuse(failure);
     } finally {
       setBusy(false);
     }
@@ -170,7 +186,7 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
     setName,
     preview,
     checking,
-    previewError,
+    peopleError: () => refusal() || previewError(),
     retryPreview,
     busy,
     intent,
@@ -196,7 +212,7 @@ export function AddPeopleDialog(
     setName,
     preview,
     checking,
-    previewError,
+    peopleError,
     retryPreview,
     busy,
     intent,
@@ -227,14 +243,13 @@ export function AddPeopleDialog(
           chosen={chosen()}
           excluded={[{ type: "user", userId: props.viewerId }]}
           people={props.store.people}
-          conversationId={props.conversation.id}
           disabled={busy() || added() || !!intent.pending()}
           onChange={setChosen}
         />
         <Show when={chosen().length > 0}>
           {/* The last answer stays while the next one loads, so the text changes in place. */}
           <Show
-            when={previewError()}
+            when={peopleError()}
             fallback={
               <Show when={preview()} fallback={<InlineGuidance loading>{t().previewLoading}</InlineGuidance>}>
                 {(answer) => (
@@ -246,7 +261,7 @@ export function AddPeopleDialog(
             }
           >
             <InlineGuidance tone="danger" icon="ti ti-alert-circle" role="alert">
-              {previewError()}{" "}
+              {peopleError()}{" "}
               <Button variant="text" size="xs" onClick={retryPreview}>
                 {t().retry}
               </Button>

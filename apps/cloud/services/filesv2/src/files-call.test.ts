@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import type { CapabilityExecutionContext, ServiceAccount } from "@k2b/cloud/contracts";
-import type { AuthContext, RequestActor } from "@k2b/cloud/server";
+import type { AuthContext, RequestActor, RequestAuthority } from "@k2b/cloud/server";
 import { Hono } from "hono";
-import { testActor } from "../test/files-call";
+import { filesActor, testActor, testAuthority } from "../test/files-call";
 import { capabilityCall, requestCall } from "./files-call";
 import { systemCall, visitorCall } from "./service/activity";
 import { FilesError } from "./service/errors";
@@ -17,16 +17,13 @@ const delegation = {
   invocationId: "invoke-1",
   requestId: "delegated-request",
 } as const;
-async function request(
-  input: { actor?: RequestActor; credential?: AuthContext["Variables"]["credentialKind"]; session?: "app"; requestId?: string } = {},
-) {
+async function request(input: { actor?: RequestActor; credential?: AuthContext["Variables"]["credentialKind"]; requestId?: string } = {}) {
   const subject = { type: "user", userId: actor.user.id } as const;
   const app = new Hono<AuthContext>()
     .use("*", async (c, next) => {
       c.set("actor", input.actor ?? actor);
       c.set("accessSubject", subject);
-      c.set("credentialKind", input.credential ?? "session");
-      c.set("sessionKind", input.session);
+      c.set("credentialKind", input.credential ?? (input.actor?.delegation ? "invocation" : "session"));
       await next();
     })
     .get("/", (c) => c.json(requestCall(c)));
@@ -36,7 +33,7 @@ async function request(
 test("web sessions preserve actor, grant subject, and request id", async () => {
   expect(await request({ requestId: "request-1" })).toEqual({
     kind: "user",
-    actor,
+    actor: filesActor(actor),
     accessSubject: { type: "user", userId: actor.user.id },
     via: "web",
     requestId: "request-1",
@@ -80,7 +77,10 @@ test("the key of an object of another app gets no Files call", async () => {
   };
   const app = new Hono<AuthContext>()
     .use("*", async (c, next) => {
+      const authority = testAuthority(bound);
       c.set("actor", bound);
+      c.set("accessSubject", authority.accessSubject);
+      c.set("credentialKind", authority.credentialKind);
       await next();
     })
     .onError((error, c) => c.text(error.message, error instanceof FilesError ? error.status : 500))
@@ -122,16 +122,16 @@ test.each(facts)("the owner decides whether %s has something in Files", (_name, 
     createdAt: "2026-01-01T00:00:00Z",
     ...accountFacts,
   };
-  expect(hasNoStorage({ kind: "service_account", serviceAccount, delegatedUser: null, scopes: [] })).toBe(refused);
+  expect(hasNoStorage(testAuthority({ kind: "service_account", serviceAccount, delegatedUser: null, scopes: [] }))).toBe(refused);
 });
-test("app session context or actor marker selects app", async () => {
-  expect(await request({ session: "app" })).toMatchObject({ via: "app" });
+test("the Cloud app on a phone is named as app", async () => {
   expect(await request({ actor: { ...actor, sessionKind: "app" } })).toMatchObject({ via: "app" });
 });
 test.each([{ mandateId: "mandate" }, { workloadType: "job" }])("invocation agent markers override app attribution: %j", async (marker) =>
   expect(await request({ actor: { ...actor, delegation: { ...delegation, ...marker } } })).toMatchObject({ via: "agent" }),
 );
 const context: CapabilityExecutionContext = {
+  authority: testAuthority(actor),
   actor,
   accessSubject: { type: "user", userId: actor.user.id },
   user: actor.user,
@@ -140,10 +140,15 @@ const context: CapabilityExecutionContext = {
   requestId: "cap-request",
   signal: new AbortController().signal,
 };
+/** The same context for another caller, as Core would pass it on. */
+const contextOf = (caller: RequestActor): CapabilityExecutionContext => {
+  const authority: RequestAuthority = testAuthority(caller);
+  return { ...context, authority, actor: caller, accessSubject: authority.accessSubject };
+};
 test("capability context keeps the platform request and origin", () => {
   expect(capabilityCall(context)).toEqual({
     kind: "user",
-    actor,
+    actor: filesActor(actor),
     accessSubject: context.accessSubject,
     via: "api",
     requestId: "cap-request",
@@ -151,16 +156,19 @@ test("capability context keeps the platform request and origin", () => {
     invocationId: null,
     callingApp: null,
   });
-  expect(capabilityCall({ ...context, actor: { ...actor, delegation } })).toMatchObject({
+  expect(capabilityCall(contextOf({ ...actor, delegation }))).toMatchObject({
     via: "app:notebooks",
     callingApp: "notebooks",
     invocationId: "invoke-1",
   });
 });
+test("a capability without the authority of its caller gets no Files call", () => {
+  expect(() => capabilityCall({ ...context, authority: undefined })).toThrow("No Files storage binding.");
+});
 test("Assistant, mandates, and workloads select agent", () => {
-  expect(capabilityCall({ ...context, origin: "assistant", actor: { ...actor, delegation } }).via).toBe("agent");
+  expect(capabilityCall({ ...contextOf({ ...actor, delegation }), origin: "assistant" }).via).toBe("agent");
   for (const marker of [{ mandateId: "mandate" }, { workloadType: "task" }])
-    expect(capabilityCall({ ...context, actor: { ...actor, delegation: { ...delegation, ...marker } } }).via).toBe("agent");
+    expect(capabilityCall(contextOf({ ...actor, delegation: { ...delegation, ...marker } })).via).toBe("agent");
 });
 test("machine capability actors preserve their own identity and subject", () => {
   const serviceActor: RequestActor = {
@@ -183,13 +191,8 @@ test("machine capability actors preserve their own identity and subject", () => 
       managedBy: null,
     },
   };
-  const call = capabilityCall({
-    ...context,
-    actor: serviceActor,
-    user: null,
-    accessSubject: { type: "service_account", serviceAccountId: "account" },
-  });
-  expect(call.actor).toEqual(serviceActor);
+  const call = capabilityCall({ ...contextOf(serviceActor), user: null });
+  expect(call.actor).toEqual(filesActor(serviceActor));
   expect(call.accessSubject).toEqual({ type: "service_account", serviceAccountId: "account" });
 });
 test("visitor and system builders preserve their explicit purpose", () => {

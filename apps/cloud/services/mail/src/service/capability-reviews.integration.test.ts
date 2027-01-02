@@ -934,6 +934,7 @@ suite("Mail per-call reviews with real grants and draft state", () => {
             id: account.id,
             name: "Review API key",
             kind: "user_delegated",
+            access: "owner",
             status: "active",
             delegatedUserId: ownerId,
             appId: null,

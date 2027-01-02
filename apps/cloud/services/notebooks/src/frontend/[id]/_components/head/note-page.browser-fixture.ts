@@ -142,6 +142,7 @@ export const startNotePage = async () => {
     const canWrite = as !== "reader";
     const ctx = { ...notesContext(sampleNotes(), canWrite ? "write" : "read"), selectedNoteId: noteId };
     ctx.notebook = { ...ctx.notebook, id: "book01" };
+    if (notes[noteId]!.locale) ctx.dateConfig = { ...ctx.dateConfig, locale };
     const head = headOf(noteId);
     const note: NoteView = {
       text: content,

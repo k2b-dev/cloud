@@ -1,5 +1,5 @@
-import { sql } from "@k2b/cloud";
-import { err, fail, ok, type Result } from "@k2b/cloud/server";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
+import { AccessMutationBusyError, err, fail, ok, type Result } from "@k2b/cloud/server";
 import { decryptSecret, logger } from "@k2b/cloud/services";
 import type { TransactionSQL } from "bun";
 import type { MetricType, PulseMetric } from "../contracts";
@@ -409,18 +409,20 @@ const recordScrapeOutcome = async (
   db: typeof sql,
   record: (tx: TransactionSQL) => Promise<void>,
 ): Promise<Result<void>> =>
-  db.begin(async (tx) => {
-    await tx`SET LOCAL statement_timeout='30s'`.simple();
-    await tx`SET LOCAL lock_timeout='30s'`.simple();
-    const writable = await requireBaseWritable(params.baseId, tx);
-    if (!writable.ok) return writable;
-    const [store] = await tx<
-      { generation: string }[]
-    >`SELECT reset_generation::text AS generation FROM pulse.base_stores WHERE base_id=${params.baseId}::uuid`;
-    if (store?.generation !== params.resetGeneration) return fail(err.conflict("Base data was reset during scrape"));
-    await record(tx);
-    return ok();
-  });
+  busyOnLockConflict(() =>
+    db.begin(async (tx) => {
+      await tx`SET LOCAL statement_timeout='30s'`.simple();
+      await tx`SET LOCAL lock_timeout='30s'`.simple();
+      const writable = await requireBaseWritable(params.baseId, tx);
+      if (!writable.ok) return writable;
+      const [store] = await tx<
+        { generation: string }[]
+      >`SELECT reset_generation::text AS generation FROM pulse.base_stores WHERE base_id=${params.baseId}::uuid`;
+      if (store?.generation !== params.resetGeneration) return fail(err.conflict("Base data was reset during scrape"));
+      await record(tx);
+      return ok();
+    }),
+  );
 
 const scrapeSource = async (
   params: {
@@ -510,33 +512,41 @@ export const runMetricsSourceScrape = async (
   // The fetch is bounded to 15s and ingest to its existing 10-minute lease.
   // Commit the claim before either operation can need another pooled connection.
   const leaseUntil = new Date(now.getTime() + 15_000 + 10 * 60_000);
-  const claim = await db.begin(async (tx) => {
-    await tx`SET LOCAL statement_timeout='30s'`.simple();
-    await tx`SET LOCAL lock_timeout='30s'`.simple();
-    const active = await requireBaseWritable(params.baseId, tx);
-    if (!active.ok) return active;
-    const [store] = await tx<
-      { generation: string }[]
-    >`SELECT reset_generation::text AS generation FROM pulse.base_stores WHERE base_id=${params.baseId}::uuid`;
-    if (!store) return fail(err.notFound("Pulse base store"));
-    const [claimed] = await tx`UPDATE pulse.sources SET scrape_lease_until=${leaseUntil}
+  const claim = await busyOnLockConflict(() =>
+    db.begin(async (tx) => {
+      await tx`SET LOCAL statement_timeout='30s'`.simple();
+      await tx`SET LOCAL lock_timeout='30s'`.simple();
+      const active = await requireBaseWritable(params.baseId, tx);
+      if (!active.ok) return active;
+      const [store] = await tx<
+        { generation: string }[]
+      >`SELECT reset_generation::text AS generation FROM pulse.base_stores WHERE base_id=${params.baseId}::uuid`;
+      if (!store) return fail(err.notFound("Pulse base store"));
+      const [claimed] = await tx`UPDATE pulse.sources SET scrape_lease_until=${leaseUntil}
       WHERE id=${params.sourceId}::uuid AND base_id=${params.baseId}::uuid
         AND (scrape_lease_until IS NULL OR scrape_lease_until<=${now}) RETURNING id`;
-    return claimed ? ok(store.generation) : fail(err.conflict("A scrape for this source is already running"));
-  });
+      return claimed ? ok(store.generation) : fail(err.conflict("A scrape for this source is already running"));
+    }),
+  );
   if (!claim.ok) return claim;
   try {
     return await scrapeSource({ ...params, resetGeneration: claim.data }, deps, db);
   } finally {
     // Clear can reuse the same deadline in a new generation. Lock lifecycle before releasing the source.
-    await db.begin(async (tx) => {
-      await tx`SET LOCAL statement_timeout='30s'`.simple();
-      await tx`SET LOCAL lock_timeout='30s'`.simple();
-      const active = await requireBaseActive(params.baseId, tx);
-      if (!active.ok) return;
-      await tx`UPDATE pulse.sources SET scrape_lease_until=NULL WHERE id=${params.sourceId}::uuid AND base_id=${params.baseId}::uuid
+    const release = () =>
+      db.begin(async (tx) => {
+        await tx`SET LOCAL statement_timeout='30s'`.simple();
+        await tx`SET LOCAL lock_timeout='30s'`.simple();
+        const active = await requireBaseActive(params.baseId, tx);
+        if (!active.ok) return;
+        await tx`UPDATE pulse.sources SET scrape_lease_until=NULL WHERE id=${params.sourceId}::uuid AND base_id=${params.baseId}::uuid
         AND scrape_lease_until=${leaseUntil} AND EXISTS(SELECT 1 FROM pulse.base_stores
           WHERE base_id=${params.baseId}::uuid AND reset_generation=${claim.data}::bigint)`;
+      });
+    // Without the release the source would count as fetched for ten more minutes, so it runs again after a lock conflict.
+    await busyOnLockConflict(release).catch((error) => {
+      if (!(error instanceof AccessMutationBusyError)) throw error;
+      return busyOnLockConflict(release);
     });
   }
 };

@@ -129,7 +129,14 @@ export type {
   StoredActor,
 } from "./service-accounts";
 export { serviceAccountUsesOwnGrants, serviceAccountMayHoldCredentials, STANDALONE_SERVICE_ACCOUNT_KINDS } from "./service-accounts";
-export { actsForPersonId, isCodeAccount, isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
+export {
+  actsForPersonId,
+  isAccountOfObject,
+  isCodeAccount,
+  isOrganizationAccount,
+  isOwnAccountOfPerson,
+  serviceAccountOwnerWord,
+} from "../access/service-account-facts";
 export { serviceAccountCredentials } from "./service-account-credentials";
 export type {
   AuthenticatedServiceAccountCredential,

@@ -35,6 +35,7 @@ export default function CreateTableDialog(props: CreateTableDialogProps) {
         failed: t().tableFailed,
         needsManage: t().needsManage,
         stale: t().baseChanged,
+        busy: t().baseBusy,
       });
       // the base's home lists the new table; its fields open from there once the configuration reads stored tables (6b)
       void swapPage(v2Paths.base(props.base.id));

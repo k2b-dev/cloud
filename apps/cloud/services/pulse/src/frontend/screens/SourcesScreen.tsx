@@ -1,4 +1,4 @@
-import { ResourceApiKeys } from "@k2b/cloud/access/v2";
+import { ServiceAccounts } from "@k2b/cloud/access/v2";
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { dates, text } from "@k2b/stdlib";
@@ -641,7 +641,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
               now={props.initialNow}
               timeZone={dateContext().timeZone}
               canWrite={canWrite()}
-              apiKeys={queries.currentDetail()?.apiKeys ?? []}
+              canAdmin={props.initialPermissions.admin}
               closeHref={listHref()}
               edit={() => {
                 if (controller.requireWritable()) setEditing(source);
@@ -649,8 +649,6 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
               toggle={() => void controller.toggleSource(source)}
               scrape={() => void controller.scrape(source)}
               remove={() => void controller.removeSource(source)}
-              createKey={(input) => controller.createApiKey(source, input)}
-              revokeKey={(credentialId) => controller.revokeApiKey(source, credentialId)}
               copy={(text) =>
                 void clipboard.copy(text).then(
                   () => toast(t().commandCopied, { status: "ok" }),
@@ -688,7 +686,6 @@ function SourceDetail(props: {
   clock: (value: string) => string;
   loading: boolean;
   scrapes: import("../../contracts").PulseSourceScrape[];
-  apiKeys: import("@k2b/cloud/access/ui").ResourceApiKey[];
   /** A metrics source's last hour per minute, oldest first. */
   minutes: FetchMinute[];
   /** The alert rules that concern the source, firing first. */
@@ -706,11 +703,11 @@ function SourceDetail(props: {
   toggle: () => void;
   scrape: () => void;
   remove: () => void;
-  createKey: Parameters<typeof ResourceApiKeys>[0]["createKey"];
-  revokeKey: Parameters<typeof ResourceApiKeys>[0]["revokeKey"];
   copy: (text: string) => void;
   /** The person may change the base: fetch, connect, edit, pause and remove. */
   canWrite: boolean;
+  /** The person manages the base, and so the service accounts of its sources. */
+  canAdmin: boolean;
 }) {
   const t = usePulseMessages();
   const words = useScreenMessages();
@@ -852,23 +849,8 @@ function SourceDetail(props: {
       : []),
     ...(props.canWrite ? [{ label: t().removeSource, icon: "trash", danger: true, disabled: props.loading, onClick: props.remove }] : []),
   ];
-  // the keys the connect dialog creates or revokes count in the settings fact at once
-  const [keys, setKeys] = createSignal(props.apiKeys);
-  createEffect(on(() => props.apiKeys, setKeys, { defer: true }));
-  const createKey: Parameters<typeof ResourceApiKeys>[0]["createKey"] = async (input) => {
-    const created = await props.createKey(input);
-    setKeys((current) => [created.credential, ...current]);
-    return created;
-  };
-  const revokeKey: Parameters<typeof ResourceApiKeys>[0]["revokeKey"] = async (credentialId) => {
-    await props.revokeKey(credentialId);
-    setKeys((current) => current.filter((key) => key.id !== credentialId));
-  };
-  const activeKeys = () =>
-    keys().filter((key) => !key.revokedAt && (!key.expiresAt || Date.parse(key.expiresAt) > Date.parse(props.now))).length;
   const facts = () => [
     { label: words().kindColumn, value: source().kind === "metrics" ? t().metricsEndpoint : t().httpIngest },
-    ...(source().kind === "http_ingest" ? [{ label: words().keysLabel, value: words().activeKeys({ count: activeKeys() }) }] : []),
     {
       label: t().target,
       // an address breaks at its slashes like words, not sign by sign as a token would
@@ -1040,14 +1022,9 @@ function SourceDetail(props: {
           </Button>
         }
       >
-        <ResourceApiKeys
-          title={words().connectStepKey}
-          description={`${t().apiKeysDescription} ${t().bearerTokenHint}`}
-          initialKeys={props.apiKeys}
-          permissionOptions={[{ value: "write", label: t().ingest, description: t().ingestDescription }]}
-          createKey={createKey}
-          revokeKey={revokeKey}
-        />
+        <Section title={words().connectStepKey}>
+          <Text>{words().connectKeyText}</Text>
+        </Section>
         <Section
           title={words().connectStepSend}
           summary={t().idempotencyHint}
@@ -1063,6 +1040,9 @@ function SourceDetail(props: {
       <Section title={words().sourceSettings}>
         <Facts items={facts()} />
       </Section>
+      <Show when={props.canAdmin && source().kind === "http_ingest"}>
+        <ServiceAccounts type="pulse.source" id={source().id} levelDescriptions={{ write: words().sourceAccountSends }} />
+      </Show>
       {/* who set the source up and changed it, and when it stopped or started delivering (study B: "Verlauf" last) */}
       <Show when={props.history.length > 0}>
         <Section title={words().historyTitle}>

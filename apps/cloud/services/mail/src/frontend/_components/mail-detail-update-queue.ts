@@ -26,7 +26,7 @@ export const applyMailCollaborationPatch = (
                     uid: user.uid,
                     displayName: user.displayName,
                     avatarHash: user.avatarHash,
-                    ...(user.type ? { type: user.type, serviceAccountKind: user.serviceAccountKind } : {}),
+                    ...(user.type ? { type: user.type } : {}),
                   },
                 ]
               : [];

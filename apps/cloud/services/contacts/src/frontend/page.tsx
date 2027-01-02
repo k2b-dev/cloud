@@ -1,4 +1,4 @@
-import { type AuthContext, expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { Layout, requestPath } from "@k2b/cloud/ssr";
 import { ssr } from "../config";
 import { DirectoryOptions } from "../directory";
@@ -15,7 +15,8 @@ import { resolveSelectedContact } from "./page-data";
 import { pagesMessages } from "./pages-messages";
 
 export default ssr<AuthContext>(async (c) => {
-  const user = expectUserBackedActor(c);
+  const { person } = auth.getCaller(c);
+  if (!person) return ssr.error(c, 403);
   const { t } = pagesMessages.resolve([getLocale(c)]);
   const caller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
   const href = requestPath(c);
@@ -41,7 +42,7 @@ export default ssr<AuthContext>(async (c) => {
       ? await resolveSelectedContact({ ...caller, contacts: [], resource: { bookId, permissions }, contactId: route.selected.contactId })
       : null;
   if (route.selected && !selected) return ssr.error(c, 404);
-  const [contact, availability] = await Promise.all([selected ? directoryContact(selected, caller.actor) : null, geo]);
+  const [contact, availability] = await Promise.all([selected ? directoryContact(selected, caller.accessSubject) : null, geo]);
   return () => (
     <Layout
       c={c}
@@ -60,7 +61,7 @@ export default ssr<AuthContext>(async (c) => {
         navigation={nav.data}
         firstPage={page.data}
         initialContact={contact}
-        userId={user.id}
+        userId={person.id}
         timeZone={getTimeZone(c)}
         availability={availability}
       />

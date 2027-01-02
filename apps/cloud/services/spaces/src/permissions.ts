@@ -18,13 +18,8 @@ import { loadSpaceGrants } from "./service/space-grants";
 
 export const SPACES_APP_ID = "spaces";
 export const SPACE_RESOURCE_TYPE = "space";
-/** The Space as the rest of Cloud names it: by its public ID, as its capabilities do. */
+/** The Space as the rest of Cloud names it: by its public ID, as its capabilities and its service accounts do. */
 export const spaceObject = (shortId: string) => ({ type: `${SPACES_APP_ID}.${SPACE_RESOURCE_TYPE}`, id: shortId });
-/**
- * Every name under which accounts belong to a Space. The accounts of its API keys still carry the internal ID, so who
- * asks for the accounts of a Space asks for both. The public ID comes first.
- */
-export const spaceObjects = (space: { id: string; shortId: string }) => [spaceObject(space.shortId), spaceObject(space.id)] as const;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const isSpaceResourceId = (value: string | null | undefined): value is string => Boolean(value && UUID_PATTERN.test(value));

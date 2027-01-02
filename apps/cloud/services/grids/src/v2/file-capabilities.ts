@@ -6,7 +6,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { PAGE_MAX } from "../engine/page";
 import { gridsActionReview } from "../integrity-review";
-import { baseCaller, requireBase } from "./access";
+import { baseCaller, baseTransaction, requireBase } from "./access";
 import { openEngine } from "./bases";
 import { cleanFileName, maxFileBytes, readUpload, storeUploadedFile, type V2File } from "./files";
 import { actorIdOf, ownActorIds, ownActorIdsSql, personIdOf } from "./people";
@@ -61,7 +61,7 @@ async function withBase<T>(
   context.signal.throwIfAborted();
   const id = context.target?.id;
   if (!id || !z.uuid().safeParse(id).success) throw err.notFound("Base");
-  return sql.begin(async (tx) => {
+  return baseTransaction(async (tx) => {
     const [base] = await tx<Directory[]>`SELECT id, generation, object FROM grids.bases
       WHERE id=${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
     if (!base) throw err.notFound("Base");

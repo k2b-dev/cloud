@@ -18,14 +18,31 @@ export const objectHome = (props: {
   levels: readonly Level[];
   readonly t: ServiceAccountWords;
   readonly locale: string;
+  /** Runs after a request that creates or deletes an account, or changes its name or its level. */
+  onChange?: () => void;
+  accessNote?: (access: { accountId: string | null; level: Level }) => string | undefined;
   readonly levelDescriptions?: Partial<Record<Level, string>>;
 }): AccountHome => {
   const { object, levels } = props;
   const time = () => ({ t: props.t, locale: props.locale });
+  const changing = <T,>(run: () => Promise<T>): Promise<T> =>
+    run().finally(() => {
+      // On its own: if the page fails to follow, the person still gets the answer, which can hold a new key.
+      queueMicrotask(() => props.onChange?.());
+    });
   const offered = (value: string | null | undefined) => levels.find((known) => known === value);
-  const accessRow = (value: Level | null, meta = (value && props.levelDescriptions?.[value]) ?? props.t.access) => (
-    <Row icon={value ? LEVEL_ICONS[value] : "lock"} lines={[levelWords(value, props.t), meta]} />
+  const accessRow = (value: Level | null, ...meta: [string] | [string, string]) => (
+    <Row icon={value ? LEVEL_ICONS[value] : "lock"} lines={[levelWords(value, props.t), ...meta]} wrapMiddle />
   );
+  /** A level that nobody can choose: what it means here, and below that how far it reaches at this account. */
+  const fixedRow = (value: Level | null, note?: string) => {
+    const description = value ? props.levelDescriptions?.[value] : undefined;
+    return description && note ? accessRow(value, description, note) : accessRow(value, description ?? note ?? props.t.access);
+  };
+  const noteOf = (account: Pick<HomeAccount, "id" | "access">) => {
+    const level = levelOf(account);
+    return level ? props.accessNote?.({ accountId: account.id, level }) : undefined;
+  };
   const options = () => {
     const words: Record<Level, [string, string]> = {
       read: [props.t.read, props.t.readMeta],
@@ -72,15 +89,18 @@ export const objectHome = (props: {
     create: async ({ access, ...account }) => {
       const level = offered(access);
       if (!level) throw new Error(props.t.failed);
-      const { routes, param } = await serviceAccountsOf(object);
-      const made = await (await accepted(routes.$post({ param, json: { ...account, level } }))).json();
-      return { account: objectAccount(made.account), key: made.key };
+      return changing(async () => {
+        const { routes, param } = await serviceAccountsOf(object);
+        const made = await (await accepted(routes.$post({ param, json: { ...account, level } }))).json();
+        return { account: objectAccount(made.account), key: made.key };
+      });
     },
-    save: async (id, { access, ...change }) => {
-      const level = offered(access);
-      const { route, param } = await at(id);
-      await accepted(route.$patch({ param, json: { ...change, ...(level ? { level } : {}) } }));
-    },
+    save: (id, { access, ...change }) =>
+      changing(async () => {
+        const level = offered(access);
+        const { route, param } = await at(id);
+        await accepted(route.$patch({ param, json: { ...change, ...(level ? { level } : {}) } }));
+      }),
     createKey: async (id, json) => {
       const { route, param } = await at(id);
       const made = await (await accepted(route.key.$post({ param, json }))).json();
@@ -95,10 +115,11 @@ export const objectHome = (props: {
       const { route, param } = await at(id);
       return objectAccount(await (await accepted(route.key[":keyId"].$delete({ param: { ...param, keyId } }))).json());
     },
-    remove: async (id) => {
-      const { route, param } = await at(id);
-      await accepted(route.$delete({ param }));
-    },
+    remove: (id) =>
+      changing(async () => {
+        const { route, param } = await at(id);
+        await accepted(route.$delete({ param }));
+      }),
     picture: (id) => ({
       load: async () => {
         const { route, param } = await at(id);
@@ -117,11 +138,15 @@ export const objectHome = (props: {
     AccessField: (field) => {
       /** The access was taken away elsewhere, or the type does not offer this level: the person gives it one that it offers. */
       const missing = () => field.account !== null && !offered(field.account.access);
+      const note = () => {
+        const level = offered(field.value);
+        return level && props.accessNote?.({ accountId: field.account?.id ?? null, level });
+      };
       return (
         <>
           <Show when={missing() && field.account}>{(known) => accessRow(levelOf(known()), props.t.levelMissing)}</Show>
-          <Show when={levels.length > 1 || missing()} fallback={accessRow(levelOf({ access: field.value }))}>
-            <Field label={props.t.access}>
+          <Show when={levels.length > 1 || missing()} fallback={fixedRow(levelOf({ access: field.value }), note())}>
+            <Field label={props.t.access} hint={note()}>
               <Choice
                 cards
                 name="service-account-level"
@@ -148,7 +173,7 @@ export const objectHome = (props: {
     ReadOnly: (shown) => (
       <>
         <Row avatar={{ name: shown.account.name, image: accountImage(shown.account) }} lines={[shown.account.name, props.t.belongsHere]} />
-        {accessRow(levelOf(shown.account))}
+        {fixedRow(levelOf(shown.account), noteOf(shown.account))}
         <Row
           icon={isCode(shown.account) ? "code" : "apps"}
           lines={

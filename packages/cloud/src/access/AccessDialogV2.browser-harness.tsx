@@ -21,7 +21,12 @@ import { type AccessDialogProps, AccessEditor, AccessSummary, openAccessDialog, 
  * unbreakable and non-Latin names, many rows), `?readonly` opens it without the right to change access, `?public`
  * offers public access with a link, `?keys` adds the resource's API keys below. `?notebook` is a notebook's dialog
  * with only its owner listed, whose host passes a lookup of service accounts by handle. `?revokeFails` lets revoking a
- * key fail. `?paused` lists two service accounts whose entries are paused. The signed-in person is Mia Hoffmann, as the shell names her on every Cloud page.
+ * key fail. `?paused` lists two service accounts whose entries are paused. `?objects` lists ten accounts of objects.
+ * `?own=<n>` offers Mia her own `n` service accounts: with `&resting` the first has a paused entry here, beside one of
+ * Jonas; with `&refused` the server refuses the second once; with `&ownFails` the directory fails once; with
+ * `&ownWaits` it answers after `window.answer()`. She can create one, unless Cloud wants her to sign in again first
+ * (`&signIn`, until `window.signedIn()`). `&ownOnly` is an editor for nothing but her own accounts at one level. The
+ * signed-in person is Mia Hoffmann, as the shell names her on every Cloud page.
  */
 const params = new URLSearchParams(location.search);
 const userId = (id: number) => `10000000-0000-4000-8000-${String(id).padStart(12, "0")}`;
@@ -73,6 +78,29 @@ const paused: AccessEntry[] = [
   { ...agent(6, "Nachtlauf", "read"), atRest: true },
   { ...agent(7, "Gewächshaus", "write"), serviceAccountKind: "resource_bound", atRest: true },
 ];
+/** What an app lists of the accounts of its objects: one that manages this object, and others that edit it. */
+const ofObjects: AccessEntry[] = Array.from({ length: 10 }, (_, index) => ({
+  ...agent(index + 20, `Formular ${index + 1}`, index === 0 ? "admin" : "write"),
+  serviceAccountKind: "resource_bound",
+}));
+/** Mia's own service accounts. An account of a person has no kind. */
+const own = ["Gießplan", "Mähroboter", "Wetterdienst", ...Array.from({ length: 9 }, (_, index) => `Automat ${index + 1}`)]
+  .slice(0, Number(params.get("own") ?? 0))
+  .map((name, index) => ({ id: `20000000-0000-4000-8000-0000000006${String(index).padStart(2, "0")}`, name }));
+const ownEntry = (id: string, displayName: string, serviceAccountOwnerName: string): AccessEntry => ({
+  id: `00000000-0000-4000-8000-${id.slice(-12)}`,
+  principal: { type: "service_account", serviceAccountId: id },
+  displayName,
+  permission: "write",
+  serviceAccountOwner: "person",
+  serviceAccountOwnerName,
+  atRest: true,
+  createdAt: "2026-11-03T00:00:00.000Z",
+});
+const resting = [
+  ...own.slice(0, 1).map((account) => ownEntry(account.id, account.name, "Mia Hoffmann")),
+  ownEntry("20000000-0000-4000-8000-000000000699", "Nachtwache", "Jonas Weber"),
+];
 /** The longest refusal of the server, which the bar has to show in full. */
 const REFUSED =
   "An app only signs in with this account, so nothing can be shared with it. The app gives the work that needs access an account of its own, with ensureManagedServiceAccount().";
@@ -120,6 +148,8 @@ const entries: AccessEntry[] = params.has("notebook")
             agent(4, "Lagerbot", "write"),
             ...(params.has("code") ? [code] : []),
             ...(params.has("paused") ? paused : []),
+            ...(params.has("objects") ? ofObjects : []),
+            ...(params.has("resting") ? resting : []),
           ];
 /** What a Grids app inherits from its base: shown read-only with a link there. */
 const inherited = params.has("inherited")
@@ -149,11 +179,67 @@ const directory = [
   },
   { kind: "group", group: { id: "30000000-0000-4000-8000-000000000007", name: "Einkauf", description: "12 Mitglieder" } },
 ];
+/** An account of the organization without a stored kind, as Cloud creates them now. */
+const organizationAccount = {
+  kind: "service_account",
+  serviceAccount: { id: "20000000-0000-4000-8000-000000000701", name: "Nordtor", kind: null, serviceAccountOwner: "organization" },
+};
+let ownFails = params.has("ownFails");
+const waiting = params.has("ownWaits") ? Promise.withResolvers<void>() : undefined;
+/** The directory about Mia's own accounts: by search, without some, or exactly these. */
+const ownAccounts = async (query: URLSearchParams) => {
+  await waiting?.promise;
+  if (ownFails) {
+    ownFails = false;
+    return Response.json({ message: "offline" }, { status: 503 });
+  }
+  const ids = query.get("service_account_ids")?.split(",");
+  const without = query.get("exclude_service_account_ids")?.split(",") ?? [];
+  const found = own.filter(
+    ({ id, name }) =>
+      (!ids || ids.includes(id)) && !without.includes(id) && name.toLowerCase().includes(query.get("search")?.toLowerCase() ?? ""),
+  );
+  return Response.json({
+    items: found
+      .slice(0, Number(query.get("per_page")))
+      .map((account) => ({ kind: "service_account", serviceAccount: { ...account, status: "active" } })),
+    pagination: { total: found.length },
+  });
+};
+/** Cloud creates and lists Mia's accounts. */
+let signedIn = !params.has("signIn");
+const made: { id: string; key: { id: string } | null }[] = [];
+const serviceAccounts = async (init?: RequestInit) => {
+  if (init?.method !== "POST")
+    return Response.json({ items: made, pagination: { page: 1, per_page: 100, total: made.length, total_pages: 1, has_next: false } });
+  if (!signedIn) return Response.json({ code: "REAUTHENTICATE", message: "Sign in again to confirm it is you." }, { status: 403 });
+  const { name, access, key: wanted, picture } = JSON.parse(String(init.body));
+  const id = `20000000-0000-4000-8000-0000000008${String(made.length).padStart(2, "0")}`;
+  const createdAt = "2027-01-01T08:00:00.000Z";
+  const key = wanted
+    ? { id: `50000000-0000-4000-8000-0000000008${String(made.length).padStart(2, "0")}`, expiresAt: wanted.expiresAt }
+    : null;
+  const account = {
+    id,
+    name,
+    access,
+    avatarHash: null,
+    status: "active",
+    key: key && { ...key, createdAt, lastUsedAt: null, state: "active" },
+    createdAt,
+  };
+  made.push(account);
+  own.push({ id, name });
+  page.calls.push({ create: name, access, withKey: wanted !== null, picture: picture?.built?.kind });
+  return Response.json({ account, key: key && { ...key, token: "cld_invented-key-for-the-test" } }, { status: 201 });
+};
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), location.href);
+    if (url.pathname === "/api/me/service-accounts") return serviceAccounts(init);
     if (url.pathname !== "/api/accounts/entities") return originalFetch(input, init);
+    if (url.searchParams.get("service_account_owner") === "me") return ownAccounts(url.searchParams);
     if (url.searchParams.has("member_of_group_id"))
       return Response.json({
         items: [directory[0]],
@@ -162,9 +248,13 @@ globalThis.fetch = Object.assign(
     const search = url.searchParams.get("search")?.toLowerCase();
     if (search !== undefined)
       return Response.json({
-        items: directory.filter((item) =>
-          (item.kind === "user" ? item.user!.displayName : item.group!.name).toLowerCase().includes(search),
-        ),
+        items: [
+          ...directory.filter((item) => (item.kind === "user" ? item.user!.displayName : item.group!.name).toLowerCase().includes(search)),
+          // asked for a kind, the directory leaves out an account that has none
+          ...(!url.searchParams.has("service_account_kinds") && organizationAccount.serviceAccount.name.toLowerCase().includes(search)
+            ? [organizationAccount]
+            : []),
+        ],
       });
     const ids = url.searchParams.get("user_ids")?.split(",") ?? [];
     const items = ids.map((id) => ({ kind: "user", user: { id, mail: mailOf(id) } }));
@@ -177,6 +267,12 @@ const page = window as unknown as {
   calls: unknown[];
   result?: boolean;
   openShare: () => void;
+  answer: () => void;
+  signedIn: () => void;
+};
+page.answer = () => waiting?.resolve();
+page.signedIn = () => {
+  signedIn = true;
 };
 page.calls = [];
 let next = 100;
@@ -184,6 +280,7 @@ page.openShare = () => {
   page.result = undefined;
   let host: Settings | undefined;
   let rejectUpdate = params.has("retry");
+  let refuses = params.has("refused");
   const props: AccessDialogProps = {
     resourceName: params.has("notebook") ? "Protokolle Vorstand" : params.has("inherited") ? "Bestellungen" : "Lager Nord",
     // a subtitle only where it adds something: the app is named by the page behind
@@ -202,7 +299,7 @@ page.openShare = () => {
       ? { loadEntries: () => Promise.reject(new Error("offline")) }
       : params.has("loading")
         ? { loadEntries: () => new Promise<AccessEntry[]>(() => {}) }
-        : { initialEntries: entries }),
+        : { initialEntries: params.has("ownOnly") ? [] : entries }),
     ...(params.has("conflict")
       ? {
           loadEntries: async () =>
@@ -213,9 +310,15 @@ page.openShare = () => {
     entryDetail: (entry) => (entry.principal.type === "group" ? groupSizes[entry.displayName ?? ""] : undefined),
     canEdit: !params.has("readonly"),
     allowPublic: params.has("public"),
+    ownAccounts: params.has("ownOnly") ? "only" : params.has("own"),
+    allowedLevels: params.has("ownOnly") ? ["read"] : undefined,
     publicLink: params.has("public") ? "https://cloud.example.org/s/lager-nord" : undefined,
     grantAccess: async (principal: Principal, permission) => {
       if (params.has("saveFails")) throw new Error(REFUSED);
+      if (refuses && principal.type === "service_account" && principal.serviceAccountId === own[1]?.id) {
+        refuses = false;
+        throw new Error("This service account is no longer available.");
+      }
       page.calls.push({ grant: principal, permission });
       next += 1;
       return { id: `00000000-0000-4000-8000-000000000${next}`, principal, permission, createdAt: "2026-11-26T00:00:00.000Z" };

@@ -1,6 +1,6 @@
 import type { sql } from "@k2b/cloud";
 import type { RequestAuthority } from "@k2b/cloud/server";
-import { userFromActor } from "@k2b/cloud/server";
+import { requestCaller } from "@k2b/cloud/server";
 
 export type ActivityAction =
   | "storage.created"
@@ -22,10 +22,12 @@ type ActivityEntry = {
 };
 
 /** Who acts, with the name they have now. A person behind a delegated credential acts as that person. */
-export const actingAccount = ({ actor }: RequestAuthority) => {
-  const user = userFromActor(actor);
-  if (user) return { type: "user", id: user.id, name: user.displayName || user.uid };
-  if (actor.kind === "user") throw new Error("A user actor has a user");
+export const actingAccount = (authority: RequestAuthority) => {
+  const { person } = requestCaller(authority);
+  if (person) return { type: "user", id: person.id, name: person.displayName || person.uid };
+  const { actor } = authority;
+  if (actor.kind !== "service_account") throw new Error("A person acts as themselves");
+  // The technical name: `requestCaller` gives the title of a Code, which is never stored.
   return { type: "service_account", id: actor.serviceAccount.id, name: actor.serviceAccount.name };
 };
 

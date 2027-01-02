@@ -1,30 +1,43 @@
 import { spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
-import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import type { CapabilityExecutionContext, CloudResourceRef } from "@k2b/cloud/contracts";
 import { oauthTokens, type ServiceAccount, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
-import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { createTestAppSession, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
+import { objectServiceAccountsHttp } from "../../../../../scripts/fixtures/object-service-accounts-http";
 import { asCore, initializeTestPlatform } from "../../../../../scripts/fixtures/platform";
 import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import notebooksApi from "./api";
 import { notebooksCapabilities } from "./capabilities";
+import { app } from "./config";
 import { testUser, withAuthority } from "./permissions.test-fixture";
 import { notebooksService } from "./service";
 
 /** People, notebooks and every sort of service account, asked and shared with the way people and programs do it. */
 export type Level = "read" | "write" | "admin";
 export type Ask = (path: string, method?: string, body?: unknown) => Promise<Response>;
-export type Person = { id: string; name: string; api: Ask };
+/** What a request brings along to sign in. */
+type SignIn = Record<string, string>;
+export type Person = { id: string; name: string; headers: SignIn; api: Ask };
 export type Notebook = { id: string; shortId: string; name: string; noteId: string; note: string };
-export type Sort = "owner" | "own" | "of a notebook" | "of the organization" | "Code";
-export type Program = {
-  account: ServiceAccount;
-  /** Null for Code. It has no key, so it only reaches capabilities. */
-  api: Ask | null;
-  run: (kind: "queries" | "actions", name: string, input: unknown) => Promise<{ ok: boolean; status: number; text: string; data: any }>;
+export type Sort = "owner" | "own" | "of a notebook" | "of the organization" | "of an app" | "Code";
+type Capabilities = {
+  run: (
+    kind: "queries" | "actions",
+    name: string,
+    input: unknown,
+    target?: CloudResourceRef,
+  ) => Promise<{ ok: boolean; status: number; text: string; data: any }>;
   /** The status of the review that people see before they approve the action. */
   review: (action: string, input: unknown) => Promise<number>;
+};
+export type Program = Capabilities & {
+  account: ServiceAccount;
+  /** Null for Code. It has no key, so it only reaches capabilities. */
+  headers: SignIn | null;
+  api: Ask | null;
 };
 
 export const must = <T>(result: { ok: true; data: T } | { ok: false; error: unknown }): T => {
@@ -32,10 +45,16 @@ export const must = <T>(result: { ok: true; data: T } | { ok: false; error: unkn
   return result.data;
 };
 
+/** Notebooks with the routes for service accounts that Cloud adds to it, as people and programs reach both. */
+const router = new Hono().route("/", objectServiceAccountsHttp(app.meta, notebooksCapabilities)).route("/api/notebooks", notebooksApi);
+/** The routes of the section "Service accounts" of a notebook. */
+export const accountsAt = (notebook: Pick<Notebook, "shortId">) => `/_cloud/service-accounts/notebook/${notebook.shortId}`;
+
 const askWith =
-  (credential: Record<string, string>): Ask =>
+  (credential: SignIn): Ask =>
   async (path, method = "GET", body) =>
-    notebooksApi.request(path, {
+    // The list of notebooks has no slash at its end.
+    router.request(`/api/notebooks${path.replace(/^\/(?=\?|$)/, "")}`, {
       method,
       headers: {
         ...credential,
@@ -44,6 +63,37 @@ const askWith =
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+
+/** Notebooks as Core calls it for this caller. */
+const capabilitiesOf = (caller: Pick<CapabilityExecutionContext, "actor" | "accessSubject" | "user">): Capabilities => {
+  const context = (target?: CloudResourceRef): CapabilityExecutionContext =>
+    withAuthority({
+      ...caller,
+      ...(target ? { target } : {}),
+      origin: "http",
+      locale: "en",
+      requestId: crypto.randomUUID(),
+      idempotencyKey: crypto.randomUUID(),
+      signal: new AbortController().signal,
+    });
+  return {
+    run: async (kind, name, input, target) => {
+      const operation = (notebooksCapabilities[kind] as Record<string, any>)[name];
+      const result = await operation.run(operation.input.parse(input), context(target));
+      return {
+        ok: result.ok,
+        status: result.ok ? 200 : result.error.status,
+        text: JSON.stringify(result.ok ? result.data : result.error),
+        data: result.ok ? result.data.data : null,
+      };
+    },
+    review: async (action, input) => {
+      const operation = (notebooksCapabilities.actions as Record<string, any>)[action];
+      const result = await operation.review(operation.input.parse(input), context());
+      return result.ok ? 200 : result.error.status;
+    },
+  };
+};
 
 export const accountWorld = () => {
   const groups: string[] = [];
@@ -72,7 +122,23 @@ export const accountWorld = () => {
     await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name, admin)
       VALUES (${id}::uuid, ${`${name.toLowerCase()}-${id}`}, 'local', 'user', ${name}, ${admin})`;
     people.push(id);
-    return { id, name, api: askWith({ cookie: `session_token=${await createTestSession(id)}` }) };
+    const headers = { cookie: `session_token=${await createTestSession(id)}` };
+    return { id, name, headers, api: askWith(headers) };
+  };
+
+  /** The same person in the Cloud app on a phone. */
+  const onPhone = async (person: Person): Promise<Person> => {
+    const headers = { cookie: `pwa_session=${(await createTestAppSession(person.id)).token}` };
+    return { ...person, headers, api: askWith(headers) };
+  };
+  /** The same person, where the browser or the phone reaches a capability through Core. */
+  const throughCore = (person: Person, sessionKind?: "app") => {
+    const user = testUser(person.id, { displayName: person.name });
+    return capabilitiesOf({
+      actor: { kind: "user", user, ...(sessionKind ? { sessionKind } : {}) },
+      accessSubject: { type: "user", userId: person.id },
+      user,
+    });
   };
 
   /** A group with this person as its only member. */
@@ -84,9 +150,12 @@ export const accountWorld = () => {
     return id;
   };
 
-  const addNotebook = async (manager: Person, name: string, text = ""): Promise<Notebook> => {
-    const id = crypto.randomUUID();
-    const shortId = testShortId();
+  const addNotebook = async (
+    manager: Person,
+    name: string,
+    text = "",
+    { id, shortId } = { id: crypto.randomUUID() as string, shortId: testShortId() },
+  ): Promise<Notebook> => {
     await sql`INSERT INTO notebooks.notebooks (id, short_id, name) VALUES (${id}::uuid, ${shortId}, ${name})`;
     notebooks.push(id);
     const [entry] = await sql<{ id: string }[]>`
@@ -110,10 +179,14 @@ export const accountWorld = () => {
           name,
           appId: "notebooks",
           resourceType: "notebook",
-          resourceId: params.notebook.id,
+          resourceId: params.notebook.shortId,
         }),
       "of the organization": () =>
         serviceAccounts.createStandalone({ name: params.name ?? `Nightly ${crypto.randomUUID()}`, kind: "agent" }),
+      "of an app": () => {
+        const appId = `demo-${crypto.randomUUID().slice(0, 8)}`;
+        return serviceAccounts.createResourceBound({ name, appId, resourceType: "cloud.app", resourceId: appId });
+      },
       Code: async () => {
         const { id } = await insertCodeAccount(`demo.item:${crypto.randomUUID()}`);
         return { ok: true as const, data: (await serviceAccounts.get({ id }))! };
@@ -123,6 +196,9 @@ export const accountWorld = () => {
     accounts.push(account.id);
     return account;
   };
+
+  /** Lets the cleanup delete an account that a test made through a route. */
+  const made = (accountId: string) => void accounts.push(accountId);
 
   /** Shares through the route that the access dialog uses. */
   const share = (by: Person, notebook: Pick<Notebook, "shortId">, accountId: string, permission: Level) =>
@@ -155,8 +231,12 @@ export const accountWorld = () => {
     const asPerson = account.access === "owner";
     const user = asPerson ? testUser(person.id, { displayName: person.name }) : null;
     const token = account.kind === "code" ? null : await keyOf(account, scopes);
-    const context = (): CapabilityExecutionContext =>
-      withAuthority({
+    const headers = token ? { authorization: `Bearer ${token}` } : null;
+    return {
+      account,
+      headers,
+      api: headers && askWith(headers),
+      ...capabilitiesOf({
         actor: {
           kind: "service_account",
           serviceAccount: account,
@@ -167,30 +247,7 @@ export const accountWorld = () => {
           ? { type: "user", userId: person.id, delegatedByServiceAccountId: account.id }
           : { type: "service_account", serviceAccountId: account.id },
         user,
-        origin: "http",
-        locale: "en",
-        requestId: crypto.randomUUID(),
-        idempotencyKey: crypto.randomUUID(),
-        signal: new AbortController().signal,
-      });
-    return {
-      account,
-      api: token ? askWith({ authorization: `Bearer ${token}` }) : null,
-      run: async (kind, name, input) => {
-        const operation = (notebooksCapabilities[kind] as Record<string, any>)[name];
-        const result = await operation.run(operation.input.parse(input), context());
-        return {
-          ok: result.ok,
-          status: result.ok ? 200 : result.error.status,
-          text: JSON.stringify(result.ok ? result.data : result.error),
-          data: result.ok ? result.data.data : null,
-        };
-      },
-      review: async (action, input) => {
-        const operation = (notebooksCapabilities.actions as Record<string, any>)[action];
-        const result = await operation.review(operation.input.parse(input), context());
-        return result.ok ? 200 : result.error.status;
-      },
+      }),
     };
   };
 
@@ -206,8 +263,29 @@ export const accountWorld = () => {
     for (const id of people) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   };
 
+  /** A key with all rights of this person, as they use it in the terminal. */
+  const personalKey = async (person: Person, notebook: Notebook) =>
+    keyOf(await addAccount("owner", { person, notebook, name: "Terminal" }), null);
+  /** Notebooks at an address of its own, for `cld`. */
+  const serve = () => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => router.fetch(request) });
+
   /** Only the process of Notebooks ends what belongs to a notebook. */
   const open = () => initializeTestPlatform("notebooks");
 
-  return { open, addPerson, addGroup, addNotebook, addAccount, share, signIn, close };
+  return {
+    open,
+    withKey: (token: string) => askWith({ authorization: `Bearer ${token}` }),
+    addPerson,
+    onPhone,
+    throughCore,
+    addGroup,
+    addNotebook,
+    addAccount,
+    made,
+    share,
+    signIn,
+    personalKey,
+    serve,
+    close,
+  };
 };

@@ -1,5 +1,5 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { auth, expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { auth, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { notebooksService } from "@/service";
 import { ssr } from "../config";
@@ -18,7 +18,8 @@ const rank = (id: string) => (START_ORDER.includes(id) ? START_ORDER.indexOf(id)
  * which starts the first one.
  */
 export default ssr<AuthContext>(async (c) => {
-  const user = expectUserBackedActor(c);
+  const { person: user } = auth.getCaller(c);
+  if (!user) throw new Error("Only a person opens this page");
   const { t } = notebooksPageMessages.resolve([getLocale(c)]);
   const target = await startTarget(
     user.id,

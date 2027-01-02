@@ -1,7 +1,6 @@
 import { type Authorized, authorizedId } from "@k2b/cloud/server";
 import { bookMembership, contactBook } from "../permissions";
 import { listBookAccessMembers } from "./access";
-import * as apiKeys from "./api-keys";
 import * as books from "./books";
 import * as contacts from "./contacts";
 import * as favorites from "./favorites";
@@ -120,12 +119,6 @@ export const authorizedDomain = {
     notes.update({ ...input, bookId: authorizedId(proof, contactBook, "write") }),
   notesRemove: (proof: Authorized<typeof contactBook, "write">, input: Omit<Parameters<typeof notes.remove>[0], "bookId">) =>
     notes.remove({ ...input, bookId: authorizedId(proof, contactBook, "write") }),
-  apiKeysList: (proof: Authorized<typeof contactBook, "admin">, input: Omit<Parameters<typeof apiKeys.list>[0], "bookId">) =>
-    apiKeys.list({ ...input, bookId: authorizedId(proof, contactBook, "admin") }),
-  apiKeysCreate: (proof: Authorized<typeof contactBook, "admin">, input: Omit<Parameters<typeof apiKeys.create>[0], "bookId">) =>
-    apiKeys.create({ ...input, bookId: authorizedId(proof, contactBook, "admin") }),
-  apiKeysRevoke: (proof: Authorized<typeof contactBook, "admin">, input: Omit<Parameters<typeof apiKeys.revoke>[0], "bookId">) =>
-    apiKeys.revoke({ ...input, bookId: authorizedId(proof, contactBook, "admin") }),
   importsPreview: (proof: Authorized<typeof contactBook, "admin">, input: Omit<Parameters<typeof imports.preview>[0], "bookId">) =>
     imports.preview({ ...input, bookId: authorizedId(proof, contactBook, "admin") }),
   importsCommit: (proof: Authorized<typeof contactBook, "admin">, input: Omit<Parameters<typeof imports.commit>[0], "bookId">) =>

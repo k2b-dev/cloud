@@ -4,6 +4,7 @@ import { CAPABILITY_MAX_RESULT_BYTES, type CapabilityExecutionContext, type Capa
 import * as settingsCache from "@k2b/cloud/services/request-cache-redis";
 import { requireInfra, testFor } from "../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateSettings } from "../../core/src/migrate/core/settings";
+import { testAuthority } from "../test/files-call";
 import { assertPrivateDatabase } from "../test/private-database";
 import type { FileEntry } from "./contracts";
 import { resolveEntryRefId } from "./data/references";
@@ -69,6 +70,7 @@ const user = {
   managesGroupIds: [],
 };
 const context: CapabilityExecutionContext = {
+  authority: testAuthority({ kind: "user", user }),
   actor: { kind: "user", user },
   accessSubject: { type: "user", userId: user.id },
   user,

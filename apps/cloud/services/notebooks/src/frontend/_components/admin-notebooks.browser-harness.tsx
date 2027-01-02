@@ -155,10 +155,17 @@ const detailOf = (row: Fixture | undefined, historyVisible = true): AdminNoteboo
   const index = Number(row.id.slice(2));
   const cast = castOf(row.id);
   const people = cast.filter((principal) => principal.kind === "user");
-  const access = Array.from({ length: Math.min(row.permissionCount, 6) }, (_, place) => ({
+  const access: AdminNotebookDetail["access"] = Array.from({ length: Math.min(row.permissionCount, 6) }, (_, place) => ({
     principal: cast[(index * 3 + place) % cast.length]!,
     permission: place === 0 ? "admin" : place % 2 ? "write" : "read",
   }));
+  // "Handbuch Lager" also has an entry that gives nothing now
+  if (row.id === "nb0000")
+    access[5] = {
+      principal: { kind: "service_account", id: "00000000-0000-4000-8000-00000000a11e", name: "Nachtimport", avatarHash: null },
+      permission: "write",
+      atRest: true,
+    };
   // a busy notebook has its regular writers; one with a single change (or none known) has one writer or none
   const total = row.changesPerDay.reduce((sum, value) => sum + value, 0);
   const writers =

@@ -5,7 +5,7 @@ section: Identity and access
 order: 310
 description: Resolve Cloud credentials into the actor and access subject used by an application.
 tags: [identity, authentication, sessions, middleware]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Request identity
@@ -527,9 +527,11 @@ is removed:
   `{ "code": "FORBIDDEN", "message": "Use Cloud on the web for this." }` for
   password changes, account deletion, SSH public keys, background mandates,
   and browser push endpoints;
-- resource API keys of Spaces, Notebooks, Contacts, and Pulse, service accounts
-  of a venue, and scheduled Assistant tasks (create, change, resume) answer the
-  same `403`;
+- scheduled Assistant tasks (create, change, resume) answer the same `403`;
+- creating a service account of an address book, a base in Grids, a base or an HTTP source in
+  Pulse, a mailbox, a notebook, a Space or a venue, with or without a key, deleting one, and creating, replacing, or deleting
+  its key answer the same `403`. A manager can list these accounts in the app and
+  change their name and level;
 - OAuth treats an app session as no session: `/oauth/authorize` leads to
   sign-in, and the consent and device pages ask the person to use the web;
 - Cloud Login pairing management and pairing another device answer

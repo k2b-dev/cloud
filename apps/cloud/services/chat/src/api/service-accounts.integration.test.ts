@@ -597,6 +597,43 @@ suite("service accounts in Chat", () => {
     });
   });
 
+  test("the member list names the person behind an account only to whoever manages the chat", async () => {
+    const anna = await f.person("Anna");
+    const ben = await f.person("Ben");
+    const reader = await f.person("Reader");
+    const chat = await f.fixture(anna, [
+      { person: ben, permission: "admin" },
+      { person: reader, permission: "read" },
+    ]);
+    const hers = await own(anna);
+    const shared = await organization();
+    const object = await ofObject("inventory", "item", crypto.randomUUID());
+    expect((await add(anna, chat, hers, shared, object)).status).toBe(200);
+    const list = await members(anna, chat);
+    const name = list.items.find((item) => item.principal.type === "user" && item.principal.userId === anna.id)!.displayName;
+    const facts = async (by: Pick<Person, "headers">, account: Account) => {
+      const { serviceAccountOwner: owner, serviceAccountOwnerName: person, yours } = await entryOf(by, chat, account);
+      return { owner, person, yours };
+    };
+    const everybody: [string, Pick<Person, "headers">, { person?: string; yours?: true }][] = [
+      ["its owner", anna, { person: name, yours: true }],
+      [
+        "a program of its owner",
+        { headers: await token(await program(anna), ["openid", "read", "write", "admin"]) },
+        { person: name, yours: true },
+      ],
+      ["a program of its owner that only reads", { headers: await token(await program(anna), ["openid", "read"]) }, { yours: true }],
+      ["another manager", ben, { person: name }],
+      ["a reader", reader, {}],
+      ["the account itself", { headers: await ownToken(hers) }, {}],
+    ];
+    for (const [who, by, { person, yours }] of everybody) {
+      expect(await facts(by, hers), who).toEqual({ owner: "person", person, yours });
+      expect(await facts(by, shared), who).toEqual({ owner: "organization", person: undefined, yours: undefined });
+      expect(await facts(by, object), who).toEqual({ owner: "object", person: undefined, yours: undefined });
+    }
+  });
+
   describe("a paused member", () => {
     const paused = async () => {
       const anna = await f.person("Anna");
@@ -751,6 +788,14 @@ suite("service accounts in Chat", () => {
         expect(await refused.json(), path).toEqual(await missing.json());
       }
       expect((await entryOf(ben, chat, hers)).atRest).toBeTrue();
+      const newcomer = await f.person("Newcomer");
+      const preview = await f.request(anna.headers, `/${chat.shortId}/members/preview`, "POST", {
+        members: [
+          { type: "user", userId: newcomer.id },
+          { type: "service_account", serviceAccountId: hers.id },
+        ],
+      });
+      expect(await preview.json()).toMatchObject({ joining: 1, renewed: 1 });
       const woken = await add(anna, chat, hers);
       expect(woken.status).toBe(200);
       expect(await woken.json()).toEqual({ added: 1 });

@@ -127,6 +127,8 @@ The service remains the source of truth for the resource.
 For resources that require sign-in, use `AuthenticatedPrincipalSchema` from
 `@k2b/cloud/contracts` in grant inputs. It accepts users, groups, service
 accounts, and all authenticated identities, but excludes public grants.
+Like `PrincipalSchema`, it returns every ID in small letters, so an ID counts the
+same in capital and small letters when you compare it with a stored grant.
 Skills and Projects use this contract and reject anonymous service access.
 
 ## Use a share token when access is link-specific

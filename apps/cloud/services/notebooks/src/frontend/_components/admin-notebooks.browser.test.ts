@@ -199,6 +199,7 @@ test("a notebook opens beside the list from its row, with its changes, access, w
     expect(await detail.locator('[data-k2-part="Cells.Cell"], [data-k2-part="Spark"]').count()).toBe(0);
     expect(await detail.locator("dt").allTextContents()).toEqual(expect.arrayContaining(["Notizen", "Änderungen", "Zuletzt"]));
     await detail.getByRole("region", { name: "Zugriff" }).getByText("Ada Renz").waitFor({ state: "visible" });
+    await detail.getByRole("region", { name: "Zugriff" }).getByText("Konto · Ruht", { exact: true }).waitFor({ state: "visible" });
     await detail.getByRole("region", { name: "Wer schreibt" }).getByText("42 Änderungen").waitFor({ state: "visible" });
     const history = detail.getByRole("region", { name: "Verlauf" });
     await history.getByText("Wareneingang", { exact: false }).first().waitFor({ state: "visible" });
@@ -304,8 +305,8 @@ test("the open notebook's menu deletes after asking, and a refused delete says s
   try {
     await page.getByRole("button", { name: "Aktionen für Altes Wiki" }).click();
     await page.getByRole("menuitem", { name: "Löschen" }).click();
-    // nothing happens before the question is answered
-    await page.getByRole("alertdialog").waitFor();
+    // nothing happens before the question is answered, and it says what ends with the notebook
+    await page.getByRole("alertdialog").getByText("Auch die Dienstkonten des Notizbuchs enden").waitFor();
     expect(deletes).toEqual([]);
     // the menu has closed: the question stands alone
     expect(await page.getByRole("menu").filter({ visible: true }).count()).toBe(0);

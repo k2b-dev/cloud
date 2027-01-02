@@ -1,24 +1,31 @@
 # Pulse ingest
 
 Use one HTTP ingest source per collector boundary. External collectors send to
-`POST /api/pulse/ingest` with `Authorization: Bearer <source-token>` and
-`Content-Type: application/json`. The token selects the source. Never send it
+`POST /api/pulse/ingest` with `Authorization: Bearer <api-key>` and
+`Content-Type: application/json`. The API key selects the source. Never send it
 from browser JavaScript or put it in chat, logs, or shell arguments.
 
-## Create a source and credential
+## Create a source and its service account
 
 ```sh
 cld pulse use Operations
-cld pulse sources create --name importer --kind http_ingest
-cld pulse source-tokens create importer --name production --output-file ./pulse.token
-cld pulse source-tokens list importer --json
+cld pulse sources create --name importer --kind http_ingest --json
+cld plugins install service-accounts
+cld service-accounts add pulse.source <source-id> --name production --level write --out ./pulse.token
+cld service-accounts ls pulse.source <source-id> --json
 ```
 
-`--output-file` is required and must name a new file. The CLI writes the token
-with mode `0600`. Text, JSON, and JSONL output contain only its ID, name, and
-path. Transfer the file to the collector's secret store without printing it.
-`--expires-at` optionally sets an ISO expiry time. Revoke a credential with
-`cld pulse source-tokens revoke importer production --yes`.
+These commands need the ID of the source, not its name, and a person who manages
+the base, signed in with the `admin` scope: `cld login <profile> --scope 'openid
+profile email offline_access read write admin'`. The base must be active.
+
+The account can send to this source and needs no other access. It reads nothing in
+the base. `--out` must name a new file and writes the key with mode `0600`. Transfer
+the file to the collector's secret store without printing it. The key ends after 90
+days unless you pass `--expires never` or a date.
+`cld service-accounts replace-key pulse.source <source-id> <account-id> --yes` ends the
+old key at once. `cld service-accounts rm pulse.source <source-id> <account-id> --yes`
+deletes the account with its key.
 
 For a signed-in person or service account with write access, the CLI can send a batch:
 
@@ -28,7 +35,7 @@ cld pulse ingest --source importer --file batch.json
 ```
 
 This uses the authenticated base/source API. It has no idempotency-key flag.
-For deliveries that need safe retries, use the source-token HTTP route with an
+For deliveries that need safe retries, use the HTTP route with the API key and an
 `Idempotency-Key` from the first attempt.
 
 ## Track backend website events
@@ -36,7 +43,7 @@ For deliveries that need safe retries, use the source-token HTTP route with an
 Send `page_view` after serving a page and `contact_form_sent` after accepting
 a form. Use canonical `dimensions.path` without query strings and an opaque,
 pseudonymous `sessionId` from the website. Omit IP addresses, email addresses,
-and form content. Keep the source token on the backend; there is no Beacon.
+and form content. Keep the API key on the backend; there is no Beacon.
 The executable repository example is `apps/cloud/services/pulse/examples/website-tracking.ts`
 (`--help`), with `website-delivery.json` as a fictional persisted delivery.
 Read the [backend tracking guide](/en/apps/pulse/automation#track-a-website-from-its-backend)
@@ -46,7 +53,7 @@ Agents may instead call `ingest.write` with a `pulse.base` target (`base` in
 flat tools), `sourceId`, the current
 `expectedRevision`, and `batch` (whole input at most 192 KiB). This needs base
 write access and a source created by the current access subject. It accepts
-remembered approval per source and requires an idempotency key. Source token
+remembered approval per source and requires an idempotency key. Service account
 and membership management remain outside capabilities. Capability dispatch
 can return `409 IDEMPOTENCY_UNCERTAIN` after a provider 5xx or lost upstream
 answer; it will not call the writer again. Inspect stored rows with SQL and
@@ -184,7 +191,7 @@ follows preferences. A successful disk measurement ends the outage.
 
 ### Collector error codes
 
-A valid source token keeps identifying its source while collection is paused.
+A valid API key keeps identifying its source while collection is paused.
 A disabled source returns `409 PULSE_SOURCE_DISABLED`. A provisioning, clearing,
 or failed base returns `409 PULSE_BASE_NOT_WRITABLE`; keep the delivery pending
 until the operation completes or an administrator repairs the base.

@@ -1281,6 +1281,79 @@ test("a note without links, files, tasks and headings has only its last change",
   }
 }, 60_000);
 
+for (const locale of ["en", "de"] as const)
+  for (const width of [1440, 390])
+    test(`${locale} at ${width}: a long name with its program gets shorter in the versions and the activity, and the time stays`, async () => {
+      const word = locale === "de" ? "über" : "via";
+      const maria = { ...ada, id: "u-maria", displayName: `Maria Schneider ${word} Weekly report export` };
+      const anna = { ...ada, id: "u-anna", displayName: `Anna ${word} Backup` };
+      const entry = (id: string, actor: typeof ada, action: string, occurrenceCount: number, lastOccurredAt: string) => ({
+        id,
+        actor,
+        action,
+        metadata: {},
+        occurrenceCount,
+        lastOccurredAt,
+      });
+      const { tab, close } = await open(width, {
+        ...plan,
+        locale,
+        head: {
+          ...plan.head,
+          versions: {
+            items: [
+              { id: "v2", createdAt: "2026-11-20T10:30:00.000Z", contributors: [maria] },
+              { id: "v1", createdAt: "2026-11-19T09:00:00.000Z", contributors: [anna, ada] },
+            ],
+            total: 7,
+          },
+          initialActivity: {
+            data: [
+              entry("a1", maria, "note.edited", 12, "2026-11-20T10:30:00.000Z"),
+              entry("a2", maria, "note.restored", 1, "2026-11-18T08:00:00.000Z"),
+              entry("a3", anna, "note.edited", 1, "2026-11-12T08:00:00.000Z"),
+            ],
+            nextCursor: null,
+          },
+        },
+      });
+      try {
+        await part(tab, "change").click();
+        await panel(tab).getByText(anna.displayName, { exact: true }).waitFor();
+        await settled(tab);
+        const shots = process.env.NOTEBOOKS_SERVICE_ACCOUNT_SHOTS;
+        if (shots) await tab.screenshot({ path: `${shots}/head-${locale}-${width}.png`, animations: "disabled" });
+        const rows = await panel(tab).evaluate((panel) => {
+          const cut = (element: Element) => element.scrollWidth > element.clientWidth;
+          const edge = panel.getBoundingClientRect().right;
+          return [...panel.querySelectorAll(".nb-event")].map((row) => {
+            const name = row.querySelector(".nb-nm > b") ?? row.querySelector(".nb-nm")!;
+            const action = row.querySelector(".nb-nm > span");
+            const time = row.querySelector("time")!;
+            const box = time.getBoundingClientRect();
+            return {
+              name: name.textContent,
+              shortened: cut(name),
+              action: !!action && !cut(action),
+              time: !!time.textContent && !cut(time) && box.right <= edge && box.left >= name.getBoundingClientRect().right,
+              lines: Math.round(box.height / Number.parseFloat(getComputedStyle(time).lineHeight)),
+            };
+          });
+        });
+        const long = { name: maria.displayName, shortened: true, time: true, lines: 1 };
+        expect(rows).toEqual([
+          { ...long, action: false },
+          { name: `${anna.displayName}, ${ada.displayName}`, shortened: expect.any(Boolean), action: false, time: true, lines: 1 },
+          { ...long, action: true },
+          // The longest action leaves room for the name.
+          { ...long, action: expect.any(Boolean) },
+          { name: anna.displayName, shortened: false, action: true, time: true, lines: 1 },
+        ]);
+      } finally {
+        await close();
+      }
+    }, 60_000);
+
 test("activity that could not be read is asked for again, and older entries follow", async () => {
   const { tab, close } = await open(1440, { ...plan, head: { ...plan.head, initialActivity: null } });
   const entry = (id: string, name: string) => ({

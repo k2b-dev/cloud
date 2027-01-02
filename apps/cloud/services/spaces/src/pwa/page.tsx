@@ -1,4 +1,4 @@
-import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { PwaLayout } from "@k2b/cloud/ssr";
 import type { Context } from "hono";
 import { accepts } from "hono/accepts";
@@ -29,26 +29,30 @@ const viewOf = (value: string | null): OverviewView => {
 const wantsJson = <E extends AuthContext>(c: Context<E>) =>
   accepts(c, { header: "Accept", supports: ["text/html", "application/json"], default: "text/html" }) === "application/json";
 
-const readerOf = <E extends AuthContext>(c: Context<E>) => ({
-  permissions: spaceRequest(c).permissions,
-  viewer: { kind: "user" as const, id: expectUserBackedActor(c).id, locale: getLocale(c) },
-  dateConfig: getDateConfig(c),
-});
+const readerOf = <E extends AuthContext>(c: Context<E>) => {
+  const { person } = auth.getCaller(c);
+  if (!person) throw new Error("Only a person opens these pages");
+  return {
+    person,
+    permissions: spaceRequest(c).permissions,
+    viewer: { kind: "user" as const, id: person.id, locale: getLocale(c) },
+    dateConfig: getDateConfig(c),
+  };
+};
 
 /** The Space a list address names, read for the reader; null when it does not exist or they may not read it. */
 const readSpace = <E extends AuthContext>(c: Context<E>, list: PwaList): Promise<PwaSpace | null> | undefined =>
   list.kind === "space" ? loadPwaSpace({ spaceShortId: list.spaceShortId, filter: list.filter, reader: readerOf(c) }) : undefined;
 
 const render = async <E extends AuthContext>(c: Context<E>, options: { task?: PwaTask; space?: Promise<PwaSpace | null> } = {}) => {
-  const user = expectUserBackedActor(c);
+  const { person: user, viewer, dateConfig } = readerOf(c);
   const url = new URL(c.req.raw.url);
   const list = listOf(url, viewOf);
-  const dateConfig = getDateConfig(c);
   // "My tasks" is read on every page: the title's switcher counts it, and the list is there at once after switching.
   // The reachable Spaces' ids are read once for both the work and the switcher's Space list.
   const spaceIds = await listReachableSpaceIds({ type: "user", userId: user.id });
   const work = await loadOverviewWork({
-    reader: { kind: "user", id: user.id, locale: getLocale(c) },
+    reader: viewer,
     view: list.kind === "mine" ? list.view : "mine",
     dateConfig,
     spaceIds,
@@ -91,7 +95,7 @@ export const myTasksPage = ssr<AuthContext>(async (c) => {
   c.header("Vary", "Accept");
   if (wantsJson(c)) {
     const query = (c.req.query("q") ?? "").trim().slice(0, 300);
-    return c.json(query ? await searchPwaWork({ userId: expectUserBackedActor(c).id, query }) : []);
+    return c.json(query ? await searchPwaWork({ userId: readerOf(c).person.id, query }) : []);
   }
   return render(c);
 });
