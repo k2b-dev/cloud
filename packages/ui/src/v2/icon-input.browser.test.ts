@@ -24,7 +24,8 @@ afterAll(async () => {
 const trigger = (page: Page, name = "Notebook") => page.getByRole("button", { name });
 const sent = (page: Page) => page.locator("form").evaluate((form: HTMLFormElement) => Object.fromEntries(new FormData(form)));
 const focused = (target: Locator) => target.evaluate((element) => document.activeElement === element);
-const labels = (page: Page) => page.getByRole("gridcell").allTextContents();
+/** The suggestions, or an application's own list; what else the font has follows below them. */
+const labels = (page: Page) => page.getByRole("rowgroup").first().getByRole("gridcell").allTextContents();
 
 const fixture = async (width: number, locale: string, run: (page: Page) => Promise<void>) => {
   const phone = width < 1024;
@@ -97,17 +98,18 @@ test(
       expect(before!.width).toBeGreaterThan((await notebook.boundingBox())!.width);
       expect(before!.x + before!.width).toBeLessThanOrEqual(1440 - 8);
       await search.fill("gro");
-      expect(await labels(page)).toEqual(["Freunde"]);
+      expect(await labels(page)).toEqual(["Aufwärtstrend", "Freunde", "Keimling", "Personen"]);
       expect(await page.getByRole("radio", { checked: true }).textContent()).toBe("Alle");
       await search.fill("karte");
-      expect(await labels(page)).toEqual(["Karte", "Kreditkarte"]);
+      expect(await labels(page)).toEqual(["Karte", "Kreditkarte", "Eintrittskarte"]);
       await search.fill("truck");
-      expect(await labels(page)).toEqual(["Lastwagen"]);
+      expect(await labels(page)).toEqual(["Lastwagen", "Lieferung"]);
       await search.fill("start");
       await page.getByRole("radio", { name: "Medien" }).click();
       expect(await labels(page)).toEqual(["Abspielen"]);
       await search.fill("truck");
-      expect(await page.getByRole("status").textContent()).toBe("Keine Ergebnisse");
+      await page.getByText("Keine Ergebnisse", { exact: true }).waitFor();
+      expect(await page.getByRole("gridcell").count()).toBe(0);
       await search.press("Enter");
       await settled(page);
       expect(await panel.boundingBox()).toEqual(before);
@@ -163,7 +165,7 @@ test(
       expect(await focused(cells.nth(6))).toBe(true);
       await page.keyboard.press("Control+End");
       expect(await focused(cells.last())).toBe(true);
-      expect(await page.getByRole("grid").evaluate((grid) => grid.scrollTop)).toBeGreaterThan(0);
+      expect(await page.locator(".k2-icons-grid").evaluate((grid) => grid.scrollTop)).toBeGreaterThan(0);
       await page.keyboard.press("p");
       expect(await focused(search)).toBe(true);
       expect(await search.inputValue()).toBe("p");
@@ -229,13 +231,13 @@ for (const width of [320, 390])
         await page.getByRole("radio", { name: "Geräte" }).tap();
         expect(await page.getByRole("radiogroup").evaluate((strip) => strip.scrollLeft)).toBeGreaterThan(0);
         await page.getByRole("radio", { name: "Alle" }).tap();
-        const grid = page.getByRole("grid");
+        const grid = page.locator(".k2-icons-grid");
         const last = page.getByRole("gridcell").last();
         await last.scrollIntoViewIfNeeded();
         expect(await grid.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
         await page.getByRole("searchbox").fill("pizza");
         expect(await grid.evaluate((element) => element.scrollTop)).toBe(0);
-        await page.getByRole("gridcell", { name: "Pizza" }).tap();
+        await page.getByRole("gridcell", { name: "Pizza", exact: true }).tap();
         await panel.waitFor({ state: "hidden" });
         expect((await sent(page)).notebook).toBe("ti ti-pizza");
         expect(await notebook.textContent()).toBe("Pizza");
@@ -258,7 +260,7 @@ test(
       expect(await page.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Team");
       await chat.tap();
       await search.fill("truck");
-      await page.getByRole("gridcell", { name: "Truck" }).tap();
+      await page.getByRole("gridcell", { name: "Truck", exact: true }).tap();
       await search.waitFor({ state: "hidden" });
       expect(await chat.textContent()).toBe("Truck");
     }),

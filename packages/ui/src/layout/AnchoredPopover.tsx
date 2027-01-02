@@ -2,6 +2,7 @@ import { createEffect, createSignal, type JSX, onCleanup, onMount, Show, untrack
 import { placeAtAnchor, SHEET_QUERY } from "../internal/anchor-placement";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { standAbovePopover } from "../internal/open-layers";
+import { hasPopovers, hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 
 export type AnchoredPopoverProps = {
   /** The control the panel belongs to. The panel is open while this is set. */
@@ -79,7 +80,7 @@ export function AnchoredPopover(props: AnchoredPopoverProps): JSX.Element {
 
   const hide = () => {
     restoreFocus();
-    if (surface?.matches(":popover-open")) surface.hidePopover();
+    if (surface?.matches(POPOVER_OPEN)) hidePopover(surface);
     openedAbove = undefined;
     setShown(undefined);
   };
@@ -116,8 +117,8 @@ export function AnchoredPopover(props: AnchoredPopoverProps): JSX.Element {
       setSheet(props.sheet !== false && typeof matchMedia === "function" && matchMedia(SHEET_QUERY).matches);
       setShown(anchor);
       // Without the popover API, as in test DOMs, the panel stays in the flow instead of the top layer.
-      if (!surface.matches(":popover-open") && typeof surface.showPopover === "function") {
-        surface.showPopover();
+      if (!surface.matches(POPOVER_OPEN) && hasPopovers(surface)) {
+        showPopover(surface);
         standAbovePopover(surface);
       }
       place();
@@ -144,7 +145,7 @@ export function AnchoredPopover(props: AnchoredPopoverProps): JSX.Element {
       window.visualViewport?.removeEventListener("resize", place);
       document.removeEventListener("pointerdown", pressed, true);
       document.removeEventListener("click", clicked, true);
-      if (surface?.matches(":popover-open")) hide();
+      if (surface?.matches(POPOVER_OPEN)) hide();
     });
   });
 

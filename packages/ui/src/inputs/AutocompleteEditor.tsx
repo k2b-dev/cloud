@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, 
 import { isServer } from "solid-js/web";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { useUiMessages } from "../intl/messages";
 import {
   buildSuggestContext,
@@ -129,7 +130,7 @@ export function AutocompleteEditor(props: AutocompleteEditorProps): JSX.Element 
         preview.scrollTop = textarea.scrollTop;
         preview.scrollLeft = textarea.scrollLeft;
       }
-      if (dropdown?.matches(":popover-open")) positionDropdown();
+      if (dropdown?.matches(POPOVER_OPEN)) positionDropdown();
     };
     if (!overlayInitialized) {
       overlayInitialized = true;
@@ -147,7 +148,7 @@ export function AutocompleteEditor(props: AutocompleteEditorProps): JSX.Element 
   });
 
   const closeDropdown = (): void => {
-    if (dropdown?.matches(":popover-open")) dropdown.hidePopover();
+    if (dropdown?.matches(POPOVER_OPEN)) hidePopover(dropdown);
     setDropdownOpen(false);
   };
 
@@ -182,8 +183,8 @@ export function AutocompleteEditor(props: AutocompleteEditorProps): JSX.Element 
       dropdown.style.setProperty("top", `${rect.bottom + 4}px`, "important");
       dropdown.style.setProperty("bottom", "auto", "important");
     }
-    if (!dropdown.matches(":popover-open")) {
-      dropdown.showPopover();
+    if (!dropdown.matches(POPOVER_OPEN)) {
+      showPopover(dropdown);
       standAbovePopover(dropdown);
     }
     // The list sizes to its suggestions in CSS; measured once shown, it is
@@ -355,14 +356,14 @@ export function AutocompleteEditor(props: AutocompleteEditorProps): JSX.Element 
     // would `showPopover()` a dropdown that is deliberately closed (a
     // ghost-only completion keeps state without a dropdown).
     const reposition = (): void => {
-      if (dropdown?.matches(":popover-open")) positionDropdown();
+      if (dropdown?.matches(POPOVER_OPEN)) positionDropdown();
     };
     document.addEventListener("selectionchange", selectionChange);
     window.addEventListener("resize", reposition);
     onCleanup(() => {
       document.removeEventListener("selectionchange", selectionChange);
       window.removeEventListener("resize", reposition);
-      if (dropdown?.matches(":popover-open")) dropdown.hidePopover();
+      if (dropdown?.matches(POPOVER_OPEN)) hidePopover(dropdown);
       currentAbort?.abort();
       if (currentTimer) clearTimeout(currentTimer);
       if (overlayFrame !== undefined) cancelAnimationFrame(overlayFrame);
@@ -516,7 +517,7 @@ export function AutocompleteEditor(props: AutocompleteEditorProps): JSX.Element 
                 preview.scrollTop = event.currentTarget.scrollTop;
                 preview.scrollLeft = event.currentTarget.scrollLeft;
               }
-              if (dropdown?.matches(":popover-open")) positionDropdown();
+              if (dropdown?.matches(POPOVER_OPEN)) positionDropdown();
             }}
             onCompositionStart={() => setComposing(true)}
             onCompositionEnd={() => setComposing(false)}

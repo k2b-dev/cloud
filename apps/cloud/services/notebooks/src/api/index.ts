@@ -49,6 +49,7 @@ import {
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { toBase64 } from "@k2b/cloud/shared-text";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
+import { isIconName } from "@k2b/ui/icon-names";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
@@ -74,7 +75,6 @@ import {
   NoteTableActionRequestSchema,
   NoteTableActionResponseSchema,
 } from "@/lib/table-actions";
-import { isTablerName } from "@/lib/tabler-signs";
 import { readAdminActivity } from "../admin-activity";
 import { editorText } from "../frontend/[id]/_components/editor/note-preview";
 import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
@@ -190,7 +190,7 @@ const NoteIconSchema = z
   .max(NOTE_ICON_MAX_LENGTH)
   .refine((icon) => {
     const symbol = parseNoteIcon(icon);
-    return symbol?.kind === "emoji" ? isSingleEmoji(symbol.emoji) : symbol?.kind === "sign" ? isTablerName(symbol.name) : false;
+    return symbol?.kind === "emoji" ? isSingleEmoji(symbol.emoji) : symbol?.kind === "sign" ? isIconName(symbol.name) : false;
   }, "A symbol is `emoji:` with one emoji or `ti:` with a Tabler sign name Cloud ships");
 
 const NoteCoverSchema = z
