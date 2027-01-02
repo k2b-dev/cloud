@@ -25,8 +25,10 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
 await import("../../../../../scripts/fixtures/authorization-preload");
 
 const ORIGIN = "https://cloud.example.test";
-const List = z.object({ access: z.array(AccessEntrySchema), revision: z.string() });
-const Added = z.object({ access: AccessEntrySchema, revision: z.string() });
+/** As people read it. The id of an entry is a short one, as in the access of a Skill. */
+const Entry = AccessEntrySchema.extend({ id: z.string() });
+const List = z.object({ access: z.array(Entry), revision: z.string() });
+const Added = z.object({ access: Entry, revision: z.string() });
 
 /** The access dialog of a shared agent asks Core over these routes, with the sign-in of the person who opens it. */
 suiteFor(
