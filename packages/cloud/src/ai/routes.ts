@@ -460,7 +460,7 @@ export const aiRoutes = (() => {
       case "only_in_person":
         return refuseProgram(c);
       case "no_threads":
-        return respond(c, fail({ ...err.conflict("Conversation"), message: t.privateChatCopy }));
+        return respond(c, fail(err.conflict(t.privateChatCopy)));
     }
   };
 
@@ -1157,8 +1157,7 @@ export const aiRoutes = (() => {
                 if (error instanceof AiMainChatKept) return "main_chat" as const;
                 throw error;
               }));
-          if (archived === "main_chat")
-            return respond(c, fail({ ...err.conflict("Conversation"), message: chatRefusalMessages(getLocale(c)).mainChatKept }));
+          if (archived === "main_chat") return respond(c, fail(err.conflict(chatRefusalMessages(getLocale(c)).mainChatKept)));
           if (!archived) {
             const blocker = active ?? (await aiConversations.getActiveTurn({ conversationId: conversation.id }));
             if (!blocker) return notFound(c);

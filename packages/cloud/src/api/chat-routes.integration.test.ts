@@ -869,7 +869,10 @@ suiteFor(
     let models: { mockRestore(): void };
     beforeAll(async () => {
       // With a model for everybody, a new turn is refused only by the chat.
-      const state = aiSettingsFixture({ profiles: [aiModelFixture({ id: MODEL })], assignments: [aiAssignmentFixture("balanced", MODEL)] });
+      const state = aiSettingsFixture({
+        profiles: [aiModelFixture({ id: MODEL, modelId: MODEL })],
+        assignments: [aiAssignmentFixture("balanced", MODEL)],
+      });
       models = spyOn(aiSettings, "readAiSettingsState").mockResolvedValue(state);
       await sql`INSERT INTO ai.model_access_resources (model_id) VALUES (${MODEL})`;
       await sql`WITH entry AS (INSERT INTO auth.access (authenticated_only, permission) VALUES (true, 'read') RETURNING id)
