@@ -100,7 +100,8 @@ export const toReleaseSchema = async () => {
   // The news of a recording went to everybody who acts for the person, and its sound was a file of the chat.
   await sql`DROP TRIGGER ai_live_dictations_changed ON ai.dictations;
     DROP TRIGGER ai_live_dictations_state_changed ON ai.dictations;
-    DROP FUNCTION ai.live_recording_changed();
+    DROP TRIGGER ai_recording_sound_kept ON ai.dictations;
+    DROP FUNCTION ai.live_recording_changed(), ai.keep_recording_sound();
     ALTER TABLE ai.dictations DROP COLUMN keeps_sound;
     CREATE TRIGGER ai_live_dictations_changed AFTER INSERT OR DELETE ON ai.dictations
       FOR EACH ROW EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-dictations');

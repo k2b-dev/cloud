@@ -297,6 +297,52 @@ suiteFor("database")("a recording belongs to the person who spoke", () => {
     expect(await aiConversationStoredBytes(sql, chat)).toBe(SIZE);
   });
 
+  /** What the start of cloud-v0.103.0 does to the triggers. */
+  const startOlderCore = () =>
+    sql`DROP TRIGGER IF EXISTS ai_live_dictations_changed ON ai.dictations;
+      DROP TRIGGER IF EXISTS ai_live_dictations_state_changed ON ai.dictations;
+      CREATE TRIGGER ai_live_dictations_changed AFTER INSERT OR DELETE ON ai.dictations
+        FOR EACH ROW EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-dictations');
+      CREATE TRIGGER ai_live_dictations_state_changed AFTER UPDATE ON ai.dictations
+        FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status OR OLD.disposition IS DISTINCT FROM NEW.disposition)
+        EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-dictations')`.simple();
+  // The SQL of cloud-v0.103.0. Its worker looks for waiting recordings by itself, so nobody has to do anything for the first one.
+  const olderCore: Record<string, (recorded: Recorded) => Promise<unknown>> = {
+    "makes the text": async ({ rowId }) => {
+      const token = crypto.randomUUID();
+      await sql`UPDATE ai.dictations SET status = 'running', lease_token = ${token}, lease_until = now() + interval '45 seconds',
+        attempts = attempts + 1, updated_at = now() WHERE id = ${rowId} AND disposition = 'pending' AND source_bytes IS NOT NULL`;
+      await sql`UPDATE ai.dictations SET status = 'succeeded', result = ${"Memo"}, source_bytes = NULL, lease_token = NULL, lease_until = NULL,
+        error_code = NULL, updated_at = now() WHERE id = ${rowId} AND lease_token = ${token} AND status = 'running' AND disposition = 'pending'`;
+    },
+    "discards the recording": ({ conversationId, id }) =>
+      sql`UPDATE ai.dictations SET disposition = 'discarded', status = CASE WHEN status IN ('queued', 'running') THEN 'canceled' ELSE status END,
+        source_bytes = NULL, lease_token = NULL, lease_until = NULL, updated_at = now()
+        WHERE conversation_id = ${conversationId} AND user_id = ${anna} AND short_id = ${id} AND disposition = 'pending'`,
+    "discards the upload": ({ conversationId, operationId }) =>
+      sql`UPDATE ai.dictations SET disposition = 'discarded', status = 'canceled',
+        source_bytes = NULL, lease_token = NULL, lease_until = NULL, updated_at = now()
+        WHERE conversation_id = ${conversationId} AND user_id = ${anna} AND operation_id = ${operationId} AND disposition = 'pending'`,
+  };
+  for (const [what, run] of Object.entries(olderCore))
+    test(`an older Core that runs by mistake ${what}: the sound of a new recording stays until the person deletes it`, async () => {
+      const [kept, deleted, former] = [await record(await newChat()), await record(await newChat()), await record(await newChat())];
+      await aiRecordings.remove(deleted);
+      await sql`UPDATE ai.dictations SET keeps_sound = false WHERE id = ${former.rowId}`;
+      await startOlderCore();
+      for (const recorded of [kept, deleted, former]) {
+        await run(recorded);
+        expect((await rowOf(recorded))?.status).toBe(what === "makes the text" ? "succeeded" : "canceled");
+      }
+      await migrateRecordings(sql);
+      expect(await aiRecordings.list(kept)).toMatchObject([{ id: kept.id, size: SIZE }]);
+      expect((await aiRecordings.read(kept))?.bytes).toEqual(spoken());
+      // What the person deleted goes, and so does the copy of a recording from before the update.
+      expect([await rowOf(deleted), await rowOf(former)]).toMatchObject([{ sound: false }, { sound: false }]);
+      expect(await aiRecordings.remove(kept)).toBe(true);
+      expect(await rowOf(kept)).toMatchObject({ sound: false });
+    });
+
   test("such an older file keeps what it is through a rename, a copy and the files of a turn; an uploaded sound is none", async () => {
     const input = { conversationId: await newChat() };
     const recordedAt = "2026-11-02T09:00:00.000Z";
@@ -425,12 +471,15 @@ suiteFor("database")("a recording belongs to the person who spoke", () => {
     const definitions = () => sql<
       { id: number; definition: string }[]
     >`SELECT oid::int AS id, pg_get_triggerdef(oid) AS definition FROM pg_trigger
-      WHERE tgname LIKE 'ai_live_dictations%' ORDER BY tgname`;
+      WHERE tgrelid = 'ai.dictations'::regclass AND NOT tgisinternal ORDER BY tgname`;
     const before = [...(await definitions())];
     const source = (await Bun.file(new URL("./dictations-migrate.ts", import.meta.url)).text()).replace(/" \+\n\s*"/g, "");
-    expect(before).toHaveLength(2);
+    expect(before).toHaveLength(3);
     for (const { definition } of before) expect(source).toContain(definition);
     await migrateRecordings(sql);
     expect([...(await definitions())]).toEqual(before);
+    await startOlderCore();
+    await migrateRecordings(sql);
+    expect((await definitions()).map(({ definition }) => definition)).toEqual(before.map(({ definition }) => definition));
   });
 });

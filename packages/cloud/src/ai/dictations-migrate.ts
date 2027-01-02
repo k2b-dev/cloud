@@ -13,6 +13,23 @@ import { MESSAGE_DRAFT_LIVE_KEY } from "./message-drafts-migrate";
 export const migrateRecordings = async (db: SQL): Promise<void> => {
   await addColumns(db, "ai.dictations", { keeps_sound: "BOOLEAN NOT NULL DEFAULT false" });
 
+  // A Core of an earlier release that still runs empties `source_bytes` when the text is there and when somebody discards a
+  // recording, because there the sound is also a file of the chat. Here it is the only one. It goes only together with
+  // `keeps_sound`, which an older Core does not know.
+  await db`CREATE OR REPLACE FUNCTION ai.keep_recording_sound() RETURNS trigger AS $$
+    BEGIN
+      NEW.source_bytes := OLD.source_bytes;
+      RETURN NEW;
+    END
+    $$ LANGUAGE plpgsql`.simple();
+  await replaceTrigger(
+    db,
+    "ai.dictations",
+    "ai_recording_sound_kept",
+    "CREATE TRIGGER ai_recording_sound_kept BEFORE UPDATE OF source_bytes ON ai.dictations FOR EACH ROW " +
+      "WHEN ((old.keeps_sound AND new.keeps_sound AND (new.source_bytes IS NULL))) EXECUTE FUNCTION ai.keep_recording_sound()",
+  );
+
   // The news goes to the same key as the news of the person's draft, because `u:<user>` also reaches the programs that act
   // for them. It names only the chat. A recording that ends with its chat or its person is no news.
   await db`CREATE OR REPLACE FUNCTION ai.live_recording_changed() RETURNS trigger AS $$
