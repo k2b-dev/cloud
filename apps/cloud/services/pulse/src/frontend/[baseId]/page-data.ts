@@ -201,12 +201,14 @@ async function loadSettings<T extends AuthContext>(c: Context<T>, tab: string) {
   const canAdmin = await mayAdministerBase(shell.baseId, shell.user);
   const [policy, managers, access, limits] = await Promise.all([
     tab === "retention" ? readBasePolicy() : null,
+    // Only people with Manage see the accounts of the base itself.
     canAdmin
       ? []
       : sql<{ name: string }[]>`SELECT COALESCE(u.display_name,sa.name,g.name,'Member') AS name
       FROM pulse.base_access ba JOIN auth.access a ON a.id=ba.access_id
       LEFT JOIN auth.users u ON u.id=a.user_id LEFT JOIN auth.service_accounts sa ON sa.id=a.service_account_id
       LEFT JOIN auth.groups g ON g.id=a.group_id WHERE ba.base_id=${shell.baseId}::uuid AND a.permission='admin'
+        AND sa.owned_by_type IS NULL
       ORDER BY a.created_at LIMIT 3`,
     tab === "members" && canAdmin ? pulseService.base.access.list(shell.baseId, shell.user) : null,
     tab === "usage" ? baseSqlLimits(shell.identity) : null,

@@ -172,7 +172,8 @@ suiteFor(
     return Object.fromEntries(answers);
   };
 
-  test("a page opens for a person and a program with all their rights, and for no account with rights of its own", async () => {
+  test("a page opens for a person and a program with all their rights, and the Cloud app only for its own sign-in", async () => {
+    const document = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
     const web: Row<number> = {
       "Anna in the browser": 200,
       "the phone of Anna": 302,
@@ -188,14 +189,17 @@ suiteFor(
       nobody: 302,
     };
     for (const page of ["", "/calendar", `/${space.shortId}`, `/${space.shortId}/settings`]) {
-      const answers = await answersOf(async (headers) => (await send(headers, `/app/spaces${page}`)).status);
+      const answers = await answersOf(async (headers) => (await send({ ...headers, ...document }, `/app/spaces${page}`)).status);
       expect({ page, answers }).toEqual({ page, answers: web });
     }
-    const app: Row<number> = { ...web, "Anna in the browser": 302, "the phone of Anna": 200, "Ben in the browser": 302 };
-    for (const page of ["", "?q=plan", `/${space.shortId}`]) {
-      const answers = await answersOf(async (headers) => (await send(headers, `/pwa/spaces${page}`)).status);
+    for (const page of ["", `/${space.shortId}`]) {
+      const answers = await answersOf(async (headers) => (await send({ ...headers, ...document }, `/pwa/spaces${page}`)).status);
+      const app = Object.fromEntries(Object.keys(web).map((who) => [who, who === "the phone of Anna" ? 200 : 302]));
       expect({ page, answers }).toEqual({ page, answers: app });
     }
+    // The page reads its search as JSON.
+    const found = await send({ ...(await phone(anna)), accept: "application/json" }, "/pwa/spaces?q=plan");
+    expect({ status: found.status, found: await found.json() }).toEqual({ status: 200, found: [] });
   }, 120_000);
 
   test("only the rights of an administrator open the administration, and never on a phone", async () => {

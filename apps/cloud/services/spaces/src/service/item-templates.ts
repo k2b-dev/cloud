@@ -303,7 +303,7 @@ export const update = async (params: { id: string; data: UpdateItemTemplate }): 
   if (!relations.ok) return relations;
   const rule = dateRuleColumns(merged.dateRule);
   try {
-    const updated = await sql.begin(async (tx) => {
+    const updated = await spaceTransaction(async (tx) => {
       const [row] = await tx<{ id: string }[]>`
         UPDATE spaces.item_templates SET
           name = ${merged.name.trim()},

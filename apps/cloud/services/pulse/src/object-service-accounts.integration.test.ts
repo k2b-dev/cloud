@@ -307,6 +307,14 @@ suite("Service accounts of a base and of an HTTP source", () => {
             saved: (base: Base) => sql`SELECT 1 FROM pulse.base_stores WHERE base_id = ${base.id}::uuid AND queries_per_hour = 4321`,
           },
           {
+            api: administrator,
+            method: "POST",
+            at: () => "/admin/targets",
+            body: (id: string) => ({ baseId: id, entry: "192.0.2.10" }),
+            code: "BASE_BUSY",
+            saved: (base: Base) => sql`SELECT 1 FROM pulse.base_internal_targets WHERE base_id = ${base.id}::uuid`,
+          },
+          {
             method: "DELETE",
             at: (id: string) => `/bases/${id}`,
             body: undefined,
@@ -337,7 +345,7 @@ suite("Service accounts of a base and of an HTTP source", () => {
             await holder`SELECT 1 FROM pulse.bases WHERE id = ${base.id}::uuid FOR UPDATE`;
             asked.push(anna.api(`/bases/${base.shortId}`, "DELETE"));
             await allWait(0);
-            asked.push(api(at(base.shortId), method, body));
+            asked.push(api(at(base.shortId), method, typeof body === "function" ? body(base.shortId) : body));
             await allWait(0);
             // It goes on, holds the account and waits for the base behind the other two.
             await holder`SELECT pg_advisory_unlock_all()`;

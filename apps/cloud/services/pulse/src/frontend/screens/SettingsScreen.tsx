@@ -28,7 +28,6 @@ import {
   Setting,
   SettingsCategory,
   Tabs,
-  Text,
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
@@ -45,7 +44,7 @@ import type { PulseSettingsTab } from "../workspace/routes";
 import { baseHref } from "./BaseFrame";
 import { createBaseNav } from "./base-nav";
 import { useScreenMessages } from "./messages";
-import { baseColor, iconName, StoreChip, storeState } from "./store-state";
+import { StoreChip, storeState } from "./store-state";
 
 export type SettingsScreenProps = {
   /** The sidebar's bases. */
@@ -454,11 +453,15 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
   const owner = new AbortController();
   onCleanup(() => owner.abort());
   const path = `/api/pulse/bases/${props.base.id}/access`;
+  let newest = 0;
   const load = async (failed = t().accessLoadFailed) => {
+    const asked = ++newest;
     try {
-      setEntries(await jsonFetch<AccessEntry[]>(path));
+      const read = await jsonFetch<AccessEntry[]>(path);
+      if (asked === newest) setEntries(read);
     } catch {
-      if (owner.signal.aborted) return;
+      // a later read knows more than this one, whatever the order of the answers
+      if (owner.signal.aborted || asked !== newest) return;
       // the list from before may be wrong now; its place offers to load it again
       setEntries(null);
       toast(failed, { status: "bad" });

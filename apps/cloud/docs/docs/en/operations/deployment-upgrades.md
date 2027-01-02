@@ -134,20 +134,20 @@ FROM auth.service_accounts account
 LEFT JOIN auth.service_account_credentials key ON key.service_account_id = account.id
   AND key.status = 'active' AND (key.expires_at IS NULL OR key.expires_at > now())
 LEFT JOIN (
-  SELECT NULL::text AS app, NULL::text AS id WHERE false
-  UNION ALL SELECT 'contacts', book.id::text FROM contacts.books book
-  UNION ALL SELECT 'contacts', book.short_id FROM contacts.books book
-  UNION ALL SELECT 'grids', base.id::text FROM grids.bases base WHERE base.deleted_at IS NULL
-  UNION ALL SELECT 'mail', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
-  UNION ALL SELECT 'notebooks', notebook.id::text FROM notebooks.notebooks notebook
-  UNION ALL SELECT 'notebooks', notebook.short_id FROM notebooks.notebooks notebook
-  UNION ALL SELECT 'pulse', base.short_id FROM pulse.bases base WHERE base.deletion_started_at IS NULL
-  UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND source.kind = 'http_ingest' AND base.deletion_started_at IS NULL
-  UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
-  UNION ALL SELECT 'spaces', space.short_id FROM spaces.spaces space
-  UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue
-  UNION ALL SELECT 'venue', venue.short_id FROM venue.venues venue
-) object ON object.app = account.app_id AND object.id = CASE
+  SELECT NULL::text AS app, NULL::text AS type, NULL::text AS id WHERE false
+  UNION ALL SELECT 'contacts', 'contact_book', book.id::text FROM contacts.books book
+  UNION ALL SELECT 'contacts', 'contact_book', book.short_id FROM contacts.books book
+  UNION ALL SELECT 'grids', 'base', base.id::text FROM grids.bases base WHERE base.deleted_at IS NULL
+  UNION ALL SELECT 'mail', 'mailbox', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
+  UNION ALL SELECT 'notebooks', 'notebook', notebook.id::text FROM notebooks.notebooks notebook
+  UNION ALL SELECT 'notebooks', 'notebook', notebook.short_id FROM notebooks.notebooks notebook
+  UNION ALL SELECT 'pulse', 'pulse_base', base.short_id FROM pulse.bases base WHERE base.deletion_started_at IS NULL
+  UNION ALL SELECT 'pulse', 'pulse_source', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND source.kind = 'http_ingest' AND base.deletion_started_at IS NULL
+  UNION ALL SELECT 'spaces', 'space', space.id::text FROM spaces.spaces space
+  UNION ALL SELECT 'spaces', 'space', space.short_id FROM spaces.spaces space
+  UNION ALL SELECT 'venue', 'venue', venue.id::text FROM venue.venues venue
+  UNION ALL SELECT 'venue', 'venue', venue.short_id FROM venue.venues venue
+) object ON object.app = account.app_id AND object.type = account.resource_type AND object.id = CASE
   WHEN account.resource_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN lower(account.resource_id) ELSE account.resource_id END
 WHERE account.kind = 'resource_bound' AND object.id IS NULL
   AND (account.app_id, account.resource_type) IN (('contacts', 'contact_book'), ('grids', 'base'), ('mail', 'mailbox'),

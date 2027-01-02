@@ -52,7 +52,7 @@ suite("Pulse per-base store lifecycle", () => {
     const base = await fixtureBase(),
       store = fixtureStore();
     try {
-      expect((await requireBaseActive(base.id)).ok).toBe(false);
+      expect((await requireBaseActive(base.id, sql)).ok).toBe(false);
       await createBaseLifecycle(store)(base.id);
       expect((await loadStoreRow(base.id))?.state).toBe("active");
       const tables = await admin("SELECT name FROM system.tables WHERE database={database:String}", {
@@ -199,7 +199,7 @@ suite("Pulse per-base store lifecycle", () => {
             ).toBe(0);
           } else {
             expect(row?.state).toBe("active");
-            expect((await requireBaseWritable(base.id)).ok).toBe(true);
+            expect((await requireBaseWritable(base.id, sql)).ok).toBe(true);
           }
         } finally {
           await cleanupFixtureBase(base);

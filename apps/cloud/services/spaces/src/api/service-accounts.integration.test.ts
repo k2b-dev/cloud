@@ -268,6 +268,7 @@ suiteFor(
   test("a change of the Space that the database ends for a lock asks to try again and saves nothing", async () => {
     const space = await addSpace(anna, "Busy");
     const at = `/${space.shortId}`;
+    const template = await json<{ id: string }>(await anna.api(`${at}/templates`, "POST", { kind: "task", name: "Daily" }));
     const changes: Record<string, [table: string, event: string, row: string, change: () => Promise<Response>]> = {
       "the name": ["spaces", "UPDATE", "NEW.id", () => anna.api(at, "PATCH", { name: "Changed" })],
       "a share": ["space_access", "INSERT", "NEW.space_id", () => share(anna, space, { type: "public" }, "read")],
@@ -284,13 +285,19 @@ suiteFor(
         "NEW.space_id",
         () => anna.api(`${at}/templates`, "POST", { kind: "task", name: "Weekly" }),
       ],
+      "an edit of a template": [
+        "item_templates",
+        "UPDATE",
+        "NEW.space_id",
+        () => anna.api(`${at}/templates/${template.id}`, "PATCH", { name: "Every day" }),
+      ],
       "the deletion": ["spaces", "DELETE", "OLD.id", () => anna.api(at, "DELETE")],
     };
     const stored = async () => {
       const [row] = await sql`SELECT (SELECT jsonb_agg(to_jsonb(s)) FROM spaces.spaces s WHERE id = ${space.id}::uuid) AS space,
         (SELECT count(*)::int FROM spaces.space_access WHERE space_id = ${space.id}::uuid) AS access,
         (SELECT count(*)::int FROM spaces.columns WHERE space_id = ${space.id}::uuid) AS columns,
-        (SELECT count(*)::int FROM spaces.item_templates WHERE space_id = ${space.id}::uuid) AS templates,
+        (SELECT jsonb_agg(name ORDER BY name) FROM spaces.item_templates WHERE space_id = ${space.id}::uuid) AS templates,
         (SELECT count(*)::int FROM auth.service_accounts WHERE owned_by_type = 'spaces.space' AND owned_by_id = ${space.shortId}) AS accounts`;
       return row;
     };

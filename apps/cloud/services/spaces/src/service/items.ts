@@ -302,6 +302,8 @@ export const persistCalendarEvent = async (params: {
         updated_at = now()
     WHERE id = ${params.itemId}::uuid
   `;
+  // Nobody works on an event as on a task, and a claim that does not count must not come back with its account.
+  await taskWork.finish(params.itemId, undefined, undefined, systemActor, params.db);
   if (seriesShiftMilliseconds !== 0) {
     const interval = sql`(${seriesShiftMilliseconds}::double precision * interval '1 millisecond')`;
     await params.db`

@@ -182,7 +182,8 @@ export const listBaseIdsVisibleTo = async (
  */
 export const baseTransaction = <T>(run: (tx: TransactionSQL) => Promise<T>): Promise<T> => busyOnLockConflict(() => sql.begin(run));
 
-export const requireBaseActive = async (baseId: string, db: typeof sql = sql): Promise<Result<void>> => {
+/** Locks the base, so it belongs into `baseTransaction` or into a transaction that handles a lock conflict itself. */
+export const requireBaseActive = async (baseId: string, db: typeof sql): Promise<Result<void>> => {
   const [base] = await db`SELECT id FROM pulse.bases WHERE id=${baseId}::uuid FOR SHARE`;
   if (!base) return fail(err.notFound("Pulse base"));
   const [row] = await db<{ state: string }[]>`SELECT state FROM pulse.base_stores WHERE base_id=${baseId}::uuid FOR SHARE`;
@@ -190,7 +191,7 @@ export const requireBaseActive = async (baseId: string, db: typeof sql = sql): P
     ? ok()
     : fail(err.conflict("Pulse base is not active. Wait for its operation or retry the failed operation."));
 };
-export const requireBaseWritable = async (baseId: string, db: typeof sql = sql): Promise<Result<void>> => {
+export const requireBaseWritable = async (baseId: string, db: typeof sql): Promise<Result<void>> => {
   const active = await requireBaseActive(baseId, db);
   if (!active.ok) return active;
   const [row] = await db`SELECT write_block_reason FROM pulse.base_stores WHERE base_id=${baseId}::uuid FOR SHARE`;

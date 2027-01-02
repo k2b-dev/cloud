@@ -534,7 +534,7 @@ export const updateBase = async (params: {
   const access = await authorizeBase(params.baseId, params.user, "admin");
   if (!access.ok) return access;
   const baseId = baseIdFor(access.data, "admin");
-  const active = await requireBaseActive(baseId);
+  const active = await baseTransaction((tx) => requireBaseActive(baseId, tx));
   if (!active.ok) return active;
   const [before] = await sql<BaseRow[]>`SELECT * FROM pulse.bases WHERE id=${baseId}::uuid`;
   if (!before) return fail(err.notFound("Pulse base"));

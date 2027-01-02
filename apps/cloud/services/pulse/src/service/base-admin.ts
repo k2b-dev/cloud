@@ -1,5 +1,5 @@
-import { sql } from "@k2b/cloud";
-import { err, fail, ok, type Result } from "@k2b/cloud/server";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
+import { AccessMutationBusyError, err, fail, ok, type Result } from "@k2b/cloud/server";
 import { audit, toPgTextArray } from "@k2b/cloud/services";
 import { normalizeNetworkHostname, parseNetworkAllowlist } from "@k2b/cloud/shared";
 import { z } from "zod";
@@ -77,9 +77,10 @@ const adminBaseRow = async (baseId: string, now = new Date()) => {
     (h.state<>'sealed' AND date_trunc('day',h.hour,'UTC')+interval '1 day'<${now}::timestamptz-(b.retention_days+1)*interval '1 day')
   )) AS rollup_lag FROM pulse.bases b WHERE b.id=${baseId}::uuid`;
   if (!base) throw new BaseAdminError("NOT_FOUND", 404);
+  // Only people with Manage see the accounts of the base itself.
   const names = await sql<
     { name: string; count: number }[]
-  >`SELECT count(*) OVER()::int AS count,COALESCE(u.display_name,sa.name,g.name,'Member') AS name FROM pulse.base_access ba JOIN auth.access a ON a.id=ba.access_id LEFT JOIN auth.users u ON u.id=a.user_id LEFT JOIN auth.service_accounts sa ON sa.id=a.service_account_id LEFT JOIN auth.groups g ON g.id=a.group_id WHERE ba.base_id=${baseId}::uuid AND a.permission='admin' ORDER BY a.created_at LIMIT 3`;
+  >`SELECT count(*) OVER()::int AS count,COALESCE(u.display_name,sa.name,g.name,'Member') AS name FROM pulse.base_access ba JOIN auth.access a ON a.id=ba.access_id LEFT JOIN auth.users u ON u.id=a.user_id LEFT JOIN auth.service_accounts sa ON sa.id=a.service_account_id LEFT JOIN auth.groups g ON g.id=a.group_id WHERE ba.base_id=${baseId}::uuid AND a.permission='admin' AND sa.owned_by_type IS NULL ORDER BY a.created_at LIMIT 3`;
   return {
     rollupLag: base.rollup_lag,
     id: base.short_id,
@@ -163,9 +164,9 @@ export const adminBaseAction = async (identity: StoreIdentity, id: string, actio
     if (!result.ok) throw new BaseAdminError("BASE_BUSY", 409);
   } else if (action === "recheck") {
     try {
-      await verifyBaseCheckpoint(base.id, baseStore, true);
+      await busyOnLockConflict(() => verifyBaseCheckpoint(base.id, baseStore, true));
     } catch (error) {
-      if (error instanceof BaseOperationSuperseded) throw new BaseAdminError("BASE_BUSY", 409);
+      if (error instanceof BaseOperationSuperseded || error instanceof AccessMutationBusyError) throw new BaseAdminError("BASE_BUSY", 409);
       throw new BaseAdminError("STORE_UNAVAILABLE", 503);
     }
   } else {
@@ -229,7 +230,7 @@ export const addInternalTarget = async (identity: StoreIdentity, input: { baseId
   requireStoreAdmin(identity);
   const base = await publicBase(input.baseId),
     normalized = normalizeInternalTarget(input.entry);
-  const row = await sql.begin(async (tx) => {
+  const row = await baseTransaction(async (tx) => {
     const [created] = await tx<
       { id: string; entry: string; created_at: Date }[]
     >`INSERT INTO pulse.base_internal_targets(base_id,entry,created_by) VALUES(${base.id}::uuid,${normalized.entry},${identity.accessSubject.type === "user" ? identity.accessSubject.userId : null}::uuid) ON CONFLICT(base_id,entry) DO NOTHING RETURNING *`;

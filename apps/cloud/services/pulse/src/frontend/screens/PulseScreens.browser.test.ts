@@ -175,12 +175,9 @@ const wide: View = { width: 1920, height: 1080, touch: false };
 // the picture of an agent, as the avatar route serves it
 const robot = renderAvatarSvg(robotAvatarFromSeed("pulse-agent"));
 type Call = { method: string; path: string; body: unknown; query?: URLSearchParams };
+type Answer = { status: number; json?: unknown } | "no answer" | undefined;
 /** The Pulse API as the server answers it for the invented base; `override` answers one call differently. */
-const answer = async (
-  route: Route,
-  calls: Call[],
-  override?: (call: Call) => { status: number; json?: unknown } | "no answer" | undefined,
-) => {
+const answer = async (route: Route, calls: Call[], override?: (call: Call) => Answer | Promise<Answer>) => {
   const request = route.request();
   const url = new URL(request.url());
   const call: Call = {
@@ -191,7 +188,7 @@ const answer = async (
     ...(url.search ? { query: url.searchParams } : {}),
   };
   calls.push(call);
-  const special = override?.(call);
+  const special = await override?.(call);
   if (/^\/api\/accounts\/users\/[^/]+\/avatar$/.test(call.path)) return route.fulfill({ contentType: "image/svg+xml", body: robot });
   if (special === "no answer") return route.abort("connectionreset");
   if (special) return route.fulfill({ status: special.status, json: special.json ?? {} });
@@ -716,6 +713,43 @@ describe("Pulse on v2", () => {
       await tab.getByText("Messwerte-Agent").first().waitFor({ state: "attached" });
       expect(errors).toEqual([]);
     } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a read of who has access that answers after a later one changes nothing", async () => {
+    const held = Promise.withResolvers<void>();
+    let reads = 0;
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/settings/members`, {
+      override: async (call) => {
+        if (call.method === "DELETE") return { status: 200, json: { deleted: true } };
+        if (call.path !== `/api/pulse/bases/${baseId}/access`) return undefined;
+        if (++reads > 1) return { status: 200, json: fixtureAccess.slice(0, 2) };
+        await held.promise;
+        return { status: 503 };
+      },
+    });
+    try {
+      const people = tab.getByRole("list", { name: "Personen und Gruppen" });
+      await people.getByText("Mira Aydın").waitFor();
+      const section = tab.locator('[data-k2-part="Section"]').filter({ has: tab.getByRole("heading", { name: "Dienstkonten" }) });
+      for (const name of ["Webshop-Backend", "Nachtimport"]) {
+        await section.getByText(name, { exact: true }).click();
+        await tab.getByRole("dialog").getByRole("button", { name: "Dienstkonto löschen" }).last().click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).click();
+        await tab.getByRole("dialog").waitFor({ state: "detached" });
+      }
+      await people.getByText("Mira Aydın").waitFor({ state: "detached" });
+      const late = tab.waitForResponse((response) => response.status() === 503);
+      held.resolve();
+      await late;
+      await settled(tab);
+      expect(reads).toBe(2);
+      expect(await people.getByText("Jonas Wolf").count()).toBe(1);
+      expect(await tab.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      held.resolve();
       await context.close();
     }
   }, 60_000);

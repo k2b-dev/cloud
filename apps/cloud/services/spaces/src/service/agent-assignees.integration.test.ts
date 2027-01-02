@@ -392,7 +392,12 @@ suite("Spaces service-account assignees", () => {
               : await setAssignees({ id: itemId, userIds: [f.userId], actor: f.person });
           expect(result).toMatchObject({ ok: true });
           expect((await get({ id: itemId }))?.assignees).toMatchObject([{ id: f.userId, kind: "user" }]);
-          expect((await read(itemId)).claim).toMatchObject({ id: claimId, actor: account.actor });
+          // Nobody holds the task for a deleted account. Its claim stays stored, so the history can still say who held it.
+          const { claim } = await read(itemId);
+          if (holder === "deleted") expect(claim).toBeNull();
+          else expect(claim).toMatchObject({ id: claimId, actor: account.actor });
+          const [stored] = await sql<{ claim: unknown }[]>`SELECT claim FROM spaces.task_work WHERE item_id = ${itemId}::uuid`;
+          expect(stored?.claim).toMatchObject({ id: claimId, actor: account.actor });
           const events = await sql<{ action: string }[]>`
             SELECT action FROM spaces.activity_events WHERE item_id = ${itemId}::uuid AND action = 'task.taken_over'`;
           expect(events).toEqual([]);
