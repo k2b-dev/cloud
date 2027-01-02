@@ -29,6 +29,10 @@
 @container notebook-surface (min-width: 48rem) {
   .nb-book .nb-book-col :is(.notebook-book-content, .nb-book-pn) {
     max-width: min(100% - 5rem, var(--notebook-measure));
+  }
+  /* Set on the scroller, so that it is the width of the page with its scroll bar, as in the editor: a table ends at the
+     same place in both. */
+  .nb-book .notebook-book-main {
     --notebook-room: calc(100cqi - 2 * var(--notebook-inset) - min(100cqi - 7rem, var(--notebook-measure)));
   }
 }

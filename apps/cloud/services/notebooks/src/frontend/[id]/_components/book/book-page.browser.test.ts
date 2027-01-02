@@ -634,17 +634,18 @@ for (const width of [1440, 390]) {
               document.querySelector(".notebook-book-main")!.clientWidth -
               wrap.getBoundingClientRect().right,
           ),
+          edge: round(document.querySelector(".notebook-book-main")!.getBoundingClientRect().right - wrap.getBoundingClientRect().right),
           words: round(first.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(first).paddingLeft) - prose.left),
         };
       });
       if (width === 1440) {
         expect(table).toMatchObject({ lines: [0, table.box + 24], words: 11 });
         expect(table.box).toBeLessThan(-200);
-        expect(table.room).toBe(48);
+        expect(table.edge).toBe(48);
       } else {
         // words that need more room than the phone has, as with the wider letters of WebKit, scroll inside the table's box
         expect(table.lines[1]).toBeLessThanOrEqual(0);
-        expect({ ...table, lines: table.lines[0] }).toEqual({ lines: 0, box: -20, room: 0, words: 11 });
+        expect({ ...table, lines: table.lines[0] }).toMatchObject({ lines: 0, box: -20, room: 0, words: 11 });
       }
       // short and long notes keep one reading width
       expect(await page.locator(main).evaluate((port) => getComputedStyle(port).scrollbarGutter)).toBe("stable");

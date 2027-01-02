@@ -122,27 +122,25 @@ const query = ":::query\nsource: notes\ncolumns:\n  - $title\n  - $tags\n:::";
 test("the table of a query gives lines, row hover and column bands one width", async () => {
   const page = await open(`${query}\n\n${prose}\n\n${table}`, 720);
   try {
-    for (const index of [0]) {
-      const idle = await measure(page, index);
-      expect({ ...idle, layout: undefined }).toEqual({
-        rows: idle.rows.map(() => [0, 0]),
-        bands: idle.bands.map(() => [8, 8]),
-        above: 8,
-        below: 8,
-        bleed: [8, 8],
-        flush: [0, 0],
-        layout: undefined,
-      });
-      const cell = page.locator(".notebook-book-content .md-table-wrap").nth(index).locator("tbody tr").last().locator("td").last();
-      await hoverInPlace(cell);
-      const fills = await cell.evaluate((element) => [
-        getComputedStyle(element.parentElement!).backgroundColor,
-        getComputedStyle(element, "::after").backgroundColor,
-      ]);
-      for (const fill of fills) expect(fill).not.toBe("rgba(0, 0, 0, 0)");
-      expect((await measure(page, index)).layout).toEqual(idle.layout);
-      await page.mouse.move(0, 0);
-    }
+    const idle = await measure(page, 0);
+    expect({ ...idle, layout: undefined }).toEqual({
+      rows: idle.rows.map(() => [0, 0]),
+      bands: idle.bands.map(() => [8, 8]),
+      above: 8,
+      below: 8,
+      bleed: [8, 8],
+      flush: [0, 0],
+      layout: undefined,
+    });
+    const cell = page.locator(".notebook-book-content .md-table-wrap").first().locator("tbody tr").last().locator("td").last();
+    await hoverInPlace(cell);
+    const fills = await cell.evaluate((element) => [
+      getComputedStyle(element.parentElement!).backgroundColor,
+      getComputedStyle(element, "::after").backgroundColor,
+    ]);
+    for (const fill of fills) expect(fill).not.toBe("rgba(0, 0, 0, 0)");
+    expect((await measure(page, 0)).layout).toEqual(idle.layout);
+    await page.mouse.move(0, 0);
   } finally {
     await page.close();
   }

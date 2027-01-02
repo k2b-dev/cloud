@@ -11,9 +11,14 @@ const FIRST_GRIPS = ["[data-current]", "[data-hovered]", "[data-open]", ".k2b-st
  * field leaves out the place of each one that shows: the frame does not run through it, and a press there meets the grip.
  */
 export const cutFrame = (wrap: HTMLElement, field: HTMLElement): void => {
+  const holes = field.style.zIndex === "2" && field.dataset.state ? [...wrap.querySelectorAll(FIRST_GRIPS)] : [];
+  // Over another column there is nothing to measure, which every letter would pay for.
+  if (!holes.length) {
+    if (field.style.clipPath) field.style.clipPath = "";
+    return;
+  }
   const box = field.getBoundingClientRect();
   const scale = box.width / field.offsetWidth || 1;
-  const holes = field.style.zIndex === "2" && field.dataset.state ? [...wrap.querySelectorAll(FIRST_GRIPS)] : [];
   const cut = holes.flatMap((grip) => {
     if (getComputedStyle(grip).visibility !== "visible") return [];
     // The pill with its ring; an arrow has no ground, so its whole button counts.

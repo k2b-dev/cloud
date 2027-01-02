@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
 import type {} from "../../test/text-editor-browser-harness";
 
 let browser: Browser;
@@ -235,7 +235,7 @@ test.each([
     const before = await boxes();
     for (let r = 0; r < 3; r++)
       for (let c = 0; c < 4; c++) {
-        await cell(page, r, c).hover({ position: { x: 4, y: 4 } });
+        await hoverInPlace(cell(page, r, c), { x: 4, y: 4 });
         await settled(page);
         expect([r, c, "hovered", ...(await boxes())]).toEqual([r, c, "hovered", ...before]);
         await cell(page, r, c).click({ position: { x: 4, y: 4 } });
@@ -367,6 +367,7 @@ test.each([
     await cell(page, 1, 1).click();
     for (const letter of "three longer words") {
       await page.keyboard.type(letter);
+      await settled(page);
       expect(await columnWidths(page)).toEqual(before);
     }
     await page.keyboard.press("Enter");
@@ -383,6 +384,7 @@ test.each([
     expect(await columnWidths(page)).toEqual(after);
     // The next key does not catch up on that either: only what ends the writing does.
     await page.keyboard.press("ArrowDown");
+    await settled(page);
     expect(await columnWidths(page)).toEqual(after);
 
     // In another window the table is as wide as the text again, also while a cell of it is chosen.
@@ -412,6 +414,7 @@ test("in a long table no key moves the columns, because that would measure every
   const rows = Array.from({ length: 40 }, (_, r) => Array.from({ length: 8 }, (_, c) => `${r}.${c}`));
   const page = await open(table(rows));
   await cell(page, 1, 1).click();
+  await settled(page);
   const before = await columnWidths(page);
   await page.keyboard.type("three longer words");
   await page.keyboard.press("Enter");
@@ -503,6 +506,7 @@ test("the arrow of a column stands beside its title, shows with the grips and op
   );
 
   await cell(page, 1, 1).hover();
+  await settled(page);
   expect(await shown()).toEqual(["columnMenu", "columnArrow", "rowMenu"]);
   // A press right after another one, and one while a cell is being written in.
   await arrow(1).click();
