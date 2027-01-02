@@ -8,22 +8,18 @@ import type { CommentsUi } from "./comments-ui";
 const short = (quote: string) => (quote.length > 34 ? `${quote.slice(0, 32)} …` : quote);
 
 /**
- * Comments on a phone: one sheet that shows what is going on, the comment being written, the comment opened from its
- * passage, or the list of comments. The margin opens it and closes it when there is nothing left to show. Where dots
- * stand beside the lines, the same list opens as a dialog, and a comment chosen there opens at its passage instead.
- * Closing it by hand keeps an unfinished draft for the next time the writer opens comments.
+ * The list of comments, and on a phone the comment being written: a dialog, which is a sheet on a phone. A comment
+ * chosen in the list opens at its passage. Closing the sheet by hand keeps an unfinished draft for the next time the
+ * writer opens comments.
  */
 export function CommentSheet(props: { ui: CommentsUi; open: boolean; onOpenChange: (open: boolean) => void }) {
   const ui = props.ui;
   const t = () => ui.t();
-  const active = () => ui.byId(ui.active());
   // Cards keep their identity across reloads, so a reply being typed survives a live update.
   const ids = createMemo(() => ui.visible().map((item) => item.id), [], { equals: (a, b) => a.join() === b.join() });
   const title = () => {
     const draft = ui.draft();
-    if (draft) return t().commentOn({ quote: short(draft.quote) });
-    const item = active();
-    return item ? `„${short(item.quote)}“` : t().open({ count: ui.counts().open });
+    return draft ? t().commentOn({ quote: short(draft.quote) }) : t().open({ count: ui.counts().open });
   };
   const list = () => (
     <Show when={!ui.store.error()} fallback={<CommentsFailed text={t().notLoaded} onRetry={() => void ui.store.refresh()} />}>
@@ -58,13 +54,7 @@ export function CommentSheet(props: { ui: CommentsUi; open: boolean; onOpenChang
           </div>
         }
       >
-        <Show when={active()} fallback={list()}>
-          {(item) => (
-            <div class="notebook-comments-sheet">
-              <CommentCard ui={ui} item={item()} />
-            </div>
-          )}
-        </Show>
+        {list()}
       </Show>
     </CommentsDialog>
   );

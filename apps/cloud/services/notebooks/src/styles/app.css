@@ -1541,10 +1541,10 @@
   }
 }
 
-/* Where comments stand depends only on the width of the note's surface, never
-   on how many there are (F2): beside the text from 73 rem, otherwise as dots
-   beside the lines with a popover, and in sheets on a phone. The margin reads
-   the layout from `--notebook-comments-layout`. */
+/* Comments stand as cards beside the text where there is room, and as faces at
+   its edge elsewhere. CommentMargin.tsx measures that at the note itself, card
+   by card. On a narrow surface a new comment is written in a sheet; the margin
+   reads that from `--notebook-comments-layout`. */
 .notebook-document-surface[data-comments] {
   container: notebook-surface / inline-size;
 }
@@ -1554,9 +1554,9 @@
 }
 @container notebook-surface (min-width: 48rem) {
   .notebook-comments-host {
-    --notebook-comments-layout: compact;
+    --notebook-comments-layout: page;
   }
-  /* Room for the dots beside the text. */
+  /* Room for the faces beside the text. */
   .notebook-document-surface :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
     max-width: min(100% - 5rem, var(--notebook-measure));
     --notebook-room: calc(100cqi - 2 * var(--notebook-inset) - min(100cqi - 7rem, var(--notebook-measure)));
@@ -1567,45 +1567,26 @@
     max-width: none;
   }
 }
-@container notebook-surface (min-width: 73rem) {
-  .notebook-comments-host {
-    --notebook-comments-layout: wide;
-  }
-  /* Comments beside the text take the place where tables and charts go on. */
-  .notebook-document-surface[data-comment-cards] :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
-    --notebook-room: 0px;
-  }
-}
 
-/* the text, 24 px, the cards, and the lines at the right edge (note-head.port.css) */
+/* The cards and faces are placed from the note's top left corner; what holds them takes no room and no clicks. */
 .notebook-comments {
   position: absolute;
   top: 0;
-  width: min(18rem, 100cqi - var(--notebook-inset) - var(--notebook-measure) - 24px - 44px);
-  height: 100%;
+  left: 0;
 }
+/* Resolved comments, loading and errors, above the first card. It waits unseen where a wide table is on its height. */
 .notebook-comments__head {
   position: absolute;
-  top: 1rem;
-  inset-inline: 0;
-  display: flex;
-  min-height: 2.75rem;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 0.625rem;
+  top: 0.5rem;
+  left: var(--comment-left);
+  width: var(--comment-width);
   padding: 0 0.75rem;
   font-size: 0.8125rem;
+  line-height: 1.25rem;
   color: var(--k2b-text-muted);
 }
-.notebook-comments__head b {
-  color: var(--k2b-text);
-  font-weight: 600;
-}
-.notebook-comments__hint {
-  flex-basis: 100%;
-  font-size: 0.78rem;
-  color: var(--k2b-text-muted);
-  opacity: 0.8;
+.notebook-comments__head:not([data-shown]) {
+  visibility: hidden;
 }
 .notebook-comments__toggle {
   color: var(--k2b-text-muted);
@@ -1625,31 +1606,47 @@
 }
 
 .notebook-comment {
-  position: absolute;
-  left: 0;
-  width: 18rem;
   padding: 0.625rem 0.75rem;
-  border-radius: 0.75rem;
-  font-size: 0.875rem;
-  line-height: 1.45;
-  color: var(--k2b-text-secondary);
-  transition:
-    top var(--k2b-motion-base) var(--k2b-ease-out),
-    background-color var(--k2b-motion-fast) var(--k2b-ease-out),
-    box-shadow var(--k2b-motion-fast) var(--k2b-ease-out);
-}
-.notebook-comment[data-hover] {
-  background: var(--k2b-surface-muted);
+  border-radius: 9px;
+  font-size: 0.84375rem;
+  line-height: 1.1875rem;
   color: var(--k2b-text);
 }
-/* The active margin comment lifts as an island beside the text; in rest it stays flat. */
-.notebook-comment[data-active] {
+/* In the note's page. The place changes at once, without a way there, so cards never pass over each other. */
+.notebook-comments > .notebook-comment {
+  position: absolute;
   z-index: 3;
+  box-sizing: border-box;
+  width: var(--comment-width);
   background: var(--k2b-surface-raised);
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--k2b-border) 72%, transparent),
+    0 0 0 1px var(--k2b-border),
+    0 1px 3px rgb(9 9 11 / 0.08);
+  transition: box-shadow var(--k2b-motion-fast) var(--k2b-ease-out);
+}
+/* A card that waits behind its face keeps its height for the next measure, above the page where it adds no length. */
+.notebook-comments > .notebook-comment:not([data-place]) {
+  bottom: 100%;
+  left: 0;
+  visibility: hidden;
+}
+.notebook-comments > .notebook-comment[data-hover] {
+  box-shadow:
+    0 0 0 1px var(--k2b-border-strong),
+    0 1px 3px rgb(9 9 11 / 0.08);
+}
+.notebook-comments > .notebook-comment[data-active] {
+  z-index: 5;
+  box-shadow:
+    0 0 0 1px var(--k2b-border-strong),
     var(--k2b-shadow-raised);
-  color: var(--k2b-text);
+}
+/* Over the text it lies above what stands there, such as the handles of a table. */
+.notebook-comments > .notebook-comment[data-place="open"] {
+  z-index: 25;
+  box-shadow:
+    0 0 0 1px var(--k2b-border),
+    var(--k2b-shadow-float);
 }
 .notebook-comment[data-resolved] {
   color: var(--k2b-text-muted);
@@ -1701,22 +1698,13 @@
   flex: none;
   margin-inline-start: auto;
   gap: 0.125rem;
-  opacity: 0;
-}
-.notebook-comment:is([data-active], [data-hover], :focus-within) .notebook-comment__actions {
-  opacity: 1;
-}
-@media (hover: none) {
-  .notebook-comment__actions {
-    opacity: 1;
-  }
 }
 .notebook-comment__text {
   margin: 0.25rem 0 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.notebook-comment:not([data-active]) > .notebook-comment__text {
+.notebook-comment[data-folded] > .notebook-comment__text {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -1742,13 +1730,13 @@
   font-size: 0.75rem;
   color: var(--k2b-text-muted);
 }
-.notebook-comment:not([data-active]) .notebook-comment__suggestion {
+.notebook-comment[data-folded] .notebook-comment__suggestion {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
 }
-.notebook-comment:not([data-active]) .notebook-comment__suggestion .notebook-comment__label {
+.notebook-comment[data-folded] .notebook-comment__suggestion .notebook-comment__label {
   display: inline;
   margin-inline-end: 0.25rem;
 }
@@ -1833,39 +1821,61 @@
   color: var(--k2b-danger-text);
 }
 
-/* Dots beside the lines and the popover they open, where there is no margin. */
-.notebook-comments-dot {
+/* The face a comment waits behind where no card has room. */
+.notebook-comments-face {
   position: absolute;
-  display: inline-flex;
-  height: 1.5rem;
-  min-width: 1.5rem;
-  align-items: center;
-  justify-content: center;
-  gap: 0.25rem;
-  padding: 0 0.375rem;
-  border-radius: 0.75rem;
-  font-size: 0.6875rem;
-  font-weight: 700;
-  color: var(--k2b-text-secondary);
-  background: var(--k2b-surface-elevated);
-  box-shadow: 0 0 0 1px var(--k2b-border);
+  z-index: 4;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  padding: 2px;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: var(--k2b-surface);
+  box-shadow:
+    0 0 0 1px var(--k2b-border-strong),
+    0 1px 3px rgb(9 9 11 / 0.12);
+  cursor: pointer;
 }
-.notebook-comments-dot > span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.notebook-comments-face > .k2b-avatar {
+  width: 100%;
+  height: 100%;
 }
-.notebook-comments-dot[data-active] {
+.notebook-comments-face[data-resolved] > .k2b-avatar {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.notebook-comments-face:is([data-hover], [data-active], :hover) {
   box-shadow: 0 0 0 2px var(--k2b-action);
 }
-.notebook-comments-popover {
-  position: absolute;
-  z-index: 25;
-  width: min(21.25rem, 100%);
+.notebook-comments-face:focus-visible {
+  outline: var(--k2b-focus-width, 2px) solid var(--k2b-focus-ring);
+  outline-offset: 2px;
 }
-.notebook-comments-popover > .notebook-comment {
-  position: relative;
-  width: auto;
+.notebook-comments-face__count {
+  position: absolute;
+  right: -2px;
+  bottom: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--k2b-text);
+  color: var(--k2b-surface);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* A finger gets more room than the face, but no more than the page has on a phone. */
+@media (any-pointer: coarse) {
+  .notebook-comments-face::after {
+    position: absolute;
+    inset: -7px -2px -7px -4px;
+    content: "";
+  }
 }
 
 /* Comments belong to the working view only: print and PDF show the text alone. */
@@ -1877,14 +1887,13 @@
     box-shadow: none !important;
   }
   .cm-annotation-orphan,
-  .notebook-comments,
-  .notebook-comments-gutter {
+  .notebook-comments {
     display: none !important;
   }
 }
 
 /* Comments in a phone sheet: cards in the flow, the open card without its float, on the sheet's text edge (16 px on
-   a phone, 20 px in the dialog beside the dots). */
+   a phone, 20 px in the dialog of a wider page). */
 .notebook-comments-sheet {
   display: flex;
   flex-direction: column;
@@ -1898,21 +1907,10 @@
 }
 .notebook-comments-sheet .notebook-comment {
   position: relative;
-  left: auto;
-  width: auto;
   padding-inline: 0;
 }
-.notebook-comments-sheet .notebook-comment[data-active] {
-  box-shadow: none;
-  background: transparent;
-}
-.notebook-comments-sheet .notebook-comment:not([data-active]) > .notebook-comment__text {
+.notebook-comments-sheet .notebook-comment[data-folded] > .notebook-comment__text {
   display: block;
-}
-/* The row's own 20 px edge puts its face where a card's face stands (12 px). */
-.notebook-comments__skeleton {
-  position: absolute;
-  inset-inline: -0.5rem;
 }
 .notebook-comments-open {
   position: absolute;
@@ -1931,6 +1929,9 @@
   color: var(--k2b-text-secondary);
   background: var(--k2b-surface-elevated);
   box-shadow: 0 0 0 1px var(--k2b-border);
+}
+.notebook-comments-open[data-failed] {
+  color: var(--k2b-danger-text);
 }
 .notebook-comments-sheet__toggle {
   align-self: flex-start;

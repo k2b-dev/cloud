@@ -148,8 +148,8 @@ editor, add the note to your favorites, copy its link or text, print, export
 or delete it.
 
 Lines of text are at most 820 pixels wide, so they stay easy to read on a wide
-screen. Covers, tables and charts use the whole width of the note. While
-comments stand beside the text, tables and charts end where the text ends.
+screen. Covers, tables and charts use the whole width of the note, also in a
+note with comments.
 
 Hover over a heading or use **Tab** to reveal its arrow. On a touchscreen the
 arrow stays visible. Collapsing a section affects only your view.
@@ -379,8 +379,21 @@ or **Duplicate**, depending on your permissions.
 The panel also shows the note's tags, its named tables and lists under
 **References**, and its size.
 
-Select text and choose **Comment** to discuss a passage. Open the comment
-in the margin to read replies or resolve the thread. From Book, the comment
+Select text and choose **Comment** to discuss a passage. The comment stands on
+a card beside its passage, with a field for replies. A long thread and a
+suggestion are folded until you click the card. Where the note has no room for
+a card, for example next to a wide table, you see the author's face at the
+edge instead. Click it, or click the passage, to open the same card. Comments on
+the same line can share a face with a number. Each click on it opens the next
+comment.
+
+With the keyboard, put the cursor into the passage and press **Alt+Enter** to go
+to its comment. **Escape** takes you back to the passage. The arrow keys go from
+one comment to the next.
+
+To see all comments in one list, choose **+** in the bar and then **Comments**.
+There you can also show the resolved ones. If you are answering a comment that
+somebody else resolves, it stays until you are done. From Book, the comment
 count takes editors to the first unresolved passage in the protected editor.
 On a phone, closing the comment keeps your draft. Open the comments again to
 continue, or choose **Cancel** to discard it. The draft follows its passage

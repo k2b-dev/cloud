@@ -47,7 +47,19 @@ export const createCommentsUi = (options: {
   toast: ShowToast;
 }) => {
   const { store, toast } = options;
-  const [active, setActive] = createSignal<string | null>(null);
+  const [active, activate] = createSignal<string | null>(null);
+  /** The comment opened from its passage or its face: its card stands exactly at its passage until every card is closed. */
+  const [pinned, setPinned] = createSignal<string | null>(null);
+  const setActive = (id: string | null) =>
+    batch(() => {
+      if (!id) setPinned(null);
+      activate(id);
+    });
+  const open = (id: string) =>
+    batch(() => {
+      setPinned(id);
+      activate(id);
+    });
   const [hover, setHover] = createSignal<string | null>(null);
   /** The suggestion previewed in the text: a thread's own, or one a reply carries. */
   const [preview, setPreview] = createSignal<{ id: string; replyId?: string } | null>(null);
@@ -89,7 +101,7 @@ export const createCommentsUi = (options: {
   const [showResolved, setShowResolved] = createSignal(false);
   const [editing, setEditing] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set());
-  /** Counts each request to show every comment, from the toolbar: a list on a phone, the first one elsewhere. */
+  /** Counts each request to show every comment, from the toolbar. */
   const [listRequest, setListRequest] = createSignal(0);
   const myColor = personColor(options.me.name);
 
@@ -98,14 +110,22 @@ export const createCommentsUi = (options: {
     const open = items.filter(isOpen).length;
     return { open, resolved: items.length - open };
   });
+  /** The comment whose reply field has the cursor. */
+  const [answering, setAnswering] = createSignal<string | null>(null);
+  /** The comment somebody is answering: it stays with its field, also when another person resolves it meanwhile. */
+  const answered = createMemo(() => {
+    const id = active();
+    return id && (answering() === id || written().get(`reply:${id}`)?.body.trim()) ? id : null;
+  });
   /** The comments the margin and the text show now, in text order. */
   const visible = createMemo(() =>
     store
       .items()
-      .filter((item) => isOpen(item) || showResolved())
+      .filter((item) => isOpen(item) || showResolved() || item.id === answered())
       .sort((a, b) => a.from - b.from || a.to - b.to),
   );
   const byId = (id: string | null) => (id ? store.items().find((item) => item.id === id) : undefined);
+  const nameOf = ({ author }: Annotation) => (author.kind === "user" && author.id === options.me.id ? options.t().you : author.name);
 
   const working = async (id: string, run: () => Promise<void>) => {
     setBusy((previous) => new Set(previous).add(id));
@@ -198,7 +218,7 @@ export const createCommentsUi = (options: {
     if (pending()?.id !== current.id) return;
     batch(() => {
       setDraft(null);
-      if (!hidden()) setActive(created);
+      if (!hidden()) open(created);
     });
   };
 
@@ -326,8 +346,11 @@ export const createCommentsUi = (options: {
       if (field === "reply") await store.reply(item.id, words.body.trim(), words.key);
       else await store.edit(item.id, words.body.trim());
       await store.reload();
-      // Words typed while these were on their way are new ones.
-      write(field, item, writtenIn(field, item)?.body === words.body ? null : { key: crypto.randomUUID(), sending: false });
+      // Words typed while these were on their way are new ones; a reply keeps only them.
+      const now = writtenIn(field, item)?.body ?? "";
+      const rest =
+        now === words.body ? "" : field === "reply" && now.startsWith(words.body) ? now.slice(words.body.length).trimStart() : now;
+      write(field, item, rest ? { body: rest, key: crypto.randomUUID(), sending: false } : null);
     } catch (error) {
       write(field, item, { sending: false, failed: true });
       if (!shown()) failed(error);
@@ -350,7 +373,8 @@ export const createCommentsUi = (options: {
     const index = current ? ids.indexOf(current) : -1;
     batch(() => {
       setHidden(true);
-      setActive(ids[(index + 1) % ids.length] ?? null);
+      const next = ids[(index + 1) % ids.length];
+      if (next) open(next);
     });
   };
 
@@ -362,6 +386,10 @@ export const createCommentsUi = (options: {
     t: options.t,
     active,
     setActive,
+    pinned,
+    open,
+    answered,
+    setAnswering,
     hover,
     setHover,
     preview,
@@ -383,6 +411,7 @@ export const createCommentsUi = (options: {
     counts,
     visible,
     byId,
+    nameOf,
     startDraft,
     saveDraft,
     /** Drops the comment being written and returns to its passage. */

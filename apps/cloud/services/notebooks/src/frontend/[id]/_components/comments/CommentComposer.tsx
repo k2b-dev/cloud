@@ -1,15 +1,16 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { type JSX, Show } from "solid-js";
+import { Show } from "solid-js";
 import { SuggestionDiff } from "./CommentCard";
 import { CommentAction, CommentField, CommentKeys, CommentTools } from "./comment-controls";
 import type { CommentsUi } from "./comments-ui";
+import type { CardForm } from "./margin-layout";
 
 /**
  * Writing a new comment at its passage: the text, an optional replacement for the passage with its difference, and
  * the save that keeps the text when it fails.
  */
-export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLElement) => void; style?: JSX.CSSProperties }) {
+export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLElement) => void; place?: CardForm | null }) {
   const t = () => props.ui.t();
   const draft = () => props.ui.draft();
   const update = (patch: { body: string } | { suggestion: string }) =>
@@ -41,7 +42,8 @@ export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLEle
           class="notebook-comment"
           data-active=""
           data-composer=""
-          style={props.style}
+          data-place={props.place?.form}
+          style={props.place ? { top: `${props.place.top}px`, left: `${props.place.left}px` } : undefined}
           aria-label={t().commentLabel}
           onKeyDown={keys}
         >

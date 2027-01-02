@@ -1,5 +1,5 @@
 import type { EditorView } from "@codemirror/view";
-import { personMarkColor } from "@k2b/ui";
+import { CloudAvatar } from "@k2b/cloud/account/ui";
 import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import type { AnnotationMark } from "../../../lib/editor/annotations";
@@ -7,26 +7,31 @@ import { repeatsPress } from "../editor/early-input";
 import { CommentCard } from "./CommentCard";
 import { CommentComposer } from "./CommentComposer";
 import { CommentSheet } from "./CommentSheet";
-import { CommentKeys, CommentsLoading } from "./comment-controls";
+import { focusComment, keepFocus, whereFocused } from "./comment-focus";
 import type { CommentsUi } from "./comments-ui";
-import { type CommentsLayout, commentsLayout, groupDots, stackCards } from "./margin-layout";
+import { type Band, type CardForm, cardRoom, FACE, groupFaces, placeCards } from "./margin-layout";
 
-/** The margin: 24 px beside the text, up to 288 px wide, its head the fixed place for counts, loading and errors. */
-const GAP = 24;
-const HEAD_TOP = 16;
-const HEAD_HEIGHT = 44;
-const MIN_TOP = HEAD_TOP + HEAD_HEIGHT + 8;
 /** A card stands a little above its passage's first line, where the eye starts reading it. */
-const LIFT = 10;
-const POPOVER_WIDTH = 340;
+const LIFT = 8;
+/** Between a passage and the card that opens over the text. */
+const BELOW = 8;
+/** So much of the page's bottom edge lies under the note's bar. */
+const BAR = 76;
+/** The comment being written stands in the same column as the saved ones. */
+const DRAFT = "__draft";
+/** What may be wider than the text (app.css, `--notebook-room`). */
+const WIDE = ".k2b-ste-table, .cm-query-block-widget";
+
+type Face = { ids: string[]; top: number; left: number };
+type Places = { cards: ReadonlyMap<string, CardForm>; faces: readonly Face[]; head: boolean };
+/** What the page gives the cards; `left` is where those beside the text begin. */
+type Room = { phone: boolean; beside: boolean; width: number; left: number };
 
 type Props = {
   ui: CommentsUi;
   view: Accessor<EditorView | undefined>;
   /** The positioned element around the editor that cards are placed in. */
   host: Accessor<HTMLElement | undefined>;
-  /** The note's surface, whose width alone decides the layout. */
-  surface: Accessor<HTMLElement | undefined>;
   /** Where the editor places each comment now. */
   marks: Accessor<readonly AnnotationMark[]>;
   /** Changes whenever the editor's geometry may have changed. */
@@ -35,18 +40,20 @@ type Props = {
   onExtent: (bottom: number) => void;
   /** Puts the caret back on a comment's passage. */
   onReturn: (id: string) => void;
-  /** Without the editor toolbar (Read), a quiet button lists the comments where no margin shows them. */
+  /** Brings a comment's passage into view. */
+  onShow: (id: string) => void;
+  /** Without the editor toolbar (Read), a quiet button lists the comments where none has room beside the text. */
   listButton?: boolean;
 };
 
 /**
- * Ignore clicks on these when deciding whether a click went "elsewhere" and closes the open comment: the cards and
+ * Ignore clicks on these when deciding whether a click went "elsewhere" and closes the open comment: the cards, faces and
  * passages, a card's menu, the comments' sheet, a toast (v2, and v1 for the undo of comments-ui), a confirmation and
  * the selection toolbar.
  */
 const INSIDE = [
   ".notebook-comment",
-  ".notebook-comments-dot",
+  ".notebook-comments-face",
   ".cm-annotation",
   ".cm-annotation-orphan",
   '[data-k2-part="Menu"]',
@@ -57,89 +64,213 @@ const INSIDE = [
   ".k2b-selection-toolbar",
 ].join(", ");
 
+const samePlaces = (a: Places, b: Places) =>
+  a.head === b.head &&
+  a.cards.size === b.cards.size &&
+  [...a.cards].every(([id, place]) => {
+    const other = b.cards.get(id);
+    return other?.form === place.form && other.top === place.top && other.left === place.left;
+  }) &&
+  a.faces.length === b.faces.length &&
+  a.faces.every((face, index) => {
+    const other = b.faces[index]!;
+    return face.top === other.top && face.left === other.left && face.ids.join() === other.ids.join();
+  });
+
+/** The top of a document position in the host, measured where drawn and estimated from the height map elsewhere. */
+const topOf = (view: EditorView, hostTop: number, pos: number) => {
+  const at = Math.min(pos, view.state.doc.length);
+  return (view.coordsAtPos(at, 1)?.top ?? view.documentTop + view.lineBlockAt(at).top) - hostTop;
+};
+const bottomOf = (view: EditorView, hostTop: number, pos: number) => {
+  const at = Math.min(pos, view.state.doc.length);
+  return (view.coordsAtPos(at, -1)?.bottom ?? view.documentTop + view.lineBlockAt(at).bottom) - hostTop;
+};
+
+/** What is drawn wider than the text. The box of a table always reaches to the note's edge, so its columns count. */
+const wideBands = (elements: readonly HTMLElement[], hostBox: DOMRect, textEnd: number): (Band & { end: number })[] =>
+  elements.flatMap((element) => {
+    const box = element.getBoundingClientRect();
+    const inner = element.matches(".k2b-ste-table") ? [...element.querySelectorAll("table, .k2b-ste-addColumn")] : [];
+    const drawn = inner.length ? Math.max(...inner.map((part) => part.getBoundingClientRect().right)) : box.right;
+    const end = Math.min(box.right, drawn) - hostBox.left;
+    return end > textEnd + 4 && box.height ? [{ top: box.top - hostBox.top - 2, bottom: box.bottom - hostBox.top + 2, end }] : [];
+  });
+
 export function CommentMargin(props: Props) {
   const ui = props.ui;
   const t = () => ui.t();
-  const [layout, setLayout] = createSignal<CommentsLayout>("compact");
-  const [column, setColumn] = createSignal<{ left: number; right: number } | null>(null);
-  const [tops, setTops] = createSignal<ReadonlyMap<string, number>>(new Map());
-  const [placed, setPlaced] = createSignal<ReadonlyMap<string, number>>(new Map());
+  const [room, setRoom] = createSignal<Room>({ phone: false, beside: false, width: 0, left: 0 });
+  const [places, setPlaces] = createSignal<Places>({ cards: new Map(), faces: [], head: false });
   const cards = new Map<string, HTMLElement>();
+  let headBox: HTMLElement | undefined;
+  let listBox: HTMLButtonElement | undefined;
+  let focused: ReturnType<typeof whereFocused> = null;
+  /** Where the focus was before other cards were drawn for a new room, which can take it away. */
+  let kept: ReturnType<typeof whereFocused> = null;
+  /** The side of its passage on which the open card stands; it keeps it while it is open. */
+  let side: { id: string; above: boolean } | null = null;
+  /** The comments that waited behind a face when their surroundings were drawn last. */
+  const waiting = new Set<string>();
+  let extent = 0;
+  let sizes = "";
 
-  onMount(() => {
-    const surface = props.surface();
-    if (!surface) return;
-    const read = () => setLayout(commentsLayout(props.host()));
-    read();
-    const observer = new ResizeObserver(read);
-    observer.observe(surface);
-    onCleanup(() => observer.disconnect());
-  });
-
-  // Cards beside the text take the place where a table or a chart would go on (app.css); the server says so at first.
-  createEffect(() => {
-    if (ui.store.projection()) props.surface()?.toggleAttribute("data-comment-cards", ui.visible().length > 0 || !!ui.draft());
-  });
-
-  const markOf = (id: string) => props.marks().find((mark) => mark.id === id);
-  /** The top of a document position in the host, measured where drawn and estimated from the height map elsewhere. */
-  const topOf = (view: EditorView, host: HTMLElement, pos: number) => {
-    const at = Math.min(pos, view.state.doc.length);
-    const drawn = view.coordsAtPos(at, 1);
-    const top = drawn ? drawn.top : view.documentTop + view.lineBlockAt(at).top;
-    return top - host.getBoundingClientRect().top;
-  };
-  const bottomOf = (view: EditorView, host: HTMLElement, pos: number) => {
-    const at = Math.min(pos, view.state.doc.length);
-    const drawn = view.coordsAtPos(at, -1);
-    const bottom = drawn ? drawn.bottom : view.documentTop + view.lineBlockAt(at).bottom;
-    return bottom - host.getBoundingClientRect().top;
-  };
-
-  /** Measures passages, then the cards, then places them: one read pass, one write pass. */
+  // One pass reads the passages, the cards and what is wide, and one writes the places, all before the browser paints.
   let frame = 0;
   const measure = () => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      const view = props.view();
-      const host = props.host();
-      if (!view || !host) return;
-      setLayout(commentsLayout(host));
-      const hostBox = host.getBoundingClientRect();
-      const content = view.contentDOM.getBoundingClientRect();
-      setColumn({ left: content.left - hostBox.left, right: content.right - hostBox.left });
-      const wants = new Map<string, number>();
-      for (const item of ui.visible()) {
-        const mark = markOf(item.id);
-        if (mark) wants.set(item.id, topOf(view, host, mark.from));
-      }
-      const draft = ui.draft();
-      if (draft) wants.set("__draft", topOf(view, host, draft.from));
-      setTops(wants);
-      if (layout() !== "wide") return;
-      const order = [...wants.keys()].sort((a, b) => wants.get(a)! - wants.get(b)!);
-      const focus = draft ? "__draft" : ui.active();
-      const stacked = stackCards(
-        order.map((id) => ({ want: wants.get(id)! - LIFT, height: cards.get(id)?.offsetHeight ?? 0 })),
-        focus ? order.indexOf(focus) : -1,
-        MIN_TOP,
+    frame = 0;
+    const view = props.view();
+    const host = props.host();
+    if (!view || !host) return;
+    const width = host.clientWidth;
+    const hostBox = host.getBoundingClientRect();
+    const content = view.contentDOM.getBoundingClientRect();
+    const end = content.right - hostBox.left;
+    sizes = sizesOf(host, view);
+    focused = whereFocused() ?? kept;
+    kept = null;
+    const phone = getComputedStyle(host).getPropertyValue("--notebook-comments-layout").trim() === "phone";
+    const now: Room = { phone, ...cardRoom(width, end) };
+    const before = room();
+    // Other cards are drawn then, so the measure starts over with them.
+    if (now.beside !== before.beside) waiting.clear();
+    if (now.phone !== before.phone || now.beside !== before.beside || now.width !== before.width || now.left !== before.left) {
+      kept = focused;
+      return void setRoom(now);
+    }
+
+    const wideElements = [...view.contentDOM.querySelectorAll<HTMLElement>(WIDE)];
+    watchWide(wideElements);
+    const wide = now.beside ? wideBands(wideElements, hostBox, end) : [];
+    const head = !!headBox && !wide.some((band) => band.top < headBox!.offsetTop + headBox!.offsetHeight);
+    const minTop = head ? headBox!.offsetTop + headBox!.offsetHeight + 8 : 0;
+
+    const marks = new Map(props.marks().map((mark) => [mark.id, mark]));
+    const draft = ui.draft();
+    const passages = [
+      ...ui.visible().flatMap(({ id }) => {
+        const mark = marks.get(id);
+        return mark ? [{ id, from: mark.from, to: mark.to }] : [];
+      }),
+      ...(draft ? [{ id: DRAFT, from: draft.from, to: draft.to }] : []),
+    ]
+      .map((passage) => ({ ...passage, top: topOf(view, hostBox.top, passage.from) }))
+      .sort((a, b) => a.top - b.top);
+    const height = (id: string) => cards.get(id)?.offsetHeight ?? 0;
+
+    const next = new Map<string, CardForm>();
+    let bottom = 0;
+    if (now.beside) {
+      const pinned = draft ? DRAFT : ui.pinned();
+      const stacked = placeCards(
+        passages.map(({ id, from, top }) => {
+          // The editor draws a table only near the screen.
+          if (from >= view.viewport.from && from <= view.viewport.to) waiting.delete(id);
+          return { want: top - LIFT, height: height(id), waits: waiting.has(id) };
+        }),
+        { wide, pinned: passages.findIndex(({ id }) => id === pinned), minTop },
       );
-      setPlaced(new Map(order.map((id, index) => [id, stacked[index]!])));
-      const bottom = Math.max(0, ...order.map((id, index) => stacked[index]! + (cards.get(id)?.offsetHeight ?? 0)));
-      props.onExtent(bottom + 120);
+      for (const [index, { id }] of passages.entries()) {
+        const { top, beside } = stacked[index]!;
+        if (!beside) {
+          waiting.add(id);
+          continue;
+        }
+        next.set(id, { form: "beside", top: Math.round(top), left: now.left });
+        bottom = Math.max(bottom, top + height(id));
+      }
+    }
+
+    // The button that opens the list stands at the edge too; a face beside the title waits below it.
+    const free = listBox?.isConnected ? listBox.offsetTop + listBox.offsetHeight + 6 : 0;
+    const waits = passages.filter(({ id }) => id !== DRAFT && !next.has(id));
+    const faces = groupFaces(waits.map(({ id, top }) => ({ id, top: Math.max(free, top - 1) }))).map((group): Face => {
+      const top = Math.round(group[0]!.top);
+      const beside = [...next].some(([id, place]) => place.top < top + FACE && place.top + height(id) > top);
+      const over = wide.find((band) => band.top <= top + 1 && band.bottom > top + 1);
+      const left = Math.max(end + (beside ? 1 : 8), over ? over.end + 4 : 0);
+      bottom = Math.max(bottom, top + FACE);
+      return { ids: group.map(({ id }) => id), top, left: Math.round(Math.min(left, width - FACE - (phone ? 2 : 4))) };
     });
+
+    // The open comment whose card has no room beside the text stands over it, below its passage or above it.
+    const open = draft ? DRAFT : ui.active();
+    const passage = passages.find(({ id }) => id === open);
+    const port = host.closest(".k2b-scroll-area")?.getBoundingClientRect();
+    if (passage && !next.has(passage.id) && !(phone && draft)) {
+      const tall = height(passage.id);
+      const below = bottomOf(view, hostBox.top, passage.to) + BELOW;
+      const above = passage.top - BELOW - tall;
+      if (side?.id !== passage.id && port && tall)
+        side = { id: passage.id, above: below + tall > port.bottom - BAR - hostBox.top && above >= port.top - hostBox.top };
+      const top = side?.above ? Math.max(0, above) : below;
+      const face = faces.find(({ ids }) => ids.includes(passage.id));
+      const left = Math.max(8, Math.min(face?.left ?? end, width - now.width - 8));
+      next.set(passage.id, { form: "open", top: Math.round(top), left: Math.round(left) });
+      bottom = Math.max(bottom, top + tall);
+    } else if (!passage || next.has(passage.id)) side = null;
+
+    const found: Places = { cards: next, faces, head };
+    if (samePlaces(places(), found)) keepFocus(focused);
+    else setPlaces(found);
+
+    // The note keeps its length while a person sees its end, so closing a card there moves nothing.
+    const needed = passages.length && !phone ? Math.ceil(bottom + 120) : 0;
+    const seen = port ? Math.ceil(port.bottom - hostBox.top) : 0;
+    extent = Math.max(needed, Math.min(extent, seen));
+    props.onExtent(extent);
+  };
+  const soon = () => {
+    if (!frame) frame = requestAnimationFrame(measure);
   };
   onCleanup(() => cancelAnimationFrame(frame));
-  createEffect(on([props.tick, ui.visible, ui.active, ui.draft, ui.editing, layout, props.marks, () => ui.store.items()], () => measure()));
-  onMount(() => {
-    const observer = new ResizeObserver(() => measure());
-    const watch = () => {
-      observer.disconnect();
-      for (const card of cards.values()) observer.observe(card);
-    };
-    createEffect(on([ui.visible, ui.draft, ui.active], () => queueMicrotask(watch)));
-    onCleanup(() => observer.disconnect());
+
+  /** The sizes that change with the window and with the text. */
+  const sizesOf = (host: HTMLElement, view: EditorView) =>
+    `${host.clientWidth} ${view.contentDOM.offsetWidth} ${view.contentDOM.offsetHeight}`;
+  // The browser tells new sizes before it paints them: a picture that arrives late, a wider table, a longer answer.
+  const page = new ResizeObserver(() => {
+    const [host, view] = [props.host(), props.view()];
+    if (host && view && sizesOf(host, view) !== sizes) measure();
   });
+  const parts = new ResizeObserver(() => measure());
+  onCleanup(() => {
+    page.disconnect();
+    parts.disconnect();
+  });
+  const watched = new Set<HTMLElement>();
+  const watchWide = (elements: readonly HTMLElement[]) => {
+    for (const element of watched)
+      if (!elements.includes(element)) {
+        watched.delete(element);
+        parts.unobserve(element);
+        for (const table of element.querySelectorAll("table")) parts.unobserve(table);
+      }
+    for (const element of elements)
+      if (!watched.has(element)) {
+        watched.add(element);
+        parts.observe(element);
+        for (const table of element.querySelectorAll("table")) parts.observe(table);
+      }
+  };
+  createEffect(
+    on(props.view, (view) => {
+      const host = props.host();
+      if (!view || !host) return;
+      page.disconnect();
+      page.observe(host);
+      page.observe(view.contentDOM);
+      soon();
+    }),
+  );
+
+  // What a person does shows at once. The rest can come from inside an update of the editor, which must end first.
+  createEffect(on([ui.active, ui.pinned, () => ui.draft()?.id, ui.editing, room], measure));
+  createEffect(on([props.tick, ui.visible, props.marks, () => ui.store.items(), ui.store.error, ui.counts], soon));
+
+  // The focus stays with its comment while that one moves or changes its form.
+  createEffect(on(places, () => keepFocus(focused), { defer: true }));
 
   // A click elsewhere closes the open comment, as Escape does.
   onMount(() => {
@@ -153,17 +284,24 @@ export function CommentMargin(props: Props) {
     onCleanup(() => document.removeEventListener("click", onClick));
   });
 
-  // On a phone, comments open in a sheet: the one written, the one tapped, or the list from the toolbar. Where dots
-  // stand beside the lines, the list opens the same way and a comment chosen in it opens at its passage: the list
-  // closes then, and stays closed once that comment closes.
+  // The list opens as a dialog, on a phone as a sheet, and a comment chosen in it opens at its passage: the list closes
+  // then, and stays closed once that comment closes. On a phone a new comment is written in the same sheet.
   const [list, setList] = createSignal(false);
   createEffect(() => {
-    if (layout() === "compact" && list() && (ui.active() || ui.draft())) setList(false);
+    if (!list()) return;
+    const chosen = ui.active();
+    if (!chosen && !ui.draft()) return;
+    setList(false);
+    if (!chosen) return;
+    ui.open(chosen);
+    props.onShow(chosen);
+    // once the dialog has given the focus back
+    requestAnimationFrame(() => requestAnimationFrame(() => focusComment(chosen)));
   });
-  const sheetOpen = () => (layout() === "phone" ? !!(ui.draft() || ui.active() || list()) : layout() === "compact" && list());
+  const sheetOpen = () => list() || (room().phone && !!ui.draft());
   /**
-   * Closing the sheet by hand parks the comment being written, the open one and the list. A sheet that closes
-   * because nothing is left to show (or a comment chosen in the list opens at its passage) keeps what is open.
+   * Closing the sheet by hand parks the comment being written. A sheet that closes because a comment chosen in the list
+   * opens at its passage keeps that one open.
    */
   const onSheetChange = (open: boolean) => {
     if (open || !sheetOpen()) return;
@@ -173,43 +311,46 @@ export function CommentMargin(props: Props) {
       setList(false);
     });
   };
-  // The toolbar's comments button: the list on a phone, the first comment in a popover, or the margin's first card.
-  createEffect(
-    on(
-      ui.listRequest,
-      () => {
-        const first = ui.visible()[0];
-        if (layout() === "phone" || layout() === "compact") setList(true);
-        else if (first) cards.get(first.id)?.focus();
-      },
-      { defer: true },
-    ),
-  );
+  const showList = () =>
+    batch(() => {
+      ui.setActive(null);
+      setList(true);
+    });
+  createEffect(on(ui.listRequest, showList, { defer: true }));
 
   /** Cards keep their identity across reloads, so a reply or edit being typed survives a live update. */
-  const visibleIds = createMemo(() => ui.visible().map((item) => item.id), [], { equals: (a, b) => a.join() === b.join() });
+  const visibleIds = createMemo<string[]>((before) => {
+    const ids = ui.visible().map((item) => item.id);
+    if (ids.join() === before.join()) return before;
+    // A card that changes its place in the order leaves the page for a moment, and the focus with it.
+    focused = whereFocused();
+    return ids;
+  }, []);
+  createEffect(on(visibleIds, () => keepFocus(focused), { defer: true }));
 
   const register = (id: string) => (element: HTMLElement) => {
     cards.set(id, element);
+    parts.observe(element);
     onCleanup(() => {
+      parts.unobserve(element);
       if (cards.get(id) === element) cards.delete(id);
     });
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const articles = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("[data-annotation-card]")];
-    const current = articles.findIndex((article) => article.contains(document.activeElement));
-    if (
-      (event.key === "ArrowDown" || event.key === "ArrowUp") &&
-      event.target instanceof HTMLElement &&
-      event.target.matches("[data-annotation-card]")
-    ) {
+    const target = event.target as HTMLElement;
+    const handle = target.matches("[data-annotation-card], .notebook-comments-face");
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && handle) {
       event.preventDefault();
-      const next = articles[current + (event.key === "ArrowDown" ? 1 : -1)];
-      next?.focus();
+      const handles = [
+        ...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
+          "[data-annotation-card][data-place], .notebook-comments-face",
+        ),
+      ];
+      handles[handles.indexOf(target) + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
     }
     if (event.key === "Escape") {
-      const id = ui.active() ?? articles[current]?.dataset.annotationCard;
+      const id = ui.active() ?? whereFocused()?.id;
       if (!id) return;
       event.preventDefault();
       ui.setActive(null);
@@ -217,172 +358,124 @@ export function CommentMargin(props: Props) {
     }
   };
 
-  const failed = () => (
-    <>
-      <span class="notebook-comments__error">{t().loadFailed}</span>
-      <button type="button" class="notebook-comments__retry" onClick={() => void ui.store.refresh()}>
-        {t().retry}
-      </button>
-    </>
-  );
-  const head = () => (
-    <div class="notebook-comments__head" aria-live="polite">
-      <Show when={!ui.store.error()} fallback={failed()}>
-        <Show when={ui.store.projection()} fallback={<span>{t().loading}</span>}>
-          <Show
-            when={ui.counts().open || ui.counts().resolved}
-            fallback={
-              <>
-                <span>{t().empty}</span>
-                <Show when={ui.canWrite()}>
-                  <span class="notebook-comments__hint">
-                    {t().emptyHint} <CommentKeys keys="mod+alt+m" />
-                  </span>
-                </Show>
-              </>
-            }
-          >
-            <span>
-              <b>{ui.counts().open}</b> {t().openWord}
-            </span>
-            <Show when={ui.counts().resolved}>
-              <button type="button" class="notebook-comments__toggle" onClick={() => ui.setShowResolved(!ui.showResolved())}>
-                {ui.showResolved() ? t().hideResolved : t().resolvedCount({ count: ui.counts().resolved })}
-              </button>
-            </Show>
-          </Show>
+  const faceAt = (id: string) => places().faces.find(({ ids }) => ids[0] === id);
+  const face = (first: Accessor<Annotation>, id: string) => {
+    const found = () => faceAt(id)!;
+    const people = () => found().ids.flatMap((id) => ui.byId(id) ?? []);
+    const open = () => found().ids.includes(ui.active() ?? "");
+    const label = () =>
+      people().length > 1
+        ? `${t().dots({ count: people().length })}: ${[...new Set(people().map((other) => ui.nameOf(other)))].join(", ")}`
+        : t().commentBy({ name: ui.nameOf(first()) });
+    return (
+      <button
+        type="button"
+        class="notebook-comments-face"
+        data-comments={found().ids.join(" ")}
+        data-active={open() ? "" : undefined}
+        data-hover={found().ids.includes(ui.hover() ?? "") ? "" : undefined}
+        data-resolved={people().every((other) => other.state !== "open") ? "" : undefined}
+        style={{ top: `${found().top}px`, left: `${found().left}px` }}
+        aria-label={label()}
+        aria-description={people().length > 1 ? undefined : t().commentOn({ quote: first().quote })}
+        aria-expanded={open()}
+        onMouseEnter={() => ui.setHover(id)}
+        onMouseLeave={() => ui.setHover(null)}
+        onFocus={() => ui.setHover(id)}
+        onBlur={() => ui.setHover(null)}
+        // Each press opens the next comment of the line; after the last one the card closes.
+        onClick={() => (ui.active() === found().ids.at(-1) && !ui.draft() ? ui.setActive(null) : ui.activateFrom(found().ids))}
+      >
+        <CloudAvatar
+          username={first().author.name}
+          userId={first().author.id}
+          avatarHash={first().author.avatarHash ?? null}
+          kind={first().author.kind}
+          size="xs"
+        />
+        <Show when={people().length > 1}>
+          <span class="notebook-comments-face__count" aria-hidden="true">
+            {people().length}
+          </span>
         </Show>
-      </Show>
-    </div>
-  );
-
-  const dots = createMemo(() => {
-    const at = tops();
-    return groupDots(
-      ui
-        .visible()
-        .flatMap((item) => (at.has(item.id) ? [{ item, top: at.get(item.id)! }] : []))
-        .map((entry) => ({ ...entry, top: entry.top })),
+      </button>
     );
-  });
-  const activeItem = createMemo<Annotation | undefined>(() => ui.byId(ui.active()));
-  /** Below the passage of the open comment, or of the comment being written; follows the editor's geometry. */
-  const popoverTop = (id: string | null) => {
-    props.tick();
-    const view = props.view();
-    const host = props.host();
-    const end = id ? markOf(id)?.to : ui.draft()?.to;
-    return view && host && end !== undefined ? bottomOf(view, host, end) + 8 : MIN_TOP;
   };
-  const color = (item: Annotation) => (item.state === "open" ? personMarkColor(item.author.name) : "#8a8478");
+
+  /** What the cards cannot say themselves: that they are loading or could not be loaded, and how many are resolved. */
+  const head = () =>
+    ui.store.error() ? (
+      <span role="alert">
+        <span class="notebook-comments__error">{t().loadFailed}</span>{" "}
+        <button type="button" class="notebook-comments__retry" onClick={() => void ui.store.refresh()}>
+          {t().retry}
+        </button>
+      </span>
+    ) : !ui.store.projection() ? (
+      <span>{t().loading}</span>
+    ) : ui.counts().resolved ? (
+      <button type="button" class="notebook-comments__toggle" onClick={() => ui.setShowResolved(!ui.showResolved())}>
+        {ui.showResolved() ? t().hideResolved : t().resolvedCount({ count: ui.counts().resolved })}
+      </button>
+    ) : null;
+  const headed = createMemo(() => !!ui.store.error() || !ui.store.projection() || ui.counts().resolved > 0);
 
   return (
     <>
-      <Show when={props.listButton && (layout() === "compact" || layout() === "phone") && (ui.counts().open || ui.counts().resolved)}>
+      <Show when={!room().beside && (ui.store.error() || (props.listButton && (ui.counts().open || ui.counts().resolved)))}>
         <button
+          ref={listBox}
           type="button"
           class="notebook-comments-open"
+          data-failed={ui.store.error() ? "" : undefined}
           onClick={() => ui.requestList()}
-          aria-label={t().commentsButton({ count: ui.counts().open })}
+          aria-label={ui.store.error() ? t().loadFailed : t().commentsButton({ count: ui.counts().open })}
+          title={ui.store.error() ? t().loadFailed : undefined}
         >
-          <i class="ti ti-message-circle" aria-hidden="true" />
-          {ui.counts().open}
+          <Show when={!ui.store.error()} fallback={<i class="ti ti-message-circle-x" aria-hidden="true" />}>
+            <i class="ti ti-message-circle" aria-hidden="true" />
+            {ui.counts().open}
+          </Show>
         </button>
       </Show>
-      <Show when={layout() === "wide" && column()}>
-        {(col) => (
-          <aside class="notebook-comments" aria-label={t().comments} style={{ left: `${col().right + GAP}px` }} onKeyDown={onKeyDown}>
-            <Show
-              when={ui.store.projection() && !ui.store.error() && !ui.counts().open && !ui.counts().resolved && !ui.draft()}
-              fallback={head()}
+      <Show when={visibleIds().length || ui.draft() || (room().beside && headed())}>
+        <aside
+          class="notebook-comments"
+          aria-label={t().comments}
+          style={{ "--comment-width": `${room().width}px`, "--comment-left": `${room().left}px` }}
+          onKeyDown={onKeyDown}
+        >
+          <Show when={room().beside && headed()}>
+            <div
+              ref={(element) => {
+                headBox = element;
+                parts.observe(element);
+                onCleanup(() => {
+                  parts.unobserve(element);
+                  headBox = undefined;
+                });
+              }}
+              class="notebook-comments__head"
+              data-shown={places().head ? "" : undefined}
+              aria-live="polite"
             >
-              <div class="nb-bare-margin">{head()}</div>
-            </Show>
-            <Show when={!ui.store.projection() && !ui.store.error()}>
-              <For each={[0, 1]}>
-                {(index) => (
-                  <div
-                    class="notebook-comments__skeleton"
-                    style={{ top: `${MIN_TOP + index * 96}px` }}
-                    aria-hidden={index ? "true" : undefined}
-                  >
-                    <CommentsLoading rows={1} />
-                  </div>
-                )}
-              </For>
-            </Show>
-            <Show when={ui.store.projection()}>
-              <For each={visibleIds()}>
-                {(id) => (
-                  <Show when={ui.byId(id)}>
-                    {(item) => (
-                      <CommentCard
-                        ui={ui}
-                        item={item()}
-                        ref={register(id)}
-                        style={{ top: `${placed().get(id) ?? (tops().get(id) ?? MIN_TOP) - LIFT}px` }}
-                      />
-                    )}
-                  </Show>
-                )}
-              </For>
-              <Show when={ui.draft()}>
-                <CommentComposer
-                  ui={ui}
-                  ref={register("__draft")}
-                  style={{ top: `${placed().get("__draft") ?? (tops().get("__draft") ?? MIN_TOP) - LIFT}px` }}
-                />
-              </Show>
-            </Show>
-          </aside>
-        )}
-      </Show>
-      <Show when={layout() === "compact" && column()}>
-        {(col) => (
-          // biome-ignore lint/a11y/noStaticElementInteractions: the dots and the popover inside take the keys; Escape returns to the passage.
-          <div class="notebook-comments-gutter" onKeyDown={onKeyDown}>
-            <For each={dots()}>
-              {(group) => (
-                <button
-                  type="button"
-                  class="notebook-comments-dot"
-                  data-active={group.some((entry) => entry.item.id === ui.active()) ? "" : undefined}
-                  style={{ top: `${group[0]!.top + 2}px`, left: `min(${col().right + 10}px, 100% - 1.75rem)` }}
-                  aria-label={t().dots({ count: group.length })}
-                  onClick={() => ui.activateFrom(group.map((entry) => entry.item.id))}
-                >
-                  <For each={group}>{(entry) => <span style={{ background: color(entry.item) }} />}</For>
-                  <Show when={group.length > 1}>{group.length}</Show>
-                </button>
-              )}
-            </For>
-            <Show when={ui.store.error()}>
-              <div class="notebook-comments-popover" style={{ top: `${MIN_TOP}px`, left: `${Math.max(0, col().right - POPOVER_WIDTH)}px` }}>
-                <div class="notebook-comment" data-active="" role="alert">
-                  {failed()}
-                </div>
-              </div>
-            </Show>
-            <Show when={!ui.draft() && activeItem()}>
-              {(item) => (
-                <div
-                  class="notebook-comments-popover"
-                  style={{ top: `${popoverTop(item().id)}px`, left: `${Math.max(0, col().right - POPOVER_WIDTH)}px` }}
-                >
-                  <CommentCard ui={ui} item={item()} />
-                </div>
-              )}
-            </Show>
-            <Show when={ui.draft()}>
-              <div
-                class="notebook-comments-popover"
-                style={{ top: `${popoverTop(null)}px`, left: `${Math.max(0, col().right - POPOVER_WIDTH)}px` }}
-              >
-                <CommentComposer ui={ui} />
-              </div>
-            </Show>
-          </div>
-        )}
+              {head()}
+            </div>
+          </Show>
+          <For each={visibleIds()}>
+            {(id) => (
+              <>
+                <Show when={faceAt(id) && ui.byId(id)}>{(item) => face(item, id)}</Show>
+                <Show when={(room().beside || ui.active() === id) && ui.byId(id)}>
+                  {(item) => <CommentCard ui={ui} item={item()} ref={register(id)} place={places().cards.get(id) ?? null} />}
+                </Show>
+              </>
+            )}
+          </For>
+          <Show when={!room().phone && ui.draft()}>
+            <CommentComposer ui={ui} ref={register(DRAFT)} place={places().cards.get(DRAFT) ?? null} />
+          </Show>
+        </aside>
       </Show>
       <CommentSheet ui={ui} open={sheetOpen()} onOpenChange={onSheetChange} />
     </>

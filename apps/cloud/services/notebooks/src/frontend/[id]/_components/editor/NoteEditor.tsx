@@ -1994,11 +1994,7 @@ function EditorInstance(
               layout={layoutTick}
             />
           </Show>
-          {comments.margin(
-            () => commentsHost,
-            () => commentsHost?.closest<HTMLElement>(".notebook-document-surface") ?? undefined,
-            setCommentsExtent,
-          )}
+          {comments.margin(() => commentsHost, setCommentsExtent)}
         </div>
       </ScrollArea>
       {comments.toolbar(() => scrollPort)}

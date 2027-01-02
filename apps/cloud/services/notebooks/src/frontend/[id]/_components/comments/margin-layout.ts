@@ -1,67 +1,86 @@
 /**
- * Where the margin's cards stand. Each card wants the height of its passage. The open card (or the composer) keeps
- * exactly that height; cards above it move up and cards below it move down until none overlap. Without an open card,
- * cards only move down. Nothing here moves the text.
+ * Where a note's comments stand. A comment stands as a card beside its passage where at least 200 px are free there and
+ * nothing that is wider than the text is on the card's height. Everywhere else a face stands at the edge, and a click
+ * opens the same card. Each card is decided for itself. Nothing here moves the text.
  */
-export const CARD_GAP = 6;
 
-export const stackCards = (
-  cards: readonly { want: number; height: number }[],
-  active: number,
-  minTop: number,
-  gap = CARD_GAP,
-): number[] => {
-  const tops = cards.map((card) => Math.max(minTop, card.want));
-  if (!cards.length) return tops;
-  if (active < 0) {
-    let next = minTop;
-    return tops.map((top, index) => {
-      const placed = Math.max(top, next);
-      next = placed + cards[index]!.height + gap;
-      return placed;
-    });
-  }
-  const placed = [...tops];
-  let below = placed[active]! + cards[active]!.height + gap;
-  for (let index = active + 1; index < cards.length; index++) {
-    placed[index] = Math.max(tops[index]!, below);
-    below = placed[index]! + cards[index]!.height + gap;
-  }
-  let above = placed[active]!;
-  for (let index = active - 1; index >= 0; index--) {
-    placed[index] = Math.min(tops[index]!, above - cards[index]!.height - gap);
-    above = placed[index]!;
-  }
-  // Cards pushed above the margin's head come back down, below it, in order.
-  if (placed[0]! < minTop) {
-    let next = minTop;
-    for (let index = 0; index < placed.length; index++) {
-      if (placed[index]! < next) placed[index] = next;
-      next = placed[index]! + cards[index]!.height + gap;
+/** The room between the text and its cards; a face at the edge of the text fits into it. */
+const CARD_SPACE = 28;
+/** The room right of the cards: the lines of the contents stand there (note-head.port.css). */
+const EDGE = 44;
+const CARD_MIN = 200;
+const CARD_MAX = 300;
+export const CARD_GAP = 10;
+export const FACE = 26;
+
+/** The room right of the text: whether a card stands there, where it begins and how wide it is. */
+export const cardRoom = (host: number, textEnd: number): { beside: boolean; width: number; left: number } => {
+  const free = host - textEnd - CARD_SPACE - EDGE;
+  return free >= CARD_MIN
+    ? { beside: true, width: Math.min(CARD_MAX, Math.floor(free)), left: Math.round(textEnd + CARD_SPACE) }
+    : { beside: false, width: Math.min(CARD_MAX, host - 2 * 16), left: 0 };
+};
+
+export type Band = { top: number; bottom: number };
+type CardPlace = { top: number; beside: boolean };
+/** `beside` the text, or `open` over it. A card without a form waits behind its face. */
+export type CardForm = { form: "beside" | "open"; top: number; left: number };
+
+const meets = (bands: readonly Band[], top: number, height: number) => bands.some((band) => band.top < top + height && band.bottom > top);
+
+/**
+ * Places the cards, which come in the order of their passages. Each wants the height of its passage and moves down until
+ * it meets no card before it. A card that meets something wide there becomes a face and takes no room. One that `waits`
+ * stays behind its face: what is wide beside it is not drawn at the moment.
+ *
+ * `pinned` is the card that a person opened from its passage: it stands exactly there, and the cards before it move up.
+ * Without enough room above, all of them come down in order, as without a pinned card.
+ */
+export const placeCards = (
+  cards: readonly { want: number; height: number; waits?: boolean }[],
+  { wide, pinned = -1, minTop = 0 }: { wide: readonly Band[]; pinned?: number; minTop?: number },
+): CardPlace[] => {
+  const wants = cards.map((card) => Math.max(minTop, card.want));
+  const fits = (index: number, top: number) => !cards[index]!.waits && !meets(wide, top, cards[index]!.height);
+  const placed: CardPlace[] = wants.map((top) => ({ top, beside: false }));
+  const down = (from: number, start: number) => {
+    let next = start;
+    for (let index = from; index < cards.length; index++) {
+      const top = Math.max(wants[index]!, next);
+      if (!fits(index, top)) continue;
+      placed[index] = { top, beside: true };
+      next = top + cards[index]!.height + CARD_GAP;
     }
+  };
+  const open = cards[pinned];
+  if (!open || !fits(pinned, wants[pinned]!)) {
+    down(0, minTop);
+    return placed;
   }
+  let above = wants[pinned]!;
+  for (let index = pinned - 1; index >= 0; index--) {
+    const top = Math.min(wants[index]!, above - cards[index]!.height - CARD_GAP);
+    if (top < minTop) {
+      for (let back = index + 1; back < pinned; back++) placed[back] = { top: wants[back]!, beside: false };
+      down(0, minTop);
+      return placed;
+    }
+    if (!fits(index, top)) continue;
+    placed[index] = { top, beside: true };
+    above = top;
+  }
+  placed[pinned] = { top: wants[pinned]!, beside: true };
+  down(pinned + 1, wants[pinned]! + open.height + CARD_GAP);
   return placed;
 };
 
-/**
- * How the note shows its comments, from the width of its surface alone (never from how many comments there are):
- * `wide` beside the text, `compact` as dots beside the lines with a popover, `phone` in sheets. The stylesheet decides with container queries; the margin reads it.
- */
-export type CommentsLayout = "wide" | "compact" | "phone";
-
-export const commentsLayout = (surface: Element | null | undefined): CommentsLayout => {
-  if (!surface) return "compact";
-  const value = getComputedStyle(surface).getPropertyValue("--notebook-comments-layout").trim();
-  return value === "wide" || value === "phone" ? value : "compact";
-};
-
-/** Dots of passages that start on about the same line share one button. */
-export const groupDots = <T extends { top: number }>(dots: readonly T[], tolerance = 8): T[][] => {
+/** Faces that would cover each other share one. */
+export const groupFaces = <T extends { top: number }>(faces: readonly T[]): T[][] => {
   const groups: T[][] = [];
-  for (const dot of [...dots].sort((a, b) => a.top - b.top)) {
+  for (const face of [...faces].sort((a, b) => a.top - b.top)) {
     const last = groups.at(-1);
-    if (last && Math.abs(last[0]!.top - dot.top) <= tolerance) last.push(dot);
-    else groups.push([dot]);
+    if (last && face.top - last[0]!.top < FACE + 2) last.push(face);
+    else groups.push([face]);
   }
   return groups;
 };
