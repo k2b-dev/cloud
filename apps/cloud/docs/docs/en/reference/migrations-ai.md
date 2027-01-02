@@ -448,7 +448,6 @@ tells an operator what to do before the update.
 | `created_by_service_account_id` of `ai.conversations`, and `owner_service_account_id` of `ai.conversation_creations` | Nothing: a service account has no chats any more |
 | `draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` | See [The draft belongs to a chat and a person](#the-draft-belongs-to-a-chat-and-a-person) |
 | The chats of a person or a service account that was removed | They are deleted with everything in them. The operator reads before the update how many there are |
-| What Core remembers of requests by people who have no chat and no other old data | If a program repeats such a request from before the update, it gets a new, empty chat instead of an error |
 
 The step stops, and everything stays as it was, if one of these is true:
 
@@ -502,12 +501,8 @@ time and without any content. The monthly budget counts these bookings and the r
 model, because a turn that it turns down has no learning run. A deleted chat or agent gives nothing back.
 For the learning runs of the current month, Core adds the bookings when it starts.
 
-If you start an older Core by mistake, it cannot store a new memory or a learning run and shows an
-error for that. It does not start at all if the same text stands at two agents of a person. An older
-Core that runs can still mark finished turns and observations as reviewed, because it looks at the
-person alone. The new Core then skips these turns when it looks at single turns, and these observations
-when it looks for recurring patterns. The older Core changes no stored memory by itself, and the next
-start of the new Core goes on as before.
+If you start an older Core by mistake, it does not finish its start, because the conversion removed a
+column that it needs. It changes no stored memory, and the next start of the new Core goes on as before.
 
 ## Code downloads come from the checker, not the route's name
 
