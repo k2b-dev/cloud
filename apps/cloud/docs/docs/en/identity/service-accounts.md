@@ -493,9 +493,10 @@ It ends with its person.
 Core creates the account of a personal agent together with the agent. The account has the
 name of the agent, so a history shows, for example, "Anna Berger via Gustav".
 
-- **Nobody can share with it.** `createAccess()` answers `400` for every level and asks to
-  share with the person instead. The account also cannot join or manage a group. It
-  already reaches everything that its person reaches.
+- **Nobody can share with it.** `createAccess()` refuses every level: its person gets
+  `ACCOUNT_USES_RIGHTS_OF_ITS_PERSON`, everybody else `ACCOUNT_NOT_AVAILABLE`, both with
+  `403`. The account also cannot join or manage a group. It already reaches everything that
+  its person reaches, so share with the person instead.
 - **It outlives its agent.** When the agent is deleted, the account is disabled at once and
   stays until the person is removed. What the agent wrote or created for its person stays
   theirs. Ask with [`ownActors()`](#what-a-person-and-their-keys-share), which also finds
