@@ -89,6 +89,15 @@ const until = async (holds: () => boolean) => {
     await Bun.sleep(20);
   }
 };
+/** Opens the field of a property that the note has no value for: from its row, or as the toolbar's menu does it. */
+const openEmpty = async (tab: Page, key: string, label: string) => {
+  if ((await row(tab, key).count()) > 0) await value(tab, key).click();
+  else {
+    await tab.evaluate(() => window.dispatchEvent(new CustomEvent("notebooks.head.addProperty", { detail: {}, cancelable: true })));
+    await tab.getByRole("button", { name: label, exact: true }).click();
+  }
+  await field(tab).waitFor();
+};
 const undo = (tab: Page) => tab.keyboard.press("ControlOrMeta+z");
 const caret = (tab: Page) =>
   tab.evaluate(() => {
@@ -409,7 +418,8 @@ test("the menu of a name renames for every note, and asks with the number of not
     expect(site.properties()[0]).toEqual({ key: "status", name: "State", kind: "text" });
     expect(site.text()).toBe(FULL + BODY);
 
-    site.counts({ notes: 7, unfit: 2 });
+    // The server counts the other notes, and the open one counts as it stands here.
+    site.counts({ notes: 6, unfit: 1 });
     await name(tab, "status").click();
     await tab.getByRole("button", { name: "Number", exact: true }).click();
     await tab.getByText("2 notes have a value that does not fit the kind Number.").waitFor();
@@ -427,6 +437,94 @@ test("the menu of a name renames for every note, and asks with the number of not
     site.define(PROPERTIES);
     await workspaceChanged(tab);
     await value(tab, "status").filter({ hasText: "open" }).waitFor();
+  } finally {
+    await close();
+  }
+});
+
+test("a value counts in both questions from the moment it is set, and one just taken away does not", async () => {
+  const { tab, close } = await open(1440, { text: BODY, properties: PROPERTIES });
+  try {
+    const ask = async (button: string, text: string) => {
+      await name(tab, "status").click();
+      await tab.getByRole("button", { name: button, exact: true }).click();
+      await tab.getByText(text).waitFor();
+      await tab.getByRole("button", { name: "Cancel", exact: true }).click();
+      await tab.getByText(text).waitFor({ state: "detached" });
+    };
+    await openEmpty(tab, "status", "Status");
+    await tab.keyboard.type("soon");
+    await tab.keyboard.press("Enter");
+    await ask("Delete property", "1 note has a value in it.");
+    await ask("Number", "1 note has a value that does not fit the kind Number.");
+    // Whoever counts on the server leaves this note out, so that it never counts twice.
+    const asked = site.calls.filter((call) => call.includes("/usage"));
+    expect(asked).toHaveLength(2);
+    for (const call of asked) expect(call).toContain("without=note01");
+    await value(tab, "status").click();
+    await tab.keyboard.press("Backspace");
+    await tab.keyboard.press("Enter");
+    await ask("Delete property", "No note has a value in it.");
+  } finally {
+    await close();
+  }
+});
+
+test("undo leads to exactly the text from before: a value emptied, removed or given another kind, and a list", async () => {
+  const text = `@_properties\n:::data\nstatus: open\nprice:\n  - 7\n  - 8\n\nshare:  12\ndone: true\n:::\n${BODY}`;
+  const { tab, errors, close } = await open(1440, { text, properties: PROPERTIES });
+  try {
+    const empty = async (key: string) => {
+      await value(tab, key).click();
+      await tab.keyboard.press("ControlOrMeta+a");
+      await tab.keyboard.press("Backspace");
+      await tab.keyboard.press("Enter");
+    };
+    const removeHere = async (key: string) => {
+      await name(tab, key).click();
+      await tab.getByRole("button", { name: "Remove from this note", exact: true }).click();
+    };
+    const write = async (key: string) => {
+      await value(tab, key).click();
+      await tab.keyboard.press("ControlOrMeta+a");
+      await tab.keyboard.type("5");
+      await tab.keyboard.press("Enter");
+    };
+    for (const act of [empty, removeHere, write])
+      for (const key of ["status", "price", "share"]) {
+        await act(key);
+        await until(() => site.text() !== text);
+        const changed = site.text();
+        await tab.locator(".cm-line").filter({ hasText: "Six stands" }).click();
+        await undo(tab);
+        await until(() => site.text() !== changed);
+        expect(site.text()).toBe(text);
+      }
+    // All of them after each other, the last one with the whole block, and back.
+    for (const key of ["status", "price", "share", "done"]) {
+      await removeHere(key);
+      await until(() => !(key in values()));
+    }
+    expect(site.text()).toBe(BODY);
+    await tab.locator(".cm-line").filter({ hasText: "Six stands" }).click();
+    for (const key of ["done", "share", "price", "status"]) {
+      await undo(tab);
+      await until(() => key in values());
+    }
+    expect(site.text()).toBe(text);
+
+    // Another kind for the property changes no text, and undo still knows the value before.
+    await write("status");
+    await until(() => values().status === "5");
+    await name(tab, "status").click();
+    await tab.getByRole("button", { name: "Number", exact: true }).click();
+    await until(() => site.properties()[0]!.kind === "number");
+    await tab.locator(".cm-line").filter({ hasText: "Six stands" }).click();
+    await undo(tab);
+    await until(() => values().status === "open");
+    expect(site.text()).toBe(text);
+    await row(tab, "status").and(tab.locator("[data-unfit]")).waitFor();
+    expect(errors).toEqual([]);
   } finally {
     await close();
   }
@@ -575,6 +673,129 @@ test("390: a value is entered by finger, and the page stays as wide as the phone
   }
 });
 
+for (const delay of [50, 200, 1000])
+  test(`${delay} ms under way: what one person writes at the very start stays, and the other's first value stays above it`, async () => {
+    let body = "Harbour festival\n\nThe crew keeps the paths free.\n";
+    const first = await open(1440, { text: body, properties: PROPERTIES });
+    const second = await openTab(1440, first.tab.url());
+    try {
+      const [one, two] = [first.tab, second.tab];
+      site.delay(delay);
+      const shown = (tab: Page) =>
+        tab.locator(".cm-content > .cm-line").evaluateAll((lines) => lines.map((line) => line.textContent).join("\n"));
+      const toStart = async () => {
+        await two.locator(".cm-content > .cm-line").first().click();
+        await two.keyboard.press("ControlOrMeta+Home");
+      };
+      const paste = (text: string) =>
+        two.evaluate((text) => {
+          const clipboardData = new DataTransfer();
+          clipboardData.setData("text/plain", text);
+          document
+            .querySelector(".cm-content")!
+            .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+        }, text);
+      let seed = 7822 + delay;
+      const random = (below: number) => {
+        seed = (seed * 48271) % 2147483647;
+        return seed % below;
+      };
+      // What the second person does at the top of the note, and what the note says then.
+      const acts: (() => Promise<{ act: () => Promise<void>; after: string }>)[] = [
+        async () => ({ act: () => two.keyboard.type("ab "), after: `ab ${body}` }),
+        async () => ({ act: () => paste("Two lines\nfrom elsewhere "), after: `Two lines\nfrom elsewhere ${body}` }),
+        async () => ({
+          act: async () => {
+            await two.keyboard.type("New title");
+            await two.keyboard.press("Enter");
+          },
+          after: `New title\n${body}`,
+        }),
+        async () => {
+          const word = /^\S+ /.exec(body)![0];
+          for (let index = 0; index < word.length; index++) await two.keyboard.press("Shift+ArrowRight");
+          await two.keyboard.press("Delete");
+          await until(() => site.text() === body.slice(word.length));
+          await one.waitForTimeout(delay + 50);
+          return { act: () => undo(two), after: body };
+        },
+        async () => {
+          // As a page template: it comes into a note without any text.
+          await two.keyboard.press("ControlOrMeta+a");
+          await two.keyboard.press("Delete");
+          await until(() => site.text() === "");
+          await one.waitForTimeout(delay + 50);
+          const template = "# Plan\n\nWho brings what\n\nWhen we meet\n";
+          return { act: () => paste(template), after: template };
+        },
+      ];
+      const rounds = delay < 1000 ? [0, 1, 2, 3, 0, 1, 2, 3, 4] : [0, 1, 2, 3, 4];
+      for (const [round, kind] of rounds.entries()) {
+        await toStart();
+        const { act, after } = await acts[kind]!();
+        await openEmpty(one, "status", "Status");
+        await one.keyboard.type(`round ${round}`);
+        // Both in the time in which neither sees the other, in either order.
+        const [early, late] = [random(delay), random(delay)];
+        await Promise.all([one.waitForTimeout(early).then(() => one.keyboard.press("Enter")), two.waitForTimeout(late).then(act)]);
+        const wanted = block(`status: round ${round}`) + after;
+        await until(() => site.text() === wanted);
+        for (const tab of [one, two])
+          await value(tab, "status")
+            .filter({ hasText: `round ${round}` })
+            .waitFor();
+        // Nobody has anything left to put right.
+        await one.waitForTimeout(2 * delay + 100);
+        expect(site.text()).toBe(wanted);
+        const seen = await shown(one);
+        expect(seen).not.toContain("_properties");
+        expect(await shown(two)).toBe(seen);
+        body = after;
+        await value(one, "status").click();
+        await one.keyboard.press("Backspace");
+        await one.keyboard.press("Enter");
+        await until(() => site.text() === body);
+        await row(two, "status").waitFor({ state: "detached" });
+      }
+      expect([...first.errors, ...second.errors]).toEqual([]);
+    } finally {
+      await first.close();
+      await second.close();
+    }
+  }, 150_000);
+
+test("a block below somebody's letters goes back to the top also when whoever gave the value has left", async () => {
+  const text = "Harbour festival\n\nTwelve people!\n";
+  const first = await open(1440, { text: text.replace("!", ""), properties: PROPERTIES });
+  const second = await openTab(1440, first.tab.url());
+  try {
+    // Who writes anywhere in the note is connected, and sees what the others write.
+    await second.tab.locator(".cm-line").filter({ hasText: "Twelve people" }).click();
+    await second.tab.keyboard.press("End");
+    await second.tab.keyboard.type("!");
+    await until(() => site.text() === text);
+    // A value from elsewhere, such as the command line, that comes in behind the first letters of both.
+    await first.tab.locator(".cm-content > .cm-line").first().click();
+    await first.tab.keyboard.press("ControlOrMeta+Home");
+    await first.tab.keyboard.type("ab ");
+    await until(() => site.text() === `ab ${text}`);
+    site.write((content) => content.insert(3, block("status: open")));
+    const wanted = `${block("status: open")}ab ${text}`;
+    const deadline = performance.now() + 15_000;
+    while (site.text() !== wanted && performance.now() < deadline)
+      for (const { tab } of [first, second]) {
+        expect(await tab.locator(".cm-content").innerText()).not.toContain("_properties");
+        await tab.waitForTimeout(50);
+      }
+    expect(site.text()).toBe(wanted);
+    for (const { tab } of [first, second]) await value(tab, "status").filter({ hasText: "open" }).waitFor();
+    expect([...first.errors, ...second.errors]).toEqual([]);
+  } finally {
+    await first.close();
+    await second.close();
+  }
+});
+
 test("random edits by mouse and keyboard, in the rows and in the text, end at the start with undo", async () => {
   const { tab, errors, close } = await open(1440);
   try {
@@ -587,7 +808,7 @@ test("random edits by mouse and keyboard, in the rows and in the text, end at th
     };
     for (let step = 0; step < 40; step++) {
       const before = site.text();
-      const act = random(4);
+      const act = random(6);
       if (act === 0) await value(tab, "done").click();
       else if (act === 1) {
         const key = ["status", "price", "share"][random(3)]!;
@@ -595,6 +816,18 @@ test("random edits by mouse and keyboard, in the rows and in the text, end at th
         await value(tab, key).click();
         await tab.keyboard.type(["11", "x y", "soon", "4.5"][random(4)]!);
         await tab.keyboard.press("Enter");
+      } else if (act === 2) {
+        const key = ["status", "price", "share"][random(3)]!;
+        if (!(key in values())) continue;
+        await value(tab, key).click();
+        await tab.keyboard.press("ControlOrMeta+a");
+        await tab.keyboard.press("Backspace");
+        await tab.keyboard.press("Enter");
+      } else if (act === 3) {
+        const key = ["due", "price", "share"][random(3)]!;
+        if (!(key in values())) continue;
+        await name(tab, key).click();
+        await tab.getByRole("button", { name: "Remove from this note", exact: true }).click();
       } else {
         await tab
           .locator(".cm-line")

@@ -114,6 +114,9 @@ export const startNotePage = async () => {
   let held: Promise<void> | null = null;
   /** The notes' connection: while it is down, every try to connect is refused. */
   let connected = true;
+  /** So long every live message is under way, in each direction. */
+  let travel = 0;
+  const later = (arrive: () => void) => (travel > 0 ? void setTimeout(arrive, travel) : arrive());
   /** The server answers what a page writes with this error, as after the end of a session. */
   let refusal: string | null = null;
   const calls: string[] = [];
@@ -328,25 +331,30 @@ export const startNotePage = async () => {
       open: (socket) => void open.add(socket),
       close: (socket) => void open.delete(socket),
       message(socket, raw) {
-        const message = JSON.parse(String(raw));
-        const { noteId } = message.payload;
-        if (message.type === notebooksYjs.wsType.replayRequest) {
-          socket.send(push(noteId, state(noteId), null));
-          socket.send(
-            JSON.stringify({
-              type: notebooksYjs.wsType.replayReady,
-              payload: { noteId, cursor: null, restoreRevision: "0", peerId: socket.data.peer },
-            }),
-          );
-        } else if (message.type === notebooksYjs.wsType.syncPublish && refusal) {
-          socket.send(JSON.stringify({ type: notebooksYjs.wsType.error, payload: { noteId, code: refusal } }));
-        } else if (message.type === notebooksYjs.wsType.syncPublish) {
-          Y.applyUpdate(docs.get(noteId)!, Buffer.from(message.payload.payload, "base64"));
-          for (const other of open) other.send(push(noteId, message.payload.payload, socket.data.peer));
-        }
+        later(() => receive(socket, String(raw)));
       },
     },
   });
+  const receive = (from: Bun.ServerWebSocket<{ peer: string }>, raw: string) => {
+    const sendTo = (socket: typeof from, message: string) => later(() => void socket.send(message));
+    const message = JSON.parse(raw);
+    const { noteId } = message.payload;
+    if (message.type === notebooksYjs.wsType.replayRequest) {
+      sendTo(from, push(noteId, state(noteId), null));
+      sendTo(
+        from,
+        JSON.stringify({
+          type: notebooksYjs.wsType.replayReady,
+          payload: { noteId, cursor: null, restoreRevision: "0", peerId: from.data.peer },
+        }),
+      );
+    } else if (message.type === notebooksYjs.wsType.syncPublish && refusal) {
+      sendTo(from, JSON.stringify({ type: notebooksYjs.wsType.error, payload: { noteId, code: refusal } }));
+    } else if (message.type === notebooksYjs.wsType.syncPublish) {
+      Y.applyUpdate(docs.get(noteId)!, Buffer.from(message.payload.payload, "base64"));
+      for (const other of open) sendTo(other, push(noteId, message.payload.payload, from.data.peer));
+    }
+  };
 
   return {
     /** The next page load shows this note; returns its address. `others` are more notes of the notebook, by id. */
@@ -362,8 +370,10 @@ export const startNotePage = async () => {
       held = null;
       connected = true;
       refusal = null;
+      travel = 0;
       calls.length = 0;
       properties = page.properties ?? [];
+      usage = { notes: 0, unfit: 0 };
       return `http://127.0.0.1:${server.port}/app/notebooks/book01/notes/note01`;
     },
     /** The answers with another note wait until the returned function is called. */
@@ -381,6 +391,10 @@ export const startNotePage = async () => {
     connect: (up: boolean) => {
       connected = up;
       if (!up) for (const socket of open) socket.close();
+    },
+    /** From now on every live message takes so long to the server, and as long from there to a page. */
+    delay: (milliseconds: number) => {
+      travel = milliseconds;
     },
     /** The server takes no more of what a page writes, and says why. */
     refuse: (code: (typeof notebooksYjs.errorCode)[keyof typeof notebooksYjs.errorCode]) => {

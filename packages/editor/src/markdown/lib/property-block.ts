@@ -39,6 +39,19 @@ const lineEnd = (text: string, from: number): number => {
   return end < 0 ? text.length : end + 1;
 };
 
+/** The line of a property that begins here, with the items of a list below it. */
+const entryAt = (text: string, from: number): Entry | null => {
+  const line = (at: number) => text.slice(at, lineEnd(text, at)).replace(/\r?\n$/, "");
+  const pair = LINE_RE.exec(line(from));
+  if (!pair) return null;
+  const entry = { key: pair[1]!, raw: pair[2]!.trim(), from, to: lineEnd(text, from) };
+  for (let item = ITEM_RE.exec(line(entry.to)); item; item = ITEM_RE.exec(line(entry.to))) {
+    entry.raw = entry.raw ? `${entry.raw}, ${item[1]!.trim()}` : item[1]!.trim();
+    entry.to = lineEnd(text, entry.to);
+  }
+  return entry;
+};
+
 const blockAt = (text: string, from: number): Block | null => {
   if (!text.startsWith("@_", from)) return null;
   const headEnd = lineEnd(text, lineEnd(text, from));
@@ -47,25 +60,18 @@ const blockAt = (text: string, from: number): Block | null => {
   const entries: Entry[] = [];
   for (let at = headEnd; at < text.length; ) {
     const to = lineEnd(text, at);
-    const line = text.slice(at, to).replace(/\r?\n$/, "");
-    if (line.trim() === ":::") return { from, foot: at, to, entries };
-    const pair = LINE_RE.exec(line);
-    const item = ITEM_RE.exec(line);
-    const last = entries.at(-1);
-    if (pair) entries.push({ key: pair[1]!, raw: pair[2]!.trim(), from: at, to });
-    else if (item && last && last.to === at) {
-      last.raw = last.raw ? `${last.raw}, ${item[1]!.trim()}` : item[1]!.trim();
-      last.to = to;
-    }
-    at = to;
+    if (text.slice(at, to).trim() === ":::") return { from, foot: at, to, entries };
+    const entry = entryAt(text, at);
+    if (entry) entries.push(entry);
+    at = entry?.to ?? to;
   }
   // Without its end it is no block, and the text stays readable as it is.
   return null;
 };
 
-const blocksOf = (text: string): Block[] => {
+const blocksOf = (text: string, from = 0): Block[] => {
   const blocks: Block[] = [];
-  for (let block = blockAt(text, 0); block; block = blockAt(text, block.to)) blocks.push(block);
+  for (let block = blockAt(text, from); block; block = blockAt(text, block.to)) blocks.push(block);
   return blocks;
 };
 
@@ -104,6 +110,11 @@ export const writtenValue = (value: NamedDataScalar | null): string => {
 export const writtenProperty = (text: string, key: string): string => firstEntries(blocksOf(text)).get(key)?.raw ?? "";
 
 const lineOf = (key: string, written: string) => `${key}: ${written}\n`;
+/** The lines of a property exactly as they are written. */
+const linesOf = (text: string, { from, to }: Entry) => {
+  const lines = text.slice(from, to);
+  return lines.endsWith("\n") ? lines : `${lines}\n`;
+};
 
 /** Takes lines out of a block, and the block itself with its last one. */
 const without = (block: Block, gone: readonly Entry[]): TextChange[] => {
@@ -140,6 +151,68 @@ export const changeProperty = (text: string, key: string, written: string): Text
   return [...removed, change].sort((a, b) => a.from - b.from);
 };
 
+/** As `changeProperty`, with the lines that the property had in `before` and at the place where they stood. */
+const restoreProperty = (text: string, key: string, before: string): TextChange[] => {
+  const was = blocksOf(before).flatMap(({ entries }) => entries);
+  const index = was.findIndex((entry) => entry.key === key);
+  if (index < 0) return changeProperty(text, key, "");
+  const insert = linesOf(before, was[index]!);
+  const blocks = blocksOf(text);
+  if (!blocks[0]) return [{ from: 0, to: 0, insert: `${HEAD}${insert}${FOOT}` }];
+  const now = firstEntries(blocks);
+  const entry = now.get(key);
+  if (entry) return [{ from: entry.from, to: entry.to, insert }];
+  const above = was.slice(0, index).findLast((other) => now.has(other.key));
+  const below = was.slice(index).find((other) => now.has(other.key));
+  const at = above ? now.get(above.key)!.to : below ? now.get(below.key)!.from : blocks[0].foot;
+  return [{ from: at, to: at, insert }];
+};
+
+/** What takes changes back from the text that they left behind. */
+const inverse = (text: string, changes: readonly TextChange[]): TextChange[] => {
+  let moved = 0;
+  return changes.map(({ from, to, insert }) => {
+    const back = { from: from + moved, to: from + moved + insert.length, insert: text.slice(from, to) };
+    moved += insert.length - (to - from);
+    return back;
+  });
+};
+
+/**
+ * The way back and forth over a change of one property (`changeProperty`). Both give null once somebody else has given
+ * the property another value. The text comes out letter for letter as it was; where another property has changed since,
+ * the lines of this one go back to their place among the others.
+ */
+export const propertyStep = (text: string, key: string, changes: readonly TextChange[]) => {
+  const top = (given: string) => given.slice(0, propertyBlockEnd(given));
+  const [before, after] = [top(text), top(applyTextChanges(text, changes))];
+  const back = inverse(text, changes);
+  const turn = (from: string, to: string, exact: readonly TextChange[]) => (now: string) => {
+    if (writtenProperty(now, key) !== writtenProperty(from, key)) return null;
+    return top(now) === from ? exact : restoreProperty(now, key, to);
+  };
+  return { undo: turn(after, before, back), redo: turn(before, after, changes) };
+};
+
+/** The end of the block that begins here below other text, and of those that follow it at once; 0 where none begins. */
+export const strayPropertiesEnd = (text: string, at: number): number =>
+  at > 0 && at >= propertyBlockEnd(text) ? (blocksOf(text, at).at(-1)?.to ?? 0) : 0;
+
+/**
+ * Brings the block that begins at `at` back to the top, above the letters that came before it, which stay as they are.
+ * What the top holds already counts.
+ */
+export const raiseProperties = (text: string, at: number): TextChange[] => {
+  const to = strayPropertiesEnd(text, at);
+  const home = blocksOf(text);
+  if (to === 0) return [];
+  const known = firstEntries(home);
+  const arriving = [...firstEntries(blocksOf(text, at)).values()].filter(({ key }) => !known.has(key));
+  const insert = home[0] ? arriving.map((entry) => linesOf(text, entry)).join("") : text.slice(at, to);
+  const place = home[0]?.foot ?? 0;
+  return [...(insert ? [{ from: place, to: place, insert }] : []), { from: at, to, insert: "" }];
+};
+
 /**
  * What two people did at the same moment can leave a line outside the block (one took the last value away while the other
  * added one), a second block, or two lines for one property. Whoever wrote such a line puts it right: `own` holds what
@@ -155,11 +228,10 @@ export const settleProperties = (text: string, own: ReadonlyMap<string, string>)
       at = block.to;
       continue;
     }
-    const to = lineEnd(text, at);
-    const pair = LINE_RE.exec(text.slice(at, to).replace(/\r?\n$/, ""));
-    if (!pair || own.get(pair[1]!) !== pair[2]!.trim()) break;
-    loose.push({ key: pair[1]!, raw: pair[2]!.trim(), from: at, to });
-    at = to;
+    const entry = entryAt(text, at);
+    if (!entry || own.get(entry.key) !== entry.raw) break;
+    loose.push(entry);
+    at = entry.to;
   }
   const isOwn = (entry: Entry) => own.get(entry.key) === entry.raw;
   const home = blocks[0];
@@ -168,8 +240,8 @@ export const settleProperties = (text: string, own: ReadonlyMap<string, string>)
   const settled = new Set(
     blocks.flatMap((block, index) => (index > 0 && block.entries.every(isOwn) ? [] : block.entries.map(({ key }) => key))),
   );
-  const arriving = new Map(moving.filter(({ key }) => !settled.has(key)).map((entry) => [entry.key, entry.raw]));
-  const insert = [...arriving].map(([key, raw]) => lineOf(key, raw)).join("");
+  const arriving = new Map(moving.filter(({ key }) => !settled.has(key)).map((entry) => [entry.key, linesOf(text, entry)]));
+  const insert = [...arriving.values()].join("");
   const seen = new Set<string>();
   const lost = blocks.flatMap((block, index) =>
     index > 0 && block.entries.every(isOwn)

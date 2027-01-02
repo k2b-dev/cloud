@@ -19,6 +19,8 @@ import {
 import { renderedHeadingLine } from "@k2b/editor/markdown/lib/heading-anchors";
 import {
   changeProperty,
+  propertyStep,
+  raiseProperties,
   readProperties,
   settleProperties,
   type TextChange,
@@ -163,6 +165,7 @@ import {
   scrollToReadingPosition,
 } from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
+import { strayProperties, strayPropertiesExtension, strayPropertiesHidden } from "./stray-properties";
 import { createSyncEnded, SyncEndedBar } from "./sync-ended";
 import { createSyncStateBridge } from "./sync-state";
 import { createTabKeyPreference } from "./tab-key-preference";
@@ -181,6 +184,8 @@ const HEADING_REACHED = 60;
 const firstEditsSettled = Annotation.define<boolean>();
 /** How long leaving the note waits for the first edits to reach the live note before it asks. */
 const FIRST_EDITS_LEAVE_WAIT_MS = 5_000;
+/** So long a block of properties below the letters of somebody waits for the person who wrote it; longer than a slow round trip. */
+const STRAY_PROPERTIES_WAIT_MS = 3_000;
 /** How often a note that is only read tries again to load a newer saved text, waiting 1, 2, then 4 s. */
 const SAVED_TEXT_RETRIES = 3;
 /** After it, a request for the next note counts as failed, and the open note offers to try again. */
@@ -1088,7 +1093,8 @@ function EditorInstance(
   addExtension(editor.noteScroller);
   // What stands under the title, as the preview and Book draw it. A newer one is written into what is drawn.
   const noteHead = () => props.noteHead?.(props.noteId) ?? null;
-  addExtension(() => (richMode() ? [propertyLinesExtension, propertyRowKeys] : []));
+  addExtension(strayPropertiesExtension(() => provider?.isUndoing() ?? false));
+  addExtension(() => (richMode() ? [propertyLinesExtension, strayPropertiesHidden, propertyRowKeys] : []));
   addExtension(() => titleLineExtension(untrack(noteHead), { rich: richMode() }));
   createEffect(() => {
     const head = noteHead();
@@ -1471,15 +1477,11 @@ function EditorInstance(
     if (collabActive() && undoManager) withoutUndoStep(undoManager, change);
     else change();
   };
-  const putProperty = (key: string, written: string): boolean => {
-    const view = editorView();
-    if (!view || !writable()) return false;
-    const changes = changeProperty(view.state.doc.toString(), key, written);
-    ownProperties.set(key, written);
-    if (changes.length > 0) changeTextProperties(view, changes);
+  const putProperty = (view: EditorView, key: string, changes: readonly TextChange[]) => {
+    changeTextProperties(view, changes);
+    ownProperties.set(key, writtenProperty(view.state.doc.toString(), key));
     if (tocDebounceTimer) clearTimeout(tocDebounceTimer);
     emitDerivedDocState();
-    return changes.length > 0;
   };
   /** One step for undo, which takes back only this person's value: one that somebody else wrote since stays. */
   const onWriteProperty = (event: Event) => {
@@ -1487,21 +1489,61 @@ function EditorInstance(
     if (!view || !writable()) return;
     event.preventDefault();
     const { key, written } = (event as CustomEvent<PropertyWriteEventDetail>).detail;
-    const stands = () => writtenProperty(editorView()?.state.doc.toString() ?? "", key);
-    const before = stands();
-    if (!putProperty(key, written) || !collabActive()) return;
-    const after = stands();
-    const turn = (from: string, to: string) => () => stands() === from && putProperty(key, to);
-    provider?.addUndoStep({ undo: turn(after, before), redo: turn(before, after) });
+    const text = view.state.doc.toString();
+    const changes = changeProperty(text, key, written);
+    if (changes.length === 0) return;
+    const step = propertyStep(text, key, changes);
+    putProperty(view, key, changes);
+    if (!collabActive()) return;
+    const turn = (direction: "undo" | "redo") => () => {
+      const now = editorView();
+      const turned = now && writable() ? step[direction](now.state.doc.toString()) : null;
+      if (!now || !turned || turned.length === 0) return false;
+      putProperty(now, key, turned);
+      return true;
+    };
+    provider?.addUndoStep({ undo: turn("undo"), redo: turn("redo") });
     structureChanged();
   };
-  // Two people who write at once can leave a second block or a line beside it. Whoever wrote the line puts it right.
+  /** Brings a block that landed below somebody's letters back to the top; the letters stay where they are. */
+  const raiseStrayProperties = () => {
+    const view = editorView();
+    const stray = view && strayProperties(view.state);
+    if (disposed || !view || !stray || !writable()) return;
+    const text = view.state.doc.toString();
+    const changes = raiseProperties(text, stray.at);
+    if (changes.length === 0) return;
+    // Two people who do this at once leave the block twice at the top, and both take the second one away.
+    const raised = text.slice(stray.at);
+    for (const { key } of readProperties(raised)) ownProperties.set(key, writtenProperty(raised, key));
+    changeTextProperties(view, changes);
+    emitDerivedDocState();
+  };
+  let raiseTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(raiseTimer));
+  // Two people who write at once can leave the block below the letters of one, a second block or a line beside it.
+  // Whoever wrote the line puts it right; the others only bring a block back to the top that still waits for it.
   addExtension(
     EditorView.updateListener.of((update) => {
-      if (ownProperties.size === 0 || !update.docChanged || !update.transactions.some((tr) => tr.annotation(ySyncAnnotation))) return;
+      const merged = (tr: Transaction) => tr.annotation(ySyncAnnotation) || tr.annotation(firstEditsSettled);
+      if (!update.docChanged || !update.transactions.some(merged)) return;
       queueMicrotask(() => {
         const view = editorView();
         if (disposed || !view || !writable()) return;
+        const stray = strayProperties(view.state);
+        if (stray) {
+          const author = collabActive() ? Y.createRelativePositionFromTypeIndex(ytext, stray.at).item?.client : undefined;
+          if (stray.own || author === doc.clientID) raiseStrayProperties();
+          else
+            raiseTimer ??= setTimeout(
+              () => {
+                raiseTimer = undefined;
+                raiseStrayProperties();
+              },
+              STRAY_PROPERTIES_WAIT_MS * (1 + Math.random()),
+            );
+        }
+        if (ownProperties.size === 0) return;
         const changes = settleProperties(view.state.doc.toString(), ownProperties);
         if (changes.length > 0) changeTextProperties(view, changes);
       });

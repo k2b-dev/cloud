@@ -7,8 +7,11 @@ import {
   noteBody,
   PROPERTY_BLOCK_NAME,
   propertyBlockEnd,
+  propertyStep,
+  raiseProperties,
   readProperties,
   settleProperties,
+  strayPropertiesEnd,
   writtenProperty,
   writtenValue,
 } from "./property-block";
@@ -89,6 +92,67 @@ describe("the block of a note's properties", () => {
   });
 });
 
+describe("undo of a value", () => {
+  const LISTED = `@_properties\n:::data\nstatus: open\ntags:\n  - a\n  - b\n\ndue:  2027-01-15\ndone: true\n:::\n${BODY}`;
+  const step = (text: string, key: string, written: string) => {
+    const changes = changeProperty(text, key, written);
+    return { text: applyTextChanges(text, changes), ...propertyStep(text, key, changes) };
+  };
+  const turn = (text: string, back: (now: string) => readonly { from: number; to: number; insert: string }[] | null) => {
+    const changes = back(text);
+    return changes && applyTextChanges(text, changes);
+  };
+
+  test("leads back to the same text, letter for letter, and redo forward again", () => {
+    for (const key of ["status", "tags", "due", "done"])
+      for (const written of ["", "x"]) {
+        const done = step(LISTED, key, written);
+        expect(done.text).not.toBe(LISTED);
+        expect(turn(done.text, done.undo)).toBe(LISTED);
+        expect(turn(LISTED, done.redo)).toBe(done.text);
+      }
+    const only = `${block("status: open")}${BODY}`;
+    const emptied = step(only, "status", "");
+    expect(emptied.text).toBe(BODY);
+    expect(turn(BODY, emptied.undo)).toBe(only);
+    const first = step(BODY, "status", "open");
+    expect(turn(first.text, first.undo)).toBe(BODY);
+  });
+
+  test("keeps the place and the lines of a value after somebody else has changed another one", () => {
+    const removed = step(LISTED, "tags", "");
+    const now = set(removed.text, "status", "closed");
+    expect(turn(now, removed.undo)).toBe(LISTED.replace("open", "closed"));
+    // Without the line above, it goes before the one below; without any, it gets the block again.
+    const first = step(LISTED, "status", "");
+    expect(turn(set(first.text, "done", false), first.undo)).toBe(LISTED.replace("done: true", "done: false"));
+    expect(turn(BODY, removed.undo)).toBe(`@_properties\n:::data\ntags:\n  - a\n  - b\n:::\n${BODY}`);
+  });
+
+  test("leaves what somebody else has written in the same property", () => {
+    const changed = step(LISTED, "status", "mine");
+    expect(changed.undo(set(changed.text, "status", "theirs"))).toBeNull();
+    expect(changed.redo(set(LISTED, "status", "theirs"))).toBeNull();
+  });
+});
+
+describe("letters that came before the block", () => {
+  test("stay as they are, and the block goes back to the top", () => {
+    const raise = (text: string) => applyTextChanges(text, raiseProperties(text, text.indexOf("@_")));
+    expect(raise(`ab${block("status: open")}${BODY}`)).toBe(`${block("status: open")}ab${BODY}`);
+    expect(raise(`# New\n\nText\n${block("a: 1")}${block("b: 2")}`)).toBe(`${block("a: 1")}${block("b: 2")}# New\n\nText\n`);
+    expect(raise(`ab@_properties\n:::data\na: 1\n`)).toBe("ab@_properties\n:::data\na: 1\n");
+    expect(raise(`${block("status: open")}${BODY}`)).toBe(`${block("status: open")}${BODY}`);
+  });
+
+  test("the block joins the one at the top, whose values count", () => {
+    const text = `${block("status: open")}ab${block("status: done", "tags:", "  - a")}${BODY}`;
+    const at = text.lastIndexOf("@_");
+    expect(strayPropertiesEnd(text, at)).toBe(text.indexOf(BODY));
+    expect(applyTextChanges(text, raiseProperties(text, at))).toBe(`${block("status: open", "tags:", "  - a")}ab${BODY}`);
+  });
+});
+
 describe("two people at the same moment", () => {
   test("two blocks read as one, and the first line of a property counts", () => {
     const text = `${block("status: open")}${block("status: done", "due: 2027-01-15")}${BODY}`;
@@ -123,5 +187,7 @@ describe("two people at the same moment", () => {
       `${block("status: open", "due: 2027-01-15")}${BODY}`,
     );
     expect(settle(BODY, { due: "2027-01-15" })).toBe(BODY);
+    // A list stays a list.
+    expect(settle(`tags:\n  - a\n  - b\n${BODY}`, { tags: "a, b" })).toBe(`${block("tags:", "  - a", "  - b")}${BODY}`);
   });
 });
