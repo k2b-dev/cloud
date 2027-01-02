@@ -58,11 +58,7 @@ export function NoteRowMenu(props: { note: SidebarNote; title?: string; items: D
           label={t().addSubnoteTo({ title: title() })}
           tooltip={t().addSubnote}
           // The row can be dragged. A press that moves a little is still a click on the button.
-          draggable={true}
-          onDragStart={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-          }}
+          onMouseDown={(event) => event.preventDefault()}
           // The second click of a double click belongs to the note that the first one created.
           onClick={(event) => {
             if (event.detail <= 1) props.onAddSubnote?.();

@@ -789,14 +789,17 @@ for (const width of [320, 390])
       await caret(page, "Charger");
       const tools = page.locator(".notebooks-editor-toolbar__tools");
       expect(await tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      for (const label of ["Textstil: Text", "Einfügen"]) {
+      for (const [label, group] of [
+        ["Textstil: Text", "Blöcke"],
+        ["Einfügen", "Grundlagen"],
+      ] as const) {
         const trigger = page.getByRole("button", { name: label, exact: true });
         const box = await trigger.boundingBox();
         expect(box!.x).toBeGreaterThanOrEqual(0);
         expect(box!.x + box!.width).toBeLessThanOrEqual(width);
         await trigger.tap();
         await page.getByRole("menuitem").first().waitFor();
-        await page.getByRole("group", { name: "Blöcke" }).waitFor();
+        await page.getByRole("group", { name: group }).waitFor();
         const clipped = await page
           .locator(".k2-menu:visible .k2-mi-label")
           .evaluateAll((items) =>

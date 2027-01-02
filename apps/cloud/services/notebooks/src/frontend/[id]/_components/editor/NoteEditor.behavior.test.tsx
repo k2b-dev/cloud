@@ -400,7 +400,7 @@ describe("Notebook attachment and recovery surface integration", () => {
     await app.dom.settlePopupTimers();
     const menu = document.getElementById(insert.getAttribute("aria-controls")!);
     const item = Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []).find((entry) =>
-      entry.textContent?.includes("Attach file or image"),
+      entry.textContent?.includes("File from this notebook"),
     );
     expect(item).toBeDefined();
     expect(item?.matches(":disabled, [aria-disabled=true]")).toBe(false);

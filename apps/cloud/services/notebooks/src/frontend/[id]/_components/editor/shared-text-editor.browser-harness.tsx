@@ -26,7 +26,7 @@ import { encoding } from "@k2b/stdlib";
 import { AppWorkspace, Button, installAppWorkspaceController, LocaleProvider, NoticeCard, ScrollArea } from "@k2b/ui";
 import { type MenuAction, TextEditor, type TextEditorControls, tablesIn } from "@k2b/ui/text-editor";
 import * as T from "@k2b/ui/text-editor/model";
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, onMount, Show, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import { yCollab } from "y-codemirror.next";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";

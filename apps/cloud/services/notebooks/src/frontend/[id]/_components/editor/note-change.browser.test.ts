@@ -649,7 +649,7 @@ const fields: Record<string, { query?: string; open: (page: Page) => Promise<unk
     open: async (page) => {
       await page.locator(".cm-line", { hasText: "Dieser Text" }).click();
       await page.getByRole("button", { name: "Insert", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Attach file or image" }).click();
+      await page.getByRole("menuitem", { name: "File from this notebook" }).click();
     },
     field: "[role=dialog]",
     words: null,
