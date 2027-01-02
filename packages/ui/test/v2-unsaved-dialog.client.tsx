@@ -23,6 +23,8 @@ export type Setup = {
   status?: string;
   /** The way to another task at the start of the foot. */
   aside?: string;
+  /** Another button of the application beside the line. */
+  more?: string;
   wide?: boolean;
   touch?: boolean;
 };
@@ -41,6 +43,8 @@ declare global {
       takes: (ms: number) => void;
       /** The application saves by itself and reports why that failed. */
       report: (reason: string | undefined) => void;
+      /** How many people the list shows: rows that come or go by themselves. */
+      rows: (value: number) => void;
     };
   }
 }
@@ -57,6 +61,7 @@ const App = () => {
   const en = setup.locale === "en";
   const [note, setNote] = createSignal("");
   const [count, setCount] = createSignal(0);
+  const [rows, setRows] = createSignal(setup.rows ?? 4);
   const [reason, setReason] = createSignal<string>();
   const [open, setOpen] = createSignal(true);
   const [saving, setSaving] = createSignal(false);
@@ -95,6 +100,7 @@ const App = () => {
       ms = value;
     },
     report: setReason,
+    rows: setRows,
   };
   const close = () => {
     hits.push("close");
@@ -118,7 +124,7 @@ const App = () => {
   const Content = () => (
     <>
       <List label={en ? "Access" : "Zugriff"}>
-        <For each={Array.from({ length: setup.rows ?? 4 }, (_, index) => index)}>
+        <For each={Array.from({ length: rows() }, (_, index) => index)}>
           {(index) => <Row lines={[people[index % people.length]!, `person-${index + 1}@example.org`]} />}
         </For>
       </List>
@@ -146,7 +152,14 @@ const App = () => {
             wide={setup.wide}
             status={setup.status}
             footStart={setup.aside ? <Button variant="text">{setup.aside}</Button> : undefined}
-            foot={<Foot />}
+            foot={
+              <>
+                <Show when={setup.more}>
+                  <Button onClick={() => hits.push("more")}>{setup.more}</Button>
+                </Show>
+                <Foot />
+              </>
+            }
           >
             <Content />
           </Dialog>

@@ -22126,9 +22126,18 @@
 }
 .k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-bar-end {
   flex: 1 1 330px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   min-width: 0;
   min-height: 36px;
-  container: k2-unsaved-line / inline-size;
+}
+/* Another button of the application in the foot stands beside the line while 252 px stay for the line, else on a row of
+   its own. The number, both buttons and the way to what changes fit into these 252 px, and they are the same in every
+   state, so nothing moves with the first change. After a failed save the button stays level with the two of the line. */
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-bar-end > .k2-btn {
+  flex: none;
+  align-self: flex-end;
+  margin-block: calc((36px - var(--k2-unsaved-button)) / 2);
 }
 .k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > :is(.k2-bar-end, .k2-dialog-aside) .k2-btn {
   position: relative;
@@ -22142,7 +22151,7 @@
   font: var(--k2-unsaved-font);
   font-weight: 500;
 }
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-dialog-aside > .k2-btn::after,
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > :is(.k2-bar-end, .k2-dialog-aside) > .k2-btn::after,
 .k2-ui .k2-dialog > [data-slot="foot"] :is(.k2-unsaved-acts > .k2-btn, .k2-unsaved-idle > .k2-btn, .k2-unsaved > .k2-unsaved-show)::after {
   content: "";
   position: absolute;
@@ -22150,8 +22159,9 @@
 }
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved,
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-idle {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 252px;
+  /* the line has the room of the foot: the least width of a bar that comes failed (unsaved-bar.tsx) is a page's */
+  min-width: 0 !important;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -22161,6 +22171,9 @@
 }
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-idle {
   column-gap: 4px;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end > .k2-unsaved {
+  container: k2-unsaved-line / inline-size;
 }
 /* there too the words give way to the number, never the buttons: two lines of them are no higher than the line, as they
    reach into its edges */

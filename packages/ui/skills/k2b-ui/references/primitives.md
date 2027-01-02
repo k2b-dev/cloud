@@ -1878,7 +1878,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   of the content, which scrolls, and neither the buttons nor the content move. A
   dialog of a row or two grows upwards instead. The field that has the focus is
   never covered: the dialog then grows down. The dialog's `status` or `footStart`
-  stands beside the line, or above it where it does not fit, in every state.
+  stands beside the line, or above it where it does not fit, in every state; so
+  does another button in the `foot` (`foot={<><Button>Export</Button><UnsavedBar … /></>}`).
   `onShow` makes the number and its words one button that shows what changes, in
   the page or dialog itself, never in a window above it; after a failed save the
   reason stands in its place.

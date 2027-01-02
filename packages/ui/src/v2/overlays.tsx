@@ -209,7 +209,9 @@ const DialogRoot = (incoming: DialogProps) => {
     const reason = () => bar.querySelector(".k2-unsaved-why") !== null;
     // the dialog, the foot, the content and the status's words while no status change is kept, as layout heights
     // (`offsetHeight`): an opening dialog's scale does not change them
-    let rest: { dialog: number; foot: number; body: number; words: string | null; idle: boolean; docked: boolean } | undefined;
+    let rest:
+      | { dialog: number; foot: number; body: number; words: string | null; idle: boolean; docked: boolean; high: boolean }
+      | undefined;
     let kept = false;
     // the box the reason of a failed save got: the next reason leaves it as it is
     let stood: { top: number; dialog: number } | undefined;
@@ -300,16 +302,42 @@ const DialogRoot = (incoming: DialogProps) => {
       return focused.closest<HTMLElement>(".k2-field:has(> .k2-field-message[data-error])") ?? focused;
     };
     // the dialog at rest, as its content and its styles size it: read again whenever they change its size, while no
-    // status change is kept (this only reads)
-    const read = (content: HTMLElement, box: HTMLElement) => {
+    // status change is kept (this only reads). `foot` is the foot's height at rest where its line is grown now: what the
+    // line grew by is then not the dialog's own height, or the next failed save would take the grown line for the line
+    // at rest and move the dialog. `high`: the line may have been grown, with a height at rest that nobody knew.
+    const read = (content: HTMLElement, box: HTMLElement, foot = bar.offsetHeight, high = reason()) => {
+      const grown = bar.offsetHeight - foot;
+      // content that scrolls gets the room back
+      const more = Math.min(grown, content.scrollHeight - content.clientHeight);
       rest = {
-        dialog: box.offsetHeight,
-        foot: bar.offsetHeight,
-        body: content.offsetHeight,
+        dialog: box.offsetHeight - grown + more,
+        foot,
+        body: content.offsetHeight + more,
         words: words(),
         idle: idle(),
         docked: docked(),
+        high,
       };
+    };
+    /** The foot's height without the lines that the reason of a failed save takes above the buttons. */
+    const low = () => {
+      const line = bar.querySelector(".k2-unsaved-why")?.closest<HTMLElement>(".k2-unsaved");
+      const acts = line?.querySelector<HTMLElement>(".k2-unsaved-acts");
+      if (!line || !acts) return bar.offsetHeight;
+      const { marginTop, marginBottom } = getComputedStyle(acts);
+      const own = acts.offsetHeight + Number.parseFloat(marginTop) + Number.parseFloat(marginBottom);
+      return bar.offsetHeight - Math.max(0, line.offsetHeight - own);
+    };
+    // the dialog takes its own height again (its content, its window or its foot changed), and a line that is grown
+    // grows over the content again, as it did
+    const resize = (content: HTMLElement, box: HTMLElement, foot: number) => {
+      const high = docked() && kept;
+      release();
+      read(content, box, foot, high || reason());
+      const grown = bar.offsetHeight - foot;
+      if (!rest || grown < 0.5) return;
+      kept = true;
+      fit(content, box, rest, grown);
     };
     const sizes = new ResizeObserver(() => {
       const box = dialogOf();
@@ -321,11 +349,10 @@ const DialogRoot = (incoming: DialogProps) => {
       if (!rest || !body || !box || props.stage) return;
       // ordinary buttons and the line of an UnsavedBar take each other's place: each has a height of its own, so the
       // dialog with the new foot is the one at rest
-      if (docked() !== rest.docked) {
-        release();
-        return read(body, box);
-      }
+      if (docked() !== rest.docked) return resize(body, box, low());
       const grown = bar.offsetHeight - rest.foot;
+      // the line was grown when the dialog at rest was read, and now shows its height at rest
+      if (rest.high && docked() && !reason() && grown < -0.5) return resize(body, box, bar.offsetHeight);
       // the status takes its first room again: the dialog and its content get their own height back
       // (a shorter reason of the next failed save leaves the box the first one got)
       if (Math.abs(grown) < 0.5 && !(stood && reason())) {
@@ -367,7 +394,7 @@ const DialogRoot = (incoming: DialogProps) => {
       if (body) known = tall(body);
     };
     // Loaded content gives the dialog its own height, once, and with it a new rest; from there a status is met as ever.
-    // Where the dialog has that height already, nothing changes.
+    // Where the dialog has that height already, nothing changes. A line that is grown stays grown over the new content.
     const check = (came: boolean) => {
       const box = dialogOf();
       if (!body || !box || props.stage) return;
@@ -378,7 +405,12 @@ const DialogRoot = (incoming: DialogProps) => {
       // a line under a field makes its field higher by itself at most (2 px for rounding)
       const line = known.lines - before.lines;
       if (grown <= Math.max(0, line) + 2 && grown >= Math.min(0, line) - 2) return;
-      if (kept) {
+      if (kept && docked() && bar.offsetHeight - rest.foot > 0.5) {
+        // the top is the one it has now (below)
+        if (anchor !== undefined) anchor = Number.parseFloat(box.style.marginTop);
+        resize(body, box, rest.foot);
+        body.scrollTop = scrolled;
+      } else if (kept) {
         const { height } = body.style;
         const stood = box.offsetHeight;
         body.style.height = "";
@@ -445,10 +477,7 @@ const DialogRoot = (incoming: DialogProps) => {
           box.style.removeProperty("margin-top");
           box.style.removeProperty("margin-bottom");
         }
-        if (kept) {
-          release();
-          read(body, box);
-        }
+        if (kept) resize(body, box, low());
         // every step of a window that changes size, not only the first: the field that has the focus stays whole
         const field = fieldIn(body);
         if (field) reveal(body, field);

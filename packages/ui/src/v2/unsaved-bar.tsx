@@ -341,7 +341,8 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
         data-failed={failure() ? "" : undefined}
         style={{
           ...barsChars(number()),
-          // a bar that comes failed has no width to keep: it takes one that leaves the reason room
+          // a bar that comes failed has no width to keep: it takes one that leaves the reason room (on a page; in a
+          // dialog the line has the room of the foot, v2.css)
           ...(failure() ? (width() ? { width: `${width()}px` } : { "min-width": "min(400px, calc(100% - 24px))" }) : {}),
         }}
       >
