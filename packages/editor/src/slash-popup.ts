@@ -29,10 +29,12 @@ type Menu = {
 };
 
 const setMenu = StateEffect.define<Partial<Pick<Menu, "closed" | "step" | "selected">> | null>();
-const stepsSinceSlash = StateEffect.define<() => void>();
+/** What joins the steps since a `/`, by the state it was typed into. */
+const stepsSinceSlash = new WeakMap<EditorState, () => void>();
 /**
  * A typed `/` starts an undo step before it reaches the history, so that an entry can join what was typed to find it with
- * what it does.
+ * what it does. It adds nothing to the transaction: CodeMirror would make a new one, and every filter that already
+ * looked at the text after the key would read the whole note again.
  */
 const startStep = EditorState.transactionExtender.of((tr) => {
   const groupUndo = tr.startState.facet(tableHost)?.groupUndo;
@@ -42,7 +44,8 @@ const startStep = EditorState.transactionExtender.of((tr) => {
     const before = from && tr.startState.sliceDoc(from - 1, from);
     starts ||= inserted.sliceString(0, 1) === "/" && (!before || /\s/.test(before));
   });
-  return starts ? { effects: stepsSinceSlash.of(groupUndo()) } : null;
+  if (starts) stepsSinceSlash.set(tr.startState, groupUndo());
+  return null;
 });
 /** The menu of an editor, for its keys and its popup. */
 const currentMenu = Facet.define<Menu | null, Menu | null>({ combine: (menus) => menus[0] ?? null });
@@ -118,9 +121,9 @@ const menuField = (entries: readonly SlashEntry[]) => {
       else if (tr.state.readOnly || !tr.newSelection.eq(tr.startState.selection)) next = null;
       for (const effect of tr.effects) {
         if (effect.is(setMenu)) next = effect.value && next ? change(next, effect.value, tr.state) : null;
-        if (effect.is(stepsSinceSlash) && next) next = { ...next, joinSteps: effect.value };
       }
-      return next;
+      const joinSteps = tr.docChanged && stepsSinceSlash.get(tr.startState);
+      return next && joinSteps ? { ...next, joinSteps } : next;
     },
     provide: (field) => [
       currentMenu.from(field),
