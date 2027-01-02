@@ -35,7 +35,7 @@ import { notebookChartOptions } from "../../../../lib/chart-options";
 import type { NoteTableActionRequest } from "../../../../lib/table-actions";
 import { notebookTableOptions } from "../../../../lib/table-options";
 import { editor } from "../../../lib/editor";
-import { noteSignKeys } from "../../../lib/editor/note-sign-keys";
+import { noteSignKeys, typedSignKeys } from "../../../lib/editor/note-sign-keys";
 import { drawsHeadingSign, noteSigns } from "../../../lib/editor/note-signs";
 import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "../../../lib/editor/notebook-options";
 import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
@@ -379,6 +379,7 @@ function Harness() {
     readOnly()
       ? []
       : [
+          typedSignKeys,
           listCommandsExtension(notebookListOptions),
           noteSignKeys,
           EditorView.updateListener.of((update) => {

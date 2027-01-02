@@ -395,7 +395,7 @@ const settledRange = (doc: Text, hidden: DecorationSet, range: SelectionRange, p
   return make(from, to);
 };
 
-const typedSign = StateEffect.define<number>();
+export const typedSign = StateEffect.define<number>();
 /**
  * Where a person has just typed a part of a sign in front of other signs. The caret went on to the words behind them all,
  * and the rest of the sign still belongs here: `> ` in front of `> a` is `> > a`. Any other step ends it.

@@ -15,7 +15,7 @@ const loading = createDomTestHarness();
 const { basicExtensions, listCommandsExtension, listsExtension, markdownExtension, markupExtension } = await import("@k2b/editor/markdown");
 const { notebookListOptions } = await import("./notebook-options");
 const { drawsHeadingSign, noteSigns } = await import("./note-signs");
-const { noteSignKeys } = await import("./note-sign-keys");
+const { noteSignKeys, typedSignKeys } = await import("./note-sign-keys");
 loading.cleanup();
 
 /** `|` is the caret; two of them are a selection. */
@@ -33,6 +33,7 @@ const mount = (marked: string, rich: boolean) => {
         history(),
         basicExtensions(),
         markdownExtension(),
+        typedSignKeys,
         listCommandsExtension(notebookListOptions),
         noteSignKeys,
         rich ? [listsExtension(notebookListOptions), markupExtension({ headingDrawn: drawsHeadingSign }), noteSigns()] : [],
@@ -254,6 +255,8 @@ describe("the signs of quotes and headings", () => {
     ["a sign that is taken back", "|a\n|> b", [">", "Backspace"], "> b"],
     ["a sign with its space that is taken back", "|a\n|> b", ["> ", "Backspace"], "> b"],
     ["the sign of a heading that is taken back", "# Title\n\n|a\n|## b", ["#", "Backspace"], "# Title\n\n## b"],
+    ["a part of the sign of a heading that is taken back", "# Title\n\n|a\n|## b", ["##", "Backspace"], "# Title\n\n### b"],
+    ["both parts of it", "# Title\n\n|a\n|## b", ["##", "Backspace", "Backspace"], "# Title\n\n## b"],
   ] as const)("%s, as in the Markdown view", (_name, before, steps, after) => {
     for (const rich of [true, false]) {
       using editor = mount(before, rich);

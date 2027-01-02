@@ -7,7 +7,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
 import { type ChangeSpec, type EditorState, type Extension, type Line, Prec } from "@codemirror/state";
 import { type Command, type EditorView, keymap } from "@codemirror/view";
-import { blank, rowAt, type SignRow, writingAt } from "./note-signs";
+import { blank, rowAt, type SignRow, typedSign, writingAt } from "./note-signs";
 
 const singleCaret = ({ selection, readOnly }: EditorState) => !readOnly && selection.ranges.length === 1 && selection.main.empty;
 /** Whether nothing but the signs of quotes stands on the line. */
@@ -70,13 +70,24 @@ const backspaceInQuote: Command = (view) => {
   if (!singleCaret(state)) return false;
   const { head } = state.selection.main;
   const at = writingAt(state);
-  const row = rowAt(state, state.doc.lineAt(at));
+  const line = state.doc.lineAt(at);
+  const row = rowAt(state, line);
   const index = row ? row.quotes.findLastIndex(({ to }) => to === at) : -1;
   if (index >= 0) return leaveQuote(view, row!, index, "delete");
-  if (at === head) return false;
-  view.dispatch({ changes: { from: at - 1, to: at }, selection: { anchor: head - 1 }, scrollIntoView: true, userEvent: "delete.backward" });
+  if (at === head || at === line.from) return false;
+  view.dispatch({
+    changes: { from: at - 1, to: at },
+    selection: { anchor: head - 1 },
+    // What is left of the typed part can be taken back, too.
+    effects: at - 1 > line.from ? typedSign.of(at - 1) : [],
+    scrollIntoView: true,
+    userEvent: "delete.backward",
+  });
   return true;
 };
+
+/** Takes back a typed part of a sign, while the caret already stands at the words behind all signs. */
+const takeBackSign: Command = (view) => writingAt(view.state) !== view.state.selection.main.head && backspaceInQuote(view);
 
 /** At the end of a line, the line below comes up without its signs. */
 const deleteBeforeSigns: Command = (view) => {
@@ -107,6 +118,9 @@ const deleteToWords: Command = (view) => {
   view.dispatch({ changes: { from: signs.to, to: range.head }, scrollIntoView: true, userEvent: "delete.backward" });
   return true;
 };
+
+/** Stands before the list keys: their Backspace takes the whole sign of a heading away when the caret stands behind it. */
+export const typedSignKeys: Extension = Prec.highest(keymap.of([{ key: "Backspace", run: takeBackSign }]));
 
 /** The keys that write and delete at the signs of a quote or a heading, in the formatted text and in the Markdown view. */
 export const noteSignKeys: Extension = Prec.highest(
