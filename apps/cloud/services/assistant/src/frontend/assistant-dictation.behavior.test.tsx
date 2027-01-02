@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
@@ -10,6 +10,7 @@ mock.module("./audio-recorder", () => ({
 }));
 const bootstrap = createDomTestHarness();
 const { LocaleProvider } = await import("@k2b/ui");
+const { AssistantLostChat } = await import("./AssistantLostChat");
 const { createAssistantDictation } = await import("./assistant-dictation");
 const { createAssistantLiveHub } = await import("./assistant-live");
 const { audioMessages } = await import("./audio-messages");
@@ -28,13 +29,19 @@ const createCore = () => {
   const rows: Row[] = [];
   const discarded = new Set<string>();
   const broken = new Set<Fault>();
+  const asked: string[] = [];
   let gone = false;
+  /** Keeps the answers back until it is called. */
+  let release: (() => void) | undefined;
   const waitingIn = (chat: string) => rows.find((row) => row.chat === chat && row.disposition === "pending");
   const json = (body: unknown, status = 200) => Response.json(body, { status });
   const answer = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const [, chat = "", rest = ""] = /\/conversations\/(\w+)\/dictations\/?([^?]*)/.exec(String(input)) ?? [];
     const [id, deed] = rest.split("/");
     const kind: Fault = id === "discard" ? "discard" : deed ? (deed as Fault) : init?.method === "POST" ? "upload" : "list";
+    asked.push(`${kind} ${chat}`);
+    if (held) await held;
+    if (init?.signal?.aborted) throw new DOMException("The request was aborted", "AbortError");
     if (broken.has(kind)) throw new TypeError("Failed to fetch");
     if (gone && chat === CHAT) return json({}, 404);
     if (kind === "upload") {
@@ -72,7 +79,16 @@ const createCore = () => {
   const remove = () => {
     gone = true;
   };
-  return { rows, broken, answer, waitingIn, remove, isGone: () => gone };
+  let held: Promise<void> | undefined;
+  const hold = () => {
+    held = new Promise((resolve) => {
+      release = () => {
+        held = undefined;
+        resolve();
+      };
+    });
+  };
+  return { rows, broken, asked, answer, waitingIn, remove, hold, release: () => release?.(), isGone: () => gone };
 };
 
 const cleanups: (() => unknown)[] = [];
@@ -91,6 +107,7 @@ const open = () => {
     globalThis.fetch = nativeFetch;
   });
   const [chat, setChat] = createSignal(CHAT);
+  const [lost, setLost] = createSignal(false);
   const live = createAssistantLiveHub();
   let recorder!: ReturnType<typeof createAssistantDictation>;
   const Page = () => {
@@ -98,6 +115,7 @@ const open = () => {
       configured: () => true,
       key: chat,
       target: chat,
+      lost: (target) => lost() && target === CHAT,
       ensureTarget: async () => ({ key: chat(), target: chat() }),
       generation: () => 0,
       live,
@@ -107,13 +125,28 @@ const open = () => {
       },
     });
     return (
-      <>
-        <Show when={recorder.recording()}>
-          <recorder.RecordingFooter />
-        </Show>
-        <recorder.Control />
-        <recorder.Status />
-      </>
+      <Show
+        when={lost() && chat() === CHAT}
+        fallback={
+          <>
+            <Show when={recorder.recording()}>
+              <recorder.RecordingFooter />
+            </Show>
+            <recorder.Control />
+            <recorder.Status />
+          </>
+        }
+      >
+        <AssistantLostChat
+          reason="You no longer have access to this chat."
+          signedOut={false}
+          leave={{ label: "Open my agent", onClick: () => setChat(OTHER_CHAT) }}
+          text=""
+          files={[]}
+          onDiscard={() => {}}
+          recording={recorder.unsent()}
+        />
+      </Show>
     );
   };
   cleanups.push(
@@ -136,12 +169,14 @@ const open = () => {
     button?.click();
     return Boolean(button);
   };
+  /** What failed is offered with "Retry". A sound whose chat is gone has no retry, and its button says so. */
+  const openWaysOut = () => press(".assistant-dictation-error", t.retry) || press(".assistant-dictation-error", t.unsentRecording);
   const choose = async (name: string) => {
-    if (!press(".assistant-dictation-error", t.retry)) return false;
+    if (!openWaysOut()) return false;
     await settle();
     if (press('[role="menuitem"]', name)) return true;
     // Closes the menu, which does not offer it.
-    press(".assistant-dictation-error", t.retry);
+    openWaysOut();
     return false;
   };
   const news = () => live.recordingsChanged(null).catch(() => undefined);
@@ -159,6 +194,13 @@ const open = () => {
     leave: () => setChat((current) => (current === CHAT ? OTHER_CHAT : CHAT)),
     mend: () => core.broken.clear(),
     remove: core.remove,
+    // The stream of the chat ends: Core refuses everything about it, and the page says so in its place.
+    lose: () => {
+      core.remove();
+      setLost(true);
+    },
+    "save what is left": () => press(".k2b-notice-card button", t.saveRecording),
+    "discard what is left": () => press(".k2b-notice-card button", t.discardDictation),
   };
   for (const fault of FAULTS) steps[`break ${fault}`] = () => core.broken.add(fault);
   for (const status of ["succeeded", "failed"]) {
@@ -181,6 +223,9 @@ const open = () => {
   return {
     core,
     recorder,
+    live,
+    settle,
+    text: () => dom.document.body.textContent ?? "",
     play: async (step: string) => {
       const used = await steps[step]!();
       await settle();
@@ -271,6 +316,87 @@ describe("A recording always has a way out", () => {
     await expectNextRecording(page);
   });
 
+  test.each<[name: string, before: (page: Opened) => Promise<unknown>]>([
+    ["while they speak", (page) => page.play("record")],
+    [
+      "while the recording is on its way",
+      async (page) => {
+        await page.play("record");
+        page.core.hold();
+        await page.play("stop");
+        expect(page.recorder.processing()).toBe(true);
+      },
+    ],
+    [
+      "after the recording did not arrive",
+      async (page) => {
+        for (const step of ["break upload", "record", "stop"]) await page.play(step);
+        expect(page.recorder.problem()).toBe(t.uploadFailed);
+      },
+    ],
+  ])("a person who loses the chat %s can save or discard what they said", async (_, before) => {
+    const page = open();
+    const written: Blob[] = [];
+    const address = spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      written.push(blob as Blob);
+      return "blob:recording";
+    });
+    cleanups.push(() => address.mockRestore());
+    await before(page);
+    const asked = page.core.asked.length;
+
+    await page.play("lose");
+    expect(page.text()).toContain(t.unsentRecording);
+    page.core.release();
+    await page.settle();
+
+    // Saving is not the end of it: the person still has it here until they discard it.
+    expect(await page.play("save what is left")).toBe(true);
+    expect(await written[0]!.text()).toBe("sound");
+    expect(page.text()).toContain(t.unsentRecording);
+    expect(await page.play("discard what is left")).toBe(true);
+    expect(page.text()).not.toContain(t.unsentRecording);
+    expect(page.recorder.hasLocalAudio()).toBe(false);
+    // Nothing of this went to Core, which would refuse it.
+    await page.live.resync();
+    expect(page.core.asked.slice(asked)).toEqual([]);
+    expect(page.core.rows).toEqual([]);
+
+    await page.play("leave");
+    await expectNextRecording(page);
+  });
+
+  test("whoever goes on in another chat still has the sound of the lost one there", async () => {
+    const page = open();
+    for (const step of ["record", "lose", "leave"]) await page.play(step);
+    expect(page.recorder.problem()).toBe(t.unsentRecording);
+    expect(await page.play("retry")).toBe(false);
+    expect(await page.play("discard")).toBe(true);
+    await expectNextRecording(page);
+  });
+
+  test("a recording that Core has goes with its chat", async () => {
+    const page = open();
+    for (const step of ["record", "stop", "lose"]) await page.play(step);
+    expect(page.core.rows).toHaveLength(1);
+    expect(page.recorder.unsent()).toBeNull();
+    expect(page.recorder.busy()).toBe(false);
+    await page.play("leave");
+    await expectNextRecording(page);
+  });
+
+  test("news about a chat that is gone are no failure, so the page does not load again", async () => {
+    const page = open();
+    for (const step of ["record", "break upload", "stop"]) await page.play(step);
+    await page.play("mend");
+    page.core.remove();
+    // The live updates try a failed reload again and then give up, and the page loads anew.
+    await page.live.resync();
+    await page.settle();
+    expect(page.recorder.problem()).toBe(t.unsentRecording);
+    expect(page.recorder.unsent()).not.toBeNull();
+  });
+
   /** `DICTATION_WALK=<seed>` plays a single one. */
   const wanted = process.env.DICTATION_WALK?.trim();
   const SEEDS = 60;
@@ -281,8 +407,8 @@ describe("A recording always has a way out", () => {
       const work = ["succeeded", "failed", "elsewhere succeeded", "elsewhere failed", "elsewhere applied", "elsewhere discarded"];
       const faults = FAULTS.map((fault) => `break ${fault}`);
       const steps = Array.from({ length: 16 }, () => pick(pick([usual, usual, work, faults])));
-      // In some walks somebody deletes the chat in between.
-      if (pick([true, false, false, false])) steps.splice(pick([4, 8, 12]), 0, "remove");
+      // In some walks somebody deletes the chat in between, or the person loses it.
+      if (pick([true, false, false, false])) steps.splice(pick([4, 8, 12]), 0, pick(["remove", "lose"]));
       await walk(["record", ...steps]);
     }, 20_000);
 });

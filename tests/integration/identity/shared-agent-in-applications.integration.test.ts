@@ -385,7 +385,7 @@ suiteFor(
     // Neither is an administrator, who can open every notebook.
     const [clara, david] = [await addPerson("Clara Muster"), await addPerson("David Muster")];
     const agent = await addAgent("Lost and found", david);
-    const chatId = await addChat({ agentId: agent.id, userId: david.id });
+    const chatId = await addChat({ agentId: agent.id });
     const notebook = newShortId();
     const [created] = await sql<{ id: string; access_id: string }[]>`
       WITH held AS (INSERT INTO auth.access (user_id, permission) VALUES (${clara.id}::uuid, 'admin') RETURNING id),

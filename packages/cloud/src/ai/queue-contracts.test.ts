@@ -9,6 +9,9 @@ const entry = {
   state: "failed",
   createdAt: "2026-11-14T06:00:00.000Z",
   authorIsViewer: false,
+  mayEdit: false,
+  maySend: true,
+  mayRemove: true,
   error: "dispatch_failed",
   retrying: true,
 } as const;

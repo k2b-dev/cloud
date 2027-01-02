@@ -77,7 +77,7 @@ export const recordAiMemoryWorkflowEvidence = async (input: {
           ${resource.ref.type}, ${resource.ref.id}, ${resource.title ?? null}
         FROM ai.turns turn
         JOIN ai.conversations conversation ON conversation.id = turn.conversation_id
-        JOIN LATERAL ${chatMemoryOwnerSql("conversation")} owner ON owner.agent_id IS NOT NULL
+        JOIN LATERAL ${chatMemoryOwnerSql("conversation")} owner ON true
         LEFT JOIN ai.user_prefs prefs ON prefs.user_id = owner.user_id
         WHERE turn.id = ${input.turnId}::uuid
           AND conversation.id = ${input.conversationId}::uuid

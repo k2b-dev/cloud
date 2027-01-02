@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
 import { chatAccessSql } from "./agents/chat-access";
+import { askUnderLock } from "./chat-asker";
 import { type AiResourceContext, authorityFor } from "./projects-authorization";
 import type { AiChatTurnRunConfig } from "./types";
 import {
@@ -18,7 +19,7 @@ import { prepareAiWakeupTime } from "./wakeup-time";
 
 export class AiWakeupError extends Error {
   constructor(
-    readonly code: "not_found" | "forbidden" | "limit" | "conflict" | "invalid" | "snooze_limit",
+    readonly code: "not_found" | "forbidden" | "other_person" | "limit" | "conflict" | "invalid" | "snooze_limit",
     message: string,
   ) {
     super(message);
@@ -36,9 +37,11 @@ export async function requireOwnedAiWakeupChat(chatId: string, subject: AiWakeup
     accessSubject.userId !== actor.user.id
   )
     throw new AiWakeupError("forbidden", "Alarms require the chat owner's unrestricted access.");
-  const [chat] = await db<{ id: string; archived_at: Date | null; allowed_tools: string[] | null }[]>`
+  const mayUse = chatAccessSql(authorityFor(subject), { atLeast: write ? "use" : "read", alias: "chat" }).condition;
+  const find = (lock: boolean) => db<{ id: string; archived_at: Date | null; allowed_tools: string[] | null }[]>`
     SELECT chat.id,chat.archived_at,chat.allowed_tools FROM ai.conversations chat
-    WHERE chat.short_id=${chatId} AND ${chatAccessSql(authorityFor(subject), { atLeast: write ? "use" : "read", alias: "chat" }).condition} ${write ? db`FOR UPDATE` : db``}`;
+    WHERE chat.short_id=${chatId} AND ${mayUse} ${lock ? db`FOR UPDATE` : db``}`;
+  const chat = write ? await askUnderLock(find) : (await find(false))[0];
   if (!chat) throw new AiWakeupError("not_found", "Chat not found.");
   if (chat.allowed_tools !== null || (write && chat.archived_at))
     throw new AiWakeupError("forbidden", "This chat cannot schedule messages.");
@@ -90,6 +93,14 @@ const note = (input: AiWakeupInput | AiWakeupPatch) => {
 const noteSource = (subject: AiWakeupAuthority, owner: string): AiWakeupNoteSource =>
   subject.turnId ? { kind: "gustav", userId: owner, turnId: subject.turnId } : { kind: "person", userId: owner };
 
+/**
+ * An alarm sends with the rights of the person who set it, so nobody else in a shared chat changes its words or its time, or sends it
+ * for them. Everybody who may write in the chat can delete it, as a waiting message.
+ */
+export function requireOwnAiWakeup(wakeup: Pick<AiWakeupRow, "created_by">, personId: string) {
+  if (wakeup.created_by !== personId) throw new AiWakeupError("other_person", "Only the person who set this alarm may change it.");
+}
+
 /** Same retirement shape as ordinary queue cancellation, including release of queued file bytes. */
 async function cancelPendingAiWakeupMessages(conversationId: string, wakeupId: string, db: SQL) {
   await db`WITH cancelled AS (
@@ -128,6 +139,7 @@ export const aiWakeups = {
       const chat = await requireOwnedAiWakeupChat(chatId, subject, db, true);
       const [row] = await db<AiWakeupRow[]>`SELECT * FROM ai.wakeups WHERE id=${id}::uuid AND conversation_id=${chat.id}::uuid FOR UPDATE`;
       if (!row || row.status === "deleted") throw new AiWakeupError("not_found", "Alarm not found.");
+      requireOwnAiWakeup(row, chat.owner);
       if (row.revision !== input.revision) throw new AiWakeupError("conflict", "The alarm changed. Read it again.");
       const snooze = chat.trigger?.kind === "wakeup";
       if (snooze && (chat.trigger?.id !== id || !input.at || Object.keys(input).some((key) => key !== "at" && key !== "revision")))

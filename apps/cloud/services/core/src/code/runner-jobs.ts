@@ -98,7 +98,7 @@ export async function heartbeatCodeJob(proof: RunnerJobProof) {
   let authorized = true;
   if (job.kind === "chat") {
     try {
-      await authorizeCodeExecution(job.conversation_id, job.turn_id, job.owner_id);
+      await authorizeCodeExecution(job.conversation_id, job.turn_id, { storedPersonId: job.owner_id });
     } catch {
       authorized = false;
     }

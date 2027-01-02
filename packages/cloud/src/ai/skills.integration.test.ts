@@ -46,7 +46,7 @@ databaseSuite()("aiSkills (integration)", () => {
       instructions: "Do work.",
       extraFrontmatter: { "disable-model-invocation": "true", "load-tools": ["spaces.task.create", "calculate"] },
     });
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns(short_id,conversation_id,status)
       VALUES(${`manual-${crypto.randomUUID()}`},${conversation.id}::uuid,'queued') RETURNING id`;
     try {
@@ -178,7 +178,7 @@ databaseSuite()("aiSkills (integration)", () => {
         const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,provider,name,description)
           VALUES(${`way-${suffix}`},'local','Way','Way') RETURNING id`;
         await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${memberId}::uuid,${group!.id}::uuid)`;
-        const conversation = await aiConversations.createConversation({ ownerUserId: memberId });
+        const conversation = await aiConversations.createConversation({ asker: { storedPersonId: memberId } });
         const [earlier, turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns(short_id,conversation_id,status,created_at)
           VALUES(${`before-${suffix}`},${conversation.id}::uuid,'completed','2026-11-01T00:00:00Z'),
             (${`now-${suffix}`},${conversation.id}::uuid,'queued','2026-11-02T00:00:00Z') RETURNING id`;
@@ -253,7 +253,7 @@ databaseSuite()("aiSkills (integration)", () => {
       description: "A reconciliation workflow.",
       instructions: "Reconcile statements.",
     });
-    const conversation = await aiConversations.createConversation({ ownerUserId: memberId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: memberId } });
     const [turn] = await sql<
       { id: string }[]
     >`INSERT INTO ai.turns(short_id,conversation_id,status) VALUES(${`skill-${crypto.randomUUID()}`},${conversation.id}::uuid,'queued') RETURNING id`;
@@ -426,7 +426,7 @@ databaseSuite()("aiSkills (integration)", () => {
     const memberId = await insertUser("member");
     const owner = { type: "user" as const, userId: ownerId };
     const member = { type: "user" as const, userId: memberId };
-    const conversation = await aiConversations.createConversation({ ownerUserId: ownerId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: ownerId } });
     const [turn] = await sql<{ id: string }[]>`
       INSERT INTO ai.turns (short_id, conversation_id, status)
       VALUES (${`skill-${crypto.randomUUID()}`}, ${conversation.id}::uuid, 'queued')
@@ -510,7 +510,7 @@ databaseSuite()("aiSkills (integration)", () => {
     const owner = { type: "user" as const, userId };
     // Each call holds one connection for its transaction; one more lookup per call would wait for the pool forever.
     const count = (sql.options.max ?? 10) + 2;
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns(short_id, conversation_id, status)
       VALUES (${`pool-${crypto.randomUUID()}`}, ${conversation.id}::uuid, 'queued') RETURNING id`;
     const suffix = crypto.randomUUID();

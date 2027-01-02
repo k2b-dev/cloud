@@ -73,7 +73,7 @@ function fixture() {
     activeTurn = turnId,
     status = "running",
     current = true;
-  let config: AiTurnRunConfig | null = { input: "Analyze" };
+  let config: AiTurnRunConfig | null = { input: "Analyze", actor };
   let mandate: Mandate | null = {
     id: "44444444-4444-4444-8444-444444444444",
     subject: { type: "user", id: userId },
@@ -101,6 +101,12 @@ function fixture() {
     Response.json(_input.review ? { message: "Write file?" } : { data: { found: true } }),
   );
   const stream = mock(async (..._args: Parameters<typeof dispatchCapabilityStream>) => new Response("csv"));
+  const chat = () =>
+    ({
+      id: conversationId,
+      archivedAt: archived ? new Date().toISOString() : null,
+      allowedTools,
+    }) as AiConversation;
   const routes = createCodeCapabilityRoutes({
     invocation: {
       getApp: async () => ({ id: "core" }),
@@ -125,13 +131,9 @@ function fixture() {
           : null,
     },
     store: {
-      getConversation: async () =>
-        ({
-          id: conversationId,
-          createdByUserId: owner,
-          archivedAt: archived ? new Date().toISOString() : null,
-          allowedTools,
-        }) as AiConversation,
+      // Like the store: the chat of somebody else does not exist for the person who asks.
+      getConversation: async ({ asker }) => (asker && "storedPersonId" in asker && asker.storedPersonId === owner ? chat() : null),
+      getConversationUnchecked: async () => chat(),
       getTurn: async () => ({ id: turnId, status, cancelRequestedAt }) as AiTurn,
       getActiveTurn: async () => ({
         turn: { id: activeTurn, status, cancelRequestedAt } as AiTurn,
@@ -219,8 +221,11 @@ test("every callback checks account, owner, archive, current foreground turn and
     { activeTurn: crypto.randomUUID() },
     { status: "completed" },
     { config: null },
-    { config: { input: "Run", background: { taskId: "task", occurrenceId: "occurrence", context: [] } } },
-    { config: { input: "Run", mandate: { id: crypto.randomUUID(), revision: 1 } } },
+    { config: { input: "Run", actor, background: { taskId: "task", occurrenceId: "occurrence", context: [] } } },
+    { config: { input: "Run", actor, mandate: { id: crypto.randomUUID(), revision: 1 } } },
+    // The turn of another person in a chat that both use, and one that names nobody.
+    { config: { input: "Run", actor: { kind: "user" as const, user: { ...actor.user, id: crypto.randomUUID() } } } },
+    { config: { input: "Run" } },
     { allowedTools: ["demo.other"] },
   ]) {
     const f = fixture();

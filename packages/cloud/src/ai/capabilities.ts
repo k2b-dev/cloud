@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Tool, ToolContext, ToolResolver } from "@k2b/nessi";
 import { z } from "zod";
 import {
+  isChatCapabilityAction,
   isPersonVisibleCapabilityAction,
   isPersonVisibleCapabilityQuery,
   resolveCapabilityActionWording,
@@ -194,6 +195,7 @@ const buildCapabilityCatalog = (
       return [
         ...app.manifest.actions
           .filter(isPersonVisibleCapabilityAction)
+          .filter((action) => history || isChatCapabilityAction(app.appId, action.localId))
           .filter(
             (action) =>
               history ||
@@ -826,8 +828,11 @@ export const createLoadedAiCapabilityTools = (input: {
   ) => void | Promise<void | "automatic">;
   execute: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext, actionApproval?: "approved") => Promise<unknown>;
   formConsent?: AiFormCapabilityConsent;
+  /** Every Action asks with its card, also one that its app lets run without a question and the one of a submitted form. */
+  everyActionAsks?: boolean;
   onRejected?: (callId: string) => void;
 }): AiRuntimeTool[] => {
+  const formConsent = input.everyActionAsks ? undefined : input.formConsent;
   const byName = new Map(input.catalog.map((entry) => [entry.name, entry]));
   return input.loadedNames.flatMap((name) => {
     const entry = byName.get(name);
@@ -852,7 +857,7 @@ export const createLoadedAiCapabilityTools = (input: {
         const args = aiCapabilityArguments(entry.operation, modelArgs);
         try {
           let actionApproval: "approved" | undefined;
-          if (entry.kind === "action" && (entry.operation as CapabilityActionManifest).approval !== "none") {
+          if (entry.kind === "action" && (input.everyActionAsks || (entry.operation as CapabilityActionManifest).approval !== "none")) {
             const review = (await input.review?.(entry, args, context)) ?? null;
             const decision =
               review && context.callId
@@ -875,9 +880,13 @@ export const createLoadedAiCapabilityTools = (input: {
                     }).message
                   : undefined,
                 reason: offersApprovalReason(entry) ? capabilityApprovalReason(modelArgs) : null,
+                chatAsks:
+                  entry.kind === "action" &&
+                  (entry.operation as CapabilityActionManifest).approval === "none" &&
+                  !(review && "ask" in review && review.ask),
                 locale,
               });
-              if (!input.formConsent?.(entry, review, context.callId) && !(await context.requestApproval(message))) {
+              if (!formConsent?.(entry, review, context.callId) && !(await context.requestApproval(message))) {
                 if (input.actor.kind === "user") {
                   await recordRejectedAiCapability({ entry, actor: input.actor, args }).catch(() => undefined);
                 }
@@ -968,6 +977,7 @@ export const createAiToolResolver =
     maxLoadedTools?: number;
     execute?: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext, actionApproval?: "approved") => Promise<unknown>;
     formConsent?: AiFormCapabilityConsent;
+    everyActionAsks?: boolean;
     review?: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext) => Promise<CapabilityActionReviewData | null>;
     onReview?: (
       callId: string,
@@ -1126,6 +1136,7 @@ export const createAiToolResolver =
             onReview: input.onReview,
             execute: input.execute,
             formConsent: input.formConsent,
+            everyActionAsks: input.everyActionAsks,
             onRejected: input.onRejected,
           })
         : []),

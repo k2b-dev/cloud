@@ -159,23 +159,19 @@ person. Only Core uses them, so an application with a database role of its own n
 The step `message drafts` of [the conversion](#the-conversion-of-old-data) reads
 `draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` and writes one
 draft for each stored text, with its version and its time. It also takes an empty text that has a
-version, and chats in the archive. It gives nobody a draft from a chat of a service account or
-from a chat whose person is gone, and only counts them:
+version, and chats in the archive. The text in a chat whose person is gone goes away with the
+chat, and the step only counts it:
 
 ```text
-✓ agents: message drafts, drafts 214, of them empty 180, of service accounts, not converted 3, without a person, not converted 1, unreadable, now empty 0
+✓ agents: message drafts, drafts 214, of them empty 180, without a person, not converted 1, unreadable, now empty 0
 ```
 
 The log contains numbers and no text. If the conversion stops in the middle, no draft is stored,
 all old data stays as it was, and the next start does all of it again.
 
-The three old columns stay in the database until a later release removes them. The new Core does
-not write them. [The update](/en/docs/operations/deployment-upgrades#update) stops every older Core
-first. If one still runs, or starts by mistake, two triggers on `ai.conversations` carry what it
-saves over to the draft of the person. They replace only the text that the older Core saved
-before, in its place, and take it out when the older Core sends it.
-Everything that the person wrote in the new release stays. If the person changed the text of the
-older Core there, the changed text also stays after the older Core has sent its own.
+The step `chats` then checks that every text has its draft, and drops the three old columns. A text
+that Core could not read, because an old error stored it in a wrong form, is lost with them. The
+number after `unreadable, now empty` counts these texts.
 
 If you [go back to the release before](/en/docs/operations/deployment-upgrades#go-back), people see
 the texts from the time of the backup. Everything that they wrote since then is lost, drafts too.
@@ -239,6 +235,44 @@ Core adds the column `keeps_sound` to `ai.dictations` when it starts. Nothing is
 recordings from before the update stay files of the chat, and the person still finds them under
 **Voice recordings**. A recording that is open during the update can still be inserted.
 
+## Say who asks for a chat
+
+**Breaking:** Functions of `@k2b/cloud/ai` that take a chat ask the
+[rule for chats](/en/docs/ai/chat-runtime-and-streaming#who-may-use-a-chat) themselves. Your
+application says who asks, and no longer who owns the chat.
+
+| Removed or changed | Use instead |
+| --- | --- |
+| `ownerUserId` and `owner` in the input of `aiConversations`, `listAiOpenQuestions`, `statAiConversationFile`, `readAiConversationFile`, `writeAiConversationFile`, `createAiConversationArtifact`, and `createAiConversationView` | `asker` with the authority of the request, or `asker: { storedPersonId }` for work without a request |
+| `aiConversations.getConversation`, `getConversationByShortId`, and the functions that change one chat, without an owner | They need an `asker`. `getConversationUnchecked` returns a chat that your own work already holds. |
+| `countAiOpenQuestions(userId)` | `countAiOpenQuestions(asker)` |
+| `authorizeCodeExecution(conversationId, turnId, userId)` | `authorizeCodeExecution(conversationId, turnId, asker)` |
+| `findConversation(userId, conversation)` in the options of `createAiApprovalPreferenceRoutes` | `findConversation(asker, conversation)`. The first argument is now the `RequestAuthority` of the caller. |
+| A comparison with `createdByUserId` to find out who may use a chat | `getConversation()` before you read, and `getConversationToUse()` before you write |
+| A query of your own with `created_by_user_id` | `chatsOfAskerSql(asker, { atLeast, alias })` |
+| `choice` or `form` in the input of `submitChatTurn` without a person | Pass `asker` too. Without it, the answer is refused. |
+| `AiConversationOwner` and `AiConversationOwnerInput` | `AiChatAsker` and `AiChatAskerInput` |
+| `createdByUserId` and `createdByServiceAccountId` of `AiConversation` | Nothing. A chat names its agent and not who started it. |
+| `aiConversations.createConversation` and `createPlaceConversation` for a service account | Nothing. A service account has no chats, and both throw an `AiConversationCreationError`. |
+| `createCompactionTurn`, `submitAiCompaction`, and `sendQueuedAiChatMessageNow` without somebody who asks | Pass `asker`. They throw `AiChatGone` when this person may not use the chat any more. |
+| `aiConversations.archiveConversation` for every chat | It throws for the main chat of an agent, which cannot be archived. |
+| `aiConversations.setMessageFeedback` without somebody who rates, and its answer with the rating or `null` | Pass `userId`. The answer is `{ ok: true, feedback }`, or `{ ok: false, reason }` with `forbidden` when the answer ran for somebody else and `not_found` when there is none. |
+| `aiConversations.clearMessageFeedback` | `setMessageFeedback` with `feedback: null` |
+| `watchAiConversation(conversationId, onUnwatched)` | `watchAiConversation(conversationId, personId, onUnwatched)`. Only the person whom an approval asks can hold its notice back with an open chat. |
+| `abortAiTurn` without somebody who asks | Pass `asker`, or `asker: null` for work of your own that no request started |
+| `conversationTitle` in the feedback of `aiUsage` and in `recentRuns` of `getEnrichmentOverview` | It can be `null`. The administration of AI gets no title and no error text from a private chat. |
+| `message.origin` in the result of `core.ai.chat.read`, which was always there | It can be missing, so check it before you use it. It is missing when the message came from a chat that the reader may not read, or that no longer exists. |
+
+Nobody can open more chats than before. Two things are different for a person:
+
+- A waiting message fails when it is its turn and its person lost the chat, or their account is
+  locked or expired. Its text and its files stay, and the person sees that it was not sent. It
+  starts only when they send it again, never by itself. The queue names the reason as
+  `chat_unavailable` for a lost chat and as `sender_blocked` for the account. A message that
+  Code or another chat sent fails with `source_restricted` instead of `sender_blocked`.
+- If somebody loses a chat in the moment in which they send, they get the answer for a chat that
+  does not exist. The message, the draft, and its files stay as they were.
+
 ## Tables for agents
 
 Core creates the tables of agents when it starts. Every person gets a personal agent
@@ -296,13 +330,13 @@ For this, the first start with this release replaces a constraint and adds two t
 on `auth.mandates`. Nobody can read or write the mandates for that moment. Core waits two seconds
 for each lock, then lets everybody else go first and tries again. Later starts take no lock there.
 
-The table of chats, `ai.conversations`, gets two columns. Both are empty in every chat
-until a later release:
+The table of chats, `ai.conversations`, gets three columns:
 
 | Column | What it holds |
 | --- | --- |
-| `agent_id` | The agent of the chat. The chat ends with the agent |
+| `agent_id` | The agent of the chat. Every chat has one and ends with it |
 | `private_to` | The person of a private chat with a shared agent. The chat ends with the person |
+| `is_main` | Whether it is the main chat. An agent has one, and with private chats one for each person |
 
 A chat that has an agent keeps it. The database refuses another agent or none, and another id
 for this chat.
@@ -426,6 +460,7 @@ log names the step.
 | `default agents` | Gives a default agent called Gustav to every person who has no agent and has old data |
 | `message drafts` | Makes the text in the input of each chat the draft of the person to whom the chat belongs. See [The draft belongs to a chat and a person](#the-draft-belongs-to-a-chat-and-a-person) |
 | `memories` | Gives every memory with its earlier versions, every learning run and every observation without an agent to the default agent of its person |
+| `chats` | Makes every chat a thread of the default agent of its person. See [Chats belong to an agent](#chats-belong-to-an-agent) |
 
 Old data is a chat, also an archived one, a wake-up, something that Gustav has learned, a
 learning run, or Code that the person owns. People who are locked or have expired get an
@@ -441,6 +476,36 @@ JOIN auth.users person ON person.id = agent.owner_user_id
 JOIN auth.service_accounts account ON account.id = agent.account_id
 ORDER BY person.uid, agent.name;
 ```
+
+### Chats belong to an agent
+
+**Breaking:** A chat names its agent and no longer the person who started it. Core makes every chat a
+thread of the default agent of its person. It writes only the agent, so the title, the messages, the
+files, the place, every time and the archive stay as they are. The main chat of each agent is new and
+empty. [Chats become threads of Gustav](/en/docs/operations/deployment-upgrades#chats-become-threads-of-gustav)
+tells an operator what to do before the update.
+
+| What goes away | What to do |
+| --- | --- |
+| `created_by_user_id` of `ai.conversations` | In `@k2b/cloud/ai`, [say who asks](#say-who-asks-for-a-chat). A query of your own finds the person of a thread in `owner_user_id` of the agent: `ai.conversations.agent_id` refers to `ai.agents.id` |
+| `created_by_service_account_id` of `ai.conversations`, and `owner_service_account_id` of `ai.conversation_creations` | Nothing: a service account has no chats any more |
+| `draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` | See [The draft belongs to a chat and a person](#the-draft-belongs-to-a-chat-and-a-person) |
+| The chats of a person or a service account that was removed | They are deleted with everything in them. The operator reads before the update how many there are |
+
+The step stops, and everything stays as it was, if one of these is true:
+
+- There is a chat of a service account.
+- A text in the input has no draft.
+- A chat would belong to another person than before, or would be missing.
+
+The log names the number and no chat:
+
+```text
+✓ agents: chats, threads 2310, removed with their person 12
+```
+
+All files and recordings of a chat stand in the database. So they end in the same transaction as their
+chat, and a conversion that fails has deleted none of them.
 
 ## What an agent learns
 
@@ -479,12 +544,8 @@ time and without any content. The monthly budget counts these bookings and the r
 model, because a turn that it turns down has no learning run. A deleted chat or agent gives nothing back.
 For the learning runs of the current month, Core adds the bookings when it starts.
 
-If you start an older Core by mistake, it cannot store a new memory or a learning run and shows an
-error for that. It does not start at all if the same text stands at two agents of a person. An older
-Core that runs can still mark finished turns and observations as reviewed, because it looks at the
-person alone. The new Core then skips these turns when it looks at single turns, and these observations
-when it looks for recurring patterns. The older Core changes no stored memory by itself, and the next
-start of the new Core goes on as before.
+If you start an older Core by mistake, it does not finish its start, because the conversion removed a
+column that it needs. It changes no stored memory, and the next start of the new Core goes on as before.
 
 ## Code downloads come from the checker, not the route's name
 

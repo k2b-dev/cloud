@@ -139,7 +139,7 @@ to the existing version snapshot and does not expose the bound chat.
 
 The existing `nameCodeGrantTargets` helper resolves this hint through the
 catalog's `core.ai.chat` reader, `ai.chat.read`. Its authorized `data.view`
-contains the title and permission. Only the chat owner receives the title;
+contains the title and permission. Only somebody who may read the chat receives the title;
 other Code readers keep the neutral sentence. Without an available naming hint,
 `target.ref` retains the SDK's `bound-chat` handle; it names no conversation.
 Changing the binding updates this hint

@@ -3,13 +3,16 @@ import { CodeRunEventSchema } from "../code/live-events";
 import { type IdentityAccessSubject, subscribeIdentityAccessChanged } from "../events/app-access";
 import { defineLive, type LiveViewer } from "../events/live";
 import { logger } from "../services/logging";
+import { mayUseSharedAgent, sharedAgentsOf } from "./agents/chat-access";
+import { AGENT_LIVE_KEY } from "./agents/live-migrate";
 import { AiDraftChangedSchema, AiInvalidationSchema, AiRecordingsChangedSchema } from "./live-events";
 import { MESSAGE_DRAFT_LIVE_KEY } from "./message-drafts-migrate";
 
 /**
  * Live updates of a user's AI data. Core publishes and serves them at
- * `/api/ai/live`; the AI's database triggers write them, keyed `u:<user ID>`,
- * in the transaction of every change. Other applications, such as Assistant,
+ * `/api/ai/live`; the AI's database triggers write them in the transaction of
+ * every change, keyed `u:<user ID>`, or `ai.agent:<agent ID>` for a chat that
+ * several people share. Other applications, such as Assistant,
  * read `cursor()` before their snapshot. Core adds its Code run channel to
  * this same definition and socket; Code's own transactions publish by Code ID.
  */
@@ -28,8 +31,9 @@ const personOf = (viewer: LiveViewer): string | null => (viewer.inPerson ? owner
  * `draft` tells the person's own sessions, in the browser and in the app, that their text or a recording of
  * theirs in a chat changed. Nothing that acts in their name may subscribe to it.
  *
- * `user` follows the viewer's own AI data: conversations, their files and tasks.
- * Its single key admits only that user.
+ * `user` follows the viewer's own AI data: conversations, their files and tasks. It also follows the shared agents that the
+ * viewer may use, because everybody who may use such an agent sees its chats. A private chat is never told to its agent, only
+ * to its one person.
  */
 export const aiLiveChannels = {
   draft: {
@@ -44,13 +48,23 @@ export const aiLiveChannels = {
   },
   user: {
     eventOnly: true as const,
+    // The database publishes such an access update when somebody gets or loses an agent, see `./agents/live-migrate`.
+    collection: { accessPrefix: AGENT_LIVE_KEY },
     scope: z.object({}).strict(),
     keys: async (_scope: unknown, viewer: LiveViewer) => {
       const owner = ownerOf(viewer);
-      return owner ? [`u:${owner}`] : null;
+      const agents = (await sharedAgentsOf(viewer.accessSubject)).map((id) => `${AGENT_LIVE_KEY}${id}`);
+      return owner ? [`u:${owner}`, ...agents] : agents;
     },
-    authorize: async (key: string, viewers: readonly LiveViewer[]) =>
-      new Set(viewers.filter((viewer) => `u:${ownerOf(viewer)}` === key).map((viewer) => viewer.id)),
+    authorize: async (key: string, viewers: readonly LiveViewer[]) => {
+      const may = key.startsWith(AGENT_LIVE_KEY)
+        ? await mayUseSharedAgent(
+            key.slice(AGENT_LIVE_KEY.length),
+            viewers.map((viewer) => viewer.accessSubject),
+          )
+        : viewers.map((viewer) => `u:${ownerOf(viewer)}` === key);
+      return new Set(viewers.filter((_, position) => may[position]).map((viewer) => viewer.id));
+    },
   },
 };
 

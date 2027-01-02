@@ -5,7 +5,7 @@ section: Platform services
 order: 966
 description: Authenticate runner requests and check each actual Code call against the current lease, policy, approval and mandate.
 tags: [code, runner, capabilities, mandates]
-updated: 2026-11-07
+updated: 2027-01-02
 ---
 
 # Code bridge
@@ -27,8 +27,9 @@ an archived, deleted or no longer owned bound chat returns `chat_unavailable`.
 Both errors have HTTP status 409 and arise during resolution, before queuing. Other callers receive `FORBIDDEN`.
 Literal chat IDs are used directly. If their target is not an own active chat,
 Send returns `NOT_FOUND` (404), keeping missing, archived and foreign targets
-hidden. If a bound chat becomes unavailable after resolution, subsequent chat
-lookups also return `NOT_FOUND`. Normal declaration, mandate, policy, approval,
+hidden. A chat of a shared agent that the person may open returns
+`chat_of_shared_agent` (403). If a bound chat becomes unavailable after
+resolution, subsequent chat lookups also return `NOT_FOUND`. Normal declaration, mandate, policy, approval,
 authority and chain checks still apply.
 
 ## One-off chat authority
@@ -173,7 +174,8 @@ Responses use `RunnerCallResponse`: `{ ok: true, data }` or
 stored call result. This includes Core refusals and failures returned by Cloud
 before the target application runs. Supervisor failures and older stored calls
 may omit the status; the SDK defaults it to 503. Core separately records `refusalKind` on each failed admitted
-call: `target_refused` for a target application's 403 or 404, `policy` for a
+call: `target_refused` for a target application's 403 or 404,
+`chat_of_shared_agent` when `core.ai.chat.send` refuses a chat of a shared agent, `policy` for a
 policy or unattended-operation refusal, `approval` for `code_approval_required`,
 `code_approval_revoked` or `code_hash_mismatch`, `app_not_allowed` when app
 access is denied, and `bridge` for other bridge/dispatch failures. Known policy
@@ -181,7 +183,9 @@ and framework error codes take precedence over status, including
 a target-side review that requires confirmation. A broker's 403 or 404 alone
 is never a target refusal. Core observes the provider's status
 before validating or projecting its body; error codes and messages do not
-identify target refusals. A 404 can mean a missing object or missing access.
+identify target refusals. The one exception is `chat_of_shared_agent` from
+`core.ai.chat.send`: the same code from another application stays a
+`target_refused`. A 404 can mean a missing object or missing access.
 
 The call result, classification and run's `firstRefusedCallOrdinal` commit in
 the same transaction. The ordinal is the smallest target-refused call ordinal,
@@ -193,9 +197,9 @@ for the permission-aware read contract.
 
 Malformed sandbox calls return `code_invalid_call` in this envelope. Only
 domain data, stable error codes, refusal HTTP statuses and a validated refused
-HTTPS origin enter the sandbox. For known `ai.chat.send` budget refusals, Core
-adds its own translated `message` in the owner's saved locale, with the cause
-and recovery step. The SDK exposes `CodeError` with lowercase
+HTTPS origin enter the sandbox. For known `ai.chat.send` budget refusals and for
+`chat_of_shared_agent`, Core adds its own translated `message` in the owner's
+saved locale, with the cause and recovery step. The SDK exposes `CodeError` with lowercase
 snake_case `code`, `status`, a safe `message` and `details`. The status also
 stays in the stored call result. Provider error messages,
 exception text and transport credentials do not. Stale generations and lost leases return HTTP 409 so the supervisor

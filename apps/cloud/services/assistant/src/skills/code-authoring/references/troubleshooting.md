@@ -87,6 +87,7 @@ text. `status === 403` means forbidden, while `status === 404` means missing.
 | `code_result_unknown` | A call's outcome is unknown after a lost attempt | Inspect the target before running again |
 | `idempotency_conflict` | The same key with different input | Derive the key from all of the effect's input |
 | `chat_busy` | The chat is full, or a Code of this person already has a message waiting or running | Try at a later schedule |
+| `chat_of_shared_agent` | The chat belongs to a shared agent, and Code writes only into chats of the person's own agents | Ask the person for a chat of one of their own agents, and change the Code so that it writes there |
 | **Skipped, previous run is still running** | A tick overlapped the previous run | Make the run shorter or the schedule rarer |
 | `previous_schedule_running` | Same as above, as a stable outcome | As above |
 

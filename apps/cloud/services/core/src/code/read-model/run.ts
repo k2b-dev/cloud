@@ -56,7 +56,7 @@ export async function loadCodeRunReadModel(
           count(*) FILTER (WHERE ${permission === "editor"} AND state='failed' AND definite_refusal)::int AS refused,
           count(*) FILTER (WHERE ${permission === "editor"} AND (state IN ('running','uncertain') OR (state='failed' AND NOT definite_refusal) OR (state='succeeded' AND kind='action' AND NOT confirmed_effect AND NOT replayed)))::int AS unknown
         FROM (
-          SELECT c.*,COALESCE(refusal_kind IN ('target_refused','policy','approval','app_not_allowed'),FALSE) OR COALESCE(
+          SELECT c.*,COALESCE(refusal_kind IN ('target_refused','chat_of_shared_agent','policy','approval','app_not_allowed'),FALSE) OR COALESCE(
             CASE WHEN json_typeof(result->'error')='object' THEN (result->'error'->>'status') BETWEEN '400' AND '499'
               ELSE COALESCE(result->>'error',result->>'code') <> ALL(${sql.array([...unknownCodeCallOutcomes], "text")}) END,FALSE) AS definite_refusal
           FROM code.calls c WHERE run_id=r.id

@@ -42,7 +42,7 @@ databaseSuite()("next message storage and projections", () => {
   };
   const fixture = async () => {
     const userId = await person();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     chats.push(conversation.id);
     const turnId = crypto.randomUUID();
     const messageId = createAiShortId();
@@ -78,7 +78,7 @@ databaseSuite()("next message storage and projections", () => {
     async (scenario) => {
       const userId = await person();
       await aiUserPrefs.update(userId, { suggestNextMessage: scenario !== "disabled", memoryEnabled: false, memoryLearningEnabled: false });
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       chats.push(conversation.id);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,

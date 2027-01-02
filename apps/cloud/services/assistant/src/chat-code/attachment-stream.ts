@@ -7,7 +7,7 @@ import { decryptSecret, encryptSecret } from "@k2b/cloud/services";
 import { err } from "@k2b/stdlib";
 import { z } from "zod";
 import { requireToolChat } from "./chat-access";
-import { ArtifactError, type ArtifactIdentity, user } from "./identity";
+import { ArtifactError, type ArtifactIdentity, asker, user } from "./identity";
 
 /** L23 hook: invoke assistant.chat.file.read.v1 as the current person through
  * the ordinary capability service. Its read stream becomes a run-local FileRef
@@ -31,6 +31,7 @@ const Grant = z.strictObject({
   }),
 });
 const identity = (context: CapabilityExecutionContext): ArtifactIdentity => ({
+  authority: context.authority ?? null,
   actor: context.actor,
   accessSubject: context.accessSubject,
 });
@@ -43,7 +44,7 @@ type ChatAttachmentDependencies = {
   consume: (nonce: string) => Promise<boolean>;
 };
 const attachmentDependencies: ChatAttachmentDependencies = {
-  authorize: async (chatId: string, caller: ArtifactIdentity) => requireToolChat(chatId, caller, "code_run"),
+  authorize: async (chatId: string, caller: ArtifactIdentity) => requireToolChat(chatId, caller, "code_run", "read"),
   stat: statAiConversationFile,
   read: readAiConversationFile,
   seal: encryptSecret,
@@ -78,7 +79,7 @@ export function createChatAttachmentStream(dependencies = attachmentDependencies
         const caller = identity(context);
         const owner = user(caller).id;
         const chat = await dependencies.authorize(input.chatId, caller);
-        const file = await dependencies.stat({ conversationId: chat.id, ownerUserId: owner, path: input.path });
+        const file = await dependencies.stat({ conversationId: chat.id, asker: asker(caller), path: input.path });
         if (!file) throw new ArtifactError("NOT_FOUND");
         if (file.size > CODE_FILE_LIMITS.fileBytes) throw new ArtifactError("INVALID_INPUT");
         context.signal.throwIfAborted();
@@ -105,7 +106,7 @@ export function createChatAttachmentStream(dependencies = attachmentDependencies
         const caller = identity(context);
         const grant = Grant.parse(await dependencies.unseal(stream.id));
         if (grant.owner !== user(caller).id || grant.expiresAt <= Date.now()) throw new ArtifactError("ACCESS_DENIED");
-        // Recheck conversation ownership, archive state and allowed tools.
+        // The grant outlives the request that got it: ask for the chat, its archive state and its tools again.
         await dependencies.authorize(grant.reference.id, caller);
         context.signal.throwIfAborted();
         // Reserve single use before loading bytes, including simultaneous requests
@@ -113,7 +114,7 @@ export function createChatAttachmentStream(dependencies = attachmentDependencies
         if (!(await dependencies.consume(grant.nonce))) throw new ArtifactError("CONFLICT");
         const file = await dependencies.read({
           conversationId: grant.reference.id,
-          ownerUserId: grant.owner,
+          asker: asker(caller),
           path: grant.reference.path,
           version: grant.reference.version,
           maxBytes: CODE_FILE_LIMITS.fileBytes,

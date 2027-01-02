@@ -9,6 +9,7 @@ import { AiMapActionSchema } from "./map-contracts";
 import { executeStoredAiMap } from "./map-execution";
 import { AiMapConflict, aiMaps } from "./map-store";
 import { mapWebSourceWasRead } from "./map-tool";
+import { refuseProgram } from "./message-draft-routes";
 import { resolveAiChatRequestContext } from "./request-context";
 import { aiConversations } from "./store";
 
@@ -30,7 +31,7 @@ export const aiMapRoutes = new Hono<AuthContext>()
     if (!params.success) return c.notFound();
     const conversation = await aiConversations.getConversationByShortId({
       shortId: params.data.conversationId,
-      ownerUserId: ctx.ownerUserId,
+      asker: ctx.authority,
     });
     if (!conversation) return c.notFound();
     const value = await aiMaps.read(conversation.id, params.data.mapId);
@@ -42,22 +43,20 @@ export const aiMapRoutes = new Hono<AuthContext>()
     if (ctx instanceof Response) return ctx;
     const params = z.object({ conversationId: z.string().min(1), mapId: z.uuid() }).safeParse(c.req.param());
     if (!params.success) return c.notFound();
-    const conversation = await aiConversations.getConversationByShortId({
-      shortId: params.data.conversationId,
-      ownerUserId: ctx.ownerUserId,
-    });
-    if (!conversation) return c.notFound();
+    const found = await aiConversations.getConversationToUse({ shortId: params.data.conversationId, asker: ctx.authority });
+    if (!found.ok) return found.reason === "only_in_person" ? refuseProgram(c) : c.notFound();
+    const { conversation } = found;
     const before = await aiMaps.read(conversation.id, params.data.mapId);
     const input = c.req.valid("json");
     if (!before || before.map.revision !== input.revision) throw new AiMapConflict();
     const caller: CapabilityCaller = {
-      authority: auth.getAuthority(c),
+      authority: ctx.authority,
       locale: getLocale(c),
       signal: c.req.raw.signal,
       origin: "assistant",
     };
     const next = await withCapabilityRequestTimeout(c, "query", () =>
-      executeStoredAiMap(conversation.id, ctx.ownerUserId, before, input.command, {
+      executeStoredAiMap(conversation.id, ctx.authority, before, input.command, {
         caller,
         allowCostOverrunRetry: ctx.signedInSession,
         verifyWeb: (url) => mapWebSourceWasRead(conversation.id, url),

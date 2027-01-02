@@ -238,7 +238,13 @@ describe("issued chat forms", () => {
 const actor = userResourceContext({ type: "user", userId: "11111111-1111-4111-8111-111111111111" }).actor;
 const context = (signedInSession: boolean): AiChatRequestContext => ({
   actor,
-  ownerUserId: "11111111-1111-4111-8111-111111111111",
+  authority: {
+    actor,
+    accessSubject: { type: "user", userId: "11111111-1111-4111-8111-111111111111" },
+    credentialKind: signedInSession ? "session" : "api_key",
+    scopes: [],
+  },
+  userId: "11111111-1111-4111-8111-111111111111",
   signedInSession,
   modelPolicy: personalAiModelPolicy,
   toolApprovalContext: { actorUserId: "11111111-1111-4111-8111-111111111111" },

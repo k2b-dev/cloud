@@ -523,6 +523,9 @@ the submission is the person's decision only for an Action that asks for nothing
 | `destructive` or `openWorld` | Shows the review and waits for confirmation |
 | Neither a policy nor `approval` | Shows the review and waits for confirmation |
 
+In [the chat of a team agent](/en/docs/ai/tools-and-approvals#approve-capability-actions)
+every Action waits for confirmation.
+
 Deleting and sending always wait for this separate confirmation. A form that
 shows every value, a remembered approval, or `chat: "automatic"` does not
 replace it. Return `review()` from an Action that asks: without a proposal

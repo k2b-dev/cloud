@@ -17,7 +17,7 @@ import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-
 import { mandateOf, prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test-fixture";
 import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents-migrate";
 import { addChat } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
-import { chatMemoryOwner, giveAgentForMemory } from "../../../packages/cloud/src/ai/agents/chat-memory-owner";
+import { chatMemoryOwner } from "../../../packages/cloud/src/ai/agents/chat-memory-owner";
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { migrateRecordings } from "../../../packages/cloud/src/ai/dictations-migrate";
@@ -745,54 +745,53 @@ databaseSuite()("an application with a database role of its own", () => {
     }
   });
 
-  test("it saves the text of a chat as in the release before, which reaches the person's draft, and reads no draft itself", async () => {
-    const chat = crypto.randomUUID();
-    const text = (value: string) => JSON.stringify([{ type: "text", text: value }]);
-    const draft = () => sql`SELECT content, revision::int FROM ai.message_drafts WHERE conversation_id = ${chat}::uuid`.values();
-    await asApplication(async () => {
-      await sql`INSERT INTO ai.conversations (id, short_id, title, created_by_user_id, draft_content, draft_revision, draft_updated_at)
-        VALUES (${chat}::uuid, 'text-1', 'Example', ${person}::uuid, ${text("First")}::text::jsonb, 1, now())`;
-      await sql`UPDATE ai.conversations SET draft_content = ${text("Second")}::text::jsonb, draft_revision = 2, draft_updated_at = now()
-        WHERE id = ${chat}::uuid`;
-    });
-    expect((await draft()).map((row: unknown[]) => [...row])).toEqual([[[{ type: "text", text: "Second" }], 2]]);
+  test("it reads no draft and no recording of a person, and both go with a chat that it deletes", async () => {
+    const chat = await addChat({ userId: person });
+    await sql`INSERT INTO ai.message_drafts (conversation_id, user_id, content, revision, updated_at)
+      VALUES (${chat}::uuid, ${person}::uuid, '[{"type":"text","text":"First"}]'::jsonb, 1, now())`;
     for (const table of MESSAGE_TABLES)
       for (const statement of [`SELECT 1 FROM ${table}`, `DELETE FROM ${table}`])
         expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
     await asApplication(() => sql`DELETE FROM ai.conversations WHERE id = ${chat}::uuid`);
-    expect(await draft()).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM ai.message_drafts WHERE conversation_id = ${chat}::uuid`).toHaveLength(0);
   });
 
   test("the page of the Assistant gives a person an agent with exactly the grants from the update notes, and only then", async () => {
-    const reader = await addPageReader("reader");
+    // A page that fails does not wait for its question to Core, which may still be on its way. So somebody else opens the page then.
+    const [before, reader] = [await addPageReader("before"), await addPageReader("reader")];
     const core = sql;
     const page = prepareAssistantPage();
     const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
     const told = () => warnings.mock.calls.map((line) => Bun.inspect(line)).filter((line) => line.includes("the agent of a person"));
-    let asked = 0;
+    const asked: string[] = [];
     const transport = spyOn(globalThis, "fetch").mockImplementation((async (input: Request) => {
       expect(new URL(input.url).pathname).toBe("/api/ai/agents/default");
-      asked++;
+      const userId = input.headers.get("cookie")!.replace("session_token=", "");
+      asked.push(userId);
       // Core has a role of its own.
-      return Response.json({}, { status: (await ensureDefaultAgent({ userId: reader.id }, { db: core })).ok ? 200 : 500 });
+      return Response.json({}, { status: (await ensureDefaultAgent({ userId }, { db: core })).ok ? 200 : 500 });
     }) as unknown as typeof fetch);
-    const open = () =>
+    const paths = ["/pwa/assistant", "/app/assistant", "/app/assistant/panel"];
+    const open = (who: typeof reader) =>
       asApplication(async () => {
-        for (const path of ["/pwa/assistant", "/app/assistant", "/app/assistant/panel"]) {
-          const response = await page.request(reader, `https://cloud.example.test${path}`);
+        const statuses: number[] = [];
+        for (const path of paths) {
+          const response = await page.request(who, `https://cloud.example.test${path}`);
           await response.text();
-          expect(response.status, path).toBe(200);
+          statuses.push(response.status);
         }
+        return statuses;
       });
     try {
-      await open();
-      expect(asked).toBe(0);
+      // The list of chats asks who may read each one, and without the grants nobody knows. The start page shows no list then.
+      expect(await open(before)).toEqual([200, 500, 500]);
+      expect(asked).toEqual([]);
       // One line, and it names the cause.
       expect(told()).toEqual([expect.stringContaining("permission denied for table agents")]);
 
       for (const grant of assistantGrants) await sql.unsafe(grant).simple();
-      await open();
-      expect(asked).toBe(1);
+      expect(await open(reader)).toEqual([200, 200, 200]);
+      expect(asked.filter((userId) => userId === reader.id)).toHaveLength(1);
       expect(told()).toHaveLength(1);
       expect(await sql`SELECT name FROM ai.agents WHERE owner_user_id = ${reader.id}::uuid AND is_default`.values()).toEqual([["Gustav"]]);
       // Without the right to read mandates the agents count as stopped. So each page asks Core, and opens as before.
@@ -810,7 +809,7 @@ databaseSuite()("an application with a database role of its own", () => {
       transport.mockRestore();
       warnings.mockRestore();
       page.restore();
-      await sql`DELETE FROM auth.users WHERE id = ${reader.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id IN ${sql([before.id, reader.id])}`;
     }
   });
 
@@ -829,9 +828,14 @@ databaseSuite()("an application with a database role of its own", () => {
         queued_message_id, source_conversation_id, source_turn_id)
       VALUES (${message}::uuid, ${reader.id}::uuid, 'ai.chat.send', 'key', 'input', ${target}::uuid, 'target', '{"kind":"chat"}'::jsonb, '{}'::jsonb,
         ${message}::uuid, ${source}::uuid, ${asked!.id}::uuid)`;
-    const { shortId } = (await aiConversations.getConversation({ conversationId: source }))!;
+    const { shortId } = (await aiConversations.getConversationUnchecked({ conversationId: source }))!;
 
-    const identity = { actor: { kind: "user", user: reader }, accessSubject: { type: "user", userId: reader.id } } as const;
+    const identity = {
+      actor: { kind: "user", user: reader },
+      accessSubject: { type: "user", userId: reader.id },
+      credentialKind: "session",
+      scopes: [],
+    } satisfies Parameters<typeof loadAssistantSidebarSnapshot>[0];
 
     const memoryTool = createCloudAiMemoryTool("Example answer");
     if (memoryTool.location !== "server") throw new Error("The memory tool runs on the server");
@@ -843,15 +847,13 @@ databaseSuite()("an application with a database role of its own", () => {
       const body = await response.text();
       return { status: response.status, chat: body.includes("Example question") };
     };
-    // Core accepted the message and gave the person their agent.
-    await giveAgentForMemory(source);
     const remember = async (input: Parameters<typeof memoryTool.run>[0]) =>
       (await memoryTool.run(input, { conversationId: source } as never)).memories?.map((memory) => memory.content);
     const work: Record<string, [run: () => Promise<unknown>, answer: unknown]> = {
       // The first chat gets a line about the message that was never answered.
       "archives a chat": [
         async () => {
-          await aiConversations.archiveConversation({ conversationId: target, ownerUserId: reader.id });
+          await aiConversations.archiveConversation({ conversationId: target, asker: { storedPersonId: reader.id } });
           return (await sql`SELECT 1 FROM ai.messages WHERE conversation_id = ${source}::uuid AND meta ? 'chatDone'`).length;
         },
         1,
@@ -862,7 +864,7 @@ databaseSuite()("an application with a database role of its own", () => {
         async () => (await loadAssistantSidebarSnapshot(identity, { locale: "en", timeZone: "UTC", caller: {} })).conversations.length,
         1,
       ],
-      "counts open questions": [() => countAiOpenQuestions(reader.id), 0],
+      "counts open questions": [() => countAiOpenQuestions({ storedPersonId: reader.id }), 0],
       "lists reminders": [async () => (await aiWakeups.list(shortId, identity, "en")).items, []],
       "asks a model for a person in a chat": [
         () => askModel({ userId: reader.id, conversationId: source }),

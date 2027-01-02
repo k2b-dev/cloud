@@ -82,7 +82,7 @@ suiteFor(
   });
 
   const newChat = async (userId = anna): Promise<AiConversation> =>
-    (await aiConversations.getConversation({ conversationId: await addChat({ userId }) }))!;
+    (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ userId }) }))!;
   const ask = async (method: string, path: string, body?: unknown, person = anna, more: Record<string, string> = {}) => {
     const response = await aiRoutes.request(`/conversations${path}`, {
       method,
@@ -473,7 +473,10 @@ suiteFor(
 
     const [message] = await aiConversations.listMessages({ conversationId: chat.id });
     const forked = await ask("POST", `/${chat.shortId}/messages/${message!.shortId}/fork`, {});
-    const copy = (await aiConversations.getConversationByShortId({ shortId: forked.json().conversation.id, ownerUserId: anna }))!;
+    const copy = (await aiConversations.getConversationByShortId({
+      shortId: forked.json().conversation.id,
+      asker: { storedPersonId: anna },
+    }))!;
     await nothingElse(copy);
     expect(await draftFiles(copy)).toEqual(["later.pdf"]);
     // The copy has a file of its own: sending it there leaves the draft of the first chat alone.
@@ -744,7 +747,7 @@ suiteFor(
           });
         failing = null;
         const { conversation } = await launch();
-        const chat = (await aiConversations.getConversationByShortId({ shortId: conversation.id, ownerUserId: anna }))!;
+        const chat = (await aiConversations.getConversationByShortId({ shortId: conversation.id, asker: { storedPersonId: anna } }))!;
         expect((await draftOf(chat.id, anna)).content).toMatchObject([
           words("Help me with this"),
           { type: "resource", ref: { type } },
@@ -762,7 +765,7 @@ suiteFor(
       browser.mockRestore();
     }
     expect(await draftOf(before.id, anna)).toEqual(written);
-    expect((await aiConversations.getConversation({ conversationId: before.id }))?.archivedAt).toBeNull();
+    expect((await aiConversations.getConversationUnchecked({ conversationId: before.id }))?.archivedAt).toBeNull();
   });
 
   test("an application with a database role of its own saves files into a chat with exactly the grant from the update notes", async () => {
@@ -781,7 +784,13 @@ suiteFor(
       .simple();
     const application = createSql({ max: 2, connection: { role } });
     const save = async (path: string) => {
-      const file = { conversationId: chat.id, ownerUserId: anna, path, bytes: Buffer.from("from Code"), mediaType: "text/plain" };
+      const file = {
+        conversationId: chat.id,
+        asker: { storedPersonId: anna },
+        path,
+        bytes: Buffer.from("from Code"),
+        mediaType: "text/plain",
+      };
       const restore = bindPlatformClients({ sql: application, redis });
       try {
         await createAiConversationArtifact({ ...file, producerCallKey: crypto.randomUUID() });
@@ -832,7 +841,9 @@ suiteFor(
       test(`a person is removed from a chat that stays (${action}), the ${first} first: neither blocks the other`, async () => {
         const person = await agents.addPerson("Example leaving");
         sessions.set(person, await createTestSession(person));
-        const chat = await newChat(person);
+        // Only the chat of a shared agent stays when one of its people is removed.
+        const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: person }, level: "read" }] });
+        const chat = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId: team.id }) }))!;
         const [removed, kept, waiting] = [
           await attach(chat.id, person, "removed.txt", "1"),
           await attach(chat.id, person, "kept.txt", "2"),
@@ -843,9 +854,6 @@ suiteFor(
         const message = { key: crypto.randomUUID(), content: [kept, waiting], queue: true };
         const queued = await ask("POST", `/${chat.shortId}/turns`, message, person);
         expect(queued.status).toBe(200);
-        // No page opens such a chat yet: the person uses a shared agent, and somebody else started it.
-        const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: person }, level: "read" }] });
-        await sql`UPDATE ai.conversations SET agent_id = ${team.id}::uuid, private_to = NULL, created_by_user_id = NULL WHERE id = ${chat.id}::uuid`;
         if (action === "upload into a full chat")
           await fill(chat, AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT - (await aiConversationStoredBytes(sql, chat.id)));
         const files = `/${chat.shortId}/draft/files`;
@@ -870,51 +878,174 @@ suiteFor(
         expect(await sql`SELECT 1 FROM ai.message_draft_files WHERE user_id = ${person}::uuid`).toHaveLength(0);
       });
 
-  // The first message of somebody without an agent creates it (#7540), and for that it holds the person for a moment.
-  for (const place of ["person", "chat"] as const)
-    for (const first of ["message", "removal"] as const)
-      test(`a person without an agent is removed while they send a file, both meet at the ${place}, the ${first} first: neither blocks the other`, async () => {
-        const person = await agents.addPerson("Example leaving");
-        sessions.set(person, await createTestSession(person));
-        const chat = await newChat(person);
-        const { revision } = await writeDraft(chat.id, person, [words("Pay this"), await attach(chat.id, person, "invoice.pdf", "1")]);
-        const hasAgent = async () => (await sql`SELECT 1 FROM ai.agents WHERE owner_user_id = ${person}::uuid`).length > 0;
-        expect(await hasAgent()).toBe(false);
-        let agentAtRemoval: boolean | undefined;
-        const actions = {
-          message: async () =>
-            (await ask("POST", `/${chat.shortId}/turns`, { key: crypto.randomUUID(), draftRevision: revision }, person)).status,
-          removal: async () => {
-            agentAtRemoval = await hasAgent();
-            return sql.begin(async (tx) => {
-              await tx`SELECT 1 FROM auth.users WHERE id = ${person}::uuid FOR NO KEY UPDATE`;
-              await deletePerson(tx, person);
-              return 0;
-            });
+  /** An agent that Anna and Ben share, a chat with it, and the end of Anna's right while somebody else holds that chat. */
+  const sharedChat = async () => {
+    const team = await agents.addTeam({ grants: [anna, ben].map((userId) => ({ principal: { type: "user", userId }, level: "read" })) });
+    const chat = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId: team.id }) }))!;
+    const loses = (db: typeof sql) =>
+      db`DELETE FROM auth.access WHERE user_id = ${anna}::uuid AND id IN (SELECT access_id FROM ai.agent_access WHERE agent_id = ${team.id}::uuid)`;
+    return { chat, loses };
+  };
+  const startTurn = (chat: AiConversation) =>
+    sql`INSERT INTO ai.turns (short_id, conversation_id, model_profile_id, status, run_config)
+      VALUES (${createAiShortId()}, ${chat.id}::uuid, 'mock-files', 'running', '{"kind":"chat"}'::jsonb)`;
+  const chatLock = (chat: AiConversation, db: typeof sql) => db`SELECT id FROM ai.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
+  const userTexts = async (chat: AiConversation) => {
+    const rows = await sql<{ text: string }[]>`
+      SELECT message->'content'->0->>'text' AS text FROM ai.messages WHERE conversation_id = ${chat.id}::uuid AND role = 'user'
+      UNION ALL SELECT content->0->>'text' FROM ai.queued_messages WHERE conversation_id = ${chat.id}::uuid`;
+    return rows.map((row) => row.text);
+  };
+  for (const what of ["a message", "a draft", "a draft with a file", "a message with a file"] as const)
+    for (const queue of [undefined, true])
+      test(`somebody loses the chat while they send ${what}${queue ? " into the queue" : ""}: like a missing chat, and the next person goes on`, async () => {
+        const { chat, loses } = await sharedChat();
+        if (queue) await startTurn(chat);
+        const said = [words("Pay this"), ...(what.endsWith("file") ? [await pdf(chat, "kept")] : [])];
+        const { revision } = await writeDraft(chat.id, anna, said);
+        const body = { key: crypto.randomUUID(), queue, ...(what.startsWith("a draft") ? { draftRevision: revision } : { content: said }) };
+        const stored = () => sql`SELECT draft.content, draft.revision, (SELECT array_agg(file.id) FROM ai.message_draft_files file
+          WHERE file.conversation_id = draft.conversation_id AND file.user_id = draft.user_id) AS files
+          FROM ai.message_drafts draft WHERE draft.conversation_id = ${chat.id}::uuid AND draft.user_id = ${anna}::uuid`;
+        const before = [...(await stored())];
+
+        // Her right ends with the commit that both of them wait for, so without the wait her message would still be taken.
+        const [refused, taken] = await inLockOrder(
+          async (holder) => {
+            await chatLock(chat, holder);
+            await loses(holder);
           },
-        };
-        const [won, second] = await inLockOrder(
-          (holder) =>
-            place === "person"
-              ? holder`SELECT 1 FROM auth.users WHERE id = ${person}::uuid FOR NO KEY UPDATE`
-              : holder`SELECT 1 FROM ai.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`,
-          [actions[first], actions[first === "message" ? "removal" : "message"]],
+          [
+            () => ask("POST", `/${chat.shortId}/turns`, body),
+            () => ask("POST", `/${chat.shortId}/turns`, { key: crypto.randomUUID(), queue, content: [words("And this")] }, ben),
+          ],
         );
-        const sent = first === "message" ? won : second;
-        // The agent comes before the message has its chat: a message that waits for the person has none yet.
-        expect(agentAtRemoval).toBe(first === "message" && place === "chat");
-        if (first === "removal") expect(sent).toBe(404);
-        // After the agent, the removal may reach the chat before the message does.
-        else if (place === "person") expect([201, 404]).toContain(sent!);
-        else expect(sent).toBe(201);
-        for (const [left, rows] of Object.entries({
-          person: await sql`SELECT 1 FROM auth.users WHERE id = ${person}::uuid`,
-          agent: await sql`SELECT 1 FROM ai.agents WHERE owner_user_id = ${person}::uuid`,
-          account: await sql`SELECT 1 FROM auth.service_accounts WHERE owned_by_user_id = ${person}::uuid`,
-          files: await sql`SELECT 1 FROM ai.message_draft_files WHERE user_id = ${person}::uuid`,
-        }))
-          expect(rows, left).toHaveLength(0);
+        const nowhere = await ask("POST", `/${createAiShortId()}/turns`, body);
+        expect([refused!.status, refused!.text]).toEqual([404, nowhere.text]);
+        expect(taken!.status, taken!.text).toBe(queue ? 200 : 201);
+        expect(await userTexts(chat)).toEqual(["And this"]);
+        expect([...(await stored())]).toEqual(before);
       });
+
+  for (const order of ["Anna first", "Ben first"] as const)
+    for (const lost of ["the first answer", "the second answer"] as const)
+      test(`two people send version 1 of their own draft with a file of the same name and size, ${order}, and ${lost} gets lost`, async () => {
+        const { chat } = await sharedChat();
+        const people = [
+          { id: anna, said: "Pay the invoice of Anna", file: "bytes of Anna" },
+          { id: ben, said: "Check the invoice of Ben", file: "bytes of Ben." },
+        ];
+        const path = `/${chat.shortId}`;
+        const draft = async (person: string) => (await ask("GET", `${path}/draft`, undefined, person)).json();
+        // Both write at the same time, each in a session of their own.
+        await Promise.all(
+          people.map(async ({ id, said, file }) => {
+            const form = fileForm("invoice.pdf", file, "application/pdf");
+            const stored = await ask("PUT", `${path}/draft/files/${crypto.randomUUID()}`, form, id);
+            expect(stored.status, stored.text).toBe(200);
+            const content = [words(said), { type: "upload", ...stored.json().file }];
+            const saved = await ask("PUT", `${path}/draft`, { expectedRevision: 0, content }, id);
+            expect([saved.status, saved.json().revision], saved.text).toEqual([200, 1]);
+          }),
+        );
+        for (const { id, said } of people) {
+          expect(await draft(id)).toMatchObject({ revision: 1, content: [words(said), { type: "upload", name: "invoice.pdf", size: 13 }] });
+          expect(await draftFiles(chat, id)).toEqual(["invoice.pdf"]);
+        }
+
+        const [first, second] = order === "Anna first" ? people : [...people].reverse();
+        const other = await draft(second!.id);
+        const attempt = (person: string, queue?: true) => {
+          const body = { key: crypto.randomUUID(), draftRevision: 1, queue };
+          return () => ask("POST", `${path}/turns`, body, person);
+        };
+        /** Sends once, or twice when the first answer never arrived. Returns the last answer. */
+        const sendOnce = async (send: () => ReturnType<typeof ask>, isLost: boolean) => {
+          const answer = await send();
+          expect(answer.status, answer.text).toBeLessThan(300);
+          if (!isLost) return answer.json();
+          const again = (await send()).json();
+          expect(again.turn?.id ?? again.id).toBe(answer.json().turn?.id ?? answer.json().id);
+          return again;
+        };
+        const started = await sendOnce(attempt(first!.id), lost === "the first answer");
+        // Nothing of the other person went along, and their text is where it was.
+        expect(await draft(first!.id)).toMatchObject({ revision: 2, content: [] });
+        expect(await draft(second!.id)).toEqual(other);
+        await sendOnce(attempt(second!.id, true), lost === "the second answer");
+        expect(await draft(second!.id)).toMatchObject({ revision: 2, content: [] });
+        expect(await userTexts(chat)).toEqual([first!.said, second!.said]);
+
+        // Each message has the file of its own person, and runs for this person.
+        const running = await aiConversations.getTurnByShortId({ conversationId: chat.id, shortId: started.turn.id });
+        const turns = [running!.id, (await next(chat))!];
+        for (const [index, person] of [first!, second!].entries()) {
+          const turn = await turnOf(chat, turns[index]!);
+          expect(turn.message).toHaveLength(1);
+          expect(turn.input).toEqual(turn.message);
+          expect(turn.files[turn.message[0]!]).toBe(person.file);
+          const config = await aiConversations.getTurnRunConfig({ conversationId: chat.id, turnId: turns[index]! });
+          expect(config).toMatchObject({ actor: { user: { id: person.id } } });
+        }
+        expect(Object.values(await chatFiles(chat)).sort()).toEqual(["bytes of Anna", "bytes of Ben."]);
+        expect(await next(chat)).toBeNull();
+      });
+
+  test("whoever lost the chat does not learn what became of a message from before", async () => {
+    const { chat, loses } = await sharedChat();
+    const body = { key: crypto.randomUUID(), content: [words("Pay this")] };
+    expect((await ask("POST", `/${chat.shortId}/turns`, body)).status).toBe(201);
+    expect((await ask("POST", `/${chat.shortId}/turns`, body)).status).toBe(200);
+    await loses(sql);
+    const nowhere = await ask("POST", `/${createAiShortId()}/turns`, body);
+    const again = await ask("POST", `/${chat.shortId}/turns`, body);
+    expect([again.status, again.text]).toEqual([404, nowhere.text]);
+    expect(await userTexts(chat)).toEqual(["Pay this"]);
+  });
+
+  for (const state of ["locked", "expired", "expired since the dispatcher waits"] as const)
+    test(`a waiting message fails while the account of its person is ${state}, and starts only when they send it again`, async () => {
+      const clara = await agents.addPerson("Clara Example");
+      sessions.set(clara, await createTestSession(clara));
+      const chat = await newChat(clara);
+      await startTurn(chat);
+      const queued = await ask(
+        "POST",
+        `/${chat.shortId}/turns`,
+        { key: crypto.randomUUID(), queue: true, content: [words("Later")] },
+        clara,
+      );
+      expect(queued.status, queued.text).toBe(200);
+      await endTurn(chat);
+      const rests = (db: typeof sql) =>
+        state === "locked"
+          ? db`UPDATE auth.users SET status = 'locked' WHERE id = ${clara}::uuid`
+          : db`UPDATE auth.users SET account_expires = clock_timestamp() WHERE id = ${clara}::uuid`;
+      const before = state === "locked" || state === "expired";
+      const waiting = async () =>
+        (await sql`SELECT status, error, submitted_turn_id FROM ai.queued_messages WHERE id = ${queued.json().id}::uuid`)[0];
+
+      // The dispatcher has chosen the chat already and waits for it, and then the account does not count any more.
+      await inLockOrder(
+        async (holder) => {
+          await chatLock(chat, holder);
+          if (before) await rests(holder);
+        },
+        // An end that comes second lies behind the start of the transaction that waits already.
+        [() => next(chat).then((turnId) => expect(turnId).toBeNull()), ...(before ? [] : [async () => void (await rests(sql))])],
+      );
+      const failed = { status: "failed", error: "sender_blocked", submitted_turn_id: null };
+      expect(await waiting()).toEqual(failed);
+
+      await sql`UPDATE auth.users SET status = 'active', account_expires = NULL WHERE id = ${clara}::uuid`;
+      expect(await next(chat)).toBeNull();
+      expect(await waiting()).toEqual(failed);
+      expect((await ask("POST", `/${chat.shortId}/queue/${queued.json().id}/retry`, undefined, clara)).status).toBe(200);
+      const turnId = await next(chat);
+      expect(turnId).toBeString();
+      expect(await waiting()).toEqual({ status: "submitted", error: null, submitted_turn_id: turnId });
+      expect(await next(chat)).toBeNull();
+    });
 
   test("everything that touches the files at the same moment comes to an end, in both orders", async () => {
     type Scene = { chat: AiConversation; person: string; parts: AiDraftContentPart[]; revision: number; queued: string };
@@ -955,9 +1086,7 @@ suiteFor(
       const results = await Promise.allSettled([actions[first]!(now), actions[second]!(now)]);
       for (const [index, result] of results.entries()) {
         const status = result.status === "fulfilled" ? (result.value as { status?: number } | undefined)?.status : undefined;
-        // Who is removed while their message is on its way gets a refusal, as with every message.
-        const gone = result.status === "fulfilled" && JSON.stringify(result.value ?? "").includes("Only the owning person");
-        if (!gone && (result.status === "rejected" || (status ?? 200) >= 500))
+        if (result.status === "rejected" || (status ?? 200) >= 500)
           failed.push(
             `${first} + ${second}: ${[first, second][index]} ${result.status === "rejected" ? result.reason : JSON.stringify(result.value)}`,
           );

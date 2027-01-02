@@ -27,7 +27,6 @@ const conversation: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: "user",
   createdAt: "",
   updatedAt: "",
 };

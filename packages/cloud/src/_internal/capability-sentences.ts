@@ -102,6 +102,7 @@ const words = i18n.define({
       keeps_working: "I'm asking because this keeps acting without you.",
       sensitive: "I'm asking because this concerns payments, invoices, addresses, or sign-in data.",
       app_asks: ({ app }: { app: string }) => `I'm asking because ${app} always asks for this.`,
+      chat_asks: "I'm asking because every action asks first in the chat of a team.",
       yes: "yes",
       no: "no",
       more: ({ count }: { count: number }) => `${count} more`,
@@ -121,6 +122,7 @@ const words = i18n.define({
       keeps_working: "Ich frage, weil das ohne dich weiterwirkt.",
       sensitive: "Ich frage, weil das Zahlungen, Rechnungen, Adressen oder Zugangsdaten betrifft.",
       app_asks: ({ app }) => `Ich frage, weil ${app} hier jedes Mal fragt.`,
+      chat_asks: "Ich frage, weil im Chat eines Teams jede Aktion vorher fragt.",
       yes: "ja",
       no: "nein",
       more: ({ count }) => `${count} weitere`,
@@ -145,21 +147,35 @@ export const capabilityApprovalReason = (args: unknown): string | null => {
 /** The label of the model's reason, so a reader never takes it for the app's own words. */
 export const capabilityApprovalReasonLabel = (locale: string): string => words.resolve([locale]).t.why;
 
+/** The reason of a question that the chat asks, and not the app. The approval carries it as a line of its own. */
+export const capabilityChatAsksText = (locale: string): string => words.resolve([locale]).t.chat_asks;
+
+/** The text of an approval without that line, and whether it had one. */
+export const splitCapabilityChatAsks = (text: string): { text: string; chatAsks: boolean } => {
+  const reasons = ["en", "de"].map(capabilityChatAsksText);
+  const lines = text.split("\n");
+  const rest = lines.filter((line) => !reasons.includes(line));
+  return { text: rest.join("\n"), chatAsks: rest.length < lines.length };
+};
+
 /**
  * The approval as text, for readers without the card such as the CLI: the app and what the call does, the app's live
  * review of this call, which may say what the input cannot, such as a scheduled send, then the model's labelled reason.
+ * `chatAsks`: the app lets the Action run without a question, and the chat asks.
  */
 export const capabilityApprovalText = (input: {
   appName: string;
   subject: string;
   review?: string | null;
   reason?: string | null;
+  chatAsks?: boolean;
   locale: string;
 }): string =>
   [
     `${input.appName}: ${input.subject}`,
     ...(input.review?.trim() ? [input.review.trim()] : []),
     ...(input.reason ? [`${capabilityApprovalReasonLabel(input.locale)}: ${input.reason}`] : []),
+    ...(input.chatAsks ? [capabilityChatAsksText(input.locale)] : []),
   ].join("\n");
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));

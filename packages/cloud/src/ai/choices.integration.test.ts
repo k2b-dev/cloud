@@ -1,5 +1,6 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import { z } from "zod";
+import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { compileCapabilities } from "../_internal/capabilities";
@@ -8,6 +9,7 @@ import { defineCapabilities } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services/accounts";
 import { buildAiCapabilityCatalog } from "./capabilities";
+import { AiChatGone } from "./chat-asker";
 import { createAiChoiceRoutes } from "./choice-routes";
 import { migrateCloudAi } from "./migrate";
 import { personalAiModelPolicy } from "./personal-agent";
@@ -49,7 +51,7 @@ const fixture = async () => {
     VALUES (${`choice-${suffix}`}, 'local', 'user', 'Choice Person', 'Choice', 'Person') RETURNING id`;
   const user = await accounts.users.get({ id: row!.id });
   if (!user) throw new Error("Missing fixture user");
-  const conversation = await aiConversations.createConversation({ ownerUserId: user.id });
+  const conversation = await aiConversations.createConversation({ asker: { storedPersonId: user.id } });
   const config = {
     kind: "chat" as const,
     input: "Hi",
@@ -105,6 +107,7 @@ const fixture = async () => {
   const submit = (ids = ["jug"]) =>
     aiConversations.submitChatTurn({
       conversationId: conversation.id,
+      asker: { storedPersonId: user.id },
       modelId: "mock",
       runConfig: config,
       userMessage: { role: "user", content: [{ type: "text", text: "untrusted placeholder" }] },
@@ -128,14 +131,22 @@ suite("choice admission transaction", () => {
       const routes = createAiChoiceRoutes({
         resolveContext: async () => ({
           actor: { kind: "user", user: f.user },
-          ownerUserId: f.user.id,
+          authority: {
+            actor: { kind: "user", user: f.user },
+            accessSubject: { type: "user", userId: f.user.id },
+            credentialKind: "session",
+            scopes: [],
+          },
+          userId: f.user.id,
           modelPolicy: personalAiModelPolicy,
           toolApprovalContext: { actorUserId: f.user.id },
           toolApprovalChangeContext: { actorUserId: f.user.id, actor: { kind: "user", user: f.user }, requestId: null },
           signedInSession: true,
         }),
         submit: async () => {
-          expect(await aiConversations.archiveConversation({ conversationId: f.conversation.id, ownerUserId: f.user.id })).not.toBe(false);
+          expect(
+            await aiConversations.archiveConversation({ conversationId: f.conversation.id, asker: { storedPersonId: f.user.id } }),
+          ).not.toBe(false);
           await f.submit();
           return new Response(null, { status: 201 });
         },
@@ -152,6 +163,23 @@ suite("choice admission transaction", () => {
       expect((await aiConversations.listMessages({ conversationId: f.conversation.id })).filter((message) => message.meta?.choice)).toEqual(
         [],
       );
+    } finally {
+      await f.cleanup();
+    }
+  });
+  test("whoever loses the chat while their answer waits for it gets the answer for a missing chat", async () => {
+    const f = await fixture();
+    try {
+      const lost = inLockOrder(
+        async (holder) => {
+          await holder`SELECT id FROM ai.conversations WHERE id = ${f.conversation.id}::uuid FOR UPDATE`;
+          await holder`UPDATE auth.users SET status = 'locked' WHERE id = ${f.user.id}::uuid`;
+        },
+        [() => f.submit()],
+      );
+      await expect(lost).rejects.toBeInstanceOf(AiChatGone);
+      const turns = await sql<{ id: string }[]>`SELECT id FROM ai.turns WHERE conversation_id = ${f.conversation.id}::uuid`;
+      expect(turns.map((turn) => turn.id)).toEqual([f.source.turn.id]);
     } finally {
       await f.cleanup();
     }

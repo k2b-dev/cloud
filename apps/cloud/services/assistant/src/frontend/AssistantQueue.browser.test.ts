@@ -104,6 +104,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "person", id: "u1", name: "Lena Vogt" },
     state: "pending",
     authorIsViewer: true,
+    mayEdit: true,
+    maySend: true,
+    mayRemove: true,
   },
   {
     id: "q2",
@@ -111,6 +114,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "automation", id: "a1", name: "Morgen-Briefing", href: "/app/code/a1" },
     state: "pending",
     authorIsViewer: false,
+    mayEdit: false,
+    maySend: false,
+    mayRemove: true,
   },
   {
     id: "q3",
@@ -118,6 +124,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "chat", id: "c1", name: "Messe Köln" },
     state: "pending",
     authorIsViewer: false,
+    mayEdit: true,
+    maySend: true,
+    mayRemove: true,
   },
   {
     id: "q4",
@@ -125,6 +134,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "person", id: "u1", name: "Lena Vogt" },
     state: "pending",
     authorIsViewer: true,
+    mayEdit: true,
+    maySend: true,
+    mayRemove: true,
   },
   {
     id: "q5",
@@ -132,6 +144,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "automation", id: "a2", name: "PayPal-Abgleich" },
     state: "pending",
     authorIsViewer: false,
+    mayEdit: false,
+    maySend: true,
+    mayRemove: true,
   },
 ];
 
@@ -344,7 +359,7 @@ describe("queued messages", () => {
       await settled(page);
       expect(await actionsOpacity(page)).toEqual([0, 0, 0, 1, 0]);
       expect(await rows()).toEqual(before);
-      // The empty edit place of another's entry is no tab stop.
+      // The empty place of what this person may not do is no tab stop.
       await row(page, "q2").getByRole("button", { name: "Entfernen" }).focus();
       await page.keyboard.press("Shift+Tab");
       expect(await page.evaluate(() => document.activeElement?.closest("[data-entry]")?.getAttribute("data-entry"))).toBe("q1");

@@ -50,8 +50,10 @@ const refusalOf = (error: unknown, locale: string | undefined): ServiceError | n
   return null;
 };
 
+export type AgentChange<T> = (tx: TransactionSQL) => Promise<Result<T>>;
+
 /** One change of an agent in one transaction. It happens as a whole or not at all, and nobody sees an error of the database. */
-export const changeAgent = async <T>(run: (tx: TransactionSQL) => Promise<Result<T>>, locale?: string): Promise<Result<T>> => {
+export const changeAgent = async <T>(run: AgentChange<T>, locale?: string): Promise<Result<T>> => {
   requireCoreForPerson();
   try {
     return await busyOnLockConflict(() => sql.begin(run));

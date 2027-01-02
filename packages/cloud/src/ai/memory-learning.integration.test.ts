@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { z } from "zod";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
-import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
+import { defaultAgentId, memoryOwnerOf } from "./agents/agents.test-fixture";
 import { AUTOMATION_TURN_BUDGET } from "./code-authoring-turn";
 import { AiDecisionError } from "./decision";
 import { aiMemories } from "./memories";
@@ -57,7 +57,7 @@ const insertLearningUser = async (): Promise<string> => {
 };
 
 /** The person with their default agent, which they get now if they have none. */
-const ownerOf = (userId: string) => memoryOwnerForStoring({ agentId: null, userId });
+const ownerOf = (userId: string) => memoryOwnerOf(userId);
 const runsOf = async (userId: string) => aiMemoryLearningRuns.list(await ownerOf(userId));
 const memoriesOf = async (userId: string) => aiMemories.list(await ownerOf(userId));
 
@@ -65,8 +65,8 @@ const insertLearningTurn = async (userId: string, existingConversationId?: strin
   let conversationId = existingConversationId;
   if (!conversationId) {
     const [conversation] = await sql<{ id: string }[]>`
-      INSERT INTO ai.conversations (short_id, created_by_user_id, title)
-      VALUES (${createAiShortId()}, ${userId}::uuid, 'Archive learning test') RETURNING id
+      INSERT INTO ai.conversations (short_id, agent_id, title)
+      VALUES (${createAiShortId()}, ${await defaultAgentId(userId)}::uuid, 'Archive learning test') RETURNING id
     `;
     conversationId = conversation!.id;
   }
@@ -372,7 +372,8 @@ databaseSuite()("AI memory learning (integration)", () => {
       expect(former.asked).not.toMatch(/project/i);
       expect(former.kept.map((memory) => memory.kind).sort()).toEqual(["preference", "workflow"]);
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id::text = ANY(${`{${people.join(",")}}`}::text[])`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN
+        (SELECT id FROM ai.agents WHERE owner_user_id::text = ANY(${`{${people.join(",")}}`}::text[]))`;
       if (projectId) await sql`DELETE FROM ai.projects WHERE id = ${projectId}::uuid`;
       await sql`DELETE FROM auth.users WHERE id::text = ANY(${`{${people.join(",")}}`}::text[])`;
     }
@@ -420,8 +421,8 @@ databaseSuite()("AI memory learning (integration)", () => {
     `;
     await ownerOf(user!.id);
     const [conversation] = await sql<{ id: string }[]>`
-      INSERT INTO ai.conversations (short_id, created_by_user_id, title)
-      VALUES (${createAiShortId()}, ${user!.id}::uuid, 'Memory learning test')
+      INSERT INTO ai.conversations (short_id, agent_id, title)
+      VALUES (${createAiShortId()}, ${await defaultAgentId(user!.id)}::uuid, 'Memory learning test')
       RETURNING id
     `;
     const [turn] = await sql<{ id: string; completed_as_of: string }[]>`
@@ -547,8 +548,8 @@ databaseSuite()("AI memory learning (integration)", () => {
         "Look for the supplier invoice.",
       ].entries()) {
         const [conversation] = await sql<{ id: string }[]>`
-          INSERT INTO ai.conversations (short_id, created_by_user_id, title)
-          VALUES (${createAiShortId()}, ${user!.id}::uuid, ${`Invoice lookup ${index + 1}`})
+          INSERT INTO ai.conversations (short_id, agent_id, title)
+          VALUES (${createAiShortId()}, ${await defaultAgentId(user!.id)}::uuid, ${`Invoice lookup ${index + 1}`})
           RETURNING id
         `;
         const [turn] = await sql<{ id: string }[]>`
@@ -639,8 +640,8 @@ databaseSuite()("AI memory learning (integration)", () => {
     `;
     await ownerOf(user!.id);
     const [conversation] = await sql<{ id: string }[]>`
-      INSERT INTO ai.conversations (short_id, created_by_user_id, title)
-      VALUES (${createAiShortId()}, ${user!.id}::uuid, 'Memory budget test') RETURNING id
+      INSERT INTO ai.conversations (short_id, agent_id, title)
+      VALUES (${createAiShortId()}, ${await defaultAgentId(user!.id)}::uuid, 'Memory budget test') RETURNING id
     `;
     const [turn] = await sql<{ id: string; completed_as_of: string }[]>`
       INSERT INTO ai.turns (short_id, conversation_id, status, run_config, completed_at)
@@ -698,8 +699,8 @@ databaseSuite()("AI memory learning (integration)", () => {
       `;
       await ownerOf(user!.id);
       const [conversation] = await sql<{ id: string }[]>`
-        INSERT INTO ai.conversations (short_id, created_by_user_id, title)
-        VALUES (${createAiShortId()}, ${user!.id}::uuid, 'Default learning test') RETURNING id
+        INSERT INTO ai.conversations (short_id, agent_id, title)
+        VALUES (${createAiShortId()}, ${await defaultAgentId(user!.id)}::uuid, 'Default learning test') RETURNING id
       `;
       // Three successful uses of one mailbox make a workflow pattern; the first turn is the learning candidate.
       const turns: { id: string; completed_as_of: string }[] = [];
@@ -777,8 +778,8 @@ databaseSuite()("AI memory learning (integration)", () => {
       `;
       await ownerOf(user!.id);
       const [conversation] = await sql<{ id: string }[]>`
-        INSERT INTO ai.conversations (short_id, created_by_user_id, title)
-        VALUES (${createAiShortId()}, ${user!.id}::uuid, 'Learning since test') RETURNING id
+        INSERT INTO ai.conversations (short_id, agent_id, title)
+        VALUES (${createAiShortId()}, ${await defaultAgentId(user!.id)}::uuid, 'Learning since test') RETURNING id
       `;
       return { userId: user!.id, conversationId: conversation!.id };
     };
@@ -830,7 +831,7 @@ databaseSuite()("AI memory learning (integration)", () => {
     try {
       const old = await insertLearningTurn(userId);
       await sql`UPDATE ai.turns SET memory_learn_failed_at = now(), memory_learn_fail_count = 2 WHERE id = ${old.turnId}::uuid`;
-      expect(await aiConversations.archiveConversation({ conversationId: old.conversationId, ownerUserId: userId })).toEqual({
+      expect(await aiConversations.archiveConversation({ conversationId: old.conversationId, asker: { storedPersonId: userId } })).toEqual({
         discardedQueuedMessages: 0,
       });
       const [turn] = await sql<{ learned: boolean; fail_count: number; failed_at: string | null }[]>`
@@ -854,7 +855,9 @@ databaseSuite()("AI memory learning (integration)", () => {
       expect((await learnAiMemoriesFromPrivateChats({ deps })).learned).toBe(0);
       expect(calls).toBe(0);
       expect(await memoriesOf(userId)).toEqual([]);
-      expect(await aiConversations.restoreConversation({ conversationId: old.conversationId, ownerUserId: userId })).not.toBeNull();
+      expect(
+        await aiConversations.restoreConversation({ conversationId: old.conversationId, asker: { storedPersonId: userId } }),
+      ).not.toBeNull();
       expect((await listAiMemoryLearningCandidates(100, 1_000_000)).some((item) => item.turnId === old.turnId)).toBe(false);
       expect((await learnAiMemoriesFromPrivateChats({ deps: { ...deps, listCandidates: async () => [old] } })).skipped).toBe(1);
       expect(calls).toBe(0);
@@ -866,7 +869,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       expect((await listAiPendingWorkflowPatterns(20)).some((item) => item.userId === userId)).toBe(false);
     } finally {
       await sql`DELETE FROM ai.memory_learning_runs WHERE user_id = ${userId}::uuid`;
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
@@ -880,7 +883,9 @@ databaseSuite()("AI memory learning (integration)", () => {
       expect((await listAiPendingWorkflowPatterns(20)).some((item) => item.userId === userId)).toBe(true);
 
       await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${first.conversationId}::uuid`;
-      expect(await aiConversations.restoreConversation({ conversationId: first.conversationId, ownerUserId: userId })).not.toBeNull();
+      expect(
+        await aiConversations.restoreConversation({ conversationId: first.conversationId, asker: { storedPersonId: userId } }),
+      ).not.toBeNull();
 
       expect((await listAiMemoryLearningCandidates(100, 1_000_000)).some((item) => item.userId === userId)).toBe(false);
       expect((await listAiPendingWorkflowPatterns(20)).some((item) => item.userId === userId)).toBe(false);
@@ -894,7 +899,7 @@ databaseSuite()("AI memory learning (integration)", () => {
       expect(receipts).toEqual([{ reviewed: true }, { reviewed: true }, { reviewed: true }]);
     } finally {
       await sql`DELETE FROM ai.memory_learning_runs WHERE user_id = ${userId}::uuid`;
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
@@ -915,12 +920,14 @@ databaseSuite()("AI memory learning (integration)", () => {
           if (timing.startsWith("deleted")) {
             await sql`DELETE FROM ai.conversations WHERE id = ${candidate.conversationId}::uuid`;
           } else {
-            expect(await aiConversations.archiveConversation({ conversationId: candidate.conversationId, ownerUserId: userId })).toEqual({
+            expect(
+              await aiConversations.archiveConversation({ conversationId: candidate.conversationId, asker: { storedPersonId: userId } }),
+            ).toEqual({
               discardedQueuedMessages: 0,
             });
             if (timing === "restored-during-model") {
               expect(
-                await aiConversations.restoreConversation({ conversationId: candidate.conversationId, ownerUserId: userId }),
+                await aiConversations.restoreConversation({ conversationId: candidate.conversationId, asker: { storedPersonId: userId } }),
               ).not.toBeNull();
             }
           }
@@ -965,7 +972,7 @@ databaseSuite()("AI memory learning (integration)", () => {
         expect((await listAiMemoryLearningCandidates(100, 1_000_000)).some((item) => item.turnId === candidate.turnId)).toBe(false);
       } finally {
         await sql`DELETE FROM ai.memory_learning_runs WHERE user_id = ${userId}::uuid`;
-        await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+        await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
         await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
       }
     });
@@ -992,12 +999,14 @@ databaseSuite()("AI memory learning (integration)", () => {
           if (timing.startsWith("deleted")) {
             await sql`DELETE FROM ai.conversations WHERE id = ${removed.conversationId}::uuid`;
           } else {
-            expect(await aiConversations.archiveConversation({ conversationId: removed.conversationId, ownerUserId: userId })).toEqual({
+            expect(
+              await aiConversations.archiveConversation({ conversationId: removed.conversationId, asker: { storedPersonId: userId } }),
+            ).toEqual({
               discardedQueuedMessages: 0,
             });
             if (timing === "restored-during-model") {
               expect(
-                await aiConversations.restoreConversation({ conversationId: removed.conversationId, ownerUserId: userId }),
+                await aiConversations.restoreConversation({ conversationId: removed.conversationId, asker: { storedPersonId: userId } }),
               ).not.toBeNull();
             }
           }
@@ -1037,7 +1046,7 @@ databaseSuite()("AI memory learning (integration)", () => {
         expect(pending?.count).toBe(2);
       } finally {
         await sql`DELETE FROM ai.memory_learning_runs WHERE user_id = ${userId}::uuid`;
-        await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+        await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
         await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
       }
     });

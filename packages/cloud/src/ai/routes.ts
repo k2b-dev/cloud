@@ -10,6 +10,7 @@ import { capabilityActionPolicy } from "../contracts/capabilities";
 import { pageViewLevel } from "../contracts/capability-view-level";
 import { sql } from "../runtime/clients";
 import {
+  type ApiErrorResponse,
   type AuthContext,
   auth,
   contentDisposition,
@@ -47,7 +48,9 @@ import { buildAiCapabilityCatalog, buildAiCapabilityHistoryCatalog } from "./cap
 import { checkAiCapability, resolveAiCapabilityActor } from "./capability-execution";
 import { userVisibleTextFromMessage } from "./chat/message-utils";
 import { aiChatMessages } from "./chat/messages";
+import { AiChatGone, changeChatToUse, identityOfAsker } from "./chat-asker";
 import { getAiChatQuotas } from "./chat-quotas";
+import { chatRefusalMessages } from "./chat-refusal-messages";
 import { createAiChoiceRoutes } from "./choice-routes";
 import { AiChoiceConflict } from "./choices";
 import { AI_CLIENT_TOOL_ACTION_MAX_BYTES, aiClientToolOutputSchemas } from "./client-tool-results";
@@ -86,7 +89,15 @@ import { aiMemoryRoutes } from "./memory-routes";
 import { createCloudAiMemoryTool } from "./memory-tool";
 import { aiMessageDraftFileRoutes } from "./message-draft-file-routes";
 import { messageDraftMessages } from "./message-draft-messages";
-import { aiMessageDraftRoutes, formerMessageClient, messageDraftRefusal, readsDraftSeparately, refuse } from "./message-draft-routes";
+import {
+  aiMessageDraftRoutes,
+  formerMessageClient,
+  messageDraftRefusal,
+  readsDraftSeparately,
+  refuse,
+  refuseProgram,
+  refuseQueuedMessage,
+} from "./message-draft-routes";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import type { AiOriginViewer } from "./message-origin";
 import {
@@ -95,7 +106,6 @@ import {
   editQueuedMessage,
   enqueueChatMessage,
   listQueuedMessages,
-  mayChangeQueuedMessage,
   queuedMessageReceipt,
   updateQueuedMessage,
 } from "./message-queue";
@@ -107,6 +117,7 @@ import {
   messageSendHash,
   messageSendKeyOf,
 } from "./message-sends";
+import { AiConversationCreationError } from "./new-chat";
 import { dismissAiNextMessage } from "./next-message-store";
 import { type AiPageReader, aiMessagesForPage, aiTurnForPage } from "./page-view-level";
 import { loadPlaceAssistant } from "./place-assistant";
@@ -124,6 +135,7 @@ import {
 import type { AiResourceContext } from "./projects-authorization";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
 import { publicAiToolInput } from "./public-tool-input";
+import { queuedMessageRefusal, queuedMessageRights } from "./queued-message-rights";
 import { AiQuotaError } from "./quotas";
 import { aiQuoteModelText } from "./quote-markers";
 import { AiQuoteError, type AiQuoteErrorReason, resolveAiQuotes } from "./quote-sources";
@@ -153,8 +165,8 @@ import { createCloudAiLoadSkillTool, createCloudAiSearchSkillsTool } from "./ski
 import { aiSkills } from "./skills";
 import {
   AI_TOOL_CHECK_STALE_MS,
-  AiConversationCreationError,
   AiConversationRestoreConflict,
+  AiMainChatKept,
   aiConversations,
   claimAiToolCheck,
   isNewestAiMessage,
@@ -165,8 +177,8 @@ import { createAiConversationStreamResponse, loadAiStreamState } from "./stream"
 import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
 import { aiToolPromptHints } from "./tools";
-import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
-import type { AiConversation, AiConversationDraft, AiDraftContentPart, AiTurn } from "./types";
+import { AI_TURN_WRITE_FORBIDDEN, isLocalStepOfOthers, mayWriteIntoAiTurn } from "./turn-writer";
+import type { AiChatAsker, AiConversation, AiConversationDraft, AiDraftContentPart, AiMessageFeedback, AiTurn } from "./types";
 import { isAiSettingsError } from "./validate";
 import { isAiViewFile } from "./view-block";
 import { nameViewReferences } from "./view-names";
@@ -391,6 +403,7 @@ const publicPendingAction = (
 /** Ends the answer that waits for the person, unless the chat has gone on since the newest message that the retry names. */
 const prepareConversationForMessageRetry = async (
   conversationId: string,
+  asker: AiChatAsker,
   actor: RequestActor,
   newestSeenMessageId?: string,
 ): Promise<"ready" | "busy" | "changed"> => {
@@ -398,7 +411,7 @@ const prepareConversationForMessageRetry = async (
   if (!active) return "ready";
   if (active.turn.status !== "waiting_for_action") return "busy";
   if (newestSeenMessageId && !(await isNewestAiMessage(conversationId, newestSeenMessageId))) return "changed";
-  await abortAiTurn({ conversationId, turnId: active.turn.id, actor, reason: "retry" });
+  await abortAiTurn({ conversationId, turnId: active.turn.id, asker, actor, reason: "retry" });
   return (await aiConversations.getActiveTurn({ conversationId })) ? "busy" : "ready";
 };
 
@@ -433,14 +446,57 @@ const aiQuoteErrorText = (reason: AiQuoteErrorReason, locale: string): string =>
   return t.quoteTooLong({ max: new Intl.NumberFormat(locale).format(AI_MESSAGE_SEARCH_TEXT_MAX_CHARS) });
 };
 export const aiRoutes = (() => {
-  const loadConversation = async (c: Context<AuthContext>, ctx: AiChatRequestContext, archived = false): Promise<AiConversation | null> => {
-    const conversationId = c.req.param("conversationId");
-    if (!conversationId) return null;
-    return aiConversations.getConversationByShortId({
-      shortId: conversationId,
-      ownerUserId: ctx.ownerUserId,
-      archived,
-    });
+  /** The chat of the path, for everybody who may read it. */
+  const loadConversation = async (c: Context<AuthContext>, ctx: AiChatRequestContext): Promise<AiConversation | null> => {
+    const shortId = c.req.param("conversationId");
+    return shortId ? aiConversations.getConversationByShortId({ shortId, asker: ctx.authority }) : null;
+  };
+
+  /** The chat of the path, before something is written, answered, started or stopped in it, or the answer that says no. */
+  const loadUsableConversation = async (
+    c: Context<AuthContext>,
+    ctx: AiChatRequestContext,
+    archived = false,
+  ): Promise<AiConversation | ApiErrorResponse> => {
+    const shortId = c.req.param("conversationId");
+    if (!shortId) return notFound(c);
+    const found = await aiConversations.getConversationToUse({ shortId, asker: ctx.authority, archived });
+    if (found.ok) return found.conversation;
+    return found.reason === "only_in_person" ? refuseProgram(c) : notFound(c);
+  };
+
+  /** The answer when no chat was created or copied. Any other failure goes on. */
+  const refuseNewChat = (c: Context<AuthContext>, error: unknown) => {
+    if (!(error instanceof AiConversationCreationError)) throw error;
+    const t = chatRefusalMessages(getLocale(c));
+    switch (error.reason) {
+      case "conflict":
+        return respond(c, fail(err.conflict(error.message)));
+      case "unavailable":
+        return respond(c, fail({ ...err.notFound("Conversation"), message: t.newChatDeleted }));
+      case "no_person":
+        return respond(c, fail(err.forbidden(t.newChatNoPerson)));
+      case "no_agent":
+        return respond(c, fail(err.notFound("Agent")));
+      case "only_in_person":
+        return refuseProgram(c);
+      case "no_threads":
+        return respond(c, fail(err.conflict(t.privateChatCopy)));
+    }
+  };
+
+  const rateAnswer = async (c: Context<AuthContext>, feedback: Omit<AiMessageFeedback, "updatedAt"> | null) => {
+    const ctx = await resolveContext(c);
+    if (ctx instanceof Response) return ctx;
+    const conversation = await loadUsableConversation(c, ctx);
+    if (conversation instanceof Response) return conversation;
+    const messageShortId = c.req.param("messageId") ?? "";
+    const { userId } = identityOfAsker(ctx.authority);
+    const rated = await aiConversations.setMessageFeedback({ conversationId: conversation.id, messageShortId, userId, feedback });
+    if (rated.ok) return { feedback: rated.feedback };
+    return rated.reason === "forbidden"
+      ? respond(c, fail(err.forbidden(chatRefusalMessages(getLocale(c)).foreignAnswer)))
+      : respond(c, fail(err.notFound("Assistant message")));
   };
 
   const loadTurn = (conversation: AiConversation, shortId: string | undefined): Promise<AiTurn | null> =>
@@ -448,6 +504,11 @@ export const aiRoutes = (() => {
 
   return (
     new Hono<AuthContext>()
+      // Whoever lost the chat while their change waited for it gets the answer for a chat that does not exist.
+      .onError((error, c) => {
+        if (error instanceof AiChatGone) return notFound(c);
+        throw error;
+      })
       .use("*", noTransform())
       .use(rateLimit())
       .use("*", auth.requireRole("authenticated"))
@@ -465,11 +526,17 @@ export const aiRoutes = (() => {
         createAiFormRoutes({
           resolveContext,
           submit: async (c, ctx, target) => {
-            const conversation = await loadConversation(c, ctx);
-            if (!conversation) return c.json({ status: "expired" });
+            const found = await aiConversations.getConversationToUse({
+              shortId: c.req.param("conversationId") ?? "",
+              asker: ctx.authority,
+            });
+            // Only somebody who is signed in answers a form, so there is no other reason than a chat that does not exist for them.
+            if (!found.ok) return c.json({ status: "expired" });
+            const { conversation } = found;
             const source = await loadTurn(conversation, target.turnId);
             if (!source) throw new AiFormConflict("form_closed");
             const prepared = await prepareAiChatTurn({
+              asker: ctx.authority,
               assistantChat: true,
               signedInSession: true,
               writerOrigin: ctx.actor.kind === "user" ? { kind: "person", id: ctx.actor.user.id } : undefined,
@@ -487,7 +554,10 @@ export const aiRoutes = (() => {
               toolApprovalContext: ctx.toolApprovalContext,
             });
             const catalog = buildAiCapabilityCatalog(await discoverableAppEntries(appAccessAuthority(c), await listCapabilities()));
-            const result = await aiConversations.submitChatTurn({ ...prepared, form: { ...target, turnId: source.id, catalog } });
+            const result = await aiConversations.submitChatTurn({
+              ...prepared,
+              form: { ...target, turnId: source.id, catalog },
+            });
             await enqueueExistingAiTurn({ conversationId: conversation.id, turnId: result.turn.id }).catch(() => undefined);
             // The chat's normal turn owns the new result card and any Action approval.
             return c.json({ status: "done", summary: getLocale(c).startsWith("de") ? "Übernommen" : "Accepted" });
@@ -499,14 +569,15 @@ export const aiRoutes = (() => {
         createAiChoiceRoutes({
           resolveContext,
           submit: async (c, ctx, target) => {
-            const conversation = await loadConversation(c, ctx);
-            if (!conversation) return notFound(c);
+            const conversation = await loadUsableConversation(c, ctx);
+            if (conversation instanceof Response) return conversation;
             const source = await loadTurn(conversation, target.turnId);
             if (!source) throw new AiChoiceConflict("choice_closed");
             const previous = await aiConversations.getTurnRunConfig({ conversationId: conversation.id, turnId: source.id });
             // Prepare model, quota, and file snapshot before taking the conversation lock. The store replaces this
             // placeholder with the text and provenance derived from the raw result while holding that lock.
             const prepared = await prepareAiChatTurn({
+              asker: ctx.authority,
               assistantChat: true,
               signedInSession: true,
               writerOrigin: ctx.actor.kind === "user" ? { kind: "person", id: ctx.actor.user.id } : undefined,
@@ -524,7 +595,10 @@ export const aiRoutes = (() => {
               toolApprovalContext: ctx.toolApprovalContext,
             });
             const catalog = buildAiCapabilityCatalog(await discoverableAppEntries(appAccessAuthority(c), await listCapabilities()));
-            const result = await aiConversations.submitChatTurn({ ...prepared, choice: { ...target, turnId: source.id, catalog } });
+            const result = await aiConversations.submitChatTurn({
+              ...prepared,
+              choice: { ...target, turnId: source.id, catalog },
+            });
             // Admission is durable. The normal sweep recovers a failed wake-up without accepting the choice twice.
             await enqueueExistingAiTurn({ conversationId: conversation.id, turnId: result.turn.id }).catch(() => undefined);
             return respond(
@@ -678,8 +752,7 @@ export const aiRoutes = (() => {
           setRequestTimeout(c, Math.ceil(CAPABILITY_DISCOVERY_TIMEOUT_MS / 1000) + REQUEST_IDLE_TIMEOUT_SECONDS);
           try {
             const resources = await listAiRecentResources({
-              ownerUserId: ctx.ownerUserId,
-              authority: auth.getAuthority(c),
+              authority: ctx.authority,
               locale: getLocale(c),
               signal: c.req.raw.signal,
             });
@@ -697,7 +770,7 @@ export const aiRoutes = (() => {
           c,
           ok(
             await aiConversations.listUserConversationResources({
-              ownerUserId: ctx.ownerUserId,
+              asker: ctx.authority,
               search: query.q,
               before: query.cursor,
               limit: query.limit,
@@ -714,7 +787,7 @@ export const aiRoutes = (() => {
           ok(
             (
               await aiConversations.listConversations({
-                ownerUserId: ctx.ownerUserId,
+                asker: ctx.authority,
                 search: query.q,
                 place: query.place,
                 archived: query.archived,
@@ -731,7 +804,7 @@ export const aiRoutes = (() => {
         if (ctx instanceof Response) return ctx;
         const query = c.req.valid("query");
         const page = await aiConversations.listConversationsPage({
-          ownerUserId: ctx.ownerUserId,
+          asker: ctx.authority,
           search: query.q,
           place: query.place,
           archived: query.archived,
@@ -745,7 +818,7 @@ export const aiRoutes = (() => {
       .get("/conversations/counts", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        return respond(c, ok(await aiConversations.getConversationCounts({ ownerUserId: ctx.ownerUserId })));
+        return respond(c, ok(await aiConversations.getConversationCounts({ asker: ctx.authority })));
       })
       .post("/conversations", v("json", AiCreateConversationInputSchema), async (c) => {
         const ctx = await resolveContext(c);
@@ -759,7 +832,7 @@ export const aiRoutes = (() => {
           try {
             const conversation = await aiConversations.createPlaceConversation({
               requestId: body.requestId,
-              ownerUserId: ctx.ownerUserId,
+              asker: ctx.authority,
               place: { ref: body.place, title: place.title },
             });
             const { draft } = body;
@@ -777,10 +850,7 @@ export const aiRoutes = (() => {
           } catch (error) {
             const refused = messageDraftRefusal(c, error);
             if (refused) return refused;
-            if (error instanceof AiConversationCreationError) {
-              return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
-            }
-            throw error;
+            return refuseNewChat(c, error);
           }
         }
         const draft = await prepareLaunchDraft(body, resourceContext(c), appAccessAuthority(c));
@@ -827,7 +897,8 @@ export const aiRoutes = (() => {
         try {
           const conversation = await aiConversations.createConversation({
             requestId: body.requestId,
-            ownerUserId: ctx.ownerUserId,
+            asker: ctx.authority,
+            agentShortId: body.agentId,
             title: body.title,
             // An untitled chat, such as one from `cld assistant chats create`, is named in the caller's language.
             defaultTitle: aiChatMessages(getLocale(c)).newChat,
@@ -838,10 +909,7 @@ export const aiRoutes = (() => {
           });
           return respond(c, ok(await withFormerDraft(c, conversation)), 201);
         } catch (error) {
-          if (error instanceof AiConversationCreationError) {
-            return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
-          }
-          throw error;
+          return messageDraftRefusal(c, error) ?? refuseNewChat(c, error);
         }
       })
       .get("/conversations/:conversationId", async (c) => {
@@ -857,7 +925,7 @@ export const aiRoutes = (() => {
               conversation,
               resourceContext(c),
               {
-                userId: ctx.ownerUserId,
+                userId: ctx.userId,
                 authority: appAccessAuthority(c),
                 locale: getLocale(c),
               },
@@ -901,7 +969,7 @@ export const aiRoutes = (() => {
             ...page,
             messages: aiMessagesForPage(
               await publicAiStoredMessages(page.messages, conversation, ctx.actor.kind === "user" ? ctx.actor.user.id : null, {
-                userId: ctx.ownerUserId,
+                userId: ctx.userId,
                 authority: appAccessAuthority(c),
                 locale: getLocale(c),
               }),
@@ -928,7 +996,7 @@ export const aiRoutes = (() => {
             ...page,
             messages: aiMessagesForPage(
               await publicAiStoredMessages(page.messages, conversation, undefined, {
-                userId: ctx.ownerUserId,
+                userId: ctx.userId,
                 authority: appAccessAuthority(c),
                 locale: getLocale(c),
               }),
@@ -940,8 +1008,9 @@ export const aiRoutes = (() => {
       .delete("/conversations/:conversationId/messages/:messageId/suggested-next-message", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation || ctx.actor.kind !== "user") return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
+        if (ctx.actor.kind !== "user") return notFound(c);
         return (await dismissAiNextMessage({
           conversationId: conversation.id,
           messageShortId: c.req.param("messageId") ?? "",
@@ -951,37 +1020,13 @@ export const aiRoutes = (() => {
           : notFound(c);
       })
       .put("/conversations/:conversationId/messages/:messageId/feedback", v("json", AiMessageFeedbackInputSchema), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
-        const messageId = c.req.param("messageId") ?? "";
-        if (!messageId) return respond(c, fail(err.badInput("Invalid message id.")));
-        const input = c.req.valid("json");
-        const feedback = await aiConversations.setMessageFeedback({
-          conversationId: conversation.id,
-          messageShortId: messageId,
-          feedback: {
-            rating: input.rating,
-            reasons: input.reasons,
-            comment: input.comment ?? null,
-          },
-        });
-        return feedback ? respond(c, ok({ feedback })) : respond(c, fail(err.notFound("Assistant message")));
+        const { rating, reasons, comment = null } = c.req.valid("json");
+        const rated = await rateAnswer(c, { rating, reasons, comment });
+        return rated instanceof Response ? rated : respond(c, ok(rated));
       })
       .delete("/conversations/:conversationId/messages/:messageId/feedback", async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
-        const messageId = c.req.param("messageId") ?? "";
-        if (!messageId) return respond(c, fail(err.badInput("Invalid message id.")));
-        return (await aiConversations.clearMessageFeedback({
-          conversationId: conversation.id,
-          messageShortId: messageId,
-        }))
-          ? respond(c, ok({ deleted: true }))
-          : respond(c, fail(err.notFound("Assistant message")));
+        const rated = await rateAnswer(c, null);
+        return rated instanceof Response ? rated : respond(c, ok({ deleted: true }));
       })
       .get("/conversations/:conversationId/resources", v("query", ConversationResourcesQuerySchema), async (c) => {
         const ctx = await resolveContext(c);
@@ -1030,12 +1075,12 @@ export const aiRoutes = (() => {
       .patch("/conversations/:conversationId", v("json", ConversationMetadataInputSchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const body = c.req.valid("json");
         const updated = await aiConversations.updateConversationMetadata({
           conversationId: conversation.id,
-          ownerUserId: ctx.ownerUserId,
+          asker: ctx.authority,
           title: body.title,
           description: body.description,
           pinned: body.pinned,
@@ -1046,11 +1091,11 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/pin", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const updated = await aiConversations.setConversationPinned({
           conversationId: conversation.id,
-          ownerUserId: ctx.ownerUserId,
+          asker: ctx.authority,
           pinned: true,
         });
         return updated ? respond(c, ok(publicConversation(updated))) : notFound(c);
@@ -1058,11 +1103,11 @@ export const aiRoutes = (() => {
       .delete("/conversations/:conversationId/pin", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const updated = await aiConversations.setConversationPinned({
           conversationId: conversation.id,
-          ownerUserId: ctx.ownerUserId,
+          asker: ctx.authority,
           pinned: false,
         });
         return updated ? respond(c, ok(publicConversation(updated))) : notFound(c);
@@ -1070,11 +1115,11 @@ export const aiRoutes = (() => {
       .put("/conversations/:conversationId/done", v("json", z.object({ done: z.boolean().nullable() })), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const result = await aiConversations.setConversationDone({
           conversationId: conversation.id,
-          ownerUserId: ctx.ownerUserId,
+          asker: ctx.authority,
           done: c.req.valid("json").done,
         });
         if (!result.ok)
@@ -1104,21 +1149,27 @@ export const aiRoutes = (() => {
             ),
             401: jsonResponse(ErrorResponseSchema, "Authentication required"),
             404: jsonResponse(ErrorResponseSchema, "Chat not found"),
-            409: jsonResponse(ErrorResponseSchema, "Stop the active turn or answer its decision before archiving"),
+            409: jsonResponse(
+              ErrorResponseSchema,
+              "Stop the active turn or answer its decision before archiving, or it is a main chat, which cannot be archived",
+            ),
           },
         }),
         async (c) => {
           const ctx = await resolveContext(c);
           if (ctx instanceof Response) return ctx;
-          const conversation = await loadConversation(c, ctx);
-          if (!conversation) return notFound(c);
+          const conversation = await loadUsableConversation(c, ctx);
+          if (conversation instanceof Response) return conversation;
           const active = await aiConversations.getActiveTurn({ conversationId: conversation.id });
           const archived =
             !active &&
-            (await aiConversations.archiveConversation({
-              conversationId: conversation.id,
-              ownerUserId: ctx.ownerUserId,
-            }));
+            (await aiConversations
+              .archiveConversation({ conversationId: conversation.id, asker: ctx.authority })
+              .catch((error: unknown) => {
+                if (error instanceof AiMainChatKept) return "main_chat" as const;
+                throw error;
+              }));
+          if (archived === "main_chat") return respond(c, fail(err.conflict(chatRefusalMessages(getLocale(c)).mainChatKept)));
           if (!archived) {
             const blocker = active ?? (await aiConversations.getActiveTurn({ conversationId: conversation.id }));
             if (!blocker) return notFound(c);
@@ -1140,12 +1191,12 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/restore", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx, true);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx, true);
+        if (conversation instanceof Response) return conversation;
         try {
           const restored = await aiConversations.restoreConversation({
             conversationId: conversation.id,
-            ownerUserId: ctx.ownerUserId,
+            asker: ctx.authority,
           });
           return restored ? respond(c, ok(publicConversation(restored))) : notFound(c);
         } catch (error) {
@@ -1156,11 +1207,11 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/viewed", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const viewed = await aiConversations.markConversationViewed({
           conversationId: conversation.id,
-          ownerUserId: ctx.ownerUserId,
+          asker: ctx.authority,
         });
         return viewed ? respond(c, ok({ ok: true })) : notFound(c);
       })
@@ -1170,9 +1221,10 @@ export const aiRoutes = (() => {
         const conversation = await loadConversation(c, ctx);
         if (!conversation) return notFound(c);
         const queue = await listQueuedMessages(conversation.id, {
-          userId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
+          userId: ctx.userId,
           authority: appAccessAuthority(c),
           locale: getLocale(c),
+          asker: ctx.authority,
         });
         if (!readsDraftSeparately(c)) for (const message of queue) message.content = formerQueueContent(message.content);
         return respond(c, ok(queue));
@@ -1183,14 +1235,28 @@ export const aiRoutes = (() => {
         async (c) => {
           const ctx = await resolveContext(c);
           if (ctx instanceof Response) return ctx;
-          const conversation = await loadConversation(c, ctx);
-          if (!conversation || !z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
+          const conversation = await loadUsableConversation(c, ctx);
+          if (conversation instanceof Response) return conversation;
+          if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
+          if (
+            await queuedMessageRefusal(
+              { asker: ctx.authority, conversationId: conversation.id, id: c.req.param("messageId") ?? "" },
+              "mayEdit",
+            )
+          )
+            return refuseQueuedMessage(c);
           if (ctx.actor.kind !== "user") return respond(c, fail(err.forbidden("Only the author may edit a queued message.")));
           try {
-            const edited = await editQueuedMessage(conversation.id, c.req.param("messageId") ?? "", c.req.valid("json").text, {
-              signedInSession: ctx.signedInSession,
-              author: ctx.actor,
-            });
+            const author = ctx.actor;
+            const edited = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
+              editQueuedMessage(
+                conversation.id,
+                c.req.param("messageId") ?? "",
+                c.req.valid("json").text,
+                { signedInSession: ctx.signedInSession, author },
+                tx,
+              ),
+            );
             if (edited === "forbidden") return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
             return edited === "edited" ? respond(c, ok({ ok: true })) : notFound(c);
           } catch (error) {
@@ -1202,35 +1268,50 @@ export const aiRoutes = (() => {
       .delete("/conversations/:conversationId/queue/:messageId", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation || !z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
+        if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
         // A page from before every person had a draft of their own moves the message into the draft this way. It would be gone.
         if (c.req.query("for") !== undefined) return refuse(c, 409, "client_outdated", messageDraftMessages(getLocale(c)).pageOutdated);
-        if (!(await updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "cancel"))) return notFound(c);
+        const id = c.req.param("messageId") ?? "";
+        const removed = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, async (tx) => {
+          const rights = await queuedMessageRights({ conversationId: conversation.id, asker: ctx.authority, id }, tx);
+          return rights && !rights.mayRemove ? "refused" : updateQueuedMessage(conversation.id, id, "cancel", tx);
+        });
+        if (removed === "refused") return refuseQueuedMessage(c);
+        if (!removed) return notFound(c);
         wakeAiMessageQueue(conversation.id);
         return respond(c, ok({ ok: true }));
       })
       .post("/conversations/:conversationId/queue/:messageId/retry", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation || !z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
-        if (!(await mayChangeQueuedMessage(conversation.id, c.req.param("messageId") ?? "", ctx.actor)))
-          return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
-        if (!(await updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "retry"))) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
+        if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
+        const id = c.req.param("messageId") ?? "";
+        const refused = await queuedMessageRefusal({ asker: ctx.authority, conversationId: conversation.id, id }, "maySend");
+        if (refused === "of_others") return refuseQueuedMessage(c);
+        if (refused) return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
+        const retried = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
+          updateQueuedMessage(conversation.id, id, "retry", tx),
+        );
+        if (!retried) return notFound(c);
         wakeAiMessageQueue(conversation.id);
         return respond(c, ok({ ok: true }));
       })
       .post("/conversations/:conversationId/queue/:messageId/send-now", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
+        const conversation = await loadUsableConversation(c, ctx);
         const id = c.req.param("messageId") ?? "";
-        if (!conversation || !z.uuid().safeParse(id).success) return notFound(c);
-        if (!(await mayChangeQueuedMessage(conversation.id, id, ctx.actor)))
-          return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
+        if (conversation instanceof Response) return conversation;
+        if (!z.uuid().safeParse(id).success) return notFound(c);
+        const refused = await queuedMessageRefusal({ asker: ctx.authority, conversationId: conversation.id, id }, "maySend");
+        if (refused === "of_others") return refuseQueuedMessage(c);
+        if (refused) return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
         try {
-          const receipt = await sendQueuedAiChatMessageNow(conversation.id, id);
+          const receipt = await sendQueuedAiChatMessageNow(conversation.id, id, ctx.authority);
           return receipt ? respond(c, ok(receipt)) : notFound(c);
         } catch (error) {
           if (error instanceof AiMessageQueueConflict) return respond(c, fail(err.conflict(error.message)));
@@ -1249,8 +1330,8 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/turns", formerSendGuard, v("json", SendMessageBodySchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const body = c.req.valid("json");
         const authority = auth.getAuthority(c);
         // Before anything else: neither the key, the version nor a file may tell a program something about the draft.
@@ -1290,6 +1371,7 @@ export const aiRoutes = (() => {
           const turnContent = aiDraftTurnContent(content, quotes);
           const { input, message } = aiInputToUserMessage(aiTurnInputToContent({ content: turnContent }));
           const submission = {
+            asker: authority,
             assistantChat: true as const,
             writerOrigin: ctx.actor.kind === "user" ? { kind: "person" as const, id: ctx.actor.user.id } : undefined,
             turnTrigger: ctx.actor.kind === "user" ? { kind: "person" as const, id: ctx.actor.user.id } : undefined,
@@ -1345,6 +1427,8 @@ export const aiRoutes = (() => {
               ? respond(c, ok(sent))
               : respond(c, { ok: false, error: messageDraftMessages(getLocale(c)).keyReused, status: 409, code: "send_key_reused" });
           }
+          // Somebody who lost the chat while the message was prepared gets the answer for a chat that does not exist.
+          if (error instanceof AiMessageDraftError && error.reason === "not_found") return notFound(c);
           const refused = messageDraftRefusal(c, error);
           if (refused) return refused;
           if (error instanceof AiQuoteError)
@@ -1358,8 +1442,8 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/turns/:turnId/steer", v("json", AiSteerInputSchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const turn = await loadTurn(conversation, c.req.param("turnId"));
         if (!turn) return notFound(c);
         const body = c.req.valid("json");
@@ -1382,9 +1466,10 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/messages/:messageId/retry", v("json", AiMessageRetryInputSchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation)
-          return respond(c, fail({ ...err.notFound("Conversation"), message: aiChatMessages(getLocale(c)).streamNotFound }));
+        const texts = aiChatMessages(getLocale(c));
+        const chatGone = () => respond(c, fail({ ...err.notFound("Conversation"), message: texts.streamAccessDenied }));
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation.status === 404 ? chatGone() : conversation;
         const messageId = c.req.param("messageId") ?? "";
 
         const messages = await aiConversations.listMessages({ conversationId: conversation.id });
@@ -1424,14 +1509,14 @@ export const aiRoutes = (() => {
         const originalRunConfig = target.loopId
           ? await aiConversations.getTurnRunConfig({ conversationId: conversation.id, turnId: target.loopId })
           : null;
-        const texts = aiChatMessages(getLocale(c));
 
         try {
           const model = await selectAssistantAiModel(c.get("accessSubject"), body.model, ctx.modelPolicy);
-          const ready = await prepareConversationForMessageRetry(conversation.id, ctx.actor, newestSeen?.id);
+          const ready = await prepareConversationForMessageRetry(conversation.id, ctx.authority, ctx.actor, newestSeen?.id);
           if (ready === "changed") return chatChanged();
           if (ready === "busy") return respond(c, fail(err.conflict(texts.retryWhileAnswering)));
           const result = await submitAiChatTurn({
+            asker: ctx.authority,
             assistantChat: true,
             // Editing makes the message the person's own (the store writes the person as its writer); retrying keeps
             // its writer. Either way the person's retry runs on their own allowance, without the Code's budget attribution.
@@ -1490,6 +1575,8 @@ export const aiRoutes = (() => {
             201,
           );
         } catch (error) {
+          // The person lost the chat in the meantime.
+          if (error instanceof AiChatGone) return chatGone();
           if (error instanceof AiMessageQueueConflict) {
             if (error.code === "chat_changed") return chatChanged();
             // The chat shows this where the person pressed "Try again".
@@ -1498,7 +1585,7 @@ export const aiRoutes = (() => {
                 ? refusalText(c).queueWaiting
                 : error.code === "queue_held"
                   ? refusalText(c).queueHeld
-                  : texts.streamNotFound;
+                  : texts.streamAccessDenied;
             return respond(c, fail({ ...err.conflict(text), ...(error.code ? { code: error.code } : {}) }));
           }
           // Another window started an answer in the meantime.
@@ -1510,8 +1597,8 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/messages/:messageId/fork", v("json", AiMessageForkInputSchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const messageId = c.req.param("messageId") ?? "";
 
         const messages = await aiConversations.listMessages({ conversationId: conversation.id });
@@ -1522,13 +1609,20 @@ export const aiRoutes = (() => {
         }
 
         const body = c.req.valid("json");
-        const forked = await aiConversations.forkConversation({
-          sourceConversationId: conversation.id,
-          throughSeq: target.seq,
-          ownerUserId: ctx.ownerUserId,
-          title: body.title ?? conversation.title,
-          ...(isInPerson(auth.getAuthority(c)) ? { draftOf: auth.getAuthority(c) } : {}),
-        });
+        let forked: AiConversation;
+        try {
+          forked = await aiConversations.forkConversation({
+            sourceConversationId: conversation.id,
+            throughSeq: target.seq,
+            asker: ctx.authority,
+            title: body.title ?? conversation.title,
+            ...(isInPerson(auth.getAuthority(c)) ? { draftOf: auth.getAuthority(c) } : {}),
+          });
+        } catch (error) {
+          // Somebody deleted the chat meanwhile, or took the right to it away.
+          if (error instanceof AiConversationCreationError && error.reason === "unavailable") return notFound(c);
+          return refuseNewChat(c, error);
+        }
         return respond(
           c,
           ok(
@@ -1537,7 +1631,7 @@ export const aiRoutes = (() => {
               forked,
               resourceContext(c),
               {
-                userId: ctx.ownerUserId,
+                userId: ctx.userId,
                 authority: appAccessAuthority(c),
                 locale: getLocale(c),
               },
@@ -1560,19 +1654,20 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/reindex", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         await aiMaintenanceJobs.submitConversationReindex(conversation.id);
         return respond(c, ok({ queued: true }), 201);
       })
       .post("/conversations/:conversationId/compact", v("json", AiCompactionInputSchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const body = c.req.valid("json");
         try {
           const result = await submitAiCompaction({
+            asker: ctx.authority,
             conversationId: conversation.id,
             actor: ctx.actor,
             model: body.model,
@@ -1586,11 +1681,11 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/turns/:turnId/abort", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const turn = await loadTurn(conversation, c.req.param("turnId"));
         if (!turn) return notFound(c);
-        await abortAiTurn({ conversationId: conversation.id, turnId: turn.id, actor: ctx.actor });
+        await abortAiTurn({ conversationId: conversation.id, turnId: turn.id, asker: ctx.authority, actor: ctx.actor });
         return respond(c, ok({ ok: true }));
       })
       .post("/conversations/:conversationId/turns/:turnId/calls/:callId/check", async (c) => {
@@ -1599,8 +1694,8 @@ export const aiRoutes = (() => {
         // The check runs with the person's session authority, so a scoped token or another client cannot borrow it.
         if (ctx.actor.kind !== "user" || !ctx.signedInSession)
           return respond(c, fail(err.forbidden("Action outcome checks require a signed-in session.")));
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const turn = await loadTurn(conversation, c.req.param("turnId"));
         const callId = c.req.param("callId");
         if (!turn || !callId) return notFound(c);
@@ -1703,8 +1798,8 @@ export const aiRoutes = (() => {
         async (c) => {
           const ctx = await resolveContext(c);
           if (ctx instanceof Response) return ctx;
-          const conversation = await loadConversation(c, ctx);
-          if (!conversation) return notFound(c);
+          const conversation = await loadUsableConversation(c, ctx);
+          if (conversation instanceof Response) return conversation;
           const turn = await loadTurn(conversation, c.req.param("turnId"));
           const callId = c.req.param("callId");
           if (!turn || !callId) return notFound(c);
@@ -1725,7 +1820,7 @@ export const aiRoutes = (() => {
             callId,
             action,
             decidedBy: {
-              userId: ctx.ownerUserId,
+              userId: ctx.userId,
               via: approvalDecisionChannel({
                 credentialKind: c.get("credentialKind"),
                 actor: ctx.actor,
@@ -1748,13 +1843,13 @@ export const aiRoutes = (() => {
         const turn = await loadTurn(conversation, c.req.param("turnId"));
         if (!turn) return notFound(c);
         const scope = { conversationId: conversation.id, turnId: turn.id };
-        const actions = await listPendingAiTurnActions(scope);
+        const [waiting, config] = await Promise.all([listPendingAiTurnActions(scope), aiConversations.getTurnRunConfig(scope)]);
+        const actions = waiting.filter((action) => !isLocalStepOfOthers(action.name, ctx.userId, config?.actor));
         if (!actions.some((action) => action.type === "approval_request"))
           return respond(c, ok(actions.map((action) => publicPendingAction(action, conversation.shortId, turn.shortId))));
-        const [records, reviews, config] = await Promise.all([
+        const [records, reviews] = await Promise.all([
           aiConversations.listPendingActionRecords(scope),
           aiConversations.listTurnToolReviews(scope),
-          aiConversations.getTurnRunConfig(scope),
         ]);
         const locale = config?.kind !== "compact" ? (config?.locale ?? getLocale(c)) : getLocale(c);
         let capabilities: Promise<Awaited<ReturnType<typeof listCapabilities>> | null> | undefined;
@@ -1804,10 +1899,9 @@ export const aiRoutes = (() => {
         const proof = c.get("credentialProof");
         const deadline = credentialDeadline(c);
         const credentialCurrent = appAccessRevalidator(c, { id: "core" }, deadline);
-        let initialCheck = true;
         c.set("appAccessGuard", { eventOnly: true });
         return createAiConversationStreamResponse({
-          originViewer: { userId: ctx.ownerUserId, authority: appAccessAuthority(c), locale: getLocale(c) },
+          originViewer: { userId: ctx.userId, authority: appAccessAuthority(c), locale: getLocale(c) },
           viewerUserId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
           conversation,
           ...(readsDraftSeparately(c) ? {} : { formerDraft: () => formerDraft(c, conversation.id) }),
@@ -1818,7 +1912,7 @@ export const aiRoutes = (() => {
               conversationId: conversation.id,
               after: accessCursor,
               subject: {
-                userId: ctx.ownerUserId,
+                userId: ctx.userId,
                 sid: proof?.kind === "session" ? proof.sid : undefined,
                 serviceAccountId: actor.kind === "service_account" ? actor.serviceAccount.id : undefined,
               },
@@ -1833,18 +1927,15 @@ export const aiRoutes = (() => {
           },
           // Only a signed-in tab shows approvals in the page; other readers, such as `cld`, leave notices and pushes as they are.
           ...(ctx.signedInSession
-            ? { watch: await watchAiConversation(conversation.id, () => notifyAiConversationUnwatched(conversation.id)) }
+            ? { watch: await watchAiConversation(conversation.id, ctx.userId, () => notifyAiConversationUnwatched(conversation.id)) }
             : {}),
           // The actor is a request-time snapshot: re-authenticate its
           // credential first, so a revoked session or API key ends the stream,
-          // then re-check ownership and resource scope of the conversation.
+          // then ask again what this reader may do with the conversation. The
+          // first check runs when the stream already hears of every change. Only
+          // a change of the conversation itself is replayed from the cursor.
           revalidate: async () => {
-            const initial = initialCheck;
-            initialCheck = false;
             if (!(await credentialCurrent())) return false;
-            // The cursor predates the authorized snapshot: domain events replay
-            // any concurrent change. Admission only needs a fresh credential.
-            if (initial) return true;
             const current = await resolveContext(c);
             if (current instanceof Response) return false;
             return Boolean(await loadConversation(c, current));
@@ -1869,8 +1960,8 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/files", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
 
         const form = await c.req.formData().catch(() => null);
         const file = form?.get("file");
@@ -1885,14 +1976,18 @@ export const aiRoutes = (() => {
         if (!path) return respond(c, fail(err.badInput("Invalid file name")));
 
         try {
-          const stat = await aiFileStore.createUserUpload({
+          const upload = {
             conversationId: conversation.id,
             path,
             bytes: new Uint8Array(await file.arrayBuffer()),
             mediaType: normalizeAiUploadMediaType(path, file.type),
-          });
+          };
+          const stat = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
+            aiFileStore.createUserUpload(upload, tx),
+          );
           return respond(c, ok({ file: stat }));
         } catch (error) {
+          if (error instanceof AiChatGone) throw error;
           if (error instanceof ImageMetadataError)
             return respond(c, { ok: false, error: aiChatMessages(getLocale(c)).malformedImage, status: 422, code: error.code });
           logger("ai:files").warn("Conversation upload failed", {
@@ -1930,37 +2025,41 @@ export const aiRoutes = (() => {
       .delete("/conversations/:conversationId/files", v("query", FileDeleteQuerySchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const query = c.req.valid("query");
         const path = normalizeAiFilePath(query.path);
         if (!path) return fileNotFound(c);
         // A folder goes with everything below it, never the whole chat at once.
         const recursive = query.recursive === "true";
         if (recursive && path === "/") return respond(c, fail(err.badInput("Choose a folder below /.")));
-        const removed = await aiFileStore.remove({ conversationId: conversation.id, path, recursive });
+        const removed = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
+          aiFileStore.remove({ conversationId: conversation.id, path, recursive }, tx),
+        );
         if (removed === 0) return fileNotFound(c);
         return respond(c, ok({ deleted: true }));
       })
       .put("/conversations/:conversationId/files/content", v("json", FileWriteSchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const body = c.req.valid("json");
         const path = normalizeAiFilePath(body.path);
         if (!path) return respond(c, fail(err.badInput("Use an absolute conversation file path.")));
         const existing = await aiFileStore.stat({ conversationId: conversation.id, path });
         try {
-          await aiFileStore.write({
+          const file = {
             conversationId: conversation.id,
             path,
             bytes: decodeAiFileContent(body.content, body.encoding),
             mediaType: guessAiMediaType(path),
-            origin: existing?.origin ?? "user",
+            origin: existing?.origin ?? ("user" as const),
             allowUserOverwrite: existing?.origin === "user",
-          });
+          };
+          await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) => aiFileStore.write(file, tx));
         } catch (error) {
+          if (error instanceof AiChatGone) throw error;
           if (error instanceof ImageMetadataError)
             return respond(c, { ok: false, error: aiChatMessages(getLocale(c)).malformedImage, status: 422, code: error.code });
           return respond(c, fail(err.badInput(error instanceof Error ? error.message : "Failed to write file")));
@@ -1970,13 +2069,15 @@ export const aiRoutes = (() => {
       .post("/conversations/:conversationId/files/rename", v("json", FileRenameSchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
+        const conversation = await loadUsableConversation(c, ctx);
+        if (conversation instanceof Response) return conversation;
         const body = c.req.valid("json");
         const from = normalizeAiFilePath(body.from);
         const to = normalizeAiFilePath(body.to);
         if (!from || !to) return respond(c, fail(err.badInput("Use absolute conversation file paths.")));
-        const renamed = await aiFileStore.rename({ conversationId: conversation.id, from, to });
+        const renamed = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
+          aiFileStore.rename({ conversationId: conversation.id, from, to }, tx),
+        );
         if (renamed === "not_found") return notFound(c);
         if (renamed === "conflict") return respond(c, fail(err.conflict(`File "${to}" already exists`)));
         return respond(c, ok({ renamed: true }));

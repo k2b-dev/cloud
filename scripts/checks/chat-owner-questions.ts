@@ -197,7 +197,7 @@ const isExported = (node: ts.Statement): boolean =>
 export const collectOwnerFunctions = (root: string): OwnerFunctions => {
   const methods = new Set<string>();
   const functions = new Map<string, number | null>();
-  const namesOwner = /\bownerUserId\b|\bAiConversationOwnerInput\b/;
+  const namesOwner = /\bownerUserId\b|\bAiChatAskerInput\b/;
   const learn = (name: string, parameters: readonly ts.ParameterDeclaration[], sourceFile: ts.SourceFile) => {
     for (const [index, parameter] of parameters.entries()) {
       if (nameOf(parameter.name) === "ownerUserId") return void functions.set(name, index);
@@ -208,7 +208,7 @@ export const collectOwnerFunctions = (root: string): OwnerFunctions => {
   for (const path of listFiles(folder, sourceFilePattern)) {
     const file = relative(root, path);
     // the owner of an agent is somebody else, and the filter counts by itself
-    if (skippedFile.test(file) || file.startsWith("packages/cloud/src/ai/agents/") || file.endsWith("/conversation-owner.ts")) continue;
+    if (skippedFile.test(file) || file.startsWith("packages/cloud/src/ai/agents/") || file.endsWith("/chat-asker.ts")) continue;
     const source = readFileSync(path, "utf8");
     if (!namesOwner.test(source)) continue;
     const { sourceFile } = parseSource(file, source);

@@ -18,7 +18,7 @@ import { codeSettings } from "./settings";
 export async function callChatJob(request: z.infer<typeof RunnerJobCallSchema>, signal: AbortSignal) {
   const job = await fenceCodeJob(request, sql, false);
   if (job.kind !== "chat") throw new RunnerLeaseLostError();
-  await authorizeCodeExecution(job.conversation_id, job.turn_id, job.owner_id);
+  await authorizeCodeExecution(job.conversation_id, job.turn_id, { storedPersonId: job.owner_id });
   const wake = openChatRunWake(request.jobId, request.id, signal);
   try {
     const admitted = await sql.begin(async (db) => {

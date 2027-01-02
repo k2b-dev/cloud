@@ -179,6 +179,13 @@ export const aiMemoryLearningRuns = {
     return rows[0]?.id ?? null;
   },
 
+  /** The run of this turn is done, or it belongs to another agent or person. `start()` never gives it out again. */
+  async isOver({ agentId, userId, turnId }: AiMemoryOwner & { turnId: string }): Promise<boolean> {
+    const rows = await sql`SELECT 1 FROM ai.memory_learning_runs WHERE turn_id = ${turnId}::uuid AND run_kind = 'turn'
+      AND (status IN ('ok', 'skipped') OR (agent_id, user_id) IS DISTINCT FROM (${agentId}::uuid, ${userId}::uuid))`;
+    return rows.length > 0;
+  },
+
   async finish(input: {
     runId: string;
     status: "ok" | "skipped";

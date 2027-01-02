@@ -161,7 +161,7 @@ describe("Assistant on v2", () => {
     try {
       await page.route("**/preview", (route) =>
         route.fulfill({
-          json: { model: null, files: ["/a/Plan.pdf", "/b/Plan.pdf", "/c/Liste.pdf", "/1", "/2", "/3"].map((path) => ({ path })) },
+          json: { model: null, files: ["/a/Plan.pdf", "/b/Plan.pdf", "/c/Liste.pdf", "/1", "/2"].map((path) => ({ path })), fileCount: 6 },
         }),
       );
       await openChatMenu(page);
@@ -524,8 +524,8 @@ describe("Assistant on v2", () => {
           "Und schick mir die Summe je Kostenstelle als Tabelle.",
           "Belege der Woche zählen",
         ]);
-        // Every entry's deeds are plain symbols named by their deed: a pencil for one's own,
-        // an x and an arrow; the head has no deed of its own, and no text button is left.
+        // Every entry's deeds are plain symbols named by their deed: a pencil, an x and an arrow;
+        // the head has no deed of its own, and no text button is left.
         expect(await queue.getByRole("button", { name: "Entfernen" }).count()).toBe(2);
         expect(await queue.getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
         expect(await queue.locator(".gq-head .gq-deed").count()).toBe(0);
@@ -588,12 +588,11 @@ describe("Assistant on v2", () => {
         // every row is exactly one step and one line of words; no line inside the box
         expect(grid.rows.map((row) => [row.height, row.lines, row.wrap])).toEqual(grid.rows.map(() => [step, 1, "nowrap"]));
         expect(grid.lines.every((width) => width === "0px")).toBe(true);
-        // the symbols' column is fixed: the arrow stands under the head's chevron, the x above the x, the pencil only
-        // in one's own row; each is the same size and centred on its row's first line
+        // the symbols' column is fixed: the arrow stands under the head's chevron, the x above the x, the pencil above the
+        // pencil; each is the same size and centred on its row's first line
         const [own, other] = grid.rows;
-        expect(own!.symbols.map((symbol) => symbol.icon)).toEqual(["pencil", "x", "arrow-up"]);
-        expect(other!.symbols.map((symbol) => symbol.icon)).toEqual(["x", "arrow-up"]);
-        expect(own!.symbols.slice(1).map((symbol) => symbol.center)).toEqual(other!.symbols.map((symbol) => symbol.center));
+        for (const row of grid.rows) expect(row.symbols.map((symbol) => symbol.icon)).toEqual(["pencil", "x", "arrow-up"]);
+        expect(own!.symbols.map((symbol) => symbol.center)).toEqual(other!.symbols.map((symbol) => symbol.center));
         expect(Math.abs(own!.symbols[2]!.center - grid.chevron)).toBeLessThanOrEqual(1);
         const symbols = grid.rows.flatMap((row) => row.symbols);
         expect(symbols.every((symbol) => symbol.variant === "ghost" && symbol.words === "")).toBe(true);
@@ -618,7 +617,7 @@ describe("Assistant on v2", () => {
         expect(await sign.textContent()).toBe("Wecker „Belege der Woche zählen“");
         expect(await queue.locator(".gq-item").first().locator(".gq-sign").count()).toBe(0);
         expect(await visibleCount(queue.locator(".gq-item small"))).toBe(0);
-        expect(await visibleCount(queue.getByRole("button", { name: "Bearbeiten" }))).toBe(1);
+        expect(await visibleCount(queue.getByRole("button", { name: "Bearbeiten" }))).toBe(2);
         // The order speaks for itself: no closing line under the list.
         expect(await queue.getByText("Der Reihe nach.").count()).toBe(0);
         // A symbol shows its name under the pointer, and the rows' buttons are told apart by their message.

@@ -318,7 +318,7 @@ suiteFor(
       expect([200, 201], `${path}: ${await response.clone().text()}`).toContain(response.status);
       return response.json();
     };
-    const chatId = (await aiConversations.createConversation({ ownerUserId: anna.user.id, title: SECRET })).shortId;
+    const chatId = (await aiConversations.createConversation({ asker: { storedPersonId: anna.user.id }, title: SECRET })).shortId;
     const draft = (expectedRevision: number) => ({ expectedRevision, content: [{ type: "text", text: SECRET }] });
     const { revision } = (await made("PUT", `/ai/conversations/${chatId}/draft`, draft(0))) as { revision: number };
     await made("PUT", `/ai/conversations/${chatId}/files/content`, { path: "/recipe.md", content: SECRET });
@@ -390,8 +390,11 @@ suiteFor(
         for (const { text } of [before, after, hers])
           expect(JSON.parse(text), `${name}: ${text}`).toMatchObject({ result: { tools: expect.any(Array) } });
     }
-    // The request left no chat, and its text stands nowhere.
-    expect(await sql`SELECT 1 FROM ai.conversations WHERE created_by_user_id = ${anna.user.id}::uuid`).toHaveLength(1);
+    // The request left no chat beside the one of Anna, and its text stands nowhere.
+    expect(
+      await sql`SELECT 1 FROM ai.conversations chat JOIN ai.agents agent ON agent.id = chat.agent_id
+        WHERE agent.owner_user_id = ${anna.user.id}::uuid AND NOT chat.is_main`,
+    ).toHaveLength(1);
   });
 
   test("only Anna and what may do everything for her can change her gateway", async () => {

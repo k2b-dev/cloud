@@ -21,6 +21,7 @@ An application does not opt in. When the Assistant, in a chat or in
 `cld assistant`, or code in an Assistant chat calls a Capability Action without
 `approval: "none"`, Cloud asks first, as described in
 [Approve Capability Actions](/en/docs/ai/tools-and-approvals#approve-capability-actions).
+In the chat of a team agent, Cloud asks for every Action.
 The application declares its Actions, an optional
 [review](/en/docs/platform/capabilities#describe-an-action-before-it-runs), and
 its approval sentence; Cloud does the rest. A direct call with a person's own
@@ -375,7 +376,8 @@ Where allowed, **Yes, and don't ask again in this chat** remembers the reviewed
 scope for that chat. The browser no longer offers **Always approve**; earlier
 choices still apply until the next major release. These choices and allowed
 websites remain preferences in Assistant and resolve a later matching call
-without a new request. Only a person in a signed-in browser session can remember a website.
+without a new request. In the chat of a team agent they do not count, and its cards
+do not offer them. Only a person in a signed-in browser session can remember a website.
 Mandate-authorized background calls never ask and never use a remembered approval;
 see [Background mandates](/en/docs/identity/background-mandates).
 Remembering and revoking a preference each write an [audit event](/en/docs/platform/audit-events#remembered-ai-approvals).

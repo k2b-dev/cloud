@@ -7,7 +7,9 @@ import { reviewFixture } from "../_internal/capability-review.test-fixture";
 import { bindProcessSync, unbindProcessSync } from "../_internal/process-sync";
 import * as registry from "../_internal/registry";
 import { appAccess } from "../contracts/app-access";
+import type { User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
+import { accounts } from "../services/accounts";
 import { latestTopicCursor } from "../services/topic-cursor";
 import { migrateCloudAi } from "./migrate";
 import { saveAiNextMessage } from "./next-message-store";
@@ -18,6 +20,7 @@ import { aiConversations } from "./store";
 import {
   type AiLiveTopicEvent,
   aiStreamTopic,
+  createAiConversationStreamResponse,
   publishAiSuggestionSaved,
   publishAiTurnInterrupt,
   publishAiWireEvent,
@@ -36,6 +39,8 @@ afterEach(async () => {
 
 const userMessage = (text: string): Message => ({ role: "user", content: [{ type: "text", text }] });
 
+/** The person of each chat from here. */
+const personOf = new Map<string, string>();
 const createChat = async (): Promise<AiConversation> => {
   const suffix = crypto.randomUUID();
   const [user] = await sql<{ id: string }[]>`
@@ -43,7 +48,8 @@ const createChat = async (): Promise<AiConversation> => {
     VALUES (${`ai-stream-${suffix}`}, 'local', 'user', 'AI Stream', ${`ai-stream-${suffix}@example.test`}, 'AI', 'Stream')
     RETURNING id
   `;
-  const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+  const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
+  personOf.set(chat.id, user!.id);
   cleanup.push(async () => {
     await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
     await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
@@ -52,11 +58,11 @@ const createChat = async (): Promise<AiConversation> => {
 };
 
 /** A turn a worker has claimed, as attempt 1 that has saved nothing yet. */
-const startTurn = async (chat: AiConversation, text = "Build the report") => {
+const startTurn = async (chat: AiConversation, text = "Build the report", user?: User) => {
   const { turn } = await aiConversations.submitChatTurn({
     conversationId: chat.id,
     modelId: "test-model",
-    runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
+    runConfig: { kind: "chat", input: text, toolSource: { kind: "none" }, ...(user ? { actor: { kind: "user" as const, user } } : {}) },
     userMessage: userMessage(text),
   });
   await aiConversations.claimTurn({
@@ -138,6 +144,48 @@ suite("AI conversation stream repair", () => {
     await connection.drain();
   });
 
+  test("a step on a computer waits only for a client of the person whose message asked for it", async () => {
+    const chat = await createChat();
+    const anna = await accounts.users.get({ id: personOf.get(chat.id)! });
+    if (!anna) throw new Error("The prepared person is missing");
+    const { event, save } = await startTurn(chat, "Write it down", anna);
+    const waits = (name: string): AiTurnBlock => ({
+      id: `tool-${name}`,
+      kind: "tool",
+      callId: name,
+      name,
+      args: {},
+      status: "awaiting_client",
+      frontendMode: "client",
+    });
+    const blocks = ["local_bash", "local_read", "local_upload", "survey"].map(waits);
+    const statuses = (shown: readonly AiTurnBlock[] = []): string[] =>
+      shown.map((block) => (block.kind === "tool" ? block.status : block.kind));
+    const readers = [
+      { userId: anna.id, sees: ["awaiting_client", "awaiting_client", "awaiting_client", "awaiting_client"] },
+      { userId: crypto.randomUUID(), sees: ["running", "running", "running", "awaiting_client"] },
+    ].map((reader) => ({ ...reader, stream: follow(chat, { locale: "en", userId: reader.userId }) }));
+    for (const { stream } of readers) expect(statuses(expectState(await stream.next()).activeTurn?.blocks)).toEqual([]);
+    for (const [index, block] of blocks.entries()) await publishAiWireEvent(event(index + 1, { type: "block_set", block }));
+    await publishAiWireEvent(event(5, { type: "turn_started", blocks, modelId: "fixture", providerModel: "fixture" }));
+    for (const { stream, sees } of readers) {
+      const live: AiTurnBlock[] = [];
+      for (const _ of blocks) {
+        const shown = await stream.next();
+        if (shown.type !== "block_set") throw new Error(`Expected a block, got ${shown.type}`);
+        live.push(shown.block);
+      }
+      expect(statuses(live)).toEqual(sees);
+      const started = await stream.next();
+      if (started.type !== "turn_started") throw new Error(`Expected the turn, got ${started.type}`);
+      expect(statuses(started.blocks)).toEqual(sees);
+    }
+    // Whoever opens the chat while the steps wait gets the same.
+    await save(blocks, 5);
+    for (const { userId, sees } of readers)
+      expect(statuses(expectState(await follow(chat, { locale: "en", userId }).next()).activeTurn?.blocks)).toEqual(sees);
+  });
+
   test("all public reads combine private thinking Code and viewer-safe writer labels", async () => {
     const chat = await createChat();
     const { turn, save, event } = await startTurn(chat);
@@ -178,7 +226,7 @@ suite("AI conversation stream repair", () => {
     await sql`UPDATE ai.messages SET meta=${JSON.stringify({ toolPresentations: { run: { kind: "capability", appId: "notebooks", appName: "Stored name", appIcon: "ti ti-app", title: "Notiz erstellen", capabilityKind: "action" } }, toolReviews: { run: { ...reviewFixture(), locale: "de" } } })}::text::jsonb
       WHERE conversation_id=${chat.id}::uuid AND role='assistant'`;
     for (const origin of [
-      { kind: "person", id: chat.createdByUserId },
+      { kind: "person", id: personOf.get(chat.id) },
       { kind: "chat", id: chat.shortId, turnId: turn.shortId },
       { kind: "automation", id: "c_private" },
     ]) {
@@ -209,9 +257,9 @@ suite("AI conversation stream repair", () => {
     const paged = await publicAiStoredMessages(page.messages, chat, undefined, { locale: "en" });
     expectPublic(paged);
     assertAuthors(paged);
-    const authorized = await publicAiStoredMessages(page.messages, chat, chat.createdByUserId, {
+    const authorized = await publicAiStoredMessages(page.messages, chat, personOf.get(chat.id), {
       locale: "en",
-      userId: chat.createdByUserId,
+      userId: personOf.get(chat.id),
     });
     const chatOrigin = authorized.flatMap((message) => (message.meta?.origin?.kind === "chat" ? [message.meta.origin] : []))[0];
     expect(chatOrigin?.href).toBe(`/app/assistant?conversation=${chat.shortId}`);
@@ -398,6 +446,94 @@ suite("AI conversation stream repair", () => {
     }
   });
 
+  /** A window on the chat whose access the test decides, and that reads only when the test says so. */
+  const openWindow = (chat: AiConversation, check: () => Promise<boolean>) => {
+    let changed = () => {};
+    const abort = new AbortController();
+    const response = createAiConversationStreamResponse({
+      conversation: chat,
+      originViewer: { locale: "en" },
+      signal: abort.signal,
+      heartbeatMs: 0,
+      revalidate: check,
+      subscribeAccess: (heard) => {
+        changed = heard;
+        return () => {};
+      },
+    });
+    cleanup.push(async () => abort.abort());
+    const reader = response.body!.getReader();
+    /** The next piece, or how the stream ended. */
+    const read = async () => {
+      try {
+        const { done, value } = await reader.read();
+        return done ? "closed" : new TextDecoder().decode(value);
+      } catch {
+        return "cut";
+      }
+    };
+    return { read, changed: () => changed() };
+  };
+
+  test("a window that loses the chat gets nothing anymore that was written before and not read yet", async () => {
+    const chat = await createChat();
+    const { event } = await startTurn(chat);
+    let may = true;
+    const ben = openWindow(chat, async () => may);
+    const anna = openWindow(chat, async () => true);
+    expect(await ben.read()).toContain("event: state");
+    expect(await anna.read()).toContain("event: state");
+
+    const written = spyOn(ReadableStreamDefaultController.prototype, "enqueue");
+    cleanup.push(async () => written.mockRestore());
+    await publishAiWireEvent(event(1, { type: "block_delta", blockId: "text", blockKind: "text", delta: "for both" }));
+    await publishAiWireEvent(event(2, { type: "block_delta", blockId: "text", blockKind: "text", delta: "for Anna" }));
+    // Each of the two events lies in both streams, and neither window has read one.
+    const lying = () => written.mock.calls.filter(([chunk]) => new TextDecoder().decode(chunk as Uint8Array).includes("for ")).length;
+    for (const deadline = Date.now() + 10_000; lying() < 4; await Bun.sleep(5)) if (Date.now() > deadline) throw new Error("Not written");
+    expect(await ben.read()).toContain("for both");
+
+    may = false;
+    ben.changed();
+    await Bun.sleep(0);
+    expect(await ben.read()).toBe("cut");
+    expect(await anna.read()).toContain("for both");
+    expect(await anna.read()).toContain("for Anna");
+  }, 20_000);
+
+  test("an event waits for the answer to the last change, not for the one before it", async () => {
+    const chat = await createChat();
+    const { event } = await startTurn(chat);
+    const answers: PromiseWithResolvers<boolean>[] = [];
+    let asked = 0;
+    const ben = openWindow(chat, () => {
+      if (++asked === 1) return Promise.resolve(true);
+      const answer = Promise.withResolvers<boolean>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    expect(await ben.read()).toContain("event: state");
+
+    ben.changed();
+    const next = ben.read();
+    const written = spyOn(ReadableStreamDefaultController.prototype, "enqueue");
+    cleanup.push(async () => written.mockRestore());
+    const reached = openWindow(chat, async () => true);
+    expect(await reached.read()).toContain("event: state");
+    await publishAiWireEvent(event(1, { type: "block_delta", blockId: "text", blockKind: "text", delta: "held" }));
+    expect(await reached.read()).toContain("held");
+    await Bun.sleep(50);
+    // The second change comes while the first is still being asked about.
+    ben.changed();
+    expect(answers).toHaveLength(1);
+    answers[0]!.resolve(true);
+    await Bun.sleep(50);
+    expect(answers).toHaveLength(2);
+    expect(written.mock.calls.filter(([chunk]) => new TextDecoder().decode(chunk as Uint8Array).includes("held"))).toHaveLength(1);
+    answers[1]!.resolve(false);
+    expect(await next).toBe("cut");
+  }, 20_000);
+
   test("a lost live event: the stream sends the saved state once it holds the next event, then continues without a hole", async () => {
     const chat = await createChat();
     const { turn, event, save } = await startTurn(chat);
@@ -458,7 +594,7 @@ suite("AI conversation stream repair", () => {
 
   test("only the triggering person gets a small follow-up after the answer has finished", async () => {
     const chat = await createChat();
-    const userId = chat.createdByUserId!;
+    const userId = personOf.get(chat.id)!;
     const { turn, event } = await startTurn(chat);
     const target = { conversationId: chat.id, turnId: turn.id, userId };
     const me = follow(chat, { locale: "en", userId });
@@ -540,7 +676,7 @@ suite("AI conversation stream repair", () => {
       status: "failed",
       error: "old failure",
     });
-    const opened = (await aiConversations.getConversation({ conversationId: chat.id }))!;
+    const opened = (await aiConversations.getConversationUnchecked({ conversationId: chat.id }))!;
     expect(opened).toMatchObject({ runStatus: "failed", runError: "old failure" });
     const stream = follow(opened);
     expectState(await stream.next());

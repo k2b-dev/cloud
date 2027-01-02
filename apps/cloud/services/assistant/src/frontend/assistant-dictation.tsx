@@ -1,4 +1,5 @@
 import { AI_SEPARATE_DRAFT_HEADERS } from "@k2b/cloud/ai/solid";
+import { downloadFileFromContent } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { Button, Dropdown, IconButton, toast, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, Index, onCleanup, Show } from "solid-js";
@@ -19,7 +20,6 @@ type Operation = {
   generation: number;
   operationId: string;
   id?: string;
-  blob?: Blob;
   auto: boolean;
   canceled: boolean;
   upload?: AbortController;
@@ -27,12 +27,14 @@ type Operation = {
 type Phase = "idle" | "starting" | "recording" | "finalizing" | "uploading" | "processing" | "discarding" | "retrying";
 /** While a recording of this page is on its way, one of another window or device does not count here. */
 const OWN_PHASES: readonly Phase[] = ["starting", "recording", "finalizing", "uploading", "processing"];
-type Failure = { key: string; message: string; retry: () => Promise<void>; discard?: () => Promise<void> };
+type Failure = { key: string; message: string; retry?: () => Promise<void>; discard?: () => Promise<void> };
 const request = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   const response = await fetch(`/api/ai${path}`, init);
   if (!response.ok) throw new Error(`Audio request failed (${response.status}).`, { cause: response.status });
   return response.json();
 };
+/** The chat is gone, or closed to this person. Core says the same to both, and no retry helps. */
+const isRefused = (error: unknown) => error instanceof Error && (error.cause === 403 || error.cause === 404);
 const endpoint = (target: string, id?: string) => `/conversations/${target}/dictations${id ? `/${id}` : ""}`;
 const post = (body: unknown): RequestInit => ({
   method: "POST",
@@ -44,6 +46,8 @@ export const createAssistantDictation = (props: {
   configured: () => boolean;
   key: () => string;
   target: () => string | null;
+  /** Whether the person lost this chat. The recorder then asks nothing about it any more. */
+  lost: (target: string) => boolean;
   ensureTarget: () => Promise<{ key: string; target: string } | null>;
   generation: (key: string) => number;
   live: ReturnType<typeof createAssistantLiveHub>;
@@ -57,6 +61,12 @@ export const createAssistantDictation = (props: {
   const settleOperation = (id: string) => setSettledOperations((previous) => new Set([...previous, id]));
   const [applying, setApplying] = createSignal(false);
   const [own, setOwn] = createSignal<Operation>();
+  /** The sound of `own` that only this page has: from the end of the recording until Core has it. */
+  const [sound, setSound] = createSignal<Blob>();
+  const forgetOwn = () => {
+    setOwn(undefined);
+    setSound(undefined);
+  };
   const [failure, setFailure] = createSignal<Failure>();
   const [retrying, setRetrying] = createSignal(false);
   let recording: Awaited<ReturnType<typeof startAudioRecording>> | undefined;
@@ -65,33 +75,47 @@ export const createAssistantDictation = (props: {
   const clearFailure = () => setFailure(undefined);
   const retry = async () => {
     const current = failure();
-    if (!current || retrying() || disposed) return;
+    const again = current?.retry;
+    if (!again || retrying() || disposed) return;
     setRetrying(true);
     clearFailure();
     try {
-      await current.retry();
+      await again();
     } catch {
-      fail(current.key, current.message, current.retry, current.discard);
+      fail(current.key, current.message, again, current.discard);
     } finally {
       setRetrying(false);
     }
   };
-  const fail = (key: string, message: string, retryAction: () => Promise<void>, discardAction?: () => Promise<void>) => {
+  const fail = (key: string, message: string, retryAction?: () => Promise<void>, discardAction?: () => Promise<void>) => {
     if (disposed || failure()?.key === key) return;
     setFailure({ key, message, retry: retryAction, discard: discardAction });
   };
-  const list = query.create<string | null, { target: string | null; items: Dictation[] }, AssistantLiveInvalidation>({
-    source: target,
+  /** The chat that the page told is lost is not asked about. */
+  const followed = () => {
+    const bound = target();
+    return bound && !props.lost(bound) ? bound : null;
+  };
+  const list = query.create<string | null, { target: string | null; items: Dictation[]; refused?: true }, AssistantLiveInvalidation>({
+    source: followed,
     load: async (bound, { abortSignal }) => {
       if (!bound) return { target: bound, items: [] };
       const all: Dictation[] = [];
       let cursor: string | null = null;
       do {
-        const page: { items: Dictation[]; nextCursor: string | null } = await request(
+        const page: { items: Dictation[]; nextCursor: string | null } | null = await request<{
+          items: Dictation[];
+          nextCursor: string | null;
+        }>(
           `${endpoint(bound)}${cursor ? `?after=${cursor}` : ""}`,
           // Without it, Core waits for the text before it answers.
           { headers: AI_SEPARATE_DRAFT_HEADERS, signal: abortSignal },
-        );
+        ).catch((error) => {
+          if (isRefused(error)) return null;
+          throw error;
+        });
+        // An answer, not a failure: the live updates would try a failure again and give up in the end.
+        if (!page) return { target: bound, items: [], refused: true };
         all.push(...page.items);
         cursor = page.nextCursor;
       } while (cursor);
@@ -103,7 +127,9 @@ export const createAssistantDictation = (props: {
       return { target: bound, items: all };
     },
   });
-  const items = () => (list.data()?.target === target() ? list.data()!.items : []);
+  const items = () => (list.data()?.target === followed() ? list.data()!.items : []);
+  /** Core takes nothing more for the chat of the recorder, because the person lost it or it is gone. */
+  const closed = () => Boolean(target()) && (!followed() || (list.data()?.target === followed() && Boolean(list.data()!.refused)));
   const pending = () =>
     items().find(
       (item) =>
@@ -112,7 +138,7 @@ export const createAssistantDictation = (props: {
         (!OWN_PHASES.includes(phase()) || item.operationId === own()?.operationId),
     );
   const unregister = props.live.register({
-    matches: (event) => Boolean(target()) && matchesAssistantInvalidation(["recordings"], { conversationId: target()! })(event),
+    matches: (event) => Boolean(followed()) && matchesAssistantInvalidation(["recordings"], { conversationId: followed()! })(event),
     invalidate: (event) => list.invalidate(event),
   });
   const apply = async (item: Dictation, key: string, bound: string, automatic = false) => {
@@ -130,7 +156,7 @@ export const createAssistantDictation = (props: {
       settleOperation(item.operationId);
       clearFailure();
       if (own()?.operationId === item.operationId) {
-        setOwn(undefined);
+        forgetOwn();
         setPhase("idle");
       }
       await list.refresh();
@@ -162,19 +188,24 @@ export const createAssistantDictation = (props: {
     }
   };
   const upload = async (task: Operation) => {
-    if (disposed || task.canceled || !task.blob || task.upload) return;
+    const blob = sound();
+    if (disposed || task.canceled || !blob || task.upload) return;
+    if (closed()) {
+      setPhase("idle");
+      return;
+    }
     setPhase("uploading");
     const controller = new AbortController();
     task.upload = controller;
     try {
       const form = new FormData();
       form.append("operationId", task.operationId);
-      form.append("file", task.blob, "dictation.wav");
+      form.append("file", blob, "dictation.wav");
       const item = await request<Dictation>(endpoint(task.target), { method: "POST", body: form, signal: controller.signal });
       // The live news can be faster than this answer: then the text may be in the field already.
       if (disposed || task.canceled || own() !== task) return;
       task.id = item.id;
-      task.blob = undefined;
+      setSound(undefined);
       clearFailure();
       setPhase("processing");
       await list.refresh();
@@ -193,18 +224,18 @@ export const createAssistantDictation = (props: {
     try {
       const blob = await current.stop();
       if (disposed || task.canceled) return;
-      task.blob = blob;
+      setSound(blob);
       await upload(task);
     } catch {
       if (!disposed && !task.canceled) {
-        setOwn(undefined);
+        forgetOwn();
         setPhase("idle");
         fail("record", t().recordFailed, start);
       }
     }
   };
   const start = async () => {
-    if (disposed || !props.configured() || phase() !== "idle" || pending() || own()) return;
+    if (disposed || !props.configured() || phase() !== "idle" || pending() || own() || closed()) return;
     setPhase("starting");
     try {
       const bound = await props.ensureTarget();
@@ -227,23 +258,29 @@ export const createAssistantDictation = (props: {
           if (!disposed && !task.canceled) setLevels((previous) => [...previous.slice(1), Math.min(1, Math.sqrt(rms) * 2.5)]);
         },
       );
-      if (disposed || task.canceled || props.key() !== bound.key) {
+      if (disposed || task.canceled || props.key() !== bound.key || closed()) {
         next.discard();
-        setOwn(undefined);
+        forgetOwn();
         setPhase("idle");
         return;
       }
       recording = next;
       setPhase("recording");
     } catch {
-      setOwn(undefined);
+      forgetOwn();
       setPhase("idle");
       fail("record", t().recordFailed, start);
     }
   };
+  /** Hands the sound that Core does not have to the person, such as after they lost the chat in which they spoke. */
+  const save = () => {
+    const blob = sound();
+    if (blob) downloadFileFromContent(blob, "recording.wav");
+  };
   const discard = async (bound: string, operationId: string) => {
     if (disposed || applying() || phase() === "discarding") return;
     const task = own();
+    const nobodyToAsk = closed();
     if (task?.operationId === operationId) {
       task.auto = false;
       task.canceled = true;
@@ -254,20 +291,20 @@ export const createAssistantDictation = (props: {
     setPhase("discarding");
     clearFailure();
     try {
-      const result = await request<{ disposition: "applied" | "discarded" }>(`${endpoint(bound)}/discard`, post({ operationId })).catch(
-        (error) => {
-          // The chat is gone, or closed to this person: nothing is left that they could discard.
-          if (error.cause === 403 || error.cause === 404) return { disposition: "discarded" };
-          throw error;
-        },
-      );
+      const result = nobodyToAsk
+        ? { disposition: "discarded" }
+        : await request<{ disposition: "applied" | "discarded" }>(`${endpoint(bound)}/discard`, post({ operationId })).catch((error) => {
+            // Nothing is left there that they could discard.
+            if (isRefused(error)) return { disposition: "discarded" };
+            throw error;
+          });
       if (disposed) return;
       if (result.disposition === "applied") toast(t().alreadyInserted, { duration: 0 });
       // Commit the acknowledgement locally before clearing the owner or refreshing.
       // The query still contains its previous failed/pending row at this point.
       settleOperation(operationId);
       clearFailure();
-      if (own()?.operationId === operationId) setOwn(undefined);
+      if (own()?.operationId === operationId) forgetOwn();
       setPhase("idle");
       await list.refresh();
     } catch {
@@ -285,8 +322,22 @@ export const createAssistantDictation = (props: {
       if (phase() === "recording") void stop();
     }
   });
+  /** In a chat that takes nothing more, only a sound that nobody else has stays, until the person discards it. */
+  const keepOnlySound = (task: Operation | undefined) => {
+    task?.upload?.abort();
+    if (phase() === "recording") return void stop();
+    if (phase() === "starting" || phase() === "finalizing") return;
+    setPhase("idle");
+    if (!task || !sound() || task.canceled) {
+      // A microphone that failed has no other way to say so.
+      if (failure()?.key !== "record") clearFailure();
+      forgetOwn();
+    } else fail(`unsent:${task.operationId}`, t().unsentRecording, undefined, () => discard(task.target, task.operationId));
+  };
   createEffect(() => {
     if (phase() === "discarding" || applying()) return;
+    if (closed()) return keepOnlySound(own());
+    if (failure()?.key.startsWith("unsent:")) clearFailure();
     if (list.error()) fail("refresh", t().statusFailed, list.refresh);
     // Until the list was read, its old rows report nothing: two failures would replace each other without an end.
     if (list.error() || list.stale()) return;
@@ -295,10 +346,10 @@ export const createAssistantDictation = (props: {
     const found = task ? items().find((item) => item.operationId === task.operationId) : undefined;
     if (found && !task!.canceled) {
       task!.id = found.id;
-      task!.blob = undefined;
+      setSound(undefined);
       if (found.disposition !== "pending") {
         clearFailure();
-        setOwn(undefined);
+        forgetOwn();
         setPhase("idle");
         return;
       }
@@ -313,7 +364,7 @@ export const createAssistantDictation = (props: {
     if (task && phase() === "idle" && !failure()) {
       const discardTask = () => discard(task.target, task.operationId);
       if (task.canceled) fail(`discard:${task.operationId}`, t().discardFailed, discardTask);
-      else if (task.blob) fail(`upload:${task.operationId}`, t().uploadFailed, () => upload(task), discardTask);
+      else if (sound()) fail(`upload:${task.operationId}`, t().uploadFailed, () => upload(task), discardTask);
     }
     if (task?.canceled) return;
     const item = pending();
@@ -331,7 +382,7 @@ export const createAssistantDictation = (props: {
       setPhase("idle");
       if (task?.auto && task.key === props.key() && task.generation === props.generation(task.key)) void apply(item, task.key, bound, true);
       // Away from its composer: leave the durable result for explicit insertion on return.
-      else if (task && task.key !== props.key()) setOwn(undefined);
+      else if (task && task.key !== props.key()) forgetOwn();
     }
   });
   const processing = () =>
@@ -343,6 +394,7 @@ export const createAssistantDictation = (props: {
     const task = own();
     return failure()?.discard ?? (task && failure()?.key === "refresh" ? () => discard(task.target, task.operationId) : undefined);
   };
+  const failureLabel = () => (failure()?.retry ? t().retry : t().unsentRecording);
   const label = () =>
     applying()
       ? t().inserting
@@ -358,7 +410,7 @@ export const createAssistantDictation = (props: {
                 ? t().starting
                 : pending()?.status === "succeeded"
                   ? t().insert
-                  : !props.configured()
+                  : !props.configured() || closed()
                     ? t().microphoneUnavailable
                     : t().dictate;
   onCleanup(() => {
@@ -369,7 +421,7 @@ export const createAssistantDictation = (props: {
   });
   return {
     /** A failed transfer is idle. Its recording or unconfirmed discard still belongs to this page. */
-    hasLocalAudio: () => phase() === "recording" || phase() === "finalizing" || Boolean(own()?.blob || own()?.canceled),
+    hasLocalAudio: () => phase() === "recording" || phase() === "finalizing" || Boolean(sound() || own()?.canceled),
     busy,
     /** A recording result waits to be inserted or discarded. */
     pendingResult: () => Boolean(pending()),
@@ -378,6 +430,12 @@ export const createAssistantDictation = (props: {
     recording: () => phase() === "recording",
     /** Turns a stopped recording into text: from Stop until the text is ready, as long as nothing failed. */
     processing: () => !failure() && processing(),
+    stopRecording: stop,
+    /** The ways out for a sound that only this page has. */
+    unsent: () => {
+      const task = own();
+      return task && sound() ? { save, discard: () => void discard(task.target, task.operationId) } : null;
+    },
     /** What failed last, until it is tried again or discarded. */
     problem: () => failure()?.message ?? null,
     RecordingFooter: () => (
@@ -422,7 +480,7 @@ export const createAssistantDictation = (props: {
               retrying() ||
               phase() === "starting" ||
               phase() === "discarding" ||
-              (!props.configured() && !pending() && !own() && !failure())
+              ((!props.configured() || closed()) && !pending() && !own() && !failure())
             }
             onClick={() => {
               if (failure()) {
@@ -459,9 +517,10 @@ export const createAssistantDictation = (props: {
       >
         <Dropdown.Root
           position="top-left"
-          label={t().retry}
+          label={failureLabel()}
           items={[
-            { label: t().retry, icon: "ti ti-refresh", action: () => void retry() },
+            ...(failure()?.retry ? [{ label: t().retry, icon: "ti ti-refresh", action: () => void retry() }] : []),
+            ...(sound() ? [{ label: t().saveRecording, icon: "ti ti-download", action: save }] : []),
             ...(discardable()
               ? [
                   {
@@ -478,10 +537,10 @@ export const createAssistantDictation = (props: {
           <Dropdown.Trigger
             appearance="plain"
             class="assistant-dictation-control assistant-dictation-error"
-            label={t().retry}
+            label={failureLabel()}
             title={failure()?.message}
           >
-            <i class="ti ti-refresh" aria-hidden="true" />
+            <i class={`ti ${failure()?.retry ? "ti-refresh" : "ti-alert-circle"}`} aria-hidden="true" />
           </Dropdown.Trigger>
         </Dropdown.Root>
       </Show>

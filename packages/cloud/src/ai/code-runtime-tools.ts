@@ -70,7 +70,7 @@ export const runManagedCodeTool =
       store: aiConversations,
     });
     const { actor } = authority;
-    await authorizeCodeExecution(context.conversationId, context.turnId, actor.user.id);
+    await authorizeCodeExecution(context.conversationId, context.turnId, { storedPersonId: actor.user.id });
     const t = codeRuntimeMessages.resolve(context.locale ? [context.locale] : []).t;
     await context.reportProgress?.(t.connecting);
     const app = await getApp("assistant");
@@ -115,7 +115,7 @@ export const runManagedCodeTool =
     let callback: Awaited<ReturnType<typeof signInvocationToken>> | undefined;
     const request = async ({ decision, receiptsAfter }: { decision?: { id: string; approved: boolean }; receiptsAfter: number }) => {
       context.signal.throwIfAborted();
-      await authorizeCodeExecution(context.conversationId!, context.turnId!, actor.user.id);
+      await authorizeCodeExecution(context.conversationId!, context.turnId!, { storedPersonId: actor.user.id });
       signed = usable(signed) ?? (await issue({ targetAppId: "assistant", callingAppId: "core", operation: `tool:${name}` }));
       callback =
         usable(callback) ??

@@ -569,6 +569,11 @@ In a chat, AI Core treats capability operation kinds as the approval boundary:
 | Action without `approval` | Require fresh approval for that call; it cannot be granted to a routine |
 | Action with `approval: "rememberable"` | Offer one-time approval or **Yes, and don't ask again in this chat** for the app-owned review scope |
 
+In the chat of a team agent, every Action asks with its card, also one with
+`approval: "none"` and one that a submitted form calls. It does not run automatically,
+a remembered approval does not count, and the card does not offer
+**Yes, and don't ask again in this chat**.
+
 For automatic execution, Core saves the live review before each call. A
 pending or answered approval stays bound to its original decision process
 on resume. A missing scope or an explicit `ask` requires confirmation.
@@ -650,6 +655,10 @@ readable without treating the text as a new template.
 | `keeps_working` | This keeps acting without the person |
 | `sensitive` | This concerns payments, invoices, addresses, or sign-in data |
 | `app_asks` | The app asks every time |
+
+In the chat of a team agent, an Action with `approval: "none"` asks as well.
+There the reason line says that the chat asks, not the app. The approval keeps
+the code `app_asks`.
 
 When a review includes complete proposed content, **Read the complete proposal**
 opens the stored snapshot using the same renderer in the chat and approval
@@ -763,7 +772,7 @@ panel, the **Approvals** list, Code pages, and apps using `Approvals` from
   `ApprovalFrame`.
 - Where the Action allows it, select **Don't ask again in this chat**
   (`remember: "chat"`) in the proposal or its details. Deleting the chat ends
-  that choice.
+  that choice. The chat of a team agent does not offer it.
 - On a `@k2b/ui` v2 page the card keeps the same look. Place it as
   `<Band><Canvas><ApprovalFrame … /></Canvas></Band>`; Cloud gives it the
   page's text edge.
@@ -874,7 +883,9 @@ asking only if all of these hold:
 - a person started the turn in a signed-in browser session, or their personal
   Code started an owner-authorized turn with `core.ai.chat.send`; routines,
   mandates, `cld`, API keys and other delegated credentials do not qualify;
-- the code runs in that chat's own context.
+- the code runs in that chat's own context;
+- it is a chat with an agent of the person, or their private chat. In the chat of a team agent
+  every request asks.
 
 Website approvals are never offered as **Always**. `cld`, an API key, or
 another delegated credential may approve the single request, but cannot
@@ -932,7 +943,8 @@ data that must not leave it, read pages only from sources you trust.
 
 `readWebPageForPerson` and `WebReaderResultSchema` from `@k2b/cloud/ai` let an
 application offer Markdown from the same Firecrawl service as `web_extract`.
-The application must check that the user-backed actor owns the chat before
+The application must check that the person [may use the
+chat](/en/docs/ai/chat-runtime-and-streaming#who-may-use-a-chat) before
 passing its internal conversation UUID. The same address rule applies:
 provenance in that chat or a remembered website approval for that chat allows
 the read; otherwise `confirm` returns the full URL for the person to approve

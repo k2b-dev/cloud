@@ -2,6 +2,7 @@ import { expect, mock, spyOn, test } from "bun:test";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import { type CapabilityExecutionContext, UserSchema } from "@k2b/cloud/contracts";
 import type { SQL } from "bun";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import type { CodeContext } from "./access";
 import { codeAuthoringServices } from "./authoring";
 import { CodeChatBindingSchema, requireCodeChatOwner, resolveCodeChatDestination } from "./chat-binding";
@@ -9,6 +10,8 @@ import type { Code } from "./contracts";
 import { describeCodeNotices } from "./read-model/notices";
 import * as store from "./store";
 
+// The rule for chats is a part of the query, and only the client of the platform can write it.
+useUnitClients();
 const id = "c4330000-0000-4000-8000-000000000001";
 const user = UserSchema.parse({
   id,
@@ -75,7 +78,7 @@ test.each(["de", "en"])("a missing chat has a visible recovery notice in %s", (l
   ]);
 });
 
-test("init passes only the authenticated chat origin into Code creation, keeping it out of the project", async () => {
+test("Code that starts outside a chat is created without one", async () => {
   const created: Code = {
     id: "c_1234",
     title: "Morning report",
@@ -91,16 +94,9 @@ test("init passes only the authenticated chat origin into Code creation, keeping
     createdAt: "2030-01-07T08:00:00.000Z",
   };
   const create = spyOn(store, "createCode").mockResolvedValue(created);
-  const conversationId = "c4330000-0000-4000-8000-000000000003";
   try {
-    const initialized = await codeAuthoringServices.init(
-      { title: created.title },
-      { ...context, submissionOrigin: { kind: "ai_chat", conversationId, cardAnchor: "tool-init", automaticAfterReview: false } },
-    );
-    expect(create.mock.calls[0]?.[0]).toEqual({ title: created.title, owner: created.owner, chatConversationId: conversationId });
-    expect(JSON.stringify(initialized)).not.toContain(conversationId);
     await codeAuthoringServices.init({ title: created.title }, context);
-    expect(create.mock.calls[1]?.[0]).toEqual({ title: created.title, owner: created.owner });
+    expect(create.mock.calls[0]?.[0]).toEqual({ title: created.title, owner: created.owner });
   } finally {
     create.mockRestore();
   }

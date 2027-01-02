@@ -1513,3 +1513,180 @@ test("admission retries a canonical root change during authorization", async () 
   expect(ada.framesOf("s")).toEqual([{ t: "revoked", id: "s", code: "not_found" }]);
   expect(ada.socket.closes).toEqual([]);
 });
+
+describe("a collection with an access prefix", () => {
+  /** `keys()` calls per channel; `list` has no prefix and stands beside `teams` in every test. */
+  let reads: Record<string, number>;
+  let intervals: ReturnType<typeof spyOn<typeof globalThis, "setInterval">>;
+  const counted = (name: string, collection: LiveChannel["collection"]): LiveChannel => ({
+    ...(channels.list as LiveChannel),
+    collection,
+    keys: async (scope, who) => {
+      reads[name] = (reads[name] ?? 0) + 1;
+      return (channels.list as LiveChannel).keys(scope, who);
+    },
+  });
+  const start = (names: readonly ("list" | "teams")[] = ["list", "teams"]) => {
+    engine.stop();
+    const all = { list: counted("list", true), teams: counted("teams", { accessPrefix: "team:" }) };
+    engine = createLiveEngine({
+      appId: "app",
+      topic: () => topic,
+      channels: { ...channels, ...Object.fromEntries(names.map((name) => [name, all[name]])) },
+      subscribeAccess,
+    });
+  };
+  const open = async (names: readonly ("list" | "teams")[] = ["list", "teams"], after?: string) => {
+    const conn = connect();
+    for (const name of names) conn.send({ t: "sub", id: name, channel: name, scope: {}, ...(after ? { after } : {}) });
+    await until(() => names.every((name) => conn.framesOf(name).some((frame) => frame.t === "ready" || frame.t === "resync")));
+    return conn;
+  };
+  /** Runs the sweep as often as it runs within one minute. */
+  const passMinute = async () => {
+    const sweep = intervals.mock.calls.find(([, ms]) => ms === LIVE_LIMITS.sweepMs)?.[0];
+    if (typeof sweep !== "function") throw new Error("The sweep has no timer");
+    for (let round = 0; round < LIVE_LIMITS.keysEveryRounds; round++) {
+      sweep();
+      await Bun.sleep(5);
+    }
+  };
+
+  beforeEach(() => {
+    readers = new Map([
+      ["me", new Set(["user:ada"])],
+      ["team:a", new Set(["user:ada"])],
+    ]);
+    reads = {};
+    intervals = spyOn(globalThis, "setInterval");
+  });
+  afterEach(() => intervals.mockRestore());
+
+  test("only an access update of the prefix reads the keys again, and a collection without one reads them on every update", async () => {
+    start();
+    const ada = await open();
+    reads = {};
+    authorizeCalls = [];
+    for (let n = 1; n <= 5; n++) {
+      topic.publish({ v: 1, k: `chat:${n}`, a: true });
+      await until(() => reads.list === n);
+    }
+    expect(reads).toEqual({ list: 5 });
+    expect(authorizeCalls).toEqual([]);
+
+    readers.set("team:b", new Set(["user:ada"]));
+    topic.publish({ v: 1, k: "team:b", a: true });
+    await until(() => ada.framesOf("teams").some((frame) => frame.t === "resync"));
+    expect(reads.teams).toBe(1);
+    topic.publish(event("team:b", 7));
+    await until(() => ada.framesOf("teams").at(-1)?.t === "event");
+    expect(ada.framesOf("teams").at(-1)).toEqual({ t: "event", id: "teams", cursor: "s6t.app.7", data: { n: 7 } });
+  });
+
+  test("a key that is lost leaves the subscription before the next event of it", async () => {
+    start();
+    const ada = await open();
+    readers.set("team:a", new Set());
+    topic.publish({ v: 1, k: "team:a", a: true });
+    topic.publish(event("team:a", 2));
+    topic.publish(event("me", 3));
+    await until(() => ada.framesOf("teams").some((frame) => frame.cursor === "s6t.app.3"));
+    expect(ada.framesOf("teams").map((frame) => [frame.t, frame.data])).toEqual([
+      ["ready", undefined],
+      ["resync", undefined],
+      ["event", { n: 3 }],
+    ]);
+  });
+
+  test("after a reconnect only missed access updates of the prefix reload", async () => {
+    start();
+    const first = await open();
+    const cursor = first.framesOf("teams")[0]?.cursor as string;
+    first.handle.closed();
+    // Somebody keeps the replica reading, so that it has seen what Ada missed.
+    const watcher = await open(["list"]);
+    topic.publish({ v: 1, k: "chat:1", a: true });
+    topic.publish(event("team:a", 2));
+    await until(() => watcher.framesOf("list").some((frame) => frame.cursor === "s6t.app.2"));
+    const back = await open(["list", "teams"], cursor);
+    expect(back.framesOf("teams").map((frame) => frame.t)).toEqual(["event", "ready"]);
+    expect(back.framesOf("list").map((frame) => frame.t)).toEqual(["resync"]);
+    back.handle.closed();
+
+    // Ada loses the team while she is away.
+    readers.set("team:a", new Set());
+    topic.publish({ v: 1, k: "team:a", a: true });
+    topic.publish(event("team:a", 4));
+    topic.publish(event("me", 5));
+    await until(() => watcher.framesOf("list").some((frame) => frame.cursor === "s6t.app.5"));
+    const later = await open(["teams"], "s6t.app.2");
+    expect(later.framesOf("teams")).toEqual([{ t: "resync", id: "teams", cursor: "s6t.app.5" }]);
+    topic.publish(event("team:a", 6));
+    topic.publish(event("me", 7));
+    await until(() => later.framesOf("teams").length === 2);
+    expect(later.framesOf("teams")[1]).toEqual({ t: "event", id: "teams", cursor: "s6t.app.7", data: { n: 7 } });
+  });
+
+  test("an access update of the prefix that arrives while the keys are read reloads the subscription", async () => {
+    start();
+    const ada = await open();
+    const cursor = ada.framesOf("teams")[0]?.cursor as string;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { keys } = channels.list as LiveChannel;
+    let waits = false;
+    (channels.list as LiveChannel).keys = async (scope, who) => {
+      const read = await keys(scope, who);
+      waits = true;
+      await gate;
+      return read;
+    };
+    try {
+      const late = connect();
+      late.send({ t: "sub", id: "teams", channel: "teams", scope: {}, after: cursor });
+      await until(() => waits);
+      (channels.list as LiveChannel).keys = keys;
+      readers.set("team:b", new Set(["user:ada"]));
+      topic.publish({ v: 1, k: "team:b", a: true });
+      await until(() => ada.framesOf("teams").some((frame) => frame.t === "resync"));
+      release();
+      await until(() => late.framesOf("teams").length > 0);
+      expect(late.framesOf("teams")[0]?.t).toBe("resync");
+      topic.publish(event("team:b", 2));
+      await until(() => late.framesOf("teams").at(-1)?.t === "event" || late.framesOf("teams").length > 2);
+      expect(late.framesOf("teams").at(-1)).toMatchObject({ t: "event", data: { n: 2 } });
+    } finally {
+      (channels.list as LiveChannel).keys = keys;
+      release();
+    }
+  });
+
+  test("what publishes nothing is found within a minute, without a check of the sign-in", async () => {
+    start();
+    const ada = await open();
+    readers.set("team:a", new Set());
+    readers.set("team:b", new Set(["user:ada"]));
+    reads = {};
+    valid = new Set();
+    await passMinute();
+    await until(() => ada.framesOf("teams").some((frame) => frame.t === "resync"));
+    // The collection without a prefix on an eventOnly channel keeps what it had, as before.
+    expect(reads).toEqual({ teams: 1 });
+    expect(ada.framesOf("list").map((frame) => frame.t)).toEqual(["ready"]);
+    expect(ada.socket.closes).toEqual([]);
+    topic.publish(event("team:a", 1));
+    topic.publish(event("team:b", 2));
+    await until(() => ada.framesOf("teams").at(-1)?.t === "event");
+    expect(ada.framesOf("teams").map((frame) => frame.data)).toEqual([undefined, undefined, { n: 2 }]);
+  });
+
+  test("an application whose channels are all eventOnly gets the sweep only with a prefix", async () => {
+    start(["list"]);
+    await open(["list"]);
+    expect(intervals.mock.calls.map(([, ms]) => ms)).toEqual([30_000]);
+    intervals.mockClear();
+    start();
+    await open();
+    expect(intervals.mock.calls.map(([, ms]) => ms)).toEqual([10_000, 30_000]);
+  });
+});

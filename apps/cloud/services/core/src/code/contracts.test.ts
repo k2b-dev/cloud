@@ -67,7 +67,14 @@ const context: CapabilityExecutionContext = {
 
 describe("Core Code data contracts", () => {
   test("refusal kinds preserve policy and approval as separate public values", () => {
-    expect(CodeCallRefusalKindSchema.options).toEqual(["target_refused", "policy", "approval", "app_not_allowed", "bridge"]);
+    expect(CodeCallRefusalKindSchema.options).toEqual([
+      "target_refused",
+      "chat_of_shared_agent",
+      "policy",
+      "approval",
+      "app_not_allowed",
+      "bridge",
+    ]);
   });
   test("exports permission-aware data and policy capabilities", () => {
     const manifest = compileCapabilityManifest("core", aiCapabilities);

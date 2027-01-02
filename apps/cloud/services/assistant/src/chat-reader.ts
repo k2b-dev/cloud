@@ -60,7 +60,7 @@ const messages = i18n.define({
 });
 
 type ChatReaderStore = Pick<AiConversationService, "getConversationByShortId" | "listMessagesPage" | "listConversationSources">;
-type ChatReaderContext = Pick<CapabilityExecutionContext, "actor" | "accessSubject" | "locale">;
+type ChatReaderContext = Pick<CapabilityExecutionContext, "authority" | "accessSubject" | "locale">;
 
 /** Only what Gustav wrote: no tool calls, no tool results, no reasoning. */
 const answerText = (message: AiStoredMessage): string =>
@@ -74,7 +74,7 @@ const answerText = (message: AiStoredMessage): string =>
 const cut = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text);
 
 /**
- * Reads one of the person's own chats for a preview: its place, Gustav's latest answer, and the files and
+ * Reads a chat for a preview, also for a program of the person: its place, Gustav's latest answer, and the files and
  * visualizations the chat delivered. Another person's chat, and one that is gone, read as not found.
  */
 export const readAssistantChat = async (
@@ -84,10 +84,10 @@ export const readAssistantChat = async (
   timeZone: string,
 ) => {
   const { t } = messages.resolve(context.locale ? [context.locale] : []);
-  if (context.accessSubject.type !== "user") return fail(err.forbidden(t.userRequired));
-  const ownerUserId = context.accessSubject.userId;
-  const chat = await store.getConversationByShortId({ shortId: input.id, ownerUserId });
-  if (!chat || chat.createdByUserId !== ownerUserId) return fail(err.notFound(t.notFound));
+  const asker = context.authority;
+  if (context.accessSubject.type !== "user" || !asker) return fail(err.forbidden(t.userRequired));
+  const chat = await store.getConversationByShortId({ shortId: input.id, asker });
+  if (!chat) return fail(err.notFound(t.notFound));
   const [page, sources] = await Promise.all([
     store.listMessagesPage({ conversationId: chat.id, limit: CHAT_PREVIEW_LIMITS.messages }),
     store.listConversationSources({ conversationId: chat.id, kinds: ["result"], limit: CHAT_PREVIEW_LIMITS.resultWindow }),

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import * as cloudRuntime from "@k2b/cloud";
 import { sql } from "@k2b/cloud";
-import { migrateCloudAi } from "@k2b/cloud/ai";
+import { migrateCloudAgents, migrateCloudAi } from "@k2b/cloud/ai";
 import * as catalog from "@k2b/cloud/capabilities/server";
 import { CAPABILITY_MAX_RESULT_BYTES, type CapabilityExecutionContext, type User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
@@ -31,7 +31,7 @@ import { listCodeAutomations } from "./automations";
 import { getCodeChatBinding, reviewCodeChatBinding, setCodeChatBinding } from "./chat-binding";
 import { chatPageManifest } from "./chat-pages.test-fixture";
 import { readCodeChatSdk } from "./chat-sdk";
-import { type Code, codeQueryContracts } from "./contracts";
+import { type Code, CodeCallRefusalKindSchema, codeQueryContracts } from "./contracts";
 import { readCodeDetails } from "./database";
 import { exportCodeDatabase } from "./database-export";
 import { deleteUnusedCodeDatabase } from "./database-retention";
@@ -198,6 +198,7 @@ databaseSuite()("Core Code data and Query authorization", () => {
     // The Code read reports today's AI cost (`code.ai`): the installation time zone and the inference ledger.
     await migrateSettings();
     await migrateCloudAi();
+    await migrateCloudAgents();
     settingsSpy = spyOn(codeSettings, "get").mockImplementation(async (key) => {
       const definition = Object.entries(CODE_SETTINGS).find(([name]) => name === key)?.[1];
       if (!definition) throw new Error(`Unexpected setting ${key}`);
@@ -630,6 +631,9 @@ databaseSuite()("Core Code data and Query authorization", () => {
       CHECK (refusal_kind IN ('target_refused','policy','app_not_allowed','bridge'))`;
     await migrateCode();
     await migrateCode();
+    const [check] = await sql<{ rule: string }[]>`SELECT pg_get_constraintdef(oid) AS rule FROM pg_constraint
+      WHERE conrelid='code.calls'::regclass AND conname='calls_refusal_kind_check'`;
+    for (const kind of CodeCallRefusalKindSchema.options) expect(check?.rule).toContain(`'${kind}'`);
     expect(await sql`SELECT * FROM code.codes ORDER BY id`).toEqual(before);
     expect(await sql`SELECT id FROM auth.users`).toHaveLength(6);
     expect(await sql`SELECT * FROM code.versions WHERE id=${versionId}::uuid`).toHaveLength(1);

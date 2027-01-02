@@ -45,7 +45,7 @@ const fixture = async () => {
   const conversations: string[] = [];
   const workflows: string[] = [];
   const conversation = async () => {
-    const value = await aiConversations.createConversation({ ownerUserId: user!.id, launchedByAppId: "usage-test" });
+    const value = await aiConversations.createConversation({ asker: { storedPersonId: user!.id }, launchedByAppId: "usage-test" });
     conversations.push(value.id);
     return value;
   };

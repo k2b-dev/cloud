@@ -22,7 +22,9 @@ chat and the entire text and context. It never selects or creates a chat.
 
 An unrestricted signed-in person, a person-initiated Gustav turn (including
 `code_run`) and an active personal Code version may write to the owner's active
-chat. Core checks ownership and current authority on review and execution.
+chat. The Code version only reaches chats of agents that belong to the owner
+alone; in a shared agent's chat it gets `chat_of_shared_agent`. Core checks
+ownership and current authority on review and execution.
 App sessions, scoped credentials and source chats with any `allowedTools`
 ceiling return `source_restricted`. Service accounts cannot write to personal
 chats. A non-person initiator, or missing initiator, returns
@@ -36,7 +38,8 @@ where `id` is the message UUID and `origin` has `kind` (`person`, `automation`,
 carry `runId`. Names are resolved for display, not stored as authority.
 States are `queued`, `running`, `waiting`, `done`, `failed` and `cancelled`.
 Read a later snapshot through app-wide `ai.chat.read({ id: chatId, message: id })`:
-its result contains `{ chat, view, messages, message }`. The canonical chat
+its result contains `{ chat, view, messages, message }`. There `origin` is missing when the
+message came from a chat that the reader may not read or that no longer exists. The canonical chat
 reader's `view` contains the title and permission, authorized as the viewer;
 other people's chats return `NOT_FOUND`. Do not poll for a human.
 
@@ -50,8 +53,10 @@ queue. Receipts are durable evidence and status references, retained for the acc
 Automation entries have 32 separate places per chat and one per source
 Code or chat; they never spend a person's 20 composer places. A full queue
 returns `chat_busy`.
-At start, Core rechecks ownership, source authority, the Code run and enabled
-Code, model access and allowances under the chat lock. A failed automation entry
+At start, Core rechecks under the chat lock that the person may use the chat, which
+a locked or expired account may not. It also rechecks source authority, the Code run
+and enabled Code, model access and allowances. A refused message of the person
+stays in the queue with its text, and the person can send it again later. A failed automation entry
 is final with its reason (for example `code_inactive`, `code_run_gone` or a
 daily limit), frees its place and does not block the next entry or the person.
 A person's Codes have at most one waiting or running message across all chats;

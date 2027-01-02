@@ -16,12 +16,13 @@ const ORIGIN_ICON: Record<AssistantQueueEntry["origin"]["kind"], string> = {
  * between the plan and the field. Its head is built like the plan's above it: one button with the sign, "Vorgemerkt",
  * the count in grey, the next message while it is closed, and the chevron. Open, every entry is a row of one grid and
  * one line: the words on the field's text edge, cut with an ellipsis and whole in their title,
- * then a fixed column of three plain symbols, a pencil for one's own ("Bearbeiten"), an x ("Entfernen") and an arrow
- * ("Jetzt senden"); a row that is not one's own keeps the pencil's place empty and shows its origin as a small sign
- * before the words (a wake-up's alarm clock), named for screen readers and in its title. A failed entry stays one
+ * then a fixed column of three plain symbols, a pencil ("Bearbeiten"), an x ("Entfernen") and an arrow ("Jetzt senden");
+ * what the server does not let the viewer do keeps its place empty. A row that somebody or something else wrote shows its
+ * origin as a small sign before the words (a wake-up's alarm clock), named for screen readers and in its title. A failed entry stays one
  * line: its arrow turns into the retry symbol in the error colour, and the failure is in that symbol's name and tooltip.
- * An entry whose sender may not go on has no retry symbol, because the same sender cannot send it: the reason stands
- * below its line, and the pencil brings it back into the field also when a program sent it.
+ * An entry whose sender may not go on has no retry symbol, because the same sender cannot send it. A failed entry without
+ * that symbol says below its line why it was not sent, and the pencil brings it back into the field also when a program
+ * sent it. Whoever cannot do what the reason advises reads only that it was not sent.
  * Styles: `styles/composer.port.css` (`.gq-*`).
  */
 export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "layout" | "end">) {
@@ -43,21 +44,16 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
     if (source.kind === "automation") return source.named === false ? t().fromUnnamedAutomation : t().fromAutomation({ name: source.name });
     return source.kind === "chat" ? t().fromChat({ name: source.name }) : source.name;
   };
-  const refusal = (entry: AssistantQueueEntry) => {
-    const reason = stateOf(entry) === "failed" ? senderRefusal(entry.error) : null;
-    return reason && t()[reason];
+  // the error itself decides, whatever the viewer reads about it: the same sender cannot send it again
+  const sendable = (entry: AssistantQueueEntry) => entry.maySend && !(stateOf(entry) === "failed" && senderRefusal(entry.error));
+  const failure = (entry: AssistantQueueEntry) => {
+    if (stateOf(entry) !== "failed") return null;
+    const refusal = senderRefusal(entry.error);
+    if (refusal) return entry.mayEdit ? t()[refusal] : t().notSent;
+    if (entry.retrying) return t().dispatchRetrying;
+    if (entry.error === "project_file_gone") return entry.mayEdit ? t().projectFileGone : t().notSent;
+    return entry.error && entry.maySend ? t().dispatchFailed : t().notSent;
   };
-  const failure = (entry: AssistantQueueEntry) =>
-    stateOf(entry) !== "failed"
-      ? null
-      : (refusal(entry) ??
-        (entry.retrying
-          ? t().dispatchRetrying
-          : entry.error === "project_file_gone"
-            ? t().projectFileGone
-            : entry.error
-              ? t().dispatchFailed
-              : t().notSent));
   // the retry symbol says why it is there: "Nicht gesendet. Erneut senden"
   const retryLabel = (words: string) => `${/[.!?]$/.test(words) ? words : `${words}.`} ${t().retrySendNow}`;
   // A row's plain symbol in its fixed place: named by its deed and then by its message, so the rows' buttons are told
@@ -137,11 +133,13 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
                             {entry.text}
                           </span>
                         </div>
-                        <Show when={entry.authorIsViewer || refusal(entry)}>
+                        <Show when={entry.mayEdit}>
                           <Deed slot="edit" icon="pencil" label={t().edit} about={about} onClick={() => props.onEdit(entry)} />
                         </Show>
-                        <Deed slot="remove" icon="x" label={t().remove} about={about} onClick={() => props.onRemove(entry)} />
-                        <Show when={!refusal(entry)}>
+                        <Show when={entry.mayRemove}>
+                          <Deed slot="remove" icon="x" label={t().remove} about={about} onClick={() => props.onRemove(entry)} />
+                        </Show>
+                        <Show when={sendable(entry)}>
                           <Deed
                             slot="send"
                             icon={failed() ? "refresh" : "arrow-up"}
@@ -152,7 +150,7 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
                           />
                         </Show>
                       </div>
-                      <Show when={refusal(entry)}>{(words) => <p class="gq-reason">{words()}</p>}</Show>
+                      <Show when={!sendable(entry) && failure(entry)}>{(words) => <p class="gq-reason">{words()}</p>}</Show>
                     </>
                   );
                 }}

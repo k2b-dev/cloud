@@ -5,7 +5,7 @@ section: Platform services
 order: 965
 description: Start Code, understand retry and schedule outcomes, and read the recorded calls.
 tags: [code, runs, schedules, runner]
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # Code runs
@@ -222,7 +222,8 @@ result arriving later replaces that marker; it does not restart the run.
 Both run Queries include `firstRefusedCallOrdinal: number | null` on each run.
 It records the first call, in invocation order, for which the target application
 returned 403 or 404. It contains no target data. Policy and approval refusals,
-app admission denials and bridge failures never set it. Older runs without a
+app admission denials, bridge failures and a message to a chat of a shared agent
+never set it. Older runs without a
 recorded classification return `null`.
 
 For editors, `core.code.run.read` also returns
@@ -232,7 +233,7 @@ For editors, `core.code.run.read` also returns
 from the recorded call, independently of the selected call page and full-input
 chunking. One Query supplies the refused call's action and coordinates without
 reading another application. Each paged call also has
-`refusalKind: "target_refused" | "policy" | "approval" | "app_not_allowed" | "bridge" | null`.
+`refusalKind: "target_refused" | "chat_of_shared_agent" | "policy" | "approval" | "app_not_allowed" | "bridge" | null`.
 A `null` classification means a success, an unfinished call, or a legacy call.
 Readers, including Cloud administrators without Code editor rights, still get
 `contents: null`; neither run Query exposes target IDs to them.

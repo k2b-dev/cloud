@@ -4,6 +4,7 @@ import { sql } from "../runtime/clients";
 import type { RequestActor } from "../server/middleware/auth";
 import { type AuditActor, type AuditRecordParams, audit } from "../services/audit";
 import { toPgTextArray } from "../services/postgres";
+import { onlyPersonOfChat } from "./chat-asker";
 import { isRetiredRoutineConfig } from "./retired-routines";
 import type { AiToolApprovalPolicy, AiTurnRunConfig } from "./types";
 
@@ -140,8 +141,15 @@ export const aiToolAllowsAlways = (policy: AiToolApprovalPolicy | undefined): bo
   policy === "always" || (typeof policy === "object" && policy.kind === "user-configurable");
 
 /**
+ * Whether something in this chat may run without its card, because the app allows that in a chat or because the person does not
+ * want to be asked again. It may where one person writes: in a chat of their own agent and in a private chat. In the chat of a
+ * team agent an Action asks with its card, until the settings of the agent decide (#7857). The only place that says so.
+ */
+export const chatMaySkipCards = async (conversationId: string): Promise<boolean> => (await onlyPersonOfChat(conversationId)) !== null;
+
+/**
  * The remembered approval that covers this tool and scope: one that applies everywhere, or one limited to
- * `conversationId`; with `chatOnly`, only the latter. Returns its ID and marks it used.
+ * `conversationId`; with `chatOnly`, only the latter. Returns its ID and marks it used. In the chat of a team agent none counts.
  */
 export const findRememberedAiToolApproval = async (
   context: AiToolApprovalContext,
@@ -149,6 +157,7 @@ export const findRememberedAiToolApproval = async (
 ): Promise<string | null> => {
   const conversationId = input.conversationId ?? null;
   if (input.chatOnly && !conversationId) return null;
+  if (conversationId && !(await chatMaySkipCards(conversationId))) return null;
   const rows = await sql<{ id: string }[]>`
     SELECT id
     FROM ai.tool_approval_preferences

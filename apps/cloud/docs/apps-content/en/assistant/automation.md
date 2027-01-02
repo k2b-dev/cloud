@@ -76,7 +76,8 @@ In an interactive session, Enter rejects an approval. Depending on the action,
 you can approve once, for this chat, or always. The CLI cannot remember a
 website. Print mode never creates a remembered approval. Using `--approve`
 approves the named tool in advance for that turn. Omit it when you need to
-review the inputs.
+review the inputs. In a chat that several people use, the action then runs
+without anybody seeing a card first.
 
 Use `/approvals` or list saved decisions by scope. Revoking a decision makes
 Gustav ask again on the next matching call. Use the ID from the relevant list.

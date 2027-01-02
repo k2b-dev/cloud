@@ -71,7 +71,9 @@ provider model so editing a profile does not combine different provider models.
   a table of exact values and copying.
 - **Users & models** compares cost, calls, failures, latency, and feedback. Sort
   by costs or tokens as well as the existing quality metrics.
-- **Feedback** shows current ratings and comments on remaining chat messages.
+- **Feedback** shows current ratings, their reasons, and comments on remaining
+  chat messages. In the chat itself, only the person who rated sees the reasons
+  and the comment; everybody else there sees the thumb.
   Negative share is negative ratings divided by all ratings; coverage is rated
   messages divided by stored assistant messages. Read both alongside the counts.
 - **Errors & runs** lists individual attempts. Open a run to see its price,

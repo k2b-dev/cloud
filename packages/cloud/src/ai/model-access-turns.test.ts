@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { Provider } from "@k2b/nessi";
 import type { AccessSubject } from "../server";
+import * as chatAsker from "./chat-asker";
 import { __aiExecutorTest, AiTurnExecutor } from "./executor";
 import { aiModelAccess } from "./model-access";
 import { aiModelFixture, aiSettingsFixture } from "./model-fixture";
@@ -37,25 +38,28 @@ const chat: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: ownerId,
   allowedTools: null,
   createdAt: at,
   updatedAt: at,
 };
 
 let access: ReturnType<typeof spyOn<typeof aiModelAccess, "assertAllowed">>;
-let conversation: ReturnType<typeof spyOn<typeof aiConversations, "getConversation">>;
+let conversations: { mockRestore(): void }[];
 let sender: ReturnType<typeof spyOn<typeof storedSender, "currentAiSender">>;
 beforeEach(() => {
   // The sender may go on here; `message-queue-sender.integration.test.ts` covers the ones who may not.
   sender = spyOn(storedSender, "currentAiSender").mockResolvedValue(owner.actor);
   access = spyOn(aiModelAccess, "assertAllowed").mockRejectedValue(denied());
-  conversation = spyOn(aiConversations, "getConversation").mockResolvedValue(chat);
+  // The person has the chat on every path here; answer-needs-chat.integration.test.ts covers the one who lost it.
+  conversations = [
+    spyOn(chatAsker, "mayReadChat").mockResolvedValue(true),
+    spyOn(aiConversations, "getConversationUnchecked").mockResolvedValue(chat),
+  ];
 });
 afterEach(() => {
   sender.mockRestore();
   access.mockRestore();
-  conversation.mockRestore();
+  for (const spy of conversations) spy.mockRestore();
 });
 
 const harness = () => {
@@ -99,6 +103,7 @@ const harness = () => {
     startSeq: 0,
     leaseOwner: "worker",
     seedBlocks: [],
+    maySkipCards: true,
     allowRememberedApprovals: false,
   });
   pipeline.flush = async () => {};

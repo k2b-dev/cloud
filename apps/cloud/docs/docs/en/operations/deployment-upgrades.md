@@ -16,7 +16,8 @@ Continue from [Deployment requirements](/en/docs/operations/deployment-requireme
 
 At its first start, the new Core converts the service accounts and API keys that are
 there. [What happens to each of them](/en/docs/identity/service-accounts#accounts-and-keys-from-before-the-changeover)
-is described for the people who use them. For you, four things matter:
+is described for the people who use them. In the same start, it makes
+[all chats threads of Gustav](#chats-become-threads-of-gustav). For you, five things matter:
 
 - **All applications stop for the update.** An application of the release before
   cannot sign in a converted key.
@@ -35,6 +36,8 @@ is described for the people who use them. For you, four things matter:
   operations has started. An OAuth client that signs in as the account of an object is
   refused as well, until the application takes this account over or you link the client to
   another one.
+- **Core does not start while a service account has chats.**
+  [Find and delete them](#find-the-chats-of-service-accounts) during the update.
 
 ### Find the keys that end
 
@@ -264,7 +267,8 @@ end.
    versions of Core and of all applications. Never take a single application back to an
    older version of Cloud, because it does not know that
    [access can be at rest](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
-3. Start the new Core alone, follow its log, and go through
+3. [Delete the chats of service accounts](#find-the-chats-of-service-accounts) if there are any.
+4. Start the new Core alone, follow its log, and go through
    [Wait for the conversion](#wait-for-the-conversion):
 
    ```bash
@@ -272,9 +276,9 @@ end.
    docker compose -f compose.prod.yml logs -f app-core
    ```
 
-4. If your applications have separate database roles,
+5. If your applications have separate database roles,
    [grant them access](#grant-access-to-separate-database-roles).
-5. Start the other applications of the same release:
+6. Start the other applications of the same release:
 
    ```bash
    docker compose -f compose.prod.yml up -d
@@ -287,11 +291,11 @@ end.
    [the deletion begins](#when-an-application-takes-over-its-accounts), and only the backup brings
    back what is deleted.
 
-6. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
+7. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
    needs no new key, because [metrics tokens with the scope `metrics:read` go on by
    themselves](#metrics-tokens-go-on-by-themselves).
-7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
-8. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
+8. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
+9. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
    and plan those again that are back in the drafts.
 
 ### Wait for the conversion
@@ -305,16 +309,19 @@ Either one stops the conversion, and the next start begins it from the start.
    [setup] service-account-changeover: The conversion is done and saved after 26.5 s.
    ```
 
-   Core names each step before, but only this line is the end. Core saves everything at once
-   after the last step.
-2. Close the log with `Ctrl+C`. Core goes on running and needs a moment until it is ready. Wait
+   Core names each step before, but only this line is the end of this conversion. Core saves
+   everything at once after the last step. The line comes only once: if an earlier start already
+   showed it and then stopped at the chats, go on with the next point.
+2. Wait for the line that begins with `✓ agents: chats`. With it, [the chats](#chats-become-threads-of-gustav)
+   are converted and saved, too.
+3. Close the log with `Ctrl+C`. Core goes on running and needs a moment until it is ready. Wait
    until this command shows `healthy`:
 
    ```bash
    docker compose -f compose.prod.yml ps app-core
    ```
 
-3. Go on with the next step of [Update](#update).
+4. Go on with the next step of [Update](#update).
 
 **If Core is `healthy` and its log names no conversion,** it was done already, at an earlier
 start. Go on with the next step.
@@ -328,7 +335,8 @@ everything at once, run `docker compose -f compose.prod.yml up -d` once more whe
 Core tries again by itself, and the log begins again with the first step. The conversion has
 really failed only when the log shows both of these:
 
-- A line names the failed step, or says `The conversion could not be saved.`
+- A line names the failed step, or says `The conversion could not be saved.` For the chats, it
+  begins with `The conversion to agents failed in the step`.
 - After it comes `app-core-1 exited with code 1 (restarting)`. You see this line only while
   `logs -f app-core` is running. `ps` does not show it, because Compose starts Core again at once.
 
@@ -338,8 +346,9 @@ Then stop Core, so that it does not begin again and again:
 docker compose -f compose.prod.yml stop app-core
 ```
 
-Look for the cause in the log. After a failed step, the accounts and keys are as before. When
-the cause is gone, start again with step 3 of [Update](#update).
+Look for the cause in the log. After a failed step, the accounts and keys are as before. If the
+chats failed, all chats are as before, and the accounts and keys stay converted. When the cause is
+gone, start again with step 4 of [Update](#update).
 
 ### After the conversion
 
@@ -519,9 +528,9 @@ All three tables are new:
     only with their next message, or with the first memory that it stores for them. The agents of
     somebody who was locked stay stopped.
 - **`ai.agent_access`** says who may use each shared agent. The Assistant needs it together with
-  `ai.agents` to ask whether somebody may use a chat, also if the chat has no agent. Without one of
-  these two grants, a chat with messages does not open, the reminders of a chat are missing, and an
-  AI call that names a chat but no person fails.
+  `ai.agents` to ask whether somebody may use a chat, because every chat belongs to an agent. Without
+  one of these two grants, the Assistant does not open, its page in the mobile app shows no chats, the
+  reminders of a chat are missing, and an AI call that names a chat but no person fails.
 - **`ai.message_draft_files`** holds the
   [files of messages that are not sent yet](/en/docs/reference/migrations-ai#the-files-of-a-draft-belong-to-the-draft).
   When Code in a chat saves a file, the Assistant adds up the storage of the chat, and these files
@@ -753,8 +762,9 @@ Stop it and start the new Core again. The older Core creates the index
 key. Creating a second one then fails with a database error until the new Core has
 started, because only its start removes the index.
 
-The older Core also makes the texts of waiting recordings. The database keeps the sound of every
-recording from the new release, so people find it again when the new Core runs.
+The older Core does not finish its start: the conversion of the chats removed a column that it needs, so
+its log says `column "created_by_user_id" does not exist`. All chats stay as they are, and the next start
+of the new Core works as before.
 
 ### Go back
 
@@ -762,6 +772,77 @@ Stop all applications, restore the backup and start the previous release. Everyt
 that happened since the backup is lost: new content, messages, accounts and keys. The
 previous release does not work with a converted database: signing in with a converted
 key fails with an error there.
+
+## Chats become threads of Gustav
+
+In the same update, everybody who has a chat gets an agent called Gustav, and all of their chats
+become threads of this agent. Nobody has to do anything. Each chat keeps its title, messages, files
+and recordings, its place in an application and the time when it was last used. Archived chats stay
+archived, and a text that was not sent yet stays in the input. Gustav also gets a new, empty main
+chat.
+
+Core does this once, at the end of its first start. It compares the person of each chat before and
+after. If a single chat would belong to somebody else or be missing, Core changes nothing and does not
+start.
+
+Two kinds of chats have no person, and nobody can use them in the new release:
+
+- **The chats of people and service accounts that were removed are deleted,** with their messages,
+  files and recordings. Nobody could open them any more. Only the backup still has them.
+- **The chats of service accounts that still exist stop the conversion.** You decide about them first.
+
+To see how many chats will be deleted, run this query before the update. It only reads:
+
+```sql
+SELECT count(*) AS chats FROM ai.conversations
+WHERE created_by_user_id IS NULL AND created_by_service_account_id IS NULL;
+```
+
+### Find the chats of service accounts
+
+A service account has no chats any more. Until now, a program could start chats with
+the key of such an account. Run this query before the update. It only reads:
+
+```sql
+SELECT account.name, count(*) AS chats, max(chat.last_used_at) AS last_used
+FROM ai.conversations chat
+JOIN auth.service_accounts account ON account.id = chat.created_by_service_account_id
+GROUP BY account.id, account.name
+ORDER BY last_used DESC;
+```
+
+If it returns no row, you have nothing to do. Otherwise:
+
+1. Find out who runs the program behind each account. It cannot use these chats after the update, and
+   it cannot start new ones.
+2. If somebody needs what was written, save it. This query returns the messages of these chats and
+   contains what people wrote, so only administrators may see it:
+
+   ```sql
+   SELECT account.name, chat.short_id, chat.title, message.created_at, message.role, message.search_text
+   FROM ai.messages message
+   JOIN ai.conversations chat ON chat.id = message.conversation_id
+   JOIN auth.service_accounts account ON account.id = chat.created_by_service_account_id
+   ORDER BY account.name, chat.short_id, message.seq;
+   ```
+
+3. In step 3 of [Update](#update), when everything is stopped and the backup is there, delete the chats:
+
+   ```sql
+   DELETE FROM ai.conversations WHERE created_by_service_account_id IS NOT NULL;
+   ```
+
+If you forget it, Core does not start, and its log says how many such chats there are. All chats are
+as before, and the accounts and keys are already converted. Stop Core, delete these chats, and start
+it again. This start does not convert the accounts again, so wait only for the line that begins with
+`✓ agents: chats`.
+
+### Plan the time for the chats
+
+How long the conversion takes depends on the number of people and chats and on what is stored with them.
+Cloud is not available while it runs. On a test machine, 20,000 chats of 1,000 people took 20 seconds. We
+have not measured more than that. To know the time for your data, restore the backup on a second machine
+and start the new Core there first. Its log says how many chats became threads.
 
 ## Move to the new deployment folder
 

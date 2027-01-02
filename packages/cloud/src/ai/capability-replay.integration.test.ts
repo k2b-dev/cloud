@@ -50,7 +50,7 @@ suiteFor("database")("a step with an effect when another worker takes over its a
   });
 
   const work = async (idempotency: "none" | "required") => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: chat.id,
       modelId: "fixture",

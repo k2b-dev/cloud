@@ -19,6 +19,8 @@ test("the navigation route validates the selector and calls the shared SSR loade
     .use("*", async (c, next) => {
       c.set("actor", { kind: "user", user });
       c.set("accessSubject", { type: "user", userId: user.id });
+      c.set("credentialKind", "session");
+      c.set("credentialScopes", []);
       await next();
     })
     .route("/api/ai/places", placeAssistantRoutes);

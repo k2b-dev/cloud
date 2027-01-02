@@ -1024,7 +1024,9 @@ without adding useful context.
 An Action can explicitly declare `approval: "none"` for autonomous execution.
 The compiler accepts this only for non-destructive, closed-world Actions. AI
 execution then skips review and confirmation; normal authorization, validation,
-idempotency, and delegated mandate restrictions still apply. Omitting `approval`
+idempotency, and delegated mandate restrictions still apply. Only in
+[the chat of a team agent](/en/docs/ai/tools-and-approvals#approve-capability-actions)
+does such an Action ask as well. Omitting `approval`
 keeps the default confirmation behavior. Use `rememberable` when users should
 choose whether to approve future operations in the same scope.
 

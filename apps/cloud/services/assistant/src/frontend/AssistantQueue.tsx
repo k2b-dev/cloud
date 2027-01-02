@@ -14,6 +14,9 @@ export type AssistantQueueEntry = {
   origin: AssistantQueueOrigin;
   state: "pending" | "sending" | "failed";
   authorIsViewer: boolean;
+  mayEdit: boolean;
+  maySend: boolean;
+  mayRemove: boolean;
   error?: string | null;
   retrying?: boolean;
 };
@@ -50,8 +53,9 @@ const ORIGIN_ICON: Record<AssistantQueueOrigin["kind"] | "own", string> = {
  * Queued messages ("Vorgemerkt", Gustav chat Feinschliff v6, 6b). One 32 px row above the field previews the next entry
  * and "+n"; it has no actions, so it is never unclear which message one would send. A press opens the list over the row:
  * one 36 px row per entry with its source sign, the text cut at 56 characters, its source right behind it, and a fixed
- * place for three sign buttons (edit only one's own, send now, remove) that show on the row under the pointer or with
- * focus. Neither the row nor the list moves the field or the conversation: both lie over the timeline's free end.
+ * place for three sign buttons (edit, remove and send now, each only where the server lets the viewer) that show on the row
+ * under the pointer or with focus. Neither the row nor the list moves the field or the conversation: both lie over the
+ * timeline's free end.
  */
 export default function AssistantQueue(props: AssistantQueueProps) {
   const locale = useLocale();
@@ -155,18 +159,21 @@ export default function AssistantQueue(props: AssistantQueueProps) {
   /** An entry Cloud could not start and restarts by itself is no failure of the person's: it waits, quietly. */
   const retrying = (entry: AssistantQueueEntry) =>
     stateOf(entry) === "failed" && entry.error === "dispatch_failed" && entry.retrying === true;
-  /** The row keeps one short word; a longer explanation stays in the tooltip and for screen readers. */
+  /**
+   * The row keeps one short word; a longer explanation stays in the tooltip and for screen readers. An explanation that says
+   * what to do stands only where the viewer can do it.
+   */
   const stateWords = (entry: AssistantQueueEntry): { short: string; long?: string } => {
     const refusal = senderRefusal(entry.error);
     return stateOf(entry) === "sending"
       ? { short: t().sending }
       : retrying(entry)
         ? { short: t().retrying, long: t().dispatchRetrying }
-        : entry.error === "dispatch_failed"
+        : entry.error === "dispatch_failed" && entry.maySend
           ? { short: t().notSent, long: t().dispatchFailed }
-          : entry.error === "project_file_gone"
+          : entry.error === "project_file_gone" && entry.mayEdit
             ? { short: t().notSent, long: t().projectFileGone }
-            : refusal
+            : refusal && entry.mayEdit
               ? { short: t().notSent, long: t()[refusal] }
               : { short: t().notSent };
   };
@@ -252,14 +259,16 @@ export default function AssistantQueue(props: AssistantQueueProps) {
                 <Main entry={entry} />
                 <StateWord entry={entry} />
                 <span class="assistant-queue__actions k2b-progressive-action" data-pinned={stateOf(entry) === "sending" ? "" : undefined}>
-                  <Show when={entry.authorIsViewer || senderRefusal(entry.error)} fallback={<span class="assistant-queue__slot" />}>
+                  <Show when={entry.mayEdit} fallback={<span class="assistant-queue__slot" />}>
                     <IconButton size="sm" label={t().edit} disabled={locked()} onClick={() => props.onEdit(entry)}>
                       <i class="ti ti-pencil" aria-hidden="true" />
                     </IconButton>
                   </Show>
-                  <IconButton size="sm" label={t().remove} disabled={locked()} onClick={() => props.onRemove(entry)}>
-                    <i class="ti ti-x" aria-hidden="true" />
-                  </IconButton>
+                  <Show when={entry.mayRemove} fallback={<span class="assistant-queue__slot" />}>
+                    <IconButton size="sm" label={t().remove} disabled={locked()} onClick={() => props.onRemove(entry)}>
+                      <i class="ti ti-x" aria-hidden="true" />
+                    </IconButton>
+                  </Show>
                   <Show
                     when={stateOf(entry) !== "sending"}
                     fallback={
@@ -268,7 +277,7 @@ export default function AssistantQueue(props: AssistantQueueProps) {
                       </span>
                     }
                   >
-                    <Show when={!senderRefusal(entry.error)} fallback={<span class="assistant-queue__slot" />}>
+                    <Show when={entry.maySend && !senderRefusal(entry.error)} fallback={<span class="assistant-queue__slot" />}>
                       <IconButton
                         size="sm"
                         label={stateOf(entry) === "failed" ? t().retrySendNow : t().sendNow}

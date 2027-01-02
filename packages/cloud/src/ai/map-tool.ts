@@ -36,7 +36,8 @@ export const createCloudAiMapTool = () =>
       persistedActor: ctx.actor,
       store: aiConversations,
     });
-    const conversation = await aiConversations.getConversation({ conversationId: ctx.conversationId, ownerUserId: resolved.actor.user.id });
+    const asker = { storedPersonId: resolved.actor.user.id };
+    const conversation = await aiConversations.getConversation({ conversationId: ctx.conversationId, asker });
     if (!conversation || conversation.archivedAt) throw new Error("MAP_FORBIDDEN");
     const caller: CapabilityCaller = {
       authority: { ...resolved, credentialKind: "session", scopes: [] },
@@ -52,7 +53,7 @@ export const createCloudAiMapTool = () =>
       turnId: ctx.turnId,
       callId: ctx.callId,
       onPrepared: async (value: import("./map-store").AiMapStored) => {
-        await aiMaps.save(conversation.id, resolved.actor.user.id, value);
+        await aiMaps.save(conversation.id, asker, value);
         preparedRevision = value.map.revision;
         await ctx.reportResult?.(aiMapToolResult(value.map, true));
       },
@@ -67,8 +68,8 @@ export const createCloudAiMapTool = () =>
     const before = input.mapId ? await aiMaps.read(conversation.id, input.mapId) : null;
     if (input.mapId && (!before || before.map.revision !== input.revision)) throw new AiMapConflict();
     const next = before
-      ? await executeStoredAiMap(conversation.id, resolved.actor.user.id, before, input.command, context)
+      ? await executeStoredAiMap(conversation.id, asker, before, input.command, context)
       : await createAiMap({ conversationId: conversation.shortId, command: input.command }, context);
-    if (!before) await aiMaps.save(conversation.id, resolved.actor.user.id, next, preparedRevision);
+    if (!before) await aiMaps.save(conversation.id, asker, next, preparedRevision);
     return aiMapToolResult(next.map, !before);
   });

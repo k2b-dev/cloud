@@ -46,7 +46,6 @@ const chat = (atPlace: boolean): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: PLACE_FIXTURE_PEOPLE.lea,
   createdAt: "2026-11-08T00:00:00Z",
   updatedAt: "2026-11-08T00:00:00Z",
   ...(atPlace ? { place: { ref: { type: PLACE_FIXTURE_TYPE, id: "marta" }, title: "Marta" } } : {}),

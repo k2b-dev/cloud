@@ -103,6 +103,25 @@ describe("the v2 runs tab (mockup v4)", () => {
     );
   });
 
+  test("a call into the chat of a shared agent names the rule, and nobody who could give a right", () => {
+    const data = codeRunsFixture("usual", { run: "failed" });
+    if (data.state.kind !== "ready" || !data.state.run?.refusal || !data.state.words) throw new Error("Expected a refused run");
+    const { run } = data.state.run;
+    const reason = "Ein Aufruf wurde abgelehnt.";
+    const detail = html({
+      ...data,
+      owner: codePageFixture("personal").owner,
+      state: {
+        ...data.state,
+        run: { ...data.state.run, refusal: { ...data.state.run.refusal, kind: "chat_of_shared_agent" } },
+        words: { ...data.state.words, runs: { [run.id]: { ...data.state.words.runs[run.id]!, reason } } },
+      },
+    });
+    expect(words(part(detail, 'class="cp-what"', "</p>"))).toBe(
+      `${reason} Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Ändere den Code so, dass er in einen Chat eines deiner eigenen Agenten schreibt.`,
+    );
+  });
+
   test("names the time limit as v4 does", () => {
     const markup = html(codeRunsFixture("usual", { run: "time-limit" }));
     expect(words(part(markup, 'class="cp-what"', "</p>"))).toBe("Zeitlimit erreicht: Ein Lauf darf höchstens 60 s dauern.");

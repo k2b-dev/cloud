@@ -557,7 +557,9 @@ turn; it is not another message sent through the SDK. Personal Code keeps readin
 its send receipt through `ai.chat.read` to inspect progress and the answer.
 
 Personal Code can write to its currently bound chat with `chat.send`. Code
-created through `code_init` starts bound to the chat where Gustav created it:
+created through `code_init` starts bound to the chat where Gustav created it. In
+a chat of a shared agent it starts without a chat, because Code writes only into
+chats of agents that belong to its person alone:
 
 ```ts
 import { app, chat } from "@sdk";
@@ -598,8 +600,9 @@ uses `chat.send`, a missing, archived or deleted bound chat supplies the
 Waiting for you. This also applies before the first binding. Code that does not
 use `chat.send` needs no bound chat.
 Explicit chat handles return `NOT_FOUND` (404) for missing, archived or foreign
-chats, keeping those targets hidden. If a resolved bound chat becomes unavailable
-during preparation, the subsequent chat lookup also returns `NOT_FOUND`.
+chats, keeping those targets hidden. For a chat of a shared agent that the person
+may open, they return `chat_of_shared_agent` (403). If a resolved bound chat
+becomes unavailable during preparation, the subsequent chat lookup also returns `NOT_FOUND`.
 
 The checker records `chat.send` as `core.ai.chat.send` with dynamic target
 `{ type: "core.ai.chat", id: null }`; normal policy, authority and chain checks
@@ -644,7 +647,9 @@ The Action returns `{ id, chatId, status, reason, origin }` promptly. Status is
 `queued`, `running`, `waiting`, `done`, `failed` or `cancelled`. A busy chat keeps
 the message in its existing queue, without consuming the person's draft. Read
 one later snapshot with `core.ai.chat.read({ id: "Chat23", message: sent.id })`;
-the Query returns `{ data: { chat, view, messages, message } }`. The canonical
+the Query returns `{ data: { chat, view, messages, message } }`. Here `message.origin`
+can be missing: it is there only when the reader may also read the chat that the
+message came from. Check it before you use it. The canonical
 reader's `view` supplies the authorized title and permission. An automatic budget
 stop remains in `messages` with `safetyStop.reason` (`model_calls`, `input_tokens`, `output_tokens` or `repeated_error`)
 and a localized notice in `text`. This also covers Code-authoring stops and
@@ -668,7 +673,9 @@ Re-enabling Code does not restart failed messages. The person may remove a
 waiting automation message, but cannot edit or retry it.
 
 An unrestricted signed-in person, a person-initiated Gustav turn and personal
-Code may send to that person's active chat. App sessions and source chats with
+Code may send to that person's active chat. Personal Code only reaches chats of
+agents that belong to the person alone, and a shared agent's chat returns
+`chat_of_shared_agent`. App sessions and source chats with
 an `allowedTools` ceiling return `source_restricted`. Service accounts and other
 people's chats are refused. A turn initiated by Code or another chat cannot send
 again (`chat_chain_forbidden`). Retry, resume and queue promotion preserve the

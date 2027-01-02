@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
-import { prepareAgents } from "./agents/agents.test-fixture";
+import { giveChatTo, moveChat, prepareAgents } from "./agents/agents.test-fixture";
 import { appendAiChatDone, sweepAiChatDone } from "./chat-done";
 import { enqueueAiChatSend } from "./chat-send";
 import {
@@ -32,8 +32,8 @@ suiteFor("database")("delegated chat completion", () => {
   });
 
   const queuedFixture = async (withActiveTarget = false, person = owner) => {
-    const source = await aiConversations.createConversation({ ownerUserId: person, title: "Reise nach Lyon" });
-    const target = await aiConversations.createConversation({ ownerUserId: person, title: "Hotels in Lyon" });
+    const source = await aiConversations.createConversation({ asker: { storedPersonId: person }, title: "Reise nach Lyon" });
+    const target = await aiConversations.createConversation({ asker: { storedPersonId: person }, title: "Hotels in Lyon" });
     await sql`UPDATE ai.conversations SET title_source='user' WHERE id=${source.id}::uuid OR id=${target.id}::uuid`;
     const config: AiChatTurnRunConfig = {
       kind: "chat",
@@ -162,7 +162,7 @@ suiteFor("database")("delegated chat completion", () => {
   });
 
   test("ordinary turn completion keeps its existing statement budget", async () => {
-    const conversation = await aiConversations.createConversation({ ownerUserId: owner });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const work = await aiConversations.submitChatTurn({
       conversationId: conversation.id,
       modelId: "fixture",
@@ -217,7 +217,7 @@ suiteFor("database")("delegated chat completion", () => {
       const [before] = await sql<{ value: string }[]>`SELECT updated_at::text AS value FROM ai.conversations WHERE id=${f.source.id}::uuid`;
       if (state === "deleted") {
         await sql`DELETE FROM ai.conversations WHERE id=${f.source.id}::uuid`;
-        const replacement = await aiConversations.createConversation({ ownerUserId: owner });
+        const replacement = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
         await sql`UPDATE ai.conversations SET short_id=${f.source.shortId} WHERE id=${replacement.id}::uuid`;
         await sql`INSERT INTO ai.turns(short_id,conversation_id,status) VALUES(${f.sourceWork.turn.shortId},${replacement.id}::uuid,'completed')`;
       } else await sql`UPDATE ai.conversations SET archived_at=now() WHERE id=${f.source.id}::uuid`;
@@ -290,17 +290,15 @@ suiteFor("database")("delegated chat completion", () => {
     test.each(["another person", "a deleted person"])(`the line of a ${kind} ends for good when a chat has %s`, async (change) => {
       const person = await sender();
       const f = await delegated(kind, person);
-      if (change === "another person")
-        await sql`UPDATE ai.conversations SET created_by_user_id=${owner}::uuid WHERE id=${f.target.id}::uuid`;
+      if (change === "another person") await giveChatTo(f.target.id, owner);
       else {
         // The chat stays, as it does when somebody else takes it over.
-        for (const id of [f.source.id, f.target.id])
-          await sql`UPDATE ai.conversations SET created_by_user_id=${owner}::uuid WHERE id=${id}::uuid`;
+        for (const id of [f.source.id, f.target.id]) await giveChatTo(id, owner);
         await sql`DELETE FROM auth.users WHERE id=${person}::uuid`;
       }
       await f.end();
       expect(await stateOf(kind, f.workId)).toEqual({ open: false, failures: 0 });
-      await sql`UPDATE ai.conversations SET created_by_user_id=${owner}::uuid WHERE id=${f.source.id}::uuid`;
+      await giveChatTo(f.source.id, owner);
       await sweepAiChatDone(200);
       expect(await f.facts()).toHaveLength(0);
     });
@@ -326,8 +324,7 @@ suiteFor("database")("delegated chat completion", () => {
       const f = await delegated(kind, person);
       await account.locked(person);
       await f.end();
-      for (const id of [f.source.id, f.target.id])
-        await sql`UPDATE ai.conversations SET created_by_user_id=${owner}::uuid WHERE id=${id}::uuid`;
+      for (const id of [f.source.id, f.target.id]) await giveChatTo(id, owner);
       await sql`DELETE FROM auth.users WHERE id=${person}::uuid`;
       await sweepAiChatDone(200);
       expect(await stateOf(kind, f.workId)).toEqual({ open: false, failures: 0 });
@@ -340,9 +337,9 @@ suiteFor("database")("delegated chat completion", () => {
     const grants = [{ principal: { type: "user" as const, userId: person }, level: "read" as const }];
     const agent = await (kind === "team" ? agents.addTeam({ grants }) : agents.addPrivateChats({ grants }));
     const f = await fixture(undefined, person);
-    for (const id of [f.source.id, f.target.id])
-      await sql`UPDATE ai.conversations SET agent_id=${agent.id}::uuid,private_to=${kind === "team" ? null : person}::uuid,
-        created_by_user_id=NULL WHERE id=${id}::uuid`;
+    // A person has one private chat with an agent, so their other chat is a thread of their own agent.
+    if (kind === "team") for (const id of [f.source.id, f.target.id]) await moveChat(id, { agentId: agent.id });
+    else await moveChat(f.source.id, { agentId: agent.id, privateTo: person });
     await f.end("completed");
     expect(await f.facts()).toHaveLength(1);
   });
@@ -415,7 +412,7 @@ suiteFor("database")("delegated chat completion", () => {
     const f = await fixture();
     await f.end("completed");
     await sql`DELETE FROM ai.conversations WHERE id=${f.target.id}::uuid`;
-    const replacement = await aiConversations.createConversation({ ownerUserId: owner, title: "Another conversation" });
+    const replacement = await aiConversations.createConversation({ asker: { storedPersonId: owner }, title: "Another conversation" });
     await sql`UPDATE ai.conversations SET short_id=${f.target.shortId} WHERE id=${replacement.id}::uuid`;
     const projected = await publicAiStoredMessages(await f.facts(), f.source, owner, { userId: owner, locale: "de" });
     expect(projected[0]?.meta?.chatDone?.href).toBeUndefined();
@@ -428,7 +425,7 @@ suiteFor("database")("delegated chat completion", () => {
       const f = await queuedFixture();
       if (state === "cancel") expect(await updateQueuedMessage(f.target.id, f.id, "cancel")).toBe(true);
       else if (state === "archive")
-        expect(await aiConversations.archiveConversation({ conversationId: f.target.id, ownerUserId: owner })).toBeTruthy();
+        expect(await aiConversations.archiveConversation({ conversationId: f.target.id, asker: { storedPersonId: owner } })).toBeTruthy();
       else
         await drainQueuedMessages(
           async () => {},

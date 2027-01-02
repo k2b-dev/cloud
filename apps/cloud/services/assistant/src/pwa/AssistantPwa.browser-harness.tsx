@@ -36,7 +36,6 @@ const chat = (id: string, title: string, minutes: number, extra: Partial<AiConve
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: "robin",
   createdAt: ago(minutes + 30),
   updatedAt: ago(minutes),
   ...extra,
@@ -839,6 +838,9 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
       state: "pending",
       createdAt: NOW,
       authorIsViewer: true,
+      mayEdit: true,
+      maySend: true,
+      mayRemove: true,
       error: null,
       retrying: false,
     }));

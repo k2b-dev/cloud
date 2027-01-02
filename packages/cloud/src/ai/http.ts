@@ -7,6 +7,7 @@ import { type AuthContext, err, fail, respond } from "../server";
 import { AiModelRequestSchema } from "../shared/ai-models";
 import { aiAttachmentMarker } from "./attachments";
 import { CODE_RUNTIME_TOOL_NAMES } from "./browser-code-contracts";
+import { AiChatGone } from "./chat-asker";
 import { hasAiChoiceProvenance } from "./choices";
 import { AiCurrentViewSchema } from "./current-view";
 import { hasAiFormProvenance } from "./forms";
@@ -97,6 +98,8 @@ export const AiToolPreloadSchema = z.union([
 
 export const AiCreateConversationInputSchema = z
   .object({
+    /** The agent to which the chat belongs. Without it, this is the default agent of the person. */
+    agentId: z.string().regex(AI_SHORT_ID_PATTERN).optional(),
     place: CloudResourceRefSchema.optional(),
     requestId: z.uuid().optional(),
     title: z.string().trim().min(1).max(120).optional(),
@@ -111,6 +114,8 @@ export const AiCreateConversationInputSchema = z
   })
   .superRefine((input, ctx) => {
     if (!input.place) return;
+    if (input.agentId !== undefined)
+      ctx.addIssue({ code: "custom", path: ["agentId"], message: "A place chat belongs to the default agent of the person." });
     for (const key of ["title", "preloadTools", "allowedTools", "skills", "launchedByAppId"] as const) {
       if (input[key] !== undefined)
         ctx.addIssue({
@@ -335,6 +340,7 @@ export const AiApiErrorSchema = z.object({
 const conflict = (message: string) => ({ code: "CONFLICT" as const, message, status: 409 as const });
 
 export const toAiErrorResponse = (c: Context<AuthContext>, error: unknown) => {
+  if (error instanceof AiChatGone) return respond(c, fail(err.notFound("Conversation")));
   if (error instanceof AiQuotaError) return c.json({ ok: false, error: error.message, message: error.message, code: error.code }, 429);
   if (isAiSettingsError(error)) {
     return c.json(

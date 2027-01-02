@@ -6,7 +6,7 @@ import { sql } from "../../runtime/clients";
 import { violatedConstraint } from "../../services/postgres";
 import { aiMemories } from "../memories";
 import { createAiShortId } from "../short-id";
-import { prepareAgents } from "./agents.test-fixture";
+import { defaultAgentId, prepareAgents } from "./agents.test-fixture";
 import { migrateAgentMemory } from "./memory-migrate";
 
 const LEARNED = ["ai.memories", "ai.memory_learning_runs", "ai.memory_workflow_evidence"] as const;
@@ -105,8 +105,8 @@ databaseSuite()("the agent of what was learned", () => {
     await expect(oldWrites(person).run()).rejects.toThrow("agent_check");
     expect(await rows()).toEqual(before);
     // Its learning looks at the person alone, so it still marks the open observations of every agent as reviewed.
-    const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, created_by_user_id)
-      VALUES (${createAiShortId()}, 'Example', ${person}::uuid) RETURNING id`;
+    const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, agent_id)
+      VALUES (${createAiShortId()}, 'Example', ${await defaultAgentId(person)}::uuid) RETURNING id`;
     const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status)
       VALUES (${createAiShortId()}, ${chat!.id}::uuid, 'completed') RETURNING id`;
     await sql`INSERT INTO ai.memory_workflow_evidence (agent_id, user_id, turn_id, conversation_id, capability_id, resource_type, resource_id)

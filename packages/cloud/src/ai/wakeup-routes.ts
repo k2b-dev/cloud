@@ -22,7 +22,13 @@ export const aiWakeupRoutes = new Hono<AuthContext>()
   .onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
     if (error instanceof AiWakeupError) {
-      const status = error.code === "forbidden" ? 403 : error.code === "not_found" ? 404 : error.code === "invalid" ? 400 : 409;
+      const status = ["forbidden", "other_person"].includes(error.code)
+        ? 403
+        : error.code === "not_found"
+          ? 404
+          : error.code === "invalid"
+            ? 400
+            : 409;
       return c.json({ code: `wakeup_${error.code}`, message: aiWakeupMessages(getLocale(c))[error.code] }, status);
     }
     if (error instanceof AiMessageQueueConflict)

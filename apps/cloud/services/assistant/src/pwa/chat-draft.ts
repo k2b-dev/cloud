@@ -271,7 +271,9 @@ export const createChatDraft = (input: {
     else if (failure === "failed") chat.setError(navigator.onLine ? input.saveFailed() : null);
     return null;
   };
-  const save = async (key: string) => ((await loaded(key)) ? exclusively(key, (local) => store(key, local)) : null);
+  // A chat that the person lost takes no text. What they wrote stays here until they discard it.
+  const save = async (key: string) =>
+    !untrack(() => chat.hasEnded(key)) && (await loaded(key)) ? exclusively(key, (local) => store(key, local)) : null;
 
   /**
    * `keepIt`: this device keeps the text of a field with every change of it, also of a file or a quote. The composer empties
@@ -305,7 +307,7 @@ export const createChatDraft = (input: {
   createEffect(() => {
     const key = input.key();
     input.message(field(key));
-    if (key === NEW_DRAFT || !input.online() || chat.uncertainSubmissions()[key] !== undefined) return;
+    if (key === NEW_DRAFT || !input.online() || chat.hasEnded(key) || chat.uncertainSubmissions()[key] !== undefined) return;
     if (!session(key).dirty || session(key).conflict) return;
     const timer = window.setTimeout(() => session(key).dirty && void save(key), SAVE_AFTER_MS);
     onCleanup(() => window.clearTimeout(timer));
@@ -382,6 +384,13 @@ export const createChatDraft = (input: {
       if (!isEmpty(field(key))) return keep(key);
       session(key).dirty = false;
       forget(key);
+    },
+    /** The person no longer wants what the field holds. */
+    discard: (key: string) => {
+      setField(key, EMPTY);
+      session(key).dirty = false;
+      forget(key);
+      touch();
     },
     /** A new chat takes the text along that was written before it existed. */
     move: (from: string, to: string) => {

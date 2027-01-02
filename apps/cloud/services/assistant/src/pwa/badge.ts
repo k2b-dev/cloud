@@ -10,9 +10,9 @@ import { openQuestionsCaller } from "../sidebar";
 export const pwaApi = new Hono<AuthContext>()
   .use(rateLimit())
   .get("/badge", auth.requireRole("authenticated"), auth.requireUser(), async (c) => {
-    const subject = c.get("accessSubject");
+    const asker = auth.getAuthority(c);
     return respond(
       c,
-      ok({ count: subject.type === "user" ? await countAiOpenQuestions(subject.userId, { caller: openQuestionsCaller(c) }) : 0 }),
+      ok({ count: asker.accessSubject.type === "user" ? await countAiOpenQuestions(asker, { caller: openQuestionsCaller(c) }) : 0 }),
     );
   });

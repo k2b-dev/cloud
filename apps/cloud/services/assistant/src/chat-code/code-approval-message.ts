@@ -1,4 +1,4 @@
-import { capabilityReviewView } from "@k2b/cloud/capabilities";
+import { capabilityChatAsksText, capabilityReviewView } from "@k2b/cloud/capabilities";
 import { text } from "@k2b/stdlib";
 import { type HttpReview, isWebsiteRead } from "./http-contracts";
 import { artifactMessages } from "./messages";
@@ -57,5 +57,7 @@ export function codeApprovalMessage(approval: CodeApproval, locale: string): str
     ...(approval.changed ? [artifact.actionChanged({ app: approval.appName })] : []),
     `${approval.appName}: ${approval.title}`,
     ...reviewed,
+    // The app would let it run, so the chat asks.
+    ...(approval.approval === "none" ? [capabilityChatAsksText(locale)] : []),
   ].join("\n");
 }

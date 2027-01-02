@@ -21,7 +21,8 @@ and `core.code.secret.delete`. All three require an editor of that Code.
 Cloud administration alone gives no access. Set and delete also require a
 write-capable credential, and have `code: false`: Code cannot manage its own
 credentials. Set accepts only private HTTP input from the editor or CLI;
-Assistant, MCP, app tools and background mandates cannot set values. A Secret
+Assistant, MCP, app tools and background mandates cannot set values. A chat and
+its Code do not offer Set, so no approval shows or keeps a value. A Secret
 card in a chat is such editor input: the editor's browser sends the value, and
 Gustav only learns whether it was stored. It uses
 `idempotency: "none"`, so clients must omit idempotency keys. Reconcile a lost

@@ -6,6 +6,7 @@ import { dispatchCapability } from "@k2b/cloud/api";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { nestedInvocationLeases, signInvocationToken } from "@k2b/cloud/services/identity";
 import { decodeJwt, generateKeyPair } from "jose";
+import { defaultAgentId } from "../../../../../scripts/fixtures/agents";
 import {
   aiModelFixture,
   aiModelSettings,
@@ -116,12 +117,12 @@ suiteFor(
     const context = { ...person(), idempotencyKey: "concurrent-creation" };
     const [first, second] = await Promise.all([created(context), created(context)]);
     expect(second).toEqual(first);
-    const chat = await aiConversations.getConversationByShortId({ shortId: first.chat.id, ownerUserId: owner });
+    const chat = await aiConversations.getConversationByShortId({ shortId: first.chat.id, asker: { storedPersonId: owner } });
     expect(chat).toMatchObject({
       title: "Weekly briefing",
       titleSource: "user",
-      createdByUserId: owner,
     });
+    expect(await sql`SELECT agent_id FROM ai.conversations WHERE id = ${chat!.id}::uuid`.values()).toEqual([[await defaultAgentId(owner)]]);
     expect(await aiConversations.getLatestTurn({ conversationId: chat!.id })).toBeNull();
     const [receipt] = await sql<
       { input_hash: string }[]
@@ -133,7 +134,7 @@ suiteFor(
   test("create then send and background enrichment preserve the chosen title", async () => {
     const context = { ...person(), idempotencyKey: "preserve-title" };
     const first = await created(context);
-    const chat = await aiConversations.getConversationByShortId({ shortId: first.chat.id, ownerUserId: owner });
+    const chat = await aiConversations.getConversationByShortId({ shortId: first.chat.id, asker: { storedPersonId: owner } });
     if (!chat) throw new Error("Missing created chat");
     const profile = aiModelFixture({ id: "fixture" });
     spyOn(aiModelSettings, "readAiSettingsState").mockResolvedValue(aiSettingsFixture({ profiles: [profile] }));
@@ -168,7 +169,7 @@ suiteFor(
     if (!sent.ok) throw new Error(sent.error.message);
     await drainQueuedMessages(async () => {}, chat.id);
     expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(1);
-    expect(await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: owner })).toMatchObject({
+    expect(await aiConversations.getConversation({ conversationId: chat.id, asker: { storedPersonId: owner } })).toMatchObject({
       title: "Weekly briefing",
       titleSource: "user",
     });
@@ -191,7 +192,7 @@ suiteFor(
       },
     });
     expect(enriched).toMatchObject({ enriched: 1, titlesUpdated: 0, failed: 0 });
-    expect(await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: owner })).toMatchObject({
+    expect(await aiConversations.getConversation({ conversationId: chat.id, asker: { storedPersonId: owner } })).toMatchObject({
       title: "Weekly briefing",
       titleSource: "user",
       description: "Different subject.",
@@ -228,6 +229,14 @@ suiteFor(
     ).toEqual(first);
     expect(await created({ ...person(), idempotencyKey: context.idempotencyKey })).toEqual(first);
   });
+  test("Code creates a chat of its person's own agent, and cannot name another agent", async () => {
+    const { chat } = await created({ ...ctx(), idempotencyKey: "own-agent" });
+    expect(await sql`SELECT agent_id, private_to FROM ai.conversations WHERE short_id = ${chat.id}`.values()).toEqual([
+      [await defaultAgentId(owner), null],
+    ]);
+    for (const field of ["agent", "agentId"])
+      expect(aiChatCreateAction.input.safeParse({ title: "Weekly briefing", [field]: crypto.randomUUID() }).success).toBe(false);
+  });
   test("the same creation key belongs to each person independently", async () => {
     const first = await created({ ...person(), idempotencyKey: "per-person" });
     const otherUser = { ...user, id: other };
@@ -246,7 +255,7 @@ suiteFor(
   test.each(["archived", "deleted"])("a %s creation is never replaced on replay", async (state) => {
     const context = { ...person(), idempotencyKey: `unavailable-${state}` };
     const first = await created(context);
-    const chat = await aiConversations.getConversationByShortId({ shortId: first.chat.id, ownerUserId: owner });
+    const chat = await aiConversations.getConversationByShortId({ shortId: first.chat.id, asker: { storedPersonId: owner } });
     const [receipt] = await sql<{ request_id: string }[]>`SELECT request_id FROM ai.conversation_creations
       WHERE owner_user_id=${owner}::uuid AND conversation_id=${chat!.id}::uuid`;
     expect(receipt).toBeDefined();
@@ -258,7 +267,7 @@ suiteFor(
     expect(kept).toEqual({ conversation_id: state === "deleted" ? null : chat!.id });
   });
   test("a person-triggered Gustav invocation can create; chains and restricted source turns are refused", async () => {
-    const source = await aiConversations.createConversation({ ownerUserId: owner });
+    const source = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const submitted = await aiConversations.submitChatTurn({
       conversationId: source.id,
       modelId: "fixture",
@@ -294,7 +303,7 @@ suiteFor(
     expect(await invoke(context)).toMatchObject({ ok: false, error: { code: "source_restricted" } });
   });
   test("a Gustav turn reviews and creates a chat through the real dispatch and its nested-invocation lease", async () => {
-    const source = await aiConversations.createConversation({ ownerUserId: owner });
+    const source = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const submitted = await aiConversations.submitChatTurn({
       conversationId: source.id,
       modelId: "fixture",
@@ -379,8 +388,8 @@ suiteFor(
     const response = await dispatch(false, turn);
     const body = (await response.json()) as { data?: { chat?: { id?: string } }; code?: string };
     expect({ status: response.status, code: body.code }).toEqual({ status: 200, code: undefined });
-    const chat = await aiConversations.getConversationByShortId({ shortId: body.data!.chat!.id!, ownerUserId: owner });
-    expect(chat).toMatchObject({ title: "Gustav briefing", createdByUserId: owner });
+    const chat = await aiConversations.getConversationByShortId({ shortId: body.data!.chat!.id!, asker: { storedPersonId: owner } });
+    expect(chat).toMatchObject({ title: "Gustav briefing" });
   });
   test("app sessions and service-account subjects cannot create personal chats", async () => {
     expect(await invoke({ ...person(), actor: { kind: "user", user, sessionKind: "app" } })).toMatchObject({

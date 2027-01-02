@@ -20,7 +20,7 @@ const fixture = async () => {
     VALUES (${`ai-results-${suffix}`}, 'local', 'user', 'AI Results Test', ${`ai-results-${suffix}@example.test`}, 'AI', 'Results')
     RETURNING id
   `;
-  const conversation = await aiConversations.createConversation({ ownerUserId: user!.id });
+  const conversation = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
   let seq = 0;
   /** A finished turn whose assistant message calls `tool` and whose tool result answers it, as the store keeps them. */
   const turn = async (calls: Array<{ callId: string; name: string; args: unknown; result: unknown; isError?: boolean }>) => {

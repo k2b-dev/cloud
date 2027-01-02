@@ -41,6 +41,7 @@ const user: AuthContext["Variables"]["user"] = {
 const authenticate: MiddlewareHandler<AuthContext> = async (c, next) => {
   c.set("actor", { kind: "user", user });
   c.set("accessSubject", { type: "user", userId });
+  c.set("credentialKind", "session");
   c.set("user", user);
   await next();
 };
@@ -149,8 +150,10 @@ describe("AI approval preference routes", () => {
         ];
       },
       listCapabilities: async () => [],
-      findConversation: async (ownerUserId, conversation) =>
-        ownerUserId === userId && conversation === "abc234" ? { id: conversationId } : null,
+      findConversation: async (asker, conversation) =>
+        asker.accessSubject.type === "user" && asker.accessSubject.userId === userId && conversation === "abc234"
+          ? { id: conversationId }
+          : null,
     });
 
     const response = await routes.request("/?conversation=abc234");

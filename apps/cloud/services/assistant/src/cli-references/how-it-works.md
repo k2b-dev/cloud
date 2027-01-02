@@ -228,7 +228,7 @@ an explicit invocation and never asks.
 | Operation | Approval |
 | --- | --- |
 | Query, such as search or read | Never |
-| Action with `approval: "none"` | Never |
+| Action with `approval: "none"` | Never in a chat where one person writes; always in the chat of a team agent, where several people write |
 | Action with `approval: "rememberable"` | Asks; the user may choose **Approve for this chat** or **Always approve** for the app's scope |
 | Action without an `approval` field | Asks for every call; cannot be remembered |
 | Built-in tools on chat files, memories, web search, PDFs, and Code Mode | Never; capability calls and HTTP requests inside Code Mode still ask |
@@ -266,7 +266,9 @@ request, and `cld` can approve such a request once but cannot allow the
 website.
 
 In print mode, pass `--approve <exact-tool-name>` only for operations the user
-authorized. An unresolved approval exits with status `2`; resolve it with
+authorized. In a chat that several people use, the Action then runs without
+anybody seeing a card first. Cloud accepts the answer only from the person for
+whom the assistant answers. An unresolved approval exits with status `2`; resolve it with
 `cld assistant actions list|approve|reject`. `actions approve --always`
 remembers a rememberable approval, so use it only when the user asked for that.
 

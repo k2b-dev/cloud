@@ -12,7 +12,7 @@ import { withoutAdminRole } from "../services/session/user";
 import type { AiSenderRefusal } from "./queue-contracts";
 import { AiTurnFailure } from "./turn-failure";
 
-/** The sender of a stored message may not go on. Nobody else's rights take their place, also not those of the chat's owner. */
+/** The sender of a stored message may not go on. Nobody else's rights take their place, also not those of others in the chat. */
 export class AiSenderRefused extends AiTurnFailure {
   constructor(readonly refusal: AiSenderRefusal) {
     super("sender_refused", "The sender of this message may no longer use this chat.");
@@ -72,16 +72,17 @@ const currentProgram = async (sent: ServiceAccountRequestActor, db: SQL): Promis
 /**
  * Who a stored message or answer runs as now. It keeps the limits of the sign-in that sent it, such as its scopes and the
  * mobile app, and loads everything else fresh, so it reads a sender in the form of an older release as well. The end of
- * that browser session or access token is no reason to refuse.
+ * that browser session or access token is no reason to refuse. `personId` is the person for whom the message counts. Whether
+ * this person still has the chat is a question of its own.
  */
 export const currentAiSender = async <Sender extends RequestActor>(
   stored: Sender,
-  ownerUserId: string | null,
+  personId: string | null,
   db: SQL = sql,
 ): Promise<Sender extends UserSender ? UserSender : RequestActor> => {
   const current: RequestActor =
     stored.kind === "user" ? { ...stored, user: await currentPerson(stored.user, db) } : await currentProgram(stored, db);
   const person = current.kind === "user" ? current.user : current.delegatedUser;
-  if (!person || person.id !== ownerUserId) throw new AiSenderRefused("sender_account_ended");
+  if (!person || person.id !== personId) throw new AiSenderRefused("sender_account_ended");
   return current as Sender extends UserSender ? UserSender : RequestActor;
 };
