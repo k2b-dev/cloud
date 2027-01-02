@@ -36,7 +36,7 @@ const words = {
     tabs: "Bereiche der Einstellungen",
     access: /Zugriff/,
     read: /^Ansehen/,
-    manage: /Verwalten/,
+    write: /^Bearbeiten/,
     save: "Speichern",
     unsaved: "Ungespeicherte Änderungen",
     needsManage: "Dafür musst du die Base verwalten.",
@@ -55,7 +55,7 @@ const words = {
     tabs: "Areas of the settings",
     access: /Access/,
     read: /^View/,
-    manage: /Manage/,
+    write: /^Edit/,
     save: "Save",
     unsaved: "Unsaved changes",
     needsManage: "This needs Manage on the base.",
@@ -93,9 +93,9 @@ type Served = {
   /** Runs before the page reads the base or its access, and can hold the answer back or refuse it. */
   reading?: (call: "GET base" | "GET access", before: readonly string[]) => Promise<Refusal | undefined>;
 };
-/** The access after the account of the other object got Manage. */
+/** The access after the account of the other object got Edit, the highest level that the dialog offers it here. */
 const CHANGED_ACCESS = WERKSTATT_ACCOUNT_ACCESS.map((entry) =>
-  entry.displayName === "Lagerabgleich" ? { ...entry, permission: "admin" as const } : entry,
+  entry.displayName === "Lagerabgleich" ? { ...entry, permission: "write" as const } : entry,
 );
 const TOKEN = `cld_${"a1b2c3d4".repeat(3)}_${"0O1lI8B5".repeat(8)}`;
 /** Grids and the routes that Cloud adds to it, as far as the settings can tell. */
@@ -244,13 +244,13 @@ describe("The service accounts of a base", () => {
       }
   }, 60_000);
 
-  /** Lets the account of another object manage the base in the access dialog and saves. */
+  /** Lets the account of another object edit the base in the access dialog and saves. */
   const change = async (tab: Page, t: (typeof words)[keyof typeof words]) => {
     await tab.getByRole("button", { name: t.edit }).click();
     const dialog = tab.getByRole("dialog").first();
     await dialog.getByText("Lagerabgleich").waitFor();
     await dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Lagerabgleich" }).getByRole("button", { name: t.read }).click();
-    await tab.getByRole("menuitemradio", { name: t.manage }).click();
+    await tab.getByRole("menuitemradio", { name: t.write }).click();
     await dialog.getByRole("region", { name: t.unsaved }).getByRole("button", { name: t.save }).click();
     return dialog;
   };
@@ -361,7 +361,7 @@ describe("The service accounts of a base", () => {
             const shared = tab.locator('[data-k2-canvas] [data-k2-part="Row"]').filter({ hasText: "Lagerabgleich" });
             // The new level of the person came with the base, the new level of the account with the access.
             if (missing === "GET access") expect(await tab.getByRole("button", { name: t.edit }).count()).toBe(0);
-            else expect(await shared.innerText()).toMatch(t.manage);
+            else expect(await shared.innerText()).toMatch(language === "de" ? /Bearbeiten/ : /Edit/);
             expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
             await expectClean(tab);
 
