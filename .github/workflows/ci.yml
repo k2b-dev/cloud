@@ -36,7 +36,8 @@ name: CI
 # push to main starts no run here: main.yml starts straight from the push.
 
 # A long-lived branch line/<name> can have a merge queue of its own. It runs the
-# same jobs with the same rules; which branch has a queue is a setting on GitHub.
+# jobs of the queue of main with the same rules, and WebKit too. Which branch has
+# a queue is a setting on GitHub.
 
 # The queue lands only reviewed commits: scripts/review-lock.ts runs in
 # `changes`, which every test job waits for, and once more in `gate`. It reads
@@ -166,7 +167,7 @@ jobs:
             if [[ "$(match "$shared|^packages/ui/|^apps/cloud/cli/|^apps/cloud/services/$app/")" == true ]]; then bundles+=("$app"); fi
           done
           # Unit, WebKit, and integration test what the selection names. Only a pull request selects partially:
-          # the merge queue and every other event test the full set.
+          # the merge queue and every other event select the full set. The queue of main leaves WebKit out of it.
           selection=$(bun scripts/affected-workspaces.ts --event "$EVENT" --compare "$BASE" "$TARGET") || selection=$(bun scripts/affected-workspaces.ts --all)
           printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
           # WebKit runs when the selection holds browser tests; every full selection does.
@@ -1366,7 +1367,7 @@ jobs:
           if [[ "$EVENT" == pull_request ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi
           jq -e 'type == "object" and length > 0' <<<"$RESULTS" >/dev/null || { echo "The gate got no job results" >&2; exit 1; }
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          # Outside a pull request the unit, WebKit, and integration tests are the full set; a partial selection is an error.
+          # Outside a pull request the selection is the full set; a partial one is an error.
           if [[ "$EVENT" != pull_request ]]; then
             jq -e '.changes.result != "success" or .changes.outputs.workspaces == "all"' <<<"$RESULTS" >/dev/null || { echo "This run tested only a part of the repository" >&2; exit 1; }
           fi

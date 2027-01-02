@@ -162,7 +162,7 @@ export const changedWorkspaces = (
 };
 
 /**
- * The selection for a CI event: only a pull request selects partially; the merge queue and every other event run the full
+ * The selection for a CI event: only a pull request selects partially; the merge queue and every other event select the full
  * set. `mainFactory` is the content of `factory.json` on main. Without `weights`, a change of them selects the full set.
  */
 export const selectionFor = (

@@ -490,7 +490,7 @@ describe("root test orchestration", () => {
     const ten = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`s${index}`, index + 1]));
     expect(unmeasuredNotice(["s0", "s1"], ten, 0.9)).toBeUndefined();
     expect(unmeasuredNotice(["s0", "new-a", "new-b"], ten, 0.9)).toBe(
-      "::notice title=Unmeasured test suites::2 suite(s) planned at the 9 s estimate until measured: new-a, new-b; refresh scripts/test-weights.json with `bun scripts/test-weights.ts --run <id>`",
+      "::notice title=Unmeasured test suites::2 suite(s) planned at the 9 s estimate until measured: new-a, new-b; refresh scripts/test-weights.json with `bun scripts/test-weights.ts --run <id> <id> <id>`",
     );
   });
 
@@ -823,7 +823,7 @@ test("an observed unit suite above the planning cap warns even when its stored w
 test("a suite well above its weight is named, so the weights are refreshed before its shard reaches the budget", () => {
   expect(suiteTimeNotice("@k2b/ui rest", 830, 693)).toBeUndefined();
   expect(suiteTimeNotice("@k2b/ui rest", 1000.2, 692.6)).toBe(
-    "::warning title=Test suite above its weight::@k2b/ui rest took 1000.2 s, 1.44x its 692.6 s in scripts/test-weights.json; refresh it with `bun scripts/test-weights.ts --run <id>` or split it",
+    "::warning title=Test suite above its weight::@k2b/ui rest took 1000.2 s, 1.44x its 692.6 s in scripts/test-weights.json; refresh it with `bun scripts/test-weights.ts --run <id> <id> <id>` or split it",
   );
 });
 
@@ -832,7 +832,7 @@ test("an unmeasured heavy suite is named against the estimate used to plan its s
   const estimate = suiteWeight("new flow", table);
   expect(suiteTimeNotice("new flow", 13, estimate, false)).toBeUndefined();
   expect(suiteTimeNotice("new flow", 352.8, estimate, false)).toBe(
-    "::warning title=Test suite above its weight::new flow took 352.8 s, 30.41x the 11.6 s estimate for this unmeasured suite; refresh it with `bun scripts/test-weights.ts --run <id>` or split it",
+    "::warning title=Test suite above its weight::new flow took 352.8 s, 30.41x the 11.6 s estimate for this unmeasured suite; refresh it with `bun scripts/test-weights.ts --run <id> <id> <id>` or split it",
   );
 });
 
@@ -841,7 +841,7 @@ test("a shard's time asks for fresh weights before it fails", () => {
   expect(shardTimeNotice("shard 1/5", 16, undefined)).toBeUndefined();
   const warning = shardTimeNotice("shard 1/5", 15.1, 20);
   expect(warning).toStartWith("::warning title=Test shard above its target::shard 1/5 took 15.1 min");
-  expect(warning).toContain("bun scripts/test-weights.ts --run <id>");
+  expect(warning).toContain("bun scripts/test-weights.ts --run <id> <id> <id>");
   expect(shardTimeNotice("shard 1/5", 20.1, 20)).toStartWith("::error title=Test shard over its time limit::");
   expect(shardTimeNotice("shard 1/15", 10.9, 20, true)).toBeUndefined();
   expect(shardTimeNotice("shard 1/15", 11.1, 20, true)).toContain("above the 11-min target");

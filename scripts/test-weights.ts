@@ -200,8 +200,8 @@ export const staleShards = (
     ];
   });
 
-/** With fewer runs, one slow machine would make a shard look outdated. */
-const checkedRuns = 3;
+/** With fewer runs, one slow machine would make a shard look outdated, or set a weight. */
+const neededRuns = 3;
 
 const run = async (): Promise<void> => {
   const args = Bun.argv.slice(2);
@@ -214,7 +214,9 @@ Usage: bun scripts/test-weights.ts --run <id> [<id>...] [--mode browser|unit|int
 
 Select at least three recent runs, slow and failed ones included, not only green
 runs. WebKit runs in full only in the nightly runs, unit and integration only in
-the merge queue, so name runs of both; each run counts for what it measured.
+the merge queue, so name three runs of each; each run counts for what it measured.
+Without --mode, a mode that fewer than ${neededRuns} of the runs measured keeps its
+weights, as --check leaves it out.
 Requires gh or gh-agent to be signed in. Writes scripts/test-weights.json with the
 median seconds per suite over the selected runs, so one slow runner cannot set a
 weight, retaining previous measurements when the selected runs have no complete
@@ -228,7 +230,7 @@ within the unchanged 20-minute execution budget (contributing/testing.md).
 With --check, as nightly runs it, nothing is written. It prints each full-set CI
 shard whose suites took more than ${suiteDrift} times their weights, by the median of
 the selected runs, and nothing when every shard is within that. It leaves out a
-mode that fewer than ${checkedRuns} of the runs measured, and says so.`);
+mode that fewer than ${neededRuns} of the runs measured, and says so.`);
     return;
   }
   let selectedModes: readonly (keyof TestWeights)[] = modes;
@@ -293,14 +295,19 @@ mode that fewer than ${checkedRuns} of the runs measured, and says so.`);
   if (read === 0 && unread.length > 0)
     throw new Error(`none of ${unread.length} job logs could be read: ${unread[0]!.reason}. ${logAdvice}`);
   for (const { id, reason } of unread) console.error(`test-weights: job ${id} has no log: ${reason}`);
-  if (check) {
+  // The command in the issue of the nightly check names no mode, so it refreshes what the check compared and nothing else.
+  if (check || selectedModes === modes) {
     const measured = selectedModes.map((mode) => ({ mode, count: observed.filter((run) => run[mode].size > 0).length }));
-    for (const { mode, count } of measured.filter(({ count }) => count < checkedRuns))
+    for (const { mode, count } of measured.filter(({ count }) => count < neededRuns)) {
+      const found = `${count} of the selected runs measured ${mode} suites`;
       console.error(
-        `::warning title=Test weights not compared::${count} of the selected runs measured ${mode} suites; a comparison needs ${checkedRuns}`,
+        check
+          ? `::warning title=Test weights not compared::${found}; a comparison needs ${neededRuns}`
+          : `test-weights: the ${mode} weights stay as they are: ${found}; a refresh needs ${neededRuns}`,
       );
-    selectedModes = measured.filter(({ count }) => count >= checkedRuns).map(({ mode }) => mode);
-    if (selectedModes.length === 0) throw new Error(`no mode was measured by ${checkedRuns} of the selected runs`);
+    }
+    selectedModes = measured.filter(({ count }) => count >= neededRuns).map(({ mode }) => mode);
+    if (selectedModes.length === 0) throw new Error(`no mode was measured by ${neededRuns} of the selected runs`);
   }
   for (const mode of selectedModes) {
     if (observed.every((run) => run[mode].size === 0))
