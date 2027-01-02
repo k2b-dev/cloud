@@ -341,6 +341,8 @@ type Scene = {
   served?: ServedPage;
   /** The language of the page and its browser; German by default. */
   locale?: "de" | "en";
+  /** The page carries the marks of Cloud's shell. Only then does Back ask before open input is lost, as on the real page. */
+  shell?: boolean;
   /** Gustav's last answer was interrupted. */
   interrupted?: boolean;
   /** The queued messages in place of the scene's own. */
@@ -826,6 +828,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
     ) {
       const harness = { locale: scene.locale ?? "de", props: propsOf(scene, url) };
       const colors = [appAccentStyle(plum), appV2InkStyle(plum)].filter(Boolean).join(";");
+      const shell = scene.shell ? ` data-nav-shell="assistant" data-nav-scope="/app/assistant" data-nav-transition="none"` : "";
       if (scene.served)
         return route.fulfill({
           contentType: "text/html; charset=utf-8",
@@ -836,7 +839,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
         body:
           `<!doctype html><html lang="${scene.locale ?? "de"}" class="${scene.theme ?? "light"}"><head><meta charset="utf-8">` +
           `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/harness.css"></head>` +
-          `<body class="k2b-ui app-accent-scope" data-k2b-primary="ai" style="margin:0;${colors}"><div id="root"></div>` +
+          `<body class="k2b-ui app-accent-scope" data-k2b-primary="ai"${shell} style="margin:0;${colors}"><div id="root"${scene.shell ? " data-nav-root" : ""}></div>` +
           `<script>window.assistantV2Harness = ${JSON.stringify(harness).replace(/</g, "\\u003c")};</script>` +
           `<script type="module" src="/harness.js"></script></body></html>`,
       });
