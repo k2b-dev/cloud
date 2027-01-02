@@ -82,7 +82,12 @@ export async function deliverCodeReviewNotice(row: NoticeRow, sender: Pick<CoreN
       ? `/app/assistant?conversation=${encodeURIComponent(version.chat_id!)}&question=${encodeURIComponent(codeVersionChatAnchor(row.version_id, origin))}`
       : undefined;
   const waiting = ownChat
-    ? (await listCodeWaiting({ ownerUserId: user.id, locale, timeZone: "UTC", versionId: row.version_id }, signal)).items[0]
+    ? (
+        await listCodeWaiting(
+          { asker: { storedPersonId: user.id }, ownerUserId: user.id, locale, timeZone: "UTC", versionId: row.version_id },
+          signal,
+        )
+      ).items[0]
     : undefined;
   await sender.sendCodeReview({
     userId: user.id,

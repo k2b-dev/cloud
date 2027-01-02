@@ -695,16 +695,17 @@ export const aiCapabilities = defineCapabilities({
       openWorld: false,
       async run(input, context) {
         const person = userFromActor(context.actor);
-        if (!context.authority || context.accessSubject.type !== "user" || !person || person.id !== context.accessSubject.userId)
+        const asker = context.authority;
+        if (!asker || context.accessSubject.type !== "user" || !person || person.id !== context.accessSubject.userId)
           return fail(err.forbidden("Your own waiting list requires a person"));
         return ok({
           data: await listAiOpenQuestions({
-            asker: context.authority,
+            asker,
             locale: context.locale,
             timeZone: input.timeZone,
             ...(input.kind ? { kind: input.kind } : {}),
             ...(input.cursor ? { cursor: input.cursor } : {}),
-            sources: [(request) => listCodeWaiting(request, context.signal)],
+            sources: [(request) => listCodeWaiting({ ...request, asker }, context.signal)],
           }),
         });
       },
