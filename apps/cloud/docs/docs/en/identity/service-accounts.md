@@ -455,10 +455,10 @@ permission with an inherited basis is shown at rest.
 If the person adds the account again and it has an entry at the object, call
 `renewAccess({ id, permission, resourceAccess, requestedBy })` instead of answering that it
 exists already. Only the owner renews it, with the same answers as `createAccess()`.
-Everybody else who manages the object can still lower the entry with `updateAccess()` or
-remove it. An entry at rest gets a new basis and the new level, unless an app
-signs in with the account. An entry that
-counts stays as it is, and the answer is `409`.
+Everybody else who manages the object can still change its level with `updateAccess()`, at
+most to `write`, or remove the entry. With `renewAccess()`, an entry at rest gets a new basis
+and the new level, unless an app signs in with the account. An entry that counts stays as it
+is, and the answer is `409`.
 
 If the basis is deleted, the database deletes the permission with it. Your own
 link row has to go as well, so its foreign key to `auth.access` needs

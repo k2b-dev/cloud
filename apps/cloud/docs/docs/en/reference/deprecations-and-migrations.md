@@ -41,6 +41,7 @@ If you call these routes yourself:
 | `serviceAccountKind` of a grant in the limits for AI costs | Removed from the answer. Cloud still accepts it and ignores it |
 | `serviceAccountKind` in the answer of the query `code.owner.account` | `serviceAccountOwner` |
 | `serviceAccountKind` of an assignee and of a claim in the API and the capabilities of Spaces | `serviceAccountOwner` |
+| `serviceAccountKind` of an assignee in the API and the capabilities of Mail | `type`, which says `service_account` |
 
 The search ignores `service_account_kinds` now and answers without this filter. Change your request
 when you update. Cloud still checks every grant when somebody saves it.

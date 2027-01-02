@@ -25,7 +25,7 @@ account it is decides which grants count:
 | Account | Grants |
 | --- | --- |
 | Of a person's API key with all rights of this person | The person's live grants |
-| Of an API key at one app resource | Explicit grants to the key's account, and reading what is public |
+| Of one app resource | Explicit grants to that account, and reading what is public |
 | Of the organization | Explicit grants to that account and to the local groups it is in, and what is public, at the level of the public grant |
 | Of Code | Explicit grants to that account, and reading what is public |
 | An [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Explicit grants to that account while the person manages the object, and reading what is public |

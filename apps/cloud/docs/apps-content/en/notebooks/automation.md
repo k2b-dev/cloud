@@ -154,8 +154,9 @@ cld --profile work account service-accounts list
 cld --profile work notebooks access grant "Team handbook" --service-account "Backup script" --permission write
 ```
 
-Only you can add your account. Other managers see it in the list with your name, and can lower or
-remove its entry. An account that has all your rights needs no share.
+Only you can add your account. Other managers see it in the list with your name. They can
+change its level to View or Edit, and can remove its entry. An account that has all your
+rights needs no share.
 
 The entry of your account rests on the entry that let you manage the notebook when you shared it.
 If that one no longer allows **Manage**, the entry of your account says **Paused** and gives no
