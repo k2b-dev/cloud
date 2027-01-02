@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { sql } from "@k2b/cloud";
-import { type AiTurnBlock, aiConversations } from "@k2b/cloud/ai";
+import { type AiPendingTurnAction, type AiTurnBlock, aiConversations } from "@k2b/cloud/ai";
 import { createCoreApiRouter } from "@k2b/cloud/api";
 import type { CloudCliContext } from "@k2b/cloud/cli";
 import type { CloudRuntime } from "@k2b/cloud/contracts";
@@ -15,8 +18,9 @@ import { useTestAppRegistry } from "../../../../../../scripts/fixtures/app-regis
 import { addChat } from "../../../../../../scripts/fixtures/chat-askers";
 import { initializeTestPlatform, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
+import { createLocalCallRecovery } from "./local-call-recovery";
 import { AI_API } from "./shared";
-import { streamAssistantTurn } from "./stream";
+import { type ClientCallReceipts, streamAssistantTurn } from "./stream";
 
 /** Anna started an answer in the chat of a team, and Ben, who may use the agent as well, follows it. All routes are the real ones. */
 
@@ -94,6 +98,7 @@ suiteFor(
   useTestAppRegistry(["core", "assistant", "mail"]);
   const agents = prepareAgents();
   const chats: string[] = [];
+  const state = mkdtempSync(join(tmpdir(), "cloud-team-chat-"));
   let anna: Person;
   let ben: Person;
   let agentId: string;
@@ -121,6 +126,7 @@ suiteFor(
   afterAll(async () => {
     for (const id of chats) await sql`DELETE FROM ai.conversations WHERE id = ${id}::uuid`;
     await agents.cleanUp();
+    rmSync(state, { recursive: true, force: true });
   }, 60_000);
 
   /** An answer for Anna that waits for these steps, as the worker leaves it. */
@@ -237,4 +243,78 @@ suiteFor(
     expect(own.refused).toEqual([]);
     expect(await approvals.get(answer.approvalId!)).toMatchObject({ status: "approved" });
   }, 60_000);
+
+  const offered = async (answer: Awaited<ReturnType<typeof answerThatWaits>>, { key }: Person) => {
+    const response = await app.request(`${AI_API}/conversations/${answer.conversationId}/pending-actions/${answer.turnId}`, {
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as AiPendingTurnAction[]).map((action) => action.name);
+  };
+
+  test("a question of the answer stays in everybody's list", async () => {
+    const answer = await answerThatWaits([
+      { name: "local_bash", status: "awaiting_client" },
+      { name: "survey", status: "awaiting_client" },
+      { name: "text_editor", status: "awaiting_client" },
+    ]);
+    expect(await offered(answer, ben)).toEqual(["survey", "text_editor"]);
+    expect(await offered(answer, anna)).toEqual(["local_bash", "survey", "text_editor"]);
+  });
+
+  test.each([
+    { step: "local_write", result: { status: "completed", path: "/example/notes.md", mode: "create", size: 7 } },
+    { step: "local_upload", result: { status: "completed", files: [], failed: [] } },
+  ])(
+    "a local step is offered only to the person whose message asked for it: $step",
+    async ({ step, result }) => {
+      const answer = await answerThatWaits([{ name: step, status: "awaiting_client" }]);
+      expect(await offered(answer, ben)).toEqual([]);
+      expect(await offered(answer, anna)).toEqual([step]);
+
+      /** `cld` with the tools of a computer. `ran` holds the steps that it ran there. */
+      const follow = (person: Person, folder: string) => {
+        const program = cld({ token: person.key });
+        const seen: string[] = [];
+        const ran: string[] = [];
+        const ended = streamAssistantTurn({
+          ctx: program.ctx,
+          conversationId: answer.conversationId,
+          turnId: answer.turnId,
+          signal: AbortSignal.timeout(30_000),
+          onToolBlock: (block) => seen.push(`${block.name}: ${block.status}`),
+          clientTools: {
+            names: new Set([step]),
+            receipts: new Map() as ClientCallReceipts,
+            recovery: createLocalCallRecovery(program.ctx.options, join(state, answer.conversationId, folder)),
+            run: async (call, signal, beforeEffect) => {
+              if (beforeEffect && !(await beforeEffect(signal))) return null;
+              ran.push(call.name);
+              return result;
+            },
+          },
+        });
+        return { ...program, seen, ran, ended };
+      };
+      const bens = follow(ben, "ben");
+      await until(() => bens.seen.length > 0);
+      expect({ seen: bens.seen, ran: bens.ran, sent: bens.sent }).toEqual({ seen: [`${step}: running`], ran: [], sent: [] });
+      expect(await answer.waitsFor()).toEqual([step]);
+
+      const annas = follow(anna, "anna");
+      await until(async () => (await answer.waitsFor()).length === 0);
+      expect({ ran: annas.ran, sent: annas.sent, refused: annas.refused }).toEqual({
+        ran: [step],
+        sent: [`${answer.at}/actions/${step}`],
+        refused: [],
+      });
+
+      // Ben's program goes on until the answer ends, and it ends without an error.
+      expect((await post(`${answer.at}/abort`, { token: anna.session })).status).toBe(200);
+      const [hisEnd] = await Promise.all([bens.ended, annas.ended]);
+      expect(hisEnd).toMatchObject({ status: "aborted", error: null, turnId: answer.turnId });
+      expect({ ran: bens.ran, refused: bens.refused }).toEqual({ ran: [], refused: [] });
+    },
+    60_000,
+  );
 });
