@@ -1863,6 +1863,8 @@ describe("AI controller stream sessions", () => {
       status: "running",
       seq: 1,
       blocks: [{ id: "answer", kind: "text", text: "The first half of an answer" }],
+      modelId: null,
+      createdAt: "2026-10-07T10:00:00Z",
     };
     /**
      * An open chat with its messages and a running answer. `hold` keeps every answer about it back from then on, and

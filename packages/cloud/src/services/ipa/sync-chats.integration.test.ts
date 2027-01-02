@@ -449,11 +449,11 @@ suiteFor(
   };
   /** What is there of Anna, who is the only one in these tests with an agent, a chat or a message. */
   const left = async () => {
-    const [row] = await sql<Record<string, unknown>[]>`SELECT (SELECT count(*)::int FROM ai.agents) AS agents,
+    const [row] = await sql<(typeof ALL)[]>`SELECT (SELECT count(*)::int FROM ai.agents) AS agents,
       (SELECT count(*)::int FROM auth.service_accounts WHERE managed_for_type = ${AGENT_RESOURCE_TYPE}) AS accounts,
       (SELECT count(*)::int FROM ai.conversations WHERE NOT is_main) AS chats,
       (SELECT count(*)::int FROM ai.messages) + (SELECT count(*)::int FROM ai.queued_messages) AS messages`;
-    return { ...row };
+    return { ...row! };
   };
   /** The person is gone, and with them their agent, its account, and the chat with everything in it, whoever was first. */
   const expectGone = async (sent: string) => {
