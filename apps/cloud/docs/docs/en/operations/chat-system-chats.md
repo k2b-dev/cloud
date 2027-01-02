@@ -127,7 +127,8 @@ Mention targets use principal UUIDs and need only be active eligible people or
 service accounts. They need no Chat grant or previous resource read. Candidates
 are previous conversation authors, excluding the caller. A person's own service
 account is suggested only to its owner. Other people can mention it only where it
-wrote before. The same holds for the account of an object, except in its own chat.
+wrote before. The account of an object is suggested to every reader once it wrote in
+the conversation. Before that, people can mention it only in its own chat.
 The account of a Code and the account with which an app signs in are never targets.
 Mentioning someone does not grant access: the feed, count, message reads, and content-bearing live
 events still use that reader's own container and item authority. The personal

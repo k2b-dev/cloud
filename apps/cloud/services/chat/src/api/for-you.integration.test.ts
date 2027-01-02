@@ -17,7 +17,7 @@ import {
 } from "../service/contracts";
 import { mockDiscussionCatalog, providerApp } from "../service/discussions.test-fixture";
 import { appendMessage } from "../service/message-store";
-import { accessKey, readResource, resourceReaderDependencies } from "../service/resource-access";
+import { accessKey, authorizationKey, readResource, resourceReaderDependencies } from "../service/resource-access";
 import { systemNotificationDependencies } from "../service/system-notification-access";
 import chatApi from ".";
 import { authorizedConversation, messageFixtures, type Person } from "./messages.test-fixture";
@@ -543,4 +543,78 @@ suite("mentions and For you", () => {
       expect(page.items).toEqual([]);
       expect((await loadChatView(mara.context, {})).sidebar.forYouUnread).toBe(0);
     });
+
+  test("an own account counts the mentions in a discussion that For you shows it", async () => {
+    const anna = await f.person("Anna");
+    const container = { type: "inventory.collection", id: crypto.randomUUID() };
+    const item = { type: "inventory.item", id: crypto.randomUUID() };
+    let open = true;
+    reader = spyOn(resourceReaderDependencies, "invoke").mockImplementation(async (_app, capability, _input, caller) => {
+      if (!open && !caller.cookie) return null;
+      if (capability === "collection.read") return { data: { view: { title: "Project", permission: "write" } } };
+      if (capability === "item.read")
+        return { data: { view: { title: "Task", permission: "read", container: { ref: container, title: "Project" } } } };
+      return null;
+    });
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, owned_by_user_id, account_access)
+      VALUES (${`Own ${crypto.randomUUID()}`}, NULL, ${anna.id}::uuid, 'own') RETURNING id`;
+    extraAccounts.push(account!.id);
+    const token = await serviceAccountCredentials.createApiToken({ serviceAccountId: account!.id, name: "discussion", scopes: null });
+    if (!token.ok) throw new Error(token.error.message);
+    const headers = { authorization: `Bearer ${token.data.token}` };
+    const accountKeys = [container, item].flatMap((ref) => {
+      const principal = `service_account:${account!.id}:unscoped`;
+      return [accessKey(principal, ref), authorizationKey(principal, ref)];
+    });
+    for (const key of accountKeys) keys.add(key);
+    for (const ref of [container, item]) {
+      keys.add(accessKey(`user:${anna.id}`, ref));
+      keys.add(authorizationKey(`user:${anna.id}`, ref));
+    }
+
+    const opened = await app.request(`https://cloud.example.test/api/chat/system-chats/${container.type}/${container.id}/open`, {
+      method: "POST",
+      headers: { ...anna.headers, "x-forwarded-for": uniqueCallerAddress() },
+    });
+    expect(opened.status).toBe(200);
+    const chat = ConversationSchema.parse(await opened.json());
+    f.trackChat(chat.id);
+    const made = await f.request(anna.headers, `/${chat.id}/threads/for-resource`, "POST", { ref: item });
+    expect(made.status).toBe(200);
+    const thread = ThreadSchema.parse(await made.json());
+    const message = await posted(anna, chat.id, {
+      body: "Help",
+      thread: thread.id,
+      mentions: [mention(account!.id, 0, 4, "service_account")],
+    });
+
+    const get = async (path: string) => {
+      const response = await app.request(`https://cloud.example.test/api/chat${path}`, {
+        headers: { ...headers, "x-forwarded-for": uniqueCallerAddress() },
+      });
+      expect(response.status, path).toBe(200);
+      return response.json();
+    };
+    const numbers = async () => ({
+      entries: ForYouPageSchema.parse(await get("/for-you")).items.map((entry) => [entry.message.id, entry.unread]),
+      sidebar: ConversationPageSchema.parse(await get("/conversations")).forYouUnread,
+    });
+    const ofChat = async () => ConversationSchema.parse(await get(`/conversations/${chat.id}`)).mentionsUnread;
+    expect(await numbers()).toEqual({ entries: [[message.id, true]], sidebar: 1 });
+    expect(await ofChat()).toBe(1);
+    expect((await f.request(headers, `/${chat.id}/read`, "POST", { seq: message.seq, thread: thread.id })).status).toBe(200);
+    expect(await numbers()).toEqual({ entries: [[message.id, false]], sidebar: 0 });
+    expect(await ofChat()).toBe(0);
+
+    const again = await posted(anna, chat.id, {
+      body: "Help",
+      thread: thread.id,
+      mentions: [mention(account!.id, 0, 4, "service_account")],
+    });
+    expect((await numbers()).entries[0]).toEqual([again.id, true]);
+    expect(await ofChat()).toBe(1);
+    open = false;
+    await redis.send("DEL", accountKeys);
+    expect(await numbers()).toEqual({ entries: [], sidebar: 0 });
+  });
 });

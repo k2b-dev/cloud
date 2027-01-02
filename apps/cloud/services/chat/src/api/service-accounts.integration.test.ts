@@ -961,12 +961,12 @@ suite("service accounts in Chat", () => {
         expect((await messages.delete({ ...inputOf(context, deleted[index]!.id), input: removal })).ok).toBeTrue();
       }
       for (const [index, { context }] of programs.entries()) {
-        const editKeys = (await requestClientIds(capability(context, "same"), parts("message.edit")))!;
+        const editKeys = await requestClientIds(capability(context, "same"), "same", parts("message.edit"));
         const edit = { clientId: editKeys.clientId, revision: index, body: bodies[index]! };
         expect(await messages.edit({ ...inputOf(context, edited.id), ...editKeys, input: edit }), `edit ${index}`).toMatchObject({
           ok: true,
         });
-        const deleteKeys = (await requestClientIds(capability(context, "same"), parts("message.delete")))!;
+        const deleteKeys = await requestClientIds(capability(context, "same"), "same", parts("message.delete"));
         const removal = { clientId: deleteKeys.clientId, revision: 0 };
         expect(
           await messages.delete({ ...inputOf(context, deleted[index]!.id), ...deleteKeys, input: removal }),

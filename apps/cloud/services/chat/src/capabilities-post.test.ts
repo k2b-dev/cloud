@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { assertCapabilityReview, compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { type CapabilityExecutionContext, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import * as cloudServer from "@k2b/cloud/server";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { chatCapabilities } from "./capabilities";
 import * as entry from "./conversation-entry";
 import * as access from "./service/access";
@@ -57,6 +58,8 @@ const conversation: access.AuthorizedConversation = {
 const action = chatCapabilities.actions["message.post"];
 const input = { conversation: "Chat01", body: "Today's summary" };
 beforeEach(async () => {
+  // Reads the programs of a person from the database, which a unit test does not have.
+  spyOn(serviceAccounts, "ownActors").mockImplementation(async (actor) => [actor]);
   spyOn(cloudServer, "getEffectivePermissions").mockResolvedValue(["write", "none"]);
   const permissions = cloudServer.createPermissionContext(
     { actor: context.actor, accessSubject: context.accessSubject, credentialKind: "invocation", scopes: [] },
@@ -113,6 +116,7 @@ test("chat post refuses denied access in both review and execution, and cannot b
   expect((await action.review(input, context)).ok).toBeFalse();
   expect((await action.run(input, context)).ok).toBeFalse();
   expect(send).not.toHaveBeenCalled();
+  expect(serviceAccounts.ownActors).not.toHaveBeenCalled();
 });
 
 test("chat post preserves service errors and gives the send service stable retry identity", async () => {
@@ -197,6 +201,7 @@ test("chat post checks a delegated credential before review or dispatch and carr
   expect((await action.run(input, delegated)).ok).toBeFalse();
   expect(allowed).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
+  expect(serviceAccounts.ownActors).not.toHaveBeenCalled();
   allowed.mockResolvedValue({ ok: true, data: conversation });
   for (const actor of [
     { ...delegated.actor, scopes: [], unscoped: true, credentialId: "personal-key" },

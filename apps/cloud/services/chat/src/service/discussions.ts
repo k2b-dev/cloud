@@ -126,8 +126,8 @@ export const readDiscussionMessage = async (input: { id: string }, context: Capa
   return resolved.ok ? ok(envelope(resolved.data.item, resolved.data.message)) : resolved;
 };
 
-const clientIds = (context: CapabilityExecutionContext, operation: string) =>
-  requestClientIds(context, (sender, idempotencyKey) => [sender, operation, idempotencyKey]);
+const clientIds = (context: CapabilityExecutionContext, idempotencyKey: string, operation: string) =>
+  requestClientIds(context, idempotencyKey, (sender, key) => [sender, operation, key]);
 const normalize = <T>(result: Result<T> | RateLimited): { ok: true; data: T } | { ok: false; error: CapabilityError } => {
   if (result.ok) return result;
   if ("retryAfter" in result)
@@ -138,10 +138,11 @@ export const postDiscussion = async (
   input: { ref: Item; body: string; replyTo?: string; quotes?: { message: string; text: string }[] },
   context: CapabilityExecutionContext,
 ) => {
-  const keys = await clientIds(context, "discussion.post");
-  if (!keys) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
+  const { idempotencyKey } = context;
+  if (!idempotencyKey) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
   const access = await authorizeDiscussion(input.ref, context, true);
   if (!access.ok) return access;
+  const keys = await clientIds(context, idempotencyKey, "discussion.post");
   const opened = await systemChats.open({
     ...access.data.context,
     resourceType: access.data.container.ref.type,
@@ -181,10 +182,11 @@ export const changeDiscussionMessage = async (
   input: { id: string; revision: number; body?: string },
   context: CapabilityExecutionContext,
 ) => {
-  const keys = await clientIds(context, `message.${operation}`);
-  if (!keys) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
+  const { idempotencyKey } = context;
+  if (!idempotencyKey) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
   const access = await resolveDiscussionMessage(input.id, context, true);
   if (!access.ok) return access;
+  const keys = await clientIds(context, idempotencyKey, `message.${operation}`);
   const changed = normalize(
     await messages[operation]({
       ...access.data.context,
