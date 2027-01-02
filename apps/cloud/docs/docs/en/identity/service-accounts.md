@@ -316,8 +316,8 @@ The person [creates it](#create-one) with `access: "own"`.
   anything else with an error. The database also refuses a key with scopes and a
   mandate, even when an existing key, mandate or account changes, or when one SQL
   statement adds the account together with them.
-- [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
-  name it. This does not mean that it may not read the object.
+- [Reader checks between applications](/en/docs/platform/app-to-app-queries) name
+  it whenever it may read the object.
 - When a person creates an account, the audit log has the entry
   `service_account.create` with `access: "own"` or `access: "owner"`. A key has its
   own entry `service_account_credential.create` with `access: "own"`. The key of a

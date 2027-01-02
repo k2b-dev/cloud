@@ -7,7 +7,7 @@
 
 A person can create a service account with rights of its own, together with its API key, over `POST /api/me/service-accounts`. The account starts without any access. Later it reaches only what the person shares with it and what is public. Creating it needs a browser sign-in from the last ten minutes. `GET /api/me/service-accounts` lists these accounts and says with `state` whether each key works. `DELETE /api/me/service-accounts/<account>/keys/<key>` ends a key. Over these routes, only the person sees the accounts, and no API key can use them. If an administrator disables an account, only an administrator can enable it again.
 
-Such an account gets only API keys without scopes, and no mandate. The functions of Cloud and the database refuse a key with scopes and a mandate, because an application with an older version of Cloud does not know that access can be at rest. An application can still store work for such an account and check it again before it runs, with `serviceAccounts.isActive()`. `readResourcePrincipals()` never names such an account, which does not mean that it may not read the object. All other accounts keep their keys and mandates.
+Such an account gets only API keys without scopes, and no mandate. The functions of Cloud and the database refuse a key with scopes and a mandate, because an application with an older version of Cloud does not know that access can be at rest. An application can still store work for such an account and check it again before it runs, with `serviceAccounts.isActive()`. All other accounts keep their keys and mandates.
 
 The ID of a service account never changes.
 
