@@ -1,5 +1,5 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, getLocale, hasPermission, jsonResponse, requiresAuth, respond } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, hasPermission, jsonResponse, requiresAuth, respond } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { dataColors } from "@k2b/ui/v2";
 import { type Context, Hono } from "hono";
@@ -8,7 +8,7 @@ import { z } from "zod";
 import { CALLOUT_LOOK_LIMIT } from "../lib/callout-looks";
 import type { NotebookMinimum } from "../permissions";
 import { type Notebook, notebooksService } from "../service";
-import type { NotebookActivityIdentity } from "../service/activity";
+import { actingAccount } from "../service/history-names";
 import { notebookApiMessages } from "./messages";
 import { notebookV as v } from "./validator";
 
@@ -38,10 +38,7 @@ const CalloutLookChangeSchema = z.strictObject({
   showName: z.boolean().optional().describe("Whether a box without a title shows its word"),
 });
 
-const activityActor = (c: Context<AuthContext>): NotebookActivityIdentity => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? { kind: "user", id: actor.user.id } : { kind: "service_account", id: actor.serviceAccount.id };
-};
+const activityActor = (c: Context<AuthContext>) => actingAccount(auth.getCaller(c));
 
 /**
  * The notebook whose boxes a route reads or changes. Without the right to read it, the answer is the one for a notebook

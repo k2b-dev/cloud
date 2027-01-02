@@ -627,7 +627,6 @@ export const fixtureAccess: AccessEntry[] = [
     permission: "write",
     createdAt: "2026-09-07T08:00:00.000Z",
     displayName: "Messwerte-Agent",
-    serviceAccountKind: "agent",
   },
   {
     id: "00000000-0000-4000-8000-0000000000b8",

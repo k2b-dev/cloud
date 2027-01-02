@@ -476,7 +476,7 @@ databaseSuite()("messages and answers across the changeover to one account for e
   });
 
   describe("an answer that was running", () => {
-    test.each(["running", "sentNow"] as const)("the older container starts no step with an effect any more: %s", async (name) => {
+    test.each(["running", "sentNow"] as const)("the older container can no longer mark a step as started: %s", async (name) => {
       await expect(oldContainer(states[name]).markToolStarted!("after")).rejects.toThrow("lost its lease");
     });
 

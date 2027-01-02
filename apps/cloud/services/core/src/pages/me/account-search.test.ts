@@ -13,10 +13,15 @@ const browser = (user: Partial<User> = {}, locale = "de"): Caller => ({
   via: null,
   locale,
 });
+/** The call as Core hands it to the search, with what it knows about the sign-in. */
+const asked = ({ actor, ...call }: Caller): Parameters<typeof searchAccountSettings>[0] => ({
+  ...call,
+  authority: { actor, accessSubject: { type: "user", userId: anna.id }, credentialKind: "invocation", scopes: [] },
+});
 const titles = async (query: string, caller = browser(), tags: string[] = [], limit = 11) =>
-  (await searchAccountSettings(caller, { query, tags, limit })).map((item) => item.title);
+  (await searchAccountSettings(asked(caller), { query, tags, limit })).map((item) => item.title);
 const all = async (caller: Caller) =>
-  (await searchAccountSettings(caller, { query: "", tags: ["profile"], limit: 31 })).map((item) => item.ref.id);
+  (await searchAccountSettings(asked(caller), { query: "", tags: ["profile"], limit: 31 })).map((item) => item.ref.id);
 
 let installation: Installation;
 let spies: Array<{ mockRestore(): void }> = [];
@@ -128,7 +133,7 @@ describe("the list of settings", () => {
     };
     for (const [page, words] of Object.entries(before))
       for (const word of words.split(" ")) {
-        const found = await searchAccountSettings(browser({ provider: "ipa" }), { query: word, tags: ["profile"], limit: 31 });
+        const found = await searchAccountSettings(asked(browser({ provider: "ipa" })), { query: word, tags: ["profile"], limit: 31 });
         const places = found.map((item) => item.links[0]!.href.replace(/#.*/, ""));
         expect(places, `${word} → ${page}`).toContain(page);
       }
@@ -147,7 +152,7 @@ describe("what a search answers", () => {
 
   test("a result names the setting, its page and its place, and no value of the person", async () => {
     installation.freeIpa = true;
-    const [quiet] = await searchAccountSettings(browser(), { query: "ruhe", tags: [], limit: 11 });
+    const [quiet] = await searchAccountSettings(asked(browser()), { query: "ruhe", tags: [], limit: 11 });
     expect(quiet).toMatchObject({
       ref: { type: "core.account.setting", id: "quiet-hours" },
       title: "Ruhezeit",
@@ -156,7 +161,7 @@ describe("what a search answers", () => {
       priority: 0,
       links: [{ rel: "open", href: "/me/notifications#quiet-hours" }],
     });
-    const everything = await searchAccountSettings(browser({ accountExpires: "2027-03-31T00:00:00.000Z" }), {
+    const everything = await searchAccountSettings(asked(browser({ accountExpires: "2027-03-31T00:00:00.000Z" })), {
       query: "",
       tags: ["profile"],
       limit: 31,
@@ -220,7 +225,7 @@ describe("what a search answers", () => {
       expect(await all(caller), name).toEqual([]);
       expect(await titles("passkey", caller), name).toEqual([]);
       const refs = [{ type: "core.account.setting", id: "passkeys" }];
-      expect(await searchAccountSettings(caller, { query: "", tags: [], limit: 20, refs }), name).toEqual([]);
+      expect(await searchAccountSettings(asked(caller), { query: "", tags: [], limit: 20, refs }), name).toEqual([]);
     }
     expect(reads).toEqual([]);
   });
@@ -237,7 +242,9 @@ describe("what a search answers", () => {
   test("a setting opened before is described while the person still has it", async () => {
     const refs = ["password", "quiet-hours", "gone"].map((id) => ({ type: "core.account.setting", id }));
     const known = async () =>
-      (await searchAccountSettings(browser({ provider: "ipa" }), { query: "", tags: [], limit: 20, refs })).map((item) => item.ref.id);
+      (await searchAccountSettings(asked(browser({ provider: "ipa" })), { query: "", tags: [], limit: 20, refs })).map(
+        (item) => item.ref.id,
+      );
     expect(await known()).toEqual(["quiet-hours"]);
     installation.freeIpa = true;
     expect(await known()).toEqual(["password", "quiet-hours"]);

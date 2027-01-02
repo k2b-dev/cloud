@@ -402,7 +402,6 @@ export const fixtureSettings = (): VenueSettingsContext => ({
       permission: "write",
       createdAt: "2026-09-05T08:00:00.000Z",
       displayName: "Schichtplan-Agent",
-      serviceAccountKind: "agent",
     },
     {
       id: "00000000-0000-4000-8000-000000000006",

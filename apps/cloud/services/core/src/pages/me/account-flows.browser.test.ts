@@ -371,10 +371,15 @@ describe("account deeds on v2", () => {
       const row = { appIcon: "ti ti-cloud", readable: false };
       const found = await searchAccountSettings(
         {
-          actor: {
-            kind: "user",
-            user: person,
-            delegation: { kind: "invocation", callingAppId: "core", credentialKind: "session", invocationId: "test" },
+          authority: {
+            actor: {
+              kind: "user",
+              user: person,
+              delegation: { kind: "invocation", callingAppId: "core", credentialKind: "session", invocationId: "test" },
+            },
+            accessSubject: { type: "user", userId: person.id },
+            credentialKind: "invocation",
+            scopes: [],
           },
           origin: "http",
           via: null,

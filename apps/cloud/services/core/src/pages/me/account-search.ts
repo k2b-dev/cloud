@@ -6,7 +6,9 @@ import {
   UniversalSearchDataSchema,
   type UniversalSearchInput,
   UniversalSearchInputSchema,
+  type User,
 } from "@k2b/cloud/contracts";
+import { type RequestAuthority, requestCaller } from "@k2b/cloud/server";
 import { accountsAppService, appApproval, coreSettings, readAccountCategoryPolicy } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
 import { approvalAvailability } from "../app-approval/availability";
@@ -31,16 +33,22 @@ const UNFILTERED_SHARE = 4;
  * The person who searches in their own browser, or in the mobile app. An API key, a service account, an OAuth client,
  * the Assistant and work in the background have no account pages to open, so they find nothing.
  */
-const personAtBrowser = ({ actor, origin, via }: Pick<CapabilityExecutionContext, "actor" | "origin" | "via">) => {
-  if (actor.kind !== "user" || origin !== "http" || via) return null;
-  const from = actor.delegation;
+const personAtBrowser = ({ authority, origin, via }: Pick<CapabilityExecutionContext, "authority" | "origin" | "via">) => {
+  if (!authority || origin !== "http" || via) return null;
+  const from = authority.actor.delegation;
   if (from?.credentialKind !== "session" || from.mandateId || from.workloadType || from.parentInvocationId) return null;
-  return actor;
+  const { account, person } = requestCaller(authority);
+  return account.kind === "person" && person ? { user: person, actor: authority.actor } : null;
 };
 
 /** What the pages read to decide the same, and only for the conditions a search came across. */
-const answers = (actor: NonNullable<ReturnType<typeof personAtBrowser>>): Record<AccountCondition, () => boolean | Promise<boolean>> => {
-  const { user } = actor;
+const answers = ({
+  user,
+  actor,
+}: {
+  user: User;
+  actor: RequestAuthority["actor"];
+}): Record<AccountCondition, () => boolean | Promise<boolean>> => {
   const freeIpaEnabled = async () => Boolean(await coreSettings.get<boolean>("freeipa.enable"));
   return {
     expires: () => Boolean(user.accountExpires),
@@ -65,17 +73,17 @@ const answers = (actor: NonNullable<ReturnType<typeof personAtBrowser>>): Record
 
 /** The settings of the person's own account pages: names and addresses, never a value. */
 export const searchAccountSettings = async (
-  context: Pick<CapabilityExecutionContext, "actor" | "origin" | "via" | "locale">,
+  context: Pick<CapabilityExecutionContext, "authority" | "origin" | "via" | "locale">,
   input: UniversalSearchInput,
 ): Promise<CloudResourceView[]> => {
-  const actor = personAtBrowser(context);
-  if (!actor) return [];
+  const searching = personAtBrowser(context);
+  if (!searching) return [];
   const query = input.query.trim();
   const unfiltered = !input.refs && query !== "" && input.tags.length === 0;
   if (unfiltered && query.length < UNFILTERED_LENGTH) return [];
   const refs = input.refs && new Set(input.refs.flatMap((ref) => (ref.type === REF_TYPE ? [ref.id] : [])));
   const found = refs ? ACCOUNT_SETTINGS.filter((setting) => refs.has(setting.id)) : matchAccountSettings(query);
-  const has = answers(actor);
+  const has = answers(searching);
   const needed = [...new Set(found.flatMap((setting) => setting.only ?? []))];
   const met = new Set((await Promise.all(needed.map(async (only) => ((await has[only]()) ? [only] : [])))).flat());
   const words = accountWords(context.locale);
