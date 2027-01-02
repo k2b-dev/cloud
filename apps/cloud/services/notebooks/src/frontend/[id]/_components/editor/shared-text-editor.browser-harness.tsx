@@ -12,7 +12,7 @@ import { syntaxParserRunning, syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { createSharedTextActionHistory } from "@k2b/cloud/browser/shared-text";
-import { isolateYjsHistory, remoteCursors } from "@k2b/editor/collab";
+import { isolateYjsHistory, remoteCursors, withoutUndoStep } from "@k2b/editor/collab";
 import {
   createNotebookTablePresentation,
   extractNotebookDirectiveRanges,
@@ -99,31 +99,93 @@ let online = true;
 let mode: ServerMode = "apply";
 let posts = 0;
 const uploads: string[] = [];
+/** What the server has already and this editor does not know yet: `update` alone comes from the second person. */
+type Arrival = { update?: Uint8Array; receipt?: () => void };
+let held: Arrival[] | undefined;
+/** What else is kept back than table actions. */
+let holdsText = false;
+/** How long everything takes on its way, in each direction. */
+let latency = 0;
+/** Changes of this editor that the server did not confirm yet. */
+let unconfirmed = 0;
+/** The signs that the table actions of the server took out of the note. */
+let taken = "";
+const later = (run: () => void, by = latency) => {
+  if (by) setTimeout(run, by);
+  else run();
+};
+const land = ({ update, receipt }: Arrival) => (receipt ? receipt() : update && actions.apply(update, ""));
+const arrive = (arrival: Arrival, text = false) => {
+  if (held && (!text || holdsText)) held.push(arrival);
+  else later(() => land(arrival));
+};
 const serverSession = crypto.randomUUID();
 
 doc.on("update", (update: Uint8Array, origin: unknown) => {
   if (origin === "remote" || actions.isRemoteOrigin(origin)) return;
-  Y.applyUpdate(server, update, "remote");
-  Y.applyUpdate(peer, update, "remote");
+  unconfirmed++;
+  later(() =>
+    atServer(() => {
+      Y.applyUpdate(server, update, "remote");
+      Y.applyUpdate(peer, update, "remote");
+      const confirm = () => {
+        unconfirmed--;
+        if (latency) bump();
+      };
+      // The echo comes in the order of the server, so never before what the server did earlier.
+      if (held?.length) held.push({ receipt: confirm });
+      else later(confirm);
+    }),
+  );
 });
 peer.on("update", (update: Uint8Array, origin: unknown) => {
   if (origin === "remote") return;
-  Y.applyUpdate(server, update, "remote");
-  actions.apply(update);
+  atServer(() => {
+    Y.applyUpdate(server, update, "remote");
+    if (held && holdsText) arrive({ update }, true);
+    else later(() => actions.apply(update));
+  });
 });
 
 const respond = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body });
 /** The server's half of POST table-action: plan against anchors, publish to the stream, then answer. */
 const post = async (request: NoteTableActionRequest) => {
   posts++;
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => setTimeout(resolve, 20 + latency));
+  const answer = await plan(request, true);
+  if (latency) await new Promise((resolve) => setTimeout(resolve, latency));
+  return answer;
+};
+/** The server does one thing after the other: it plans an action on the text that is still there when it writes it. */
+let turn: Promise<unknown> = Promise.resolve();
+let busy = false;
+const queue: (() => void)[] = [];
+const atServer = (run: () => void) => {
+  if (busy) queue.push(run);
+  else run();
+};
+const plan = (request: NoteTableActionRequest, mine: boolean) => {
+  const answer = turn.then(async () => {
+    busy = true;
+    try {
+      return await act(request, mine);
+    } finally {
+      busy = false;
+      for (const run of queue.splice(0)) run();
+    }
+  });
+  turn = answer.catch(() => {});
+  return answer;
+};
+const act = async (request: NoteTableActionRequest, mine: boolean) => {
   if (mode === "reject")
     return respond(409, { message: "The table changed. Check it and try again.", code: "table_target_rejected", accepted: false });
   if (mode === "unknown") return respond(500, { message: null, code: "table_action_outcome_unknown", accepted: null });
+  const state = Y.encodeStateAsUpdate(server);
   const response = await fetch("/fixture-table-action", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ session: serverSession, state: encoding.toBase64(Y.encodeStateAsUpdate(server)), request }),
+    body: JSON.stringify({ session: serverSession, state: encoding.toBase64(state), request }),
   });
   const result: unknown = await response.json();
   if (!response.ok) return respond(response.status, result);
@@ -139,9 +201,16 @@ const post = async (request: NoteTableActionRequest) => {
   )
     throw new Error("Invalid fixture receipt");
   const update = encoding.fromBase64(result.update);
+  const planned = new Y.Doc();
+  Y.applyUpdate(planned, state);
+  const before = planned.getText("codemirror").toString();
+  Y.applyUpdate(planned, update);
+  const after = planned.getText("codemirror").toString();
+  taken += [...before].filter((sign) => !after.includes(sign)).join("");
   Y.applyUpdate(server, update, "remote");
   Y.applyUpdate(peer, update, "remote");
-  actions.apply(update, request.actionId, result.cursor, result.retained);
+  const { cursor, retained } = result;
+  arrive({ update, ...(mine && { receipt: () => actions.apply(update, request.actionId, cursor, retained) }) });
   if (mode === "accepted-failure")
     return respond(500, { message: "Saved later.", code: "table_action_persist_failed", accepted: true, cursor: "2", receipt: null });
   return respond(200, { changed: true, cursor: result.cursor, receipt: null, focus: "focus" in result ? result.focus : null });
@@ -156,7 +225,11 @@ const peerStructure = createNotebookTableStructure({
     beginAction: () => ({ applied: Promise.resolve(), cancel() {} }),
     setInverseHandler() {},
   },
-  post,
+  post: async (request) => {
+    posts++;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return plan(request, false);
+  },
   notify: (message) => {
     throw new Error(message);
   },
@@ -184,7 +257,7 @@ function Harness() {
   const structure = createNotebookTableStructure({
     ytext,
     provider: {
-      canStructure: () => online && !actions.hasPending(),
+      canStructure: () => online && !unconfirmed && !actions.hasPending(),
       restoreRevision: () => "1",
       beginAction: (id) => actions.begin(id),
       setInverseHandler: (handler) => actions.setInverseHandler(handler),
@@ -391,6 +464,12 @@ function Harness() {
         const told = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
         current.focus();
         await told();
+        // With the caret in a table the field of the table takes the focus at once, and the note never had it.
+        if (document.activeElement !== current.contentDOM) {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          current.dispatch({ effects: refreshMarkdownDecorationsEffect.of() });
+          return;
+        }
         current.contentDOM.blur();
         while (current.state.field(markdownEditorFocused)) await told();
       },
@@ -431,17 +510,33 @@ function Harness() {
           text.insert(at, insert);
         });
       },
-      async peerTable(action, column) {
+      async peerTable(action, column, row = 0) {
         const table = T.findTables(peer.getText("codemirror").toString())[0]!;
-        const line = table.lines[0]!;
+        const line = T.gridLine(table, row)!;
         await peerStructure.perform(action, {
           tableFrom: table.from,
           rowFrom: line.from,
-          columnFrom: line.cells[column]!.from,
-          row: 0,
+          columnFrom: table.lines[0]!.cells[column]!.from,
+          row,
           column,
         });
       },
+      hold(on, { text = false, once = false } = {}) {
+        const arriving = held ?? [];
+        held = on ? [] : undefined;
+        holdsText = text;
+        const updates = arriving.flatMap(({ update }) => update ?? []);
+        // An own action ends with its own receipt.
+        const together = once && updates.length && arriving.every(({ update, receipt }) => !update || !receipt);
+        if (together) land({ update: Y.mergeUpdates(updates) });
+        for (const arrival of arriving) if (!together || arrival.receipt) land(arrival);
+      },
+      delay(ms) {
+        latency = ms;
+      },
+      taken: () => taken,
+      sent: () => !unconfirmed && !actions.hasPending(),
+      peerText: () => peer.getText("codemirror").toString(),
       peerCursor(inside, color = "#0a7f5a") {
         peerAwareness.setLocalStateField("user", { userId: "u2", name: "Paul", color });
         const text = peer.getText("codemirror");
@@ -525,7 +620,9 @@ function Harness() {
                 void actions.redo();
               },
               boundary: () => undoManager.stopCapturing(),
+              isUndoing: () => actions.isUndoing(),
               groupUndo: () => actions.groupUndo(),
+              withoutUndo: (change) => withoutUndoStep(undoManager, change),
               structure,
               renderCell: taggedCells("Book01", () => locale, presentation).renderCell,
               formulas: presentation.formulas,
@@ -597,7 +694,20 @@ export type NoteHarness = {
   caret: (anchor: number, head?: number) => void;
   /** The second person writes something else in one place. */
   peerReplace: (find: string, insert: string) => void;
-  peerTable: (action: MenuAction, column: number) => Promise<void>;
+  peerTable: (action: MenuAction, column: number, row?: number) => Promise<void>;
+  /**
+   * Keeps the table actions of the server back, and then lets them all arrive one right after the other. `text`: also what
+   * the second person writes. `once`, at the end: all of the second person's changes arrive as a single one.
+   */
+  hold: (on: boolean, options?: { text?: boolean; once?: boolean }) => void;
+  /** From now on everything takes this long to the server, and as long back. */
+  delay: (ms: number) => void;
+  /** Every sign that a table action took out of the note, as the server had it then. */
+  taken: () => string;
+  /** Whether the server confirmed everything that this person did. */
+  sent: () => boolean;
+  /** The note as the second person has it. */
+  peerText: () => string;
   peerCursor: (inside: string, color?: string) => void;
   insertTable: (rows: number, cols: number) => Promise<void>;
   placeCaret: (text: string, offset: number, selectedLength?: number) => void;

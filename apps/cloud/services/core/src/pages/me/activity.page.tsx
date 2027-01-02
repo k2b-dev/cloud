@@ -8,7 +8,6 @@ import { dates } from "@k2b/stdlib";
 import { HTTPException } from "hono/http-exception";
 import { ssr } from "../../config";
 import ActivityScreen, { type ActivityScreenProps } from "./ActivityScreen.island";
-import { accountUserView } from "./account-view";
 import { accountEvent } from "./activity-labels";
 import { activityDaysOf, activityKindOf, activityOutcomeOf, activityQuery, activityStateFor, deliveryStatusOf } from "./activity-query";
 import { accountMessages } from "./messages";
@@ -160,7 +159,6 @@ export default ssr<AuthContext>(async (c) => {
   return () => (
     <Layout c={c} fullWidth ui="v2" title={[{ title: t.start, href: "/" }, { title: t.account, href: "/me" }, { title: t.activity }]}>
       <ActivityScreen
-        user={accountUserView(user, t)}
         state={activityStateFor(t, kind, new URL(c.req.url).searchParams)}
         content={content}
         waiting={waiting}

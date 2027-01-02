@@ -24,6 +24,7 @@ import { watchMenuGroups } from "../internal/menu-groups";
 import { standAbovePopover } from "../internal/open-layers";
 import { optionDescription } from "../internal/option-description";
 import { wireSegmentedGlide } from "../internal/segmented-glide";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { Button, type ButtonProps, type ButtonSize, type ButtonVariant, iconTitle } from "./Button";
@@ -768,7 +769,7 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
   const close = (restoreFocus = true) => {
     // Before hiding, so the popover does not return focus on its own.
     if (restoreFocus) returnFocus(originElement() ?? triggerRef, triggerRing);
-    if (menuRef?.matches(":popover-open")) menuRef.hidePopover();
+    if (menuRef?.matches(POPOVER_OPEN)) hidePopover(menuRef);
     setQuery("");
     // Like `open`, expose the closed state now: the toggle event can arrive after the next key press, and a trigger
     // that still reads as open would ignore Enter (Escape, then Enter at once, must reopen).
@@ -776,11 +777,11 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
     detachViewportListeners();
   };
   const open = (focus: "first" | "last" | false = "first") => {
-    if (disabled() || !menuRef || menuRef.matches(":popover-open")) return;
+    if (disabled() || !menuRef || menuRef.matches(POPOVER_OPEN)) return;
     triggerRing = ringOnReturn(originElement() ?? triggerRef);
     // A lazy menu's entries exist before it shows, so it places and focuses them as any other.
     setEntriesShown(true);
-    menuRef.showPopover();
+    showPopover(menuRef);
     standAbovePopover(menuRef);
     shown = true;
     // The toggle event arrives a task later; expose the open state before focus moves into the menu.
@@ -858,7 +859,7 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
           if (!current.signal.aborted && menuRef?.isConnected) {
             announcedOpen = true;
             open(focus);
-            if (menuRef.matches(":popover-open")) return;
+            if (menuRef.matches(POPOVER_OPEN)) return;
             announcedOpen = false;
           }
           finishSheet(anchored, ring);
@@ -921,8 +922,8 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
   createEffect(() => {
     const controlled = controlledOpen();
     if (!mounted || controlled === undefined || !menuRef) return;
-    if (controlled && !menuRef.matches(":popover-open")) open(keyFocus);
-    if (!controlled && menuRef.matches(":popover-open")) close(false);
+    if (controlled && !menuRef.matches(POPOVER_OPEN)) open(keyFocus);
+    if (!controlled && menuRef.matches(POPOVER_OPEN)) close(false);
   });
   createEffect(() => {
     if (!disabled()) return;

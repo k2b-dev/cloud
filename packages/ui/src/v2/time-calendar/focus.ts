@@ -1,3 +1,4 @@
+import { MODAL, POPOVER_OPEN } from "../../internal/top-layer";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
 import { isOpenedByPage, isShown } from "./layers";
@@ -15,7 +16,7 @@ type Held = {
 
 const CLOSES = ["toggle", "close"] as const;
 /** What stands in front of the page and gives the focus back when it closes. */
-const LAYERS = ":popover-open, :modal, [role=dialog], [role=alertdialog], [role=menu]";
+const LAYERS = `${POPOVER_OPEN}, ${MODAL}, [role=dialog], [role=alertdialog], [role=menu]`;
 
 /**
  * Keeps the focus in the calendar when its element leaves the page: new events took it away or pushed it behind
