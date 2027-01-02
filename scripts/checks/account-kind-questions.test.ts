@@ -72,8 +72,8 @@ const counted: Record<string, [source: string, lines: number[]]> = {
     [2, 2],
   ],
   "the kinds as a field of an address": [
-    "declare const query: { service_account_kinds?: string };\ncall({ service_account_kinds: 'code' }, { 'service_account_kinds': 'standalone,agent' });\ncall(query.service_account_kinds, query['service_account_kinds']);\nconst { service_account_kinds } = query;",
-    [2, 2, 3, 3, 4],
+    "declare const query: { service_account_kinds?: string };\ncall({ service_account_kinds: 'code' }, { 'service_account_kinds': 'standalone,agent' });\ncall(query.service_account_kinds, query['service_account_kinds']);\nconst { service_account_kinds } = query;\nconst { 'service_account_kinds': selected } = query;\ncall({ service_account_kinds: 'standalone, agent' });",
+    [2, 2, 3, 3, 4, 5, 6],
   ],
   "a function that reads the stored kind": [
     "call({ shown: storedKindOf(account) }, isStoredAsCode(account));\ncall(storedKindOf(account) === 'code', !isStoredAsCode(account));",

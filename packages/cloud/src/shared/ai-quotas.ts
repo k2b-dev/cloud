@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { quotaGrant } from "../_internal/quota-grant";
 import { PrincipalSchema } from "../contracts/shared";
 import { AiPriceSchema } from "./ai-costs";
 
@@ -31,7 +32,7 @@ export const AiQuotaRuleSchema = z
             limit: AiPriceSchema.nullable(),
           })
           .strict()
-          .transform(({ serviceAccountKind: _kind, serviceAccountOwner: _owner, ...grant }) => grant),
+          .transform(quotaGrant),
       )
       .max(1000)
       .refine((grants) => new Set(grants.map((g) => JSON.stringify(g.principal))).size === grants.length, "Duplicate quota principal."),

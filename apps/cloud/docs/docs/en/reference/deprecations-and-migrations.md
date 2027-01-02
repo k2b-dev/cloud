@@ -96,7 +96,7 @@ person is `user-bound`, and a column `OWNER` names the person if the list knows 
 | `getUserBackedActor(c)` from `@k2b/cloud/server` | `auth.getCaller(c).person` from `@k2b/cloud/server` |
 | `expectUserBackedActor(c)` from `@k2b/cloud/server` | `auth.getCaller(c).person` from `@k2b/cloud/server`, and your own answer if it is null |
 | `serviceAccountUsesOwnGrants(kind)` from `@k2b/cloud/services` | `isOrganizationAccount(account) \|\| isCodeAccount(account)` from `@k2b/cloud/services` |
-| `serviceAccountMayHoldCredentials(kind)` from `@k2b/cloud/services` | Nothing for an API key: the functions that create one refuse an account that cannot have one. For an OAuth client, `isAccountOfObject(account) \|\| isOrganizationAccount(account)` from `@k2b/cloud/services`. See [Choose the credential](/en/docs/identity/service-accounts#choose-the-credential) |
+| `serviceAccountMayHoldCredentials(kind)` from `@k2b/cloud/services` | Nothing for an API key: the functions that create one refuse an account that cannot have one. For an OAuth client, `isAccountOfObject(account) \|\| isOrganizationAccount(account)` from `@k2b/cloud/services`. Such a client still gets no token for an account that an application manages, except the one with which this application signs in. See [Choose the credential](/en/docs/identity/service-accounts#choose-the-credential) |
 | `serviceAccountAccess(account)` from `@k2b/cloud/services/service-accounts` | `account.access` |
 | `isAgentServiceAccountKind(kind)` from `@k2b/cloud/contracts` and `@k2b/cloud/contracts/service-account-kinds` | `isOrganizationAccount(account)` on the server. In the browser, `serviceAccountOwner === "organization"` of the entry |
 | `STANDALONE_SERVICE_ACCOUNT_KINDS` and the type `StandaloneServiceAccountKind` from `@k2b/cloud/services` | `isOrganizationAccount(account)` from `@k2b/cloud/services` |
@@ -118,8 +118,9 @@ If your tests build a `ServiceAccount` themselves, give it `owner`, `access`, an
 `ServiceAccountSchema` drops `kind` from an older answer, but it refuses an answer without one of
 these three. A token that still names the kind stays valid.
 
-Nobody gets more or less access. The database keeps its column `kind` and Core still fills it,
-so an application with an older version goes on working during the update.
+Nobody gets more or less access. Cloud still reads what an older version stored, such as a message
+that waits. Build your application again with this release of `@k2b/cloud`: one that was built with
+an older release refuses the new answer about the account of a Code.
 
 ## Service accounts of a Pulse base and its sources
 

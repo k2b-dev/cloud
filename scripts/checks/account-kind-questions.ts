@@ -38,6 +38,7 @@
  *   `resource_bound`, which mean nothing else; `standalone`, `agent` and `code` also name other things;
  * - a comparison with `standalone`, `agent` or `code` of a copy made after the lines above ruled the other kinds out
  *   (`{ by: x }`, `x ?? y`): the copy has only what was left;
+ * - `storedKindOf` and `isStoredAsCode` under another name (`import { storedKindOf as read }`) or through a namespace;
  * - questions that name no kind, such as `accessSubject.type` or testing `serviceAccount` for null;
  * - the callers of an app's own helper around the question: its body counts, once;
  * - SQL that reaches the column through an alias bound in another file (`sa` and `service_account` are known), or through
@@ -222,7 +223,8 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
   /** A kind written where one is chosen: a filter or an option that picks accounts by their kind. */
   const choosesKind = (name: string, value: ts.Node): boolean => {
     // in an address the kinds stand in one string
-    if (name === "service_account_kinds") return ts.isStringLiteralLike(value) && value.text.split(",").every((kind) => KINDS.has(kind));
+    if (name === "service_account_kinds")
+      return ts.isStringLiteralLike(value) && value.text.split(",").every((kind) => KINDS.has(kind.trim()));
     const values = ts.isJsxExpression(value) && value.expression ? value.expression : value;
     const written = ts.isArrayLiteralExpression(values) ? [...values.elements] : [values];
     const kinds = name === "kind" ? UNIQUE_KINDS : /^serviceAccountKinds?$/.test(name) ? KINDS : undefined;
@@ -402,7 +404,10 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
     // the same choice in an address (`url.searchParams.set("service_account_kinds", "agent")`)
     if (ts.isStringLiteralLike(node) && node.text === "service_account_kinds") {
       // as the name of a property it counts below
-      const isName = ts.isElementAccessExpression(node.parent) || (ts.isPropertyAssignment(node.parent) && node.parent.name === node);
+      const isName =
+        ts.isElementAccessExpression(node.parent) ||
+        (ts.isPropertyAssignment(node.parent) && node.parent.name === node) ||
+        (ts.isBindingElement(node.parent) && node.parent.propertyName === node);
       if (!isName) report(node);
     }
     if (callsKindFunction(node)) report(node);

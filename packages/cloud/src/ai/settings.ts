@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { quotaGrant } from "../_internal/quota-grant";
 import { sql } from "../runtime/clients";
 import { coreSettings } from "../services";
 import {
@@ -26,7 +27,9 @@ export const aiSettingsFailure = (code: AiSettingsError["code"], message: string
 export async function readAiQuotaConfig(db: SQL = sql): Promise<AiQuotaConfig> {
   const read = async (): Promise<AiQuotaConfig> => {
     const [row] = await db<AiQuotaConfig[]>`SELECT enabled,revision,rules,unit,background FROM ai.cost_config WHERE singleton`;
-    return row ? { ...row, background: row.background ?? undefined } : { enabled: false, revision: 0, rules: [], unit: "EUR" };
+    if (!row) return { enabled: false, revision: 0, rules: [], unit: "EUR" };
+    const rules = row.rules.map((rule) => ({ ...rule, grants: rule.grants.map(quotaGrant) }));
+    return { ...row, rules, background: row.background ?? undefined };
   };
   // Read once per request through the shared client; a transaction reads its own state.
   return db === sql ? readAiConfigOnce("quotas:config", read) : read();
